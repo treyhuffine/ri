@@ -177,11 +177,12 @@ Each is a command or an edit to the person's own config, so each can be undone t
 
 ## 7. The Arch package
 
-Built on the `arch-package` branch, separately from this spec.
+Built in [dynamismlabs/ri#129](https://github.com/dynamismlabs/ri/pull/129), separately from this spec. `docs/publishing.md` (Arch Linux) describes it once merged.
 
 - An AUR package named `ri-bin` that repackages the stable release's `.deb` for `x86_64` and `aarch64`. The package manager owns the app, and the Ri inside keeps updating itself, as with the `.deb`.
 - No `/usr/bin/ri`. On Arch that file belongs to the `ruby-rdoc` package. Stock Omarchy installs `ruby` without it, so the clash is rare, but pacman refuses a package that claims another package's file. The launcher command is `ri-desktop`. The `ri` command still comes from "Add `ri` to Terminal", which puts it in `~/.local/bin`.
-- CI publishes it when the AUR key exists, following stable promotions.
+- The app marks the copy as pacman's (`resources/package-type`), so its update dialog says it updates with the system instead of pointing at a newer `.deb`.
+- CI (`.github/workflows/aur.yml`) builds and installs it in an Arch container, and publishes when the AUR key exists, following stable promotions.
 
 Ri's own `ri` command shares its name with Ruby's documentation tool. The installer already makes Ri's win in new terminals. On Omarchy, whose users are often Rails developers with Ruby from `mise`, that matters a little more (section 9).
 
