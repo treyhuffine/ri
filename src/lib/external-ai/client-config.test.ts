@@ -172,7 +172,7 @@ describe('steps by hand', () => {
   it('maps another Ri to its Add MCP server fields', () => {
     const setup = aiClientSetup('ri', team, TOKEN);
     expect(setup.steps.map(step => step.text)).toEqual(['Acme Labs', team.mcpUrl, TOKEN]);
-    expect(setup.steps[0].label).toContain('Settings → Plugins → Add MCP server');
+    expect(setup.steps[0].label).toContain('Settings → Apps → Add MCP server');
     expect(setup.steps[2].label).toContain('Bearer token');
     expect(setup.caveat).toContain('Add and connect');
     expect(aiClientSetup('ri', personal, TOKEN).steps[0].text).toBe('My Ri');

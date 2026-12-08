@@ -20,6 +20,7 @@ import {
 	HOTKEYS, matchesHotkey,
 	PALETTE_COMMANDS,
 	SAVED_RESULTS_COMMAND,
+	appsAliasCommands,
 	THEME_COMMANDS,
 	SEARCH_FILTERS,
 	type PaletteCommand,
@@ -277,7 +278,7 @@ export function SearchOverlay() {
 
           {/* ── Apps: every connected app under Apps, or the ones a search names under All ── */}
           {filter === 'app' && <CommandSearchItems commands={appCommands} query={searchQuery} heading="Apps" empty="No matching apps" onSelect={executeCommand}/>}
-          {filter === 'all' && searchQuery.length > 0 && <CommandSearchItems commands={appCommands} query={searchQuery} heading="Apps" empty={null} onSelect={executeCommand}/>}
+          {filter === 'all' && searchQuery.length > 0 && <CommandSearchItems commands={[...appsAliasCommands(searchQuery), ...appCommands]} query={searchQuery} heading="Apps" empty={null} onSelect={executeCommand}/>}
 
           {/* ── Recent items of this filter (empty query) ── */}
           {searchesRecords && !hasQuery && recentItems.length > 0 && (

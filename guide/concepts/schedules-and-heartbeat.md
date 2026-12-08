@@ -21,7 +21,7 @@ Beside the form, a chat helps you write it. Describe what you want in plain word
 
 Under **Advanced** you can set a time limit, active hours, and what to do if the last run is still going: skip this run, add it to the running chat, or run alongside it.
 
-Each schedule runs on the harness and model you pick in its form. That choice does not change your default model for new chats. Work that reads your email or uses another connected account needs [Connectors](/docs/concepts/connectors). Choose Claude Code, Codex, or OpenCode 2.3 or newer for that work.
+Each schedule runs on the harness and model you pick in its form. That choice does not change your default model for new chats. Work that reads your email or uses another connected account needs a [connected app](/docs/concepts/apps). Choose Claude Code, Codex, or OpenCode 2.3 or newer for that work.
 
 To send one message to a chat at a set time, use [Send later](/docs/concepts/chats) in the chat itself. It arrives as your own message, with its files.
 
@@ -60,7 +60,7 @@ The default instructions:
 
 You don't have to write the instructions yourself. Tell your main chat what to watch for, like "keep an eye on my GitHub issues" or "if a customer writes in, draft me a reply". It adds a line to the instructions and keeps everything else you wrote. Then it tells you the line it added and how often it checks, so you can fix anything it guessed, like which repos to watch.
 
-If the heartbeat is off, asking for a watch turns it on, and your main chat says what else is in the instructions so you can drop anything you don't want. If the line needs an account Ri can't reach yet, it asks you to connect it in [Connectors](/docs/concepts/connectors).
+If the heartbeat is off, asking for a watch turns it on, and your main chat says what else is in the instructions so you can drop anything you don't want. If the line needs an account Ri can't reach yet, it asks you to connect it in [Apps](/docs/concepts/apps).
 
 Whatever you write, the heartbeat always follows a few rules: it never deletes anything, never sends, posts, or shares anything outside Ri, never completes a task for you, starts agent work only when your instructions say to, and stays quiet when nothing needs you. So a line that asks for a reply ends as a draft in your main chat, ready for you to edit and send.
 

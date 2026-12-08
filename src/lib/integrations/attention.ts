@@ -18,7 +18,7 @@ import { managedConfig } from './sources/managed-connections';
 export interface AccountNeedingYou {
   /** The MCP server for a server's account, otherwise the connection. One per account. */
   key: string;
-  /** The service, as Connectors names it ("Gmail", "Todoist", a custom server's name). */
+  /** The service, as its page in Apps names it ("Gmail", "Todoist", a custom server's name). */
   name: string;
   /** Which account, when the service holds one you can tell apart. */
   account?: string;

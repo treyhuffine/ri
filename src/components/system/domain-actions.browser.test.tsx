@@ -30,14 +30,14 @@ beforeAll(async () => {
 afterAll(async () => { await fixture?.close(); });
 
 for (const theme of ['light', 'dark']) for (const width of [360, 390, 900]) {
-  it(`keeps full Plugins labels and touch targets inside the toolbar (${width}px, ${theme})`, async () => {
+  it(`keeps full Apps settings labels and touch targets inside the toolbar (${width}px, ${theme})`, async () => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 945 }, hasTouch: width < 900 });
     try {
       await page.goto(`${fixture.url}/?theme=${theme}`);
       const height = width < 900 ? 40 : 28;
       const toolbar = page.locator('[data-plugin-actions] > div').first();
       const bounds = await toolbar.boundingBox();
-      for (const name of ['Connect a service', 'New skill', 'Add MCP server']) {
+      for (const name of ['Connect an app', 'New skill', 'Add MCP server']) {
         const action = page.getByRole('button', { name, exact: true });
         await expect.poll(() => action.evaluate(el => el.getBoundingClientRect().height)).toBe(height);
         expect(await action.innerText()).toBe(name);

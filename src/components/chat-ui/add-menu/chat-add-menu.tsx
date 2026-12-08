@@ -93,18 +93,18 @@ export function ChatAddMenu({ sessionId, onSendLater, history, ...menu }: Omit<C
 }
 
 /**
- * The kinds worth a row, each opening the `@` menu narrowed to it. Connectors
- * are one row, not one per account: an account's logo, status and access are
- * already what the narrowed list shows, and a Home can hold dozens of them.
- * The other kinds are a chip away in Mention anything.
+ * The kinds worth a row, each opening the `@` menu narrowed to it. Apps are
+ * one row, not one per app or account: an account's logo, status and access
+ * are already what the narrowed list shows, and a Home can hold dozens of
+ * them. The other kinds are a chip away in Mention anything.
  */
 function MentionRows({ sessionId, editor }: {
   sessionId: string;
   editor: RefObject<ChatInputEditorHandle | null>;
 }) {
   const agents = useMentionAgents(useChatCapabilities().coordination !== false);
-  const { data: connectors } = useQuery(trpc.chatSources.search.queryOptions({ chatId: sessionId, query: '', filter: 'connector' }, { enabled: !!sessionId, staleTime: 15_000 }));
-  return <ComposerMentionRows editor={editor} agents={agents.length > 0} connectors={(connectors?.total ?? 0) > 0} />;
+  const { data: apps } = useQuery(trpc.chatSources.search.queryOptions({ chatId: sessionId, query: '', filter: 'app' }, { enabled: !!sessionId, staleTime: 15_000 }));
+  return <ComposerMentionRows editor={editor} agents={agents.length > 0} apps={(apps?.total ?? 0) > 0} />;
 }
 
 function ChatRows({ sessionId, onOpen, onSendLater }: {
@@ -131,7 +131,7 @@ function ChatRows({ sessionId, onOpen, onSendLater }: {
       {personalServices && openPlugins && (
         <>
           <DropdownMenuSeparator />
-          <AddMenuRow icon={Plug} onSelect={openPlugins}>Add plugins</AddMenuRow>
+          <AddMenuRow icon={Plug} onSelect={openPlugins}>Add apps</AddMenuRow>
         </>
       )}
     </>

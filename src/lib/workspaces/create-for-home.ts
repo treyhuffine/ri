@@ -23,7 +23,7 @@ export class WorkspaceCreationError extends Error {
 async function creationPolicy(input: Input, key: RequestKey | null) {
   const authority = q.getHome()?.kind === 'team' ? authorizeTeamExecution(key, { operation: 'configure' }) : null;
   if (authority && input.defaultDeviceId && input.defaultDeviceId !== q.getHome()?.hostDeviceId) throw new q.TeamError('not_allowed', 'Team agents currently run on this server.');
-  if (authority && input.integrationScopes?.length) throw new q.TeamError('not_allowed', 'Connectors are not available in a team.');
+  if (authority && input.integrationScopes?.length) throw new q.TeamError('not_allowed', 'Connected apps are not available in a team.');
   const chosen = input.cwd?.trim() ? path.resolve(/* turbopackIgnore: true */ input.cwd.trim()) : null;
   const extra = [...new Set((input.folders ?? []).map((f) => f.trim()).filter(Boolean).map((f) => path.resolve(/* turbopackIgnore: true */ f)))].filter((f) => f !== chosen);
   try { for (const folder of [...(chosen ? [chosen] : []), ...extra]) assertHomeFolderUsable(folder); }
@@ -31,7 +31,7 @@ async function creationPolicy(input: Input, key: RequestKey | null) {
   let integrationScopes: CreateWorkspaceInput['integrationScopes'] | undefined;
   if (input.integrationScopes !== undefined) {
     const parsed = parseIntegrationScopes(input.integrationScopes);
-    if (!parsed) throw new WorkspaceCreationError(400, 'Provide valid connector scopes and account pins.');
+    if (!parsed) throw new WorkspaceCreationError(400, 'Provide valid app scopes and account pins.');
     const result = await validateIntegrationScopes(parsed);
     if (!result.ok) throw new WorkspaceCreationError(400, result.error);
     integrationScopes = result.scopes;

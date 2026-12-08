@@ -81,7 +81,7 @@ export function pluginSetupHelpMessage(target: PluginSetupHelpTarget): string {
     title = `the ${target.name} plugin`;
     context = { kind: target.kind, id: target.id, name: target.name, docsUrl: setupUrl(target.docsUrl, false), settingsLink: '/?settings=plugins' };
   } else {
-    title = target.tab === 'skills' ? 'skills' : target.tab === 'mcp' ? 'MCP servers' : `plugins and ${INTEGRATION_LABELS.plural.toLowerCase()}`;
+    title = target.tab === 'skills' ? 'skills' : target.tab === 'mcp' ? 'MCP servers' : INTEGRATION_LABELS.plural.toLowerCase();
     context = { kind: target.kind, tab: target.tab, settingsLink: '/?settings=plugins' };
   }
   return [

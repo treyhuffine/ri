@@ -1,7 +1,6 @@
 'use client';
 import { Callout } from '@/components/system/callout';
 
-import { INTEGRATION_LABELS } from '@/constants/integrations';
 import { trpcClient } from '@/lib/trpc/client';
 /**
  * Workspace integrations (docs/integrations-workspace-scoping-spec.md §7). A sticky, per-workspace
@@ -67,10 +66,10 @@ export function WorkspaceIntegrationsSection({ workspaceId }: { workspaceId: str
   return (
     <div className="space-y-3">
       <div>
-        <h3 className="text-sm font-semibold text-foreground">{INTEGRATION_LABELS.plural}</h3>
+        <h4 className="text-[13px] font-medium text-foreground">Connected services</h4>
         <p className="text-[12px] leading-normal text-muted-foreground">
-          Services this agent may use, in its executions and its main chat. The app&apos;s main chat always has every
-          connected service.
+          Gmail, Slack and the other services you connect. Pick which ones this agent may use, in its chats and its
+          main chat. Ri&apos;s main chat always has every one.
         </p>
       </div>
 
@@ -83,7 +82,7 @@ export function WorkspaceIntegrationsSection({ workspaceId }: { workspaceId: str
 
       {loading ? (
         <div className="flex items-center gap-2 py-4 text-xs text-muted-foreground">
-          <Loader2 size={14} className="animate-spin" /> Loading {INTEGRATION_LABELS.plural.toLowerCase()}…
+          <Loader2 size={14} className="animate-spin" /> Loading services…
         </div>
       ) : (
         <IntegrationScopePicker scopes={scopes} onChange={setScopes} disabled={busy} />
@@ -96,7 +95,7 @@ export function WorkspaceIntegrationsSection({ workspaceId }: { workspaceId: str
           variant="primary"
           size="md"
         >
-          {busy ? <Loader2 size={14} className="animate-spin" /> : null} Save {INTEGRATION_LABELS.plural.toLowerCase()}
+          {busy ? <Loader2 size={14} className="animate-spin" /> : null} Save services
         </Button>
         {dirty && !busy && <span className="text-[11px] text-muted-foreground">Unsaved changes</span>}
       </div>

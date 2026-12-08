@@ -415,7 +415,7 @@ it('starts a chat from the phone + sheet with touch rules', async () => {
   try {
     // Start work first, then make a thing, then set up. Search lives in the top bar.
     const choices = await page.getByRole('dialog').getByRole('button').evaluateAll((buttons) => buttons.map((b) => (b as HTMLElement).innerText.split('\n')[0].trim()));
-    expect(choices).toEqual(['New chat', 'Quick capture', 'Task', 'Note', 'Area', 'Connect a service', 'New skill', 'Add MCP server']);
+    expect(choices).toEqual(['New chat', 'Quick capture', 'Task', 'Note', 'Area', 'Connect an app', 'New skill', 'Add MCP server']);
 
     await page.getByRole('button', { name: /New chat/ }).tap();
     await expect.poll(() => page.getByText('Quick capture').count()).toBe(0);

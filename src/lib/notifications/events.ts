@@ -35,7 +35,7 @@ export const EVENT_CATALOG = [
   {
     type: 'integration.approval_required',
     label: 'Approval needed',
-    description: `A ${INTEGRATION_LABELS.singular.toLowerCase()} action needs your approval before it runs.`,
+    description: `An ${INTEGRATION_LABELS.singular.toLowerCase()} action needs your approval before it runs.`,
     routing: 'matrix',
     defaultOn: true,
   },

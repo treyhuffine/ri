@@ -167,7 +167,7 @@ describe('hosted provider connection flow', () => {
   it('keeps legacy saved accounts visible for explicit reconnect or removal', () => {
     const html = render({ provider: { ...provider, mcp: { requiresAuth: true, accounts: [] } }, connections: [connection] });
     expect(html).toContain('Personal');
-    expect(html).toContain('Reconnect this saved account to use the current connector.');
+    expect(html).toContain('Reconnect this saved account to use the current setup.');
     expect(html).toContain('>Reconnect</button>');
     expect(html).toContain('>Disconnect</button>');
     expect(html).toContain('Add account');

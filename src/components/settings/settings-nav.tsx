@@ -109,7 +109,7 @@ export function SettingsNavigation<Id extends string>({
   );
 }
 
-/** Personal settings keep the setup checklist and link Plugins to the Apps library. */
+/** Personal settings keep the setup checklist and link Apps (the `plugins` section) to the Apps library. */
 export function SettingsNav({ active, onSelect, getStarted }: {
   active: SectionId;
   onSelect: (id: SectionId) => void;

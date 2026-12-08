@@ -53,23 +53,38 @@ export interface MentionKind {
    * Issues and PRs answer to either (`is`, `pr`).
    */
   names: readonly string[]
+  /**
+   * False for a kind you can still type but that has no chip, hint or
+   * suggestion of its own: `connector:` narrows to connected accounts, which
+   * the Apps chip already lists, since every service is an app.
+   */
+  chip?: false
 }
 
 /**
  * The kinds the picker narrows to, in the order their chips show. `task:`
  * reads like the `[[task:id]]` markers chips become, and `#` is GitHub's
- * own syntax for issues and pull requests alike. `app:` lists every app and
- * connector a chat can use, `connector:` only connected accounts.
+ * own syntax for issues and pull requests alike. `app:` lists every app a
+ * chat can use, connected services included, and `connector:` (no chip,
+ * kept for anyone who learned it) only connected accounts.
  */
 export const MENTION_KINDS: readonly MentionKind[] = [
   { filter: 'task', label: 'Tasks', prefix: 'task:', names: ['tasks'] },
   { filter: 'note', label: 'Notes', prefix: 'note:', names: ['notes'] },
   { filter: 'agent', label: 'Agents', prefix: 'agent:', names: ['agents'] },
   { filter: 'app', label: 'Apps', prefix: 'app:', names: ['apps'] },
-  { filter: 'connector', label: 'Connectors', prefix: 'connector:', names: ['connectors'] },
+  { filter: 'connector', label: 'Connected services', prefix: 'connector:', names: ['connectors'], chip: false },
   { filter: 'file', label: 'Files', prefix: 'file:', names: ['files'] },
   { filter: 'github', label: 'Issues & PRs', prefix: GITHUB_QUERY_PREFIX, names: ['issues', 'prs'] },
 ]
+
+/** The kinds with a chip of their own, in order. */
+export const CHIP_KINDS: readonly MentionKind[] = MENTION_KINDS.filter((kind) => kind.chip !== false)
+
+/** The chip that stands for a filter: a kind without one shows under the chip that lists it. */
+export function chipFilter(filter: MentionFilter | null): MentionFilter | null {
+  return filter === 'connector' ? 'app' : filter
+}
 
 export function mentionKind(filter: MentionFilter): MentionKind {
   const kind = MENTION_KINDS.find((k) => k.filter === filter)
@@ -131,11 +146,10 @@ export const KIND_SUGGESTION_MIN_LENGTH = 2
 export function kindSuggestions(query: string): FilterMentionItem[] {
   const q = query.toLowerCase()
   if (q.length < KIND_SUGGESTION_MIN_LENGTH || !/^[a-z]+$/.test(q)) return []
-  return MENTION_KINDS.filter((kind) => kind.names.some((name) => name.startsWith(q))).map((kind) => ({
-    kind: 'filter',
-    filter: kind.filter,
-    query: '',
-  }))
+  // A kind without a chip offers the chip that lists it (`connect` offers Apps).
+  const filters = MENTION_KINDS.filter((kind) => kind.names.some((name) => name.startsWith(q)))
+    .map((kind) => (kind.chip === false ? chipFilter(kind.filter) : kind.filter))
+  return [...new Set(filters)].flatMap((filter) => (filter ? [{ kind: 'filter' as const, filter, query: '' }] : []))
 }
 
 /**

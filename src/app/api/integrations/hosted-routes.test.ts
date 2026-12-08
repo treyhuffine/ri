@@ -209,7 +209,7 @@ describe('hosted connect route', () => {
     mocked.begin.mockClear();
     const changed = await connect(request('connect', { providerId: 'twitter', authConfigId: 'twitter-app' }));
     expect(changed.status).toBe(400);
-    expect(await changed.json()).toEqual({ error: 'Disconnect this connector before changing its OAuth app.' });
+    expect(await changed.json()).toEqual({ error: 'Disconnect this account before changing its OAuth app.' });
     expect(mocked.begin).not.toHaveBeenCalled();
     expect(await servers.getOAuthState(original.id)).toMatchObject({ tokens: { access_token: 'personal-token' } });
   });
@@ -434,7 +434,7 @@ describe('hosted direct connection flow', () => {
       endpointId: 'us', fields: { token: 'replacement-token' },
     }));
     expect(switched.status).toBe(400);
-    expect(await switched.json()).toEqual({ error: 'Disconnect this connector before changing its region or instance.' });
+    expect(await switched.json()).toEqual({ error: 'Disconnect this app before changing its region or instance.' });
     expect(servers.get(original.id)?.url).toBe('https://mcp.smartsheet.eu');
     expect(await servers.openSecret(original.id)).toBe('europe-token');
     expect(mocked.runtime).not.toHaveBeenCalled();
@@ -516,7 +516,7 @@ describe('hosted direct connection flow', () => {
 it.each(oauthProviderIds.filter(id => !getHostedMcpProvider(id)?.tokenAuth))('rejects pasted %s tokens before constructing a runtime or credential', async (providerId) => {
   const response = await connectDirect(request('connectDirect', { providerId, fields: { apiKey: 'legacy-token' } }));
   expect(response.status).toBe(400);
-  expect(await response.json()).toEqual({ error: 'This connector uses browser sign-in. Connect it from Settings.' });
+  expect(await response.json()).toEqual({ error: 'This app uses browser sign-in. Connect it from Settings.' });
   expect(mocked.runtime).not.toHaveBeenCalled();
   expect(mocked.buildCredential).not.toHaveBeenCalled();
   expect(servers.list()).toHaveLength(0);
@@ -788,7 +788,7 @@ describe('hosted account selection routes', () => {
     mocked.begin.mockClear();
     const mismatched = await connect(request('connect', { providerId: 'twitter', serverId: work.id, authConfigId: personal.authConfigId }));
     expect(mismatched.status).toBe(400);
-    expect(await mismatched.json()).toEqual({ error: 'Disconnect this connector before changing its OAuth app.' });
+    expect(await mismatched.json()).toEqual({ error: 'Disconnect this account before changing its OAuth app.' });
     expect(mocked.begin).not.toHaveBeenCalled();
     expect(servers.get(personal.id)?.authConfigId).toBe('twitter-app');
     expect(servers.get(work.id)?.authConfigId).toBe('work-app');

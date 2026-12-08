@@ -11,7 +11,7 @@ export const NOTIFICATION_HISTORY_STATUS_LABELS = {
   queued: 'Queued', sent: 'Sent', failed: 'Failed', uncertain: 'Uncertain', expired: 'Expired', skipped: 'Skipped',
 } satisfies Record<NotificationHistoryStatus, string>;
 export const NOTIFICATION_HISTORY_CHANNEL_LABELS = {
-  desktop: 'Desktop', web_push: 'Browser push', telegram: 'Telegram', in_app: 'In-app', integration: INTEGRATION_LABELS.singular, unknown: 'Unavailable channel',
+  desktop: 'Desktop', web_push: 'Browser push', telegram: 'Telegram', in_app: 'In-app', integration: `Connected ${INTEGRATION_LABELS.singular.toLowerCase()}`, unknown: 'Unavailable channel',
 } satisfies Record<NotificationHistoryChannelType, string>;
 
 /** Deliberately omit event bodies, links, credentials, receipts and raw errors. */

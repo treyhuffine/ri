@@ -32,7 +32,7 @@ In a terminal, `ri backup places` lists what Ri can see, `ri backup add` followe
 
 ## Keep your backups private
 
-A backup is a full copy of your Home, sign-ins included. That's how a restore brings back your Connectors, your paired devices, and your teams. It also means that anyone who can open a backup can read what's in it and use those accounts. Choose places only you can open.
+A backup is a full copy of your Home, sign-ins included. That's how a restore brings back your connected apps, your paired devices, and your teams. It also means that anyone who can open a backup can read what's in it and use those accounts. Choose places only you can open.
 
 The place you choose is what protects a backup:
 
@@ -74,7 +74,7 @@ If you restored onto a new computer, your phone and other devices need its addre
 
 ### If an older backup's sign-ins are locked
 
-For a while, Ri locked the sign-ins inside each backup with a recovery key. If you restore one of those, Ri says they were left out. Everything else is restored, and you can reconnect your Connectors, pair your devices, and join your teams again.
+For a while, Ri locked the sign-ins inside each backup with a recovery key. If you restore one of those, Ri says they were left out. Everything else is restored, and you can reconnect your apps, pair your devices, and join your teams again.
 
 To bring the sign-ins back too, you need the key. If the Home that made the backup still runs, `ri backup recovery-key` shows it there. Import the backup into an empty folder, with `--recovery-key` and the key at the end.
 

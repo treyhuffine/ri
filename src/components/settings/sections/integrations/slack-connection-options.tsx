@@ -4,7 +4,6 @@ import { Card } from '@/components/system/card';
 import { MessageSquare } from 'lucide-react';
 import { Button } from '@/components/system/button';
 import { openSettings } from '@/components/settings/settings-store';
-import { INTEGRATION_LABELS } from '@/constants/integrations';
 
 /** Both Slack capabilities remain discoverable before and after account authorization. */
 export function SlackConnectionOptions({ disabled = false }: { disabled?: boolean }) {
@@ -19,6 +18,6 @@ export function SlackConnectionOptions({ disabled = false }: { disabled?: boolea
       variant="secondary"
       size="sm"
     ><MessageSquare size={14} /> Add your agent to Slack</Button>
-    <p className="text-xs text-muted-foreground">{`The account ${INTEGRATION_LABELS.singular} below lets Ri search, read and send as you. One Slack app can support both, with separate permissions. You can connect either capability on its own.`}</p>
+    <p className="text-xs text-muted-foreground">{`The account connection below lets Ri search, read and send as you. One Slack app can support both, with separate permissions. You can connect either capability on its own.`}</p>
   </Card>;
 }

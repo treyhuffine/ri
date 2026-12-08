@@ -13,6 +13,7 @@ import { EmojiPicker } from '@/components/shared/emoji-picker';
 import { useConfirm } from '@/components/system/confirm-dialog';
 import { Switch } from '@/components/ui/switch';
 import { FilesToCopySection } from '@/components/workspaces/files-to-copy-section';
+import { INTEGRATION_LABELS } from '@/constants/integrations';
 import { WorkspaceIntegrationsSection } from '@/components/workspaces/workspace-integrations-section';
 import { WorkspaceAppsSection } from '@/components/workspaces/workspace-apps-section';
 import { WorktreeScriptsSection } from '@/components/workspaces/worktree-scripts-section';
@@ -439,9 +440,14 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
             {form.reviewBeforeHandoff === true && !resultCapabilities?.aiReviewEnabled && <p className="text-xs text-muted-foreground">This preference is saved, but automatic reviews wait until handoffs and reviews by another agent are on in settings.</p>}
           </Section>
 
-          {personalTools && <WorkspaceIntegrationsSection workspaceId={workspace.id} />}
-
-          {personalTools && <WorkspaceAppsSection workspaceId={workspace.id} workspaceName={workspace.name} />}
+          {/* One Apps section: every service is an app (docs/integrations-naming.md). Connected services and
+              the person's own apps keep their own controls, since an agent's access to each works differently. */}
+          {personalTools && <Section title={INTEGRATION_LABELS.plural}>
+            <div className="space-y-5">
+              <WorkspaceIntegrationsSection workspaceId={workspace.id} />
+              <WorkspaceAppsSection workspaceId={workspace.id} workspaceName={workspace.name} />
+            </div>
+          </Section>}
 
           {personalTools && <Section title="Browser">
             <label className="flex items-start justify-between gap-3 cursor-pointer">

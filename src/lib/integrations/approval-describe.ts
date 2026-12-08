@@ -346,5 +346,5 @@ export function approvalNote(decision: ApprovalDecision, calls: readonly NoteCal
     if (n > NOTE_MAX_CALLS) listed.push(`- …and ${n - NOTE_MAX_CALLS} more`);
     blocks.push([sentence, ...listed].join('\n'));
   }
-  return `[${INTEGRATION_LABELS.singular} approval, from the app on the user's behalf]\n\n${blocks.join('\n\n')}`;
+  return `[${INTEGRATION_LABELS.singular} approval, from Ri on the user's behalf]\n\n${blocks.join('\n\n')}`;
 }

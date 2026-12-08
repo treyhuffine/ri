@@ -64,9 +64,9 @@ export function WorkspaceAppsSection({ workspaceId, workspaceName }: { workspace
   return (
     <div className="space-y-3">
       <div>
-        <h3 className="text-sm font-semibold text-foreground">Apps</h3>
+        <h4 className="text-[13px] font-medium text-foreground">Your own apps</h4>
         <p className="text-[12px] leading-normal text-muted-foreground">
-          Your personal apps this agent may use. Each one asks what this agent may see.
+          Apps you built or added to Ri that this agent may use. Each one asks what this agent may see.
         </p>
       </div>
 

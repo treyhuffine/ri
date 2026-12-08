@@ -51,7 +51,7 @@ export function PluginsSection() {
             variant="secondary"
             size={actionSize}
           >
-            <Plus size={12} /> Connect a service
+            <Plus size={12} /> Connect an app
           </Button>
           <NewSkillButton size={actionSize} />
           <Button
@@ -64,7 +64,7 @@ export function PluginsSection() {
         </div>
         <SegmentedList
           options={TABS}
-          ariaLabel="Plugins"
+          ariaLabel="Apps and skills"
           size={actionSize === 'touch' ? 'touch' : 'compact'}
         />
       </div>

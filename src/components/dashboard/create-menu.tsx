@@ -157,7 +157,7 @@ export function CreateMenu() {
           {!team && <><div className="h-px bg-border my-1" />
           <MenuAction type="button" onClick={() => { setOpen(false); openSettings('plugins', { anchor: PLUGIN_CREATE_ANCHORS.connectService }); }}
             className="flex w-full items-center gap-2.5 text-left">
-            <Plus size={15} className="shrink-0 text-muted-foreground" /> Connect a service
+            <Plus size={15} className="shrink-0 text-muted-foreground" /> Connect an app
           </MenuAction>
           <MenuAction type="button" disabled={newSkill.isPending} onClick={() => { setOpen(false); newSkill.start(); }}
             className="flex w-full items-center gap-2.5 text-left">

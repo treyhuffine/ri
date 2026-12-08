@@ -174,16 +174,18 @@ it('shows one grouped library, visible creation buttons and discovery at desktop
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   try {
     const library = page.getByRole('region', { name: 'Your library', exact: true });
-    expect(await page.getByRole('button', { name: 'Connect a service', exact: true }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'Connect an app', exact: true }).count()).toBe(0);
     expect(await page.getByRole('group', {name:'Discover types'}).getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed')).toBe('true');
-    for (const label of ['Apps', 'Connectors', 'Skills']) await library.getByRole('heading', { name: label, exact: true }).waitFor();
-    await library.getByRole('region', { name: 'Your connectors', exact: true }).getByRole('button', { name: 'Manage connection Company data', exact: true }).waitFor();
+    // Every service is an app: one Apps group holds connected services beside apps with screens.
+    for (const label of ['Apps', 'Skills']) await library.getByRole('heading', { name: label, exact: true }).waitFor();
+    expect(await library.getByRole('heading', { name: 'Connectors', exact: true }).count()).toBe(0);
+    await library.getByRole('region', { name: 'Your apps', exact: true }).getByRole('button', { name: 'Manage connection Company data', exact: true }).waitFor();
     await library.getByRole('region', { name: 'Your skills', exact: true }).getByRole('button', { name: 'Edit skill Private workflow', exact: true }).waitFor();
     for (const width of [1440, 900, 390, 360, 320]) {
       await page.setViewportSize({ width, height: 1000 });
       for (const label of ['New skill', 'Add MCP server']) expect(await page.getByRole('button', { name: label, exact: true }).isVisible()).toBe(true);
       const tabs = library.getByRole('group', { name: 'Filter your library' });
-      for (const label of ['All', 'Apps', 'Connectors', 'Skills']) {
+      for (const label of ['All', 'Apps', 'Skills']) {
         const tab = tabs.getByRole('button', { name: label, exact: true });
         expect(await tab.isVisible()).toBe(true);
         expect(await tab.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
@@ -277,7 +279,7 @@ it('keeps browsing context through connector setup and opens apps and skills in 
   } finally { await page.close(); }
 });
 
-it('opens where the rail\'s Connect accounts points: Connectors, or the one page that fixes an account', async () => {
+it('opens where the rail\'s Connect accounts points: Apps as it opens, or the one page that fixes an account', async () => {
   // Gmail through Composio, signed out: Connect accounts sends `?application=gmail`.
   (responses['integrations.connectionsGet'] as { connections: unknown[] }).connections.push({ id: 'cmpabcd-work', providerId: 'cmpabcd_gmail', accountId: 'work',
     email: 'mail@example.test', status: 'needs_reauth', scopes: [], config: { managed: true, sourceId: 'cmpabcd', applicationId: 'gmail' } });
@@ -285,11 +287,19 @@ it('opens where the rail\'s Connect accounts points: Connectors, or the one page
     sourceId: 'cmpabcd', sourceKind: 'composio', sourceLabel: 'Composio', sourceEnabled: true, verifiedEmail: 'mail@example.test', label: null, status: 'needs_reauth', calendarUse: null, connectedAt: '2026-01-01' }];
   responses['integrationSources.overview'] = { sources: [] };
   const errors: string[] = [];
-  // Nothing waiting: Discover on Connectors, the services you can sign in to.
-  let page = await open('?filter=Connectors');
+  // Nothing waiting: Apps as it opens, where Discover lists the services you can sign in to.
+  let page = await open();
   try {
     const types = page.getByRole('group', { name: 'Discover types' });
-    expect(await types.getByRole('button', { name: 'Connectors', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    expect(await types.getByRole('button', { name: 'All', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    expect(await types.getByRole('button', { name: 'Connectors', exact: true }).count()).toBe(0);
+    await page.getByRole('button', { name: 'Connect Linear', exact: true }).waitFor();
+  } finally { await page.close(); }
+  // A saved link from when Connectors had its own type opens on Apps.
+  page = await open('?filter=Connectors');
+  try {
+    const types = page.getByRole('group', { name: 'Discover types' });
+    expect(await types.getByRole('button', { name: 'Apps', exact: true }).getAttribute('aria-pressed')).toBe('true');
     await page.getByRole('button', { name: 'Connect Linear', exact: true }).waitFor();
   } finally { await page.close(); }
   // One account waiting: its page beside the library, which marks it.
@@ -316,7 +326,7 @@ it('routes each visible creation button to its real workflow', async () => {
   try {
     await page.getByRole('button', { name: 'New skill', exact: true }).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { actions: string[][] }).actions)).toContainEqual(['skill', 'draft:new-skill']);
-    await page.getByRole('region', { name: 'Discover and details', exact: true }).getByRole('button', { name: 'Connectors', exact: true }).click();
+    await page.getByRole('region', { name: 'Discover and details', exact: true }).getByRole('button', { name: 'Apps', exact: true }).click();
     await page.getByRole('button', { name: 'Connect Linear', exact: true }).waitFor();
     expect(await page.getByRole('region', { name: 'Your skills', exact: true }).getByRole('button', { name: 'Edit skill Private workflow', exact: true }).isVisible()).toBe(true);
     await page.getByRole('button', { name: 'Add MCP server', exact: true }).click();
@@ -382,8 +392,8 @@ it('handles an empty library and recovers a failed source without blocking disco
       expect(await page.getByText('No skills yet.', { exact: true }).isVisible()).toBe(false);
     } finally { releaseRetry(); }
     await page.locator('[data-apps-library][aria-busy="false"]').waitFor();
-    for (const label of ['No apps yet. Find one in Discover, or make one with New app.', 'No connectors yet.', 'No skills yet.']) expect(await page.getByText(label, { exact: true }).isVisible()).toBe(true);
-    await page.getByRole('region', { name: 'Discover and details', exact: true }).getByRole('button', { name: 'Connectors', exact: true }).click();
+    for (const label of ['No apps yet. Find one in Discover, or make one with New app.', 'No skills yet.']) expect(await page.getByText(label, { exact: true }).isVisible()).toBe(true);
+    await page.getByRole('region', { name: 'Discover and details', exact: true }).getByRole('button', { name: 'Apps', exact: true }).click();
     await page.getByRole('button', { name: 'Connect Linear', exact: true }).waitFor();
   } finally { await page.close(); }
 });
@@ -409,7 +419,7 @@ it('opens Discover with familiar services above the goals, each listed once', as
     expect((await popular.boundingBox())!.y).toBeLessThan((await goals.boundingBox())!.y);
     expect(await discover.getByRole('button', { name: 'Connect Slack', exact: true }).count()).toBe(1);
     // A search or a type lists everything that matches, with no Popular section.
-    await discover.getByRole('button', { name: 'Connectors', exact: true }).click();
+    await discover.getByRole('button', { name: 'Apps', exact: true }).click();
     expect(await discover.getByRole('region', { name: 'Popular', exact: true }).count()).toBe(0);
     expect(await discover.getByRole('button', { name: 'Connect Slack', exact: true }).count()).toBe(1);
   } finally { await page.close(); }
@@ -432,7 +442,6 @@ it('loads rows and cards in place without moving the header or discovery content
       const screen = page.locator('[data-apps-library]');
       await screen.getByRole('status', { name: 'Loading catalog', exact: true }).waitFor();
       await screen.getByRole('status', { name: 'Loading apps', exact: true }).waitFor();
-      await screen.getByRole('status', { name: 'Loading connectors', exact: true }).waitFor();
       await screen.getByRole('button', { name: 'Edit skill Private workflow', exact: true }).waitFor();
       await page.evaluate(() => document.fonts.ready);
       expect(await screen.getAttribute('aria-busy')).toBe('true');
@@ -463,7 +472,7 @@ it('shows the entire discovery catalog and filtered results without a Show more 
     expect(await discover.getByRole('article').count()).toBe(33);
     expect(await discover.getByRole('button', { name: 'Connect Service 27', exact: true }).count()).toBe(1);
     expect(await discover.getByRole('button', { name: /^Show more/ }).count()).toBe(0);
-    await discover.getByRole('button', { name: 'Connectors', exact: true }).click();
+    await discover.getByRole('button', { name: 'Apps', exact: true }).click();
     expect(await discover.getByRole('article').count()).toBe(30);
     await page.getByRole('searchbox', { name: 'Search additions' }).fill('Service 27');
     expect(await discover.getByRole('article').count()).toBe(1);
@@ -484,12 +493,12 @@ it('filters the library independently, including drafts, with keyboard and histo
     const discover = page.getByRole('region', { name: 'Discover and details', exact: true });
     const catalogBefore = await discover.getByRole('article').evaluateAll(elements => elements.map(element => element.getAttribute('data-item')));
     await tabs.getByRole('button', { name: 'Apps', exact: true }).click();
-    expect(await library.locator('[data-item]').count()).toBe(1);
+    // Apps holds the app with screens and the connected services, the one with screens first.
+    expect(await library.locator('[data-item]').count()).toBe(3);
     expect(await library.getByRole('button', { name: 'Open Receipts', exact: true }).count()).toBe(1);
-    expect(await library.getByRole('region', { name: 'In progress', exact: true }).count()).toBe(0);
-    await tabs.getByRole('button', { name: 'Connectors', exact: true }).click();
-    expect(await library.locator('[data-item]').count()).toBe(2);
+    expect(await library.locator('[data-item]').first().getAttribute('data-item')).toBe('mcp:receipts');
     expect(await library.getByRole('button', { name: 'Manage connection Company data', exact: true }).count()).toBe(1);
+    expect(await library.getByRole('region', { name: 'In progress', exact: true }).count()).toBe(0);
     await tabs.getByRole('button', { name: 'Skills', exact: true }).click();
     expect(await library.locator('[data-item]').count()).toBe(2);
     expect(await library.getByRole('button', { name: 'Continue setup Working draft', exact: true }).count()).toBe(1);
@@ -499,15 +508,15 @@ it('filters the library independently, including drafts, with keyboard and histo
     await page.locator('[data-apps-library][aria-busy="false"]').waitFor();
     expect(await tabs.getByRole('button', { name: 'Skills', exact: true }).getAttribute('aria-pressed')).toBe('true');
     await page.goBack();
-    await expect.poll(() => tabs.getByRole('button', { name: 'Connectors', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    await expect.poll(() => tabs.getByRole('button', { name: 'Apps', exact: true }).getAttribute('aria-pressed')).toBe('true');
     await discover.getByRole('button', { name: 'Skills', exact: true }).click();
-    expect(await library.locator('[data-item]').count()).toBe(2);
-    expect(await tabs.getByRole('button', { name: 'Connectors', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    expect(await library.locator('[data-item]').count()).toBe(3);
+    expect(await tabs.getByRole('button', { name: 'Apps', exact: true }).getAttribute('aria-pressed')).toBe('true');
     await page.getByRole('searchbox', { name: 'Search additions' }).fill('Company');
     expect(await library.locator('[data-item]').count()).toBe(1);
     await page.getByRole('button', { name: 'Clear search', exact: true }).click();
-    expect(await library.locator('[data-item]').count()).toBe(2);
-    await tabs.getByRole('button', { name: 'Connectors', exact: true }).focus();
+    expect(await library.locator('[data-item]').count()).toBe(3);
+    await tabs.getByRole('button', { name: 'Apps', exact: true }).focus();
     await page.keyboard.press('Home');
     await expect.poll(() => tabs.getByRole('button', {name:'All',exact:true}).evaluate(el=>el===document.activeElement)).toBe(true);
     await page.keyboard.press('Space');

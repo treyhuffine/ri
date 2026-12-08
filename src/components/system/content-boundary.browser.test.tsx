@@ -15,7 +15,7 @@ beforeAll(async () => {
     const params=new URLSearchParams(location.search);
     document.documentElement.classList.toggle('dark',params.get('theme')==='dark');
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
-    createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TipProvider>{params.has('create')?<main><VerbRow icon={MessageSquarePlus} label="New chat" hint="Put an agent to work" onClick={()=>{}}/><ThingTile icon={CheckSquare} label="Task" onClick={()=>{}}/><div className="grid"><SetupRow label="Connect a service" onClick={()=>{}}/></div></main>:<RunsPage/>}</TipProvider></QueryClientProvider>);
+    createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TipProvider>{params.has('create')?<main><VerbRow icon={MessageSquarePlus} label="New chat" hint="Put an agent to work" onClick={()=>{}}/><ThingTile icon={CheckSquare} label="Task" onClick={()=>{}}/><div className="grid"><SetupRow label="Connect an app" onClick={()=>{}}/></div></main>:<RunsPage/>}</TipProvider></QueryClientProvider>);
   `, [{ name: 'synthetic-page-data', setup(build) {
     // Expose the existing presentation helpers without mounting unrelated data hooks.
     build.onLoad({ filter: /mobile-create-sheet\.tsx$/ }, args => ({ loader: 'tsx', resolveDir: path.dirname(args.path), contents: fs.readFileSync(args.path, 'utf8') + '\nexport {VerbRow, ThingTile, SetupRow};' }));
@@ -56,7 +56,7 @@ for (const theme of ['light', 'dark']) for (const width of [360, 900]) {
       })).toBe(true);
       expect(await choice.evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(60);
       // The setup rows are menu rows, so their icon sits at the menu-row inset.
-      expect(await page.getByRole('button', { name: 'Connect a service', exact: true }).evaluate(el => Math.round(el.querySelector('svg')!.getBoundingClientRect().left - el.getBoundingClientRect().left))).toBe(12);
+      expect(await page.getByRole('button', { name: 'Connect an app', exact: true }).evaluate(el => Math.round(el.querySelector('svg')!.getBoundingClientRect().left - el.getBoundingClientRect().left))).toBe(12);
       await page.keyboard.press('Tab');await choice.focus();
       expect(await choice.evaluate(el => getComputedStyle(el).outlineWidth)).toBe('2px');
     } finally { await page.close(); }

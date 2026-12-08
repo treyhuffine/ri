@@ -143,8 +143,8 @@ it('stays quiet while every account works', async () => {
     expect(await strip(page).getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual(['Feedback & bugs', 'Settings']);
     await page.screenshot({ path: '/tmp/ri-rail-footer-quiet.png' });
     await connect.click();
-    // Apps, with Discover on Connectors, since connecting one is what the button says.
-    expect(await views(page)).toEqual([apps({ filter: 'Connectors' })]);
+    // Apps as it opens, where Discover leads with the services most people connect.
+    expect(await views(page)).toEqual([apps({})]);
     expect(await settings(page)).toBe('closed');
   } finally {
     await page.close();
