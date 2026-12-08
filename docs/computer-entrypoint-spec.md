@@ -224,7 +224,7 @@ Built in [dynamismlabs/ri#129](https://github.com/dynamismlabs/ri/pull/129), rev
 - `ri-bin` repackages the stable release's `.deb` for `x86_64` and `aarch64`. pacman owns the app. The Ri inside keeps updating itself, as with the `.deb`.
 - No `/usr/bin/ri`, which on Arch belongs to `ruby-rdoc`. The launcher command is `ri-desktop`. The `ri` command comes from "Add `ri` to Terminal", which puts it in `~/.local/bin`.
 - The app knows it was installed this way (`resources/package-type`), and its update dialog points to the AUR helper. `pacman -Syu` alone doesn't update AUR packages.
-- CI builds and installs it in an Arch container. It publishes only from main, through a protected key, after the real window has opened on Arch and `aarch64` has installed in the Try Omarchy VM.
+- On every change, CI builds and installs it in an Arch container and opens its real window as an ordinary user, with Chromium's sandbox on, under X on x86_64. It keeps a picture of the window. It publishes only from main, through the protected `aur` environment that holds the key. CI can't install `aarch64` or open the window under Wayland, so a person does that once in the Try Omarchy VM before the key is added.
 
 ## 11. Order of work
 
