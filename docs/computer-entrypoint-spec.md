@@ -1,23 +1,23 @@
 # Ri as the entrypoint to the computer
 
-**Status:** proposal, 2026-12-07. These are ideas and recommendations, not approved decisions. Trey asked for the decisions to be made so the shape is concrete, and said they are not final approval. Every item marked **Proposed** gives its reason and can change. Nothing here is built except what is named as existing. Section 9 lists the open questions.
+**Status:** proposal, first written 2026-12-07, revised 2026-12-08 after three reviews (Ri results `081bbe5e`, `60a3e22b` and the review of both, `7b900057`). These are ideas and recommendations, not approved decisions. Trey asked for the decisions to be made so the shape is concrete, and said they are not final approval. Every item marked **Proposed** gives its reason and can change. Nothing here is built except what is named as existing. Section 12 lists the open questions.
 
-**Goal:** Ri is where a person starts everything on their computer: opening an app, finding a file, changing a setting, asking for work. A person spends most of their time (the working number is 90%) in Ri, and drops into other apps when the work needs them. On Linux, Ri becomes part of the operating system, starting with the session and owning the launcher. On a Mac and Windows, it is the same entrypoint as an app.
+**Goal:** Ri is where a person starts things on their computer: asking for work, capturing a thought, finding their work, opening an app. On Linux, Ri becomes part of the operating system, starting with the session and owning a key. On a Mac and Windows, it is the same entrypoint as an app. The long-run hypothesis is that a person spends most of their working time (the working number is 90%) in Ri. That number is a hypothesis to test, not the measure of success (section 3).
 
-This spec covers the entrypoint itself, how Ri learns the computer it runs on, notifications as a capture source, and how Ri becomes part of Omarchy without forking it. The Arch package is on its own branch (section 7).
+**The first step is small on purpose.** The reviews agreed: build a thin entrypoint first and measure it, before any file index, window list or system toggle. A full launcher competes with Spotlight, Raycast and Omarchy's own menu on breadth, where Ri has no edge. The part that is Ri's own (capture, asking, delegating, finding work) goes first.
 
 ## 1. Why
 
 The direction is where the whole industry is going. Microsoft is rebuilding Windows around agents, with an on-device registry of MCP connectors and an agent workspace. Omarchy 4.6 (December 2026) shipped an agents panel with local models and subscriptions in one place. Being right about this direction is not an edge by itself. Ri's edge is where it is positioned differently.
 
 - **Ri is the user-owned control plane.** The vision says the OS and model vendors will own general assistants, and that Ri's defensible place is the neutral, local, user-owned layer ([philosophy-and-vision.md](philosophy-and-vision.md) section 9). Linux is the only OS the user owns. "The agentic computer you own" is the clearest form of that story.
-- **Linux is the most legible OS for an agent.** Almost everything is a plain-text config file or a command (`nmcli`, `systemctl`, `hyprctl`, Omarchy's own `omarchy` commands). An agent can run the whole computer. A Mac keeps much of it behind settings screens and permission prompts.
-- **The OS is the capture front door.** Capture is step 2 of the Horizon 1 plan, and today it means one connector per source. As part of the OS, Ri can hear every app at once through the desktop's notifications (section 5). A Mac app cannot.
-- **Snapshots make broad autonomy safe.** Omarchy already snapshots the system with Btrfs and Snapper before each update and boots back into an older snapshot from the Limine menu. A snapshot before an agent's system change makes the whole computer undoable, which fits Ri's review and undo thesis.
+- **Linux is the most legible OS for an agent.** Almost everything is a plain-text config file or a command (`nmcli`, `systemctl`, `hyprctl`, Omarchy's own `omarchy` commands). A Mac keeps much of it behind settings screens and permission prompts.
+- **The OS could be the capture front door.** As part of the OS, Ri could hear every app at once through the desktop's notifications. This pillar depends on section 8, which is parked, so it can't justify scope yet.
+- **Snapshots make some changes recoverable.** Omarchy snapshots its system folder with Btrfs and Snapper before each update and can boot an older snapshot. That covers system files only, not the home folder and not anything sent outside the computer (section 6.2). It helps, and it is not an undo for the whole computer.
 
-What it still costs, and what this spec does not hide:
+What it still costs:
 
-- **Install friction.** Replacing someone's OS is the hardest install there is. Most likely Ri users are on Macs. So the entrypoint is built in the desktop app first and works everywhere, and the OS integration is something a person adds, not the front door.
+- **Install friction.** Replacing someone's OS is the hardest install there is. Most likely Ri users are on Macs. So the entrypoint is built in the desktop app first, and the OS integration is something a person adds.
 - **Hardware.** A distribution owns graphics drivers, wifi, sleep and breakage from rolling updates. Following Omarchy carries that cost through Omarchy's own work. Forking would move it to us.
 
 ## 2. What this is not
@@ -25,129 +25,168 @@ What it still costs, and what this spec does not hide:
 | Not this | Why not |
 | --- | --- |
 | A fork of Omarchy or another distribution | Omarchy changes fastest in exactly the parts Ri would touch (its shell, its agents panel). A fork means a merge fight on every release and owning the hardware. An add-on plus upstream changes gets the same result. |
-| Ri running on an OS as one app among many | The point is that Ri is the session and the launcher, and that the OS feeds it. |
-| A headless box in a closet | That is the always-on server case, already covered by [always-on-spec.md](always-on-spec.md). Here a person sits at the computer, so first run, sign-in and the agent browser all happen on its screen. |
-| An OS MCP server built up front | Every harness already has a shell, and Linux already has a command for everything. A few Ri actions with approval cards come later only where an approval is needed (section 3.6). |
+| A replacement for Spotlight or Raycast, first | Breadth there is not Ri's edge. App opening is in the first step because it is cheap and deterministic. Files, windows and toggles wait for evidence (section 3). |
+| A headless box in a closet | That is the always-on server case, already covered by [always-on-spec.md](always-on-spec.md). Here a person sits at the computer. |
+| An OS MCP server built up front | Every harness already has a shell. What is missing is an enforced approval for system changes (section 6), not another way to run commands. |
 
-## 3. The entrypoint
+## 3. The first experiment
 
-### 3.1 One box
+### 3.1 What's in and what waits
 
-Today Ri has four ways in that overlap: ⌘K search (`src/components/shared/search-palette.tsx`, with its filter row), Quick Capture (⌘⇧K, `src/components/dashboard/quick-capture-modal.tsx`), a voice chat (⌘J) and, outside Ri, whatever launcher the OS has.
+| In the first step | Waits for evidence |
+| --- | --- |
+| Summon from anywhere with one key | A file index (Spotlight, `plocate`) |
+| Capture that is saved before any model runs | Lists of open windows |
+| Ask Ri, which hands off to the main chat | OS toggles (volume, wifi, dark mode) |
+| Find Ri's own work: tasks, notes, and new work to add chats and agents | Frecency across everything on the computer |
+| Open an installed app, deterministically | System changes from the box (section 6) |
 
-**Proposed:** one box. The system-wide shortcut opens the same ⌘K box from anywhere on the computer. Quick Capture and voice become ways into that box, not separate surfaces. Reason: one place to start is the whole idea, and two boxes mean a choice every time.
+### 3.2 How we know it works
 
-### 3.2 What Enter does when nothing matches
+"Time spent in Ri" is the wrong measure. A designer working well in a design app might need Ri for five minutes. **Proposed** measures, counted on the device and never sent anywhere:
 
-Typing shows matches as you type. Enter on a match runs it. The question is what Enter does on text that matches nothing.
+- **Time from summon to useful action:** from the key press to an app opened, a capture saved, a chat started or a record opened.
+- **Capture failures:** captures that weren't saved, or saved but never acknowledged.
+- **Abandoned summons:** the box opened and closed with nothing picked.
+- **Reaching for another launcher:** how often the person still opens Spotlight, Raycast or the Omarchy menu for something Ri covers. Asked daily during the trial, since Ri can't count other apps.
 
-**Proposed:** it goes to the main chat, and the main chat files captures itself ("remind me to call the bank" becomes a task, a question gets an answer, work goes to an agent). Reason: asking and capturing make different promises (an answer now versus filed for later), and asking a person to pick one each time is the decision Ri exists to remove. The main chat already decides where things go.
+**Proposed trial:** Trey uses it as his entrypoint for two weeks on the Mac. First, a baseline: time ten everyday actions done the current way (capture a thought, start a chat about something, find a note, resume a chat, open an app). Pass means: summon to action is faster than the baseline for most of the ten, no capture is lost, abandoned summons fall over the two weeks, and at the end he keeps it as the default. Fail on any of these, and the next steps wait.
 
-Open: whether ⌘⇧K stays as "capture without waiting" for people who never want an answer (section 9).
+## 4. The entrypoint
 
-### 3.3 Summoning it
+### 4.1 One box
 
-Ri already has a system-wide shortcut for Quick Capture, including the Wayland path through the desktop's global shortcuts portal (`desktop/main.ts` around line 1267, `desktop/portal.ts`, `desktop/shortcut.ts`). The entrypoint uses the same mechanism.
+Today Ri has several ways in: ⌘K search (`src/components/shared/search-overlay.tsx`, built on `search-palette.tsx`, with its filter row), Quick Capture (⌘⇧K, `src/components/dashboard/quick-capture-modal.tsx`), a voice chat (⌘J) and, outside Ri, whatever launcher the OS has.
 
-**Proposed defaults:**
+**Proposed:** one box. The system-wide shortcut opens the same ⌘K box from anywhere on the computer. Capture and voice become ways into it. Reason: one place to start is the whole idea.
 
-| Platform | Default | Reason |
+### 4.2 The input contract
+
+- **Every row says what Enter will do:** "Open Figma", "Open note: Passport renewal", "Ask Ri: renew my passport". Nothing happens that the selected row doesn't say.
+- **"Ask Ri" is always in the list**, even when other rows match, so asking never needs a special key. Unmatched text shows only that row.
+- **Enter on "Ask Ri" saves first.** The text is written to the stream right away, the way Quick Capture saves today, and the box confirms it. No model runs before the save. Then the item goes to the main chat, which answers, files a task or starts work.
+- **If the main chat can't run** (signed out, rate limited, busy), the item stays in the stream and the box says it's waiting. If the Home itself can't be reached, the box keeps the text as a local draft and says it wasn't saved, as Quick Capture's draft does.
+
+**Proposed:** no separate Ask and Capture keys. Reason: two keys bring back the choice on every entry, which is the decision Ri exists to remove. Saving first makes the choice unnecessary: everything is captured, and the main chat decides whether it was a question.
+
+**Acceptance criteria before the box replaces Quick Capture:** multiline text, pasted images (up to Quick Capture's limit), voice with its waveform, and a draft kept when the box closes. Until it meets all four, ⌘⇧K stays as Quick Capture.
+
+### 4.3 Summoning it
+
+Ri already has a system-wide shortcut for Quick Capture, including the Wayland path through the desktop's global shortcuts portal (`desktop/main.ts` around line 1267, `desktop/portal.ts`, `desktop/shortcut.ts`). The entrypoint builds on it.
+
+| Platform | Proposed default | Reason |
 | --- | --- | --- |
-| Mac | Option+Space | ⌘Space is Spotlight's. Option+Space is the common choice for launchers that sit beside it (Raycast and the ChatGPT app use it). Settings offers to take over ⌘Space for people who want Ri instead of Spotlight. |
-| Omarchy | A free chord, with an offer to take Super+Space | Super+Space opens the Omarchy menu ("apps and everything else"). Taking it is a statement the person should make, not a default. |
-| Windows | Alt+Space is taken by the window menu, so a chord chosen at build time | Ri runs only while its app is open on Windows, so this comes last. |
+| Mac | Option+Space | ⌘Space is Spotlight's. Raycast and the ChatGPT app also use Option+Space, so Ri reports a conflict and offers another key. Settings offers to take ⌘Space. |
+| Omarchy | A free chord | Super+Space opens the Omarchy menu. Taking it is offered in Settings, not in first run (section 9.5). |
+| Windows | To choose | Alt+Space is the window menu, and Ri runs only while its app is open on Windows, so this comes last. |
 
-Hotkeys are defined in `src/constants/commands.ts` and matched with `matchesHotkey`, as every other shortcut is.
+New work this needs: `captureAccelerator` in `desktop/shortcut.ts` requires exactly one of Command, CommandOrControl or Control, so it rejects Alt+Space. `matchesHotkey` in `src/constants/commands.ts` compares `e.code` to `Key<letter>` when Alt is held, so it can't match Space. Today's shortcut also shows the whole main window. The entrypoint needs its own small window.
 
-### 3.4 Speed
+### 4.4 Speed
 
-An entrypoint that takes eight seconds to open Firefox loses to the old launcher on the first try.
-
-- Results appear as you type, from a local index on the device. No network and no model call on the instant path.
+- Local rows (apps, the Ask row) appear as you type, from an index on the device. No network and no model call.
+- Ri's records come from the Home. When the Home runs on another computer they arrive over the network, a moment later, below the local rows.
 - The window stays running and hidden, and the shortcut only shows it. It is never created on demand.
-- Anything that needs an agent hands off to a chat and the box closes. The agent's work then runs in the background, the way chats already do.
+- Summon latency (key press to a focused box) is measured on each platform before anything else is tuned.
 
-### 3.5 What it finds
+### 4.5 What it finds in the first step
 
 | Kind | Mac | Linux (Omarchy) | Notes |
 | --- | --- | --- | --- |
 | Apps | `/Applications`, `~/Applications`, `/System/Applications` | `.desktop` files in the XDG data folders | Opens the app, or focuses it if open. |
-| Open windows | Needs Screen Recording permission for window titles | `hyprctl clients -j` lists every window | GNOME on Wayland gives an app no list of other windows. Hyprland is the easy Linux target. |
-| Files | Spotlight (`mdfind`) | `plocate` or `fd` where installed | Plus Ri's own attachments and agent folders. |
-| Ri's records | Tasks, notes, chats, agents (today's ⌘K) | Same | Already built. |
-| Instant toggles | A small fixed set: volume, wifi, Bluetooth, dark mode, lock, sleep, screenshot | Same set, through the commands discovery found (section 4) | The only code written per OS. Kept small on purpose. |
-| Everything else | Goes to the main chat | Same | Section 3.2. |
+| Tasks, notes, decisions, stream | Today's ⌘K search | Same | Already built. |
+| Chats and agents | New work | New work | ⌘K doesn't list them today. It offers a separate chat search. |
+| Ask Ri | Always present | Same | Section 4.2. |
 
-**Proposed:** rank by frecency (how often and how recently a person picked something), stored on the device. Reason: what a person opens every day should be the first row with no setup.
+Later, if the trial passes: files, open windows (`hyprctl clients -j` on Hyprland, Screen Recording permission for titles on a Mac, nothing on GNOME's Wayland) and a small set of toggles.
 
-### 3.6 Where instant stops
+### 4.6 Where instant stops
 
-**Proposed:** the instant path only does things a person can undo without thinking: open, focus, switch, toggle. Deleting, installing, changing system files or anything needing `sudo` goes through an agent, and Ri's approval card asks first. On Linux the agent takes a snapshot before a system change when the computer has them. Reason: the box runs on a keystroke, so it must never be the thing that broke the computer.
+**Proposed:** instant rows only open, focus or switch, and later lock the screen or change volume. None needs a confirmation. Sleep is never instant, because it pauses the agents running on that computer. Turning wifi off is never instant, because it can cut the connection to a Home on another computer. Anything that changes the system goes through section 6.
 
-### 3.7 Knowing whether it works
+## 5. The computer you sit at and the computer running the Home
 
-The 90% claim is a hypothesis. **Proposed:** each device counts, locally and never sent anywhere: summons, instant matches picked, hand-offs to the main chat, and searches that ended with nothing picked. Reason: if most searches end in nothing, or people keep reaching for another launcher, the claim is wrong and the counts say so. Trey using it as his own entrypoint for two weeks is the first real test.
-
-## 4. Computer discovery
-
-Today Ri records only a device's platform and hostname (`devices` in `src/lib/db/schema.ts`). A chat is told its folder, branch, connected folders, tools and harness (`src/lib/runner/environment.ts`), nothing about the computer. Every chat rediscovers the machine from scratch, and the entrypoint has nothing to index.
+A common setup, and Trey's own: the Home runs on an always-on Mac mini, and a laptop runs the desktop app connected to it. The box opens on the laptop. The app's main chat runs on the Home (`src/lib/sessions/main-chat.ts` pins it there).
 
 **Proposed:**
 
-1. **Probe capabilities, not distributions.** When Ri starts on a device and after each update, it checks which tools exist for each job: packages (`pacman`, `yay`, `apt`, `dnf`, `brew`, `flatpak`), services (`systemd`, `launchd`), windows (`hyprctl`, AppleScript), notifications, screenshots, clipboard, network, audio and snapshots (`snapper`, Time Machine). It also reads `/etc/os-release` and the desktop session. This takes milliseconds and no model call. Reason: a list of jobs survives new distributions, a list of distributions does not.
-2. **Store it as reported facts** beside the device's platform and hostname, like the other facts a device reports. It is display and context only and grants nothing.
-3. **Give chats one short line** in the environment block every chat already gets. For example: "Omarchy 4.6 on Arch, Hyprland, pacman and yay, Snapper snapshots, `omarchy` and `hyprctl` commands." Reason: one line costs almost nothing, and it saves every chat several turns.
-4. **Ship one general skill for running the computer**, installed the way the shipped skills are (`src/lib/agent-skills/shipped.ts`, `skills/`). It tells the agent how to learn more (`--help`, man pages, the OS's own manual) and sets the rules: snapshot before a system change, ask before `sudo` or anything destructive, prefer changes in the person's own config over system files. No playbook per distribution. The OS's own help is the playbook.
-5. **Use the OS's own skills where it ships them.** Omarchy links its seven skills (including `omarchy`, for tailoring the system) into `~/.claude/skills`, `~/.codex/skills` and `~/.agents/skills`. Ri's Claude Code and Codex chats read those folders, so on Omarchy the OS skill arrives for free.
+- **Instant rows run on the computer the box opened on.** "Open Figma" opens it on the laptop, never on the Mini.
+- **Every Ask item records the device it came from.** When the request is about that computer ("why is my wifi slow", "install ffmpeg"), the work runs in a chat on that device, through the existing worker model (a connected computer with **Run agents on this computer** turned on).
+- **If that device can't run agents, Ri says so** and offers to turn it on. It never runs the work on the Home instead. A Linux question answered by a Mac is worse than no answer.
+- **Discovery is per device** (section 7). A chat's summary line describes the computer that chat runs on.
+- **The Omarchy bar widget shows the Home its desktop app is connected to**, through that app's existing connection, the way the tray menu does (`desktop/activity.ts`). It doesn't call a server directly. The exact transport from the app to the plugin is open (section 12).
 
-To check on Omarchy: Ri's global skills use the same folders, `omarchy agent instructions` links `~/.agents/AGENTS.md` into `~/.claude/CLAUDE.md` (keeping an existing file as `.bak`), and Omarchy's account switching changes which account `~/.claude` signs in as. Ri's Claude chats would follow that switch.
+## 6. Changing the computer safely
 
-## 5. Notifications into the stream (Linux)
+### 6.1 Approvals, as they are today
 
-**What it is.** Every Linux desktop app sends its notifications (a Slack message, a new email, a calendar reminder, a web app alert) over one shared channel, the session bus, to a single notification daemon that draws the cards. Ri can listen to the same messages, the way `dbus-monitor` does, without replacing the daemon. Each notification becomes an item in Ri's stream, where triage decides what it is.
+Chats default to auto mode (`DEFAULT_PERMISSION_MODE = 'auto_all'` in `src/lib/permissions/modes.ts`). In auto mode, shell commands run without an approval card, destructive ones included. Omarchy can also grant passwordless `sudo`, timed or permanent (`omarchy security passwordless sudo`), and while a grant is active an agent's `sudo` doesn't ask either. Cursor and Antigravity don't send approval prompts to Ri at all (`src/lib/harness/registry.ts`). A skill that says "ask first" is guidance, not enforcement.
 
-**An example.** A teammate sends a Slack DM: "Can you review the auth PR today?" The notification lands in the stream. Triage makes it a task due today, or hands it to an agent that opens the PR and writes a first review, and the person sees the result in their deck.
+**Proposed:** system changes requested from the entrypoint ship only with an enforced approval. Either the work runs in a chat started in a mode that asks before shell changes, on a harness that sends approval prompts to Ri, or Ri performs the change itself through an action that waits for the person's approval. On a harness that can't send approvals, Ri shows the commands for the person to run. Discovery and read-only help (what's installed, how to do something) don't change anything, so they can ship first.
 
-**Why it matters.** Step 2 of the Horizon 1 plan is capture: a day's real work lands in Ri without the person carrying it there. Today that means building one connector per source (email first, then Slack). On Linux, the notification channel gives every app at once, including ones Ri will never have a connector for. A Mac app cannot read other apps' notifications at all, so this only exists because Ri is part of the OS.
+### 6.2 Snapshots, as they are
 
-**What it does not do.** It does not replace Omarchy's cards. Omarchy's shell is the notification daemon: its `omarchy.notifications` plugin owns `org.freedesktop.Notifications` and draws the deck. Ri only listens.
+Omarchy's Snapper config covers the system folder only (`default/snapper/root` sets `SUBVOLUME="/"`, and `install/config/snapper.sh` writes `SNAPPER_CONFIGS="root"`). Taking a snapshot needs `sudo`. It doesn't cover the home folder, where `~/.config` and the Home live, and nothing undoes a sent message, a revoked key or a change made on a website.
 
-**Caveats:**
+**Proposed:**
 
-- A notification is a short preview: a title and a line, often cut off. Triage gets a pointer, not the whole message. The connector, where one exists, fetches the rest.
-- Noise. Many notifications mean nothing. Triage has to be good, and people need an easy way to turn an app off.
-- Privacy. Notifications carry verification codes and private messages. Omarchy stores codes only as a redacted placeholder in its own history. Ri must do at least the same, never keep images, and let a person choose which apps feed the stream.
-- To verify in an Omarchy VM: that listening on the session bus works under Omarchy's bus setup for an ordinary user, and what a Chromium web app's notification looks like when it arrives.
+- Before editing a file in the person's own config, back it up beside the original and record how to restore it.
+- Before a system change, take a root snapshot when one is configured, as part of the same approved step, so it doesn't ask twice.
+- Discovery reports "Snapper is installed" separately from "a snapshot config covers this change".
+- The approval stays required whether or not a snapshot exists.
 
-**Parked for its own design session** (Trey, 2026-12-07). Email and Slack alone can send hundreds of notifications a day, so what gets in, how it's grouped and what triage costs at that volume need their own thinking before any default is proposed. Until then nothing here is proposed beyond the listening itself. Open in section 9.
+## 7. Computer discovery
 
-## 6. The Omarchy add-on
+Today Ri records a device's platform, hostname and what its worker reports (`devices` in `src/lib/db/schema.ts`). A chat gets its folder, branch, connected folders and tools in its environment (`src/lib/runner/environment.ts`), and nothing about the computer. Every chat rediscovers the machine from scratch.
 
-There is no single add-on format in Omarchy. There are four layers, and Omarchy has a slot for each. Facts below are from Omarchy's source (`omacom/omarchy`, `quattro` branch, commit `7efcaf13`, read 2026-12-07).
+**Proposed:**
 
-### 6.1 The app
+1. **Probe capabilities, not distributions.** When Ri starts on a device, after updates and when a chat asks, it checks which tools exist for each job: packages (`pacman`, `yay`, `apt`, `dnf`, `brew`, `flatpak`), services (`systemd`, `launchd`), windows (`hyprctl`, AppleScript), screenshots, clipboard, network, audio and snapshots. It reads `/etc/os-release` and the desktop session. No model call. Reason: a list of jobs survives new distributions.
+2. **Report what's verified separately from what's installed.** A command on the PATH doesn't prove it works in this session, and Snapper installed doesn't mean a snapshot covers a change. Each fact carries the device and when it was observed, and anything about to change the system is checked again first.
+3. **Store it as reported facts** beside the device's other reported facts. It grants nothing.
+4. **Give chats one short line** about the computer they run on. For example: "Omarchy 4.6 on Arch, Hyprland, pacman and yay, `omarchy` and `hyprctl` commands."
+5. **Ship one general skill for running the computer**, installed the way the shipped skills are (`src/lib/agent-skills/shipped.ts`). It teaches how to learn more (`--help`, man pages, the OS's manual) and the rules in section 6. It ships with the read-only help first, and system changes come only after section 6's approval exists.
+6. **Use the OS's own skills.** Omarchy links its seven skills (including `omarchy`, for tailoring the system) into `~/.claude/skills`, `~/.codex/skills` and `~/.agents/skills`, the same folders as Ri's global skills, so they coexist there.
 
-Omarchy installs software from Arch's repositories, the AUR and its own package repository (`pkgs.omarchy.org`), where it packages every coding agent. Its Install > AI > Desktop menu already lists several agent desktop apps.
+Two Omarchy effects on Ri's chats, to verify in the VM:
 
-- **Now:** the `ri-bin` AUR package (section 7). A person installs it from Install > AUR or with `yay -S ri-bin`.
-- **Later:** a pull request adding Ri to Install > AI > Desktop. One of them is the closest precedent: Omarchy's installer keeps its AppImage in the home folder and runs the app's built-in server through `ELECTRON_RUN_AS_NODE`, which is Ri's shape too.
+- `omarchy agent instructions` links `~/.agents/AGENTS.md` into `~/.claude/CLAUDE.md` and the other harnesses' global files. Those personal rules will load in Ri's chats beside Ri's own instructions. That's expected, and worth knowing.
+- Omarchy's account switching changes which account `~/.claude` signs in as, so Ri's Claude chats follow a switch. Codex and Grok follow through dispatchers in `~/.local/state/omarchy/agent-accounts/bin`, which Omarchy puts at the front of the shell's PATH. Ri's service PATH may not include that folder, so Ri's new Codex chats may stay on the old account.
 
-### 6.2 The shell plugin
+## 8. Notifications into the stream (Linux, parked)
 
-Almost everything on the Omarchy desktop is a plugin running inside `omarchy-shell`, built on Quickshell: the top bar and its widgets, panels, overlays, menus and background services. A third-party plugin is a git repo with a `manifest.json` and QML, added with `omarchy plugin add <url> --enable` (`--yes` for scripts and agents), and listed at plugins.omarchy.org. Kinds are `bar-widget`, `panel`, `overlay`, `menu`, `service` and `bar`.
+**What it is.** Every Linux desktop app sends its notifications over one shared channel, the session bus, to a single notification daemon that draws the cards. Ri could listen to the same messages without replacing the daemon and turn each one into a stream item for triage. For example, a Slack DM asking "Can you review the auth PR today?" becomes a task, or goes to an agent that drafts the review. On Omarchy the shell is the daemon: its `omarchy.notifications` plugin owns `org.freedesktop.Notifications`. A Mac app can't read other apps' notifications at all.
 
-**Proposed:** a `ri-omarchy` plugin with a bar widget that shows chats working and what needs the person, and opens Ri on click. Reason: the top bar is where Omarchy shows state, and "what needs you" is the one thing a person should see without opening Ri.
+**Parked for its own design session** (Trey, 2026-12-07). Email and Slack alone can send hundreds of notifications a day. What gets in, how it's grouped or batched, what triage costs per item, privacy and consent all need their own thinking before any default is proposed. Notes for that session:
 
-Limits that shape it:
+- Omarchy already keeps notification history in `~/.local/state/omarchy/notifications/` (`live.json` and `history.json`, up to 100 rows each and 24 hours of history), with verification codes stored only as a redacted placeholder and no images. Reading that may be simpler than listening to the bus.
+- Omarchy runs `dbus-broker`, where listening to other apps' messages needs `BecomeMonitor` on a connection of its own. Whether an ordinary user can do that there is untested.
+- A notification is a short preview. Triage gets a pointer, and a connector, where one exists, fetches the rest.
 
-- Adding a plugin only copies files. It never runs an install hook and never asks for `sudo`. So the app and the plugin install separately, and Ri's first run ties them together (section 6.5).
-- Third-party plugins get a narrow interface: their own service and lifecycle, no other plugin's services. The plugin talks to Ri's local server, not to Omarchy's notifications service.
+## 9. The Omarchy add-on
 
-**Proposed:** the entrypoint box itself stays the Electron window on every platform, including Omarchy. Reason: one implementation everywhere. A QML overlay would look more native and open faster, so it stays an open question (section 9) if the Electron window misses the speed budget.
+There is no single add-on format in Omarchy. There are four layers, and Omarchy has a slot for each. Facts below are from Omarchy's source (`omacom/omarchy`, `quattro` branch, commit `7efcaf13`).
 
-### 6.3 Keys and startup
+### 9.1 The app
 
-Omarchy's defaults belong to its package and are overwritten on update. A person's own changes live in `~/.config`, which updates never touch:
+- **Now:** the `ri-bin` AUR package for Arch users generally (section 10). A person installs it with their AUR helper, for example `yay -S ri-bin`.
+- **Later, upstream:** Omarchy's Install > AI > Desktop already lists several agent desktop apps. One of them is the precedent to follow. Omarchy dropped its AUR packages for a self-updating AppImage in the home folder, and runs the app's server through `ELECTRON_RUN_AS_NODE`. Ri's AppImage already updates itself, so an Omarchy installer for Ri would do the same.
+
+### 9.2 The shell plugin
+
+Almost everything on the Omarchy desktop is a plugin inside `omarchy-shell`, built on Quickshell. A third-party plugin is a git repo with a `manifest.json` and QML, added with `omarchy plugin add <url>`, listed at plugins.omarchy.org. Kinds are `bar-widget`, `panel`, `overlay`, `menu`, `service` and `bar`.
+
+**Proposed:** a `ri-omarchy` plugin with a bar widget that shows chats working and what needs the person, and opens Ri on click. It reads its status as section 5 describes.
+
+- Adding a plugin only copies files. It never runs an install hook or asks for `sudo`, so the app and the plugin install separately.
+- A plugin runs unsandboxed, with the person's account. `omarchy plugin add --yes` skips Omarchy's warning about that, so when Ri adds its plugin, Ri's own screen shows the repo and asks first.
+- An Electron window on Hyprland is an ordinary window. It tiles unless rules say otherwise. The add-on adds window rules so the box floats, centers and stays on top.
+- **Proposed:** the box stays the Electron window on every platform. Measure summon latency on Omarchy first, both through the portal shortcut and through a key that runs `ri-desktop` (which starts a second Electron process before handing off). A native QML overlay is considered only if both miss the speed budget.
+
+### 9.3 Keys and startup
+
+The person's own `~/.config` is Omarchy's intended customization layer. It is not untouchable: Omarchy migrations can edit `~/.config/hypr/bindings.lua`.
 
 | What | Where |
 | --- | --- |
@@ -155,67 +194,73 @@ Omarchy's defaults belong to its package and are overwritten on update. A person
 | Ri starting with the session | `~/.config/hypr/autostart.lua` |
 | A row in the Omarchy menu | `~/.config/omarchy/extensions/omarchy-menu.jsonc`, keyed by a dotted id |
 
-The package's launcher command (`ri-desktop`) is what these call.
+Hyprland runs every binding on a key. Omarchy's migration `1794387387` switches an earlier `o.bind` to `o.rebind` for exactly that reason. **Proposed:**
 
-### 6.4 The agents
+- Ri keeps its lines in one Ri-owned file that the person's config includes. The exact include form in Hyprland's Lua config is to confirm.
+- Taking Super+Space uses `o.rebind`, so Omarchy's menu doesn't open too.
+- Setup is idempotent: running it twice changes nothing. Undo removes only Ri's file and its include line.
 
-Omarchy has a default agent: starred in the agents panel, launched in its own terminal with Super+Shift+Ctrl+A, and opened by the agents icon in the top bar. The list of agents is written into Omarchy's source (`bin/omarchy-default-agent`), so Ri cannot add itself. That needs an upstream pull request. OpenClaw and Hermes are the precedent for an agent backed by an app with its own runtime.
+### 9.4 The agents
 
-**Proposed:** propose Ri upstream only after people use the add-on. Reason: an upstream change is easier to argue with users behind it, and the add-on works without it.
+Omarchy's default agent is starred in the agents panel and launched in a terminal with Super+Shift+Ctrl+A or by right-clicking the agents icon. Left-clicking opens the panel. The list of agents is written into `bin/omarchy-default-agent` and pairs terminal tools with usage collectors, so Ri can't add itself, and a desktop app is a stretch for that list. OpenClaw and Hermes are the precedent for an agent backed by an app.
 
-### 6.5 First run on Omarchy
+**Proposed:** propose Ri upstream only after people use the add-on.
 
-**Proposed:** when Ri starts on a computer whose discovery says Omarchy, its first run offers, in one step the person can accept or skip:
+### 9.5 First run on Omarchy
 
-1. Enable the `ri-omarchy` plugin.
-2. Add the summon key, and offer Super+Space.
+**Proposed:** when discovery says Omarchy, Ri's first run offers, in one step the person can accept or skip:
+
+1. Add the `ri-omarchy` plugin, showing its repo and Omarchy's unsandboxed-plugin warning first.
+2. Add a summon key on a free chord, and the window rules.
 3. Start Ri with the session.
 4. Add the Omarchy menu row.
-5. Notifications into the stream, once its design session settles how (section 5).
 
-Each is a command or an edit to the person's own config, so each can be undone the same way. Reason: the standard case should take one click, and nothing here needs `sudo`.
+Taking Super+Space is offered later, in Settings, once the person has used Ri. Notifications wait for section 8. Nothing here needs `sudo`.
 
-## 7. The Arch package
+## 10. The Arch package
 
-Built in [dynamismlabs/ri#129](https://github.com/dynamismlabs/ri/pull/129), separately from this spec. `docs/publishing.md` (Arch Linux) describes it once merged.
+Built in [dynamismlabs/ri#129](https://github.com/dynamismlabs/ri/pull/129), revised after the same reviews.
 
-- An AUR package named `ri-bin` that repackages the stable release's `.deb` for `x86_64` and `aarch64`. The package manager owns the app, and the Ri inside keeps updating itself, as with the `.deb`.
-- No `/usr/bin/ri`. On Arch that file belongs to the `ruby-rdoc` package. Stock Omarchy installs `ruby` without it, so the clash is rare, but pacman refuses a package that claims another package's file. The launcher command is `ri-desktop`. The `ri` command still comes from "Add `ri` to Terminal", which puts it in `~/.local/bin`.
-- The app marks the copy as pacman's (`resources/package-type`), so its update dialog says it updates with the system instead of pointing at a newer `.deb`.
-- CI (`.github/workflows/aur.yml`) builds and installs it in an Arch container, and publishes when the AUR key exists, following stable promotions.
+- `ri-bin` repackages the stable release's `.deb` for `x86_64` and `aarch64`. pacman owns the app. The Ri inside keeps updating itself, as with the `.deb`.
+- No `/usr/bin/ri`, which on Arch belongs to `ruby-rdoc`. The launcher command is `ri-desktop`. The `ri` command comes from "Add `ri` to Terminal", which puts it in `~/.local/bin`.
+- The app knows it was installed this way (`resources/package-type`), and its update dialog points to the AUR helper. `pacman -Syu` alone doesn't update AUR packages.
+- CI builds and installs it in an Arch container. It publishes only from main, through a protected key, after the real window has opened on Arch and `aarch64` has installed in the Try Omarchy VM.
 
-Ri's own `ri` command shares its name with Ruby's documentation tool. The installer already makes Ri's win in new terminals. On Omarchy, whose users are often Rails developers with Ruby from `mise`, that matters a little more (section 9).
-
-## 8. Order of work
-
-Each step is useful on its own, and each proves something before the next starts.
+## 11. Order of work
 
 | Step | What | What it proves |
 | --- | --- | --- |
-| 1 | The `ri-bin` package, tested in the Try Omarchy VM on arm64 | Ri installs and runs on Omarchy. Shows where Omarchy keeps skills and how its bus behaves. |
-| 2 | Computer discovery and the skill for running the computer | Agents act on the computer without rediscovering it, on Mac and Linux. |
-| 3 | The entrypoint in the desktop app | The 90% claim, tested on the Mac, where people are. |
-| 4 | The Omarchy plugin and first-run setup | Ri as the session on Linux: started at login, one key away, visible in the bar. |
-| 5 | Notifications into the stream, after its own design session | The OS as the capture front door. |
-| 6 | Upstream pull requests to Omarchy | Ri in Install > AI > Desktop and as a default agent, once people use it. |
+| 1 | `ri-bin`: the real window opened as an ordinary user on Arch, and an `aarch64` install in the Try Omarchy VM | Ri installs, starts its sandboxed window and runs a first start on Omarchy, on the architectures tested. |
+| 2 | The thin entrypoint on the Mac (section 3.1) | Whether the box beats today's way to useful work (section 3.2). Everything after it in the box waits on this. |
+| 3 | Device routing and the approval boundary (sections 5 and 6) | Computer work runs on the right computer, and system changes ask first, on harnesses that can ask. |
+| 4 | Computer discovery and the skill, read-only first (section 7) | Chats know the computer they run on without rediscovering it. |
+| 5 | The Omarchy plugin, keys and first-run setup (section 9) | Ri starts with the session on Linux, is one key away and shows what needs you in the bar. |
+| 6 | Notifications, after their design session (section 8) | Whether the OS can be the capture front door without flooding the stream. |
+| 7 | Upstream pull requests to Omarchy | Ri in Install > AI > Desktop, once people use it. |
 
-Alongside: computer use for apps with no command line. That exploration is Claude-first (screenshots and clicks at coordinates, per-chat app approval) and starts on the Mac. It is the agent path for the parts of the computer that no command reaches.
+Alongside: computer use for apps with no command line. That exploration is Claude-first (screenshots and clicks at coordinates, per-chat app approval) and starts on the Mac.
 
-## 9. Open questions
+## 12. Open questions
 
-- **The name.** "RiOS" is Riverbed's name for its appliance software. "Ri Linux" or no OS name at all ("Ri on Omarchy") are the candidates.
-- **Capture without waiting.** Does ⌘⇧K stay as a separate "file it, don't answer" key, or does everything go through the main chat (section 3.2)?
-- **Electron or QML on Omarchy.** If the Electron window misses the speed budget, does the Omarchy entrypoint become a native overlay in the plugin?
+**The reviewers' three questions, with recommended answers:**
+
+- **What should improve to justify this scope: time spent in Ri, replacing the launcher, or getting to useful work faster?** Recommended: getting to useful work faster, and capture that never loses anything, measured against today (section 3.2).
+- **Must capture be saved and confirmed even when the main chat can't run?** Recommended: yes. Save first, then hand off (section 4.2).
+- **When the Home runs elsewhere, where does a request about this computer run?** Recommended: on the computer it came from, through its worker, and never silently on the Home (section 5).
+
+**Others:**
+
+- **The name.** "RiOS" is Riverbed's name for its appliance software. "Ri on Omarchy" is the clearest framing for now.
+- **Telling a request about the computer apart from other asks.** The main chat decides, or the box marks it. Which, and how it shows?
+- **The widget's transport.** How the desktop app hands its status to a Quickshell plugin on the same computer.
 - **Following the Omarchy theme.** Omarchy syncs its theme to Claude Code, Pi, OpenCode and Hermes. Should Ri follow it too?
-- **File index scope.** Which folders the entrypoint searches by default, and what it never indexes.
-- **Notifications at volume.** Its own design session: hundreds a day from email and Slack alone. What gets in, how it's grouped or batched, what triage costs per item, and whether consent is per app on or per app off.
-- **Listening on the bus.** Confirm an ordinary user can monitor notifications under Omarchy's session bus.
-- **Ri's `ri` versus Ruby's `ri`.** Leave the installer's precedence as it is, or give Rails developers an easy way to keep Ruby's?
-- **Windows.** Ri runs only while its app is open there, so the entrypoint comes last and its default key is still to choose.
+- **Notifications at volume.** Section 8's design session.
+- **Ri's `ri` versus Ruby's `ri`.** On Omarchy, whose users are often Rails developers with Ruby from `mise`, the installer's precedence matters more. Leave it, or give an easy way to keep Ruby's?
+- **Windows.** The default key, and whether the entrypoint waits until Ri runs in the background there.
 - **Upstream timing.** When to approach Omarchy about Install > AI > Desktop and the default agent list.
-- **An image of our own.** A Ri image for a dedicated computer (built on an image-based base such as Fedora's bootc) is parked. It is a different product from Ri as part of the OS you sit at.
+- **An image of our own.** A Ri image for a dedicated computer is parked. It is a different product from Ri as part of the OS you sit at.
 
-## 10. Related docs
+## 13. Related docs
 
 - [philosophy-and-vision.md](philosophy-and-vision.md): the user-owned control plane (section 9) and capture as step 2 of the Horizon 1 plan (section 8.2).
 - [always-on-spec.md](always-on-spec.md): keeping a Home running, including on a Linux server.
