@@ -119,7 +119,7 @@ To check on Omarchy: Ri's global skills use the same folders, `omarchy agent ins
 - Privacy. Notifications carry verification codes and private messages. Omarchy stores codes only as a redacted placeholder in its own history. Ri must do at least the same, never keep images, and let a person choose which apps feed the stream.
 - To verify in an Omarchy VM: that listening on the session bus works under Omarchy's bus setup for an ordinary user, and what a Chromium web app's notification looks like when it arrives.
 
-**Proposed:** off until a person turns it on in first run on Omarchy, then every app with a per-app off switch. Reason: the value is in catching everything, and the person decides once. Open in section 9.
+**Parked for its own design session** (Trey, 2026-12-07). Email and Slack alone can send hundreds of notifications a day, so what gets in, how it's grouped and what triage costs at that volume need their own thinking before any default is proposed. Until then nothing here is proposed beyond the listening itself. Open in section 9.
 
 ## 6. The Omarchy add-on
 
@@ -171,7 +171,7 @@ Omarchy has a default agent: starred in the agents panel, launched in its own te
 2. Add the summon key, and offer Super+Space.
 3. Start Ri with the session.
 4. Add the Omarchy menu row.
-5. Turn on notifications into the stream, with the per-app list.
+5. Notifications into the stream, once its design session settles how (section 5).
 
 Each is a command or an edit to the person's own config, so each can be undone the same way. Reason: the standard case should take one click, and nothing here needs `sudo`.
 
@@ -196,7 +196,7 @@ Each step is useful on its own, and each proves something before the next starts
 | 2 | Computer discovery and the skill for running the computer | Agents act on the computer without rediscovering it, on Mac and Linux. |
 | 3 | The entrypoint in the desktop app | The 90% claim, tested on the Mac, where people are. |
 | 4 | The Omarchy plugin and first-run setup | Ri as the session on Linux: started at login, one key away, visible in the bar. |
-| 5 | Notifications into the stream | The OS as the capture front door. |
+| 5 | Notifications into the stream, after its own design session | The OS as the capture front door. |
 | 6 | Upstream pull requests to Omarchy | Ri in Install > AI > Desktop and as a default agent, once people use it. |
 
 Alongside: computer use for apps with no command line. That exploration is Claude-first (screenshots and clicks at coordinates, per-chat app approval) and starts on the Mac. It is the agent path for the parts of the computer that no command reaches.
@@ -208,7 +208,7 @@ Alongside: computer use for apps with no command line. That exploration is Claud
 - **Electron or QML on Omarchy.** If the Electron window misses the speed budget, does the Omarchy entrypoint become a native overlay in the plugin?
 - **Following the Omarchy theme.** Omarchy syncs its theme to Claude Code, Pi, OpenCode and Hermes. Should Ri follow it too?
 - **File index scope.** Which folders the entrypoint searches by default, and what it never indexes.
-- **Notifications consent.** Every app with per-app off (proposed), or per-app on?
+- **Notifications at volume.** Its own design session: hundreds a day from email and Slack alone. What gets in, how it's grouped or batched, what triage costs per item, and whether consent is per app on or per app off.
 - **Listening on the bus.** Confirm an ordinary user can monitor notifications under Omarchy's session bus.
 - **Ri's `ri` versus Ruby's `ri`.** Leave the installer's precedence as it is, or give Rails developers an easy way to keep Ruby's?
 - **Windows.** Ri runs only while its app is open there, so the entrypoint comes last and its default key is still to choose.
