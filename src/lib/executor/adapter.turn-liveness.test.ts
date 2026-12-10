@@ -8,6 +8,7 @@ import {
 } from './adapter';
 import type { EventWriter } from './event-writer';
 import { homeSink } from './home-sink';
+import { runningSince } from './live-state';
 import type { RunnerSignal } from '@/lib/runner/types';
 
 const automatic = vi.hoisted(() => ({ drain: vi.fn() }));
@@ -57,6 +58,19 @@ describe('turn liveness from the provider stream', () => {
     await persistStreamEvent('chat-1', turnStart('resume'), noopWriter);
     await persistStreamEvent('chat-1', turnEnd(), noopWriter);
     expect(listRunningSessions()).not.toContain('chat-1');
+  });
+
+  it('dates each turn from its own start, and no turn from the one before', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-10T22:19:43.000Z') });
+    try {
+      await persistStreamEvent('chat-1', turnStart('send'), noopWriter);
+      expect(runningSince('chat-1')).toBe('2026-12-10T22:19:43.000Z');
+      await persistStreamEvent('chat-1', turnEnd(), noopWriter);
+      expect(runningSince('chat-1')).toBeNull();
+      vi.setSystemTime(new Date('2026-12-10T23:06:55.000Z'));
+      await persistStreamEvent('chat-1', turnStart('resume'), noopWriter);
+      expect(runningSince('chat-1')).toBe('2026-12-10T23:06:55.000Z');
+    } finally { vi.useRealTimers(); }
   });
 
   it('does not leak across sessions', async () => {

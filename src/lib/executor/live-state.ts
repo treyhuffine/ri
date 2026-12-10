@@ -30,6 +30,11 @@ export function isRunning(chatSessionId: string): boolean {
   return local.isRunning(chatSessionId) || remoteChat(chatSessionId)?.running === true;
 }
 
+/** When the turn in flight started, for chats that run here. A connected device reports only that one runs. */
+export function runningSince(chatSessionId: string): string | null {
+  return local.runningSince(chatSessionId);
+}
+
 /** Every session with a turn in flight, here or on a connected device. Seeds the rail's Working bucket. */
 export function listRunningSessions(): string[] {
   return union(local.listRunningSessions(), listRemoteRunning());

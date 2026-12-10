@@ -56,6 +56,8 @@ export interface RunnerState {
   eventOwners: Map<string, object>;
   sessionInfo: Map<string, LiveSessionInfo>;
   runningSessions: Set<string>;
+  /** When each of those started running (epoch ms): a turn the person sent, or one the harness started itself. */
+  runningSince: Map<string, number>;
   /**
    * Number of in-flight preparation and provider-send references per
    * chat_session. With concurrent send (Claude / Codex), multiple sends can overlap:
@@ -157,6 +159,7 @@ function initState(): RunnerState {
     eventOwners: existing.eventOwners ?? new Map(),
     sessionInfo: existing.sessionInfo ?? new Map(),
     runningSessions: existing.runningSessions ?? new Set(),
+    runningSince: existing.runningSince ?? new Map(),
     inflightCount: existing.inflightCount ?? new Map(),
     activeDispatchCount: existing.activeDispatchCount ?? new Map(),
     dispatchGenerations: existing.dispatchGenerations ?? new Map(),
@@ -184,6 +187,12 @@ export const runnerState: RunnerState = initState();
 
 export function isRunning(chatSessionId: string): boolean {
   return runnerState.runningSessions.has(chatSessionId);
+}
+
+/** When the turn in flight started, as an ISO time, or null with none. */
+export function runningSince(chatSessionId: string): string | null {
+  const at = runnerState.runningSince.get(chatSessionId);
+  return at === undefined ? null : new Date(at).toISOString();
 }
 
 /** Every session with a turn in flight. Seeds the rail's Working bucket. */

@@ -24,6 +24,15 @@ describe('session runtime status merging', () => {
     });
   });
 
+  it('forgets when a turn started once it ends, and never dates a new one with it', () => {
+    const status = { running: true, runningSince: '2026-12-10T23:06:55.000Z', backgroundTasks: false, backgroundTaskIds: [] };
+    expect(withRunningStatus(status, true).runningSince).toBe(status.runningSince);
+    expect(withBackgroundTaskStatus(status, true, ['child']).runningSince).toBe(status.runningSince);
+    const ended = withRunningStatus(status, false);
+    expect(ended.runningSince).toBeUndefined();
+    expect(withRunningStatus(ended, true).runningSince).toBeUndefined();
+  });
+
   it('preserves root runtime when background membership changes', () => {
     expect(withBackgroundTaskStatus({
       running: true,
