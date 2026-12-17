@@ -9,13 +9,16 @@ beforeAll(async () => {
   fixture = await browserFixture(`
     import React from 'react';
     import { createRoot } from 'react-dom/client';
+    import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
     import { ResultRenderer } from './src/components/chat-ui/handoffs/result-renderer';
     const params = new URLSearchParams(location.search);
     document.documentElement.classList.toggle('dark', params.has('dark'));
     createRoot(document.getElementById('root')).render(
-      <main style={{ width: params.has('panel') ? 360 : '100%', maxWidth: '100%', padding: 12 }}>
-        <ResultRenderer resultId="saved" sessionId="chat" placement={{ replaced: false, actionable: true, summarized: true, answerLength: 1000 }} />
-      </main>
+      <QueryClientProvider client={new QueryClient()}>
+        <main style={{ width: params.has('panel') ? 360 : '100%', maxWidth: '100%', padding: 12 }}>
+          <ResultRenderer resultId="saved" sessionId="chat" placement={{ replaced: false, actionable: true, summarized: true, answerLength: 1000 }} />
+        </main>
+      </QueryClientProvider>
     );
   `, [{
     name: 'handoff-state',
@@ -24,12 +27,15 @@ beforeAll(async () => {
         '@/hooks/use-results': `
           const params = new URLSearchParams(location.search);
           const long = params.has('long');
+          const preview = params.has('preview');
           const decision = params.has('decision');
           const result = {
             id: 'saved', title: 'The mobile preview is ready', body: 'The mobile preview is ready to check.',
-            createdAt: '2026-12-12T12:00:00Z', links: long ? [{ kind: 'url', label: 'Open the full mobile preview and check the shared link fallback on your phone', url: 'https://example.com/preview' }] : [], attachments: [],
+            createdAt: '2026-12-12T12:00:00Z', links: long ? [{ kind: 'url', label: 'Open the full mobile preview and check the shared link fallback on your phone', url: 'https://example.com/preview' }] : [],
+            attachments: preview ? [{ fileName: 'saved.html', mimeType: 'text/plain', originalName: 'Calendar.html' }] : [],
             sourceChatSessionId: 'chat', codeRevision: { commitSha: 'abc123', workingTreeState: 'clean' },
             walkthrough: {
+              tryIt: preview ? [{ kind: 'preview', previewTargetId: 'calendar', path: '/tasks?view=day#today', label: 'Open preview' }] : undefined,
               checked: ['Ran the preview checks', 'Read the report', 'Checked the fallback'],
               changes: params.has('changes') ? [{ repo: 'acme/planner', number: 80, branch: 'fix', base: 'main',
                 headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), fileName: 'saved.patch', digest: 'd' }] : undefined,
@@ -37,7 +43,7 @@ beforeAll(async () => {
                 { label: 'Publish now', detail: 'Use this preview.', message: 'Publish it.', recommended: true },
                 { label: 'Wait', detail: 'Keep it private.', message: 'Wait.' },
               ] } : undefined,
-              nextStep: { label: long ? 'Fix the temporary shared-link range and verify the fallback on a phone' : 'Fix the temporary shared-link range', message: 'Fix the shared-link range and check it again.' },
+              nextStep: preview ? undefined : { label: long ? 'Fix the temporary shared-link range and verify the fallback on a phone' : 'Fix the temporary shared-link range', message: 'Fix the shared-link range and check it again.' },
             },
           };
           const review = {
@@ -45,7 +51,7 @@ beforeAll(async () => {
             report: { id: 'report', body: 'The prior reviewer passed the market-reference logic and requested screenshots and a manual fallback label.' },
           };
           const mutation = { isPending: false, mutate() {}, async mutateAsync() {} };
-          export const useResult = () => ({ data: { result, aiReviews: long || decision ? [] : [review], reviews: [], successorId: null, reviewTargetId: null } });
+          export const useResult = () => ({ data: { result, aiReviews: preview || long || decision ? [] : [review], reviews: [], successorId: null, reviewTargetId: null } });
           export const useResultCapabilities = () => ({ data: { handoffsEnabled: true, aiReviewEnabled: long || decision } });
           export const useRequestResultReview = () => mutation;
           export const useCancelResultReview = () => mutation;
@@ -66,7 +72,20 @@ beforeAll(async () => {
         '@/components/chat-ui/artifacts/message-file-chip': `export const MessageFileChip = () => null;`,
         '@/components/chat-ui/artifacts/message-file-strip': `export const MessageFileStrip = () => null;`,
         './result-body': `export const ResultBody = ({ result }) => <p>{result.body}</p>;`,
-        './result-artifacts': `export const ResultPreview = () => null;`,
+        '@/lib/api/client': `export const apiErrorText = error => error.message;`,
+        '@/lib/api/results': `
+          window.opened = [];
+          const status = () => ({ serverStatus: window.stopped ? 'stopped' : 'running', port: 43210,
+            localUrl: window.stopped ? null : 'http://localhost:43210', remoteUrl: null });
+          export const workResultsApi = {
+            async openPreview(id, targetId, remote) {
+              window.opened.push({ id, targetId, remote });
+              if (window.failNext) { window.failNext = false; throw new Error('App unavailable'); }
+              window.stopped = false;
+              return status();
+            },
+            async preview() { return status(); }
+          };`,
         './result-ai-review': `export const ResultAiReview = () => null; export const ReviewerAttention = () => null;`,
         './result-github-checks': `export const ResultGithubChecks = () => null;`,
       };
@@ -172,3 +191,33 @@ it('shows live checks on a saved change while its PR still points at the saved c
     } finally { await page.close(); }
   }
 });
+
+it('waits for a click, starts on the saved page, and can recover after a stop or failed open', async () => {
+  const page = await open(393, 'preview');
+  try {
+    await page.route('http://localhost:43210/**', route => route.fulfill({ contentType: 'text/html', body: '<h1>Today</h1>' }));
+    expect(await page.evaluate('window.opened')).toEqual([]);
+    const saved = page.getByRole('link', { name: 'Open Calendar.html' });
+    expect(await saved.getAttribute('href')).toMatch(/^\/api\/attachments\/saved.html\?handoff=saved&theme=/);
+    expect(await page.getByRole('link', { name: 'Download Calendar.html' }).getAttribute('href')).toContain('?download=1&name=Calendar.html');
+    await expectContainedActions(page);
+    if (process.env.RI_HANDOFF_SCREENSHOTS) await page.getByRole('article').screenshot({ path: path.join(process.env.RI_HANDOFF_SCREENSHOTS, 'handoff-managed.png') });
+    const openButton = page.getByRole('button', { name: 'Open preview' });
+    await openButton.click();
+    const frame = page.frameLocator('iframe').getByText('Today');
+    await frame.waitFor();
+    expect(await page.evaluate('window.opened')).toEqual([{ id: 'saved', targetId: 'calendar', remote: false }]);
+    expect(await page.getByRole('link', { name: 'Open in new tab' }).getAttribute('href')).toBe('http://localhost:43210/tasks?view=day#today');
+    await expectContainedActions(page);
+    await page.evaluate('window.stopped = true');
+    await page.getByRole('button', { name: 'Restart preview' }).click();
+    await frame.waitFor();
+    await page.getByRole('button', { name: 'Close preview' }).click();
+    await page.evaluate('window.failNext = true');
+    await openButton.click();
+    await page.getByText('App unavailable').waitFor();
+    expect(await page.locator('iframe').count()).toBe(0);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await frame.waitFor();
+  } finally { await page.close(); }
+}, 25_000);

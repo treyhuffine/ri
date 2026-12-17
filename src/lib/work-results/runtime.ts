@@ -1,4 +1,5 @@
 /** Results own durable intent. Existing sessions, runs and executor own execution. */
+import { hasHandoffPreview } from './preview';
 import { validateWorkResultActor, requireWorkResultRequester } from './home-policy';
 import { processState } from '@/lib/process-state';
 import { localWorkResultSourceFolder } from './source-location';
@@ -182,7 +183,7 @@ export async function sendWorkResultFeedback(actor: WorkResultActor, input: {
     .some((file) => file.fileName === input.context!.attachmentFileName)) {
     throw new ActionError('invalid_params', 'The selected file is not attached to this result or feedback.');
   }
-  if (input.context?.previewTargetId && !detail.result.links.some((link) => link.kind === 'preview' && link.previewTargetId === input.context!.previewTargetId)) {
+  if (input.context?.previewTargetId && !hasHandoffPreview(detail.result, input.context.previewTargetId)) {
     throw new ActionError('invalid_params', 'The selected preview is not part of this result.');
   }
   const messageId = operationId(actor, 'result_feedback_message', input.requestId);
@@ -223,7 +224,6 @@ export interface WorkResultReviewRequestInput {
 
 /** Explicit settings fail closed. Inherited cross-harness settings never form a mixed tuple. */
 export async function resolveWorkResultReviewerSelection(input: WorkResultReviewRequestInput, cwd: string, context?: WorkResultDetail | WorkspaceRecord): Promise<WorkResultReviewSelection> {
-  const workspace = context ? ('result' in context ? getAssociatedWorkResultWorkspace(context) : context) : null;
   if (getHome()?.kind === 'team' && !getTeamAiSettings()?.enabled) throw new ActionError('unsupported', 'Team AI is off.');
   const defaults = getUserState();
   const agent = context ? ('result' in context ? getAssociatedWorkResultWorkspace(context) : context) : null;

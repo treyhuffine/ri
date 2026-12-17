@@ -80,6 +80,20 @@ describe('preview service (local flow)', () => {
     expect(second.assignedPort).toBe(port1);
   }, 20_000);
 
+  it('restarts a live watcher whose HTTP listener has disappeared on reopen', async () => {
+    const { exec } = makeExecution(`node -e "const s = require('http').createServer((q,r)=>{r.end('closing');s.close()});s.listen(process.env.PORT);setInterval(()=>{},1000)"`);
+    const first = await resolvePreview(exec.id, { remote: false });
+    const target = getPreviewTarget(exec.id)!;
+    const watcher = getSupervisor().status(target.id)!;
+    expect(await (await fetch(first.localUrl!)).text()).toBe('closing');
+    expect(await isPortListening(first.port!)).toBe(false);
+    expect(getSupervisor().status(target.id)?.status).toBe('running');
+    const next = await resolvePreview(exec.id, { remote: false });
+    expect(getSupervisor().status(target.id)?.pid).not.toBe(watcher.pid);
+    expect(next.localUrl).toBe(first.localUrl);
+    expect(await isPortListening(next.port!)).toBe(true);
+  }, 15_000);
+
   it('surfaces a clear no-command error', async () => {
     const { exec } = makeExecution(null);
     await expect(resolvePreview(exec.id, { remote: false })).rejects.toMatchObject({ code: 'no_command' });

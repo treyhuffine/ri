@@ -19,6 +19,7 @@ import { camelizeKeys } from '@/lib/case/keys';
 import { getAttachmentsDir } from '@/lib/config/paths';
 import { uploadMime, extForFile } from '@/lib/attachments/mime';
 import { extractReferencedFileNames } from '@/lib/attachments/derive';
+import { bindHandoffPreviews, hasHandoffPreview } from './preview';
 import { validateWorkResultActor } from './home-policy';
 import { ActionError } from '@/lib/actions/types';
 import { APP_SHORT_ID } from '@/constants/app';
@@ -126,7 +127,7 @@ export function validateWorkResultAttachments(body: string, attachments: Attachm
 
 const validateAttachments = validateWorkResultAttachments;
 
-function validateLinks(links: WorkResultLink[], userId: string): void {
+function validateLinks(links: WorkResultLink[], userId: string, producerExecution?: string | null): void {
   for (const link of links) {
     if (!link.label.trim()) throw new ActionError('invalid_params', 'Links require a label.');
     if (link.kind === 'url') {
@@ -136,7 +137,7 @@ function validateLinks(links: WorkResultLink[], userId: string): void {
     } else if (link.kind === 'preview') {
       const preview = getDb().select({ executionId: previewTargets.executionId }).from(previewTargets).where(eq(previewTargets.id, link.previewTargetId)).get();
       const execution = preview ? getDb().select().from(executions).where(and(eq(executions.id, preview.executionId), eq(executions.userId, userId))).get() : null;
-      if (!execution) throw new ActionError('not_found', 'The preview is unavailable in this authority.');
+      if (!execution || (producerExecution !== undefined && execution.id !== producerExecution)) throw new ActionError('not_found', 'The preview is unavailable in this authority.');
     } else throw new ActionError('invalid_params', 'Unsupported result link.');
   }
 }
@@ -269,10 +270,11 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
         throw new ActionError('invalid_params', 'Save as handoff preserves the exact selected answer attachments.');
       }
     }
-    const links = input.links ?? [];
-    validateLinks(links, actor.userId);
-    validateLinks(input.walkthrough?.tryIt ?? [], actor.userId);
-    const walkthrough = input.walkthrough ?? null;
+    const links = bindHandoffPreviews(input.links ?? [], executionId, actor.userId);
+    const walkthrough = input.walkthrough?.tryIt
+      ? { ...input.walkthrough, tryIt: bindHandoffPreviews(input.walkthrough.tryIt, executionId, actor.userId) }
+      : input.walkthrough ?? null;
+    validateLinks([...links, ...(walkthrough?.tryIt ?? [])], actor.userId, actor.source === 'ai' ? executionId : undefined);
     const codeIdentity = (revision: WorkResultCodeRevision | null | undefined) => revision?.checkpointRef
       ? ['checkpoint', revision.commitSha, revision.checkpointRef]
       : revision?.workingTreeState === 'clean' && revision.commitSha ? ['commit', revision.commitSha] : null;
@@ -402,7 +404,7 @@ export function createWorkResultDecision(actor: WorkResultActor, input: WorkResu
         .some((file) => file.fileName === input.context!.attachmentFileName)) {
         throw new ActionError('invalid_params', 'The selected file is not attached to this result or feedback.');
       }
-      if (input.context.previewTargetId && !result.links.some((link) => link.kind === 'preview' && link.previewTargetId === input.context!.previewTargetId)) {
+      if (input.context.previewTargetId && !hasHandoffPreview(result, input.context.previewTargetId)) {
         throw new ActionError('invalid_params', 'The selected preview is not part of this result.');
       }
     }

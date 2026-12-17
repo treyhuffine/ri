@@ -2067,7 +2067,7 @@ export const executionReviews = sqliteTable(
 // Durable handoff snapshots. These feature-owned rows never change task lifecycle.
 export type WorkResultLink =
   | { kind: 'url'; label: string; url: string }
-  | { kind: 'preview'; label: string; previewTargetId: string };
+  | { kind: 'preview'; label: string; previewTargetId: string; path?: string };
 
 /**
  * What helps a person understand, check and steer a handoff, shown under the

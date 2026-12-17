@@ -18,9 +18,15 @@ export const workResultAttachmentSchema = z.object({
   size: z.number().int().positive().max(50 * 1024 * 1024), uploadedAt: z.string().min(1),
 }).strict();
 
+// A deep link may choose a page, never a different origin.
+export const previewPath = z.string().max(2048).refine(
+  value => value.startsWith('/') && !value.startsWith('//') && !/[\\\p{Cc}]/u.test(value),
+  'Use a path beginning with a single slash, such as /tasks?view=day.',
+);
+
 export const workResultLinkSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('url'), label: z.string().trim().min(1), url: z.string().url().refine((value) => ['http:', 'https:'].includes(new URL(value).protocol), 'Only HTTP(S) links are supported') }).strict(),
-  z.object({ kind: z.literal('preview'), label: z.string().trim().min(1), previewTargetId: z.string().min(1) }).strict(),
+  z.object({ kind: z.literal('preview'), label: z.string().trim().min(1), previewTargetId: z.string().min(1), path: previewPath.optional() }).strict(),
 ]);
 
 const walkthroughLine = z.string().trim().min(1).max(500);
