@@ -52,11 +52,18 @@ const STUBS: Record<string, string> = {
         jsx('button', { type: 'button', 'aria-label': collapseTitle, onClick: onToggleCollapsed, children: 'Hide' }),
       ] });
     }`,
+  '@/components/code-review/review-tool': `
+    import { jsx } from 'react/jsx-runtime';
+    export const ReviewTool = ({ onAsk }) => jsx('button', { onClick: () => onAsk('https://github.com/acme/app/pull/17'), children: 'Ask the current agent' });
+  `,
   './agent-chat-panel': `
+    import { registerComposer } from '@/components/chat/editor/composer-focus';
     import { jsx, jsxs } from 'react/jsx-runtime';
     export function AgentChatPanel({ workspace, overlay }) {
       return jsxs('div', { 'data-main-chat': workspace.id, className: '@container/chat relative flex h-full min-h-0 flex-1 flex-col', children: [
-        jsx('textarea', { 'aria-label': 'Message ' + workspace.name }), overlay,
+        jsx('textarea', { 'aria-label': 'Message ' + workspace.name, ref: el => el && registerComposer({
+          el, focus: () => el.focus(), insert: text => { el.value += text; el.focus(); },
+        }) }), overlay,
       ] });
     }`,
   './agent-overview': `import { jsx } from 'react/jsx-runtime'; export const AgentOverview = ({ startedShown }) => jsx('p', { 'data-overview': startedShown === undefined ? 'beside' : startedShown ? 'started' : 'chats', children: 'Overview body' });`,
@@ -173,7 +180,7 @@ it('toggles the tools with ⌃. and the header button, with the box and its Term
   try {
     expect(await pressed(page, 'Tools')).toBe(true);
     await toolTabs(page).waitFor();
-    expect(await toolTabs(page).getByRole('tab').allTextContents()).toEqual(['Chats', 'Files', 'Preview', 'Setup']);
+    expect(await toolTabs(page).getByRole('tab').allTextContents()).toEqual(['Chats', 'Files', 'Preview', 'Code review', 'Setup']);
     expect(await box(page).count()).toBe(0);
 
     await page.getByLabel('Message Field Notes').focus();
@@ -183,7 +190,7 @@ it('toggles the tools with ⌃. and the header button, with the box and its Term
     await box(page).waitFor();
     // The execution box's rows, with the terminal after Files.
     expect(await box(page).getByRole('button').allTextContents()).toEqual([
-      'Chats', `Files${'⌘P'}`, `Terminal${'⌃`'}`, 'Preview', 'Setup',
+      'Chats', `Files${'⌘P'}`, `Terminal${'⌃`'}`, 'Preview', 'Code review', 'Setup',
     ]);
 
     // Its Terminal row opens the drawer below and says so, without opening the tools.
@@ -282,8 +289,8 @@ it('puts the agent, its chats and each tool in one row of tabs on a phone', asyn
   const page = await open(390, 'agent-1', undefined, undefined, '&needs=2&working=1&started=3');
   try {
     // No "Tools" to look inside. Chats says what wants you. Started chats is a filter in it.
-    expect(await paneTabs(page).allTextContents()).toEqual(['Agent', 'Chats2', 'Files', 'Preview', 'Setup']);
-    expect(await page.getByRole('tab').count()).toBe(5);
+    expect(await paneTabs(page).allTextContents()).toEqual(['Agent', 'Chats2', 'Files', 'Preview', 'PRs', 'Setup']);
+    expect(await page.getByRole('tab').count()).toBe(6);
     expect(await pickedPane(page)).toBe('Agent');
     // Nothing a tool loads starts behind the main chat.
     expect(await page.getByRole('tabpanel', { includeHidden: true }).count()).toBe(1);
@@ -306,6 +313,20 @@ it('puts the agent, its chats and each tool in one row of tabs on a phone', asyn
   } finally {
     await page.close();
   }
+}, 60_000);
+
+it.each([390, 1440])('returns the PR to the same agent’s draft at %ipx', async width => {
+  const page = await open(width);
+  try {
+    const composer = page.getByLabel('Message Field Notes');
+    await composer.fill('Please check ');
+    await page.getByRole('tab', { name: 'Code review' }).click();
+    expect(await page.getByRole('dialog').count()).toBe(0);
+    await button(page, 'Ask the current agent').click();
+    await expect.poll(() => composer.inputValue()).toBe('Please check https://github.com/acme/app/pull/17 ');
+    expect(await composer.evaluate(el => document.activeElement === el)).toBe(true);
+    expect(await button(page, 'Ask the current agent').isVisible()).toBe(width === 1440);
+  } finally { await page.close(); }
 }, 60_000);
 
 it('counts what runs on the Chats tab when nothing wants you', async () => {

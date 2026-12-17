@@ -11,6 +11,7 @@ import { Callout } from '@/components/system/callout';
 import { revision, useSubmitReview, type ReviewDetail } from '@/hooks/use-code-review';
 import type { ReviewAction } from '@/lib/github/review/types';
 
+type Decision = Exclude<ReviewAction, 'DISCUSS' | 'LINE' | 'REPLY'>;
 const labels = {
   READY: 'Mark ready', MERGE: 'Merge', APPROVE: 'Approve', COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes',
 };
@@ -19,8 +20,8 @@ const methods = { squash: 'Squash and merge', merge: 'Create a merge commit', re
 export function ReviewActions({ detail, disabled, phone }: { detail: ReviewDetail; disabled: boolean; phone: boolean }) {
   const { pull, viewer } = detail;
   const other = pull.author.toLowerCase() !== viewer;
-  const [pending, setPending] = useState<{ action: ReviewAction; detail: ReviewDetail } | null>(null);
-  const begin = (action: ReviewAction) => setPending({ action, detail });
+  const [pending, setPending] = useState<{ action: Decision; detail: ReviewDetail } | null>(null);
+  const begin = (action: Decision) => setPending({ action, detail });
   const size = phone ? 'touch' : 'sm';
   return <>
     <Button size={size} disabled={disabled} onClick={() => begin('COMMENT')}>Review</Button>
@@ -37,7 +38,7 @@ export function ReviewActions({ detail, disabled, phone }: { detail: ReviewDetai
 
 // Pin the revision when the person begins. Background checks may replace
 // the displayed PR while this form is open, never what they're approving.
-function SubmitDialog({ initial, detail, close }: { initial: ReviewAction; detail: ReviewDetail; close: () => void }) {
+function SubmitDialog({ initial, detail, close }: { initial: Decision; detail: ReviewDetail; close: () => void }) {
   const { pull, viewer } = detail;
   const [action, setAction] = useState(initial);
   const [body, setBody] = useState('');
@@ -65,7 +66,7 @@ function SubmitDialog({ initial, detail, close }: { initial: ReviewAction; detai
       }}>
         {review && <>
           {other && <NativeSelect label="Review decision" value={action} disabled={submit.isPending}
-            onChange={e => setAction(e.target.value as ReviewAction)}>
+            onChange={e => setAction(e.target.value as Decision)}>
             <option value="COMMENT">Comment</option>
             {!pull.draft && <option value="APPROVE">Approve</option>}
             <option value="REQUEST_CHANGES">Request changes</option>

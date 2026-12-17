@@ -1,28 +1,34 @@
 ---
 title: Code review
-description: Read GitHub pull requests, see what changed and ask the chat that did the work.
+description: Review GitHub changes beside your chat, ask the agent privately and post comments on GitHub.
 ---
 
-Open **Code review** in the sidebar of your personal Home. On a phone, open **More**, then **Code review**. You can also search for **Open code review**.
+Open **Code review** from the sidebar of your personal Home or search for **Open code review**. The pull request opens beside your chat. You can also find it under **Tools** in a chat, in an agent's tools or under **More** in a Home panel. On a phone, use **More** on Home, **Tools** in a chat or **PRs** on an agent.
 
 Ri uses the GitHub account signed in on your Home computer. If it asks you to sign in, install [GitHub CLI](https://cli.github.com/) there and run `gh auth login`. Check the account name below the list.
 
 ## Find a pull request
 
+A chat with a known pull request can open it directly. Use the back arrow in a narrow panel to see the list.
+
 **Needs my review** comes first. **Authored by me** shows your open pull requests, including drafts. Search by title, repository, author, branch or number. You can also paste a GitHub pull request link and press Enter, even for one outside those lists.
 
-Ri shows a saved copy while it checks GitHub. Use **Refresh pull requests** to check the list again or **Refresh pull request** to check the one you're reading. On a phone, use the three dots for refresh, copy link and **Open on GitHub**.
+Ri shows a saved copy while it checks GitHub. Use **Refresh pull requests** to check the list again. The three dots on a pull request let you refresh it, copy its link or open it on GitHub.
 
-## See what changed
+## Ask the agent privately
 
-**Summary** shows the description, branches, reviewers, checks and labels. Under **In Ri**, open a linked [chat or handoff](/docs/concepts/chats) to see the work behind the change.
+Choose the speech bubble to add the pull request link to the current chat. You can ask a question or give instructions. You decide when to send the message. It stays in Ri.
 
-**Changes** compares the proposed code with the point where it branched off. Pick a file or use the arrows to move between files. Ri uses the agent's local repository when it can, without switching branches or touching your edits. Otherwise it shows the patch from GitHub. GitHub can shorten large patches and omit binary files.
+To start a separate chat, choose **New chat with this pull request** under the three dots. To see the work behind the change, open a linked [chat or handoff](/docs/concepts/chats) under **In Ri** on the summary.
 
-## Ask a question or leave a review
+## Leave a comment on GitHub
 
-To ask privately, use **Ask about this pull request**. When Ri can send the question to a linked chat, it shows you the chat's name first. Otherwise it opens a new chat with the link attached. Choose the agent if Ri hasn't found a matching folder.
+**Summary** shows the description, branches, reviewers, checks and labels. **Comments** shows the discussion, reviews and line threads. Write a general comment there or choose **Reply** under a line thread. **Post on GitHub** shares it with people who can read the pull request.
 
-**Review** opens a form for a comment or a request for changes on GitHub. You can also **Approve** someone else's work. **Mark ready** takes a draft out of draft, and **Merge** lets you choose a method the repository allows. Each action asks you to confirm. If the code changed while you were reviewing it, refresh and check the changes again.
+To comment on one line, open **Changes**, pick a file and choose the plus beside the line. Check the filename and line number before posting. Removed lines use the old file's numbers. Added lines use the new file's numbers.
 
-For comments on individual lines, open the pull request on GitHub.
+Ri compares committed code without switching branches or touching your edits. With a local copy you can switch between a unified diff and a side-by-side view. Otherwise Ri shows the patch from GitHub. GitHub can shorten large patches and omit binary files.
+
+## Review and merge
+
+**Review** opens a form for a review comment or a request for changes. You can also **Approve** someone else's work. **Mark ready** takes a draft out of draft, and **Merge** lets you choose a method the repository allows. Each action asks you to confirm. If the code changed while you were reviewing it, refresh and check the changes again.

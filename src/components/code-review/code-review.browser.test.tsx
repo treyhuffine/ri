@@ -14,7 +14,7 @@ beforeAll(async () => {
     window.addEventListener('push', () => refreshCodeReview(getQueryClient()));
     document.documentElement.classList.toggle('dark',location.search.includes('dark'));
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={getQueryClient()}>
-      <TipProvider><CodeReview /></TipProvider>
+      <TipProvider><div style={{height:'100vh'}}><CodeReview active onAsk={url => document.body.dataset.draft=url} /></div></TipProvider>
     </QueryClientProvider>);
   `, [{
     name: 'isolated-review',
@@ -31,7 +31,6 @@ beforeAll(async () => {
             client: createTRPCClient({links:[httpLink({url:'/api/trpc'})]}), queryClient:getQueryClient,
           });
           export const useWorkNavigation = () => ({ openExecution: id => document.body.dataset.chat=id });
-          export const useSendMessage = () => ({ mutateAsync: async text => { document.body.dataset.sent=text; } });
           export const useFolderBaseFile = () => ({});
           export const useFolderFile = () => ({});
         `,
@@ -75,7 +74,12 @@ async function screen(width: number, theme: string) {
         resultId: 'r1', resultTitle: 'Calendar handoff',
       }] : [] } :
       op === 'files' ? { local: true, files: ['calendar.ts', 'dates.ts'].map(path => ({ path, status: 'modified', additions: 1, deletions: 1 })) } :
-      op === 'file' ? { kind: 'split', base: 'const day = today;', current: 'const day = selected;' } : { ok: true };
+      op === 'comments' ? [{
+        kind: 'line', id: 14, author: 'riley', createdAt: pr(1).createdAt, body: 'Can we also test Friday?',
+        anchor: { path: 'calendar.ts', side: 'RIGHT', line: 1 }, url: pr(1).url, replies: [],
+      }] :
+      op === 'file' ? { kind: 'split', base: 'const day = today;', current: 'const day = selected;',
+        patch: '@@ -1 +1 @@\n-const day = today;\n+const day = selected;' } : { ok: true };
     await route.fulfill({ json: { result: { data } } });
   });
   await page.goto(fixture.url + '/?' + theme);
@@ -92,12 +96,19 @@ for (const [width, theme] of [[1360, 'light'], [850, 'dark'], [375, 'dark']] as 
       await page.getByRole('button', { name: titles[0] }).click();
       await page.getByRole('heading', { name: titles[0] }).waitFor();
       if (process.env.REVIEW_SCREENSHOTS) await page.screenshot({ path: process.env.REVIEW_SCREENSHOTS + '/review-' + width + '.png' });
-      const dialog = page.getByRole('dialog');
-      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      expect(await page.getByRole('dialog').count()).toBe(0);
+      const panel = page.locator('[data-code-review]');
+      expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await page.getByRole('tab', { name: 'Changes' }).click();
-      await page.locator('.cm-mergeView').waitFor();
+      if (width >= 720) await page.locator('.cm-mergeView').waitFor();
+      else await page.getByRole('button', { name: 'Comment on new line 1' }).waitFor();
       if (process.env.REVIEW_SCREENSHOTS && width === 1360) {
         await page.screenshot({ path: process.env.REVIEW_SCREENSHOTS + '/comparison.png' });
+      }
+      if (width >= 720) {
+        await page.getByRole('button', { name: 'Comment on new line 1' }).click();
+        await page.getByRole('textbox', { name: 'Line comment' }).waitFor();
+        await page.getByRole('button', { name: 'Cancel' }).click();
       }
       await page.getByRole('button', { name: 'Next file' }).click();
       expect(await page.getByRole('combobox', { name: 'Changed file' }).inputValue()).toBe('1');
@@ -105,7 +116,7 @@ for (const [width, theme] of [[1360, 'light'], [850, 'dark'], [375, 'dark']] as 
       expect(submitted).toHaveLength(0);
       await page.getByRole('dialog', { name: 'Review on GitHub' }).getByRole('button', { name: 'Approve' }).click();
       await expect.poll(() => submitted).toMatchObject([{ action: 'APPROVE', number: 1, headSha: 'a'.repeat(40) }]);
-      if (width < 768) await page.getByRole('button', { name: 'Back to pull requests' }).click();
+      if (width < 900) await page.getByRole('button', { name: 'Back to pull requests' }).click();
       const field = page.getByRole('searchbox');
       await field.fill('downloads');
       expect(await page.getByRole('button', { name: titles[0] }).count()).toBe(0);
@@ -118,13 +129,13 @@ for (const [width, theme] of [[1360, 'light'], [850, 'dark'], [375, 'dark']] as 
   });
 }
 
-it('sends a question and URL to the linked chat', async () => {
+it('puts the URL in the current chat draft without sending or navigating to the author', async () => {
   const { page } = await screen(1280, 'dark');
   try {
-    await page.getByRole('textbox', { name: 'Question for the chat' }).fill('What did you test?');
-    await page.getByRole('button', { name: 'Ask', exact: true }).click();
-    await expect.poll(() => page.locator('body').getAttribute('data-chat')).toBe('chat');
-    expect(await page.locator('body').getAttribute('data-sent')).toContain(pr(1).url);
+    await page.getByRole('button', { name: 'Ask the current agent' }).click();
+    expect(await page.locator('body').getAttribute('data-chat')).toBeNull();
+    expect(await page.locator('body').getAttribute('data-draft')).toBe(pr(1).url);
+    expect(await page.getByText('Ask in Keep the selected day').count()).toBe(0);
   } finally { await page.close(); }
 });
 
@@ -141,5 +152,33 @@ it('keeps a pending review bound to the version the person saw before a push', a
     await page.getByText('Updated title', { exact: true }).waitFor();
     await submit.click();
     await expect.poll(() => submitted).toMatchObject([{ action: 'REQUEST_CHANGES', headSha: 'a'.repeat(40) }]);
+  } finally { await page.close(); }
+});
+
+it('posts general comments, replies to existing threads and targets the deleted side of a unified diff', async () => {
+  const { page, submitted, errors } = await screen(510, 'light');
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Comments' }).click();
+    await page.getByText('Can we also test Friday?').waitFor();
+    const post = page.getByRole('button', { name: 'Post on GitHub' });
+    expect(await post.isDisabled()).toBe(true);
+    await page.getByRole('textbox', { name: 'Comment on GitHub' }).fill('Looks good.');
+    await post.click();
+    await expect.poll(() => submitted.length).toBe(1);
+    await page.getByRole('button', { name: 'Reply', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Reply on GitHub' }).fill('Yes.');
+    await post.first().click();
+    await expect.poll(() => submitted.length).toBe(2);
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    await page.getByRole('button', { name: 'Comment on old line 1' }).click();
+    await page.getByRole('textbox', { name: 'Line comment' }).fill('What about today?');
+    await post.click();
+    await expect.poll(() => submitted).toMatchObject([
+      { action: 'DISCUSS', body: 'Looks good.' },
+      { action: 'REPLY', replyTo: 14, body: 'Yes.' },
+      { action: 'LINE', anchor: { line: 1, path: 'calendar.ts', side: 'LEFT' }, headSha: 'a'.repeat(40) },
+    ]);
+    expect(errors).toEqual([]);
   } finally { await page.close(); }
 });

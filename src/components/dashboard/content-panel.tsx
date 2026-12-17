@@ -8,8 +8,10 @@ import { SegmentedRoot, SegmentedList, SegmentedPanel } from "@/components/syste
 
 import { Button } from '@/components/system/button';
 import {
-  Layers, ChevronDown, Users, SquareTerminal, Maximize2, Minimize2,
+  GitPullRequest, Layers, ChevronDown, Users, SquareTerminal, Maximize2, Minimize2,
 } from 'lucide-react';
+import { ReviewTool } from '@/components/code-review/review-tool';
+import { referencePull } from '@/lib/client/code-review';
 import { useState } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { cn } from '@/lib/utils';
@@ -48,6 +50,7 @@ const CORE_TABS: { id: PanelTab; label: string }[] = [
 ];
 
 const MORE_TABS: { id: MorePanelTab; label: string; icon: typeof Users }[] = [
+  { id: 'review', label: 'Code review', icon: GitPullRequest },
   { id: 'areas', label: 'Areas', icon: Layers },
   { id: 'people', label: 'Contacts', icon: Users },
   // Shells on the box the home runs on, opening in its home folder.
@@ -81,7 +84,7 @@ function MoreTabContent({ tab }: { tab: MorePanelTab }) {
 interface ContentPanelProps {
   panelId: PanelId;
   /** When set, skip the tab bar and render only this content (used by mobile layout) */
-  mobileTab?: 'chat' | 'deck' | 'tasks' | 'notes' | 'stream';
+  mobileTab?: 'chat' | 'deck' | 'tasks' | 'notes' | 'stream' | 'review';
   /** The other panel beside this one (Home's two-panel layout). Files opened
    *  from its chat show here as a tab, and this one's files show there. */
   besideOf?: PanelId;
@@ -94,7 +97,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
   const home = useHomeContext();
   const {
     panelATab, panelBTab,
-    setPanelTab, setFocusedPanel, theme,
+    setPanelTab, setMobileTab, setFocusedPanel, theme,
     openAreasList, openTask, openNote,
     filesInFront, setFileInFront,
     expandedPanel, setExpandedPanel,
@@ -145,6 +148,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
     >
       <div
         ref={measureRef}
+        data-home-panel={panelId}
         {...(besideOf ? { [PREVIEW_HOST_ATTRIBUTE]: homeHost(panelId) } : {})}
         className="flex flex-col h-full min-w-0 bg-background"
         onMouseDown={() => setFocusedPanel(panelId)}
@@ -296,7 +300,14 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
                 ))}
               {activeTab === "stream" && <StreamList />}
               {activeTab === "notes" && (team ? <TeamNotes /> : <NoteList onOpenNote={openNote} />)}
-              {isMoreTab && <MoreTabContent tab={activeTab as MorePanelTab} />}
+              {activeTab === 'review' && !team && <ReviewTool active={!fileShown && !!width} onAsk={url => {
+                const to = besideOf ?? panelId;
+                setExpandedPanel(null);
+                if (mobileTab) setMobileTab('chat');
+                else setPanelTab(to, 'chat');
+                referencePull(url, () => document.querySelector('[data-home-panel="' + to + '"]'));
+              }} />}
+              {isMoreTab && activeTab !== 'review' && <MoreTabContent tab={activeTab as MorePanelTab} />}
             </div>
           </SegmentedPanel>
           {fileHere && fileHost && (

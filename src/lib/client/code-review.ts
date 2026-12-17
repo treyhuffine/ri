@@ -1,18 +1,27 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { toast } from 'sonner';
+import { composerWithin } from '@/components/chat/editor/composer-focus';
 
-let open = false;
+export const OPEN_CODE_REVIEW = 'ri:open-code-review';
+export function openCodeReview() {
+  window.dispatchEvent(new Event(OPEN_CODE_REVIEW));
+}
+
+let visible = 0;
 const listeners = new Set<() => void>();
-
-export function setCodeReviewOpen(value: boolean) {
-  if (value === open) return;
-  const url = new URL(window.location.href);
-  if (value) url.searchParams.set('codeReview', '1');
-  else url.searchParams.delete('codeReview');
-  window.history.replaceState(null, '', url.pathname + url.search + url.hash);
-  open = value;
+function mark(delta: number) {
+  visible += delta;
   for (const listener of listeners) listener();
+}
+
+export function useReviewVisibility(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    mark(1);
+    return () => mark(-1);
+  }, [active]);
 }
 
 function subscribe(listener: () => void) {
@@ -21,5 +30,22 @@ function subscribe(listener: () => void) {
 }
 
 export function useCodeReviewOpen() {
-  return useSyncExternalStore(subscribe, () => open, () => false);
+  return useSyncExternalStore(subscribe, () => visible > 0, () => false);
+}
+
+/** Wait for the requested chat to come forward. Never put a private question
+ * in a different composer, or send anything on the person's behalf. */
+export function referencePull(url: string, root: () => Element | null) {
+  let tries = 0;
+  const focus = () => {
+    const target = root();
+    const composer = target && composerWithin(target);
+    if (composer) {
+      if (composer.el.textContent?.includes(url)) composer.focus();
+      else composer.insert(url + ' ');
+    } else if (tries++ < 20 && target?.isConnected) {
+      window.setTimeout(focus, 50);
+    } else toast.error('Open a writable chat to ask about this pull request.');
+  };
+  requestAnimationFrame(focus);
 }

@@ -1,4 +1,7 @@
 'use client';
+import { referencePull } from '@/lib/client/code-review';
+import { useHomeStorageScope } from '@/components/home/home-context';
+import { useOpenablePr } from '@/hooks/use-execution-actions';
 import { useStartedSummary } from '@/hooks/use-started-chats';
 
 import { Button } from '@/components/system/button';
@@ -180,6 +183,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   // ── Which subtree is on screen ───────────────────────────────────────
   // Width 0 means hidden (this subtree, or this whole instance). Heavy
   // parts mount only where the width is real.
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const [desktopRef, desktopWidth] = useElementWidth<HTMLDivElement>();
   const [mobileRef, mobileWidth] = useElementWidth<HTMLDivElement>();
   // Which half the viewport shows, by the CSS breakpoint that hides the
@@ -226,6 +230,9 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   // The phone's own navigation: a tool opened full width, and the sheet.
   const [mobileView, setMobileView] = useState<PanelView | null>(null);
   const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
+  const canReview = !useHomeStorageScope();
+  const reviewing = (wide ? wb.view : mobileView) === 'review';
+  const chatPull = useOpenablePr(canReview && reviewing ? session : undefined);
 
   // Selected file in the Files view. Lifted here because Changes (open in
   // Files), the transcript's file chips and the tree all set it. Starts
@@ -405,6 +412,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     scratchHasContent,
     started,
     hasResults,
+    canReview,
   };
 
   const viewContext = (surface: 'desktop' | 'phone'): WorkbenchViewContext => ({
@@ -421,6 +429,14 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     resultId,
     onSelectResult: setResultId,
     hasResults,
+    review: canReview ? {
+      initialUrl: chatPull?.url,
+      onAsk: url => {
+        if (surface === 'phone') setMobileView(null);
+        else if (wb.maximized) workbench.dispatch({ type: 'toggleMaximize' });
+        referencePull(url, () => surfaceRef.current);
+      },
+    } : undefined,
     fileHistory,
     onReferenceInChat: handleReferenceFileInChat,
     onInsertChip: handleInsertChip,
@@ -497,7 +513,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
 
   return (
     <>
-    <div className="flex flex-col flex-1 min-w-0 min-h-0">
+    <div ref={surfaceRef} className="flex flex-col flex-1 min-w-0 min-h-0">
       {/* ─── Phone / tablet (under lg) ─────────────────────────────────── */}
       <div ref={mobileRef} className="lg:hidden relative flex flex-1 min-w-0 min-h-0">
         {/* The chat stays mounted under a tool opened full width, so its

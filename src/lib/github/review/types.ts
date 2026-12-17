@@ -44,4 +44,26 @@ export interface PullFile {
   patch?: string;
 }
 
-export type ReviewAction = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' | 'READY' | 'MERGE';
+export type ReviewAction = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' | 'DISCUSS' | 'LINE' | 'REPLY' | 'READY' | 'MERGE';
+
+export interface LineAnchor {
+  path: string;
+  line: number;
+  side: 'LEFT' | 'RIGHT';
+}
+
+export interface DiscussionPost {
+  id: number;
+  author: string;
+  body: string;
+  url: string;
+  createdAt: string;
+}
+
+export interface DiscussionThread extends DiscussionPost {
+  kind: 'comment' | 'review' | 'line';
+  state?: string;
+  anchor?: LineAnchor;
+  outdated?: boolean;
+  replies: DiscussionPost[];
+}

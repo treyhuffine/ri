@@ -43,7 +43,7 @@ export function MobileTabBar() {
   // Deck button (lib/deck/deadline-badge.ts). A team has no deck.
   const { badge: deadlines } = useDeadlineBadge({ enabled: !team });
 
-  return <HomePhoneBar tabs={tabs.map(tab => ({ ...tab, active: tab.id === mobileTab,
+  return <HomePhoneBar tabs={tabs.map(tab => ({ ...tab, active: tab.id === mobileTab || (tab.id === 'more' && mobileTab === 'review'),
     onClick: () => { if (tab.id === 'create') setMobileCreateOpen(true); else if (team) { nav.show(tab.id === 'tasks' ? 'board' : tab.id === 'notes' ? 'notes' : tab.id === 'agents' ? 'agents' : 'chat'); } else { setMobileTab(tab.id); if (tab.id === 'agents') setActiveView(HOME_VIEW); } },
     ...(tab.id === 'agents' && badgeKind ? { badge: { count: badgeCount, kind: badgeKind } } : {}),
     ...(tab.id === 'deck' && deadlines.count > 0 ? {

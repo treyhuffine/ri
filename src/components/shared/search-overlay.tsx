@@ -33,7 +33,7 @@ import { useStartSkill } from '@/hooks/use-start-skill';
 import { closeTaskBoard, openBoard } from '@/lib/client/task-board';
 import { openScratchpad, showDeckBeside, useScratchpadAvailable } from '@/components/scratchpad/scratchpad-host';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
-import { setCodeReviewOpen } from '@/lib/client/code-review';
+import { openCodeReview } from '@/lib/client/code-review';
 import { closeCalendarModal, openCalendarModal } from '@/lib/client/calendar-modal';
 import { openResultsModal } from '@/lib/client/results-modal';
 import { appPlaces } from '@/components/apps/app-places';
@@ -119,7 +119,6 @@ export function SearchOverlay() {
     // The tab opens under the board or the calendar, so going to it leaves them.
     closeTaskBoard();
     closeCalendarModal();
-    setCodeReviewOpen(false);
     setOpen(false);
   }, [showPanelTab]);
 
@@ -203,7 +202,9 @@ export function SearchOverlay() {
         break;
       case 'open-code-review':
         setOpen(false);
-        setCodeReviewOpen(true);
+        closeTaskBoard();
+        closeCalendarModal();
+        openCodeReview();
         break;
       case 'open-calendar':
         setOpen(false);

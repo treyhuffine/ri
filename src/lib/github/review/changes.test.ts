@@ -41,11 +41,11 @@ it('reads exact committed blobs across renames, additions, removals and binaries
     expect(local).toBe(true);
     expect(files.map(f => f.path)).toEqual(['add', 'binary', 'modify', 'new name', 'remove']);
     expect(files[3]).toMatchObject({ oldPath: 'old name', status: 'renamed' });
-    expect(await fileContents('sam', pr, 0)).toEqual({ kind: 'split', base: '', current: 'new\n' });
+    expect(await fileContents('sam', pr, 0)).toMatchObject({ kind: 'split', base: '', current: 'new\n', patch: expect.stringContaining('+new') });
     expect(await fileContents('sam', pr, 1)).toEqual({ kind: 'binary' });
-    expect(await fileContents('sam', pr, 2)).toEqual({ kind: 'split', base: 'before\n', current: 'after\n' });
-    expect(await fileContents('sam', pr, 3)).toEqual({ kind: 'split', base: 'same\n', current: 'same\n' });
-    expect(await fileContents('sam', pr, 4)).toEqual({ kind: 'split', base: 'old\n', current: '' });
+    expect(await fileContents('sam', pr, 2)).toMatchObject({ kind: 'split', base: 'before\n', current: 'after\n', patch: expect.stringContaining('-before\n+after') });
+    expect(await fileContents('sam', pr, 3)).toMatchObject({ kind: 'split', base: 'same\n', current: 'same\n', patch: '' });
+    expect(await fileContents('sam', pr, 4)).toMatchObject({ kind: 'split', base: 'old\n', current: '', patch: expect.stringContaining('-old') });
     await expect(fileContents('sam', pr, 5)).rejects.toThrow('Refresh');
     expect(git('diff', '--name-only')).toBe('modify');
     expect(git('rev-parse', 'HEAD')).toBe(headSha);

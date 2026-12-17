@@ -13,6 +13,7 @@ import {
   Files,
   GitBranch,
   GitCompareArrows,
+  GitPullRequest,
   ListTodo,
   Loader2,
   NotebookPen,
@@ -42,6 +43,7 @@ export interface ToolsListProps {
   started?: StartedSummary | null;
   /** Handoffs are on, or this chat made some: Results is listed. */
   hasResults: boolean;
+  canReview?: boolean;
   onShow: (view: PanelView) => void;
   /** Start the app and open Preview, on purpose. */
   onStartAndPreview: () => void;
@@ -68,6 +70,7 @@ export function ToolsList({
   scratchHasContent,
   started,
   hasResults,
+  canReview,
   onShow,
   onStartAndPreview,
   terminal,
@@ -220,6 +223,7 @@ export function ToolsList({
       )}
       {row('files', <FileText size={15} />, 'Files', touch ? null : <Kbd aria-hidden>{HOTKEYS.goToFile.label}</Kbd>)}
       {terminal && <TerminalToolsRow {...terminal} touch={touch} />}
+      {canReview && row('review', <GitPullRequest size={15} />, 'Code review', null)}
       {hasResults && row('results', <FileCheck2 size={15} />, 'Results', null, 'What this chat has handed off to you')}
 
       <ToolsDivider />
@@ -425,6 +429,7 @@ export function ToolsBox(props: ToolsListProps) {
           <ToolsMini onClick={() => onShow('changes')} icon={<GitCompareArrows size={16} />} label={diffStats?.files ? `Changes · ${filesLabel(diffStats.files)}` : 'Changes'} badge={diffStats?.files ? 'bg-amber-500' : undefined} />
           <ToolsMini onClick={() => onShow('files')} icon={<FileText size={16} />} label="Files" />
           {terminal && <TerminalToolsMini {...terminal} />}
+          {props.canReview && <ToolsMini onClick={() => onShow('review')} icon={<GitPullRequest size={16} />} label="Code review" />}
           {props.hasResults && <ToolsMini onClick={() => onShow('results')} icon={<FileCheck2 size={16} />} label="Results" />}
           <ToolsStripDivider />
           <ToolsMini onClick={() => onShow('notes')} icon={<ListTodo size={16} />} label="Notes & tasks" />

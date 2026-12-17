@@ -4,7 +4,7 @@ import { getDbPath } from '@/lib/config/paths';
 import { processState } from '@/lib/process-state';
 import { cachedInbox, saveInbox, cachedPull, savePull, indexHandoffPage, pullChats } from '@/lib/db/queries';
 import { matchingFolders, changedFiles, fileContents } from '@/lib/github/review/changes';
-import { account, fetchPull, search, submitReview, type Address, type ReviewInput } from '@/lib/github/review/github';
+import { account, discussion, fetchPull, search, submitReview, type Address, type ReviewInput } from '@/lib/github/review/github';
 
 const state = processState('review.work', () => ({
   index: new Map<string, Promise<void>>(),
@@ -89,9 +89,19 @@ export function file(input: Revision & { index: number }) {
   return fileContents(input.viewer, revision(input), input.index);
 }
 
-export async function review(input: ReviewInput) {
+export async function comments(input: Revision) {
   if (await viewer() !== input.viewer) throw new Error('GitHub account changed. Reopen Code review.');
   revision(input);
+  return once(`comments:${input.viewer}:${input.repo}#${input.number}`, () => discussion(input));
+}
+
+export async function review(input: ReviewInput) {
+  if (await viewer() !== input.viewer) throw new Error('GitHub account changed. Reopen Code review.');
+  const current = revision(input);
+  if (input.action === 'LINE') {
+    const diff = await changedFiles(input.viewer, current);
+    if (!diff.files.some(file => file.path === input.anchor?.path && !file.binary)) throw new Error('Choose a changed file.');
+  }
   await submitReview(input);
   return { ok: true };
 }

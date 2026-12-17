@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { MergeView } from '@codemirror/merge';
 import { EditorView } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
+import { EditorState, type Extension } from '@codemirror/state';
 import { FileX, Lock, FileWarning } from 'lucide-react';
 import { useFolderBaseFile, useFolderFile } from '@/hooks/use-folder';
 import type { FolderSource } from '@/lib/folders/source';
@@ -102,8 +102,9 @@ export function DiffView({ source, path, status }: DiffViewProps) {
 }
 
 /** The worktree and Code review share the same read-only comparison. */
-export function DiffContents({ path, baseContent, currentContent }: {
+export function DiffContents({ path, baseContent, currentContent, gutters }: {
   path: string; baseContent: string; currentContent: string;
+  gutters?: { left: Extension; right: Extension };
 }) {
   const theme = useDocumentTheme();
   const isDark = theme === 'dark';
@@ -133,11 +134,11 @@ export function DiffContents({ path, baseContent, currentContent }: {
     const view = new MergeView({
       a: {
         doc: baseContent,
-        extensions,
+        extensions: gutters ? [...extensions, gutters.left] : extensions,
       },
       b: {
         doc: currentContent,
-        extensions,
+        extensions: gutters ? [...extensions, gutters.right] : extensions,
       },
       parent: host,
       orientation: 'a-b',
@@ -145,6 +146,11 @@ export function DiffContents({ path, baseContent, currentContent }: {
       gutter: true,
       collapseUnchanged: { margin: 3, minSize: 6 },
     });
+    // CodeMirror treats line numbers as decoration. Review gutters also
+    // contain buttons, which need to be reachable by assistive technology.
+    if (gutters) {
+      for (const gutter of host.querySelectorAll('.cm-gutters')) gutter.removeAttribute('aria-hidden');
+    }
     mergeViewRef.current = view;
 
     // Scroll the first changed chunk into view (left side; the views
@@ -161,7 +167,7 @@ export function DiffContents({ path, baseContent, currentContent }: {
       view.destroy();
       if (mergeViewRef.current === view) mergeViewRef.current = null;
     };
-  }, [baseContent, currentContent, extensions]);
+  }, [baseContent, currentContent, extensions, gutters]);
 
   return (
     <div

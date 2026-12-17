@@ -9,14 +9,19 @@ const address = z.object({
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
 const revision = address.extend({ viewer: z.string().min(1).max(100), headSha: sha, baseSha: sha });
 const submission = revision.extend({
-  action: z.enum(['COMMENT', 'APPROVE', 'REQUEST_CHANGES', 'READY', 'MERGE']),
+  action: z.enum(['COMMENT', 'APPROVE', 'REQUEST_CHANGES', 'DISCUSS', 'LINE', 'REPLY', 'READY', 'MERGE']),
   body: z.string().max(65536).optional(),
+  replyTo: z.number().int().positive().optional(),
+  anchor: z.object({
+    path: z.string().min(1).max(4096), line: z.number().int().positive(), side: z.enum(['LEFT', 'RIGHT']),
+  }).optional(),
   method: z.enum(['squash', 'merge', 'rebase']).optional(),
 });
 
 export const codeReviewRouter = router({
   inbox: p.input(z.object({ saved: z.boolean() })).query(({ input }) => review.inbox(input.saved)),
   pull: p.input(address.extend({ saved: z.boolean() })).query(({ input }) => review.pull(input, input.saved)),
+  comments: p.input(revision).query(({ input }) => review.comments(input)),
   files: p.input(revision).query(({ input }) => review.files(input)),
   file: p.input(revision.extend({ index: z.number().int().nonnegative() })).query(({ input }) => review.file(input)),
   submit: p.input(submission).mutation(({ input }) => review.review(input)),

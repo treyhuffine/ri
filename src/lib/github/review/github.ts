@@ -5,7 +5,7 @@ import { untraced } from '@/lib/utils/untraced';
 import { githubPullUrl } from '../remote';
 import { classifyRollupItem, mapReviewDecision } from '../pr-mergeable';
 import type { PullRequestRecord } from '@/db/types';
-import type { PullSummary, PullDetails, Section, ReviewAction } from './types';
+import type { PullSummary, PullDetails, Section, ReviewAction, LineAnchor, DiscussionThread } from './types';
 
 const execute = promisify(execFile);
 export type Address = { repo: string; number: number };
@@ -179,14 +179,33 @@ export interface ReviewInput extends Address {
   action: ReviewAction;
   body?: string;
   method?: PullDetails['mergeMethods'][number];
+  anchor?: LineAnchor;
+  replyTo?: number;
 }
 
 export async function submitReview(input: ReviewInput) {
   const { viewer, action, method, body, headSha, baseSha } = input;
   const { summary, details } = await fetchPull(viewer, input);
-  if (summary.state !== 'OPEN' || summary.headSha !== headSha || summary.baseSha !== baseSha) {
+  if (summary.headSha !== headSha || summary.baseSha !== baseSha) {
     throw new Error('This pull request changed. Refresh and review it again.');
   }
+  if (action === 'DISCUSS' || action === 'LINE' || action === 'REPLY') {
+    if (!body?.trim()) throw new Error('Write a comment first.');
+    const args = ['api', '-X', 'POST'];
+    const comments = endpoint(input) + '/comments';
+    if (action === 'LINE') {
+      const anchor = input.anchor;
+      if (!anchor) throw new Error('Choose a line to comment on.');
+      args.push(comments, '-f', 'commit_id=' + headSha, '-f', 'path=' + anchor.path,
+        '-F', 'line=' + anchor.line, '-f', 'side=' + anchor.side);
+    } else if (action === 'REPLY') {
+      if (!input.replyTo) throw new Error('Choose a thread to reply to.');
+      args.push(comments + '/' + input.replyTo + '/replies');
+    } else args.push(issues(input));
+    await gh([...args, '-f', 'body=' + body.trim()]);
+    return;
+  }
+  if (summary.state !== 'OPEN') throw new Error('This pull request is no longer open.');
   if (action === 'READY') {
     if (!summary.draft || !details.canUpdate) throw new Error('This draft cannot be marked ready.');
     await gh(['api', 'graphql', '-f', 'query=mutation($id:ID!){ markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id}} }', '-f', 'id=' + details.nodeId]);
@@ -202,4 +221,50 @@ export async function submitReview(input: ReviewInput) {
     await gh(['api', '-X', 'POST', endpoint(input) + '/reviews', '-f', 'commit_id=' + headSha, '-f', 'event=' + action,
       ...(body?.trim() ? ['-f', 'body=' + body.trim()] : [])]);
   }
+}
+
+type CommentRow = {
+  id: number; user: { login: string } | null; body?: string; html_url: string;
+  created_at: string; submitted_at?: string; state?: string;
+  in_reply_to_id?: number; path?: string; line?: number; original_line?: number; side?: LineAnchor['side'];
+};
+
+const issues = (ref: Address) => `repos/${ref.repo}/issues/${ref.number}/comments`;
+
+/** GitHub stores conversation comments, reviews and line threads separately.
+ * Keep replies with their root even across page boundaries. */
+export async function discussion(ref: Address) {
+  const read = async (route: string): Promise<CommentRow[]> => {
+    const pages: CommentRow[][] = JSON.parse(await gh(['api', route + '?per_page=100', '--paginate', '--slurp']));
+    return pages.flat();
+  };
+  const [comments, reviews, lines] = await Promise.all([
+    read(issues(ref)), read(endpoint(ref) + '/reviews'), read(endpoint(ref) + '/comments'),
+  ]);
+  const post = (row: CommentRow) => ({
+    id: row.id, author: row.user?.login ?? 'ghost', body: row.body ?? '',
+    url: row.html_url, createdAt: row.submitted_at ?? row.created_at,
+  });
+  const threads: DiscussionThread[] = [
+    ...comments.map(row => ({ ...post(row), kind: 'comment' as const, replies: [] })),
+    ...reviews.filter(row => row.body && row.submitted_at).map(row => ({
+      ...post(row), kind: 'review' as const, state: row.state, replies: [],
+    })),
+  ];
+  const roots = new Map<number, DiscussionThread>();
+  for (const row of lines) {
+    if (row.in_reply_to_id) continue;
+    const line = row.line ?? row.original_line;
+    const anchor = row.path && line && row.side ? { path: row.path, side: row.side, line } : undefined;
+    const thread: DiscussionThread = { ...post(row), kind: 'line', anchor, outdated: !row.line, replies: [] };
+    roots.set(row.id, thread);
+    threads.push(thread);
+  }
+  for (const row of lines) {
+    if (!row.in_reply_to_id) continue;
+    const root = roots.get(row.in_reply_to_id);
+    if (root) root.replies.push(post(row));
+    else threads.push({ ...post(row), kind: 'comment', replies: [] });
+  }
+  return threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }

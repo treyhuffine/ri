@@ -1,4 +1,5 @@
 'use client';
+import { useHomeStorageScope } from '@/components/home/home-context';
 import { StatusBadge } from '@/components/system/status-badge';
 
 import { SegmentedList } from '@/components/system/segmented-control';
@@ -23,9 +24,6 @@ function displayPath(path: string): string {
   const home = path.match(/^\/(?:Users|home)\/[^/]+/)?.[0];
   return home ? `~${path.slice(home.length)}` : path;
 }
-
-/** The tools as tabs of their own. Started chats is a filter in Chats there (`AgentOverview`). */
-const PANE_TABS = agentToolTabs(false, 'overview');
 
 /**
  * The agent view's header: who the agent is, where it lives, how much of
@@ -57,6 +55,7 @@ export function AgentHeader({
   tabs?: boolean;
 }) {
   const { working, needsYou } = useAgentExecutions(workspace.id);
+  const tabsForPane = agentToolTabs(false, 'overview', !useHomeStorageScope());
   const archived = workspace.status === 'archived';
 
   return (
@@ -115,7 +114,7 @@ export function AgentHeader({
         )}
       </div>
       {tabs && (
-        <div className="flex px-3 pb-2">
+        <div className="flex pb-2 @[380px]:px-1 @[400px]:px-3">
           <SegmentedList<AgentPane>
             ariaLabel={`${workspace.name} tabs`}
             size="touch"
@@ -123,9 +122,10 @@ export function AgentHeader({
             distribution="natural"
             options={[
               { value: 'chat', label: AGENT_PANE_LABEL },
-              ...PANE_TABS.map(({ id, label }) => ({
+              ...tabsForPane.map(({ id, label }) => ({
                 value: id,
-                label,
+                label: id === 'review' ? 'PRs' : label,
+                ariaLabel: id === 'review' ? label : undefined,
                 // What wants you, else what's running: a phone has no room for the pills above.
                 ...(id === 'overview'
                   ? {

@@ -2,7 +2,7 @@
 
 import { RailRows, type RailPlace } from '@/components/home/home-navigation';
 export type { RailPlace } from '@/components/home/home-navigation';
-import { setCodeReviewOpen, useCodeReviewOpen } from '@/lib/client/code-review';
+import { openCodeReview, useCodeReviewOpen } from '@/lib/client/code-review';
 import { Calendar, Clock, GitPullRequest, Plus, Search, SquareKanban } from 'lucide-react';
 import { useAppPlaces } from '@/components/apps/use-app-places';
 import { usePrefetchDayShape } from '@/hooks/use-day-shape';
@@ -29,8 +29,8 @@ export { RailIconButton } from './rail-icon-button';
  *     fixed there, the way New chat and Search sit at the top of a chat
  *     app's sidebar.
  *   - **Places**: Apps (`use-app-places.tsx`), Board, Calendar, Code review, then
- *     Schedules and Triggers. They scroll away with the list. Each opens
- *     full screen or in a dialog over whatever is on screen. A place with a
+ *     Schedules and Triggers. They scroll away with the list. Code review
+ *     opens beside the chat. A place with a
  *     `flyout` (Apps) opens its list beside the rail instead, on hover or
  *     click, with a chevron that says so.
  *
@@ -83,7 +83,7 @@ export function useRailPlaces({
       label: 'Code review',
       title: 'Code review',
       icon: GitPullRequest,
-      onClick: () => setCodeReviewOpen(true),
+      onClick: openCodeReview,
       active: reviewOpen,
     },
     {

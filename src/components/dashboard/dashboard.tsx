@@ -16,8 +16,8 @@ import { SearchOverlay } from '@/components/shared/search-overlay';
 import { NoteSlideout } from '@/components/notes/note-slideout';
 import { TaskSlideout } from '@/components/tasks/task-slideout';
 import { TaskBoardModal } from '@/components/tasks/task-board-modal';
-import dynamic from 'next/dynamic';
-import { setCodeReviewOpen, useCodeReviewOpen } from '@/lib/client/code-review';
+import { OPEN_CODE_REVIEW } from '@/lib/client/code-review';
+import { requestWorkbenchView } from '@/components/executions/workbench/view-request';
 import { CalendarModal } from '@/components/calendar/calendar-modal';
 import { TriggersModal } from '@/components/triggers/triggers-modal';
 import { ResultsModal } from '@/components/results/results-modal';
@@ -55,13 +55,9 @@ export function DashboardShell() {
   const team = useHomeContext().home.kind === 'team';
   const params = useSearchParams();
   const allAgents = team && params.get('view') === 'agents';
-  const reviewOpen = useCodeReviewOpen();
-  useEffect(() => {
-    if (!team && new URLSearchParams(window.location.search).has('codeReview')) setCodeReviewOpen(true);
-  }, [team]);
   const {
     theme,
-    activeView,
+    activeView, showPanelTab, setMobileTab, setPanelTab,
     goHome,
     openExecution,
     openNoteId, openTaskId, openAreaId, areasListOpen,
@@ -160,6 +156,29 @@ export function DashboardShell() {
 
   const hasHistory = slideoutStack.length > 1;
   const tier = useViewportTier();
+  useEffect(() => {
+    if (team || !tier) return;
+    const open = () => {
+      if (activeView.kind === 'execution' && !activeView.history) {
+        requestWorkbenchView(activeView.id, 'review');
+      } else if (activeView.kind === 'agent') {
+        requestWorkbenchView('agent:' + activeView.id, 'review');
+      } else {
+        if (activeView.kind !== 'home') goHome();
+        if (tier === 'phone') setMobileTab('review');
+        else if (tier === 'tablet') setPanelTab('a', 'review');
+        else showPanelTab('review');
+      }
+    };
+    window.addEventListener(OPEN_CODE_REVIEW, open);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('codeReview')) {
+      url.searchParams.delete('codeReview');
+      window.history.replaceState(window.history.state, '', url);
+      open();
+    }
+    return () => window.removeEventListener(OPEN_CODE_REVIEW, open);
+  }, [activeView, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
 
   return (
     <div className={cn(
@@ -204,7 +223,6 @@ export function DashboardShell() {
         {!team && <FocusView />}
         {team ? <TeamSearch /> : <SearchOverlay />}
         <TaskBoardModal />
-        {!team && reviewOpen && <CodeReview />}
         {!team && <><CalendarModal /><TriggersModal /></>}
         <ResultsModal />
         <NoteSlideout
@@ -246,7 +264,6 @@ function PersonalDashboardServices() {
   return null;
 }
 
-const CodeReview = dynamic(() => import('@/components/code-review/code-review').then(m => m.CodeReview));
 
 export function Dashboard() {
   // Suspense boundary is required because DashboardProvider reads the URL via

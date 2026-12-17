@@ -132,12 +132,15 @@ export async function fileContents(viewer: string, pull: Pull, index: number) {
   if (file.binary) return { kind: 'binary' as const };
   const blob = (sha: string, path: string) => git(local.cwd, ['cat-file', 'blob', sha + ':' + path], 1024 * 1024);
   try {
-    const [base, current] = await Promise.all([
+    const [base, current, diff] = await Promise.all([
       file.status === 'added' ? '' : blob(local.base, file.oldPath ?? file.path),
       file.status === 'removed' ? '' : blob(pull.headSha, file.path),
+      git(local.cwd, ['--literal-pathspecs', 'diff', '--no-color', '--no-ext-diff', '--no-textconv', '-M', '-U3',
+        local.base, pull.headSha, '--', ...(file.oldPath ? [file.oldPath] : []), file.path]).catch(() => ''),
     ]);
     if (base.includes('\0') || current.includes('\0')) return { kind: 'binary' as const };
-    return { kind: 'split' as const, base, current };
+    const start = diff.indexOf('\n@@ ');
+    return { kind: 'split' as const, base, current, patch: start < 0 ? '' : diff.slice(start + 1) };
   } catch {
     return { kind: 'unavailable' as const };
   }

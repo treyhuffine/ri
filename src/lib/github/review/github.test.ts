@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchPull, account, submitReview, type ReviewInput } from './github';
+import { fetchPull, discussion, account, submitReview, type ReviewInput } from './github';
 
 const exec = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => {
@@ -76,4 +76,36 @@ describe('writes through gh', () => {
     await expect(submitReview({ ...review, ...change })).rejects.toThrow();
     expect(exec).toHaveBeenCalledTimes(2);
   });
+});
+
+it('joins paginated conversation and review posts with line comments and replies', async () => {
+  const row = { id: 3, user: { login: 'riley' }, body: 'Check Friday', created_at: '2026-01-01', html_url: 'https://github.com/acme/site/pull/17' };
+  exec.mockResolvedValueOnce(response([[{ ...row, id: 1 }]]))
+    .mockResolvedValueOnce(response([[{ ...row, id: 2, submitted_at: '2026-01-02', state: 'COMMENTED' }, { ...row, id: 6 }]]))
+    .mockResolvedValueOnce(response([[{ ...row, path: 'a.ts', side: 'LEFT', original_line: 18 }], [
+      { ...row, id: 4, body: 'Yes', in_reply_to_id: 3 },
+    ]]));
+  const result = await discussion(review);
+  expect(result).toMatchObject([
+    { kind: 'comment', id: 1 },
+    { kind: 'line', id: 3, anchor: { line: 18, side: 'LEFT', path: 'a.ts' }, outdated: true, replies: [{ id: 4, body: 'Yes' }] },
+    { kind: 'review', id: 2, state: 'COMMENTED' },
+  ]);
+  expect(exec.mock.calls[0][1]).toContain('repos/acme/site/issues/17/comments?per_page=100');
+});
+
+it.each([
+  ['DISCUSS', 'issues/17/comments'],
+  ['LINE', 'pulls/17/comments'],
+  ['REPLY', 'pulls/17/comments/21/replies'],
+] as const)('sends %s to its GitHub endpoint only after checking the revision', async (action, route) => {
+  const input = { ...review, action, body: ' Ship? ', anchor: { path: 'two files.ts', line: 7, side: 'LEFT' as const }, replyTo: 21 };
+  await submitReview(input);
+  const args = exec.mock.calls.at(-1)?.[1];
+  expect(args).toEqual(['api', '-X', 'POST', 'repos/acme/site/' + route,
+    ...(action === 'LINE' ? ['-f', 'commit_id=' + review.headSha, '-f', 'path=two files.ts', '-F', 'line=7', '-f', 'side=LEFT'] : []),
+    '-f', 'body=Ship?']);
+  await expect(submitReview({ ...input, headSha: 'd'.repeat(40) })).rejects.toThrow('changed');
+  await expect(submitReview({ ...input, body: ' ' })).rejects.toThrow('comment');
+  expect(exec.mock.calls.filter(([, args]) => args.includes('POST'))).toHaveLength(1);
 });
