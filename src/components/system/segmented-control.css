@@ -92,6 +92,11 @@
       background-color 120ms,
       color 120ms;
   }
+  /* Long rows of tools share the available width before they scroll.
+     Keep the full touch height and the minimum width of every option. */
+  .ri-segmented--touch.ri-segmented--natural .ri-segment-track:has(> :nth-child(6)) .ri-segment-option {
+    padding-inline: 8px;
+  }
   .ri-segment-option svg {
     width: var(--segment-icon);
     height: var(--segment-icon);

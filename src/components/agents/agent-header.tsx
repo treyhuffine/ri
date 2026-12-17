@@ -114,7 +114,7 @@ export function AgentHeader({
         )}
       </div>
       {tabs && (
-        <div className="flex pb-2 @[380px]:px-1 @[400px]:px-3">
+        <div className="flex px-3 pb-2">
           <SegmentedList<AgentPane>
             ariaLabel={`${workspace.name} tabs`}
             size="touch"
