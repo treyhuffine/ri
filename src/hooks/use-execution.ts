@@ -1,6 +1,7 @@
 import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { usePersonalServices } from '@/components/home/use-personal-services';
 import { compareTranscriptEvents } from '@/lib/api/dto/chat-event';
+import { refreshCodeReview } from './use-code-review';
 import { trpc } from '@/lib/trpc/client';
 import { flushConnectedContext, noteSkippedContext, type SkippedContext } from '@/lib/client/mcp-app-context';
 import { CHAT_PAGE_SIZE } from '@/constants/chat';
@@ -445,9 +446,10 @@ export function usePush(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => sessionsApi.push(id),
-    // Covers `pr` too — the PR head may have just moved, and the action bar
-    // re-queries gh off that key.
-    onSuccess: () => invalidateWorktree(qc, id),
+    onSuccess: () => {
+      invalidateWorktree(qc, id);
+      refreshCodeReview(qc);
+    },
   });
 }
 

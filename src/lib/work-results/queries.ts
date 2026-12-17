@@ -1,5 +1,6 @@
 /** Feature-owned storage. The public query facade reexports these functions. */
 import crypto from 'node:crypto';
+import { recordHandoffPulls } from '@/lib/github/review/queries';
 import fs from 'node:fs';
 import path from 'node:path';
 import { and, desc, eq, inArray, isNull, isNotNull, notExists } from 'drizzle-orm';
@@ -287,6 +288,7 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
       attachments: dehydrateAttachments(attachments) ?? [], links, walkthrough, codeRevision: origin.codeRevision ?? null,
       supersedesId: input.supersedesId ?? null,
     }).returning().get());
+    recordHandoffPulls(result);
     for (const taskId of taskIds) getDb().insert(workResultTasks).values({ id: workResultRequestScopedId(`result_task:${taskId}`, actor, input.requestId), createdAt: now, updatedAt: now, resultId: id, taskId }).run();
     if (sessionId) getDb().insert(chatEvents).values({
       id: workResultRequestScopedId('result_event', actor, input.requestId), sessionId,

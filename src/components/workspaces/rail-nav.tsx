@@ -2,7 +2,8 @@
 
 import { RailRows, type RailPlace } from '@/components/home/home-navigation';
 export type { RailPlace } from '@/components/home/home-navigation';
-import { Calendar, Clock, Plus, Search, SquareKanban } from 'lucide-react';
+import { setCodeReviewOpen, useCodeReviewOpen } from '@/lib/client/code-review';
+import { Calendar, Clock, GitPullRequest, Plus, Search, SquareKanban } from 'lucide-react';
 import { useAppPlaces } from '@/components/apps/use-app-places';
 import { usePrefetchDayShape } from '@/hooks/use-day-shape';
 import { useRunsStats } from '@/hooks/use-runs-stats';
@@ -27,7 +28,7 @@ export { RailIconButton } from './rail-icon-button';
  *     chats (every transcript, in a modal). First under the home row and
  *     fixed there, the way New chat and Search sit at the top of a chat
  *     app's sidebar.
- *   - **Places**: Apps (`use-app-places.tsx`), Board, Calendar, then
+ *   - **Places**: Apps (`use-app-places.tsx`), Board, Calendar, Code review, then
  *     Schedules and Triggers. They scroll away with the list. Each opens
  *     full screen or in a dialog over whatever is on screen. A place with a
  *     `flyout` (Apps) opens its list beside the rail instead, on hover or
@@ -45,6 +46,7 @@ export function useRailPlaces({
   schedulesOpen: boolean;
   onOpenSchedules: () => void;
 }): RailPlace[] {
+  const reviewOpen = useCodeReviewOpen();
   const boardOpen = useTaskBoardOpen();
   const calendarOpen = useCalendarModal().open;
   const prefetchCalendar = usePrefetchDayShape();
@@ -75,6 +77,14 @@ export function useRailPlaces({
       onIntent: () => prefetchCalendar(mondayOf(todayLocalDate()), 7),
       active: calendarOpen,
       shortcuts: [HOTKEYS.calendar.label],
+    },
+    {
+      id: 'code-review',
+      label: 'Code review',
+      title: 'Code review',
+      icon: GitPullRequest,
+      onClick: () => setCodeReviewOpen(true),
+      active: reviewOpen,
     },
     {
       id: 'schedules',

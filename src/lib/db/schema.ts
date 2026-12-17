@@ -3638,3 +3638,32 @@ export const skillUsage = sqliteTable('skill_usage', {
   score: real().notNull().default(0),
   lastUsedAt: text(),
 });
+
+// The personal Code review inbox is disposable. A chat's association survives
+// a refresh, a closed pull request and even clearing the GitHub cache.
+export const pullRequests = sqliteTable('pull_requests', {
+  id: text().primaryKey(),
+  ...timestamps,
+  viewer: text().notNull(),
+  repo: text().notNull(),
+  number: integer().notNull(),
+  section: text({ enum: ['authored', 'requested'] }),
+  summary: text({ mode: 'json' }).$type<import('@/lib/github/review/types').PullSummary>().notNull(),
+  details: text({ mode: 'json' }).$type<import('@/lib/github/review/types').PullDetails>(),
+  etag: text(),
+  fetchedAt: text().notNull(),
+}, (t) => [index('idx_pull_requests_inbox').on(t.viewer, t.section)]);
+
+export const pullRequestChats = sqliteTable('pull_request_chats', {
+  id: text().primaryKey(),
+  ...timestamps,
+  repo: text().notNull(),
+  number: integer().notNull(),
+  sessionId: text().notNull().references(() => chatSessions.id, { onDelete: 'cascade' }),
+  source: text({ enum: ['created', 'handoff'] }).notNull(),
+  resultId: text().references(() => workResults.id, { onDelete: 'cascade' }),
+}, (t) => [
+  index('idx_pull_request_chats_pr').on(t.repo, t.number),
+  index('idx_pull_request_chats_session').on(t.sessionId),
+  index('idx_pull_request_chats_result').on(t.resultId),
+]);

@@ -17,6 +17,8 @@ In a narrow window, **New chat** slides up from the bottom and fills most of the
 
 Pick a PR when starting a chat to keep it one click away in the top bar. In **Worktree**, the chat starts from the PR's code. In **Live**, one attached PR links to the chat while it works in the folder as it stands. Attaching several PRs in Live leaves the choice to you. You can link or unlink a PR in the chat's three-dot menu under **Link PR**. Use a PR number or its GitHub URL.
 
+Open [Code review](/docs/guides/code-review) to find GitHub pull requests across agents, read the changes and ask a linked chat about them.
+
 If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. The chat's three-dot menu then lists it under **Mentioned in this chat**, with its title and repository. Choose **Link PR** or **Dismiss**. On your phone it's a pill above the message box. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
 
 ## Where worktrees live

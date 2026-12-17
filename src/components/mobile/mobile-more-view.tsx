@@ -6,6 +6,9 @@ import { useState } from 'react';
 import {
   CheckSquare, FileText, Activity, Layers, LayoutGrid, Calendar, Moon, Settings, Sun, SunMoon, ChevronLeft, FileCheck2, MessageSquarePlus,
 } from 'lucide-react';
+import { setCodeReviewOpen } from '@/lib/client/code-review';
+import { useOptionalHomeContext } from '@/components/home/home-context';
+import { GitPullRequest } from 'lucide-react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { TaskList } from '@/components/tasks/task-list';
 import { NoteList } from '@/components/notes/note-list';
@@ -25,6 +28,7 @@ type MoreSubView = 'menu' | 'tasks' | 'notes' | 'stream' | 'calendar';
 
 export function MobileMoreView() {
   const router = useRouter();
+  const team = useOptionalHomeContext()?.home.kind === 'team';
   const capabilities = useResultCapabilities();
   const { theme, themePreference, setThemePreference, openAreasList, setActiveView, openTask, openNote } = useDashboard();
   const isDark = theme === 'dark';
@@ -63,6 +67,7 @@ export function MobileMoreView() {
     { id: 'notes' as const, label: 'Notes', icon: FileText, action: () => setSubView('notes') },
     { id: 'stream' as const, label: 'Stream', icon: Activity, action: () => setSubView('stream') },
     { id: 'calendar' as const, label: 'Calendar', icon: Calendar, action: () => setSubView('calendar') },
+    ...(!team ? [{ id: 'code-review', label: 'Code review', icon: GitPullRequest, action: () => setCodeReviewOpen(true) }] : []),
     { id: 'areas' as const, label: 'Areas', icon: Layers, action: () => openAreasList() },
     ...(capabilities.data?.handoffsEnabled ? [{ id: 'results' as const, label: SAVED_RESULTS_COMMAND.label, icon: FileCheck2, action: () => { if (!openResultsModal()) router.push(SAVED_RESULTS_COMMAND.href); } }] : []),
     { id: 'apps' as const, label: 'Apps', icon: LayoutGrid, action: () => setActiveView({ kind: 'apps', route: '' }) },

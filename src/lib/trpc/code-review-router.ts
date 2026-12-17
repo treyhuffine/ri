@@ -1,0 +1,23 @@
+import { z } from 'zod/v4';
+import { viewerProcedure as p, router } from './init';
+import * as review from '@/lib/server/operations/code-review';
+
+const address = z.object({
+  repo: z.string().max(150).regex(/^[\w-]+\/(?!\.{1,2}$)[\w.-]+$/),
+  number: z.number().int().positive(),
+});
+const sha = z.string().regex(/^[0-9a-f]{40}$/);
+const revision = address.extend({ viewer: z.string().min(1).max(100), headSha: sha, baseSha: sha });
+const submission = revision.extend({
+  action: z.enum(['COMMENT', 'APPROVE', 'REQUEST_CHANGES', 'READY', 'MERGE']),
+  body: z.string().max(65536).optional(),
+  method: z.enum(['squash', 'merge', 'rebase']).optional(),
+});
+
+export const codeReviewRouter = router({
+  inbox: p.input(z.object({ saved: z.boolean() })).query(({ input }) => review.inbox(input.saved)),
+  pull: p.input(address.extend({ saved: z.boolean() })).query(({ input }) => review.pull(input, input.saved)),
+  files: p.input(revision).query(({ input }) => review.files(input)),
+  file: p.input(revision.extend({ index: z.number().int().nonnegative() })).query(({ input }) => review.file(input)),
+  submit: p.input(submission).mutation(({ input }) => review.review(input)),
+});

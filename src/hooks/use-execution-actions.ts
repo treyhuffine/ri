@@ -11,6 +11,7 @@ import {
 	useWorktreeScope,
 	worktreeScopeFromCache,
 } from '@/hooks/use-execution';
+import { refreshCodeReview } from './use-code-review';
 import { useDiffStats } from '@/hooks/use-workspaces';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 import { sessionsApi, type AutoMergeRequestBody, type DiffStats, type MergeRequestBody, type PrInfo, type WorktreeStatus } from '@/lib/api/sessions';
@@ -151,6 +152,7 @@ export function useOpenPr(id: string) {
   return useMutation({
     mutationFn: () => sessionsApi.openPr(id),
     onSuccess: () => {
+      refreshCodeReview(qc);
       // The agent will start drafting + pushing; the PR appears on the
       // next refresh. Invalidate eagerly so the bar reflects the new
       // state once the agent finishes its turn. `pr` and `status` both
@@ -166,6 +168,7 @@ export function useMergePr(id: string) {
     mutationFn: (body?: MergeRequestBody) => sessionsApi.mergePr(id, body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: worktreeScopeFromCache(qc, id) });
+      refreshCodeReview(qc);
       qc.invalidateQueries({ queryKey: ['session', id] });
     },
   });

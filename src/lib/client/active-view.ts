@@ -22,7 +22,7 @@ export const HOME_VIEW: ActiveView = { kind: 'home' };
 const NATIVE_QUERY_KEYS = new Set([
   'session', 'message', 'history', 'agent', 'tab', 'chat', 'skill',
   'task', 'note', 'area',
-  'board', 'boardFocus', 'boardOlder', 'calendar', 'settings', 'plugin',
+  'board', 'boardFocus', 'boardOlder', 'calendar', 'codeReview', 'settings', 'plugin',
 ]);
 
 export const executionView = (id: string, eventId?: string, history = false): ActiveView => ({ kind: 'execution', id, ...(eventId ? { eventId } : {}), ...(history ? { history: true } : {}) });

@@ -1,0 +1,33 @@
+# Code review
+
+A person can open a GitHub pull request across agents, understand the work and decide what to do without hunting for its chat. This is a personal Home surface. The account is the active github.com account in GitHub CLI on the Home computer. No team member procedures, separate service, webhook, or new background worker.
+
+## Navigation and presentation
+
+- The sidebar, More on the phone, the command palette and `?codeReview=1` open the same lazy-loaded window. Closing it leaves the underlying view in place.
+- Use the system Dialog, Field, ChoiceRow, StatusBadge, SegmentedRoot and panels, IconButton, Button, MenuAction, NativeSelect and TextArea. On phones the list gives way to the selected PR. Links, copy and refresh move into a menu.
+- Show requests needing a review before the person's own work. Keep selection stable across polling. Search the loaded lists locally. A pasted github.com PR permalink is a separate destination, even outside the list.
+- Summary presents external Markdown without Ri entity actions or automatic external images. Show the account, PR state, author, branches, review decision, reviewers, checks, labels, related chats and handoff links. Changes reuses the execution viewer for local before and after blobs.
+- Ask includes the canonical URL and identifies the destination before sending. Prefer the chat that created the PR, then an active execution with a handoff. If neither exists, open the normal launcher with a removable PR context and a matching agent when known. A bare number cannot follow a switch to an unrelated agent.
+
+## Read path
+
+The personal tRPC router and the read actions share the operations in `src/lib/server/operations/code-review.ts`. The local CLI and signed Home chats can call `list_pull_requests` and `get_pull_request`. External content clients and team callers cannot. Only the viewing client gets the write controls.
+
+On open, read the saved snapshot and refresh in parallel. Under a single account, search GraphQL for open PRs authored by the viewer and open review requests in parallel, paging each to GitHub's search limit of 1,000. A failed search leaves the previous membership intact. Refresh on focus and every two minutes while mounted. The list omits the expensive per-commit check tree. Retain known check state for the same head.
+
+Read the REST pull with its last ETag. GitHub CLI reports a 304 as a nonzero exit. Reuse the snapshot on 304 but still read the latest reviews, permissions, mergeability and checks from GraphQL. Reject inconsistent base and head pairs. Read up to 100 current review entries and 100 check contexts. Poll every 30 seconds while pending. Refresh after review actions, push and merge. Requests in flight are shared per Home. The saved snapshot remains visible on transient failures.
+
+## Storage and provenance
+
+- Migration 0052 adds two empty tables. No migration reads or rewrites existing rows.
+- `pull_requests` is disposable. Its ID combines the account, lowercase owner/repository and PR number. Store the list projection, section, detail JSON, version tag and fetch time. Detail payloads stay out of inbox reads. Clear stale details on a changed revision. Prune out-of-list entries after 30 days.
+- `pull_request_chats` is independent of the cache. Capture successful creation tool outputs and PR links on handoff writes. Join by owner, repository and number, independent of branch renames. Existing handoffs are indexed lazily in batches of 50 once per process and Home. Never walk old chat events. Look up the creating call through the existing tool call index. Also show chats launched or linked by PR number for a verified matching agent repository.
+- A short-lived lookup resolves local agent folders by their GitHub origin. Compare the base and head commit IDs through their merge base. If needed, fetch objects without updating branches, submodules or FETCH_HEAD. No checkout or working files. Clients select an index from this file list. Read selected text blobs up to 1 MiB each.
+- Fall back to GitHub's paged files endpoint and verify the PR revisions after reading. Show omissions and a link for abbreviated patches. Keep only six comparisons in process memory, keyed by Home, viewer, repository, PR and both commits. No diff data in SQLite.
+
+## Writes and boundaries
+
+The confirmation captures both commit IDs. Verify the account, PR state and revisions again before a write. Bind the review to the head commit and pass the head SHA to the merge endpoint. Mark ready uses GitHub's PR node ID after the same preflight. GitHub enforces repository rules. Never delete the branch or automatically retry a submission. Inline review threads stay on GitHub.
+
+Run `pnpm test src/lib/github/review src/components/code-review` for storage, Git, simulated GitHub writes and browser coverage. Browser tests use a synthetic account and the real system CSS. Set `REVIEW_SCREENSHOTS` to an existing output folder to capture the views.

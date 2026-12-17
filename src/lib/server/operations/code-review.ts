@@ -1,0 +1,97 @@
+import { setImmediate } from 'node:timers/promises';
+import { assertPersonalCapability } from '@/lib/home/authority';
+import { getDbPath } from '@/lib/config/paths';
+import { processState } from '@/lib/process-state';
+import { cachedInbox, saveInbox, cachedPull, savePull, indexHandoffPage, pullChats } from '@/lib/db/queries';
+import { matchingFolders, changedFiles, fileContents } from '@/lib/github/review/changes';
+import { account, fetchPull, search, submitReview, type Address, type ReviewInput } from '@/lib/github/review/github';
+
+const state = processState('review.work', () => ({
+  index: new Map<string, Promise<void>>(),
+  reads: new Map<string, Promise<unknown>>(),
+}));
+
+function once<T>(key: string, run: () => Promise<T>): Promise<T> {
+  const id = getDbPath() + ':' + key;
+  const pending = state.reads.get(id);
+  if (pending) return pending as Promise<T>;
+  const result = run().finally(() => state.reads.delete(id));
+  state.reads.set(id, result);
+  return result;
+}
+
+function viewer() {
+  assertPersonalCapability('Code review');
+  return once('viewer', account);
+}
+
+export async function inbox(saved: boolean) {
+  const login = await viewer();
+  if (saved) return cachedInbox(login);
+  return once('list:' + login, async () => {
+    const at = new Date().toISOString();
+    const [authored, requested] = await Promise.all([search(login, 'authored'), search(login, 'requested')]);
+    saveInbox(login, { authored, requested }, at);
+    return cachedInbox(login);
+  });
+}
+
+async function indexLinks() {
+  const db = getDbPath();
+  if (!state.index.has(db)) {
+    state.index.set(db, (async () => {
+      let cursor: string | undefined;
+      do {
+        cursor = indexHandoffPage(cursor);
+        if (cursor) await setImmediate();
+      } while (cursor);
+    })().catch(error => { state.index.delete(db); throw error; }));
+  }
+  await state.index.get(db);
+}
+
+export async function pull(ref: Address, saved: boolean) {
+  const login = await viewer();
+  const previous = cachedPull(login, ref);
+  if (saved && !previous?.details) return null;
+  const [record, folders] = await Promise.all([
+    saved ? previous : once(`detail:${login}:${ref.repo}#${ref.number}`, async () => {
+      const data = await fetchPull(login, ref, previous);
+      savePull(login, data.summary, data.details, data.etag);
+      return cachedPull(login, ref);
+    }),
+    matchingFolders(ref.repo),
+    indexLinks(),
+  ]);
+  if (!record?.details) return null;
+  const ids = folders.map(f => f.workspaceId);
+  return {
+    viewer: login, pull: { ...record.summary, ...record.details },
+    chats: pullChats(ref, ids), workspaceId: ids[0] ?? null, fetchedAt: record.fetchedAt,
+  };
+}
+
+type Revision = Address & Pick<ReviewInput, 'viewer' | 'headSha' | 'baseSha'>;
+function revision(ref: Revision) {
+  assertPersonalCapability('Code review');
+  const row = cachedPull(ref.viewer, ref);
+  if (!row?.details || row.summary.headSha !== ref.headSha || row.summary.baseSha !== ref.baseSha) {
+    throw new Error('Refresh to see the current changes.');
+  }
+  return { ...row.summary, ...row.details };
+}
+
+export function files(input: Revision) {
+  return changedFiles(input.viewer, revision(input));
+}
+
+export function file(input: Revision & { index: number }) {
+  return fileContents(input.viewer, revision(input), input.index);
+}
+
+export async function review(input: ReviewInput) {
+  if (await viewer() !== input.viewer) throw new Error('GitHub account changed. Reopen Code review.');
+  revision(input);
+  await submitReview(input);
+  return { ok: true };
+}

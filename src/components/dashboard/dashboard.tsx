@@ -16,6 +16,8 @@ import { SearchOverlay } from '@/components/shared/search-overlay';
 import { NoteSlideout } from '@/components/notes/note-slideout';
 import { TaskSlideout } from '@/components/tasks/task-slideout';
 import { TaskBoardModal } from '@/components/tasks/task-board-modal';
+import dynamic from 'next/dynamic';
+import { setCodeReviewOpen, useCodeReviewOpen } from '@/lib/client/code-review';
 import { CalendarModal } from '@/components/calendar/calendar-modal';
 import { TriggersModal } from '@/components/triggers/triggers-modal';
 import { ResultsModal } from '@/components/results/results-modal';
@@ -53,6 +55,10 @@ export function DashboardShell() {
   const team = useHomeContext().home.kind === 'team';
   const params = useSearchParams();
   const allAgents = team && params.get('view') === 'agents';
+  const reviewOpen = useCodeReviewOpen();
+  useEffect(() => {
+    if (!team && new URLSearchParams(window.location.search).has('codeReview')) setCodeReviewOpen(true);
+  }, [team]);
   const {
     theme,
     activeView,
@@ -198,6 +204,7 @@ export function DashboardShell() {
         {!team && <FocusView />}
         {team ? <TeamSearch /> : <SearchOverlay />}
         <TaskBoardModal />
+        {!team && reviewOpen && <CodeReview />}
         {!team && <><CalendarModal /><TriggersModal /></>}
         <ResultsModal />
         <NoteSlideout
@@ -238,6 +245,8 @@ function PersonalDashboardServices() {
   useTeamRefresh();
   return null;
 }
+
+const CodeReview = dynamic(() => import('@/components/code-review/code-review').then(m => m.CodeReview));
 
 export function Dashboard() {
   // Suspense boundary is required because DashboardProvider reads the URL via

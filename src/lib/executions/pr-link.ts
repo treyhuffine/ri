@@ -16,12 +16,17 @@ export interface PrRef {
   number: number;
 }
 
-const PR_URL_RE = /https?:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)(?!\d)/i;
+const PR_URL_RE = /https?:\/\/github\.com\/([\w-]+\/[\w.-]+)\/pull\/(\d+)\b/i;
+
+export function pullRequestRefs(text: string): PrRef[] {
+  return Array.from(text.matchAll(new RegExp(PR_URL_RE, 'gi')), match => extractPullRequestUrl(match[0]))
+    .filter((ref): ref is PrRef => ref !== null);
+}
 
 export function extractPullRequestUrl(text: string | null | undefined): PrRef | null {
   if (!text) return null;
   const m = text.match(PR_URL_RE);
-  if (!m) return null;
+  if (!m || /\/\.{1,2}$/.test(m[1]) || !Number.isSafeInteger(Number(m[2])) || Number(m[2]) < 1) return null;
   // Normalize the URL to the bare PR permalink (drop any /files, ?query…).
   return { url: `https://github.com/${m[1]}/pull/${m[2]}`, repo: m[1], number: Number(m[2]) };
 }
