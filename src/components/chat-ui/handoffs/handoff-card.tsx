@@ -17,6 +17,8 @@ import { useSessionPr } from '@/hooks/use-execution-actions';
 import { useCancelResultReview, useRequestResultReview } from '@/hooks/use-results';
 import { attachmentUrl } from '@/lib/attachments/view';
 import { currentSpaceId } from '@/lib/spaces/document';
+import { useSessionCookieReady } from '@/hooks/use-session-cookie-ready';
+import { HTML_PREVIEW_SANDBOX } from '@/lib/sessions/html-preview-document';
 import { useDocumentTheme } from '@/lib/client/theme';
 import { clientIsHost } from '@/lib/api/fs';
 import type { AiReviewDetail } from '@/lib/api/results';
@@ -117,20 +119,24 @@ function HandoffLink({ resultId, link, open, checks }: { resultId: string; link:
 
 function SavedHtml({ resultId, file }: { resultId: string; file: Attachment }) {
   const theme = useDocumentTheme();
+  const ready = useSessionCookieReady();
+  const [open, setOpen] = useState(false);
   const url = attachmentUrl(file.fileName);
   return (
-    <span className="inline-flex max-w-full items-center gap-1">
-      <Button asChild size="sm">
-        <a href={url + '?handoff=' + encodeURIComponent(resultId) + '&theme=' + theme} target="_blank" rel="noopener noreferrer">
-          <Globe /><span className="min-w-0 wrap-anywhere">Open {file.originalName}</span>
-        </a>
-      </Button>
-      <Tip label="Download HTML">
-        <Button asChild variant="ghost" size="xs">
-          <a aria-label={'Download ' + file.originalName} href={url + '?download=1&name=' + encodeURIComponent(file.originalName)} download={file.originalName}><Download /></a>
+    <div className={open ? 'w-full min-w-0' : 'max-w-full'}>
+      <div className="inline-flex max-w-full items-center gap-1">
+        <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Globe /><span className="min-w-0 wrap-anywhere">{open ? 'Close' : 'Open'} {file.originalName}</span>
         </Button>
-      </Tip>
-    </span>
+        <Tip label="Download HTML">
+          <Button asChild variant="ghost" size="xs">
+            <a aria-label={'Download ' + file.originalName} href={url + '?download=1&name=' + encodeURIComponent(file.originalName)} download={file.originalName}><Download /></a>
+          </Button>
+        </Tip>
+      </div>
+      {open && ready && <iframe title={file.originalName} sandbox={HTML_PREVIEW_SANDBOX} referrerPolicy="no-referrer"
+        src={url + '?handoff=' + encodeURIComponent(resultId) + '&theme=' + theme} className="mt-2 h-[65dvh] w-full rounded-lg border" />}
+    </div>
   );
 }
 

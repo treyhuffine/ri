@@ -12,6 +12,7 @@ export function configuredHandoffPreview(executionId: string | null, userId: str
   if (!execution || execution.userId !== userId || execution.status === 'archived') return null;
   const workspace = getWorkspace(execution.workspaceId);
   if (!workspace?.startCommand?.trim() || workspace.status !== 'active') return null;
+  if ((workspace.isGit && !execution.worktreePath) || execution.setupError) return null;
   const placement = placementOf(executionId);
   if (placement?.placementId && placement.deviceId !== getHome()?.hostDeviceId) return null;
   return { executionId, previewName: previewName(execution.worktreePath ? path.basename(execution.worktreePath) : workspace.slug) };

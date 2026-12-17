@@ -250,3 +250,15 @@ describe('listWorkspacePreviews (the agent view)', () => {
     expect(listWorkspacePreviews(ws.id)).toEqual([]);
   });
 });
+
+it('refuses archived, missing and provisioning folders before spawning a preview', async () => {
+  const { exec } = makeExecution(PORT_SERVER);
+  archiveExecution(exec.id);
+  await expect(resolvePreview(exec.id)).rejects.toMatchObject({ code: 'archived' });
+  const git = createWorkspace({ name: 'Provisioning', cwd: workCwd, isGit: true, startCommand: PORT_SERVER });
+  const waiting = createExecution({ workspaceId: git.id });
+  await expect(resolvePreview(waiting.id)).rejects.toMatchObject({ code: 'setup' });
+  updateExecution(waiting.id, { worktreePath: path.join(workCwd, 'gone') });
+  await expect(resolvePreview(waiting.id)).rejects.toMatchObject({ code: 'missing_folder' });
+  expect(getSupervisor().liveKeys()).toEqual([]);
+});

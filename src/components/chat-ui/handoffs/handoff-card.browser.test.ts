@@ -72,7 +72,7 @@ beforeAll(async () => {
         '@/components/chat-ui/artifacts/message-file-chip': `export const MessageFileChip = () => null;`,
         '@/components/chat-ui/artifacts/message-file-strip': `export const MessageFileStrip = () => null;`,
         './result-body': `export const ResultBody = ({ result }) => <p>{result.body}</p>;`,
-        '@/lib/api/client': `export const apiErrorText = error => error.message;`,
+        '@/lib/api/client': `export const apiErrorText = error => error.message; export const syncSessionCookie = async () => {};`,
         '@/lib/api/results': `
           window.opened = [];
           const status = () => ({ serverStatus: window.stopped ? 'stopped' : 'running', port: 43210,
@@ -197,8 +197,13 @@ it('waits for a click, starts on the saved page, and can recover after a stop or
   try {
     await page.route('http://localhost:43210/**', route => route.fulfill({ contentType: 'text/html', body: '<h1>Today</h1>' }));
     expect(await page.evaluate('window.opened')).toEqual([]);
-    const saved = page.getByRole('link', { name: 'Open Calendar.html' });
-    expect(await saved.getAttribute('href')).toMatch(/^\/api\/attachments\/saved.html\?handoff=saved&theme=/);
+    await page.route('**/api/attachments/saved.html?handoff=saved&theme=*', route => route.fulfill({ contentType: 'text/html', body: '<button>Saved calendar</button>' }));
+    const before = page.url();
+    await page.getByRole('button', { name: 'Open Calendar.html' }).click();
+    await page.frameLocator('iframe').getByText('Saved calendar').waitFor();
+    expect(await page.locator('iframe').getAttribute('sandbox')).toBe('allow-scripts');
+    expect(page.url()).toBe(before);
+    await page.getByRole('button', { name: 'Close Calendar.html' }).click();
     expect(await page.getByRole('link', { name: 'Download Calendar.html' }).getAttribute('href')).toContain('?download=1&name=Calendar.html');
     await expectContainedActions(page);
     if (process.env.RI_HANDOFF_SCREENSHOTS) await page.getByRole('article').screenshot({ path: path.join(process.env.RI_HANDOFF_SCREENSHOTS, 'handoff-managed.png') });

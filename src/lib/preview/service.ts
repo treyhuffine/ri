@@ -243,6 +243,21 @@ async function ensureFreeStablePort(target: PreviewTargetRecord): Promise<Previe
   return updatePreviewTarget(target.id, { port: fresh }) ?? target;
 }
 
+/** A git chat records a path even in live mode. During provisioning the
+ * path can be empty. Falling back to the agent folder would run other code. */
+function checkPreviewFolder(ctx: WorktreeContext) {
+  const { execution, workspace, cwd } = ctx;
+  if (execution.status === 'archived' || workspace.status !== 'active') {
+    throw new PreviewServiceError('archived', 'Reopen the original chat and agent to start this preview.', 409);
+  }
+  if ((workspace.isGit && !execution.worktreePath) || execution.setupError) {
+    throw new PreviewServiceError('setup', 'The chat folder is not ready. Check setup in the original chat.', 409);
+  }
+  if (!fs.statSync(/* turbopackIgnore: true */ cwd, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new PreviewServiceError('missing_folder', 'The original preview folder is no longer available.', 404);
+  }
+}
+
 /** Does the execution have a manual preview URL for this service? */
 function executionHasManualUrl(execution: ExecutionRecord, service: string | null): boolean {
   const urls = execution.previewUrls ?? [];
@@ -265,6 +280,7 @@ async function ensureServerListening(
   target: PreviewTargetRecord,
 ): Promise<PreviewProcessRecord> {
   const sup = getSupervisor();
+  checkPreviewFolder(ctx);
   const current = sup.status(target.id);
   if (current && (current.status === 'running' || current.status === 'starting')) {
     if (current.status === 'starting') {
@@ -289,6 +305,12 @@ async function ensureServerListening(
     throw new PreviewServiceError('no_port', 'No port assigned for this preview.', 500);
   }
 
+  // Port allocation and checking the old listener yield to archive and move.
+  const now = loadContext(ctx.execution.id);
+  checkPreviewFolder(now);
+  if (now.elsewhere || now.cwd !== ctx.cwd || resolveStartCommand(now.workspace) !== command) {
+    throw new PreviewServiceError('changed', 'The preview changed. Open it again from the chat.', 409);
+  }
   await sup.start({ key: target.id, command, cwd: ctx.cwd, port: target.port });
   const settled = await sup.awaitListening(target.id);
   return settled ?? sup.status(target.id)!;
