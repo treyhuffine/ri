@@ -11,6 +11,13 @@ beforeAll(async () => {
     import { QueryClientProvider } from '@tanstack/react-query';
     import { getQueryClient } from '@/lib/query/client';
     import { refreshCodeReview } from '@/hooks/use-code-review';
+    import { chatPullLink, setPullLinks, requestPull } from '@/lib/client/pull-navigation';
+    window.setPullLinks = setPullLinks;
+    document.addEventListener('click', e => {
+      const ref = chatPullLink(e);
+      if (ref) requestPull('home', ref);
+      if (e.target.closest('[data-chat-links]')) e.preventDefault();
+    }, true);
     window.addEventListener('push', () => refreshCodeReview(getQueryClient()));
     document.documentElement.classList.toggle('dark',location.search.includes('dark'));
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={getQueryClient()}>
@@ -180,5 +187,42 @@ it('posts general comments, replies to existing threads and targets the deleted 
       { action: 'LINE', anchor: { line: 1, path: 'calendar.ts', side: 'LEFT' }, headSha: 'a'.repeat(40) },
     ]);
     expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('opens chat permalinks in the active panel and keeps drafts separate across PRs', async () => {
+  const { page } = await screen(510, 'light');
+  try {
+    await page.evaluate(() => {
+      const links = document.createElement('div');
+      links.dataset.chatLinks = '';
+      for (const path of ['1', '2', '2/files', '2#discussion_r10', '2?foo=1']) {
+        const link = document.createElement('a');
+        link.textContent = 'PR ' + path;
+        link.href = 'https://github.com/acme/planner/pull/' + path;
+        links.append(link);
+      }
+      document.body.append(links);
+    });
+    const click = (path: string, ctrlKey = false) => page.getByRole('link', { name: 'PR ' + path, exact: true }).dispatchEvent('click', { ctrlKey });
+    const comments = page.getByRole('tab', { name: 'Comments' });
+    const draft = page.getByRole('textbox', { name: 'Comment on GitHub' });
+    await click('1');
+    await comments.click();
+    await draft.fill('Keep my draft');
+    for (const path of ['2/files', '2#discussion_r10', '2?foo=1']) await click(path);
+    await click('2', true);
+    await page.evaluate('window.setPullLinks("github")');
+    await click('2');
+    expect(await draft.inputValue()).toBe('Keep my draft');
+    await page.evaluate('window.setPullLinks("panel")');
+    await click('2');
+    await page.getByRole('heading', { name: titles[1] }).waitFor();
+    await comments.click();
+    expect(await draft.inputValue()).toBe('');
+    await click('1');
+    await page.getByRole('heading', { name: titles[0] }).waitFor();
+    await comments.click();
+    expect(await draft.inputValue()).toBe('Keep my draft');
   } finally { await page.close(); }
 });

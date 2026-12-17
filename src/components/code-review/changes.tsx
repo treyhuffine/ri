@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { ChevronLeft, ChevronRight, Columns2, List, MessageSquare, Plus } from 'lucide-react';
-import { usePullFile, usePullFiles, type ReviewDetail } from '@/hooks/use-code-review';
+import { usePullFile, usePullFiles } from '@/hooks/use-code-review';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
@@ -21,16 +21,17 @@ import { Totals } from './totals';
 export function Changes(props: DiscussionProps) {
   const { detail, disabled, threads, error: commentError } = props;
   const [measure, width] = useElementWidth<HTMLDivElement>();
-  const [index, setIndex] = useState(0);
+  const [path, setPath] = useState<string>();
   const [split, setSplit] = useState<boolean>();
-  const [selected, setSelected] = useState<{ anchor: LineAnchor; detail: ReviewDetail }>();
+  const [selected, setSelected] = useState<LineAnchor>();
   const { data, error } = usePullFiles(detail);
   const wide = split ?? (width ?? 0) >= 720;
+  const index = Math.max(0, data?.files.findIndex(entry => entry.path === path) ?? 0);
   const file = data?.files[index];
-  const anchor = selected?.anchor;
-  const select = useCallback((a: LineAnchor) => setSelected({ anchor: a, detail }), [detail]);
+  const anchor = selected;
+  const select = useCallback((a: LineAnchor) => setSelected(a), []);
   const matches = (target?: LineAnchor) => target?.path === anchor?.path && target?.line === anchor?.line && target?.side === anchor?.side;
-  const change = (next: number) => { setIndex(next); setSelected(undefined); };
+  const change = (next: number) => { setPath(data?.files[next]?.path); setSelected(undefined); };
   return <div ref={measure} className="flex h-full min-w-0 flex-col">
     {error ? <Callout role="alert" tone="warning" className="m-4">{error.message}</Callout> :
       !data ? <FileSkeleton variant="split" /> : !file ? <p className="p-4 text-sm">No changed files.</p> : <>
@@ -62,7 +63,7 @@ export function Changes(props: DiscussionProps) {
     {selected && <div className="max-h-[60%] shrink-0 overflow-y-auto border-t border-border px-4 py-3">
       {threads?.filter(t => !t.outdated && matches(t.anchor)).map(thread =>
         <Thread key={thread.id} inline thread={thread} detail={detail} disabled={disabled} />)}
-      <CommentForm key={JSON.stringify(anchor)} detail={selected.detail} anchor={anchor} disabled={disabled} cancel={() => setSelected(undefined)} />
+      <CommentForm key={JSON.stringify(anchor)} detail={detail} anchor={anchor} disabled={disabled} cancel={() => setSelected(undefined)} />
     </div>}
   </div>;
 }

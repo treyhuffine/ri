@@ -245,7 +245,7 @@ export function AgentToolPanels({
       case 'preview':
         return <AgentPreview workspace={workspace} active={tab === 'preview'} onOpenSetup={() => onSelectTab('setup')} />;
       case 'review':
-        return canReview ? <ReviewTool active={toolActive && tab === id} onAsk={onAsk} /> : null;
+        return canReview ? <ReviewTool scope={'agent:' + workspace.id} active={toolActive && tab === id} onAsk={onAsk} /> : null;
       case 'setup':
         return <AgentSetup workspace={workspace} />;
     }

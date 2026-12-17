@@ -8,7 +8,7 @@ vi.mock('node:child_process', () => {
 });
 
 const review: ReviewInput = {
-  viewer: 'sam', repo: 'acme/site', number: 17, headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), action: 'APPROVE',
+  viewer: 'sam', repo: 'acme/site', number: 17, base: 'main', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), action: 'APPROVE',
 };
 const response = (value: unknown) => ({ stdout: JSON.stringify(value) });
 function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open' } = {}) {
@@ -17,7 +17,7 @@ function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open'
     if (args.includes('--include')) {
       if (args.includes('If-None-Match: "saved"')) throw Object.assign(new Error(), { stderr: 'gh: HTTP 304\n' });
       const pr = { state, draft, title: 'Add search', number: 17, user: { login: author }, node_id: 'node',
-        base: { repo: { full_name: review.repo }, sha: review.baseSha }, head: { sha: review.headSha },
+        base: { ref: 'main', repo: { full_name: review.repo }, sha: review.baseSha }, head: { sha: review.headSha },
         body: 'Description', labels: [], requested_reviewers: [], requested_teams: [] };
       return { stdout: 'HTTP/2.0 200 OK\r\nEtag: "saved"\r\n\r\n' + JSON.stringify(pr) };
     }
@@ -67,6 +67,7 @@ describe('writes through gh', () => {
     expect(exec.mock.calls.at(-1)?.[1]).toContain('id=node');
   });
   it.each([
+    [{ base: 'release', action: 'MERGE', method: 'squash' }, {}], [{}, { draft: true }],
     [{ headSha: 'd'.repeat(40) }, {}], [{ baseSha: 'e'.repeat(40) }, {}],
     [{}, { author: 'sam' }], [{}, { state: 'closed' }], [{}, { viewer: 'other' }],
     [{ action: 'MERGE', method: 'merge' }, {}], [{ action: 'MERGE', method: 'squash' }, { draft: true }],

@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, MessageSquare, Reply } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
@@ -42,38 +43,47 @@ export function CommentForm({ detail, anchor, replyTo, cancel, disabled }: {
   cancel?: () => void;
   disabled: boolean;
 }) {
-  const [text, setText] = useState('');
-  // A refresh can arrive mid-draft. Keep the revision the comment was written against.
-  const [started, setStarted] = useState<ReviewDetail | null>(null);
+  // Keep drafts in this window, isolated by account, repository and anchor.
+  // A panel switch can unmount the form, including during a submission.
+  const cache = useQueryClient();
+  const key = ['pull-comment', detail.viewer, detail.pull.url, anchor ?? replyTo ?? 'general'];
+  type Draft = { text: string; target: ReturnType<typeof revision> };
+  const [draft, setDraft] = useState(() => cache.getQueryData<Draft>(key));
+  const save = (value?: Draft) => {
+    if (value) cache.setQueryData(key, value);
+    else cache.removeQueries({ queryKey: key, exact: true });
+    setDraft(value);
+  };
+  const text = draft?.text ?? '';
   const submit = useSubmitReview();
-  const pinned = started ?? detail;
+  const pinned = draft?.target ?? revision(detail);
+  const stale = pinned.headSha !== detail.pull.headSha || pinned.baseSha !== detail.pull.baseSha || pinned.base !== detail.pull.base;
   const action = anchor ? 'LINE' : replyTo ? 'REPLY' : 'DISCUSS';
   const label = anchor ? 'Line comment' : replyTo ? 'Reply on GitHub' : 'Comment on GitHub';
   const busy = submit.isPending;
   return <form className="space-y-2" onSubmit={event => {
     event.preventDefault();
-    if (disabled || busy || !text.trim()) return;
-    submit.mutate({ ...revision(pinned), action, body: text, anchor, replyTo }, {
-      onSuccess: () => {
-        setText('');
-        setStarted(null);
-        toast.success('Posted on GitHub');
-        cancel?.();
-      },
-    });
+    if (disabled || busy || stale || !text.trim()) return;
+    void submit.mutateAsync({ ...pinned, action, body: text, anchor, replyTo }).then(() => {
+      if (cache.getQueryData<Draft>(key)?.text === text) save();
+      toast.success('Posted on GitHub');
+      cancel?.();
+    }, () => { /* The form displays the mutation error. */ });
   }}>
     {anchor && <div className="text-xs font-medium [overflow-wrap:anywhere]">
       {anchor.path} · {anchor.side === 'LEFT' ? 'Old' : 'New'} line {anchor.line}
     </div>}
     <TextArea rows={2} autoSize maxRows={6} maxLength={65536} aria-label={label} placeholder={label}
       autoFocus={!!cancel} value={text} disabled={busy} onChange={event => {
-        setText(event.target.value);
-        setStarted(event.target.value ? pinned : null);
+        save(event.target.value ? { text: event.target.value, target: pinned } : undefined);
       }} />
+    {stale && <Callout tone="warning">This pull request changed. Check the new version before posting.
+      <Button type="button" size="xs" onClick={() => save({ text, target: revision(detail) })}>Use current version</Button>
+    </Callout>}
     {submit.error && <Callout role="alert" tone="error">{submit.error.message}</Callout>}
     <div className="flex flex-wrap items-center justify-end gap-2">
-      {cancel && <Button disabled={busy} type="button" onClick={cancel}>Cancel</Button>}
-      <Button variant="primary" type="submit" disabled={disabled || busy || !text.trim()}>
+      {cancel && <Button disabled={busy} type="button" onClick={() => { save(); cancel(); }}>Cancel</Button>}
+      <Button variant="primary" type="submit" disabled={disabled || busy || stale || !text.trim()}>
         {replyTo ? <Reply /> : <MessageSquare />}{busy ? 'Posting…' : 'Post on GitHub'}
       </Button>
     </div>

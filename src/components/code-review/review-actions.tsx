@@ -68,7 +68,7 @@ function SubmitDialog({ initial, detail, close }: { initial: Decision; detail: R
           {other && <NativeSelect label="Review decision" value={action} disabled={submit.isPending}
             onChange={e => setAction(e.target.value as Decision)}>
             <option value="COMMENT">Comment</option>
-            {!pull.draft && <option value="APPROVE">Approve</option>}
+            {!pull.draft && <option value="APPROVE" disabled={pull.draft}>Approve</option>}
             <option value="REQUEST_CHANGES">Request changes</option>
           </NativeSelect>}
           <TextArea label={action === 'APPROVE' ? 'Comment (optional)' : 'Comment'} rows={5} value={body}

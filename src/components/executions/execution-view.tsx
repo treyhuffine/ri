@@ -430,6 +430,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     onSelectResult: setResultId,
     hasResults,
     review: canReview ? {
+      scope: session.id,
       initialUrl: chatPull?.url,
       onAsk: url => {
         if (surface === 'phone') setMobileView(null);

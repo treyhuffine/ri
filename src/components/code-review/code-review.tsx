@@ -1,7 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { GitPullRequest, GitPullRequestDraft, RefreshCw, Search } from 'lucide-react';
+import { takePull, useRequestedPull } from '@/lib/client/pull-navigation';
 import type { ReviewToolProps } from './review-tool';
 import { IconButton } from '@/components/system/icon-button';
 import { Field } from '@/components/system/field';
@@ -49,12 +50,20 @@ function Section({ title, rows, selected, onSelect }: {
   );
 }
 
-export function CodeReview({ active, initialUrl, onAsk }: ReviewToolProps) {
+export function CodeReview({ active, initialUrl, onAsk, scope = 'home' }: ReviewToolProps) {
   const [measure, width] = useElementWidth<HTMLDivElement>();
   const compact = (width ?? 0) < 900;
   const inbox = usePullInbox(active);
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<PrRef | null | undefined>(undefined);
+  const destination = useRequestedPull(scope, active);
+  const [last, setLast] = useState(destination);
+  if (destination && destination !== last) {
+    setLast(destination);
+    setPicked(destination.ref);
+    setQuery('');
+  }
+  useEffect(() => { if (destination) takePull(destination); }, [destination]);
   const link = extractPullRequestUrl(query.trim());
   const match = (pr: PullSummary) => `${pr.title} ${pr.repo} #${pr.number} ${pr.author} ${pr.head} ${pr.url}`
     .toLowerCase().includes(query.trim().toLowerCase());
@@ -62,7 +71,7 @@ export function CodeReview({ active, initialUrl, onAsk }: ReviewToolProps) {
   const requested = inbox.data?.requested.filter(match) ?? [];
   // Pin the first choice. A list refresh or a search must never swap out
   // the PR under a review in progress or discard a half-written comment.
-  const suggested = picked === undefined && initialUrl ? extractPullRequestUrl(initialUrl) : null;
+  const suggested = destination?.ref ?? (picked === undefined && initialUrl ? extractPullRequestUrl(initialUrl) : null);
   const selected = picked ?? suggested ?? (compact ? null : requested[0] ?? authored[0]);
   if (selected && !picked) setPicked(selected);
   const empty = !authored.length && !requested.length;
@@ -104,7 +113,7 @@ export function CodeReview({ active, initialUrl, onAsk }: ReviewToolProps) {
         </div>}
       </aside>
       {(!compact || picked) && <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {selected ? <PullPanel key={selected.url} address={selected} compact={compact} active={active} onAsk={onAsk} back={() => setPicked(null)} /> :
+        {selected ? <PullPanel key={inbox.data?.viewer + selected.url} viewer={inbox.data?.viewer} address={selected} compact={compact} active={active} onAsk={onAsk} back={() => setPicked(null)} /> :
             <div className="m-auto flex flex-col items-center gap-2 text-sm text-muted-foreground">
               <GitPullRequest size={22} />
               {loading ? 'Loading pull requests…' : 'Choose a pull request or paste its GitHub link.'}

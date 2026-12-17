@@ -16,6 +16,7 @@ import { SearchOverlay } from '@/components/shared/search-overlay';
 import { NoteSlideout } from '@/components/notes/note-slideout';
 import { TaskSlideout } from '@/components/tasks/task-slideout';
 import { TaskBoardModal } from '@/components/tasks/task-board-modal';
+import { chatPullLink, requestPull } from '@/lib/client/pull-navigation';
 import { OPEN_CODE_REVIEW } from '@/lib/client/code-review';
 import { requestWorkbenchView } from '@/components/executions/workbench/view-request';
 import { CalendarModal } from '@/components/calendar/calendar-modal';
@@ -170,6 +171,15 @@ export function DashboardShell() {
         else showPanelTab('review');
       }
     };
+    const follow = (event: MouseEvent) => {
+      const ref = chatPullLink(event);
+      if (!ref || (activeView.kind === 'execution' && activeView.history)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      requestPull(activeView.kind === 'execution' ? activeView.id : activeView.kind === 'agent' ? 'agent:' + activeView.id : 'home', ref);
+      open();
+    };
+    document.addEventListener('click', follow, true);
     window.addEventListener(OPEN_CODE_REVIEW, open);
     const url = new URL(window.location.href);
     if (url.searchParams.has('codeReview')) {
@@ -177,7 +187,10 @@ export function DashboardShell() {
       window.history.replaceState(window.history.state, '', url);
       open();
     }
-    return () => window.removeEventListener(OPEN_CODE_REVIEW, open);
+    return () => {
+      document.removeEventListener('click', follow, true);
+      window.removeEventListener(OPEN_CODE_REVIEW, open);
+    };
   }, [activeView, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
 
   return (

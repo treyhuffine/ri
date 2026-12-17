@@ -7,6 +7,8 @@ Open **Code review** from the sidebar of your personal Home or search for **Open
 
 Ri uses the GitHub account signed in on your Home computer. If it asks you to sign in, install [GitHub CLI](https://cli.github.com/) there and run `gh auth login`. Check the account name below the list.
 
+Click a GitHub pull request link in a chat to open it in Code review. On a phone the review opens full screen. To open these links on GitHub instead, choose **Settings**, **General**, **Pull request links in chat**. This setting applies to this browser. Command-click or Ctrl-click opens GitHub for just that link. Links to specific files, checks and comments still take you to the right spot on GitHub.
+
 ## Find a pull request
 
 A chat with a known pull request can open it directly. Use the back arrow in a narrow panel to see the list.

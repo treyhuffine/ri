@@ -13,21 +13,24 @@ const snapshot = { retry: false, refetchOnWindowFocus: false, refetchOnMount: 'a
 export function usePullInbox(enabled: boolean) {
   const saved = useQuery({ ...api.inbox.queryOptions({ saved: true }), enabled, ...snapshot });
   const live = useQuery({ ...api.inbox.queryOptions({ saved: false }), enabled, ...refresh, refetchInterval: 120000 });
-  return { ...live, data: live.data ?? saved.data };
+  const latest = saved.dataUpdatedAt > live.dataUpdatedAt && saved.data?.viewer !== live.data?.viewer ? saved.data : live.data ?? saved.data;
+  return { ...live, data: latest };
 }
 
-export function usePullDetail({ repo, number }: PrRef, enabled: boolean) {
+export function usePullDetail({ repo, number }: PrRef, enabled: boolean, viewer?: string) {
   const qc = useQueryClient();
-  const saved = useQuery({ ...api.pull.queryOptions({ repo, number, saved: true }), enabled, ...snapshot });
+  const saved = useQuery({ ...api.pull.queryOptions({ repo, number, viewer, saved: true }), enabled, ...snapshot });
   const live = useQuery({
-    ...api.pull.queryOptions({ repo, number, saved: false }), enabled, ...refresh,
+    ...api.pull.queryOptions({ repo, number, viewer, saved: false }), enabled, ...refresh,
     refetchInterval: query => {
       const pr = query.state.data?.pull;
       if (!pr || pr.state !== 'OPEN') return false;
       return pr.checks === 'PENDING' || pr.checks === 'EXPECTED' || pr.runs.some(r => r.state === 'pending') ? 30000 : 120000;
     },
   });
-  return { ...live, data: live.data ?? saved.data, saved: !live.data || !!live.error,
+  const data = live.data ?? saved.data;
+  const changed = live.error?.message.includes('GitHub account changed') || saved.error?.message.includes('GitHub account changed');
+  return { ...live, data: changed || data?.viewer !== viewer ? undefined : data, saved: !live.data || !!live.error,
     refresh: () => {
       void live.refetch();
       void qc.invalidateQueries(api.comments.pathFilter());
@@ -36,8 +39,8 @@ export function usePullDetail({ repo, number }: PrRef, enabled: boolean) {
 }
 
 export function revision({ viewer, pull }: ReviewDetail) {
-  const { repo, number, headSha, baseSha } = pull;
-  return { viewer, repo, number, headSha, baseSha };
+  const { repo, number, headSha, baseSha, base } = pull;
+  return { viewer, repo, number, headSha, baseSha, base };
 }
 
 export function useDiscussion(detail: ReviewDetail, enabled: boolean) {

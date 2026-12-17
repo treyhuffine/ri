@@ -176,6 +176,7 @@ export interface ReviewInput extends Address {
   viewer: string;
   headSha: string;
   baseSha: string;
+  base: string;
   action: ReviewAction;
   body?: string;
   method?: PullDetails['mergeMethods'][number];
@@ -186,7 +187,7 @@ export interface ReviewInput extends Address {
 export async function submitReview(input: ReviewInput) {
   const { viewer, action, method, body, headSha, baseSha } = input;
   const { summary, details } = await fetchPull(viewer, input);
-  if (summary.headSha !== headSha || summary.baseSha !== baseSha) {
+  if (summary.base !== input.base || summary.headSha !== headSha || summary.baseSha !== baseSha) {
     throw new Error('This pull request changed. Refresh and review it again.');
   }
   if (action === 'DISCUSS' || action === 'LINE' || action === 'REPLY') {
@@ -216,6 +217,7 @@ export async function submitReview(input: ReviewInput) {
     const result = JSON.parse(await gh(['api', '-X', 'PUT', endpoint(input) + '/merge', '-f', 'sha=' + headSha, '-f', 'merge_method=' + method]));
     if (!result.merged) throw new Error(result.message || 'GitHub could not merge this pull request.');
   } else {
+    if (action === 'APPROVE' && summary.draft) throw new Error('This pull request is now a draft.');
     if (action !== 'COMMENT' && summary.author.toLowerCase() === viewer) throw new Error('You can only comment on your own pull request.');
     if (action !== 'APPROVE' && !body?.trim()) throw new Error('Write a review first.');
     await gh(['api', '-X', 'POST', endpoint(input) + '/reviews', '-f', 'commit_id=' + headSha, '-f', 'event=' + action,

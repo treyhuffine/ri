@@ -30,6 +30,8 @@ import { useTranscriptDensity, type TranscriptDensity } from '@/lib/client/trans
 import { useDeviceLabelMode, type DeviceLabelMode } from '@/lib/client/device-label-mode';
 import { useEntityViewMode, type EntityViewMode } from '@/lib/client/entity-view-mode';
 import { useAgentViewMode, type AgentViewMode } from '@/lib/client/agent-view-mode';
+import { useHomeStorageScope } from '@/components/home/home-context';
+import { usePullLinks, setPullLinks } from '@/lib/client/pull-navigation';
 import { useAgentChatPlace, type AgentChatPlace } from '@/lib/client/agent-chat-place';
 import { useRailStyle, type RailStyle } from '@/lib/client/rail-style';
 import { ChatStatusLinesSetting } from '../chat-status-lines-setting';
@@ -86,6 +88,8 @@ function allTimezones(): string[] {
  * per-browser (localStorage).
  */
 export function GeneralSection() {
+  const pullLinks = usePullLinks();
+  const team = useHomeStorageScope();
   const { data: userState } = useUserState();
   const update = useUpdateUserState();
 
@@ -292,6 +296,13 @@ export function GeneralSection() {
               ? 'Completed turns fold their thinking, tool calls, and results into a summary you can expand. Every message the agent wrote to you stays visible, along with the live turn.'
               : 'Every event renders as its own row.'}
           </p>
+          {!team && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-2">
+            <label className="text-sm text-foreground" htmlFor="chat-pull-links">Pull request links in chat</label>
+            <NativeSelect id="chat-pull-links" value={pullLinks} onChange={e => setPullLinks(e.target.value)} className="w-auto">
+              <option value="panel">Open in Ri</option>
+              <option value="github">Open on GitHub</option>
+            </NativeSelect>
+          </div>}
         </Card>
       </section>
 

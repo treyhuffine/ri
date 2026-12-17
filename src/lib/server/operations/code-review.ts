@@ -50,8 +50,9 @@ async function indexLinks() {
   await state.index.get(db);
 }
 
-export async function pull(ref: Address, saved: boolean) {
+export async function pull(ref: Address, saved: boolean, expectedViewer?: string) {
   const login = await viewer();
+  if (expectedViewer && login !== expectedViewer) throw new Error('GitHub account changed. Reopen Code review.');
   const previous = cachedPull(login, ref);
   if (saved && !previous?.details) return null;
   const [record, folders] = await Promise.all([
@@ -72,8 +73,8 @@ export async function pull(ref: Address, saved: boolean) {
 }
 
 type Revision = Address & Pick<ReviewInput, 'viewer' | 'headSha' | 'baseSha'>;
-function revision(ref: Revision) {
-  assertPersonalCapability('Code review');
+async function revision(ref: Revision) {
+  if (await viewer() !== ref.viewer) throw new Error('GitHub account changed. Reopen Code review.');
   const row = cachedPull(ref.viewer, ref);
   if (!row?.details || row.summary.headSha !== ref.headSha || row.summary.baseSha !== ref.baseSha) {
     throw new Error('Refresh to see the current changes.');
@@ -81,23 +82,21 @@ function revision(ref: Revision) {
   return { ...row.summary, ...row.details };
 }
 
-export function files(input: Revision) {
-  return changedFiles(input.viewer, revision(input));
+export async function files(input: Revision) {
+  return changedFiles(input.viewer, await revision(input));
 }
 
-export function file(input: Revision & { index: number }) {
-  return fileContents(input.viewer, revision(input), input.index);
+export async function file(input: Revision & { index: number }) {
+  return fileContents(input.viewer, await revision(input), input.index);
 }
 
 export async function comments(input: Revision) {
-  if (await viewer() !== input.viewer) throw new Error('GitHub account changed. Reopen Code review.');
-  revision(input);
+  await revision(input);
   return once(`comments:${input.viewer}:${input.repo}#${input.number}`, () => discussion(input));
 }
 
 export async function review(input: ReviewInput) {
-  if (await viewer() !== input.viewer) throw new Error('GitHub account changed. Reopen Code review.');
-  const current = revision(input);
+  const current = await revision(input);
   if (input.action === 'LINE') {
     const diff = await changedFiles(input.viewer, current);
     if (!diff.files.some(file => file.path === input.anchor?.path && !file.binary)) throw new Error('Choose a changed file.');

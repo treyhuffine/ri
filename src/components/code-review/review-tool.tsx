@@ -8,6 +8,7 @@ const Review = lazy(() => import('./code-review').then(m => ({ default: m.CodeRe
 
 export interface ReviewToolProps {
   active: boolean;
+  scope?: string;
   initialUrl?: string;
   onAsk: (url: string) => void;
 }

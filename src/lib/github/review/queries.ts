@@ -51,7 +51,7 @@ export function saveInbox(viewer: string, inbox: Record<Section, PullSummary[]>,
           continue;
         }
         const sameHead = previous?.summary.headSha === entry.headSha;
-        const changed = previous && (!sameHead || previous.summary.baseSha !== entry.baseSha ||
+        const changed = previous && (!sameHead || previous.summary.baseSha !== entry.baseSha || previous.summary.base !== entry.base ||
           previous.summary.updatedAt !== entry.updatedAt);
         const summary = sameHead && previous ? { ...entry, checks: entry.checks ?? previous.summary.checks } : entry;
         const row = { id, viewer, repo: summary.repo.toLowerCase(), number: summary.number, section, summary, fetchedAt };

@@ -26,11 +26,11 @@ import { ReviewActions } from './review-actions';
 import { Totals } from './totals';
 import { Changes } from './changes';
 
-type Props = { back: () => void; address: PrRef; compact: boolean; active: boolean; onAsk: (url: string) => void };
+type Props = { viewer?: string; back: () => void; address: PrRef; compact: boolean; active: boolean; onAsk: (url: string) => void };
 type Tab = 'summary' | 'changes' | 'comments';
 
-export function PullPanel({ address, compact, active, onAsk, back }: Props) {
-  const request = usePullDetail(address, active);
+export function PullPanel({ viewer, address, compact, active, onAsk, back }: Props) {
+  const request = usePullDetail(address, active && !!viewer, viewer);
   const detail = request.data;
   const [tab, setTab] = useState<Tab>('summary');
   const [measure, width] = useElementWidth<HTMLElement>();
