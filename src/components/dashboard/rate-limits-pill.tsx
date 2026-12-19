@@ -9,7 +9,7 @@ import { UsageWarningsSetting } from '@/components/settings/usage-warnings-setti
 import { useHarnessRateLimits } from '@/hooks/use-harness-rate-limits';
 import { useUserState } from '@/hooks/use-user-state';
 import {
-  ageLabel, byUrgency, enabledUsageWarnings, rateLimitRows, rateLimitStatus, rateLimitWarning, rateLimitWarningExpiresAt,
+  ageLabel, byUrgency, enabledUsageWarnings, rateLimitRows, rateLimitStatus, rateLimitWarning,
   type RateLimitRow, type RateLimitTone,
 } from '@/lib/harness/rate-limit-display';
 import type { ProviderId } from '@/lib/harness/options';
@@ -17,8 +17,9 @@ import { cn } from '@/lib/utils';
 
 // One control for account usage: inspect all windows, or see each provider's
 // closest-to-full allowance past a threshold that's on. Badges keep the last
-// report until its reset. The phone's top bar carries the same control as one
-// ring shared by the plans past a threshold (UsageRings), one button wide.
+// report until a known reset or a newer report. The phone's top bar carries
+// the same control as one ring shared by the plans past a threshold
+// (UsageRings), one button wide.
 export function RateLimitsPill({ variant = 'hud' }: { variant?: 'hud' | 'phone' }) {
   const phone = variant === 'phone';
   const [open, setOpen] = useState(false);
@@ -27,10 +28,10 @@ export function RateLimitsPill({ variant = 'hud' }: { variant?: 'hud' | 'phone' 
   const { data, isPending, isError, updating } = useHarnessRateLimits(open || (preference.isSuccess && thresholds.length > 0));
   const harnesses = data?.harnesses;
   const [clock, tick] = useState(0);
-  // A reset or expired observation clears its badge even between polls.
+  // A known reset clears its badge even between polls. Age alone never does.
   useEffect(() => {
     const now = Date.now();
-    const next = harnesses?.flatMap((entry) => entry.buckets.map(rateLimitWarningExpiresAt))
+    const next = harnesses?.flatMap((entry) => entry.buckets.map((bucket) => Date.parse(bucket.resetAt ?? '')))
       .filter((at) => Number.isFinite(at) && at > now);
     if (!next?.length) return;
     // Monthly resets can exceed the browser's maximum timeout delay.

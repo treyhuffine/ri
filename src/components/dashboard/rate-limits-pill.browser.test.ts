@@ -299,3 +299,31 @@ it.skipIf(!enabled)('keeps the last Claude weekly warning through unavailable re
   expect((await counts(page)).read).toBe(2);
   await page.close();
 });
+
+it.skipIf(!enabled)('never hides usage because of age when its reset time is unknown', async () => {
+  await fs.mkdir(output, { recursive: true });
+  const page = await openPage(true, 390);
+  await page.evaluate(`
+    usageFixture.unavailable.add('claude');
+    const claude = usageFixture.harnesses[0];
+    claude.observedAt = new Date(Date.now() - 3600000).toISOString();
+    Object.assign(claude.buckets[0], {usedPercent:97, observedAt:claude.observedAt});
+    delete claude.buckets[0].resetAt;
+    for (const listener of usageFixture.listeners) listener('rate_limits_updated', {});
+  `);
+  await page.clock.runFor(200);
+  const usage = page.getByRole('button', { name: /^Usage\. Claude Code, Weekly, 97 percent/ });
+  await usage.waitFor();
+  await page.clock.fastForward(24 * 3600000);
+  await page.waitForFunction('usageFixture.read >= 2');
+  await usage.click();
+  await page.getByRole('dialog').getByText('97%', { exact: true }).waitFor();
+  await page.screenshot({ path: path.join(output, 'usage-claude-no-age-cutoff.png'), animations: 'disabled', clip: { x: 0, y: 0, width: 320, height: 312 } });
+  await page.keyboard.press('Escape');
+
+  // A newer reading can clear the warning. Its age alone cannot.
+  await page.evaluate("usageFixture.harnesses[0].buckets[0].usedPercent=0;for(const listener of usageFixture.listeners)listener('rate_limits_updated',{});");
+  await page.clock.runFor(200);
+  await page.getByRole('button', { name: 'Usage', exact: true }).waitFor();
+  await page.close();
+});

@@ -17,8 +17,8 @@ Ri uses Agentex's `readRateLimits` for Claude Code, Codex and Antigravity. With 
 - `recordRateLimits` publishes `rate_limits_updated` through the existing page stream. The client coalesces a burst into one cache refresh. Usage does not open a separate stream or scan transcripts.
 - The local runner reports account telemetry through its optional sink observer. The Home's sink records and publishes it. Device journals omit that observer, so another device's account limits are not forwarded to this Home and workers do not import its realtime bus.
 - Opening Usage enables reads even with every option off. Turning every option off and closing the card stops that client's polling.
-- Reads start no conversation and consume no model prompt. Provider failures retain the last reported values in both the card and the top bar until the allowance's known reset. The card keeps the report's age visible. Without a valid reset time, header warnings require an observation less than ten minutes old, checked per allowance rather than per provider. Invalid observation timestamps never produce a warning.
-- A timer clears a badge when its allowance resets or, without a known reset, its observation expires, without waiting for another provider read. Previously confirmed enforcement with a past reset cannot keep a warning visible.
+- Reads start no conversation and consume no model prompt. Provider failures retain the last reported values in both the card and the top bar. Report age never hides a warning, including when a reset time is missing or invalid. The card keeps the report's age visible.
+- A timer clears a badge when its allowance's known reset passes, without waiting for another provider read. Previously confirmed enforcement with a past reset cannot keep a warning visible. Otherwise, the warning follows the latest reported value and the person's enabled thresholds.
 
 ## Preference and interaction
 
@@ -28,4 +28,4 @@ Hover previews the card, click or tap pins it, a second click closes it, and Esc
 
 ## Verification
 
-`RI_USAGE_BROWSER_TEST=1 pnpm exec vitest run src/components/dashboard/rate-limits-pill.browser.test.ts` covers light and dark rendering, compact sizing, keyboard and pinned interaction, foreground polling, visibility resume, live updates, threshold persistence, fractional usage, badge color and reset expiry. Display tests cover the above-zero option, combinations of warning thresholds, stale measurements, model-specific scopes, missing percentages and optional extra usage. The API tests cover nullable preference updates and validation.
+`RI_USAGE_BROWSER_TEST=1 pnpm exec vitest run src/components/dashboard/rate-limits-pill.browser.test.ts` covers light and dark rendering, compact sizing, keyboard and pinned interaction, foreground polling, visibility resume, live updates, threshold persistence, fractional usage, badge color, reset expiry and retaining old readings without a reset. Display tests cover the above-zero option, combinations of warning thresholds, older measurements, model-specific scopes, missing percentages and optional extra usage. The API tests cover nullable preference updates and validation.

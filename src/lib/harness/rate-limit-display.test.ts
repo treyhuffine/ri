@@ -32,7 +32,7 @@ describe('header usage warnings', () => {
     expect(enabledUsageWarnings({ usageWarning50: false, usageWarning80: false, usageWarning90: false })).toEqual([]);
   });
 
-  it('shows fresh positive usage below 50% and keeps higher warning colors independent', () => {
+  it('shows positive usage below 50% and keeps higher warning colors independent', () => {
     const buckets = [bucket('five_hour', { usedPercent: 0.1 })];
     expect(rateLimitWarning(buckets, only(0), NOW)).toMatchObject({ percent: 0.1, tone: 'normal' });
     expect(rateLimitWarning(buckets, DEFAULTS, NOW)).toBeUndefined();
@@ -40,12 +40,11 @@ describe('header usage warnings', () => {
     expect(rateLimitWarning([bucket('five_hour', { usedPercent: 95 })], only(0, 90), NOW)?.tone).toBe('critical');
   });
 
-  it('omits zero, unknown, reset and stale usage from the above-zero badge', () => {
+  it('omits zero, unknown and reset usage from the above-zero badge', () => {
     expect(rateLimitWarning([
       bucket('five_hour', { usedPercent: 0 }),
       bucket('unknown'),
       bucket('reset', { usedPercent: 1, resetAt: at(-0.01) }),
-      bucket('stale', { usedPercent: 1, observedAt: at(-1) }),
       bucket('extra_usage', { overage: { enabled: true }, usedPercent: 25 }),
     ], only(0), NOW)).toBeUndefined();
   });
@@ -113,17 +112,12 @@ describe('header usage warnings', () => {
     expect(rateLimitWarning(buckets, DEFAULTS, new Date(at(1)))).toBeUndefined();
   });
 
-  it('expires readings without a known reset after ten minutes, independently of other buckets', () => {
-    expect(rateLimitWarning([
-      bucket('five_hour', { usedPercent: 98, observedAt: at(-1) }),
-      bucket('seven_day', { usedPercent: 10 }),
-      bucket('extra_usage', { overage: { enabled: false, reason: 'out_of_credits' } }),
-    ], DEFAULTS, NOW)).toBeUndefined();
-    expect(rateLimitWarning([bucket('five_hour', { usedPercent: 98, observedAt: at(-1), resetAt: 'invalid' })], DEFAULTS, NOW)).toBeUndefined();
-    expect(rateLimitWarning([bucket('five_hour', { usedPercent: 98, observedAt: at(-1 / 6) })], DEFAULTS, NOW)).toBeUndefined();
-    expect(rateLimitWarning([bucket('five_hour', { usedPercent: 98, resetAt: 'invalid' })], DEFAULTS, NOW)?.percent).toBe(98);
-    expect(rateLimitWarning([bucket('five_hour', { usedPercent: 98, observedAt: 'invalid' })], DEFAULTS, NOW)).toBeUndefined();
-    expect(rateLimitWarning([bucket('five_hour', { usedPercent: 98, observedAt: 'invalid', resetAt: at(24) })], DEFAULTS, NOW)).toBeUndefined();
+  it.each([undefined, 'invalid'])('retains old readings without a valid reset time (%s)', (resetAt) => {
+    const buckets = [bucket('seven_day', { usedPercent: 97, observedAt: at(-24 * 365), resetAt })];
+    expect(rateLimitWarning(buckets, DEFAULTS, NOW)).toMatchObject({ percent: 97, tone: 'critical' });
+    expect(rateLimitWarning(buckets, DEFAULTS, new Date(at(24)))).toMatchObject({ percent: 97, tone: 'critical' });
+    expect(rateLimitWarning([bucket('five_hour', { usedPercent: 0.1, observedAt: at(-1), resetAt })], only(0), NOW)?.percent).toBe(0.1);
+    expect(rateLimitWarning([bucket('enforcement', { enforcement: { allowed: false }, observedAt: at(-1), resetAt })], DEFAULTS, NOW)?.blocked).toBe(true);
   });
 });
 
