@@ -9,15 +9,15 @@ import { UsageWarningsSetting } from '@/components/settings/usage-warnings-setti
 import { useHarnessRateLimits } from '@/hooks/use-harness-rate-limits';
 import { useUserState } from '@/hooks/use-user-state';
 import {
-  ageLabel, byUrgency, enabledUsageWarnings, rateLimitRows, rateLimitStatus, rateLimitWarning, RATE_LIMIT_WARNING_MAX_AGE_MS,
+  ageLabel, byUrgency, enabledUsageWarnings, rateLimitRows, rateLimitStatus, rateLimitWarning, rateLimitWarningExpiresAt,
   type RateLimitRow, type RateLimitTone,
 } from '@/lib/harness/rate-limit-display';
 import type { ProviderId } from '@/lib/harness/options';
 import { cn } from '@/lib/utils';
 
 // One control for account usage: inspect all windows, or see each provider's
-// closest-to-full allowance past a threshold that's on. Badges use fresh
-// observations only. The phone's top bar carries the same control as one
+// closest-to-full allowance past a threshold that's on. Badges keep the last
+// report until its reset. The phone's top bar carries the same control as one
 // ring shared by the plans past a threshold (UsageRings), one button wide.
 export function RateLimitsPill({ variant = 'hud' }: { variant?: 'hud' | 'phone' }) {
   const phone = variant === 'phone';
@@ -30,12 +30,11 @@ export function RateLimitsPill({ variant = 'hud' }: { variant?: 'hud' | 'phone' 
   // A reset or expired observation clears its badge even between polls.
   useEffect(() => {
     const now = Date.now();
-    const next = harnesses?.flatMap((entry) => entry.buckets.flatMap((bucket) => [
-      Date.parse(bucket.observedAt) + RATE_LIMIT_WARNING_MAX_AGE_MS,
-      bucket.resetAt ? Date.parse(bucket.resetAt) : NaN,
-    ])).filter((at) => Number.isFinite(at) && at > now);
+    const next = harnesses?.flatMap((entry) => entry.buckets.map(rateLimitWarningExpiresAt))
+      .filter((at) => Number.isFinite(at) && at > now);
     if (!next?.length) return;
-    const timer = setTimeout(() => tick((value) => value + 1), Math.min(...next) - now + 10);
+    // Monthly resets can exceed the browser's maximum timeout delay.
+    const timer = setTimeout(() => tick((value) => value + 1), Math.min(Math.min(...next) - now + 10, 2_147_483_647));
     return () => clearTimeout(timer);
   }, [harnesses, clock]);
 

@@ -33,8 +33,16 @@ export interface RateLimitRow {
 
 export type RateLimitTone = 'normal' | 'warn' | 'critical';
 
-/** Old cached readings remain inspectable, but cannot keep a warning lit forever. */
+/** Without a known reset, an old reading cannot keep a warning lit forever. */
 export const RATE_LIMIT_WARNING_MAX_AGE_MS = 10 * 60_000;
+
+/** Keep the last report until its reset, even when provider refreshes fail. */
+export function rateLimitWarningExpiresAt(bucket: Pick<StoredRateLimitBucket, 'observedAt' | 'resetAt'>): number {
+  const observedAt = Date.parse(bucket.observedAt);
+  if (!Number.isFinite(observedAt)) return NaN;
+  const resetAt = Date.parse(bucket.resetAt ?? '');
+  return Number.isFinite(resetAt) ? resetAt : observedAt + RATE_LIMIT_WARNING_MAX_AGE_MS;
+}
 
 /** The levels that can highlight Usage, lowest first. */
 export const USAGE_WARNING_THRESHOLDS = [
@@ -64,17 +72,14 @@ export function rateLimitWarning(
   now = new Date(),
 ): RateLimitRow | undefined {
   if (!thresholds.length) return undefined;
-  // Normalize duplicates before filtering freshness: an old named window
+  // Normalize duplicates before filtering expiry: an old named window
   // must not make its repeated collection look like a separate allowance.
-  const fresh = new Set(buckets.filter((bucket) => {
-    const age = now.getTime() - Date.parse(bucket.observedAt);
-    return Number.isFinite(age) && age < RATE_LIMIT_WARNING_MAX_AGE_MS;
-  }).map((bucket) => bucket.id));
+  const current = new Set(buckets.filter((bucket) => now.getTime() < rateLimitWarningExpiresAt(bucket)).map((bucket) => bucket.id));
   return rateLimitRows(buckets, now)
     .flatMap((row) => {
       const used = row.percent ?? 0;
       const tone = row.blocked ? 'critical' : thresholds.findLast(({ percent }) => used > 0 && used >= percent)?.tone;
-      return tone && fresh.has(row.key) ? [{ ...row, tone }] : [];
+      return tone && current.has(row.key) ? [{ ...row, tone }] : [];
     })
     .sort(byUrgency)[0];
 }

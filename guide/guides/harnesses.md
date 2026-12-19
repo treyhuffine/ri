@@ -47,6 +47,8 @@ On a small screen or with many models, only the model list scrolls. Search and s
 
 Plans have usage limits. **Usage & budget**, at the bottom of **Models**, shows what your agents have spent, with an optional monthly cap. **Show at** chooses when your plan's usage appears in the top bar: at 50, 80 and 90 percent to start.
 
+If a refresh is unavailable, the top bar keeps the last reported usage until that allowance resets. Open **Usage** to see when it was reported. Without a known reset time, the top bar hides a reading after ten minutes.
+
 On a phone, the gauge beside Search shows the same thing in one small button. Once a plan passes a level that's on, the gauge gives way to that plan's icon inside a ring that fills as the plan is used. The ring turns amber at 80 and red at 90. When more than one plan is past a level, they share the ring: each takes its own part of it, with its icon beside that part. Tap it to see each plan's percentage and when it resets.
 
 ## How the harnesses differ

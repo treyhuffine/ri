@@ -34,13 +34,13 @@ beforeAll(async () => {
       builder.onResolve({ filter: /^@\/lib\/(trpc\/client|realtime\/page-stream)$/ }, args => ({ path: args.path, namespace: 'usage-fixture' }));
       builder.onLoad({ filter: /.*/, namespace: 'usage-fixture' }, () => ({ loader: 'js', contents: `
         const f = window.usageFixture ??= {
-          get:0, read:0, lastRead:0, listeners:new Set(),
+          get:0, read:0, lastRead:0, listeners:new Set(), unavailable:new Set(),
           preference:JSON.parse(localStorage.getItem('usage-preference') ?? '{}'),
           harnesses:['claude','codex'].map((harness,index)=>({harness,name:index?'Codex':'Claude Code',observedAt:new Date().toISOString(),buckets:[{id:index?'primary':'seven_day',durationMs:index?18000000:604800000,owner:{kind:'account'},applicability:{kind:'all_models'},observedAt:new Date().toISOString(),usedPercent:index?94:84,resetAt:new Date(Date.now()+3600000).toISOString()}]}))
         };
         const key = ['usage-fixture'];
         const snapshot = () => structuredClone({harnesses:f.harnesses,stale:Date.now()-f.lastRead>=120000});
-        export const trpc = {userState:{list:{queryKey:()=>['usage-user-state']},update:{mutationKey:()=>['usage-user-state','update']}},harness:{rateLimitsGet:{queryKey:()=>key,queryOptions:()=>({queryKey:key,queryFn:async()=>{f.get++;return snapshot();}})},rateLimitsPost:{mutationOptions:options=>({mutationFn:async()=>{f.read++;f.lastRead=Date.now();for(const entry of f.harnesses){entry.observedAt=new Date().toISOString();for(const bucket of entry.buckets)bucket.observedAt=entry.observedAt;}return {...snapshot(),stale:false};},...options})}}};
+        export const trpc = {userState:{list:{queryKey:()=>['usage-user-state']},update:{mutationKey:()=>['usage-user-state','update']}},harness:{rateLimitsGet:{queryKey:()=>key,queryOptions:()=>({queryKey:key,queryFn:async()=>{f.get++;return snapshot();}})},rateLimitsPost:{mutationOptions:options=>({mutationFn:async()=>{f.read++;f.lastRead=Date.now();for(const entry of f.harnesses){if(f.unavailable.has(entry.harness))continue;entry.observedAt=new Date().toISOString();for(const bucket of entry.buckets)bucket.observedAt=entry.observedAt;}return {...snapshot(),stale:false};},...options})}}};
         export const trpcClient = {userState:{list:{query:async()=>structuredClone(f.preference)},update:{mutate:async({body})=>{f.preference={...f.preference,...body};localStorage.setItem('usage-preference',JSON.stringify(f.preference));return structuredClone(f.preference);}}}};
         export const pageStream = () => ({subscribeGlobal(listener){f.listeners.add(listener);return ()=>f.listeners.delete(listener);}});
       ` }));
@@ -267,5 +267,35 @@ it.skipIf(!enabled)('clears a badge at its reset time between provider polls', a
   await page.clock.runFor(1000);
   await page.getByRole('button', { name: 'Usage', exact: true }).waitFor();
   expect((await counts(page)).read).toBe(1);
+  await page.close();
+});
+
+it.skipIf(!enabled)('keeps the last Claude weekly warning through unavailable reads until its reset', async () => {
+  await fs.mkdir(output, { recursive: true });
+  const page = await openPage(true, 390);
+  await page.evaluate(`
+    usageFixture.unavailable.add('claude');
+    const claude = usageFixture.harnesses[0];
+    claude.observedAt = new Date(Date.now() - 3600000).toISOString();
+    Object.assign(claude.buckets[0], {usedPercent:97, observedAt:claude.observedAt, resetAt:new Date(Date.now() + 180000).toISOString()});
+    usageFixture.harnesses[1].buckets[0].usedPercent = 64;
+    for (const listener of usageFixture.listeners) listener('rate_limits_updated', {});
+  `);
+  await page.clock.runFor(200);
+  const usage = page.getByRole('button', { name: /^Usage\. Claude Code, Weekly, 97 percent/ });
+  await usage.click();
+  const card = page.getByRole('dialog', { name: 'Subscription usage' });
+  await card.getByText('1 hr ago', { exact: true }).waitFor();
+  await card.getByText('97%', { exact: true }).waitFor();
+  expect(await usage.locator('.font-mono').allTextContents()).toEqual(['97%', '64%']);
+  await page.screenshot({ path: path.join(output, 'usage-claude-retained-warning.png'), animations: 'disabled', clip: { x: 0, y: 0, width: 320, height: 312 } });
+  await page.keyboard.press('Escape');
+
+  await page.clock.runFor(120000);
+  await page.waitForFunction('usageFixture.read === 2');
+  await usage.waitFor();
+  await page.clock.runFor(60000);
+  await page.getByRole('button', { name: /^Usage\. Codex, 5-hour, 64 percent/ }).waitFor();
+  expect((await counts(page)).read).toBe(2);
   await page.close();
 });

@@ -17,8 +17,8 @@ Ri uses Agentex's `readRateLimits` for Claude Code, Codex and Antigravity. With 
 - `recordRateLimits` publishes `rate_limits_updated` through the existing page stream. The client coalesces a burst into one cache refresh. Usage does not open a separate stream or scan transcripts.
 - The local runner reports account telemetry through its optional sink observer. The Home's sink records and publishes it. Device journals omit that observer, so another device's account limits are not forwarded to this Home and workers do not import its realtime bus.
 - Opening Usage enables reads even with every option off. Turning every option off and closing the card stops that client's polling.
-- Reads start no conversation and consume no model prompt. Provider failures retain the last reported values for inspection. Header warnings require an observation less than ten minutes old, checked per allowance rather than per provider.
-- A timer clears a badge when its allowance resets or its observation expires, without waiting for another provider read. Previously confirmed enforcement with a past reset cannot keep a warning visible.
+- Reads start no conversation and consume no model prompt. Provider failures retain the last reported values in both the card and the top bar until the allowance's known reset. The card keeps the report's age visible. Without a valid reset time, header warnings require an observation less than ten minutes old, checked per allowance rather than per provider. Invalid observation timestamps never produce a warning.
+- A timer clears a badge when its allowance resets or, without a known reset, its observation expires, without waiting for another provider read. Previously confirmed enforcement with a past reset cannot keep a warning visible.
 
 ## Preference and interaction
 
