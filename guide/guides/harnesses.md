@@ -21,6 +21,8 @@ In the desktop app, Claude Code and Codex install and sign in with one click.
 
 Then open **Settings**, under **Models**. **Harnesses and models** shows each harness with its state, **Subscription**, **API key**, **Not installed** or **Not connected**, and the command to run next. Click **Check again** once you've run it. A harness signed in with an API key instead of a plan bills you per use, and shows as **API key**.
 
+If an installed harness loses its sign-in, an amber **Sign in** button appears in the top bar with its logo. On a phone, look for the amber sign-in icon beside Usage. Select it to open that harness's sign-in controls in **Models**. The warning clears after you sign back in and Ri checks again. It also appears when usage percentages are turned off. A failed usage refresh alone does not mean you are signed out.
+
 ## Pick models
 
 - **Default model**, at the top of **Models**, is what a new chat uses unless you choose otherwise.

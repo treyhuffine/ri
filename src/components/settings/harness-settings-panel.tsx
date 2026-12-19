@@ -33,13 +33,14 @@ import { cn } from '@/lib/utils';
 import { serviceTierForModel, serviceTierOptions } from '@/lib/harness/service-tiers';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Loader2, RefreshCw, Search, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CursorCredentialPanel } from './cursor-credential-panel';
 import { ConnectionBadge, ConnectionPanel, ProviderIcon } from './harness-connection-ui';
 import { OpenCodeProviderPanel } from './opencode-provider-panel';
 import { PinModelInput } from './pin-model-input';
 import { Tip } from '@/components/ui/tip';
+import { useSettingsStore } from './settings-store';
 
 /**
  * Every harness as one row that opens in place: its sign-in, the models it
@@ -47,8 +48,13 @@ import { Tip } from '@/components/ui/tip';
  * above (`DefaultModelSection`).
  */
 export function HarnessSettingsPanel() {
+  const { anchor } = useSettingsStore();
   const { data: userState } = useUserState();
   const { data, isLoading } = useHarnesses();
+  const target = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (anchor) target.current?.scrollIntoView({ block: 'nearest' });
+  }, [anchor, isLoading]);
 
   return (
     <section className="@container space-y-3 text-[12px]">
@@ -60,9 +66,9 @@ export function HarnessSettingsPanel() {
       </header>
 
       {isLoading || !data ? <SettingsSkeleton rows={5} /> : (
-        <Accordion type="multiple" className="rounded-lg">
+        <Accordion key={anchor} type="multiple" defaultValue={anchor ? [anchor] : []} className="rounded-lg">
           {data.harnesses.map((harness) => (
-            <AccordionItem key={harness.id} value={harness.id} data-harness-row={harness.id}>
+            <AccordionItem ref={anchor === harness.id ? target : undefined} key={harness.id} value={harness.id} data-harness-row={harness.id}>
               <AccordionTrigger className="items-center gap-3 p-3 hover:no-underline">
                 <span className="flex min-w-0 flex-1 items-center gap-2.5">
                   <ProviderIcon id={harness.id} />

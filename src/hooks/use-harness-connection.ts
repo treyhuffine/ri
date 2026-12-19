@@ -81,13 +81,20 @@ export function useHarnessConnection(harness: ProviderId, enabled = true) {
  * Several providers' connections at once, from the same cached reads as
  * `useHarnessConnection`, in the order given.
  */
-export function useHarnessConnections(harnesses: readonly ProviderId[], enabled = true): { harness: ProviderId; connection: HarnessConnection }[] {
+export function useHarnessConnections(
+  harnesses: readonly ProviderId[],
+  enabled = true,
+  refetchInterval?: number,
+): { harness: ProviderId; connection: HarnessConnection }[] {
   const results = useQueries({
     queries: harnesses.map((harness) => ({
       queryKey: KEY(harness),
       queryFn: () => trpcClient.harness.authPost.mutate({ body: { harness } }),
       enabled,
       staleTime: 60_000,
+      refetchInterval,
+      refetchIntervalInBackground: false,
+      refetchOnWindowFocus: refetchInterval ? 'always' as const : true,
     })),
   });
   return harnesses.map((harness, index) => ({ harness, connection: deriveConnection(results[index]?.data as HarnessAuthApiResponse | undefined) }));

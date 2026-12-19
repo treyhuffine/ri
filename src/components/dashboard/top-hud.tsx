@@ -12,6 +12,7 @@ import { CreateMenu } from './create-menu';
 import { RailStatusPills } from './rail-status-pills';
 import { BudgetWarningPill } from './budget-warning-pill';
 import { RateLimitsPill } from './rate-limits-pill';
+import { HarnessSignInPill } from './harness-sign-in-pill';
 import { HudDayButton } from '@/components/calendar/hud-day-button';
 import { WorkHudPill } from '@/components/calendar/work/work-hud-pill';
 import { DesktopNavButtons } from '@/components/desktop/desktop-nav-buttons';
@@ -59,7 +60,7 @@ export function TopHud() {
         <div className="top-hud-row flex h-full items-center gap-4 whitespace-nowrap [&_svg]:shrink-0">
           <div className="flex shrink-0 items-center gap-1">
             <RailStatusPills />
-            {!team && <RateLimitsPill />}
+            {!team && <><HarnessSignInPill /><RateLimitsPill /></>}
           </div>
 
           {closeLabel ? (

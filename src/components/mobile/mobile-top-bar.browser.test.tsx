@@ -51,6 +51,7 @@ beforeAll(async () => {
         const data={harnesses:[{harness:'claude',name:'Claude Code',observedAt:now,buckets:[week('seven_day',used)]},...other('codex','Codex'),...other('antigravity','Antigravity')]};
         export const useHarnessRateLimits=()=>({data,isPending:false,isError:false,updating:false});`,
       '@/components/settings/usage-warnings-setting': 'export const UsageWarningsSetting=()=>null;',
+      '@/components/dashboard/harness-sign-in-pill': 'export const HarnessSignInPill=()=>null;',
       '@/components/settings/settings-destination': 'export const useSettingsLink=()=>()=>{};',
     };
     const filter = new RegExp(`^(?:${Object.keys(stubs).map(key => key.replace(/[/@-]/g, '\\$&')).join('|')})$`);

@@ -20,6 +20,14 @@ Ri uses Agentex's `readRateLimits` for Claude Code, Codex and Antigravity. With 
 - Reads start no conversation and consume no model prompt. Provider failures retain the last reported values in both the card and the top bar. Report age never hides a warning, including when a reset time is missing or invalid. The card keeps the report's age visible.
 - A timer clears a badge when its allowance's known reset passes, without waiting for another provider read. Previously confirmed enforcement with a past reset cannot keep a warning visible. Otherwise, the warning follows the latest reported value and the person's enabled thresholds.
 
+## Sign-in warning
+
+`HarnessSignInPill` sits beside Usage in the desktop and phone top bars. It uses the existing `useHarnessConnections` auth reports and cache keys, independently of the usage telemetry and its thresholds. Only an installed harness with connection status `none` contributes a warning. Missing binaries, initial reads, failed reads without a previous report, subscription, API-key, Bedrock and configured upstream connections do not. A failed usage read never implies a logout.
+
+The warning is one amber chip: a sign-in icon, the affected harnesses' brand marks and “Sign in” on desktop, or one 40px icon button on a phone. Its accessible name lists every affected harness. Selecting it opens Models with the first affected harness expanded and scrolled into view. The existing sign-in command, desktop sign-in button and Check again flow handle recovery. Their shared cache update clears the top-bar warning too.
+
+Auth reports refresh every two minutes while the page is visible and immediately on return. The existing server auth/runtime caches share the probes. Auth checking remains active with usage thresholds off, does not read transcripts or call a model, and is absent from team top bars and contexts without sign-in permission.
+
 ## Preference and interaction
 
 “Show at” holds the home-level preferences in the card and Settings > AI > Usage & budget. `user_state.usage_warning_above_zero`, `usage_warning50`, `usage_warning80` and `usage_warning90` are nullable, with no database default. `USAGE_WARNING_THRESHOLDS` in `src/lib/harness/rate-limit-display.ts` supplies each option's default. Changes use the existing optimistic user-state mutation, including rollback on failed saves. Each button writes only its own column, so two quick changes can't overwrite each other.
@@ -29,3 +37,5 @@ Hover previews the card, click or tap pins it, a second click closes it, and Esc
 ## Verification
 
 `RI_USAGE_BROWSER_TEST=1 pnpm exec vitest run src/components/dashboard/rate-limits-pill.browser.test.ts` covers light and dark rendering, compact sizing, keyboard and pinned interaction, foreground polling, visibility resume, live updates, threshold persistence, fractional usage, badge color, reset expiry and retaining old readings without a reset. Display tests cover the above-zero option, combinations of warning thresholds, older measurements, model-specific scopes, missing percentages and optional extra usage. The API tests cover nullable preference updates and validation.
+
+`pnpm exec vitest run src/components/dashboard/harness-sign-in-pill.browser.test.tsx` covers the shared auth checks, missing binaries, failed probes, metered and upstream connections, keyboard navigation to the affected harness, desktop sign-in completion, foreground polling, visibility resume, disabled usage percentages, and phone sizing.
