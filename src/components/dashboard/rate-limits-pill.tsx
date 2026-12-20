@@ -43,8 +43,9 @@ export function RateLimitsPill({ variant = 'hud' }: { variant?: 'hud' | 'phone' 
     const row = rateLimitWarning(entry.buckets, thresholds);
     return row ? [{ ...entry, row }] : [];
   });
-  // The phone puts the plan closest to running out first.
-  const urgent = phone ? [...warnings].sort((a, b) => byUrgency(a.row, b.row)) : warnings;
+  // The phone orders its rings by urgency. The compact desktop gauge uses
+  // the same first allowance's color when the percentages fold away.
+  const urgent = [...warnings].sort((a, b) => byUrgency(a.row, b.row));
   const label = warnings.length
     ? `Usage. ${warnings.map(({ name, row }) => [name, row.label, row.percent === undefined ? undefined : usagePercentLabel(row.percent, true), rateLimitStatus(row), row.reset].filter(Boolean).join(', ')).join('. ')}`
     : 'Usage';
@@ -96,7 +97,7 @@ export function RateLimitsPill({ variant = 'hud' }: { variant?: 'hud' | 'phone' 
           className={cn('flex shrink-0 items-center gap-1.5', !phone && 'usage-hud-trigger')}
         >
           {phone ? (urgent.length ? <UsageRings warnings={urgent} /> : <Gauge size={16} aria-hidden="true" />) : <>
-            <Gauge size={11} aria-hidden="true" />
+            <Gauge size={11} aria-hidden="true" className="usage-hud-gauge" style={urgent[0] ? { color: INK_TONE[urgent[0].row.tone] } : undefined} />
             {warnings.map(({ harness, row }) => (
               <span key={harness} aria-hidden="true" className="usage-hud-badge flex items-center gap-1">
                 <HarnessMark id={harness} />

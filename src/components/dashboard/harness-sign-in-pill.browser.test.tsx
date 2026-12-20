@@ -282,6 +282,7 @@ for (const width of [800, 832, 900]) for (const budget of [false, true]) {
     })).toBe(true);
     expect(await warning.locator('.harness-sign-in-label').first().isVisible()).toBe(false);
     expect(await page.locator('.usage-hud-badge').first().isVisible()).toBe(false);
+    expect(await page.locator('.usage-hud-gauge').evaluate(icon => getComputedStyle(icon).color)).toBe('rgb(239, 68, 68)');
     expect(await page.getByRole('button', { name: /^Usage/ }).getAttribute('aria-label')).toContain('97 percent');
     await create.click();
     expect(await page.evaluate('window.created')).toBe(true);
