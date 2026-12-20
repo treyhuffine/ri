@@ -23,7 +23,7 @@ export interface HarnessAuthentication extends AuthReport {
 }
 interface Entry {
   current?: HarnessAuthentication;
-  flight?: { revision: number; promise: Promise<HarnessAuthentication> };
+  flight?: { revision: number; startedAt: number; promise: Promise<HarnessAuthentication> };
   revision: number;
 }
 const state = () => processState('harness.authentication', () => ({
@@ -84,7 +84,8 @@ export async function readHarnessAuthentication(harness: HarnessId, options: { f
     && entry.current?.authState === 'disconnected' && age >= RETURN_COOLDOWN);
   // A recovery must observe credentials after the caller's action, even if
   // the older flight was itself a manual check. Routine reads still join it.
-  if (entry.flight && options.fresh !== true) return withEligibility(harness, await entry.flight.promise);
+  const recentFlight = entry.flight && Date.now() - entry.flight.startedAt < RETURN_COOLDOWN;
+  if (entry.flight && options.fresh !== true && (!refresh || recentFlight)) return withEligibility(harness, await entry.flight.promise);
   if (!refresh && entry.current && age < TTL) return withEligibility(harness, entry.current);
   const revision = state().revision = Math.max(Date.now(), state().revision + 1);
   entry.revision = revision;
@@ -121,7 +122,7 @@ export async function readHarnessAuthentication(harness: HarnessId, options: { f
     if (authState === 'connected') rememberConnection(harness);
     return current;
   })().finally(() => { if (entry.flight?.revision === revision) entry.flight = undefined; });
-  entry.flight = { revision, promise };
+  entry.flight = { revision, startedAt: Date.now(), promise };
   return withEligibility(harness, await promise);
 }
 

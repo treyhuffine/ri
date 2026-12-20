@@ -241,6 +241,21 @@ it('updates chat and the top bar on a plain window focus after external sign-in'
   await page.close();
 });
 
+it('refreshes on external-login return even while an older signed-out read is pending', async () => {
+  const page = await open('out=claude&chat');
+  await page.getByRole('button', { name: 'Sign in required: Claude Code' }).waitFor();
+  await page.clock.runFor(1500);
+  await page.evaluate('authFixture.hold=true;void refreshHarnessAuth()');
+  await page.waitForFunction('authFixture.pending.length===1');
+  await page.evaluate("authFixture.hold=false;authFixture.states.claude.hasSubscription=true;dispatchEvent(new Event('focus'))");
+  await page.clock.runFor(100);
+  await expect.poll(() => page.locator('[data-chat-auth]').textContent()).toBe('connected');
+  await page.evaluate('authFixture.pending.splice(0).forEach(resolve=>resolve())');
+  await page.clock.runFor(100);
+  expect(await page.getByRole('button', { name: /^Sign in required/ }).count()).toBe(0);
+  await page.close();
+});
+
 it.each(['manual', 'desktop', 'chat'])('does not let a delayed signed-out poll undo %s recovery', async recovery => {
   const page = await open('out=claude&chat');
   if (recovery !== 'chat') {

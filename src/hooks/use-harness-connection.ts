@@ -75,7 +75,10 @@ function useAuthReturn(qc: QueryClient, harnesses: readonly ProviderId[], enable
       if (document.visibilityState === 'hidden') return;
       for (const harness of ids.split(',') as ProviderId[]) {
         if (harness && qc.getQueryData<HarnessAuthResponse>(harnessAuthKey(harness))?.authState === 'disconnected') {
-          void qc.invalidateQueries({ queryKey: harnessAuthKey(harness), exact: true }, { cancelRefetch: false });
+          const filters = { queryKey: harnessAuthKey(harness), exact: true };
+          // Cancel before enqueueing the read. Other consumers handling this
+          // focus event then join the same new query instead of cancelling it.
+          void qc.cancelQueries(filters).then(() => qc.invalidateQueries(filters, { cancelRefetch: false }));
         }
       }
     };

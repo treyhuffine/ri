@@ -178,6 +178,22 @@ describe('sharing, ordering and relevant warnings', () => {
     expect(fake.count()).toBe(2);
     expect(await readHarnessAuthentication('claude')).toMatchObject({ authState: 'connected' });
   });
+  it('allows a bounded return check to supersede a probe started before external sign-in', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const fake = cli('claude', claude(false), 1);
+    await readHarnessAuthentication('claude');
+    vi.setSystemTime(Date.now() + 1500);
+    const gate = path.join(root, 'external-login');
+    fake.set(claude(false), 1, gate);
+    const old = readHarnessAuthentication('claude', { recheckDisconnected: true });
+    await vi.waitFor(() => expect(fake.count()).toBe(2), { timeout: 5000 });
+    vi.setSystemTime(Date.now() + 1500);
+    fake.set(claude(true));
+    const connected = await readHarnessAuthentication('claude', { recheckDisconnected: true });
+    fs.writeFileSync(gate, '');
+    expect(await old).toMatchObject({ authState: 'connected', revision: connected.revision });
+    expect(fake.count()).toBe(3);
+  });
   it('leaves a never-used installation in Models, but remembers a confirmed connection loss', async () => {
     const fake = cli('claude', claude(false), 1);
     expect(await readHarnessAuthentication('claude')).toMatchObject({ needsSignIn: false });
