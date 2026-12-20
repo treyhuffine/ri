@@ -48,13 +48,20 @@ import { useSettingsStore } from './settings-store';
  * above (`DefaultModelSection`).
  */
 export function HarnessSettingsPanel() {
-  const { anchor } = useSettingsStore();
+  const { anchor, requestId } = useSettingsStore();
   const { data: userState } = useUserState();
   const { data, isLoading } = useHarnesses();
   const target = useRef<HTMLDivElement>(null);
+  const focusedRequest = useRef<number | null>(null);
   useEffect(() => {
-    if (anchor) target.current?.scrollIntoView({ block: 'nearest' });
-  }, [anchor, isLoading]);
+    if (!anchor || isLoading || !target.current || focusedRequest.current === requestId) return;
+    const frame = requestAnimationFrame(() => {
+      target.current?.querySelector<HTMLButtonElement>('[data-slot="accordion-trigger"]')?.focus({ preventScroll: true });
+      target.current?.scrollIntoView({ block: 'nearest' });
+      focusedRequest.current = requestId;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [anchor, isLoading, requestId]);
 
   return (
     <section className="@container space-y-3 text-[12px]">
@@ -66,7 +73,7 @@ export function HarnessSettingsPanel() {
       </header>
 
       {isLoading || !data ? <SettingsSkeleton rows={5} /> : (
-        <Accordion key={anchor} type="multiple" defaultValue={anchor ? [anchor] : []} className="rounded-lg">
+        <Accordion key={`${anchor}:${requestId}`} type="multiple" defaultValue={anchor ? [anchor] : []} className="rounded-lg">
           {data.harnesses.map((harness) => (
             <AccordionItem ref={anchor === harness.id ? target : undefined} key={harness.id} value={harness.id} data-harness-row={harness.id}>
               <AccordionTrigger className="items-center gap-3 p-3 hover:no-underline">

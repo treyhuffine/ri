@@ -1,3 +1,4 @@
+import { clearHarnessAuthenticationCache } from '@/lib/harness/authentication';
 import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 import {
   completeProviderDisconnectSaga,
@@ -34,6 +35,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
     await recycleHarnessSessions('opencode');
     const completed = completeProviderDisconnectSaga(id);
     clearHarnessModelCache('opencode');
+    clearHarnessAuthenticationCache('opencode');
     clearHarnessRuntimeCache('opencode');
     return reply({ operation: completed });
   } catch (error) {

@@ -1,47 +1,22 @@
 'use client';
 
 import type { ClaudeAuthStatus } from '@/lib/auth/claude';
+import { useHarnessConnection, setHarnessAuthentication, refreshHarnessAuthentication } from './use-harness-connection';
 import { trpcClient } from '@/lib/trpc/client';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 interface ClaudeLoginResponse {
   ok: boolean;
   status: ClaudeAuthStatus;
 }
 
-const STATUS_KEY = ['claude-auth-status'] as const;
-
-/**
- * Live "is the user logged in to Claude?" signal. Drives whether the
- * `auth_required` banner renders an actionable button or just sits as
- * historical record.
- *
- * Polls every 30s as a safety net. Refetches on mount (so opening a chat
- * picks up an out-of-band login from another terminal) and on window
- * focus. Mutated immediately by `useClaudeLogin` on success — the next
- * banner render reads the fresh value with no extra round-trip.
- *
- * Returns the full `ClaudeAuthStatus` so consumers can show the email /
- * subscription type as well if useful.
- */
 export function useClaudeAuthStatus() {
-  return useQuery<ClaudeAuthStatus>({
-    queryKey: STATUS_KEY,
-    queryFn: () => trpcClient.claudeAuth.statusGet.query({}),
-    // Polling cadence. Costs one cheap subprocess spawn per tick
-    // (`claude auth status` returns instantly from the credential
-    // file/keychain). 10s is the sweet spot — out-of-band logins from
-    // another terminal surface fast enough that a user who already
-    // re-authed sees the banner morph before they get suspicious.
-    // The login mutation also writes the new status straight into the
-    // cache, so the inline flow doesn't depend on the poll at all.
-    refetchInterval: 10_000,
-    refetchOnWindowFocus: true,
-    refetchOnMount: true,
-    // Multiple banners + the recovery card on the same page share one
-    // network response within this window.
-    staleTime: 3_000,
-  });
+  const query = useHarnessConnection('claude');
+  return { ...query, data: query.data ? {
+    ...query.data.identity,
+    loggedIn: query.connection.status === 'unknown' ? undefined : query.connection.connected,
+    authentication: query.data,
+  } as ClaudeAuthStatus : undefined };
 }
 
 /**
@@ -58,8 +33,9 @@ export function useClaudeLogin() {
   const qc = useQueryClient();
   return useMutation<ClaudeLoginResponse, Error>({
     mutationFn: () => trpcClient.claudeAuth.loginPost.mutate({}),
-    onSuccess: (data) => {
-      qc.setQueryData<ClaudeAuthStatus>(STATUS_KEY, data.status);
+    onSuccess: async (data) => {
+      if (data.status.authentication) setHarnessAuthentication(qc, 'claude', data.status.authentication);
+      else await refreshHarnessAuthentication(qc, 'claude');
     },
   });
 }

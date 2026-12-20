@@ -19,9 +19,11 @@ Each harness runs on the computer where its chats run. Install it there and sign
 
 In the desktop app, Claude Code and Codex install and sign in with one click.
 
-Then open **Settings**, under **Models**. **Harnesses and models** shows each harness with its state, **Subscription**, **API key**, **Not installed** or **Not connected**, and the command to run next. Click **Check again** once you've run it. A harness signed in with an API key instead of a plan bills you per use, and shows as **API key**.
+Then open **Settings**, under **Models**. **Harnesses and models** shows each harness with its state, such as **Subscription**, **API key**, **Not installed** or **Not connected**, and the command to run next. **Could not check** means Ri could not confirm its current sign-in. Click **Check again** once you've run the command. A harness signed in with an API key instead of a plan bills you per use, and shows as **API key**.
 
-If an installed harness loses its sign-in, an amber **Sign in** button appears in the top bar with its logo. On a phone, look for the amber sign-in icon beside Usage. Select it to open that harness's sign-in controls in **Models**. The warning clears after you sign back in and Ri checks again. It also appears when usage percentages are turned off. A failed usage refresh alone does not mean you are signed out.
+An amber **Sign in** button appears when Ri confirms that a harness needs sign-in and you have connected it before, chosen it as your default, or have running chats or an enabled schedule that uses it. Unused installations stay in **Models**. Failed checks do not count as sign-out.
+
+Select **Sign in** to open and focus that harness's controls in **Models**. Narrow windows and phones show one amber sign-in icon beside Usage. After signing in, return to Ri or select **Check again**. Chat recovery, Models and the top bar share the result. The warning also works when usage percentages are turned off. A failed usage refresh alone does not mean you are signed out.
 
 ## Pick models
 
@@ -49,7 +51,7 @@ On a small screen or with many models, only the model list scrolls. Search and s
 
 Plans have usage limits. **Usage & budget**, at the bottom of **Models**, shows what your agents have spent, with an optional monthly cap. **Show at** chooses when your plan's usage appears in the top bar: at 50, 80 and 90 percent to start.
 
-If a refresh is unavailable, the top bar keeps the last reported usage. Readings never disappear just because they are old. A known reset or a newer reading updates the warning. Open **Usage** to see when it was reported.
+If a refresh is unavailable, the top bar keeps the last reported usage. Readings never disappear just because they are old. A known reset or a newer reading updates the warning. Open **Usage** to see when it was reported. Allowances measured at different times show their own ages.
 
 On a phone, the gauge beside Search shows the same thing in one small button. Once a plan passes a level that's on, the gauge gives way to that plan's icon inside a ring that fills as the plan is used. The ring turns amber at 80 and red at 90. When more than one plan is past a level, they share the ring: each takes its own part of it, with its icon beside that part. Tap it to see each plan's percentage and when it resets.
 

@@ -86,13 +86,8 @@ export async function resolveHarnessAuth(
   harness: HarnessId,
   options: { cwd?: string; fresh?: boolean } = {},
 ): Promise<AuthReport> {
-  const provider = getProvider(HARNESS_REGISTRY[harness].agentexProviderId);
-  const ctx = await runtimeContextForHarness(harness, { cwd: options.cwd });
-  return provider.resolveAuth({
-    env: ctx.env,
-    command: ctx.config?.command,
-    fresh: options.fresh,
-  });
+  const { readHarnessAuthentication } = await import('./authentication');
+  return readHarnessAuthentication(harness, options);
 }
 
 function missingReport(reason: string): ProviderRuntimeReport {

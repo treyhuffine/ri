@@ -14,7 +14,7 @@ export function HarnessSignInPill({ variant = 'hud' }: { variant?: 'hud' | 'phon
   const phone = variant === 'phone';
   const { canConfigureModels } = useExecutionRuntimeScope();
   const connections = useHarnessConnections(HARNESS_IDS, canConfigureModels, 2 * 60_000);
-  const signedOut = connections.filter(({ connection }) => connection.status === 'none');
+  const signedOut = connections.filter(({ connection }) => connection.needsSignIn);
   const openSettings = useSettingsLink('models', { anchor: signedOut[0]?.harness });
   if (!canConfigureModels || !openSettings || !signedOut.length) return null;
 
@@ -29,14 +29,14 @@ export function HarnessSignInPill({ variant = 'hud' }: { variant?: 'hud' | 'phon
         iconOnly={phone}
         tone="status"
         status="warning"
-        className="flex shrink-0 items-center gap-1.5"
+        className="harness-sign-in-chip flex shrink-0 items-center gap-1.5"
       >
         <LogIn size={phone ? 16 : 12} aria-hidden="true" />
         {!phone && <>
-          <span className="flex items-center gap-1" aria-hidden="true">
+          <span className="harness-sign-in-label flex items-center gap-1" aria-hidden="true">
             {signedOut.map(({ harness }) => <HarnessMark key={harness} id={harness} />)}
           </span>
-          <span>Sign in</span>
+          <span className="harness-sign-in-label">Sign in</span>
         </>}
       </ChipButton>
     </Tip>

@@ -1,4 +1,7 @@
 'use client';
+
+import { setHarnessAuthentication } from '@/hooks/use-harness-connection';
+import { useQueryClient } from '@tanstack/react-query';
 import { ChoiceRow } from '@/components/system/choice-row';
 import { Card } from '@/components/system/card';
 import { Callout } from '@/components/system/callout';
@@ -140,6 +143,7 @@ export function HarnessSetup({
   state: HarnessSetupState;
   update: HarnessSetupUpdate;
 }) {
+  const queryClient = useQueryClient();
   const harness = HARNESS_BY_ID[state.harness];
   // Track the harness each in-flight request is for so a fast switch can't
   // let a stale response overwrite fresh state.
@@ -158,6 +162,7 @@ export function HarnessSetup({
           fresh: options.fresh === true,
         }});
         if (authInFlight.current !== target) return;
+        setHarnessAuthentication(queryClient, target, report);
         update((s) => ({ harnessAuth: { ...s.harnessAuth, phase: 'ready', report } }));
       } catch (err) {
         if (authInFlight.current !== target) return;
@@ -172,7 +177,7 @@ export function HarnessSetup({
         }));
       }
     },
-    [update],
+    [update, queryClient],
   );
 
   const runVerifyOnly = useCallback(
@@ -182,6 +187,7 @@ export function HarnessSetup({
           harness: target,
         }});
         if (verifyInFlight.current !== target) return;
+        if (result.authentication) setHarnessAuthentication(queryClient, target, result.authentication);
         update((s) => ({
           harnessAuth: {
             ...s.harnessAuth,
@@ -208,7 +214,7 @@ export function HarnessSetup({
         }));
       }
     },
-    [update],
+    [update, queryClient],
   );
 
   const runCheck = useCallback(

@@ -327,3 +327,25 @@ it.skipIf(!enabled)('never hides usage because of age when its reset time is unk
   await page.getByRole('button', { name: 'Usage', exact: true }).waitFor();
   await page.close();
 });
+
+it.skipIf(!enabled)('shows individual ages for mixed observations and omits invalid reset labels', async () => {
+  const page = await openPage(true, 390);
+  await page.evaluate(`
+    const claude=usageFixture.harnesses[0];
+    claude.observedAt=new Date().toISOString();
+    Object.assign(claude.buckets[0],{usedPercent:97,observedAt:new Date(Date.now()-4*86400000).toISOString(),resetAt:'invalid'});
+    claude.buckets.push({id:'five_hour',observedAt:claude.observedAt,usedPercent:5,owner:{kind:'account'},applicability:{kind:'all_models'}});
+    for(const listener of usageFixture.listeners)listener('rate_limits_updated',{});
+  `);
+  await page.clock.runFor(200);
+  const usage=page.getByRole('button',{name:/^Usage\./});
+  expect(await usage.getAttribute('aria-label')).not.toContain('Invalid Date');
+  await usage.click();
+  const card=page.getByRole('dialog');
+  expect(await card.locator('[data-usage-window="seven_day"]').innerText()).toContain('Reported 4 days ago');
+  expect(await card.locator('[data-usage-window="seven_day"]').innerText()).toContain('97%');
+  expect(await card.locator('[data-usage-window="five_hour"]').innerText()).toContain('Reported just now');
+  expect(await card.innerText()).not.toContain('Invalid Date');
+  await page.screenshot({path:path.join(output,'usage-individual-ages.png'),animations:'disabled',clip:{x:0,y:0,width:320,height:380}});
+  await page.close();
+});

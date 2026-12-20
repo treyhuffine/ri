@@ -1,4 +1,6 @@
 'use client';
+
+import { refreshHarnessAuthentication } from '@/hooks/use-harness-connection';
 import { Card } from '@/components/system/card';
 
 import { Field } from '@/components/system/field';
@@ -24,7 +26,7 @@ export function CursorCredentialPanel() {
     onSuccess: (data) => {
       setKey('');
       queryClient.setQueryData(['cursor-credential'], data);
-      void queryClient.invalidateQueries({ queryKey: trpc.harness.authGet.pathKey() });
+      void refreshHarnessAuthentication(queryClient, 'cursor').catch(() => {});
       void queryClient.invalidateQueries({ queryKey: trpc.harness.modelsGet.pathKey() });
       toast.success('Cursor API key saved');
       void queryClient.invalidateQueries({ queryKey: trpc.homeExecutionChoices.queryKey() });
@@ -34,7 +36,7 @@ export function CursorCredentialPanel() {
     mutationFn: () => trpcClient.harness.cursorKeyDelete.mutate({}),
     onSuccess: (data) => {
       queryClient.setQueryData(['cursor-credential'], data);
-      void queryClient.invalidateQueries({ queryKey: trpc.harness.authGet.pathKey() });
+      void refreshHarnessAuthentication(queryClient, 'cursor').catch(() => {});
       void queryClient.invalidateQueries({ queryKey: trpc.harness.modelsGet.pathKey() });
       toast.success('Stored Cursor API key removed');
       void queryClient.invalidateQueries({ queryKey: trpc.homeExecutionChoices.queryKey() });

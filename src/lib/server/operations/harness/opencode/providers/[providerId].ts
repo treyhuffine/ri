@@ -1,3 +1,4 @@
+import { clearHarnessAuthenticationCache } from '@/lib/harness/authentication';
 import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 import {
   beginProviderDisconnectSaga,
@@ -53,6 +54,7 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, _request: Opera
     const { recycleHarnessSessions } = await import('@/lib/executor/adapter');
     await recycleHarnessSessions('opencode');
     clearHarnessModelCache('opencode');
+    clearHarnessAuthenticationCache('opencode');
     clearHarnessRuntimeCache('opencode');
     return reply({ ok: true });
   } catch (error) {
@@ -100,6 +102,7 @@ export async function DELETE(rpcInput: rpcZ.infer<typeof DELETEInput>, _request:
     await recycleHarnessSessions('opencode');
     const completed = completeProviderDisconnectSaga(operation.id);
     clearHarnessModelCache('opencode');
+    clearHarnessAuthenticationCache('opencode');
     clearHarnessRuntimeCache('opencode');
     return reply({ operation: completed });
   } catch (error) {

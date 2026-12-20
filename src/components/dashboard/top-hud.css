@@ -8,3 +8,15 @@ html:root [data-slot="top-hud"] .ri-button.ri-button--icon { padding-inline: 0; 
 html:root [data-slot="top-hud"] .ri-button--secondary:not([class*='ri-tone--'], [aria-expanded='true'], [aria-pressed='true'], .ri-button--pressed):not(:hover) { background-color: transparent; }
 /* Create matches the icon group's track beside it, so the two read as one row. */
 html:root [data-slot="top-hud"] .ri-button--primary { --control-size: 28px; padding-inline: 11px; }
+
+/* Keep the primary Create action reachable as status controls accumulate. */
+@container top-hud (width < 56rem) {
+  .harness-sign-in-label, .usage-hud-badge { display: none; }
+  html:root [data-slot="top-hud"] :is(.harness-sign-in-chip, .usage-hud-trigger) {
+    width: var(--control-size);
+    min-width: var(--control-size);
+    padding-inline: 0;
+    justify-content: center;
+    gap: 0;
+  }
+}

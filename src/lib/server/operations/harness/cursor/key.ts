@@ -1,3 +1,4 @@
+import { clearHarnessAuthenticationCache } from '@/lib/harness/authentication';
 import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 import { clearCursorApiKey, cursorCredentialStatus, setCursorApiKey } from '@/lib/harness/credentials';
 import { clearHarnessModelCache } from '@/lib/harness/model-discovery';
@@ -25,6 +26,7 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, _request: Opera
     const { recycleHarnessSessions } = await import('@/lib/executor/adapter');
     await recycleHarnessSessions('cursor');
     clearAuthCache();
+    clearHarnessAuthenticationCache('cursor');
     clearHarnessRuntimeCache('cursor');
     clearHarnessModelCache('cursor');
     return reply(status);
@@ -40,6 +42,7 @@ export async function DELETE(_rpcInput: rpcZ.infer<typeof DELETEInput>, _request
   const { recycleHarnessSessions } = await import('@/lib/executor/adapter');
   await recycleHarnessSessions('cursor');
   clearAuthCache();
+  clearHarnessAuthenticationCache('cursor');
   clearHarnessRuntimeCache('cursor');
   clearHarnessModelCache('cursor');
   return reply(status);

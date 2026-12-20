@@ -1,11 +1,13 @@
 'use client';
 
+import { setHarnessAuthentication } from '@/hooks/use-harness-connection';
+
 import { autoHarness, suggestedHarness, type HarnessReports } from '@/components/onboarding/harness-pick';
 import type { HarnessAuthReport } from '@/components/onboarding/harness-setup';
 import { apiErrorText } from '@/lib/api/client';
 import { HARNESS_IDS, type HarnessId } from '@/lib/harness/registry';
 import { trpcClient } from '@/lib/trpc/client';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 export type HarnessCheck =
   | { status: 'ready'; harness: HarnessId; report: HarnessAuthReport }
@@ -22,9 +24,10 @@ export type HarnessCheck =
  * repeats the round trip.
  */
 export function useHarnessCheck(enabled: boolean) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['onboarding', 'harness-check'],
-    queryFn: runHarnessCheck,
+    queryFn: () => runHarnessCheck(queryClient),
     enabled,
     staleTime: Infinity,
     gcTime: Infinity,
@@ -33,10 +36,11 @@ export function useHarnessCheck(enabled: boolean) {
   });
 }
 
-async function runHarnessCheck(): Promise<HarnessCheck> {
+async function runHarnessCheck(queryClient: QueryClient): Promise<HarnessCheck> {
   const entries = await Promise.all(
     HARNESS_IDS.map(async (id) => {
       const report = await trpcClient.harness.authPost.mutate({body: { harness: id }}).catch(() => null);
+      if (report) setHarnessAuthentication(queryClient, id, report);
       return [id, report] as const;
     }),
   );
@@ -45,6 +49,7 @@ async function runHarnessCheck(): Promise<HarnessCheck> {
   if (!harness) return { status: 'attention', suggested: suggestedHarness(reports), reports, problem: null };
   try {
     const verify = await trpcClient.harness.verifyPost.mutate({body: { harness }});
+    if (verify.authentication) setHarnessAuthentication(queryClient, harness, verify.authentication);
     if (verify.ok) return { status: 'ready', harness, report: reports[harness]! };
     return { status: 'attention', suggested: harness, reports, problem: verify.errorMessage ?? null };
   } catch (err) {

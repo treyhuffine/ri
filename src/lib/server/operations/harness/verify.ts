@@ -1,3 +1,4 @@
+import { readHarnessAuthentication, type HarnessAuthentication } from '@/lib/harness/authentication';
 import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 import { getAppRoot } from '@/lib/config/paths';
 import { ensureHarnessSettings } from '@/lib/db/queries';
@@ -9,6 +10,7 @@ import { clearAuthCache, getProvider } from '@agentex/agent';
 import { z as rpcZ } from 'zod/v4';
 
 export interface HarnessVerifyResponse {
+  authentication?: HarnessAuthentication;
   ok: boolean;
   status: string;
   durationMs: number;
@@ -65,8 +67,10 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
     // next /api/harness/auth call re-reads from source (e.g., user just
     // finished `claude login` and the verify confirmed it works).
     if (ok) clearAuthCache();
+    const authentication = ok ? await readHarnessAuthentication(harness, { fresh: true }).catch(() => undefined) : undefined;
 
     const payload: HarnessVerifyResponse = {
+      authentication,
       ok,
       status: result.status,
       durationMs: Date.now() - start,

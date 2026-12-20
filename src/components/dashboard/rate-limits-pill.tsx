@@ -93,12 +93,12 @@ export function RateLimitsPill({ variant = 'hud' }: { variant?: 'hud' | 'phone' 
           variant="secondary"
           size={phone ? 'touch' : 'compact'}
           iconOnly={phone}
-          className="flex shrink-0 items-center gap-1.5"
+          className={cn('flex shrink-0 items-center gap-1.5', !phone && 'usage-hud-trigger')}
         >
           {phone ? (urgent.length ? <UsageRings warnings={urgent} /> : <Gauge size={16} aria-hidden="true" />) : <>
             <Gauge size={11} aria-hidden="true" />
             {warnings.map(({ harness, row }) => (
-              <span key={harness} aria-hidden="true" className="flex items-center gap-1">
+              <span key={harness} aria-hidden="true" className="usage-hud-badge flex items-center gap-1">
                 <HarnessMark id={harness} />
                 {/* Inline: the button family sets its labels' color and size. */}
                 <span className="font-mono leading-none tabular-nums" style={{ color: INK_TONE[row.tone] }}>
@@ -143,15 +143,19 @@ export function RateLimitsPill({ variant = 'hud' }: { variant?: 'hud' | 'phone' 
           </p>
         ) : (
           <div className="space-y-3">
-            {harnesses.map((entry) => (
+            {harnesses.map((entry) => {
+              const rows = rateLimitRows(entry.buckets);
+              const mixedAges = new Set(rows.map(row => row.observedAt)).size > 1;
+              return (
               <section key={entry.harness} className="space-y-1.5">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-xs font-medium"><HarnessMark id={entry.harness} />{entry.name}</span>
-                  <span className="text-[10.5px] text-muted-foreground">{ageLabel(entry.observedAt)}</span>
+                  {!mixedAges && <span className="text-[10.5px] text-muted-foreground">{ageLabel(rows[0]?.observedAt ?? entry.observedAt)}</span>}
                 </div>
-                {rateLimitRows(entry.buckets).map((row) => <LimitRow key={row.key} row={row} />)}
+                {rows.map((row) => <LimitRow key={row.key} row={row} showAge={mixedAges} />)}
               </section>
-            ))}
+              );
+            })}
           </div>
         )}
         <div className="mt-3 border-t border-border pt-3"><UsageWarningsSetting compact /></div>
@@ -242,11 +246,11 @@ function usagePercentLabel(percent: number, spoken = false): string {
   return `${Math.round(percent)}${spoken ? ' percent' : '%'}`;
 }
 
-function LimitRow({ row }: { row: RateLimitRow }) {
+function LimitRow({ row, showAge = false }: { row: RateLimitRow; showAge?: boolean }) {
   const { percent } = row;
   const status = rateLimitStatus(row);
   return (
-    <div className="space-y-0.5">
+    <div className="space-y-0.5" data-usage-window={row.key}>
       <div className="flex items-baseline gap-2 text-[11px]">
         <span className="min-w-0 flex-1 break-words">{row.label}</span>
         {percent !== undefined ? (
@@ -266,6 +270,7 @@ function LimitRow({ row }: { row: RateLimitRow }) {
           {status && <p className="text-[10px] text-muted-foreground">{status}</p>}
         </>
       )}
+      {showAge && row.observedAt && <p className="text-[10px] text-muted-foreground">Reported {ageLabel(row.observedAt)}</p>}
     </div>
   );
 }
