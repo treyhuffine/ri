@@ -4,7 +4,7 @@ import { getProvider, type AuthReport } from '@agentex/agent';
 import { getAppRoot, getConfigDir } from '@/lib/config/paths';
 import { processState } from '@/lib/process-state';
 import { listRunningSessions } from '@/lib/executor/status-snapshot';
-import { harnessHasDependentWork } from '@/lib/db/harness-auth';
+import { harnessHasDependentWork } from '@/lib/db/queries';
 import { HARNESS_REGISTRY, isKnownHarnessId, type HarnessId } from './registry';
 import { runtimeContextForHarness } from './runtime';
 

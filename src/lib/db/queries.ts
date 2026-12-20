@@ -18,6 +18,7 @@ import { getDb, getRawDb, isDatabaseOpen } from '@/lib/db';
 import { agentMessageAdmission, settleCoordinationForDeletedChat } from './coordination-queries';
 import { processState } from '@/lib/process-state';
 import { defaultPersonalArea, recordReferenceAreaChoice, referenceAreaChoice } from './private-area-defaults';
+export { harnessHasDependentWork } from './harness-auth';
 export { bindLegacyTeamChat } from './team-chat-cutover';
 export { projectMemberWorkViews, setMemberChatRead, setMemberSessionPinned, getMemberPreferences, updateMemberPreferences, setMemberCurrentMainChat } from './member-work-views';
 import { clearMemberExecutionPins } from './member-work-views';
