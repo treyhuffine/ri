@@ -1,107 +1,134 @@
 import type { ProviderId } from '@/lib/harness/options';
+import type { HarnessAuthResponse } from '@/lib/server/operations/harness/auth';
 import { trpc, trpcClient } from '@/lib/trpc/client';
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
 
-
-/**
- * Shared "is this agent provider connected?" detection — the same
- * `/api/harness/auth` probe the onboarding wizard runs, lifted into a hook so
- * the settings selector and onboarding share one path. The server caches the
- * CLI auth read for ~60s; `recheck` forces a fresh read (after a `login`).
- */
-
-/** Tolerant view of the `/api/harness/auth` response (a spread `AuthReport`). */
-interface HarnessAuthApiResponse {
-  binary?: { installed?: boolean; error?: string | null } | null;
-  identity?: { email?: string | null; subscriptionType?: string | null } | null;
-  hasSubscription?: boolean;
-  hasApiKey?: boolean;
-  hasBedrock?: boolean;
-  apiKeyVar?: string | null;
-  hasConfiguredUpstream?: boolean;
-}
-
-export type HarnessConnectionStatus =
-  | 'not_installed'
-  | 'subscription'
-  | 'bedrock'
-  | 'api_key'
-  | 'configured'
-  | 'none';
-
+export type HarnessConnectionStatus = 'not_installed' | 'subscription' | 'bedrock' | 'api_key' | 'configured' | 'none' | 'unknown';
 export interface HarnessConnection {
   installed: boolean;
   status: HarnessConnectionStatus;
-  /** Billing-clean (subscription/bedrock) OR usable-but-metered (api_key). */
   connected: boolean;
-  /** Connected via a metered API key rather than a subscription. */
   metered: boolean;
+  needsSignIn: boolean;
   email: string | null;
   subscriptionType: string | null;
   apiKeyVar: string | null;
   binaryError: string | null;
 }
 
-function deriveConnection(r: HarnessAuthApiResponse | undefined): HarnessConnection {
+/** Missing or unreadable evidence cannot establish a logout. */
+export function deriveConnection(r: Partial<HarnessAuthResponse> | undefined, unavailable = false): HarnessConnection {
   const installed = r?.binary?.installed ?? false;
-  let status: HarnessConnectionStatus;
-  if (!installed) status = 'not_installed';
-  else if (r?.hasSubscription) status = 'subscription';
-  else if (r?.hasBedrock) status = 'bedrock';
-  else if (r?.hasApiKey) status = 'api_key';
-  else if (r?.hasConfiguredUpstream) status = 'configured';
-  else status = 'none';
+  const auth = unavailable ? 'unknown' : r?.authState ?? (r?.hasSubscription || r?.hasApiKey || r?.hasBedrock || r?.hasConfiguredUpstream ? 'connected' : 'unknown');
+  let status: HarnessConnectionStatus = 'unknown';
+  if (r?.binary?.installed === false) status = 'not_installed';
+  else if (auth === 'disconnected') status = 'none';
+  else if (auth === 'connected') {
+    status = r?.hasSubscription ? 'subscription' : r?.hasBedrock ? 'bedrock' : r?.hasApiKey ? 'api_key' : 'configured';
+  }
   return {
-    installed,
-    status,
-    connected: installed && status !== 'none',
-    metered: status === 'api_key',
-    email: r?.identity?.email ?? null,
-    subscriptionType: r?.identity?.subscriptionType ?? null,
-    apiKeyVar: r?.apiKeyVar ?? null,
-    binaryError: r?.binary?.error ?? null,
+    installed, status, connected: installed && auth === 'connected', metered: status === 'api_key',
+    needsSignIn: installed && auth === 'disconnected' && r?.needsSignIn === true,
+    email: r?.identity?.email ?? null, subscriptionType: r?.identity?.subscriptionType ?? null,
+    apiKeyVar: r?.apiKeyVar ?? null, binaryError: r?.binary?.error ?? null,
+  };
+}
+export const harnessAuthKey = (harness: ProviderId) => trpc.harness.authGet.queryKey({ body: { harness } });
+
+function newer(current: HarnessAuthResponse | undefined, incoming: HarnessAuthResponse): HarnessAuthResponse {
+  return current && current.revision > incoming.revision ? current : incoming;
+}
+export function setHarnessAuthentication(qc: QueryClient, harness: ProviderId, data: HarnessAuthResponse) {
+  const queryKey = harnessAuthKey(harness);
+  const current = qc.getQueryData<HarnessAuthResponse>(queryKey);
+  if (current && current.revision > data.revision) return current;
+  // TanStack cancels the retryer synchronously. A late rejection from an
+  // earlier poll must not turn this successful recovery into a query error.
+  void qc.cancelQueries({ queryKey, exact: true });
+  qc.setQueryData(queryKey, data);
+  return data;
+}
+
+function subscribeVisibility(listener: () => void) {
+  document.addEventListener('visibilitychange', listener);
+  return () => document.removeEventListener('visibilitychange', listener);
+}
+function usePageVisible() {
+  return useSyncExternalStore(subscribeVisibility, () => document.visibilityState !== 'hidden', () => false);
+}
+
+function authOptions(qc: QueryClient, harness: ProviderId, enabled: boolean, refetchInterval?: number, recovery = false) {
+  return {
+    queryKey: harnessAuthKey(harness),
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const cached = qc.getQueryData<HarnessAuthResponse>(harnessAuthKey(harness));
+      const data = await trpcClient.harness.authGet.query({ body: { harness,
+        recheckDisconnected: cached?.authState === 'disconnected' && (cached.needsSignIn || recovery),
+      } }, { signal });
+      return newer(qc.getQueryData<HarnessAuthResponse>(harnessAuthKey(harness)), data);
+    },
+    enabled, staleTime: 60_000, refetchInterval, refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
   };
 }
 
-const KEY = (harness: ProviderId) => trpc.harness.authGet.queryKey({ body: { harness } });
+// A visible warning or an open recovery panel deserves an immediate check
+// after an external login. All other observers use normal query freshness.
+function useAuthReturn(qc: QueryClient, harnesses: readonly ProviderId[], enabled: boolean, recovery = false) {
+  const ids = harnesses.join(',');
+  useEffect(() => {
+    if (!enabled || !ids) return;
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      for (const harness of ids.split(',') as ProviderId[]) {
+        const queryKey = harnessAuthKey(harness);
+        const report = qc.getQueryData<HarnessAuthResponse>(queryKey);
+        if (report?.authState !== 'disconnected' || !(report.needsSignIn || recovery)) continue;
+        // All listeners cancel first, then join the same new request.
+        void qc.cancelQueries({ queryKey, exact: true }).then(() =>
+          qc.fetchQuery({ ...authOptions(qc, harness, true, undefined, true), staleTime: 0 })
+        ).catch(() => { /* The query already records an unavailable check. */ });
+      }
+    };
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [qc, ids, enabled, recovery]);
+}
 
-export function useHarnessConnection(harness: ProviderId, enabled = true) {
-  const query = useQuery({
-    queryKey: KEY(harness),
-    queryFn: () => trpcClient.harness.authPost.mutate({body: { harness }}),
-    enabled,
-    staleTime: 60_000,
-  });
-  const connection = useMemo(() => deriveConnection(query.data), [query.data]);
+export function useHarnessConnection(harness: ProviderId, enabled = true, recovery = false) {
+  const qc = useQueryClient();
+  const visible = usePageVisible();
+  const query = useQuery(authOptions(qc, harness, enabled && visible));
+  useAuthReturn(qc, [harness], enabled, recovery);
+  const connection = useMemo(() => deriveConnection(query.data, query.isError), [query.data, query.isError]);
   return { ...query, connection };
 }
-
-/**
- * Several providers' connections at once, from the same cached reads as
- * `useHarnessConnection`, in the order given.
- */
-export function useHarnessConnections(harnesses: readonly ProviderId[], enabled = true): { harness: ProviderId; connection: HarnessConnection }[] {
-  const results = useQueries({
-    queries: harnesses.map((harness) => ({
-      queryKey: KEY(harness),
-      queryFn: () => trpcClient.harness.authPost.mutate({ body: { harness } }),
-      enabled,
-      staleTime: 60_000,
-    })),
-  });
-  return harnesses.map((harness, index) => ({ harness, connection: deriveConnection(results[index]?.data as HarnessAuthApiResponse | undefined) }));
+export function useHarnessConnections(harnesses: readonly ProviderId[], enabled = true, refetchInterval?: number) {
+  const qc = useQueryClient();
+  const visible = usePageVisible();
+  const results = useQueries({ queries: harnesses.map(harness => authOptions(qc, harness, enabled && visible, refetchInterval)) });
+  useAuthReturn(qc, harnesses, enabled);
+  return harnesses.map((harness, index) => ({ harness, connection: deriveConnection(results[index]?.data, results[index]?.isError) }));
 }
 
-/** Force-refresh a provider's auth read (after the user runs `<provider> login`). */
+/** Cancel older reads before recovery. Server revisions also order responses across tabs. */
+export async function refreshHarnessAuthentication(qc: QueryClient, harness: ProviderId) {
+  await qc.cancelQueries({ queryKey: harnessAuthKey(harness), exact: true });
+  const data = await trpcClient.harness.authPost.mutate({ body: { harness, fresh: true } });
+  return publishHarnessRecovery(qc, harness, data);
+}
+
+export function publishHarnessRecovery(qc: QueryClient, harness: ProviderId, data: HarnessAuthResponse) {
+  const report = setHarnessAuthentication(qc, harness, data);
+  void qc.invalidateQueries({ queryKey: trpc.homeExecutionChoices.queryKey() });
+  return report;
+}
 export function useRecheckHarnessConnection() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (harness: ProviderId) =>
-      trpcClient.harness.authPost.mutate({body: { harness, fresh: true }}),
-    onSuccess: (data, harness) => {
-      qc.setQueryData(KEY(harness), data);
-      void qc.invalidateQueries({ queryKey: trpc.homeExecutionChoices.queryKey() });
-    },
-  });
+  return useMutation({ mutationFn: (harness: ProviderId) => refreshHarnessAuthentication(qc, harness) });
 }

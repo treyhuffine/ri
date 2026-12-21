@@ -56,6 +56,7 @@ beforeAll(async () => {
       '@/hooks/use-latest-execution': `export const useLatestExecutionId=()=>null;`,
       './rail-status-pills': `export const RailStatusPills=()=>null;`,
       './rate-limits-pill': `export const RateLimitsPill=()=>null;`,
+      './harness-sign-in-pill': `export const HarnessSignInPill=()=>null;`,
       './budget-warning-pill': `export const BudgetWarningPill=()=>null;`,
       './create-menu': `import React from 'react';export const CreateMenu=()=> <button>Create</button>;`,
       '@/components/calendar/work/work-hud-pill': `export const WorkHudPill=()=>null;`,

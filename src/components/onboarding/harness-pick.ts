@@ -10,6 +10,7 @@
  */
 
 import { DEFAULT_HARNESS, HARNESS_IDS, type HarnessId } from '@/lib/harness/registry';
+import { canVerifyHarness } from '@/lib/harness/setup-auth';
 import type { HarnessAuthReport } from './harness-setup';
 
 export type HarnessReports = Partial<Record<HarnessId, HarnessAuthReport | null>>;
@@ -27,7 +28,7 @@ const AUTO_SETUP_AUTH: Record<HarnessId, 'subscription' | 'subscription_or_bedro
 export function autoHarness(reports: HarnessReports): HarnessId | null {
   return HARNESS_IDS.find((id) => {
     const report = reports[id];
-    if (!report?.binary.installed) return false;
+    if (!report || !canVerifyHarness(id, report, false)) return false;
     const auth = AUTO_SETUP_AUTH[id];
     return auth !== null && (report.hasSubscription || (auth === 'subscription_or_bedrock' && report.hasBedrock));
   }) ?? null;

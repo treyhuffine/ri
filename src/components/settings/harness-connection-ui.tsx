@@ -101,6 +101,8 @@ export function ConnectionBadge({ harness, className }: { harness: ProviderId; c
 
 function badgeMeta(c: HarnessConnection): { text: string; tone: 'success' | 'warning' | 'neutral'; dot: string } {
   switch (c.status) {
+    case 'unknown':
+      return { text: 'Could not check', tone: 'neutral', dot: 'bg-muted-foreground/50' };
     case 'subscription':
       return { text: 'Subscription', tone: 'success', dot: 'bg-emerald-500' };
     case 'bedrock':
@@ -131,14 +133,24 @@ export function ConnectionPanel({
   showSignedIn?: boolean;
 }) {
   const provider = findProvider(harness)!;
-  const { connection, isLoading } = useHarnessConnection(harness);
-  const recheck = useRecheckHarnessConnection();
   const { canConfigureModels } = useExecutionRuntimeScope();
+  const { connection, isLoading } = useHarnessConnection(harness, true, canConfigureModels);
+  const recheck = useRecheckHarnessConnection();
 
   if (isLoading) return null;
+  if (!canConfigureModels && connection.status === 'unknown') {
+    return <p className="px-0.5 text-[11px] text-muted-foreground">Ri could not check the team server’s sign-in.</p>;
+  }
   if (!canConfigureModels) return connection.connected
-    ? <p className="px-0.5 text-[11px] text-muted-foreground">{connection.metered ? 'The team uses an API account selected by its owner.' : 'The team uses a subscription selected by its owner.'}</p>
+    ? <p className="px-0.5 text-[11px] text-muted-foreground">The team uses an account selected by its owner.</p>
     : <p className="px-0.5 text-[11px] text-muted-foreground">{connection.binaryError ?? 'The owner needs to install and sign in to this harness on the team server.'}</p>;
+
+  if (connection.status === 'unknown') return <Callout padding="md" tone="neutral" className="space-y-2">
+    <p>Ri could not confirm {provider.name}&apos;s sign-in. Check again to read its current state.</p>
+    <Button variant="secondary" size="sm" disabled={recheck.isPending} onClick={() => recheck.mutate(harness)}>
+      {recheck.isPending ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />} Check again
+    </Button>
+  </Callout>;
 
   if (connection.connected && !connection.metered) {
     if (showSignedIn && connection.email) {
@@ -185,7 +197,7 @@ export function ConnectionPanel({
           </>
         ) : metered ? (
           <>
-            {apiKeyVar} is set, so turns bill the API directly. Run{' '}
+            {connection.apiKeyVar ? `${connection.apiKeyVar} is set` : `${provider.name} is using an API key`}, so turns bill the API directly. Run{' '}
             <span className="font-mono text-foreground/80">{provider.loginCmd}</span> to use your subscription
             instead.
           </>
