@@ -258,6 +258,15 @@ function checkPreviewFolder(ctx: WorktreeContext) {
   }
 }
 
+/**
+ * How long a running preview's port may stay silent on an explicit open
+ * before Ri restarts it. A watcher can outlive its web server, and then the
+ * port never answers again. A dev server reloading after an edit or a config
+ * change goes quiet for a few seconds and comes back, and restarting it then
+ * would throw away a reload in progress. A healthy server answers at once.
+ */
+const STALE_LISTENER_GRACE_MS = 8_000;
+
 /** Does the execution have a manual preview URL for this service? */
 function executionHasManualUrl(execution: ExecutionRecord, service: string | null): boolean {
   const urls = execution.previewUrls ?? [];
@@ -286,9 +295,9 @@ async function ensureServerListening(
     if (current.status === 'starting') {
       return (await sup.awaitListening(target.id)) ?? current;
     }
-    // A watcher can outlive its web server. On an explicit open, give a
-    // reload time to finish before restarting only our own stale process.
-    if (current.port && await confirmListening([current.port], { timeoutMs: 1_500 })) return current;
+    // On an explicit open, give a reload time to finish before restarting
+    // only our own stale process (`STALE_LISTENER_GRACE_MS`).
+    if (current.port && await confirmListening([current.port], { timeoutMs: STALE_LISTENER_GRACE_MS })) return current;
     if (sup.status(target.id)?.pid === current.pid) await sup.stop(target.id);
   }
 
