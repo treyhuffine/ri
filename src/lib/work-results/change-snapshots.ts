@@ -17,6 +17,9 @@ import type { reportChangesSchema } from './validation';
 
 type Input = NonNullable<z.infer<typeof reportChangesSchema>>[number];
 type Saved = NonNullable<WorkResultWalkthrough['changes']>;
+/** The most diff one handoff may save, across all its changes. */
+const PATCH_LIMIT = 16 * 1024 * 1024;
+const tooBig = () => new ActionError('invalid_params', 'Use nonempty diffs totaling at most 16 MiB.');
 const digest = (data: Buffer) => createHash('sha256').update(data).digest('hex');
 
 async function published(change: Input, number: number) {
@@ -47,8 +50,13 @@ async function local(change: Input, folders: { alias: string; cwd: string }[]) {
     const head = await git(cwd, ['check-ref-format', ref]).then(() =>
       git(cwd, ['show-ref', '--hash', '--verify', ref])).catch(() => '');
     if (head.trim() !== change.head_sha) continue;
+    // One byte over the limit, so a diff that's too big says so instead of
+    // failing as an unreadable commit.
     const patch = await git(cwd, ['--no-replace-objects', 'diff', '--no-ext-diff', '--no-textconv', '--no-color',
-      change.base_sha + '...' + change.head_sha, '--']);
+      change.base_sha + '...' + change.head_sha, '--'], PATCH_LIMIT + 1).catch(error => {
+      if ((error as { code?: string }).code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') throw tooBig();
+      throw error;
+    });
     return { patch, baseSha: change.base_sha };
   }
   throw new ActionError('conflict', 'Cannot verify ' + change.repo + ' at that branch and commit in the agent’s folders.');
@@ -67,8 +75,10 @@ export async function captureChanges(sessionId: string, userId: string, requestI
     if (cwd) folders.push({ alias: row.alias, cwd });
   }
   const seen = new Set<string>();
-  const snapshots = [];
+  const captured = [];
   let total = 0;
+  // Read and check every change before saving any, so a refused handoff
+  // leaves no patch files behind.
   for (const input of inputs) {
     const { repo, branch, head_sha: headSha, number } = input;
     const key = repo.toLowerCase() + (number ? '#' + number : ':' + branch);
@@ -80,9 +90,11 @@ export async function captureChanges(sessionId: string, userId: string, requestI
     });
     const data = Buffer.from(patch);
     total += data.length;
-    if (!patch.startsWith('diff --git ') || total > 16 * 1024 * 1024) {
-      throw new ActionError('invalid_params', 'Use nonempty diffs totaling at most 16 MiB.');
-    }
+    if (!patch.startsWith('diff --git ') || total > PATCH_LIMIT) throw tooBig();
+    captured.push({ data, key, repo, branch, headSha, target });
+  }
+  const snapshots = [];
+  for (const { data, key, repo, branch, headSha, target } of captured) {
     const file = await saveAttachment({
       data, originalName: repo.replace('/', '-') + '-' + headSha.slice(0, 10) + '.patch',
       idempotencyKey: JSON.stringify(['handoff-patch', userId, sessionId, requestId, key, headSha, target.baseSha]),

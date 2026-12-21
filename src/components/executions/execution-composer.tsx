@@ -487,7 +487,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const recent = useMemo(() => {
       if (storageScope || externalConversation) return [];
       // Only explicit GitHub links identify a repository. A bare # could be an issue.
-      return recentPrCandidates(sessionEvents ?? []).flatMap(({ repo, number }) =>
+      return recentPrCandidates(sessionEvents ?? [], { links: true }).flatMap(({ repo, number }) =>
         repo ? [{ repo, number }] : []);
     }, [sessionEvents, storageScope, externalConversation]);
     const prListQuery = usePrList(sessionId);

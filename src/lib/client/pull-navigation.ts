@@ -47,12 +47,14 @@ export function changeAttributes(change: Snapshot) {
 }
 
 /** Only intercept a bare permalink. GitHub knows how to land on a specific
- * comment, file or check, and modifier clicks keep the browser's meaning. */
+ * comment, file or check, and modifier clicks keep the browser's meaning.
+ * Inside a dialog (the Results window, a slideout), Code review would open
+ * behind it and the click would seem to do nothing, so the link opens as it is. */
 export function chatPullLink(event: MouseEvent): ReviewTarget | null {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
   const link = event.target instanceof Element && event.target.closest<HTMLAnchorElement>('a[href]');
   if (!link || link.hasAttribute('download') || !link.closest('[data-chat-links], [data-handoff="links"], [data-handoff="action"]')
-    || link.closest('[data-code-review], [contenteditable=true]')) return null;
+    || link.closest('[data-code-review], [contenteditable=true], [role="dialog"], [role="alertdialog"]')) return null;
   const { localChange, reviewHead, reviewBase, reviewBranch, reviewLabel } = link.dataset;
   if (localChange && reviewLabel && reviewHead && /^[a-f0-9-]+\.patch$/.test(localChange)) {
     return { url: attachmentUrl(localChange), local: reviewLabel, sha: reviewHead };

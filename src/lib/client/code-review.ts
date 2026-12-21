@@ -47,6 +47,13 @@ export function referencePull(pull: PrMentionItem, root: () => Element | null) {
       if (pullRequestRefs(composer.el.textContent ?? '').some(ref => ref.url.toLowerCase() === url.toLowerCase())) composer.focus();
       else if (composer.insertPull) composer.insertPull(pull);
       else composer.insert(url + ' ');
+      // On a narrow agent view or the phone, the chat's pane is still hidden
+      // behind Code review until React shows it, so focusing above can miss.
+      // The insert stays synchronous (a later one would let a quick Space
+      // press the button again). Focus once more when the pane is showing.
+      requestAnimationFrame(() => {
+        if (composer.el.isConnected && !composer.el.contains(document.activeElement)) composer.focus();
+      });
     } else if (tries++ < 20 && (!target || target.isConnected)) {
       window.setTimeout(focus, 50);
     } else toast.error('Open a writable chat to ask about this pull request.');

@@ -29,12 +29,22 @@ function useOnHost(): boolean {
 }
 
 /** PR state for the exact commit this handoff saved, or null when the PR has moved on or there is none. */
+/**
+ * The chat's PR with its live checks, while it still points at what was
+ * handed off: the commit saved for it in `changes`, or else the chat
+ * folder's clean commit.
+ */
 function useBoundPr(result: WorkResultRecord) {
-  const query = useSessionPr(result.codeRevision ? result.sourceChatSessionId : null);
+  const changes = result.walkthrough?.changes;
+  const query = useSessionPr(result.codeRevision || changes?.length ? result.sourceChatSessionId : null);
   const pr = query.data?.pr;
+  if (!pr?.url || !pr.headSha) return null;
+  const head = pr.headSha.toLowerCase();
+  const saved = changes?.find(change => change.number && sameUrl(changeUrl(change), pr.url));
   const revision = result.codeRevision;
-  if (!pr?.url || !pr.headSha || !revision?.commitSha || revision.workingTreeState !== 'clean'
-    || pr.headSha.toLowerCase() !== revision.commitSha.toLowerCase()) return null;
+  const bound = saved ? saved.headSha.toLowerCase() === head
+    : !!revision?.commitSha && revision.workingTreeState === 'clean' && revision.commitSha.toLowerCase() === head;
+  if (!bound) return null;
   const checks = pr.checks;
   const state: keyof typeof CHECK_WORDS | null = !checks ? null : checks.state === 'passing' ? 'passing' : checks.state === 'failing' ? 'failing' : 'pending';
   return { url: pr.url, state, checks };
@@ -83,6 +93,7 @@ function HandoffLink({ resultId, link, open, checks }: { resultId: string; link:
         {change.number && <GitPullRequest />}
         <span className="min-w-0 truncate">{link.label}</span>
         <code>{change.headSha.slice(0, 8)}</code>
+        {checks && <span data-handoff="checks" data-state={checks}>· {CHECK_WORDS[checks]}</span>}
       </a>
     </Button>;
   }

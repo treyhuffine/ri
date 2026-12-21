@@ -1064,6 +1064,9 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         focus: () => editor.chain().focus('end').run(),
         insertPull: (pull) => {
           if (editor.isDestroyed || !editor.isEditable) return;
+          // Added from outside the draft (Code review's Add to chat), so it
+          // goes at the end, not wherever the caret was last left.
+          const away = !editor.view.hasFocus();
           // Focus immediately so the next space types in the draft.
           editor.view.focus();
           let present = false;
@@ -1072,7 +1075,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           });
           if (present) return;
           const { selection } = editor.state;
-          if (!selection.empty) editor.commands.setTextSelection(selection.to);
+          if (away) editor.commands.setTextSelection(editor.state.doc.content.size);
+          else if (!selection.empty) editor.commands.setTextSelection(selection.to);
           const prev = editor.state.selection.$from.nodeBefore;
           const chain = editor.chain();
           if (prev && (!prev.isText || !/\s$/.test(prev.text ?? ''))) chain.insertContent(' ');
