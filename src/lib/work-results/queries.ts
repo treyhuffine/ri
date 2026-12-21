@@ -161,6 +161,7 @@ export interface ReportWorkResultInput {
 export interface WorkResultOrigin {
   sourceChatSessionId?: string | null;
   sourceEventId?: string | null;
+  snapshots?: { change: NonNullable<WorkResultWalkthrough['changes']>[number]; file: Attachment }[];
   /** Trusted execution-computer observation, never a caller assertion. */
   codeRevision?: WorkResultCodeRevision | null;
   /** Server-owned policy preparation, committed atomically with a new primary snapshot. */
@@ -190,6 +191,8 @@ function submittedResultIntent(input: ReportWorkResultInput, origin: WorkResultO
 export function createWorkResult(actor: WorkResultActor, input: ReportWorkResultInput, origin: WorkResultOrigin = {}): { result: WorkResultRecord; idempotentReplay: boolean } {
   const id = workResultRequestScopedId('report_result', actor, input.requestId);
   const hash = workResultIntentHash(submittedResultIntent(input, origin));
+  // Retained server observations are deliberately outside the signed retry intent.
+  if (origin.snapshots) input = { ...input, walkthrough: { ...input.walkthrough, changes: origin.snapshots.map(s => s.change) } };
   const committed = transaction(() => {
     const previous = getDb().select().from(workResults).where(and(eq(workResults.id, id), eq(workResults.userId, actor.userId))).get();
     if (previous) { assertReplay(hash, previous.requestHash); return { result: hydrateRow(previous), idempotentReplay: true }; }
@@ -256,7 +259,9 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
       ? hydrateRow(selectedSourceEvent).attachments ?? [] : [];
     // Details can name an attached file inline like the body does.
     const markdown = input.walkthrough?.details ? `${input.body}\n\n${input.walkthrough.details}` : input.body;
-    const attachments = validateAttachments(markdown, input.attachments ?? sourceAttachments, actor.userId);
+    const attachments = validateAttachments(markdown, [
+      ...input.attachments ?? sourceAttachments, ...origin.snapshots?.map(s => s.file) ?? [],
+    ], actor.userId);
     if (actor.source === 'human' && origin.sourceEventId && input.attachments !== undefined) {
       const original = validateAttachments(input.body, sourceAttachments, actor.userId);
       const manifest = (files: Attachment[]) => [...files].sort((a, b) => a.fileName.localeCompare(b.fileName));

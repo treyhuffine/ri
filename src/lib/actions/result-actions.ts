@@ -9,6 +9,8 @@ import { sessionCredential, SESSION_CREDENTIAL_HEADER } from './session-credenti
 import type { ActionContext } from './types';
 import { getWorkResultHandoffContext } from '@/lib/work-results/handoff-context';
 
+import { reportChangesSchema } from '@/lib/work-results/validation';
+
 const attachmentWireSchema = z.union([
   workResultAttachmentSchema,
   z.object({ file_name: z.string().min(1), original_name: z.string().min(1), mime_type: z.string().min(1), size: z.number().int().positive(), uploaded_at: z.string().min(1) }).strict()
@@ -95,11 +97,11 @@ export const resultActions = [
   defineAction({
     name: 'report_result',
     description: 'Hand finished work to the person so they can understand it, steer it and act on it quickly, after reading get_handoff_context. It shows under your final message in the chat, which still says everything that matters: where to open the work, screenshots, the calls you made without asking, checks only they can make, a button for your next step or a decision, and what you checked, folded. title and body are plain English for the person. Requires a signed producing Ri chat. Use ordinary chat for progress, questions and confirmations. Saving never accepts, completes or ships work. Retry identical intent with the same request_id.',
-    params: { request_id: z.string().min(1).max(200), ...reportContentShape, ...walkthroughShape, attention: z.string().optional(), task_ids: z.array(z.string().min(1)).optional(), supersedes_id: z.string().optional(), independent_review: independentReviewSchema.optional() },
+    params: { request_id: z.string().min(1).max(200), ...reportContentShape, ...walkthroughShape, changes: reportChangesSchema, attention: z.string().optional(), task_ids: z.array(z.string().min(1)).optional(), supersedes_id: z.string().optional(), independent_review: independentReviewSchema.optional() },
     mutating: true,
     handler: async (context, input) => {
       if (!context.actor?.sessionId) throw new ActionError('unsupported', 'Reporting requires a signed producing Ri chat.');
-      return resultServerFetch('/results/reports', { requestId: input.request_id, body: input.body, title: input.title, attachments: input.attachments, links: input.links, walkthrough: walkthroughFromWire(input), attention: input.attention, taskIds: input.task_ids, supersedesId: input.supersedes_id, independentReview: input.independent_review }, context);
+      return resultServerFetch('/results/reports', { requestId: input.request_id, body: input.body, title: input.title, attachments: input.attachments, links: input.links, walkthrough: walkthroughFromWire(input), changes: input.changes, attention: input.attention, taskIds: input.task_ids, supersedesId: input.supersedes_id, independentReview: input.independent_review }, context);
     },
   }),
   defineAction({

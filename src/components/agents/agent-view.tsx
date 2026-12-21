@@ -1,5 +1,6 @@
 'use client';
 
+import type { PrMentionItem } from '@/components/chat/editor/github-refs/types';
 import { SegmentedRoot, SegmentedPanel } from '@/components/system/segmented-control';
 
 import { Button } from '@/components/system/button';
@@ -247,10 +248,10 @@ export function AgentView({
     if (narrow) selectPane('review');
     else showToolFromBox('review');
   });
-  const askAgent = (url: string) => {
+  const addPullToChat = (pull: PrMentionItem) => {
     if (narrow) selectPane('chat');
     else if (shape.maximized) dispatch({ type: 'toggleMaximize' });
-    referencePull(url, () => rootRef.current);
+    referencePull(pull, () => rootRef.current);
   };
   const showFileFromBox = useCallback(() => {
     openTools();
@@ -382,7 +383,7 @@ export function AgentView({
       key={workspace.id}
       workspace={workspace}
       tab={activeTab}
-      onAsk={askAgent}
+      onAddToChat={addPullToChat}
       onSelectTab={selectTab}
       file={{ host: besideHost, active: fileActive, onShow: showFile }}
       chat={chatTab}
@@ -431,7 +432,7 @@ export function AgentView({
               workspace={workspace}
               tab={onChat ? null : activeTab}
               onSelectTab={selectTab}
-              onAsk={askAgent}
+              onAddToChat={addPullToChat}
               startedInChats
             />
           </div>

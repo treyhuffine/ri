@@ -1899,6 +1899,7 @@ Changes data.
 | `next_step` | object | no | The one thing you will do when they say go, as a button. label is short ("Merge PR #80"). message is sent to this chat as the person's reply ("Looks good. Merge PR #80."). Leave it out when you send a decision. |
 | `decision` | object | no | A choice the person makes before you go on, shown as buttons: a question and two to four options, each like `{"label":"Merge now","detail":"Tests cover every fix.","message":"Merge now.","recommended":true}`. Recommend at most one. Each option's message is sent to this chat as their reply. Ask the question in your final message too: the card adds the buttons. |
 | `details` | string | no | Markdown for the technical record: commits, branches, files, test counts, IDs. Shown folded. |
+| `changes` | list of object | no | Each delivered branch with its full head SHA. Include number for a GitHub PR or base_sha for a local commit. |
 | `attention` | string | no |   |
 | `task_ids` | list of string | no |   |
 | `supersedes_id` | string | no |   |

@@ -1,5 +1,6 @@
 'use client';
 
+import type { PrMentionItem } from '@/components/chat/editor/github-refs/types';
 import { useState } from 'react';
 import { ArrowLeft, Ellipsis, ArrowRight, CheckCircle2, CircleDashed, CircleX, ExternalLink, FileCheck2, Link2, MessageCircle, RefreshCw, MessageSquarePlus } from 'lucide-react';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
@@ -11,6 +12,7 @@ import { toast } from 'sonner';
 import { useWorkNavigation } from '@/contexts/work-context';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/system/menu';
 import { MenuAction } from '@/components/system/menu-action';
+import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
 import { InlineAction } from '@/components/system/inline-action';
 import { StatusBadge } from '@/components/system/status-badge';
@@ -20,18 +22,24 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
 import { usePullDetail, useDiscussion, type ReviewDetail } from '@/hooks/use-code-review';
 import { openResultsModal } from '@/lib/client/results-modal';
-import type { PrRef } from '@/lib/executions/pr-link';
+import type { PullTarget } from '@/lib/client/pull-navigation';
 import { formatAgo } from '@/lib/utils/relative-time';
 import { ReviewActions } from './review-actions';
 import { Totals } from './totals';
 import { Changes } from './changes';
 
-type Props = { viewer?: string; back: () => void; address: PrRef; compact: boolean; active: boolean; onAsk: (url: string) => void };
+type Props = { viewer?: string; back: () => void; address: PullTarget; compact: boolean; active: boolean; onAddToChat: (pull: PrMentionItem) => void };
 type Tab = 'summary' | 'changes' | 'comments';
 
-export function PullPanel({ viewer, address, compact, active, onAsk, back }: Props) {
+export function PullPanel({ viewer, address, compact, active, onAddToChat, back }: Props) {
   const request = usePullDetail(address, active && !!viewer, viewer);
   const detail = request.data;
+  const pin = address.pinned;
+  const [accepted, setAccepted] = useState('');
+  const current = detail && [detail.pull.headSha, detail.pull.baseSha, detail.pull.base].join(':');
+  const moved = pin && detail && (pin.headSha !== detail.pull.headSha || pin.baseSha !== detail.pull.baseSha || pin.base !== detail.pull.base);
+  const blocked = !!moved && accepted !== current;
+  const disabled = request.saved || blocked;
   const [tab, setTab] = useState<Tab>('summary');
   const [measure, width] = useElementWidth<HTMLElement>();
   const narrow = (width ?? 0) < 690;
@@ -48,9 +56,15 @@ export function PullPanel({ viewer, address, compact, active, onAsk, back }: Pro
         <SegmentedList ariaLabel="Pull request" size={touch ? 'touch' : 'compact'} grow
           options={[{ value: 'summary', label: 'Summary' }, { value: 'changes', label: 'Changes', disabled: !detail },
             { value: 'comments', label: 'Comments', disabled: !detail }]} />
-        <IconButton label="Ask the current agent" tooltip="Add the pull request to this chat’s draft" variant="secondary"
-          size={touch ? 'touch' : 'md'} onClick={() => onAsk(address.url)}><MessageCircle /></IconButton>
         <div className={cn('ml-auto flex flex-wrap items-center gap-1', narrow && 'w-full')}>
+          <Button size={touch ? 'touch' : 'sm'} onClick={() => {
+            const pull = detail?.pull;
+            onAddToChat({
+              number: address.number, url: address.url, title: pull?.title ?? 'Pull request',
+              state: pull?.state ?? 'UNKNOWN', isDraft: !!pull?.draft, updatedAt: pull?.updatedAt ?? '',
+              headRefName: pull?.head ?? '', baseRefName: pull?.base ?? '',
+            });
+          }}>Add to chat</Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <IconButton label="Pull request options" size={touch ? 'touch' : 'sm'}><Ellipsis /></IconButton>
@@ -64,17 +78,24 @@ export function PullPanel({ viewer, address, compact, active, onAsk, back }: Pro
               </MenuAction>}
             </DropdownMenuContent>
           </DropdownMenu>
-          <span className="mr-auto" />
-          {detail && detail.pull.state === 'OPEN' && <ReviewActions detail={detail} phone={touch} disabled={request.saved} />}
+          {detail && detail.pull.state === 'OPEN' && (
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+              <ReviewActions detail={detail} phone={touch} disabled={disabled} />
+            </div>
+          )}
         </div>
       </header>
+      {blocked && pin && <Callout tone="warning" role="status" className="m-3">
+        The changes differ from the handoff at {pin.headSha.slice(0, 8)}. This view shows the current pull request.
+        <InlineAction className="ml-1" onClick={() => setAccepted(current!)}>Review current changes</InlineAction>
+      </Callout>}
       {request.error && <Callout tone="warning" role="alert" className="m-3">
         {request.error.message} {detail && `Showing a copy saved ${formatAgo(detail.fetchedAt)}.`}
       </Callout>}
       {!detail && request.isFetching && <div className="space-y-4 p-6" role="status" aria-label="Loading pull request">
         <Skeleton className="h-5 w-36" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-28 w-full" />
       </div>}
-      {detail && <Body detail={detail} active={active} tab={tab} disabled={request.saved} />}
+      {detail && <Body detail={detail} active={active} tab={tab} disabled={disabled} />}
     </SegmentedRoot>
   );
 }

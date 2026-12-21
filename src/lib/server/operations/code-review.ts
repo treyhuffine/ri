@@ -2,7 +2,7 @@ import { setImmediate } from 'node:timers/promises';
 import { assertPersonalCapability } from '@/lib/home/authority';
 import { getDbPath } from '@/lib/config/paths';
 import { processState } from '@/lib/process-state';
-import { cachedInbox, saveInbox, cachedPull, savePull, indexHandoffPage, pullChats } from '@/lib/db/queries';
+import { chatChanges, cachedInbox, saveInbox, cachedPull, savePull, indexHandoffPage, pullChats } from '@/lib/db/queries';
 import { matchingFolders, changedFiles, fileContents } from '@/lib/github/review/changes';
 import { account, discussion, fetchPull, search, submitReview, type Address, type ReviewInput } from '@/lib/github/review/github';
 
@@ -26,6 +26,11 @@ function once<T>(key: string, run: () => Promise<T>): Promise<T> {
 function viewer() {
   assertPersonalCapability('Code review');
   return once('viewer', account);
+}
+
+export function attached(sessionId: string) {
+  assertPersonalCapability('Code review');
+  return chatChanges(sessionId);
 }
 
 export async function inbox(saved: boolean) {

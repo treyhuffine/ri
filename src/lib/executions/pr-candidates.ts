@@ -25,12 +25,20 @@ function validNumber(value: string): boolean {
   return Number.isSafeInteger(Number(value)) && Number(value) > 0;
 }
 
-/** Newest mentions first, at most three lookups, from the loaded transcript tail. */
-export function recentPrCandidates(events: readonly { role: string; source: string; content: string | null }[]): PrCandidate[] {
+/**
+ * Newest mentions first, at most three lookups, from the loaded transcript
+ * tail. `links` keeps only GitHub links, which name their repository, so
+ * bare `#12` mentions don't use up the three.
+ */
+export function recentPrCandidates(
+  events: readonly { role: string; source: string; content: string | null }[],
+  { links = false } = {},
+): PrCandidate[] {
   const found = new Map<string, PrCandidate>();
   for (const event of events.slice(-200).reverse()) {
     if (!((event.role === 'user' && event.source === 'user') || (event.role === 'assistant' && event.source === 'agent'))) continue;
     for (const candidate of extractPrCandidates((event.content ?? '').slice(-16_000)).reverse()) {
+      if (links && !candidate.repo) continue;
       const key = `${candidate.repo ?? ''}#${candidate.number}`;
       if (!found.has(key)) found.set(key, candidate);
       if (found.size === 3) return [...found.values()];

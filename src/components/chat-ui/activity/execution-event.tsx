@@ -9,6 +9,7 @@ import { ChoiceRow } from '@/components/system/choice-row';
 
 import { Button } from '@/components/system/button';
 import { parseSourceMarkers } from '@/lib/chat-sources/reference';
+import { MessagePullLinks } from '@/components/chat-ui/references/message-pull-links';
 import { SourceText, SourceMetadataProvider, type SourceChipTone } from '@/components/chat-ui/references/source-chip';
 import { ConnectedView } from '@/components/mcp-apps/view';
 import { MCP_TOOL_RESULT_EVENTS } from '@/lib/mcp-apps/metadata';
@@ -241,7 +242,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
                   {hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} eventId={event.id} tone="surface" /> : undefined}
                 </CoordinationText>
               ) : (
-                hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} eventId={event.id} tone="bubble" /> : content
+                hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} eventId={event.id} tone="bubble" /> : <MessagePullLinks text={content} />
               )}
             </MessageContent>
           </Message>

@@ -9,7 +9,7 @@ beforeAll(async () => {
     import React from 'react';
     import {createRoot} from 'react-dom/client';
     import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
-    import {PrSuggestion} from '@/components/executions/pr-suggestion';
+    import {PrSuggestionRows} from '@/components/executions/pr-suggestion';
     import {usePrSuggestions} from '@/hooks/use-pr-suggestions';
     const params=new URLSearchParams(location.search);
     window.lookups=[];window.links=[];window.fail=false;
@@ -20,7 +20,7 @@ beforeAll(async () => {
     };
     function App(){
       const state=usePrSuggestions({id:params.get('chat')||'chat',executionId:'execution',status:'active',prNumber:params.has('linked')?77:null},true);
-      return <main style={{display:'flex',justifyContent:'flex-end',padding:12,paddingTop:400}}><PrSuggestion prs={state.prs} onLink={state.link} onDismiss={state.dismiss} pending={state.pending} error={state.error}/></main>;
+      return <main style={{display:'flex',justifyContent:'flex-end',padding:12,paddingTop:400}}><PrSuggestionRows prs={state.prs} onLink={state.link} onDismiss={state.dismiss} pending={state.pending} error={state.error}/></main>;
     }
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><App/></QueryClientProvider>);
   `, [{ name: 'pr-suggestion-context', setup(api) {
@@ -57,15 +57,13 @@ it.each([1440, 390])('shows a quiet suggestion and requires confirmation at widt
   try {
     const trigger = p.getByRole('button', { name: 'Link PR #123', exact: true });
     await trigger.waitFor();
-    expect(await p.getByText('Fix offline sync after reconnect').count()).toBe(0);
     expect(await p.evaluate(() => (window as unknown as { links: unknown[] }).links)).toEqual([]);
-    await trigger.click();
     await p.getByText('Fix offline sync after reconnect').waitFor();
     expect(await p.getByRole('link').getAttribute('href')).toBe('https://github.com/owner/repo/pull/123');
-    const bounds = await p.getByLabel('Link a mentioned PR').boundingBox();
+    const bounds = await p.getByLabel('PRs mentioned in this chat').boundingBox();
     expect(bounds!.x).toBeGreaterThanOrEqual(0);
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
-    await p.getByLabel('Link a mentioned PR').getByRole('button', { name: 'Link PR #123', exact: true }).click();
+    await p.getByLabel('PRs mentioned in this chat').getByRole('button', { name: 'Link PR #123', exact: true }).click();
     await expect.poll(() => p.evaluate(() => (window as unknown as { links: unknown[] }).links)).toEqual([{ id: 'chat', prNumber: 123 }]);
     await expect.poll(() => trigger.count()).toBe(0);
   } finally { await p.close(); }
@@ -74,7 +72,6 @@ it.each([1440, 390])('shows a quiet suggestion and requires confirmation at widt
 it('keeps dismissals on reload and across sibling chats, without writing a PR link', async () => {
   const p = await page();
   try {
-    await p.getByRole('button', { name: 'Link PR #123', exact: true }).click();
     await p.getByRole('button', { name: 'Dismiss PR #123', exact: true }).click();
     await p.reload();
     await p.goto(`${fixture.url}/?chat=sibling`);
@@ -87,13 +84,12 @@ it('keeps dismissals on reload and across sibling chats, without writing a PR li
 it('preserves a failed confirmation for retry', async () => {
   const p = await page();
   try {
-    await p.getByRole('button', { name: 'Link PR #123', exact: true }).click();
     await p.evaluate(() => { (window as unknown as { fail: boolean }).fail = true; });
-    await p.getByLabel('Link a mentioned PR').getByRole('button', { name: 'Link PR #123', exact: true }).click();
+    await p.getByLabel('PRs mentioned in this chat').getByRole('button', { name: 'Link PR #123', exact: true }).click();
     await p.getByRole('alert').waitFor();
-    expect(await p.getByLabel('Link a mentioned PR').getByRole('button', { name: 'Link PR #123', exact: true }).isEnabled()).toBe(true);
+    expect(await p.getByLabel('PRs mentioned in this chat').getByRole('button', { name: 'Link PR #123', exact: true }).isEnabled()).toBe(true);
     await p.evaluate(() => { (window as unknown as { fail: boolean }).fail = false; });
-    await p.getByLabel('Link a mentioned PR').getByRole('button', { name: 'Link PR #123', exact: true }).click();
+    await p.getByLabel('PRs mentioned in this chat').getByRole('button', { name: 'Link PR #123', exact: true }).click();
     await expect.poll(() => p.getByRole('button', { name: 'Link PR #123', exact: true }).count()).toBe(0);
   } finally { await p.close(); }
 });
@@ -112,9 +108,8 @@ it.each(['linked=1', 'text=%23124', 'text=https://github.com/foreign/repo/pull/1
 it('lets the person choose between several verified PRs', async () => {
   const p = await page(1440, 'text=%23123%20%23124&multi=1');
   try {
-    await p.getByRole('button', { name: 'Link a PR', exact: true }).click();
     await p.getByRole('button', { name: 'Dismiss PR #124', exact: true }).click();
-    await p.getByLabel('Link a mentioned PR').getByRole('button', { name: 'Link PR #123', exact: true }).click();
+    await p.getByLabel('PRs mentioned in this chat').getByRole('button', { name: 'Link PR #123', exact: true }).click();
     await expect.poll(() => p.evaluate(() => (window as unknown as { links: unknown[] }).links)).toEqual([{ id: 'chat', prNumber: 123 }]);
   } finally { await p.close(); }
 });

@@ -54,7 +54,7 @@ const STUBS: Record<string, string> = {
     }`,
   '@/components/code-review/review-tool': `
     import { jsx } from 'react/jsx-runtime';
-    export const ReviewTool = ({ onAsk }) => jsx('button', { onClick: () => onAsk('https://github.com/acme/app/pull/17'), children: 'Ask the current agent' });
+    export const ReviewTool = ({ onAddToChat }) => jsx('button', { onClick: () => onAddToChat({ url: 'https://github.com/acme/app/pull/17' }), children: 'Ask the current agent' });
   `,
   './agent-chat-panel': `
     import { registerComposer } from '@/components/chat/editor/composer-focus';

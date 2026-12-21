@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 import { GitPullRequest, GitPullRequestDraft, RefreshCw, Search } from 'lucide-react';
-import { takePull, useRequestedPull } from '@/lib/client/pull-navigation';
+import { SavedDiff } from './saved-diff';
+import { type ReviewTarget, takePull, useRequestedPull } from '@/lib/client/pull-navigation';
 import type { ReviewToolProps } from './review-tool';
 import { IconButton } from '@/components/system/icon-button';
 import { Field } from '@/components/system/field';
@@ -50,12 +51,11 @@ function Section({ title, rows, selected, onSelect }: {
   );
 }
 
-export function CodeReview({ active, initialUrl, initialPending, onAsk, scope = 'home' }: ReviewToolProps) {
+export function CodeReview({ active, initialUrl, initialPending, onAddToChat, scope = 'home' }: ReviewToolProps) {
   const [measure, width] = useElementWidth<HTMLDivElement>();
   const compact = (width ?? 0) < 900;
-  const inbox = usePullInbox(active);
   const [query, setQuery] = useState('');
-  const [picked, setPicked] = useState<PrRef | null | undefined>(undefined);
+  const [picked, setPicked] = useState<ReviewTarget | null | undefined>(undefined);
   const destination = useRequestedPull(scope, active);
   const [last, setLast] = useState(destination);
   if (destination && destination !== last) {
@@ -64,6 +64,7 @@ export function CodeReview({ active, initialUrl, initialPending, onAsk, scope = 
     setQuery('');
   }
   useEffect(() => { if (destination) takePull(destination); }, [destination]);
+  const inbox = usePullInbox(active && !(picked && 'local' in picked && compact));
   const link = extractPullRequestUrl(query.trim());
   const match = (pr: PullSummary) => `${pr.title} ${pr.repo} #${pr.number} ${pr.author} ${pr.head} ${pr.url}`
     .toLowerCase().includes(query.trim().toLowerCase());
@@ -115,7 +116,8 @@ export function CodeReview({ active, initialUrl, initialPending, onAsk, scope = 
         </div>}
       </aside>
       {(!compact || picked) && <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {selected ? <PullPanel key={inbox.data?.viewer + selected.url} viewer={inbox.data?.viewer} address={selected} compact={compact} active={active} onAsk={onAsk} back={() => setPicked(null)} /> :
+        {selected && 'local' in selected ? <SavedDiff key={selected.url} target={selected} back={() => setPicked(null)} /> :
+          selected ? <PullPanel key={inbox.data?.viewer + selected.url + JSON.stringify('pinned' in selected && selected.pinned)} viewer={inbox.data?.viewer} address={selected} compact={compact} active={active} onAddToChat={onAddToChat} back={() => setPicked(null)} /> :
             <div className="m-auto flex flex-col items-center gap-2 text-sm text-muted-foreground">
               <GitPullRequest size={22} />
               {loading ? 'Loading pull requests…' : 'Choose a pull request or paste its GitHub link.'}

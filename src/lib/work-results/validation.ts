@@ -4,6 +4,15 @@ import { z } from 'zod';
 /** Markdown indentation and line breaks are content, including on human Save. */
 export const workResultBodySchema = z.string().refine((value) => value.trim().length > 0, 'A nonempty Markdown body is required');
 
+const revision = z.string().regex(/^[0-9a-f]{40}$/);
+export const reportChangesSchema = z.array(z.object({
+  repo: z.string().max(150).regex(/^(?:[\w-]+\/)?[\w-][\w.-]*$/),
+  branch: z.string().max(255).regex(/^[^\s~^:?*\[\\\x00-\x1f\x7f]+$/),
+  number: z.number().int().positive().safe().optional(),
+  head_sha: revision,
+  base_sha: revision.optional(),
+}).strict()).min(1).max(10).optional().describe('Each delivered branch with its full head SHA. Include number for a GitHub PR or base_sha for a local commit.');
+
 export const workResultAttachmentSchema = z.object({
   fileName: z.string().min(1), originalName: z.string().min(1), mimeType: z.string().min(1),
   size: z.number().int().positive().max(50 * 1024 * 1024), uploadedAt: z.string().min(1),
