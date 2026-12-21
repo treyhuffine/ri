@@ -6,7 +6,8 @@
  * computer's earlier Ri, or a pairing that gave the computer a new entry.
  * When it's the same computer as one that runs agents, they move there and
  * the old entry leaves the list. What was still waiting for the old entry is
- * cancelled, never sent, and the dialog says so before anything happens.
+ * cancelled, never sent. What it was sent and never confirmed may have run,
+ * so that's said apart. Both are said before anything happens.
  */
 
 import { useState } from 'react';
@@ -27,6 +28,11 @@ export function holdingsPhrase(holdings: DeviceView['holdings']): string {
   if (holdings.agents) parts.push(plural(holdings.agents, 'agent'));
   if (holdings.chats) parts.push(`${plural(holdings.chats, 'chat')}${holdings.openChats ? `, ${holdings.openChats} of them open` : ''}`);
   return parts.join(' and ');
+}
+
+/** What was sent and never confirmed may have run: never called cancelled, so nobody repeats it blindly. */
+export function unconfirmedLine(n: number, name: string): string {
+  return `${name} was sent ${plural(n, 'instruction')} it never confirmed. ${n === 1 ? 'It' : 'They'} may have run, so check before doing ${n === 1 ? 'it' : 'them'} again.`;
 }
 
 export function FoldDeviceDialog({
@@ -56,7 +62,10 @@ export function FoldDeviceDialog({
     mutationFn: () => devicesApi.fold(device.id, into),
     onSuccess: (result) => {
       toast.success(`${device.name}'s agents and chats are on ${target?.name ?? 'that computer'} now`, {
-        description: result.cancelled ? `${plural(result.cancelled, 'old instruction')} for ${device.name} ${result.cancelled === 1 ? 'was' : 'were'} cancelled, not sent.` : undefined,
+        description: [
+          result.cancelled ? `${plural(result.cancelled, 'old instruction')} for ${device.name} ${result.cancelled === 1 ? 'was' : 'were'} cancelled, not sent.` : null,
+          result.unconfirmed ? unconfirmedLine(result.unconfirmed, device.name) : null,
+        ].filter(Boolean).join(' ') || undefined,
       });
       onOpenChange(false);
       onDone();
@@ -100,6 +109,7 @@ export function FoldDeviceDialog({
                   {plural(p.holdings.waiting, 'instruction')} that never reached {p.from.name} {p.holdings.waiting === 1 ? 'is' : 'are'} cancelled, not sent to {p.into.name}.
                 </li>
               )}
+              {p.holdings.unconfirmed > 0 && <li>{unconfirmedLine(p.holdings.unconfirmed, p.from.name)}</li>}
             </ul>
           )}
           {p?.problem && <p className="text-[13px] text-destructive">{p.problem}</p>}

@@ -275,3 +275,22 @@ describe('the default computer for new chats', () => {
     expect(refused.status).toBe(400);
   });
 });
+
+describe('where an agent lives, with a default computer for new chats', () => {
+  it("doesn't follow the new-chats default: its files, terminal and main chat stay put", async () => {
+    const q = await import('@/lib/db/queries');
+    const grant = q.createDeviceGrant({ kind: 'enroll', deviceId: null, deviceName: 'Studio', createdByApiKeyId: null });
+    const studioId = q.redeemEnrollGrant({ secret: grant.secret, name: 'Studio' }).device.id;
+    // Set up on two computers, neither of them the one running Ri.
+    await setUpOn(laptopId);
+    await setUpAgentOn(agentId, studioId, '/Users/someone/ri', { found: true });
+    const { agentDeviceFor, runOnFor, setDefaultDevice } = await import('./run-on');
+    expect(agentDeviceFor(agentId)).toBe(laptopId);
+    q.updateUserState({ defaultDeviceId: studioId });
+    expect(runOnFor(agentId)).toMatchObject({ defaultId: studioId, defaultReason: 'new_chats', livesOn: { deviceId: laptopId } });
+    expect(agentDeviceFor(agentId)).toBe(laptopId);
+    // The agent's own default still moves it, as it always has.
+    setDefaultDevice(agentId, studioId);
+    expect(agentDeviceFor(agentId)).toBe(studioId);
+  });
+});

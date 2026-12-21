@@ -68,8 +68,10 @@ export interface RunOn {
   /**
    * The device the agent lives on, and its folder there (spec §5.6, §7):
    * the home when it's set up there, or has no setup anywhere yet, and
-   * otherwise its default. Its main chat is pinned there, and its own Files
-   * and Terminal open there. Null only for a home with no identity yet.
+   * otherwise its own default, or the first device that can run it. The
+   * default for new chats never moves it. Its main chat is pinned there, and
+   * its own Files and Terminal open there. Null only for a home with no
+   * identity yet.
    */
   livesOn: { deviceId: string; name: string; isHome: boolean; folder: string | null } | null;
 }
@@ -209,15 +211,16 @@ export function runOnFor(workspaceId: string): RunOn | null {
   // there and it can take the work.
   const preferred = newChatsDeviceId();
   const viaPreference = !saved && preferred ? choices.find((c) => c.deviceId === preferred && c.ready && !c.needsSetup)?.deviceId ?? null : null;
-  const defaultId =
-    saved
-    ?? viaPreference
-    ?? choices.find((c) => c.isHome && c.ready)?.deviceId
+  const usualId =
+    choices.find((c) => c.isHome && c.ready)?.deviceId
     ?? choices.find((c) => c.ready)?.deviceId
     ?? choices[0]?.deviceId
     ?? host;
+  const defaultId = saved ?? viaPreference ?? usualId;
   const defaultReason: RunOn['defaultReason'] = saved ? 'agent' : viaPreference ? 'new_chats' : 'usual';
-  const livesOnId = choices.some((c) => c.isHome) ? host : defaultId;
+  // Where it lives is about the agent, not new chats: the person's default
+  // for those never moves its files, terminal or main chat.
+  const livesOnId = choices.some((c) => c.isHome) ? host : (saved ?? usualId);
   const livesOn = livesOnId
     ? {
         deviceId: livesOnId,

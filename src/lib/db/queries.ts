@@ -5034,8 +5034,10 @@ export interface DeviceHoldings {
   chats: number;
   /** Chats that run there now. */
   openChats: number;
-  /** Instructions queued or sent there and not yet settled. */
+  /** Instructions waiting for it, never sent. */
   waiting: number;
+  /** Instructions sent to it that it never confirmed: they may have run there. */
+  unconfirmed: number;
 }
 
 export function deviceHoldings(deviceId: string): DeviceHoldings {
@@ -5047,7 +5049,9 @@ export function deviceHoldings(deviceId: string): DeviceHoldings {
     openChats: count(db.select({ n: sql<number>`count(*)` }).from(executionPlacements)
       .where(and(eq(executionPlacements.deviceId, deviceId), isNull(executionPlacements.endedAt))).get()),
     waiting: count(db.select({ n: sql<number>`count(*)` }).from(workerCommands)
-      .where(and(eq(workerCommands.deviceId, deviceId), inArray(workerCommands.state, ['queued', 'sent']))).get()),
+      .where(and(eq(workerCommands.deviceId, deviceId), eq(workerCommands.state, 'queued'))).get()),
+    unconfirmed: count(db.select({ n: sql<number>`count(*)` }).from(workerCommands)
+      .where(and(eq(workerCommands.deviceId, deviceId), eq(workerCommands.state, 'sent'))).get()),
   };
 }
 
@@ -5091,7 +5095,8 @@ export interface DeviceFoldResult {
  * Fold `fromId`'s records into `intoId`: the same computer, filed under two
  * entries. Agent folders and links, chat placements (history included: it
  * ran on this computer), native sessions, pinned chats, imported sessions,
- * review checkouts, transfers and agent defaults move. Where both have a row
+ * review checkouts, transfers, agent defaults and the default for new chats
+ * move. Where both have a row
  * for the same thing, the live computer's is kept. Command history stays on
  * the old entry, which is retired. The caller holds the transaction and has
  * already settled the old entry's commands, so none of them is ever sent to
@@ -5157,6 +5162,7 @@ export function foldDeviceRecords(fromId: string, intoId: string, reason: string
   db.update(nativeSessions).set({ deviceId: intoId, updatedAt: now }).where(eq(nativeSessions.deviceId, fromId)).run();
   db.update(chatSessions).set({ deviceId: intoId }).where(eq(chatSessions.deviceId, fromId)).run();
   db.update(workspaces).set({ defaultDeviceId: intoId, updatedAt: now }).where(eq(workspaces.defaultDeviceId, fromId)).run();
+  db.update(userState).set({ defaultDeviceId: intoId }).where(eq(userState.defaultDeviceId, fromId)).run();
 
   db.update(notificationChannels).set({ enabled: false, updatedAt: now })
     .where(eq(notificationChannels.id, deviceDesktopNotificationChannelId(fromId))).run();

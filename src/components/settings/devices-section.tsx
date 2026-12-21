@@ -20,6 +20,7 @@ import { settingsApi } from '@/lib/api/settings';
 import { useDevices } from '@/hooks/use-devices';
 import { useUpdateUserState } from '@/hooks/use-user-state';
 import { useWorkspaces } from '@/hooks/use-workspaces';
+import { invalidateDevices } from '@/lib/query/invalidate-devices';
 import { SetUpAgentsDialog } from '@/components/settings/set-up-agents-dialog';
 import { PAIRING_TOKEN_FRAGMENT_KEY, APP_NAME, APP_SHORT_ID } from '@/constants/app';
 import type { DeviceKind } from '@/db/types';
@@ -266,10 +267,7 @@ function NewChatsComputer({ computers }: { computers: DeviceView[] }) {
           { defaultDeviceId: id === home?.id ? null : id },
           {
             // Every list that marks it, and every agent's Run on, read it again.
-            onSettled: () => {
-              void queryClient.invalidateQueries({ queryKey: ['devices'] });
-              void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'workspaces' && q.queryKey[2] === 'run-on' });
-            },
+            onSettled: () => invalidateDevices(queryClient),
           },
         );
       }}

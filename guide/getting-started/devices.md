@@ -58,7 +58,7 @@ An agent runs on a computer once its project is there. Set them all up in one go
 - **Copy it from Git** means Ri copies the project down into its own projects folder there.
 - **Needs you** means there's a choice to make first, like a project with no Git address or a linked folder Ri can't find. Pick **Set up…** to make it.
 
-Tick the agents you want and choose **Set up**. If one fails, the others carry on, and that one says why with **Try again**.
+Tick the agents you want and choose **Set up**. Ri does them one after another. If one fails, the rest carry on, and that one says why with **Try again**.
 
 ## Choose where new chats start
 
@@ -80,4 +80,4 @@ A computer that stops answering turns gray within about a minute, even if it nev
 
 A computer can end up in **Devices** twice, for example when you bring in a Ri it used to run on its own, or connect it again with a new link. The old entry keeps that computer's agents and chats, and says **No longer signs in**.
 
-Choose **Same computer as…** on it and pick the computer it really is. Ri shows what moves first: the agents, the chats and anything still waiting for the old entry. The agents and chats move to that computer, and the old entry leaves the list. Anything that was waiting for the old entry is cancelled instead of sent, so nothing old runs by surprise.
+Choose **Same computer as…** on it and pick the computer it really is. Ri shows what moves first: the agents, the chats and anything still waiting for the old entry. The agents and chats move to that computer, and the old entry leaves the list. Anything that was waiting for the old entry is cancelled instead of sent, so nothing old runs by surprise. If the old entry was sent something and never confirmed it, Ri says so, because it may have run.

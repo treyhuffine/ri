@@ -6,8 +6,9 @@
  * of the project already on that computer is used as it is (found by its Git
  * remote), otherwise it's copied from Git. Anything that needs a choice opens
  * that agent's own setup. Each agent is set up through the same single-agent
- * setup, a couple at a time, and a failure stays on its row with Try again
- * without stopping the others. Defaults are left alone.
+ * setup, one after another: agents often share a linked folder, and the
+ * second should find the first one's copy. A failure stays on its row with
+ * Try again without stopping the rest. Defaults are left alone.
  */
 
 import { useState } from 'react';
@@ -24,9 +25,6 @@ import { cn } from '@/lib/utils';
 
 type Row = DeviceSetupPlan['agents'][number];
 type Progress = { state: 'working' } | { state: 'done' } | { state: 'failed'; message: string } | { state: 'needs_you'; message: string };
-
-/** How many agents are set up at once: copies can be large. */
-const AT_ONCE = 2;
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -94,11 +92,7 @@ export function SetUpAgentsDialog({
 
   const setUpAll = async (targets: Row[]) => {
     setRunning(true);
-    let next = 0;
-    const work = async () => {
-      for (let i = next++; i < targets.length; i = next++) await setUpOne(targets[i]!);
-    };
-    await Promise.all(Array.from({ length: Math.min(AT_ONCE, targets.length) }, work));
+    for (const target of targets) await setUpOne(target);
     setRunning(false);
     refresh();
   };

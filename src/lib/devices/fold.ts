@@ -61,14 +61,22 @@ export function previewDeviceFold(fromId: string, intoId: string): DeviceFoldPre
   };
 }
 
-export function foldDevice(fromId: string, intoId: string): DeviceFoldResult & { cancelled: number } {
+export interface DeviceFoldOutcome extends DeviceFoldResult {
+  /** Instructions that were waiting for the old entry: never sent anywhere. */
+  cancelled: number;
+  /** Instructions it was sent and never confirmed: they may have run. */
+  unconfirmed: number;
+}
+
+export function foldDevice(fromId: string, intoId: string): DeviceFoldOutcome {
   const problem = deviceFoldProblem(fromId, intoId);
   if (problem) throw new DeviceFoldError(problem);
   const fromName = getDevice(fromId)!.name;
   const intoName = getDevice(intoId)!.name;
   const reasons = {
     cancelled: `${fromName} is the same computer as ${intoName}. This was never sent there.`,
-    uncertain: `${fromName} is the same computer as ${intoName}. It never confirmed this.`,
+    uncertain: `${fromName} was sent this and never confirmed it, so it may have run. Check before doing it again.`,
+    unreported: `${fromName} started this and never reported how it ended. Check before doing it again.`,
   };
   const result = inTransaction((after) => {
     const settled = retireDeviceCommands(fromId, reasons);
@@ -76,11 +84,12 @@ export function foldDevice(fromId: string, intoId: string): DeviceFoldResult & {
     // Turns it was running when it stopped answering: nothing will report them.
     for (const send of deliveredSendsWithOpenRuns(fromId)) {
       const { runId, turnId } = (send.payload ?? {}) as { runId?: string | null; turnId?: string };
-      if (runId) finishRunInTransaction(runId, { ok: false, errorCode: 'device_turned_off', errorMessage: reasons.uncertain }, after);
-      if (turnId) after.tasks.push(() => settleTurn(turnId, reasons.uncertain));
+      if (runId) finishRunInTransaction(runId, { ok: false, errorCode: 'device_turned_off', errorMessage: reasons.unreported }, after);
+      if (turnId) after.tasks.push(() => settleTurn(turnId, reasons.unreported));
     }
     const moved = foldDeviceRecords(fromId, intoId, `Same computer as ${intoName}`);
-    return { ...moved, cancelled: settled.length };
+    const cancelled = settled.filter((c) => c.state === 'cancelled').length;
+    return { ...moved, cancelled, unconfirmed: settled.length - cancelled };
   });
   clearDeviceMirror(fromId);
   publishDeviceUpdated(fromId);

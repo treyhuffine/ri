@@ -88,16 +88,19 @@ describe('Same computer as…', () => {
     const { previewDeviceFold } = await import('@/lib/devices/fold');
     expect(previewDeviceFold(imported.id, laptop.id)).toMatchObject({
       problem: null,
-      holdings: { agents: 2, chats: 2, openChats: 1, waiting: 3 },
+      holdings: { agents: 2, chats: 2, openChats: 1, waiting: 2, unconfirmed: 1 },
       bothHave: 1,
     });
   });
 
   it("moves the agents and chats to the live computer, keeps its own folders, and cancels the old queue unsent", async () => {
     const { q, imported, laptop, onlyOld, both, onlyLive, open, moved } = await splitLaptop();
+    // It was the default for new chats before it was paired again.
+    q.updateUserState({ defaultDeviceId: imported.id });
     const { foldDevice } = await import('@/lib/devices/fold');
     const result = foldDevice(imported.id, laptop.id);
-    expect(result).toMatchObject({ agents: 1, chats: 2, keptLive: 1, cancelled: 3 });
+    // Two never left. The one it was sent may have run there, so it isn't called cancelled.
+    expect(result).toMatchObject({ agents: 1, chats: 2, keptLive: 1, cancelled: 2, unconfirmed: 1 });
 
     expect(q.getDevice(imported.id)?.status).toBe('revoked');
     const setups = new Map(q.listWorkspaceSetups({ deviceId: laptop.id }).map((s) => [s.workspaceId, s.sourcePath]));
@@ -108,6 +111,7 @@ describe('Same computer as…', () => {
     ]));
     expect(q.listWorkspaceSetups({ deviceId: imported.id })).toHaveLength(0);
     expect(q.getWorkspace(onlyOld.id)?.defaultDeviceId).toBe(laptop.id);
+    expect(q.getUserState()?.defaultDeviceId).toBe(laptop.id);
 
     // The open chat now belongs to the laptop. History keeps its order.
     expect(q.chatPlacement(open.session.id)).toMatchObject({ deviceId: laptop.id, isHome: false, generation: 2 });
@@ -116,6 +120,7 @@ describe('Same computer as…', () => {
     // Nothing that waited for the old entry will reach the laptop.
     const old = q.listWorkerCommands(imported.id);
     expect(old.map((c) => c.state).sort()).toEqual(['cancelled', 'cancelled', 'uncertain']);
+    expect(old.find((c) => c.state === 'uncertain')?.error).toMatch(/may have run/);
     expect(q.listWorkerCommands(laptop.id, { states: ['queued', 'sent'] })).toHaveLength(0);
   });
 

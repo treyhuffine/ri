@@ -87,3 +87,18 @@ it('reads the devices again on a device event and on every reconnect, since devi
     expect(invalidated()).toBe(true);
   } finally { await act(async () => root.unmount()); }
 });
+
+it.each([['device_updated', { deviceId: 'laptop' }], ['ready', { resumed: true }]] as const)("reads every agent's Run on and folders again on %s: they say whether a computer is connected too", async (event, data) => {
+  const root = createRoot(document.createElement('div'));
+  const invalidated = (key: unknown[]) => client.getQueryState(key)?.isInvalidated;
+  for (const key of [['workspaces', 'a', 'run-on'], ['workspaces', 'b', 'run-on'], ['workspaces', 'a', 'folders'], ['workspaces', 'a', 'setup-plan', 'laptop']]) client.setQueryData(key, {});
+  try {
+    await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Listens))));
+    act(() => stream.listener!(event, data));
+    expect(invalidated(['workspaces', 'a', 'run-on'])).toBe(true);
+    expect(invalidated(['workspaces', 'b', 'run-on'])).toBe(true);
+    expect(invalidated(['workspaces', 'a', 'folders'])).toBe(true);
+    // Nothing else about an agent depends on it.
+    expect(invalidated(['workspaces', 'a', 'setup-plan', 'laptop'])).toBe(false);
+  } finally { await act(async () => root.unmount()); }
+});

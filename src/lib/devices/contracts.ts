@@ -57,9 +57,10 @@ export interface DeviceView {
   keys: DeviceKeyView[];
   /**
    * What it holds: agents with a folder there, chats that ran there and run
-   * there now, and instructions waiting for it. An entry nothing signs in
+   * there now, instructions waiting for it, and ones it was sent and never
+   * confirmed, which may have run. An entry nothing signs in
    * with that still holds agents or chats can be folded into the computer
    * it is (docs/multi-device-spec.md, item 2).
    */
-  holdings: { agents: number; chats: number; openChats: number; waiting: number };
+  holdings: { agents: number; chats: number; openChats: number; waiting: number; unconfirmed: number };
 }

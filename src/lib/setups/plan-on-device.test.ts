@@ -5,6 +5,7 @@
  * The computer's side runs through the real worker handler, in-process.
  */
 
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -124,5 +125,50 @@ describe('planning every agent on a computer', () => {
     const result = await applySetup(appId, laptopId, { how: 'existing', folder: row.folder });
     expect(result).toMatchObject({ folder: clone, copied: [] });
     expect((await planAgentsOn(laptopId)).agents.find((a) => a.agentId === appId)).toMatchObject({ state: 'ready' });
+  });
+});
+
+describe('two agents that share a linked folder', () => {
+  it('can be set up at the same moment: one copy of the folder, whole, and both agents ready', async () => {
+    const q = await import('@/lib/db/queries');
+    // On the home, both projects use the library at ../code/agentex.
+    q.createReferenceFolder({ alias: 'agentex', path: layout.mini.agentex, description: 'The agent library' });
+    const siteRemote = layout.git.remote('site', { 'package.json': '{"name":"site"}\n' });
+    const site = layout.git.clone(siteRemote, path.join(path.dirname(layout.mini.app), 'site'));
+    const ids = [await agentAt('App', layout.mini.app), await agentAt('Site', site)];
+    const { applySetup } = await import('./set-up-agent');
+    const projects = path.join(laptop.userDir, 'projects');
+    const results = await Promise.all(ids.map((id, i) => applySetup(id, laptopId, { how: 'copy', folder: path.join(projects, `p${i}`) })));
+    expect(results.map((r) => r.status)).toEqual(['ready', 'ready']);
+    const shared = path.join(projects, 'code', 'agentex');
+    expect(fs.existsSync(path.join(shared, 'package.json'))).toBe(true);
+    // One of them copied it, the other used that copy, and nothing half-made is left beside it.
+    expect(results.filter((r) => r.copied.includes(shared))).toHaveLength(1);
+    expect(fs.readdirSync(path.join(projects, 'code'))).toEqual(['agentex']);
+    // However they interleave: again, several times, into fresh places.
+    for (let round = 0; round < 6; round++) {
+      const again = path.join(laptop.userDir, `round-${round}`);
+      const { applySetupHere } = await import('./set-up-here');
+      const request = (n: number) => ({
+        op: 'apply' as const, homeId: 'h', agentId: `a${n}`, agentName: `A${n}`, agentSlug: `a${n}`, remote: layout.appRemote, how: 'copy' as const, folder: path.join(again, `p${n}`), existingFolder: null,
+        references: [{ alias: 'agentex', description: null, relativePath: '../code/agentex', remote: layout.agentexRemote, knownPath: null, agentId: null, omitted: false }],
+      });
+      const made = await Promise.all([0, 1, 2, 3].map((n) => applySetupHere(request(n))));
+      const place = path.join(again, 'code', 'agentex');
+      expect(made.map((r) => r.links.agentex)).toEqual([place, place, place, place]);
+      expect(made.filter((r) => r.copied.includes(place))).toHaveLength(1);
+      expect(fs.readdirSync(path.join(again, 'code'))).toEqual(['agentex']);
+    }
+  });
+
+  it('leaves nothing behind, and an empty folder as it was, when a copy fails', async () => {
+    const appId = await agentAt('App', layout.mini.app);
+    execFileSync('git', ['-C', layout.mini.app, 'remote', 'set-url', 'origin', path.join(laptop.userDir, 'no-such-repo.git')]);
+    const target = path.join(laptop.userDir, 'projects', 'app');
+    fs.mkdirSync(target, { recursive: true });
+    const { applySetup } = await import('./set-up-agent');
+    await expect(applySetup(appId, laptopId, { how: 'copy', folder: target })).rejects.toThrow(/Couldn't copy/);
+    expect(fs.readdirSync(path.dirname(target))).toEqual(['app']);
+    expect(fs.readdirSync(target)).toEqual([]);
   });
 });

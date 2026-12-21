@@ -12,6 +12,7 @@
  */
 
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -157,8 +158,7 @@ export async function applySetupHere(request: SetupAgentRequest): Promise<SetupR
         if (isDirectory(target)) {
           links[ref.alias] = target;
         } else if (ref.remote) {
-          await copyDown(ref.remote, target, created);
-          copied.push(target);
+          if (await copyDown(ref.remote, target, created)) copied.push(target);
           links[ref.alias] = target;
         }
       }
@@ -187,27 +187,47 @@ async function projectFolder(request: SetupAgentRequest, created: string[], copi
       throw new SetupError(`${target} already has something else in it. Choose another folder, or use it as a folder it's already in.`);
     }
   }
-  await copyDown(request.remote, target, created);
-  copied.push(target);
+  if (await copyDown(request.remote, target, created)) copied.push(target);
   return target;
 }
 
-/** `git clone`, never asking for a password: this runs with nobody at the terminal. */
-async function copyDown(remote: string, target: string, created: string[]): Promise<void> {
-  const existed = fs.existsSync(target);
-  fs.mkdirSync(path.dirname(target), { recursive: true });
+/**
+ * `git clone`, never asking for a password: this runs with nobody at the
+ * terminal. It clones beside the target and moves the finished copy into
+ * place, so the target is never half a project, and two agents that share a
+ * linked folder can be set up at once: whichever finishes second finds the
+ * first one's copy and uses it. A failure only ever removes its own partial
+ * copy. Returns whether the copy in place is this call's.
+ */
+async function copyDown(remote: string, target: string, created: string[]): Promise<boolean> {
+  const parent = path.dirname(target);
+  fs.mkdirSync(parent, { recursive: true });
+  const partial = path.join(/* turbopackIgnore: true */ parent, `.${path.basename(target)}.${randomUUID()}.partial`);
   try {
-    await run('git', ['clone', '--quiet', remote, target], {
+    await run('git', ['clone', '--quiet', remote, partial], {
       timeout: CLONE_TIMEOUT_MS,
       env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
       maxBuffer: 4 * 1024 * 1024,
     });
+    // Looking and moving happen with nothing awaited between them, so another
+    // setup here can't put its copy in place in the middle.
+    const existed = fs.existsSync(target);
+    if (existed && fs.readdirSync(target).length > 0) {
+      if (await isCopyOf(target, remote)) return false;
+      throw new SetupError(`${target} already has something else in it.`);
+    }
+    // An empty folder already there makes way.
+    if (existed) fs.rmdirSync(target);
+    fs.renameSync(partial, target);
+    if (!existed) created.push(target);
+    return true;
   } catch (err) {
+    if (err instanceof SetupError) throw err;
     const stderr = (err as { stderr?: string }).stderr?.trim();
-    if (!existed) fs.rmSync(target, { recursive: true, force: true });
     throw new SetupError(`Couldn't copy ${remote}: ${stderr || (err instanceof Error ? err.message : String(err))}`);
+  } finally {
+    fs.rmSync(partial, { recursive: true, force: true });
   }
-  if (!existed) created.push(target);
 }
 
 async function isCopyOf(folder: string, remote: string): Promise<boolean> {

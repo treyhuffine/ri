@@ -60,7 +60,7 @@ Every item below serves one of these, and acceptance is judged against them:
 What people see: the green dot and "Online" only while live. Otherwise "Offline, last seen 2m ago" (or "Asleep" when the computer said so, which nothing reports yet). Messages to a chat on that computer show as waiting, not sending.
 
 - [ ] Tests with a controlled clock: a silent stream expires within the window and publishes the change, a heartbeat keeps a computer live, a newer stream replaces an older one, an old stream's cleanup leaves the newer one registered, a request to an expired computer fails at once, queued sends report waiting.
-- [ ] The device list, Run on and a chat's delivery state all lose the false green without a refresh.
+- [ ] The device list, an open Run on, an agent's folders and a chat's delivery state all lose the false green without a refresh.
 
 ### 2. One entry per computer
 
@@ -74,8 +74,8 @@ What people see: the green dot and "Online" only while live. Otherwise "Offline,
 **Recovery: "Same computer as…"** An entry nothing signs in with any more can be folded into a computer that runs agents, from Settings, Devices. This is the narrow case that exists: one side is live, the other has the work and no keys. Folding two live entries, or two entries that both run agents, is not offered.
 
 1. **Preview.** Show both names, the old entry's last contact, and counts: agents set up, chats, open chats, and the old instructions still waiting for it.
-2. **Cancel the old queue first.** Instructions queued for the old entry are cancelled, and any sent but unacknowledged become uncertain, through the same settlement as retiring a worker. They are never delivered to the computer it folds into. An entry left alone for months can hold dozens of git and shutdown commands for chats archived since, and delivering them later would act on real folders.
-3. **Move the records** to the live computer in one transaction: agent folders and folder links (when both have one for the same agent or link, the live computer's wins), chat placements, native sessions, chats pinned to the device, imported session records (duplicates by external ID keep the live computer's), review checkouts, transfers and agent defaults. Settled command history stays with the old entry.
+2. **Settle the old queue first.** Instructions queued for the old entry are cancelled, and any sent but unacknowledged become uncertain, through the same settlement as retiring a worker. None is ever delivered to the computer it folds into. The two are counted and said apart: a cancelled one never left, an uncertain one may have run, so the person checks before repeating it. An entry left alone for months can hold dozens of git and shutdown commands for chats archived since, and delivering them later would act on real folders.
+3. **Move the records** to the live computer in one transaction: agent folders and folder links (when both have one for the same agent or link, the live computer's wins), chat placements, native sessions, chats pinned to the device, imported session records (duplicates by external ID keep the live computer's), review checkouts, transfers, agent defaults and the default for new chats. Settled command history stays with the old entry.
 4. **Retire the old entry** with the reason, keep the live computer's name, recompute its setups, ask it to check the folders it now owns when connected, and publish the change.
 
 The computer's own files, keys and journals are untouched: its identity doesn't change, only the records that were filed under a second name.
@@ -98,7 +98,7 @@ The computer's own files, keys and journals are untouched: its identity doesn't 
 
 **Finding existing copies.** The plan checks a short list of candidate folders on that computer and accepts one only when its Git remote matches the agent's (the existing `sameRemote` comparison). Candidates, in order: Ri's projects folder for the agent, the agent's folder path on the computer running Ri mapped into this computer's home folder (the same path relative to each user's home), and a folder of the same name beside the agent folders already set up on this computer. A name alone never decides. A folder that isn't a copy is never offered.
 
-**Applying.** One button sets up the selected agents, a few at a time, each through the existing single-agent setup. Each row shows its own progress and result. A failure stays on its row with a retry and never stops the others. Linked folders that can't be resolved send that agent to the single-agent dialog. Defaults are left alone.
+**Applying.** One button sets up the selected agents one after another, each through the existing single-agent setup. Agents often share a linked folder, so the second finds the first one's copy. On the computer, a copy is cloned beside its destination and moved into place whole, so setups running at the same moment from two places can't break each other or leave half a project. Each row shows its own progress and result. A failure stays on its row with a retry and never stops the others. Linked folders that can't be resolved send that agent to the single-agent dialog. Defaults are left alone.
 
 **Where it appears.** On a computer in Settings, Devices, its line says how many agents are set up there ("12 of 20 agents"), and "Set up agents" opens the dialog. On the computer itself, This computer, Agents on this computer offers the same once local execution is on. This is the end of "Add a computer": pairing a computer and turning on its agents leads straight here.
 
@@ -118,6 +118,7 @@ The computer's own files, keys and journals are untouched: its identity doesn't 
 | The personal default, when the agent is set up there | There, even while it's away |
 | Otherwise | Today's rule: the computer running Ri when set up there, else the first computer it's set up on |
 
+- It decides new chats only. Where an agent lives (its files, terminal and main chat) follows the agent's own default, never this one.
 - An agent not set up on the preferred computer keeps its usual computer. The preference never blocks a start and never substitutes a computer that can't take the work.
 - The preference is stored as a nullable personal setting. Existing installations behave exactly as before until someone sets it.
 - It applies everywhere a start names no computer: the desktop launcher, the phone's plain +, and `delegate_work` without `device_id`. Scheduled work, main chats and existing chats keep their own rules.
