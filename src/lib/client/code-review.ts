@@ -2,6 +2,8 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
+import type { PrMentionItem } from '@/components/chat/editor/github-refs/types';
+import { pullRequestRefs } from '@/lib/executions/pr-link';
 import { composerWithin } from '@/components/chat/editor/composer-focus';
 
 export const OPEN_CODE_REVIEW = 'ri:open-code-review';
@@ -35,17 +37,19 @@ export function useCodeReviewOpen() {
 
 /** Wait for the requested chat to come forward. Never put a private question
  * in a different composer, or send anything on the person's behalf. */
-export function referencePull(url: string, root: () => Element | null) {
+export function referencePull(pull: PrMentionItem, root: () => Element | null) {
   let tries = 0;
   const focus = () => {
     const target = root();
     const composer = target && composerWithin(target);
-    if (composer) {
-      if (composer.el.textContent?.includes(url)) composer.focus();
+    if (composer && composer.el.contentEditable !== 'false') {
+      const url = pull.url;
+      if (pullRequestRefs(composer.el.textContent ?? '').some(ref => ref.url.toLowerCase() === url.toLowerCase())) composer.focus();
+      else if (composer.insertPull) composer.insertPull(pull);
       else composer.insert(url + ' ');
-    } else if (tries++ < 20 && target?.isConnected) {
+    } else if (tries++ < 20 && (!target || target.isConnected)) {
       window.setTimeout(focus, 50);
     } else toast.error('Open a writable chat to ask about this pull request.');
   };
-  requestAnimationFrame(focus);
+  focus();
 }

@@ -43,7 +43,8 @@ function savedAutomaticScope(detail: WorkResultDetail): WorkResultReviewScope {
   const source = result.sourceChatSessionId ? getChatSessionWithExecution(result.sourceChatSessionId) : null;
   const execution = result.sourceExecutionId ? getExecution(result.sourceExecutionId) : null;
   const workspace = getWorkResultSourceWorkspace(result.userId, result.sourceChatSessionId, result.sourceExecutionId);
-  const path = localWorkResultSourceFolder(source, execution, workspace);
+  const pinned = !!result.walkthrough?.changes?.length;
+  const path = pinned ? null : localWorkResultSourceFolder(source, execution, workspace);
   const repository = getHome()?.kind === 'team' ? (execution ? placementOf(execution.id)?.worktreePath : workspace?.cwd) ?? null : path && existsSync(path) ? realpathSync(path) : null;
   const original = result.sourceChatSessionId ? getWorkResultAuthorBriefEvent(result.sourceChatSessionId, result.sourceEventId, result.createdAt) : null;
   const files = new Map([...(result.attachments ?? []), ...(original?.attachments ?? []),
@@ -61,7 +62,7 @@ function savedAutomaticScope(detail: WorkResultDetail): WorkResultReviewScope {
     ...(result.links.length ? ['Live links and previews may change after capture.'] : []),
     ...unavailableFiles,
   ];
-  const requested = { resultId: result.id, repository, baseSha: source?.baseSha ?? execution?.baseSha ?? null,
+  const requested = { resultId: result.id, repository, baseSha: pinned ? null : source?.baseSha ?? execution?.baseSha ?? null,
     codeRevision: result.codeRevision, attachments, capturedAt: result.createdAt, limitations };
   return { requested, observed: { repository, baseSha: requested.baseSha, codeRevision: null,
     attachments, capturedAt: result.createdAt, limitations, drift: null } };

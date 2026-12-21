@@ -8,7 +8,8 @@ A person can open a GitHub pull request across agents, understand the work and d
 - Use the system Field, ChoiceRow, StatusBadge, SegmentedRoot and panels, IconButton, Button, MenuAction, NativeSelect and TextArea. Under 900 px of panel width the list gives way to the selected PR. A known chat PR seeds the selection: while the chat's PR is still being looked up, nothing is picked from the list. Hidden tabs pause polling.
 - Show requests needing a review before the person's own work. Keep selection stable across polling. Search the loaded lists locally. A pasted github.com PR permalink is a separate destination, even outside the list.
 - Summary presents external Markdown without Ri entity actions or automatic external images. Show the account, PR state, author, branches, review decision, reviewers, checks, labels, related chats and handoff links. Changes reuses the execution viewer for local before and after blobs.
-- The speech bubble restores and focuses the current chat and adds the URL to its existing draft. It never sends or redirects to the author. The menu can open the regular launcher with a removable PR link and a matching agent.
+- **Add to chat** restores and focuses the current chat and adds a removable reference to its existing draft. It never sends or redirects to the author. The menu can open the regular launcher with a removable PR link and a matching agent.
+- Messages and handoffs keep their own pull request links. The mixed `@` menu shows up to three relevant pull requests from this chat. The `@#` picker searches GitHub issues and pull requests, including finished work. A mention never links a chat automatically.
 
 ## Read path
 

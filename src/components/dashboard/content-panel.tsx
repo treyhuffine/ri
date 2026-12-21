@@ -300,12 +300,12 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
                 ))}
               {activeTab === "stream" && <StreamList />}
               {activeTab === "notes" && (team ? <TeamNotes /> : <NoteList onOpenNote={openNote} />)}
-              {activeTab === 'review' && !team && <ReviewTool active={!fileShown && !!width} onAsk={url => {
+              {activeTab === 'review' && !team && <ReviewTool active={!fileShown && !!width} onAddToChat={pull => {
                 const to = besideOf ?? panelId;
                 setExpandedPanel(null);
                 if (mobileTab) setMobileTab('chat');
                 else setPanelTab(to, 'chat');
-                referencePull(url, () => document.querySelector('[data-home-panel="' + to + '"]'));
+                referencePull(pull, () => document.querySelector('[data-home-panel="' + to + '"]'));
               }} />}
               {isMoreTab && activeTab !== 'review' && <MoreTabContent tab={activeTab as MorePanelTab} />}
             </div>

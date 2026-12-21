@@ -11,6 +11,7 @@ import { MessageFileChip } from '@/components/chat-ui/artifacts/message-file-chi
 import { MessageFileStrip } from '@/components/chat-ui/artifacts/message-file-strip';
 import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
 import { composerTarget, composerWithin } from '@/components/chat/editor/composer-focus';
+import { changeAttributes, changeUrl } from '@/lib/client/pull-navigation';
 import { useSendMessage } from '@/hooks/use-execution';
 import { useSessionPr } from '@/hooks/use-execution-actions';
 import { useCancelResultReview, useRequestResultReview } from '@/hooks/use-results';
@@ -50,7 +51,12 @@ function HandoffLinks({ result }: { result: WorkResultRecord }) {
   const onHost = useOnHost();
   const pr = useBoundPr(result);
   const { open, localOnly } = handoffOpenLinks(result.walkthrough?.tryIt ?? [], onHost);
-  const references = [...result.links];
+  const targets = (result.walkthrough?.changes ?? []).map(change => ({
+    kind: 'url' as const, label: change.number ? change.repo + ' #' + change.number : 'Local · ' + change.branch,
+    url: changeUrl(change), change,
+  }));
+  const references = [...targets, ...result.links.filter(link =>
+    link.kind !== 'url' || !targets.some(t => sameUrl(t.url, link.url)))];
   if (pr && !references.some((link) => link.kind === 'url' && sameUrl(link.url, pr.url))) {
     const number = prNumberFromUrl(pr.url);
     references.unshift({ kind: 'url', label: number ? `PR #${number}` : 'Pull request', url: pr.url });
@@ -70,6 +76,16 @@ function HandoffLinks({ result }: { result: WorkResultRecord }) {
 function HandoffLink({ resultId, link, open, checks }: { resultId: string; link: WorkResultLink; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
   if (link.kind === 'preview') return <ResultPreview resultId={resultId} targetId={link.previewTargetId} label={link.label} />;
   const url = resultLinkUrl(link.url);
+  if ('change' in link) {
+    const change = link.change as NonNullable<WorkResultWalkthrough['changes']>[number];
+    return <Button asChild data-handoff="action" size="sm">
+      <a data-chat-links="" href={link.url} {...changeAttributes(change)} target="_blank" rel="noopener noreferrer">
+        {change.number && <GitPullRequest />}
+        <span className="min-w-0 truncate">{link.label}</span>
+        <code>{change.headSha.slice(0, 8)}</code>
+      </a>
+    </Button>;
+  }
   if (!url) return <span className="text-xs text-muted-foreground">{link.label}: unavailable link</span>;
   const local = isLocalAddress(url);
   const icon = open ? (local ? <Monitor /> : <Globe />) : checks !== undefined && /\/pull\/\d+/.test(url) ? <GitPullRequest /> : null;

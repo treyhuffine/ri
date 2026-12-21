@@ -1062,6 +1062,22 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       const entry: ComposerEntry = {
         el: editor.view.dom,
         focus: () => editor.chain().focus('end').run(),
+        insertPull: (pull) => {
+          if (editor.isDestroyed || !editor.isEditable) return;
+          // Focus immediately so the next space types in the draft.
+          editor.view.focus();
+          let present = false;
+          editor.state.doc.descendants(node => {
+            if (node.type.name === PR_CHIP_NAME && node.attrs.url?.toLowerCase() === pull.url.toLowerCase()) present = true;
+          });
+          if (present) return;
+          const { selection } = editor.state;
+          if (!selection.empty) editor.commands.setTextSelection(selection.to);
+          const prev = editor.state.selection.$from.nodeBefore;
+          const chain = editor.chain();
+          if (prev && (!prev.isText || !/\s$/.test(prev.text ?? ''))) chain.insertContent(' ');
+          chain.insertPrChip(pull).insertContent(' ').run();
+        },
         insert: (text) => editor.chain().focus('end').insertContent(text).run(),
       };
       const unregister = registerComposer(entry);

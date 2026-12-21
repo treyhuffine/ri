@@ -1,5 +1,6 @@
 'use client';
 
+import type { PrMentionItem } from '@/components/chat/editor/github-refs/types';
 import { lazy, Suspense } from 'react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useReviewVisibility } from '@/lib/client/code-review';
@@ -12,7 +13,7 @@ export interface ReviewToolProps {
   initialUrl?: string;
   /** The chat's own PR is still being looked up. Don't pick another one first. */
   initialPending?: boolean;
-  onAsk: (url: string) => void;
+  onAddToChat: (pull: PrMentionItem) => void;
 }
 
 export function ReviewTool(props: ReviewToolProps) {

@@ -7,6 +7,7 @@ beforeAll(async () => {
     import React from 'react';
     import { createRoot } from 'react-dom/client';
     import { TipProvider } from '@/components/ui/tip';
+    import { changeAttributes, changeUrl } from '@/lib/client/pull-navigation';
     import { CodeReview } from '@/components/code-review/code-review';
     import { QueryClientProvider } from '@tanstack/react-query';
     import { getQueryClient } from '@/lib/query/client';
@@ -16,10 +17,15 @@ beforeAll(async () => {
     document.addEventListener('click', e => {
       const ref = chatPullLink(e);
       if (ref) requestPull('home', ref);
-      if (e.target.closest('[data-chat-links]')) e.preventDefault();
+      if (e.target.closest('[data-chat-links] a, [data-handoff="links"] a, a[data-handoff="action"]')) e.preventDefault();
     }, true);
     window.addEventListener('push', () => refreshCodeReview(getQueryClient()));
     document.documentElement.classList.toggle('dark',location.search.includes('dark'));
+    const attached = location.search.includes('attached');
+    const changes = [
+      {repo:'acme/planner', number:1, snapshot:{headSha:'a'.repeat(40),baseSha:'b'.repeat(40),base:'main',number:1}},
+      {repo:'acme/tool', snapshot:{branch:'local',fileName:'123.patch',headSha:'a'.repeat(40),baseSha:'b'.repeat(40)}},
+    ];
     // ?pending: open as a chat whose own PR is still being looked up.
     function Harness() {
       const [chat, setChat] = React.useState(location.search.includes('pending') ? { pending: true } : {});
@@ -28,10 +34,15 @@ beforeAll(async () => {
         window.addEventListener('chat-pr', found);
         return () => window.removeEventListener('chat-pr', found);
       }, []);
-      return <CodeReview active initialUrl={chat.url} initialPending={chat.pending} onAsk={url => document.body.dataset.draft=url} />;
+      return <CodeReview active initialUrl={chat.url} initialPending={chat.pending} onAddToChat={pull => document.body.dataset.draft=pull.url} />;
     }
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={getQueryClient()}>
-      <TipProvider><div style={{height:'100vh'}}><Harness /></div></TipProvider>
+      <TipProvider>
+        {attached && <div data-chat-links="">{changes.map(({repo,snapshot}) => {
+          const change = {repo,...snapshot};
+          return <a key={repo} href={changeUrl(change)} {...changeAttributes(change)}>{repo}</a>;
+        })}</div>}
+        <div style={{height:attached?'80vh':'100vh'}}><Harness /></div></TipProvider>
     </QueryClientProvider>);
   `, [{
     name: 'isolated-review',
@@ -99,6 +110,7 @@ async function screen(width: number, theme: string) {
         patch: '@@ -1 +1 @@\n-const day = today;\n+const day = selected;' } : { ok: true };
     await route.fulfill({ json: { result: { data } } });
   });
+  await page.route('**/api/attachments/123.patch', route => route.fulfill({body:'diff --git a/task b/task\n+Saved local change'}));
   await page.goto(fixture.url + '/?' + theme);
   return { page, submitted, errors, push: async () => {
     pushed = true;
@@ -129,7 +141,10 @@ for (const [width, theme] of [[1360, 'light'], [850, 'dark'], [375, 'dark']] as 
       }
       await page.getByRole('button', { name: 'Next file' }).click();
       expect(await page.getByRole('combobox', { name: 'Changed file' }).inputValue()).toBe('1');
-      await page.getByRole('button', { name: 'Approve' }).click();
+      if (width < 768) {
+        await page.getByRole('button', { name: 'Review', exact: true }).click();
+        await page.getByRole('combobox', { name: 'Review decision' }).selectOption('APPROVE');
+      } else await page.getByRole('button', { name: 'Approve' }).click();
       expect(submitted).toHaveLength(0);
       await page.getByRole('dialog', { name: 'Review on GitHub' }).getByRole('button', { name: 'Approve' }).click();
       await expect.poll(() => submitted).toMatchObject([{ action: 'APPROVE', number: 1, headSha: 'a'.repeat(40) }]);
@@ -160,7 +175,7 @@ it('waits for the chat\'s own PR instead of selecting the first in the list', as
 it('puts the URL in the current chat draft without sending or navigating to the author', async () => {
   const { page } = await screen(1280, 'dark');
   try {
-    await page.getByRole('button', { name: 'Ask the current agent' }).click();
+    await page.getByRole('button', { name: 'Add to chat' }).click();
     expect(await page.locator('body').getAttribute('data-chat')).toBeNull();
     expect(await page.locator('body').getAttribute('data-draft')).toBe(pr(1).url);
     expect(await page.getByText('Ask in Keep the selected day').count()).toBe(0);
@@ -216,12 +231,13 @@ it('opens chat permalinks in the active panel and keeps drafts separate across P
   try {
     await page.evaluate(() => {
       const links = document.createElement('div');
-      links.dataset.chatLinks = '';
+      links.dataset.handoff = 'links';
       for (const path of ['1', '2', '2/files', '2#discussion_r10', '2?foo=1']) {
         const link = document.createElement('a');
+        if (path === '1') link.dataset.handoff = 'action';
         link.textContent = 'PR ' + path;
         link.href = 'https://github.com/acme/planner/pull/' + path;
-        links.append(link);
+        (path === '1' ? document.body : links).append(link);
       }
       document.body.append(links);
     });
@@ -247,3 +263,24 @@ it('opens chat permalinks in the active panel and keeps drafts separate across P
     expect(await draft.inputValue()).toBe('Keep my draft');
   } finally { await page.close(); }
 });
+
+for (const width of [375, 1180]) {
+  it('opens local changes and guards a moved handoff at ' + width, async () => {
+    const { page, push, errors, submitted } = await screen(width, 'attached');
+    try {
+      await page.getByRole('link', { name: 'acme/planner', exact: true }).click();
+      await page.getByRole('heading', { name: titles[0] }).waitFor();
+      await push();
+      await page.getByText('The changes differ from the handoff', { exact: false }).waitFor();
+      const merge = page.getByRole('button', { name: 'Merge', exact: true });
+      expect(await merge.isDisabled()).toBe(true);
+      await page.getByText('Review current changes').click();
+      expect(await merge.isEnabled()).toBe(true);
+      await page.getByRole('link', { name: 'acme/tool', exact: true }).click();
+      await page.getByText('+Saved local change').waitFor();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+      expect(submitted).toEqual([]);
+    } finally { await page.close(); }
+  });
+}

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  chatPullRows,
   buildItems,
   canBrowseReference,
   ENTITY_PREVIEW_LIMIT,
@@ -25,6 +26,8 @@ import type {
   MentionItem,
   MoreMentionItem,
 } from './types';
+import { chatPullMentions } from '../github-refs/chat-pulls';
+import { formatPrRef } from '../github-refs/format';
 import type { IssueMentionItem, PrMentionItem } from '../github-refs/types';
 
 /**
@@ -329,6 +332,32 @@ describe('buildItems', () => {
     const items = buildItems({ ...EMPTY, issues, query: '#' });
     expect(items.filter((i) => i.kind === 'issue')).toHaveLength(NARROWED_LIMIT);
     expect(items.at(-1)).toEqual({ kind: 'more', of: 'github', total: NARROWED_LIMIT + 5, shown: NARROWED_LIMIT, query: '', narrowed: true });
+  });
+});
+
+describe('pull requests from this chat', () => {
+  it('merges duplicate links by full URL and keeps other repositories available offline', () => {
+    const live = pr();
+    const items = chatPullMentions([live], [
+      { repo: 'OWNER/repo', number: 1 }, { repo: 'example/web', number: 1 },
+      { repo: 'owner/..', number: 2 },
+    ], live.url);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject(live);
+    expect(chatPullRows(items, 'WEB')).toMatchObject([{ state: 'UNKNOWN', chatRepo: 'example/web' }]);
+    expect(formatPrRef(items[1])).toBe('https://github.com/example/web/pull/1');
+    expect(live.chatRepo).toBeUndefined();
+  });
+
+  it('keeps the mixed menu short, leaves unrelated work out and keeps exact searches first', () => {
+    const active = [107, 108, 109, 110].map(number => pr({ number, chatRepo: 'owner/repo' }));
+    const prs = [pr({ number: 10 }), pr({ number: 9, chatRepo: 'owner/repo', state: 'CLOSED' }), ...active];
+    expect(chatPullRows(prs, '').map(row => row.number)).toEqual([107, 108, 109]);
+    expect(chatPullRows(prs, 'pr')).toHaveLength(3);
+    expect(chatPullRows(prs, '9')[0].number).toBe(9);
+    expect(rankGithubRefs(prs, [], '10')[0].number).toBe(10);
+    expect(rankGithubRefs(prs, [], '')[0].number).toBe(107);
+    expect(chatPullRows([pr()], '')).toEqual([]);
   });
 });
 

@@ -17,9 +17,9 @@ In a narrow window, **New chat** slides up from the bottom and fills most of the
 
 Pick a PR when starting a chat to keep it one click away in the top bar. In **Worktree**, the chat starts from the PR's code. In **Live**, one attached PR links to the chat while it works in the folder as it stands. Attaching several PRs in Live leaves the choice to you. You can link or unlink a PR in the chat's three-dot menu under **Link PR**. Use a PR number or its GitHub URL.
 
-Open [Code review](/docs/guides/code-review) to find GitHub pull requests across agents, read changes beside your chat and comment on GitHub. The speech bubble adds the link to your draft so you can ask the current agent privately.
+Open [Code review](/docs/guides/code-review) to find GitHub pull requests across agents, read changes beside your chat and comment on GitHub. Choose **Add to chat** to put the pull request in your draft and ask the current agent privately.
 
-If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. The chat's three-dot menu then lists it under **Mentioned in this chat**, with its title and repository. Choose **Link PR** or **Dismiss**. On your phone it's a pill above the message box. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
+If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. The chat's three-dot menu then lists it under **Mentioned in this chat**, with its title and repository. Choose **Link PR** or **Dismiss**. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
 
 ## Where worktrees live
 
@@ -71,7 +71,7 @@ Phones have less room, so a chat keeps the conversation in focus with one top ba
 
 - **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
 - **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and **Results** in a sheet.
-- **One row for status.** Git changes, **Up next**, active collaboration with other chats, PR suggestions and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Work still going shows at the end of the chat instead. Questions, permission prompts and send approvals still open right above the box so you never miss one.
+- **One row for status.** Git changes, **Up next**, active collaboration with other chats and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Work still going shows at the end of the chat instead. Questions, permission prompts and send approvals still open right above the box so you never miss one.
 - **More room while typing.** While the keyboard is up, the status pills and the bottom bar step aside, so you can still read the conversation you're answering. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
 
 ## Knowing where it stands
@@ -198,7 +198,7 @@ Drop or paste any file into a message, up to 50 MiB. Put it between your words w
 
 Text files, including long text you paste, stay in a compact chip with their name and size. Click the chip to read the file.
 
-Type `@` to mention a task, note, agent, app, Connector or file, so the chat gets the real thing instead of your description of it. Type `@#` to pick a GitHub issue or pull request.
+Type `@` to mention a task, note, agent, app, Connector or file, so the chat gets the real thing instead of your description of it. Pull requests from this chat appear when you type `@`. Type `@#` to see other GitHub pull requests and issues.
 
 ## Finishing a chat
 

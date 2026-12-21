@@ -10,7 +10,7 @@ import { gh, endpoint } from './github';
 import type { Pull, PullFile } from './types';
 
 const execute = promisify(execFile);
-async function git(cwd: string, args: string[], maxBuffer = 4 * 1024 * 1024) {
+export async function git(cwd: string, args: string[], maxBuffer = 4 * 1024 * 1024) {
   const { stdout } = await execute(untraced('git'), args, {
     cwd, env: sanitizeChildEnv({ GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }),
     timeout: 20000, maxBuffer,

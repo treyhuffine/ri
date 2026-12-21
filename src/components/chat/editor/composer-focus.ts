@@ -9,12 +9,15 @@
  * Browser-only module state: the composers on one page.
  */
 
+import type { PrMentionItem } from './github-refs/types';
+
 export interface ComposerEntry {
   /** The editable element. */
   el: HTMLElement;
   focus: () => void;
   /** Add text at the end of what's typed, and focus it (the scratchpad's Chat action). */
   insert: (text: string) => void;
+  insertPull?: (pull: PrMentionItem) => void;
 }
 
 const entries = new Set<ComposerEntry>();

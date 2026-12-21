@@ -1,5 +1,6 @@
 'use client';
 
+import type { PrMentionItem } from '@/components/chat/editor/github-refs/types';
 import { SegmentedRoot, SegmentedList, SegmentedPanel } from '@/components/system/segmented-control';
 
 import { ReviewTool } from '@/components/code-review/review-tool';
@@ -72,7 +73,7 @@ export function AgentTools({
   workspace,
   tab,
   onSelectTab,
-  onAsk,
+  onAddToChat,
   file,
   chat,
   panel,
@@ -80,7 +81,7 @@ export function AgentTools({
   workspace: WorkspaceRecord;
   tab: AgentTab;
   onSelectTab: (tab: AgentTab) => void;
-  onAsk: (url: string) => void;
+  onAddToChat: (pull: PrMentionItem) => void;
   /** The file beside the main chat: its surface, whether its tab is in front, and how to bring it there. */
   file?: { host: string; active: boolean; onShow: () => void } | null;
   /** The chat beside the main chat. */
@@ -159,7 +160,7 @@ export function AgentTools({
           />
         </div>
         <div className="flex-1 min-h-0 relative">
-          <AgentToolPanels workspace={workspace} tab={tab} onSelectTab={onSelectTab} onAsk={onAsk} toolActive={toolActive} />
+          <AgentToolPanels workspace={workspace} tab={tab} onSelectTab={onSelectTab} onAddToChat={onAddToChat} toolActive={toolActive} />
           {/* Mounted while there's a file, like a visited tab, so a PDF keeps its page behind another tab. */}
           {file && (
             <div
@@ -209,7 +210,7 @@ export function AgentToolPanels({
   onSelectTab,
   startedInChats = false,
   toolActive = true,
-  onAsk,
+  onAddToChat,
 }: {
   workspace: WorkspaceRecord;
   /** The tab in front, or null while the main chat is. */
@@ -218,7 +219,7 @@ export function AgentToolPanels({
   /** Started chats is a filter in Chats rather than a tab (one-pane mode). */
   startedInChats?: boolean;
   toolActive?: boolean;
-  onAsk: (url: string) => void;
+  onAddToChat: (pull: PrMentionItem) => void;
 }) {
   const canReview = !useHomeStorageScope();
   const shown = startedInChats && tab === 'started' ? 'overview' : tab;
@@ -245,7 +246,7 @@ export function AgentToolPanels({
       case 'preview':
         return <AgentPreview workspace={workspace} active={tab === 'preview'} onOpenSetup={() => onSelectTab('setup')} />;
       case 'review':
-        return canReview ? <ReviewTool scope={'agent:' + workspace.id} active={toolActive && tab === id} onAsk={onAsk} /> : null;
+        return canReview ? <ReviewTool scope={'agent:' + workspace.id} active={toolActive && tab === id} onAddToChat={onAddToChat} /> : null;
       case 'setup':
         return <AgentSetup workspace={workspace} />;
     }

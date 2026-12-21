@@ -23,7 +23,7 @@ import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 | `questions/` | Structured questions, answer choices and free-form answers |
 | `permissions/` | Tool permission requests and their input preview |
 | `approvals/` | Account action approvals and account access requests |
-| `references/` | Task, note, scratchpad, team record and app-source reference chips (`docs/team-links.md`) |
+| `references/` | Pull request links in the transcript and task, note, scratchpad, team record and app-source reference chips (`docs/team-links.md`) |
 | `artifacts/` | Files, images, HTML previews, the preview provider (large or beside the chat) and file diffs |
 | `edits/` | Entity change chips, comparison dialogs, undo and history controls |
 | `handoffs/` | Saved handoff rendering, feedback, review and presentation helpers |

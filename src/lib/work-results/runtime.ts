@@ -265,13 +265,14 @@ export async function captureWorkResultReviewScope(detail: WorkResultDetail): Pr
   const sourceWorkspace = getWorkResultSourceWorkspace(result.userId, result.sourceChatSessionId, result.sourceExecutionId);
   const remote = getHome()?.kind === 'team';
   const recorded = execution ? placementOf(execution.id)?.worktreePath : sourceWorkspace?.cwd;
-  const worktreePath = remote ? recorded : localWorkResultSourceFolder(session, execution, sourceWorkspace);
+  const pinned = !!result.walkthrough?.changes?.length;
+  const worktreePath = pinned ? null : remote ? recorded : localWorkResultSourceFolder(session, execution, sourceWorkspace);
   let repository: string | null = null;
   const limitations: string[] = [];
-  if (result.sourceExecutionId && (!worktreePath || (!remote && !existsSync(worktreePath)))) limitations.push('The producing execution directory is unavailable.');
+  if (!pinned && result.sourceExecutionId && (!worktreePath || (!remote && !existsSync(worktreePath)))) limitations.push('The producing execution directory is unavailable.');
   if (remote && worktreePath) repository = worktreePath;
   else if (worktreePath && existsSync(worktreePath)) repository = realpathSync(worktreePath);
-  else if (session?.workspaceId && !session.executionId && chatPlacement(session.id)?.isHome !== false) {
+  else if (!pinned && session?.workspaceId && !session.executionId && chatPlacement(session.id)?.isHome !== false) {
     const workspace = getWorkspace(session.workspaceId);
     if (workspace && existsSync(workspace.cwd)) repository = realpathSync(workspace.cwd);
   }
@@ -284,7 +285,7 @@ export async function captureWorkResultReviewScope(detail: WorkResultDetail): Pr
   const taskFiles = detail.taskIds.flatMap((id) => getTask(id)?.attachments ?? []);
   const retained = new Map([...(result.attachments ?? []), ...(original?.attachments ?? []), ...taskFiles]
     .map((file) => [file.fileName, file]));
-  const scope: WorkResultReviewScope = { requested: { resultId: result.id, repository, baseSha: session?.baseSha ?? execution?.baseSha ?? null,
+  const scope: WorkResultReviewScope = { requested: { resultId: result.id, repository, baseSha: pinned ? null : session?.baseSha ?? execution?.baseSha ?? null,
     codeRevision: result.codeRevision, attachments: storedAttachments([...retained.values()]),
     capturedAt: new Date().toISOString(), limitations } };
   scope.observed = await observeWorkResultReviewScope({ scope });
@@ -304,6 +305,7 @@ export function compatibleWorkResultReviewEvidence(
   if (review.scope.requested.repository !== scope.requested.repository
     || review.scope.requested.baseSha !== scope.requested.baseSha
     || hash(review.scope.requested.attachments) !== hash(scope.requested.attachments)) return false;
+  if (scope.observed?.drift || review.scope.observed?.drift) return false;
   if (!scope.requested.codeRevision) return !review.scope.requested.codeRevision && !scope.requested.repository;
   const expected = scope.requested.codeRevision;
   const prior = review.scope.observed?.codeRevision;
@@ -326,9 +328,14 @@ export function buildWorkResultReviewBrief(detail: WorkResultDetail, scope: Work
     ...tasks.map((task) => `Linked task requirements: ${task!.title}\n${task!.body ?? ''}`),
     ...(focus?.trim() ? [`Requested focus:\n${focus.trim()}`] : []),
     `Saved handoff:\n${detail.result.body}`,
+    ...(detail.result.walkthrough?.details ? [`Technical details:\n${detail.result.walkthrough.details}`] : []),
+    ...(detail.result.walkthrough?.changes?.length ? [
+      'Review each saved diff below. The commit pair and retained patch define each target. Ignore the current checkout and any later changes on GitHub. Report the inspected SHAs and limits of diff-only inspection, including omitted binary content.',
+      ...detail.result.walkthrough.changes.map(c => `${c.repo} ${c.branch} ${c.baseSha}...${c.headSha} [[file:${c.fileName}]]`),
+    ] : []),
     `Durable files:\n${(detail.result.attachments ?? []).map((file) => `${file.originalName}: [[file:${file.fileName}]]`).join('\n') || 'No retained files.'}`,
     `Retained request and task files:\n${scope.requested.attachments.map((file) => `${file.original_name}: [[file:${file.file_name}]]`).join('\n') || 'No additional retained files.'}`,
-    `Saved links:\n${JSON.stringify(detail.result.links)}`,
+    `Saved links:\n${JSON.stringify([...detail.result.links, ...detail.result.walkthrough?.tryIt ?? []])}`,
     `Requested inspection scope:\n${JSON.stringify(scope.requested)}`,
     'Inspect the actual material, record what you inspected, and keep requested and observed scope distinct. A missing original brief, unavailable code, dirty-unbound revision or mutable preview is a limitation, not proof that the current work matches this snapshot.',
   ].join('\n\n');
@@ -471,14 +478,15 @@ export async function verifyQueuedWorkResultReviewScope(runId: string): Promise<
   const review = getWorkResultAiReview(op.reviewId, op.actorUserId);
   if (!review || !['queued', 'running'].includes(review.status)) return false;
   const expected = review.scope.requested.codeRevision;
-  if (!expected?.commitSha || expected.workingTreeState !== 'clean') return true;
+  if ((!expected?.commitSha || expected.workingTreeState !== 'clean')
+    && !getWorkResult(review.scope.requested.resultId)?.result.walkthrough?.changes?.length) return true;
   const observation = await observeWorkResultReviewScope(review);
   if (observation) observeWorkResultAiReviewScope(review.id, observation, op.actorUserId);
   if (observation?.drift !== true) return true;
   transitionWorkResultOperationRun(run.id, ['queued', 'running'], 'failed', { statusReason: 'target_changed' });
   transitionWorkResultAiReview(review.id, ['queued', 'running'], 'failed', { statusReason: 'target_changed',
     provenance: { ...review.provenance, limitations: [...(review.provenance.limitations ?? []),
-      'The requested clean code revision no longer matches the live directory. This request did not inspect a different revision.'] } }, op.actorUserId);
+      'The requested code snapshot is no longer available unchanged. This request did not inspect a different revision.'] } }, op.actorUserId);
   publishWorkResultOperationState(run.id);
   return false;
 }
@@ -841,7 +849,13 @@ export function recoverWorkResultOperations(): void {
 /** Capture live observations separately from immutable requested scope. */
 export async function observeWorkResultReviewScope(review: Pick<WorkResultAiReviewRecord, 'scope'>): Promise<WorkResultReviewScope['observed']> {
   const requested = review.scope.requested;
-  const source = getWorkResult(requested.resultId)?.result.sourceExecutionId;
+  const result = getWorkResult(requested.resultId)?.result;
+  if (result?.walkthrough?.changes?.length) {
+    const intact = await (await import('./change-snapshots')).snapshotsIntact(result.walkthrough.changes, requested.attachments);
+    return { attachments: requested.attachments, capturedAt: new Date().toISOString(), drift: !intact,
+      limitations: [intact ? 'Review is limited to the saved commit diffs.' : 'A saved change is missing or has changed.'] };
+  }
+  const source = result?.sourceExecutionId;
   if (getHome()?.kind === 'team') {
     const { observeWorkResultExecutionCodeRevision } = await import('./observe');
     const codeRevision = await observeWorkResultExecutionCodeRevision(source, 'local');
