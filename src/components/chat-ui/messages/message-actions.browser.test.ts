@@ -27,7 +27,7 @@ beforeAll(async () => {
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TipProvider><App/></TipProvider></QueryClientProvider>);
   `, [{ name: 'model-catalog', setup(build) {
     build.onResolve({ filter: /use-harness-models$/ }, args => ({ path: args.path, namespace: 'catalog' }));
-    build.onLoad({ filter: /.*/, namespace: 'catalog' }, () => ({ loader: 'ts', resolveDir: process.cwd(), contents: `import {modelsForProvider} from '@/lib/harness/options';export const useHarnessModels=()=>({models:modelsForProvider('claude')});` }));
+    build.onLoad({ filter: /.*/, namespace: 'catalog' }, () => ({ loader: 'ts', resolveDir: process.cwd(), contents: `import {modelsForProvider} from '@/lib/harness/options';export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const useHarnessModels=()=>({models:modelsForProvider('claude')});` }));
   } }], { css: true });
 }, 120_000);
 afterAll(async () => { await fixture?.close(); });

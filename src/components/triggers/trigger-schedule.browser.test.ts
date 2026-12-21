@@ -71,7 +71,7 @@ beforeAll(async () => {
     }});
     export const useWorkspaces=()=>({data:[{id:'agent-id',name:'Briefing agent',emoji:null}]});
     export const useUserState=()=>({data:{defaultHarness:'codex',defaultModel:'gpt-5.5'}});
-    export const useHarnessModels=()=>({models:[{id:'gpt-5.5',label:'GPT-5.5'}]});
+    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const useHarnessModels=()=>({models:[{id:'gpt-5.5',label:'GPT-5.5'}]});
     export const ModelControl=()=>null;
     export const EffortControl=()=>null;
   `;

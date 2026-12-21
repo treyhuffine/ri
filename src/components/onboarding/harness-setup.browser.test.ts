@@ -39,7 +39,7 @@ it('waits for consent in the picker and clears the billing choice on recheck', a
           } },
         } };
       `,
-      '@/hooks/use-harness-models': 'export const useHarnessModels=()=>({models:[{id:"example",label:"Example"}]});',
+      '@/hooks/use-harness-models': 'export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const useHarnessModels=()=>({models:[{id:"example",label:"Example"}]});',
       '@/components/desktop/harness-tool-setup': 'export const HarnessToolSetup=()=>null;',
       '@/components/settings/cursor-credential-panel': 'export const CursorCredentialPanel=()=>null;',
       '@/components/settings/opencode-provider-panel': 'export const OpenCodeProviderPanel=()=>null;',
