@@ -234,10 +234,11 @@ export function useSessionStream(sessionId: string | null): void {
       const data = frame as { resumed?: boolean; position?: { after?: string | null } } | null;
       if (data?.resumed !== true) {
         void readTranscriptAfresh(data?.position?.after ?? null, caughtUp);
-        // A missed checklist update might already be older than the fresh tail.
-        void queryClient.invalidateQueries({ queryKey: planKey });
         queryClient.invalidateQueries({ queryKey: runtimeKey });
       }
+      // Work that finished meanwhile closed its checklist, and that isn't
+      // replayed either: a resume brings back transcript events only.
+      void queryClient.invalidateQueries({ queryKey: planKey });
       queryClient.invalidateQueries({ queryKey: deliveriesKey });
       queryClient.invalidateQueries({ queryKey: transferKey });
       // Queue changes aren't replayed either.

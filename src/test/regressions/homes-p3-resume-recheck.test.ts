@@ -116,7 +116,7 @@ it('takes a revised part from the stream, live and on a complete resume, with no
   expect(vi.mocked(sessionsApi.events).mock.calls.length).toBe(fetches);
 });
 
-it("asks again for Progress's checklist after a long disconnect, and on each live change", async () => {
+it("asks again for Progress's checklist after any reconnect, and on each live change", async () => {
   const q = await import('@/lib/db/queries');
   const { publishPlanClosed } = await import('@/lib/realtime/bus');
   const plan = (title: string, time: number) => q.insertChatEvent({
@@ -132,19 +132,29 @@ it("asks again for Progress's checklist after a long disconnect, and on each liv
   });
   state.cleanup.push(shown.subscribe(() => {}));
   const title = () => shown.getCurrentResult().data?.plan?.steps[0]?.title ?? null;
+  const connect = (after: string) => openSessionFeed(chat, after, (event, data) => state.receiver!(event, data));
 
   // Away: the checklist moved on, then fell behind more than a page of events.
   plan('Verify', 1);
   for (let i = 2; i <= 1001; i++) {
     q.insertChatEvent({ sessionId: chat, role: 'assistant', source: 'text', content: String(i), createdAt: new Date(i).toISOString() });
   }
-  state.cleanup.push(openSessionFeed(chat, first.id, (event, data) => state.receiver!(event, data)));
+  let stop = connect(first.id);
   await vi.waitFor(() => expect(title()).toBe('Verify'));
+  const seen = q.listChatEvents(chat, { limit: 1 })[0]!.id;
+  stop();
 
-  // Live: the work finishes and closes it, then new work writes its own.
+  // Away briefly: the work finished and closed it. A resume replays only
+  // transcript events, so the chat asks again anyway.
+  q.closeChatPlan(chat);
+  stop = connect(seen);
+  await vi.waitFor(() => expect(title()).toBeNull());
+
+  // Live: new work writes its own checklist, then finishes and closes it.
+  plan('Ship', 2000);
+  await vi.waitFor(() => expect(title()).toBe('Ship'));
   q.closeChatPlan(chat);
   publishPlanClosed(chat);
   await vi.waitFor(() => expect(title()).toBeNull());
-  plan('Ship', 2000);
-  await vi.waitFor(() => expect(title()).toBe('Ship'));
+  stop();
 });
