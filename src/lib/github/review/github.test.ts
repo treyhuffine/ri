@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchPull, discussion, account, editPull, githubAvatar, search, submitReview, type ReviewInput } from './github';
+import { fetchPull, discussion, account, editPull, githubAvatar, pullOptions, search, submitReview, type ReviewInput } from './github';
 
 const exec = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => {
@@ -170,4 +170,16 @@ it('keeps only pictures from GitHub\'s own avatar host', () => {
   for (const url of ['http://avatars.githubusercontent.com/u/1', 'https://example.com/a.png', 'https://avatars.githubusercontent.com.evil.test/u/1', 'not a url', null]) {
     expect(githubAvatar(url)).toBeNull();
   }
+});
+
+it('reads every page of labels, not just the first few hundred', async () => {
+  const pages = Array.from({ length: 7 }, (_, page) => Array.from({ length: 100 }, (_, i) => ({ name: `area-${page * 100 + i}`, color: 'd73a4a' })));
+  exec.mockImplementation(async (_cmd: string, args: string[]) => args.some(a => a.startsWith('query='))
+    ? response({ data: { viewer: { login: 'sam' }, repository: { assignableUsers: { nodes: [{ login: 'riley' }] },
+      pullRequest: { suggestedReviewers: [{ reviewer: { login: 'jordan' } }] } } } })
+    : response(pages));
+  const options = await pullOptions('sam', { repo: 'acme/site', number: 17 });
+  expect(options.labels).toHaveLength(700);
+  expect(options.labels.at(-1)).toEqual({ name: 'area-699', color: '#d73a4a' });
+  expect(options.reviewers).toEqual(['jordan', 'riley']);
 });

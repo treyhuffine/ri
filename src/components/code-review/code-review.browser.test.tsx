@@ -78,11 +78,15 @@ const pr = (number: number) => ({
   avatar: number % 2 ? 'https://avatars.githubusercontent.com/u/' + number + '?v=4' : null,
   draft: number === 3, head: 'fix/keep-selected-day', base: 'main', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40),
   updatedAt: new Date(Date.now() - number * 600000).toISOString(), createdAt: new Date(Date.now() - 3600000).toISOString(),
-  additions: 84, deletions: 12, labels: ['Calendar', 'Bug'], reviewers: [{ name: 'sam', state: 'REQUESTED' }],
+  additions: 84, deletions: 12, labels: ['Calendar', 'Bug'],
+  // Robin was asked on GitHub but isn't among the people GitHub suggests here.
+  reviewers: [{ name: 'sam', state: 'REQUESTED' }, { name: 'robin', state: 'REQUESTED' }],
   runs: [{ name: 'Typecheck and lint', state: 'passed' }, { name: 'Browser tests', state: 'pending' }],
   mergeable: 'MERGEABLE', mergeMethods: ['squash', 'merge'], canUpdate: true,
   body: 'The calendar keeps the date you selected when you switch between **Day** and **Week**.\n\n## What changed\n\n- Remember the selected date when you change views.\n- Keep today visible when you first open the calendar.\n\n## How to check\n\nSelect Friday, switch to Week, then switch back to Day. Friday should still be selected.',
 });
+
+let manyLabels = false;
 
 async function screen(width: number, theme: string) {
   const page = await fixture.browser.newPage({ viewport: { width, height: 820 }, hasTouch: width < 768 });
@@ -110,7 +114,9 @@ async function screen(width: number, theme: string) {
         kind: 'line', id: 14, author: 'riley', createdAt: pr(1).createdAt, body: 'Can we also test Friday?',
         anchor: { path: 'calendar.ts', side: 'RIGHT', line: 1 }, url: pr(1).url, replies: [],
       }] :
-      op === 'options' ? { reviewers: ['riley', 'jordan', 'sam'], labels: [{ name: 'Bug', color: '#d73a4a' }, { name: 'Calendar', color: null }, { name: 'Needs design', color: '#0e8a16' }] } :
+      op === 'options' ? { reviewers: ['riley', 'jordan', 'sam'], labels: manyLabels
+        ? Array.from({ length: 650 }, (_, i) => ({ name: `area-${String(i + 1).padStart(3, '0')}`, color: null }))
+        : [{ name: 'Bug', color: '#d73a4a' }, { name: 'Calendar', color: null }, { name: 'Needs design', color: '#0e8a16' }] } :
       op === 'file' ? { kind: 'split', base: 'const day = today;', current: 'const day = selected;',
         patch: '@@ -1 +1 @@\n-const day = today;\n+const day = selected;' } : { ok: true };
     await route.fulfill({ json: { result: { data } } });
@@ -326,4 +332,36 @@ it('shows avatars, requests reviewers, changes labels and converts to a draft', 
     await expect.poll(() => submitted).toMatchObject([{ action: 'DRAFT', number: 1, headSha: 'a'.repeat(40) }]);
     expect(errors).toEqual([]);
   } finally { await page.close(); }
+});
+
+it('never takes back a review request from the row that says Request', async () => {
+  const { page, edits, errors } = await screen(1360, 'light');
+  try {
+    await page.getByRole('heading', { name: titles[0] }).waitFor();
+    await page.getByRole('button', { name: 'Request a review' }).click();
+    // Someone already asked is listed and checked, even when GitHub doesn't suggest them.
+    expect(await page.getByRole('button', { name: 'robin', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    await page.getByRole('searchbox', { name: 'Find a person' }).fill('robin');
+    expect(await page.getByRole('button', { name: 'Request robin' }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'robin', exact: true }).count()).toBe(1);
+    // Anyone not listed can be typed, and that row only ever asks.
+    await page.getByRole('searchbox', { name: 'Find a person' }).fill('casey');
+    await page.getByRole('button', { name: 'Request casey' }).click();
+    await expect.poll(() => edits).toMatchObject([{ kind: 'reviewer', op: 'add', name: 'casey' }]);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('searches every label, showing the first hundred matches with a count', async () => {
+  manyLabels = true;
+  const { page, edits, errors } = await screen(1360, 'light');
+  try {
+    await page.getByRole('heading', { name: titles[0] }).waitFor();
+    await page.getByRole('button', { name: 'Add a label' }).click();
+    await page.getByText('Showing 100 of 650. Type to narrow them.').waitFor();
+    await page.getByRole('searchbox', { name: 'Find a label' }).fill('area-640');
+    await page.getByRole('button', { name: 'area-640' }).click();
+    await expect.poll(() => edits).toMatchObject([{ kind: 'label', op: 'add', name: 'area-640' }]);
+    expect(errors).toEqual([]);
+  } finally { manyLabels = false; await page.close(); }
 });

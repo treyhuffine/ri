@@ -340,7 +340,8 @@ export async function pullOptions(viewer: string, ref: Address): Promise<PullOpt
   ]);
   const suggested = repository?.pullRequest?.suggestedReviewers.flatMap(s => s.reviewer ? [s.reviewer.login] : []) ?? [];
   const assignable = repository?.assignableUsers.nodes.map(u => u.login) ?? [];
-  const labels = (JSON.parse(pages) as { name: string; color?: string }[][]).flat().slice(0, 500)
+  // Every label, however many pages: the picker shows the first matches and searches them all.
+  const labels = (JSON.parse(pages) as { name: string; color?: string }[][]).flat()
     .map(label => ({ name: label.name, color: label.color && /^[0-9a-f]{6}$/i.test(label.color) ? '#' + label.color : null }));
   return { reviewers: [...new Set([...suggested, ...assignable])], labels };
 }
