@@ -117,6 +117,8 @@ A handoff stays the last thing in the chat, so a finished command never sits bet
 A chat that finishes something you'll check, use or decide on hands it off to you. The chat's last message tells you everything that matters: what it did or found, what that means, and what it needs from you. The handoff under it adds ways to open the work, check it and act on it in a minute, without reading back through the chat. If that last message only points at the handoff, the handoff shows its own summary too:
 
 - **Open it.** Buttons for the work itself. **Open locally** shows on the computer running it, and a link that opens on any device shows everywhere. The pull request shows its live checks, and a published package or document has its own button.
+- **Open preview** starts the app when you open it, even after the chat has finished or Ri has stopped an idle preview. You see the current app in the chat's folder. To open it on another device, set up remote previews first.
+- **Open** beside an HTML file shows the copy saved with the handoff. A self-contained demo works without a running app or a public link. The download button saves the original file.
 - Open **Agent checks** at the top to see what the agent checked, what it couldn't test and details like the branch and commits. On a narrow screen, look for the check count. If the agent listed no checks, the button says **Details**.
 - **Screenshots** you can open and page through with the arrow keys, and any files the chat made.
 - **What the agent chose** lists decisions the agent made without asking and what they mean for you. Press **Change this** to start a reply about one.

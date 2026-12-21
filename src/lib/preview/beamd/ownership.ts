@@ -2,6 +2,7 @@ import { hasPrivatePermissions } from '@/lib/config/private-paths';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import Database from 'better-sqlite3';
 import { beamdList, beamdOpen, beamdClose, BeamdCliError } from './cli';
 
@@ -11,7 +12,19 @@ async function exclusive<T>(operation: () => Promise<T>) {
   const stat = fs.lstatSync(directory);
   if (!stat.isDirectory() || stat.isSymbolicLink() || (process.getuid && stat.uid !== process.getuid()) || !hasPrivatePermissions(stat)) throw new Error('Unsafe tunnel coordination directory');
   const lock = new Database(path.join(directory, 'ownership.sqlite'), { timeout: 0 });
-  try { lock.exec('BEGIN IMMEDIATE'); return await operation(); } finally { lock.close(); }
+  try {
+    // A list plus open can take 33 seconds. Never wait synchronously on
+    // another call in this process, which needs the event loop to unlock.
+    const deadline = Date.now() + 40_000;
+    for (let wait = 25; ; wait = Math.min(500, wait * 2)) {
+      try { lock.exec('BEGIN IMMEDIATE'); break; }
+      catch (error) {
+        if ((error as { code?: string }).code !== 'SQLITE_BUSY' || Date.now() >= deadline) throw error;
+        await delay(wait);
+      }
+    }
+    return await operation();
+  } finally { lock.close(); }
 }
 /** The account is shared by app homes and previews. A name alone does not
  * authorize retargeting or closing another backend's live tunnel. */

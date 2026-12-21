@@ -3,7 +3,7 @@ import { defineAction, ActionError } from './types';
 import { getWorkResult, listWorkResults, getChatSession, getWorkResultAiReviewForSession, getHome } from '@/lib/db/queries';
 import { workResultActorFromContext } from '@/lib/work-results/http';
 import { getWorkResultCapabilities } from '@/lib/work-results/capabilities';
-import { workResultAttachmentSchema, workResultLinkSchema, workResultReviewScopeSchema, workResultReviewProvenanceSchema, reviewSelectionShape, workResultBodySchema, handoffDecisionSchema, workResultNextStepSchema } from '@/lib/work-results/validation';
+import { previewPath, workResultAttachmentSchema, workResultLinkSchema, workResultReviewScopeSchema, workResultReviewProvenanceSchema, reviewSelectionShape, workResultBodySchema, handoffDecisionSchema, workResultNextStepSchema } from '@/lib/work-results/validation';
 import { serverFetch, ServerResponseError } from './server-client';
 import { sessionCredential, SESSION_CREDENTIAL_HEADER } from './session-credential';
 import type { ActionContext } from './types';
@@ -18,8 +18,8 @@ const attachmentWireSchema = z.union([
 ]);
 const linkWireSchema = z.union([
   workResultLinkSchema,
-  z.object({ kind: z.literal('preview'), label: z.string().min(1), preview_target_id: z.string().min(1) }).strict()
-    .transform((value) => ({ kind: value.kind, label: value.label, previewTargetId: value.preview_target_id })),
+  z.object({ kind: z.literal('preview'), label: z.string().min(1), preview_target_id: z.string().min(1), path: previewPath.optional() }).strict()
+    .transform((value) => ({ kind: value.kind, label: value.label, previewTargetId: value.preview_target_id, ...(value.path ? { path: value.path } : {}) })),
 ]);
 const reportContentShape = {
   body: workResultBodySchema, title: z.string().optional(), attachments: z.array(attachmentWireSchema).optional(), links: z.array(linkWireSchema).optional(),
@@ -28,7 +28,7 @@ const walkthroughLine = z.string().trim().min(1).max(500);
 /** The parts of a handoff that make checking it cheap, flat on the wire so an agent fills them like any other param. */
 const walkthroughShape = {
   try_it: z.array(linkWireSchema).max(6).optional()
-    .describe('Where the person can open the work right now: {"kind":"url","label":"Open locally","url":"http://localhost:3000/tasks"} for the app running on this computer and {"kind":"url","label":"Open remotely","url":"https://<name>.beamd.run/tasks"} for a link that opens on any device, plus staging or live when deployed. Ri shows a local address only on the computer running it. Start what needs starting before you hand off.'),
+    .describe('Where the person can open the work. For a live app copy the preview object from get_handoff_context. Optionally add a path like /tasks?view=day. For a standalone demo upload one self-contained HTML file in attachments. Use {"kind":"url","label":"Open site","url":"https://..."} for a deployed site or a verified, independently hosted URL.'),
   calls: z.array(z.object({ call: walkthroughLine, why: walkthroughLine.optional() }).strict()).max(4).optional()
     .describe('One to three choices you made without asking that the person might want otherwise, in their terms, each with what it means for them: {"call":"A dropped plan step leaves its subagent unclaimed","why":"Instead of guessing its step. You may see an unclaimed subagent now and then."}. Leave out choices nobody would question.'),
   steps: z.array(z.object({ step: walkthroughLine, expect: walkthroughLine.optional() }).strict()).max(8).optional()

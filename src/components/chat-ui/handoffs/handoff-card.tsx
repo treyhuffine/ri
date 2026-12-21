@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { ArrowRight, Check, ChevronDown, ChevronUp, ExternalLink, GitPullRequest, Globe, HelpCircle, Loader2, Monitor, ScanSearch, Signpost, Square, User } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronUp, Download, ExternalLink, GitPullRequest, Globe, HelpCircle, Loader2, Monitor, ScanSearch, Signpost, Square, User } from 'lucide-react';
 import { HomeLink } from '@/components/home/home-link';
 import { Button } from '@/components/system/button';
 import { ChoiceRow } from '@/components/system/choice-row';
@@ -15,9 +15,14 @@ import { changeAttributes, changeUrl } from '@/lib/client/pull-navigation';
 import { useSendMessage } from '@/hooks/use-execution';
 import { useSessionPr } from '@/hooks/use-execution-actions';
 import { useCancelResultReview, useRequestResultReview } from '@/hooks/use-results';
+import { attachmentUrl } from '@/lib/attachments/view';
+import { currentSpaceId } from '@/lib/spaces/document';
+import { useSessionCookieReady } from '@/hooks/use-session-cookie-ready';
+import { HTML_PREVIEW_SANDBOX } from '@/lib/sessions/html-preview-document';
+import { useDocumentTheme } from '@/lib/client/theme';
 import { clientIsHost } from '@/lib/api/fs';
 import type { AiReviewDetail } from '@/lib/api/results';
-import type { WorkResultLink, WorkResultRecord, WorkResultWalkthrough } from '@/db/types';
+import type { Attachment, WorkResultLink, WorkResultRecord, WorkResultWalkthrough } from '@/db/types';
 import { callFeedbackText, handoffOpenLinks, handoffReviewLabel, isLocalAddress, prNumberFromUrl, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl, splitHandoffFiles, stepFeedbackText } from './presentation';
 import { clearResultRequestKey, resultRequestKey } from './request-key';
 import { ResultPreview } from './result-artifacts';
@@ -84,7 +89,7 @@ function HandoffLinks({ result }: { result: WorkResultRecord }) {
 }
 
 function HandoffLink({ resultId, link, open, checks }: { resultId: string; link: WorkResultLink; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
-  if (link.kind === 'preview') return <ResultPreview resultId={resultId} targetId={link.previewTargetId} label={link.label} />;
+  if (link.kind === 'preview') return <ResultPreview resultId={resultId} targetId={link.previewTargetId} path={link.path} label={link.label} />;
   const url = resultLinkUrl(link.url);
   if ('change' in link) {
     const change = link.change as NonNullable<WorkResultWalkthrough['changes']>[number];
@@ -112,8 +117,33 @@ function HandoffLink({ resultId, link, open, checks }: { resultId: string; link:
   );
 }
 
-/** Pictures and PDFs as thumbnails that open and page through, other files as chips. */
+function SavedHtml({ resultId, file }: { resultId: string; file: Attachment }) {
+  const theme = useDocumentTheme();
+  const ready = useSessionCookieReady();
+  const [open, setOpen] = useState(false);
+  const url = attachmentUrl(file.fileName);
+  return (
+    <div className={open ? 'w-full min-w-0' : 'max-w-full'}>
+      <div className="inline-flex max-w-full items-center gap-1">
+        <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+          <Globe /><span className="min-w-0 wrap-anywhere">{open ? 'Close' : 'Open'} {file.originalName}</span>
+        </Button>
+        <Tip label="Download HTML">
+          <Button asChild variant="ghost" size="xs">
+            <a aria-label={'Download ' + file.originalName} href={url + '?download=1&name=' + encodeURIComponent(file.originalName)} download={file.originalName}><Download /></a>
+          </Button>
+        </Tip>
+      </div>
+      {open && ready && <iframe title={file.originalName} sandbox={HTML_PREVIEW_SANDBOX} referrerPolicy="no-referrer"
+        src={url + '?handoff=' + encodeURIComponent(resultId) + '&theme=' + theme} className="mt-2 h-[65dvh] w-full rounded-lg border" />}
+    </div>
+  );
+}
+
+/** Pictures and PDFs open in the viewer. Standalone HTML opens from the saved copy. */
 export function HandoffFiles({ result }: { result: WorkResultRecord }) {
+  // The team relay intentionally disables scripts in forwarded attachments.
+  const localStore = !currentSpaceId();
   const { pictures, others } = splitHandoffFiles(result.attachments ?? []);
   if (!pictures.length && !others.length) return null;
   return (
@@ -121,7 +151,9 @@ export function HandoffFiles({ result }: { result: WorkResultRecord }) {
       {pictures.length > 0 && <MessageFileStrip files={pictures}>{null}</MessageFileStrip>}
       {others.length > 0 && (
         <div className="flex flex-wrap gap-2" aria-label="Files">
-          {others.map((file) => <MessageFileChip key={file.fileName} variant="block" attachment={file} />)}
+          {others.map((file) => localStore && file.mimeType === 'text/plain' && /\.html?$/i.test(file.fileName)
+            ? <SavedHtml key={file.fileName} resultId={result.id} file={file} />
+            : <MessageFileChip key={file.fileName} variant="block" attachment={file} />)}
         </div>
       )}
     </div>
