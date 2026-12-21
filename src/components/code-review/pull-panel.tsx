@@ -1,8 +1,8 @@
 'use client';
 
 import type { PrMentionItem } from '@/components/chat/editor/github-refs/types';
-import { useState } from 'react';
-import { ArrowLeft, Ellipsis, ArrowRight, CheckCircle2, CircleDashed, CircleX, ExternalLink, FileCheck2, Link2, MessageCircle, RefreshCw, MessageSquarePlus } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { ArrowLeft, Ellipsis, ArrowRight, CheckCircle2, CircleDashed, CircleX, ExternalLink, FileCheck2, GitPullRequestDraft, Link2, MessageCircle, RefreshCw, MessageSquarePlus, X } from 'lucide-react';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { cn } from '@/lib/utils';
@@ -24,7 +24,9 @@ import { usePullDetail, useDiscussion, type ReviewDetail } from '@/hooks/use-cod
 import { openResultsModal } from '@/lib/client/results-modal';
 import type { PullTarget } from '@/lib/client/pull-navigation';
 import { formatAgo } from '@/lib/utils/relative-time';
-import { ReviewActions } from './review-actions';
+import { ReviewActions, SubmitDialog } from './review-actions';
+import { Avatar } from './avatar';
+import { LabelPicker, ReviewerPicker, useEditReviewers } from './pull-pickers';
 import { Totals } from './totals';
 import { Changes } from './changes';
 
@@ -45,6 +47,9 @@ export function PullPanel({ viewer, address, compact, active, onAddToChat, back 
   const narrow = (width ?? 0) < 690;
   const touch = useViewportTier() === 'phone';
   const refresh = request.refresh;
+  // A dialog waits for the menu to close, or the closing menu's focus would leave it stuck.
+  const afterMenu = useRef<(() => void) | null>(null);
+  const [converting, setConverting] = useState<ReviewDetail | null>(null);
   const copy = async () => {
     try { await navigator.clipboard.writeText(address.url); toast.success('Link copied'); }
     catch { toast.error('Could not copy the link.'); }
@@ -69,15 +74,25 @@ export function PullPanel({ viewer, address, compact, active, onAddToChat, back 
             <DropdownMenuTrigger asChild>
               <IconButton label="Pull request options" size={touch ? 'touch' : 'sm'}><Ellipsis /></IconButton>
             </DropdownMenuTrigger>
-            <DropdownMenuContent>
+            <DropdownMenuContent onCloseAutoFocus={event => {
+              if (!afterMenu.current) return;
+              event.preventDefault();
+              afterMenu.current();
+              afterMenu.current = null;
+            }}>
               <MenuAction kind="menu" onSelect={refresh} disabled={request.isFetching}><RefreshCw />Refresh</MenuAction>
               <MenuAction kind="menu" onSelect={() => void copy()}><Link2 />Copy link</MenuAction>
               <MenuAction kind="menu" asChild><a href={address.url} target="_blank" rel="noopener noreferrer"><ExternalLink />Open on GitHub</a></MenuAction>
               {detail && <MenuAction kind="menu" onSelect={() => openLauncher({ workspaceId: detail.workspaceId, pullRequest: address })}>
                 <MessageSquarePlus />New chat with this pull request
               </MenuAction>}
+              {detail && detail.pull.state === 'OPEN' && !detail.pull.draft && detail.pull.canUpdate &&
+                <MenuAction kind="menu" disabled={disabled} onSelect={() => { afterMenu.current = () => setConverting(detail); }}>
+                  <GitPullRequestDraft />Convert to draft
+                </MenuAction>}
             </DropdownMenuContent>
           </DropdownMenu>
+          {converting && <SubmitDialog initial="DRAFT" detail={converting} close={() => setConverting(null)} />}
           {detail && detail.pull.state === 'OPEN' && (
             <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
               <ReviewActions detail={detail} phone={touch} disabled={disabled} />
@@ -107,7 +122,7 @@ function Body({ detail, active, tab, disabled }: { detail: ReviewDetail; active:
   if (!visited && tab === 'changes') setVisited(true);
   return <>
     <SegmentedPanel value="summary" className="@container/summary min-h-0 flex-1 overflow-y-auto">
-      <Summary detail={detail} />
+      <Summary detail={detail} editable={detail.pull.state === 'OPEN' && detail.pull.canUpdate && !disabled} />
     </SegmentedPanel>
     <SegmentedPanel value="changes" keepMounted className="min-h-0 flex-1 overflow-hidden">
       {visited && <Changes {...props} />}
@@ -123,8 +138,9 @@ function stateLabel(value: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-function Summary({ detail }: { detail: ReviewDetail }) {
+function Summary({ detail, editable }: { detail: ReviewDetail; editable: boolean }) {
   const { openExecution, openLinkedChat } = useWorkNavigation();
+  const edit = useEditReviewers(detail);
   const { pull, chats } = detail;
   const status = pull.state === 'OPEN' && pull.draft ? 'Draft' : stateLabel(pull.state);
   return (
@@ -137,7 +153,7 @@ function Summary({ detail }: { detail: ReviewDetail }) {
         </div>
         <h2 className="mt-3 text-xl font-semibold leading-snug tracking-tight @[640px]/summary:text-2xl">{pull.title}</h2>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">{pull.author}</span>
+          <span className="flex items-center gap-1.5 font-medium text-foreground"><Avatar login={pull.author} url={pull.avatar} />{pull.author}</span>
           <time dateTime={pull.createdAt}>{formatAgo(pull.createdAt)}</time>
           <StatusBadge code>{pull.head}</StatusBadge><ArrowRight size={13} aria-label="into" /><StatusBadge code>{pull.base}</StatusBadge>
         </div>
@@ -159,10 +175,16 @@ function Summary({ detail }: { detail: ReviewDetail }) {
           </div>)}
         </section>}
         <section className="space-y-2 pb-4 [&:not(:first-child)]:pt-4">
-          <h3 className="font-medium text-muted-foreground">{pull.reviewers.length || pull.decision ? 'Reviewers' : 'No reviewers'}</h3>
+          <div className="flex min-h-7 items-center justify-between gap-2">
+            <h3 className="font-medium text-muted-foreground">{pull.reviewers.length || pull.decision ? 'Reviewers' : 'No reviewers'}</h3>
+            {editable && <ReviewerPicker detail={detail} />}
+          </div>
           {pull.decision && <StatusBadge tone={pull.decision === 'approved' ? 'success' : 'warning'}>{stateLabel(pull.decision)}</StatusBadge>}
-          {pull.reviewers.map(r => <div key={r.name} className="flex flex-wrap items-center justify-between gap-1">
-            {r.name}<StatusBadge>{stateLabel(r.state)}</StatusBadge>
+          {pull.reviewers.map(r => <div key={(r.team ? 'team:' : '') + r.name} className="flex flex-wrap items-center justify-between gap-1">
+            <span className="min-w-0 flex-1">{r.team ? 'Team ' + r.name : r.name}</span>
+            <StatusBadge>{stateLabel(r.state)}</StatusBadge>
+            {editable && r.state === 'REQUESTED' && <IconButton label={'Remove the review request for ' + r.name} size="xs"
+              disabled={edit.pending} onClick={() => edit.run({ kind: r.team ? 'team' : 'reviewer', op: 'remove', name: r.name })}><X /></IconButton>}
           </div>)}
         </section>
         <section className="space-y-2 py-4">
@@ -176,7 +198,10 @@ function Summary({ detail }: { detail: ReviewDetail }) {
           {pull.mergeable === 'CONFLICTING' && <StatusBadge tone="danger">Merge conflicts</StatusBadge>}
         </section>
         <section className="space-y-2 py-4">
-          <h3 className="font-medium text-muted-foreground">{pull.labels.length ? 'Labels' : 'No labels'}</h3>
+          <div className="flex min-h-7 items-center justify-between gap-2">
+            <h3 className="font-medium text-muted-foreground">{pull.labels.length ? 'Labels' : 'No labels'}</h3>
+            {editable && <LabelPicker detail={detail} />}
+          </div>
           <div className="flex flex-wrap gap-1">{pull.labels.map(label => <StatusBadge key={label}>{label}</StatusBadge>)}</div>
         </section>
       </aside>

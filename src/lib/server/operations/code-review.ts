@@ -4,7 +4,8 @@ import { getDbPath } from '@/lib/config/paths';
 import { processState } from '@/lib/process-state';
 import { chatChanges, cachedInbox, saveInbox, cachedPull, savePull, indexHandoffPage, pullChats } from '@/lib/db/queries';
 import { matchingFolders, changedFiles, fileContents } from '@/lib/github/review/changes';
-import { account, discussion, fetchPull, search, submitReview, type Address, type ReviewInput } from '@/lib/github/review/github';
+import { account, discussion, editPull, fetchPull, pullOptions, search, submitReview, type Address, type ReviewInput } from '@/lib/github/review/github';
+import type { PullEdit } from '@/lib/github/review/types';
 
 const state = processState('review.work', () => ({
   index: new Map<string, Promise<void>>(),
@@ -110,6 +111,23 @@ export async function review(input: ReviewInput) {
     if (!diff.files.some(file => file.path === input.anchor?.path && !file.binary)) throw new Error('Choose a changed file.');
   }
   await submitReview(input);
+  state.writes++;
+  return { ok: true };
+}
+
+async function sameAccount(expected: string) {
+  if (await viewer() !== expected) throw new Error('GitHub account changed. Reopen Code review.');
+}
+
+export async function options(input: Address & { viewer: string }) {
+  await sameAccount(input.viewer);
+  return once(`options:${input.viewer}:${input.repo}#${input.number}`, () => pullOptions(input.viewer, input));
+}
+
+/** Reviewers and labels change with the PR, not its code, so this needs no pinned revision. */
+export async function edit(input: Address & PullEdit & { viewer: string }) {
+  await sameAccount(input.viewer);
+  await editPull(input);
   state.writes++;
   return { ok: true };
 }
