@@ -19,6 +19,8 @@ import { devicesApi, type DeviceKeyView, type DeviceView, type PairDeviceRespons
 import { settingsApi } from '@/lib/api/settings';
 import { useDevices } from '@/hooks/use-devices';
 import { useUpdateUserState } from '@/hooks/use-user-state';
+import { useWorkspaces } from '@/hooks/use-workspaces';
+import { SetUpAgentsDialog } from '@/components/settings/set-up-agents-dialog';
 import { PAIRING_TOKEN_FRAGMENT_KEY, APP_NAME, APP_SHORT_ID } from '@/constants/app';
 import type { DeviceKind } from '@/db/types';
 import { tokenDisplay } from '@/lib/auth/token-display';
@@ -68,6 +70,9 @@ function lastActive(device: DeviceView): string | null {
 export function DevicesSection() {
   const queryClient = useQueryClient();
   const { data: devices, isLoading } = useDevices();
+  // How many agents there are, for each computer's "12 of 20 agents set up".
+  const { data: agents } = useWorkspaces({ status: 'active' });
+  const agentCount = agents?.length ?? null;
   const { data: baseUrls } = useQuery({
     queryKey: ['settings', 'base-url'],
     queryFn: () => settingsApi.getBaseUrls(),
@@ -148,6 +153,7 @@ export function DevicesSection() {
                   device={d}
                   computer={group.computers}
                   foldTargets={foldTargets}
+                  agentCount={agentCount}
                   onChanged={refresh}
                   onPairAgain={() => addKeyMutation.mutate(d.id)}
                   pairingAgain={addKeyMutation.isPending && addKeyMutation.variables === d.id}
@@ -461,6 +467,7 @@ function DeviceRow({
   device,
   computer,
   foldTargets,
+  agentCount,
   onChanged,
   onPairAgain,
   pairingAgain,
@@ -471,6 +478,8 @@ function DeviceRow({
   computer: boolean;
   /** Computers it could be the same as, for "Same computer as…". */
   foldTargets: DeviceView[];
+  /** How many agents there are, or null while unknown. */
+  agentCount: number | null;
   onChanged: () => void;
   onPairAgain: () => void;
   pairingAgain: boolean;
@@ -480,6 +489,11 @@ function DeviceRow({
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
   const [folding, setFolding] = useState(false);
+  const [settingUp, setSettingUp] = useState(false);
+  // A computer that runs agents, other than the one running Ri: how many of
+  // the agents are set up there, and setting up the rest in one go
+  // (docs/multi-device-spec.md, item 3).
+  const setUpCount = computer && !device.isHome && agentCount !== null ? { done: Math.min(device.holdings.agents, agentCount), of: agentCount } : null;
   const foldable = !computer && holdsWorkWithoutKeys(device) && foldTargets.length > 0;
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(device.name);
@@ -612,6 +626,16 @@ function DeviceRow({
                 <p className="text-xs text-muted-foreground">A laptop, so schedules run while it&apos;s awake.</p>
               )}
               <DeviceWaiting device={device} />
+              {setUpCount && setUpCount.of > 0 && (
+                <p className="text-xs text-muted-foreground" data-device-agents>
+                  {setUpCount.done} of {setUpCount.of} agents set up here
+                </p>
+              )}
+              {setUpCount && setUpCount.done < setUpCount.of && (
+                <Button type="button" variant="secondary" size="xs" className="mt-1.5" onClick={() => setSettingUp(true)}>
+                  Set up agents
+                </Button>
+              )}
               {foldable && (
                 <Button type="button" variant="secondary" size="xs" className="mt-1.5" onClick={() => setFolding(true)}>
                   Same computer as…
@@ -670,6 +694,8 @@ function DeviceRow({
       )}
 
       {pairing}
+
+      {settingUp && <SetUpAgentsDialog device={device} open={settingUp} onOpenChange={setSettingUp} />}
 
       {foldable && folding && (
         <FoldDeviceDialog device={device} targets={foldTargets} open={folding} onOpenChange={setFolding} onDone={onChanged} />

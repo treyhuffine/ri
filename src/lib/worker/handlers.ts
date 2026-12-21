@@ -320,7 +320,7 @@ export function executionRequests(options: { journal: CommandJournal; homeId: st
         return { status: 409, body: { error: 'wrong_home', message: 'This device runs agents for a different Ri.' } };
       }
       try {
-        if (request.op === 'plan') return { status: 200, body: planSetupHere(request) };
+        if (request.op === 'plan') return { status: 200, body: await planSetupHere(request) };
         return { status: 200, body: await applySetupHere(request) };
       } catch (err) {
         if (err instanceof SetupError) return { status: 400, body: { error: 'setup', message: err.message } };

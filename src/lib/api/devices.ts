@@ -15,6 +15,9 @@ export type PairDeviceResponse = RouterOutputs['devices']['create'];
 
 export type UpdateDeviceBody = RouterInputs['devices']['update']['body'];
 
+/** What setting every agent up on a computer would do. */
+export type DeviceSetupPlan = RouterOutputs['devices']['setupPlanGet'];
+
 /** What a fold would move. */
 export type DeviceFoldPreview = RouterOutputs['devices']['foldGet'];
 
@@ -50,7 +53,12 @@ export const devicesApi = {
     return trpcClient.devices.foldGet.query({params: {id}, query: {into}});
   },
 
-  /** "Same computer as…": fold this entry into the computer it is. */
+  /** What setting every agent up on this computer would do. */
+  setupPlan(id: string) {
+    return trpcClient.devices.setupPlanGet.query({params: {id}});
+  },
+
+    /** "Same computer as…": fold this entry into the computer it is. */
   fold(id: string, into: string) {
     return trpcClient.devices.foldPost.mutate({params: {id}, body: {into}});
   },

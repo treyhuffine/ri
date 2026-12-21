@@ -61,6 +61,12 @@ export interface SetupAgentRequest {
   existingFolder: string | null;
   /** The person's answers for linked folders that couldn't be found: a folder here, or null to go without. */
   answers?: Record<string, string | null>;
+  /**
+   * For a plan: folders to look in for a copy of the project already here,
+   * in order (docs/multi-device-spec.md, item 3). One is offered only when
+   * its Git remote is the project's. An older worker ignores them.
+   */
+  candidates?: string[];
 }
 
 export interface SetupPlanHere {
@@ -68,6 +74,12 @@ export interface SetupPlanHere {
   defaultFolder: string;
   /** Its project folder here as the home records it, and whether it's there. */
   existing: { folder: string; found: boolean } | null;
+  /**
+   * A copy of the project already here: Ri's projects folder or one of the
+   * request's candidates, whose Git remote is the project's. Null when
+   * there's none, or the worker predates it.
+   */
+  copyAt?: string | null;
 }
 
 export interface SetupResultHere {
@@ -86,11 +98,32 @@ export function defaultProjectFolder(agentSlug: string): string {
   return path.join(getAppRoot(), 'projects', agentSlug);
 }
 
-export function planSetupHere(request: SetupAgentRequest): SetupPlanHere {
+export async function planSetupHere(request: SetupAgentRequest): Promise<SetupPlanHere> {
   return {
     defaultFolder: defaultProjectFolder(request.agentSlug),
     existing: request.existingFolder ? { folder: request.existingFolder, found: isDirectory(request.existingFolder) } : null,
+    copyAt: await findCopyHere(request),
   };
+}
+
+/** The candidates a plan looks through at most: each costs a `git remote` call. */
+const MAX_CANDIDATES = 20;
+
+/**
+ * A copy of the project already on this device: the first of Ri's projects
+ * folder and the request's candidates that is a folder whose Git remote is
+ * the project's. A folder's name alone never decides.
+ */
+async function findCopyHere(request: SetupAgentRequest): Promise<string | null> {
+  if (!request.remote) return null;
+  const seen = new Set<string>();
+  for (const typed of [defaultProjectFolder(request.agentSlug), ...(request.candidates ?? []).slice(0, MAX_CANDIDATES)]) {
+    const folder = localPath(typed);
+    if (seen.has(folder)) continue;
+    seen.add(folder);
+    if (isDirectory(folder) && (await isCopyOf(folder, request.remote))) return folder;
+  }
+  return null;
 }
 
 /**
