@@ -34,6 +34,8 @@ export interface DeviceView {
   isThisDevice: boolean;
   /** Whether it runs agents: the home always does, another device while its worker key is active. */
   runsAgents: boolean;
+  /** The person chose it as the default computer for new chats (docs/multi-device-spec.md, item 4). */
+  newChatsDefault: boolean;
   /** When it was last heard from. */
   lastSeenAt: string | null;
   /** Its worker, for any device but the home's own. */

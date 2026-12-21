@@ -7,6 +7,12 @@
  * its setup there is usable, otherwise the first device set up for the
  * agent. A one-off "Run on" choice never changes it.
  *
+ * Between the two sits the person's default computer for new chats
+ * (docs/multi-device-spec.md, item 4): an agent with no default of its own
+ * starts there when it's set up there and the setup can take work, and
+ * otherwise where it always has. The preference never blocks a start, and
+ * never sends work to a computer the agent isn't on.
+ *
  * A device that can't take the work is still a choice, with the reason, and
  * a start on it is refused with that reason. Nothing is ever swapped for
  * another device: not a one-off choice, and not a saved default that has
@@ -18,6 +24,7 @@
 import {
   getDevice,
   getHome,
+  getUserState,
   getWorkspace,
   getWorkspaceSetup,
   listWorkspaceSetups,
@@ -52,6 +59,12 @@ export interface RunOn {
   savedDefaultId: string | null;
   /** Where a new execution runs when the start names no device. Null only for a home with no identity yet. */
   defaultId: string | null;
+  /**
+   * Why it runs there: the agent's own default, the person's default
+   * computer for new chats, or where it always has (the computer running Ri
+   * when it's set up there, else the first computer it's set up on).
+   */
+  defaultReason: 'agent' | 'new_chats' | 'usual';
   /**
    * The device the agent lives on, and its folder there (spec §5.6, §7):
    * the home when it's set up there, or has no setup anywhere yet, and
@@ -192,12 +205,18 @@ export function runOnFor(workspaceId: string): RunOn | null {
     });
   }
 
+  // The person's default computer for new chats, when this agent is set up
+  // there and it can take the work.
+  const preferred = newChatsDeviceId();
+  const viaPreference = !saved && preferred ? choices.find((c) => c.deviceId === preferred && c.ready && !c.needsSetup)?.deviceId ?? null : null;
   const defaultId =
     saved
+    ?? viaPreference
     ?? choices.find((c) => c.isHome && c.ready)?.deviceId
     ?? choices.find((c) => c.ready)?.deviceId
     ?? choices[0]?.deviceId
     ?? host;
+  const defaultReason: RunOn['defaultReason'] = saved ? 'agent' : viaPreference ? 'new_chats' : 'usual';
   const livesOnId = choices.some((c) => c.isHome) ? host : defaultId;
   const livesOn = livesOnId
     ? {
@@ -210,7 +229,24 @@ export function runOnFor(workspaceId: string): RunOn | null {
             : (setups.find((s) => s.deviceId === livesOnId)?.sourcePath ?? null),
       }
     : null;
-  return { choices, savedDefaultId: saved, defaultId, livesOn };
+  return { choices, savedDefaultId: saved, defaultId, defaultReason, livesOn };
+}
+
+/**
+ * The person's default computer for new chats, or null when it's unset or
+ * no longer runs agents (it was removed, or its local execution turned off).
+ */
+export function newChatsDeviceId(): string | null {
+  const id = getUserState()?.defaultDeviceId ?? null;
+  return id && !newChatsDeviceProblem(id) ? id : null;
+}
+
+/** Why a computer can't be the default for new chats, or null when it can: it must run agents. */
+export function newChatsDeviceProblem(deviceId: string): string | null {
+  const device = getDevice(deviceId);
+  if (!device || device.status !== 'active') return 'That computer is no longer connected to this Ri.';
+  if (deviceId === getHome()?.hostDeviceId || listEnrolledDeviceIds().has(deviceId)) return null;
+  return doesntRunAgents(device.name);
 }
 
 /**

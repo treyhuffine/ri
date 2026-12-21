@@ -39,6 +39,7 @@ function record(overrides: Partial<UserStateRecord> = {}): UserStateRecord {
     usageWarning90: null,
     chatStatusLines: null,
     limitAutoContinue: null,
+    defaultDeviceId: null,
     voiceModel: null,
     defaultHarness: null,
     defaultModel: null,

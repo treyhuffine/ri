@@ -19,6 +19,7 @@ function device(overrides: Partial<DeviceView> = {}): DeviceView {
     isHome: false,
     isThisDevice: false,
     runsAgents: true,
+    newChatsDefault: false,
     lastSeenAt: null,
     worker: worker(),
     keys: [],

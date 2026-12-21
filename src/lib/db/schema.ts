@@ -130,6 +130,11 @@ export const userState = sqliteTable('user_state', {
   // reset (docs/send-later.md). The limit line's checkbox sets it. Null →
   // readers resolve `?? true`, the product default.
   limitAutoContinue: integer({ mode: 'boolean' }),
+  // The computer new chats start on when a start names none and the agent
+  // has no default of its own, if the agent is set up there
+  // (docs/multi-device-spec.md, item 4). Null → the computer running Ri, as
+  // before. Readers ignore one that no longer runs agents.
+  defaultDeviceId: text(),
   // The global default model: the harness, model, variant and effort
   // new chats, executions and background calls start on. Its own value, not a
   // copy of that harness's own default in `harness_settings` (used when

@@ -56,8 +56,9 @@ function since(prefix: string, at: string | null, never: string, justNow: string
  * the Home (its green dot says the rest), otherwise whether it can take work,
  * then This computer for the one you're on.
  */
-export function computerLine(device: StatusInput & Pick<DeviceView, 'isThisDevice'>): string {
+export function computerLine(device: StatusInput & Pick<DeviceView, 'isThisDevice'> & Partial<Pick<DeviceView, 'newChatsDefault'>>): string {
   const parts = [device.isHome ? 'Home' : (deviceStatus(device)?.label ?? '')];
+  if (device.newChatsDefault) parts.push('Default for new chats');
   if (device.isThisDevice) parts.push('This computer');
   return parts.filter(Boolean).join(' · ');
 }

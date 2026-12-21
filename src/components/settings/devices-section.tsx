@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { devicesApi, type DeviceKeyView, type DeviceView, type PairDeviceResponse, type UpdateDeviceBody } from '@/lib/api/devices';
 import { settingsApi } from '@/lib/api/settings';
 import { useDevices } from '@/hooks/use-devices';
+import { useUpdateUserState } from '@/hooks/use-user-state';
 import { PAIRING_TOKEN_FRAGMENT_KEY, APP_NAME, APP_SHORT_ID } from '@/constants/app';
 import type { DeviceKind } from '@/db/types';
 import { tokenDisplay } from '@/lib/auth/token-display';
@@ -158,6 +159,7 @@ export function DevicesSection() {
                 />
               ))}
             </Card>
+            {group.computers && group.devices.length > 1 && <NewChatsComputer computers={group.devices} />}
           </section>
         ),
       )}
@@ -235,6 +237,47 @@ export function PairDeviceForm({
         <p className="text-[11px] text-destructive">Couldn&apos;t add the device. Try again.</p>
       )}
     </Card>
+  );
+}
+
+/**
+ * The default computer for new chats (docs/multi-device-spec.md, item 4):
+ * where an agent with no computer of its own starts a new chat, when it's set
+ * up there. The computer running Ri is the default until someone picks
+ * another, and choosing it again clears the preference.
+ */
+function NewChatsComputer({ computers }: { computers: DeviceView[] }) {
+  const queryClient = useQueryClient();
+  const update = useUpdateUserState();
+  const home = computers.find((c) => c.isHome) ?? null;
+  const current = computers.find((c) => c.newChatsDefault)?.id ?? home?.id ?? computers[0]!.id;
+  return (
+    <NativeSelect
+      value={current}
+      onChange={(e) => {
+        const id = e.target.value;
+        update.mutate(
+          { defaultDeviceId: id === home?.id ? null : id },
+          {
+            // Every list that marks it, and every agent's Run on, read it again.
+            onSettled: () => {
+              void queryClient.invalidateQueries({ queryKey: ['devices'] });
+              void queryClient.invalidateQueries({ predicate: (q) => q.queryKey[0] === 'workspaces' && q.queryKey[2] === 'run-on' });
+            },
+          },
+        );
+      }}
+      label="New chats start on"
+      description="When the agent is set up there and doesn't have a computer of its own. Run on can still pick another."
+      controlClassName="mt-1 w-full"
+      data-new-chats-computer
+    >
+      {computers.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </NativeSelect>
   );
 }
 
