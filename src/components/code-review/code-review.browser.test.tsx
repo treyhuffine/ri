@@ -367,8 +367,14 @@ it('keeps only nearby diffs built, so switching views after reading many files s
     await expect.poll(() => first.getByRole('button', line).count()).toBe(0);
     const built = () => page.locator('[data-changes-scroll] section:has(button[aria-label="Comment on new line 1"])').count();
     expect(await built()).toBeLessThanOrEqual(6);
-    const handle = await read.elementHandle();
-    const place = () => scroll.evaluate((el, target) => (target as HTMLElement).offsetTop - el.scrollTop, handle);
+    // The first line showing under the file's header, named the same way in both views.
+    const seen = await read.evaluate(section => {
+      const under = section.querySelector('header')!.getBoundingClientRect().bottom;
+      const row = [...section.querySelectorAll<HTMLElement>('[data-line]')].find(el => el.getBoundingClientRect().bottom > under)!;
+      return row.querySelector('button')!.getAttribute('aria-label')!;
+    });
+    const seenLine = read.getByRole('button', { name: seen, exact: true });
+    const place = async () => (await seenLine.boundingBox())!.y - (await scroll.boundingBox())!.y;
     const before = await place();
     // Switch to split: the files near you rebuild, one per frame, and no others.
     await page.getByRole('button', { name: 'Show split diff' }).click();
@@ -379,8 +385,101 @@ it('keeps only nearby diffs built, so switching views after reading many files s
     }
     await read.locator('.cm-mergeView').waitFor();
     expect(most).toBeLessThanOrEqual(6);
-    // Files around it changed height, but the one you're reading stays where it was on screen.
-    expect(Math.abs(await place() - before)).toBeLessThan(2);
+    // Everything around it changed height, but the line you're reading stays where it was on screen.
+    await expect.poll(async () => Math.abs(await place() - before)).toBeLessThan(12);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 60_000);
+
+for (const width of [1360, 850]) {
+  it(`keeps the line you're reading in place when you switch views halfway through a file at ${width}px`, async () => {
+    const many: ChangedFile[] = Array.from({ length: 12 }, (_, i) => ({
+      path: `src/feature/file-${String(i + 1).padStart(2, '0')}.ts`, status: 'modified', additions: 60, deletions: 60,
+    }));
+    const { page, errors } = await screen(width, 'dark', many, true);
+    page.setDefaultTimeout(15_000);
+    try {
+      await page.getByRole('button', { name: titles[0] }).click();
+      await page.getByRole('tab', { name: 'Changes' }).click();
+      await page.getByRole('button', { name: 'Show unified diff' }).click();
+      const scroll = page.locator('[data-changes-scroll]');
+      const file = page.getByRole('region', { name: 'src/feature/file-05.ts', exact: true });
+      // Both views name a line the same way, so its button marks its place in either.
+      const line = file.getByRole('button', { name: 'Comment on new line 30', exact: true });
+      const place = async () => (await line.boundingBox())!.y - (await scroll.boundingBox())!.y;
+      const settled = async () => {
+        let last = NaN;
+        await expect.poll(async () => {
+          const now = await line.count() ? await place() : NaN;
+          const still = Math.abs(now - last) < 1;
+          last = now;
+          return still;
+        }, { timeout: 15_000, interval: 250 }).toBe(true);
+        return last;
+      };
+      // Go to the file straight after the switch, which must not pull you back,
+      // then bring line 30 up under the file's header, three quarters of the way through it.
+      if (width >= 1000) await page.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /file-05\.ts/ }).click();
+      else await page.getByRole('combobox', { name: 'Changed file' }).selectOption('src/feature/file-05.ts');
+      await line.waitFor();
+      await expect.poll(async () => {
+        const off = await place() - 44;
+        if (Math.abs(off) > 1) await scroll.evaluate((el, by) => { el.scrollTop += by; }, off);
+        return Math.abs(off);
+      }, { timeout: 15_000, interval: 250 }).toBeLessThan(2);
+      const before = await place();
+      const reading = () => width >= 1000
+        ? page.getByRole('navigation', { name: 'Changed files' }).locator('[aria-current="true"]').textContent()
+        : page.getByRole('combobox', { name: 'Changed file' }).inputValue();
+      for (const view of ['split', 'unified']) {
+        await page.getByRole('button', { name: `Show ${view} diff` }).click();
+        await (view === 'split' ? file.locator('.cm-mergeView') : file.locator('[data-line="RIGHT30"]')).waitFor();
+        expect(Math.abs(await settled() - before)).toBeLessThan(12);
+        expect(await reading()).toContain('file-05.ts');
+      }
+      // Scrolling while files rebuild is yours: nothing pulls you back.
+      await page.getByRole('button', { name: 'Show split diff' }).click();
+      const mine = await scroll.evaluate(el => { el.scrollTop = 0; return el.scrollTop; });
+      await page.getByRole('region', { name: 'src/feature/file-01.ts', exact: true }).locator('.cm-mergeView').waitFor();
+      expect(await scroll.evaluate(el => el.scrollTop)).toBe(mine);
+      expect(errors).toEqual([]);
+    } finally { await page.close(); }
+  }, 60_000);
+}
+
+it('shows a file you left and came back to before the browser reported either', async () => {
+  const many: ChangedFile[] = Array.from({ length: 12 }, (_, i) => ({
+    path: `src/feature/file-${String(i + 1).padStart(2, '0')}.ts`, status: 'modified', additions: 60, deletions: 60,
+  }));
+  const { page, errors } = await screen(1360, 'dark', many, true);
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    // A busy page reports several crossings of one file together, oldest first.
+    await page.evaluate(() => {
+      const Native = window.IntersectionObserver;
+      window.IntersectionObserver = class extends Native {
+        constructor(report: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          let held: IntersectionObserverEntry[] = [];
+          super((entries, self) => {
+            if (!held.length) setTimeout(() => { const all = held; held = []; report(all, self); }, 400);
+            held.push(...entries);
+          }, options);
+        }
+      };
+    });
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    const first = page.getByRole('region', { name: 'src/feature/file-01.ts', exact: true });
+    await first.locator('.cm-mergeView').waitFor();
+    await page.locator('[data-changes-scroll]').evaluate(async el => {
+      const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); };
+      el.scrollTop = 4000;
+      await frames();
+      el.scrollTop = 0;
+      await frames();
+    });
+    await page.waitForTimeout(600);
+    await first.locator('.cm-mergeView').waitFor();
     expect(errors).toEqual([]);
   } finally { await page.close(); }
 }, 60_000);
