@@ -83,9 +83,15 @@ const pr = (number: number) => ({
 });
 
 type ChangedFile = { path: string; status: string; additions: number; deletions: number };
+// Sixty changed lines, so each file is taller than the screen in either view.
+const tallLines = Array.from({ length: 60 }, (_, i) => i);
+const tallFile = {
+  kind: 'split', base: tallLines.map(i => `const before${i} = ${i};`).join('\n'), current: tallLines.map(i => `const after${i} = ${i};`).join('\n'),
+  patch: '@@ -1,60 +1,60 @@\n' + tallLines.map(i => `-const before${i} = ${i};`).join('\n') + '\n' + tallLines.map(i => `+const after${i} = ${i};`).join('\n'),
+};
 const twoFiles: ChangedFile[] = ['calendar.ts', 'dates.ts'].map(path => ({ path, status: 'modified', additions: 1, deletions: 1 }));
 
-async function screen(width: number, theme: string, changed: ChangedFile[] = twoFiles) {
+async function screen(width: number, theme: string, changed: ChangedFile[] = twoFiles, tall = false) {
   const page = await fixture.browser.newPage({ viewport: { width, height: 820 }, hasTouch: width < 768 });
   page.setDefaultTimeout(4000);
   const submitted: unknown[] = [];
@@ -111,6 +117,7 @@ async function screen(width: number, theme: string, changed: ChangedFile[] = two
         kind: 'line', id: 14, author: 'riley', createdAt: pr(1).createdAt, body: 'Can we also test Friday?',
         anchor: { path: 'calendar.ts', side: 'RIGHT', line: 1 }, url: pr(1).url, replies: [],
       }] :
+      op === 'file' && tall ? tallFile :
       op === 'file' ? { kind: 'split', base: 'const day = today;', current: 'const day = selected;',
         patch: '@@ -1 +1 @@\n-const day = today;\n+const day = selected;' } : { ok: true };
     await route.fulfill({ json: { result: { data } } });
@@ -326,6 +333,54 @@ it('folds a large file, hides any file, and loads diffs only as they come near',
     await page.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /file-40\.ts/ }).click();
     await expect.poll(() => loaded.includes('src/feature/file-40.ts')).toBe(true);
     await page.getByRole('region', { name: 'src/feature/file-40.ts' }).locator('.cm-mergeView').waitFor();
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 60_000);
+
+it('keeps only nearby diffs built, so switching views after reading many files stays light', async () => {
+  const many: ChangedFile[] = Array.from({ length: 30 }, (_, i) => ({
+    path: `src/feature/file-${String(i + 1).padStart(2, '0')}.ts`, status: 'modified', additions: 60, deletions: 60,
+  }));
+  const { page, errors } = await screen(1360, 'dark', many, true);
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    await page.getByRole('button', { name: 'Show unified diff' }).click();
+    const scroll = page.locator('[data-changes-scroll]');
+    const line = { name: 'Comment on new line 1', exact: true };
+    const first = page.getByRole('region', { name: 'src/feature/file-01.ts' });
+    await first.getByRole('button', line).waitFor();
+    // Read down through twenty files, a screen at a time.
+    const twentieth = await page.getByRole('region', { name: 'src/feature/file-20.ts' }).elementHandle();
+    for (let step = 0; step < 200; step++) {
+      if (await scroll.evaluate((el, target) => (target as HTMLElement).offsetTop <= el.scrollTop + 1, twentieth)) break;
+      await scroll.evaluate(el => el.scrollBy(0, 700));
+      await page.waitForTimeout(30);
+    }
+    // The file at the top of the view is the one being read.
+    const reading = await scroll.evaluate(el => [...el.querySelectorAll('section')]
+      .filter(section => section.offsetTop <= el.scrollTop + 8).at(-1)!.getAttribute('aria-label')!);
+    const read = page.getByRole('region', { name: reading, exact: true });
+    await read.getByRole('button', line).waitFor();
+    // Files well behind are dropped.
+    await expect.poll(() => first.getByRole('button', line).count()).toBe(0);
+    const built = () => page.locator('[data-changes-scroll] section:has(button[aria-label="Comment on new line 1"])').count();
+    expect(await built()).toBeLessThanOrEqual(6);
+    const handle = await read.elementHandle();
+    const place = () => scroll.evaluate((el, target) => (target as HTMLElement).offsetTop - el.scrollTop, handle);
+    const before = await place();
+    // Switch to split: the files near you rebuild, one per frame, and no others.
+    await page.getByRole('button', { name: 'Show split diff' }).click();
+    let most = 0;
+    for (let sample = 0; sample < 20; sample++) {
+      most = Math.max(most, await page.locator('.cm-mergeView').count());
+      await page.waitForTimeout(50);
+    }
+    await read.locator('.cm-mergeView').waitFor();
+    expect(most).toBeLessThanOrEqual(6);
+    // Files around it changed height, but the one you're reading stays where it was on screen.
+    expect(Math.abs(await place() - before)).toBeLessThan(2);
     expect(errors).toEqual([]);
   } finally { await page.close(); }
 }, 60_000);

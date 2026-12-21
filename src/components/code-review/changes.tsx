@@ -92,6 +92,39 @@ export function Changes(props: DiscussionProps) {
     setCurrent(path);
     setTarget(path);
   };
+  // Switching views rebuilds the files around you at new heights, and the
+  // browser's own scroll anchoring gives up when the file you're reading is
+  // rebuilt too. Keep that file where it was on screen until the heights
+  // settle, or until you scroll yourself.
+  const content = useRef<HTMLDivElement | null>(null);
+  const hold = useRef<{ path: string; offset: number; until: number } | null>(null);
+  const switchView = () => {
+    const box = scroller.current;
+    // The file at the top of the view right now. The highlighted file can lag a scroll by a frame.
+    let path: string | undefined;
+    for (const file of files) {
+      const node = sections.current.get(file.path);
+      if (box && node && node.offsetTop <= box.scrollTop + 8) path = file.path;
+    }
+    const node = path ? sections.current.get(path) : undefined;
+    if (box && path && node) hold.current = { path, offset: node.offsetTop - box.scrollTop, until: Date.now() + 1000 };
+    setSplit(!wide);
+  };
+  const release = () => { hold.current = null; };
+  useEffect(() => {
+    const inner = content.current;
+    if (!inner || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => {
+      const held = hold.current;
+      const box = scroller.current;
+      const node = held && sections.current.get(held.path);
+      if (!held || !box || !node || Date.now() > held.until) { hold.current = null; return; }
+      held.until = Date.now() + 500;
+      box.scrollTop = node.offsetTop - held.offset;
+    });
+    watch.observe(inner);
+    return () => watch.disconnect();
+  }, [files]);
   const fold = (file: ChangedFile) => hidden[file.path] ?? file.additions + file.deletions > FOLD_LINES;
 
   return <div ref={measure} className="flex h-full min-w-0 flex-col">
@@ -105,7 +138,7 @@ export function Changes(props: DiscussionProps) {
           {files.map(f => <option key={f.path} value={f.path}>{f.path}</option>)}
         </NativeSelect>}
         <div className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-          {data.local && <IconButton label={wide ? 'Show unified diff' : 'Show split diff'} onClick={() => setSplit(!wide)}>
+          {data.local && <IconButton label={wide ? 'Show unified diff' : 'Show split diff'} onClick={switchView}>
             {wide ? <List /> : <Columns2 />}
           </IconButton>}
           <IconButton label="Previous file" disabled={index === 0} onClick={() => jump(files[index - 1]?.path)}><ChevronLeft /></IconButton>
@@ -131,10 +164,10 @@ export function Changes(props: DiscussionProps) {
           })}
         </nav>}
         {/* A scrollbar that appears as files load would narrow the diffs, rewrap their lines and move everything below. */}
-        <div ref={scroller} onScroll={track} className="relative min-w-0 flex-1 overflow-auto [scrollbar-gutter:stable]" data-changes-scroll="">
-          {files.map(file => <FileSection key={file.path} {...props} file={file} wide={wide} select={select} scroller={scroller}
+        <div ref={scroller} onScroll={track} onWheel={release} onTouchMove={release} onKeyDown={release} className="relative min-w-0 flex-1 overflow-auto [scrollbar-gutter:stable]" data-changes-scroll="">
+          <div ref={content}>{files.map(file => <FileSection key={file.path} {...props} file={file} wide={wide} select={select} scroller={scroller}
             picked={file.path === target}
-            register={register} folded={fold(file)} toggle={() => setHidden(was => ({ ...was, [file.path]: !fold(file) }))} />)}
+            register={register} folded={fold(file)} toggle={() => setHidden(was => ({ ...was, [file.path]: !fold(file) }))} />)}</div>
         </div>
       </div>
     </>}
@@ -151,9 +184,9 @@ function placeholder(lines: number) {
   return Math.min(lines + 2, 24) * 20;
 }
 
-// Each side-by-side diff is two editors. Opening a long pull request would
-// start a dozen or more at once and freeze the page, so the files that come
-// near open one per frame, in the order they came near.
+// Each side-by-side diff is two editors. Opening a long pull request, or
+// switching between split and unified, would build a dozen or more at once
+// and freeze the page, so diffs open one per frame, in the order they asked.
 const waiting: (() => void)[] = [];
 let draining = false;
 function soon(open: () => void) {
@@ -168,26 +201,51 @@ function soon(open: () => void) {
   requestAnimationFrame(next);
 }
 
+/**
+ * One file. Its diff is built only while the file is within a few screens of
+ * what you're reading, and dropped again once you've scrolled well past, so a
+ * long pull request never holds more than a handful of editors. A dropped diff
+ * leaves a space of the height it had, so nothing you're reading moves.
+ */
 function FileSection({ file, folded, toggle, register, scroller, picked, ...props }: DiscussionProps & {
   file: ChangedFile; wide: boolean; select: (anchor: LineAnchor) => void; folded: boolean; toggle: () => void; picked: boolean;
   register: (path: string, node: HTMLElement | null) => void; scroller: RefObject<HTMLDivElement | null>;
 }) {
   const node = useRef<HTMLElement | null>(null);
-  // Without a way to watch the scroll, load every file at once.
-  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
-  // Load a file's diff when it comes within a few screens, and keep it.
+  const body = useRef<HTMLDivElement | null>(null);
+  const view = props.wide ? 'split' : 'unified';
+  // The view built for this file, if any. Without a way to watch the scroll, every file builds at once.
+  const [built, setBuilt] = useState<string | null>(() => typeof IntersectionObserver === 'undefined' ? view : null);
+  const [height, setHeight] = useState<number | null>(null);
+  const near = useRef(built !== null);
+  const wanted = useRef(view);
+  // Build when the file comes within a few screens, drop it when it leaves.
   useEffect(() => {
     const target = node.current;
-    if (near || !target) return;
+    if (!target || typeof IntersectionObserver === 'undefined') return;
     const watch = new IntersectionObserver(([entry]) => {
-      if (!entry?.isIntersecting) return;
-      watch.disconnect();
-      soon(() => setNear(true));
+      near.current = !!entry?.isIntersecting;
+      if (near.current) soon(() => { if (near.current) setBuilt(wanted.current); });
+      else setBuilt(null);
     }, { root: scroller.current, rootMargin: '600px 0px' });
     watch.observe(target);
     return () => watch.disconnect();
-  }, [near, scroller]);
+  }, [scroller]);
+  // A switch between split and unified rebuilds one file per frame too.
+  useEffect(() => {
+    wanted.current = view;
+    if (built !== null && built !== view) soon(() => { if (near.current) setBuilt(wanted.current); });
+  }, [view, built]);
+  // Remember the diff's height for the space it leaves.
+  useEffect(() => {
+    const target = body.current;
+    if (!target || typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(() => { if (target.offsetHeight) setHeight(target.offsetHeight); });
+    watch.observe(target);
+    return () => watch.disconnect();
+  }, [built, picked]);
   const lines = file.additions + file.deletions;
+  const open = picked || built === view;
   const label = file.oldPath ? file.oldPath + ' → ' + file.path : file.path;
   return <section ref={element => { node.current = element; register(file.path, element); }} aria-label={file.path}
     className="border-b border-border">
@@ -200,8 +258,8 @@ function FileSection({ file, folded, toggle, register, scroller, picked, ...prop
     </header>
     {folded ? <div className="px-4 py-3 text-xs text-muted-foreground">
       {lines > FOLD_LINES ? <InlineAction onClick={toggle}>Show {lines.toLocaleString()} changed lines</InlineAction> : 'Hidden'}
-    </div> : near || picked ? <FileDiff {...props} path={file.path} lines={lines} /> :
-      <div aria-hidden style={{ height: placeholder(lines) }} />}
+    </div> : open ? <div ref={body}><FileDiff {...props} path={file.path} lines={lines} /></div> :
+      <div aria-hidden style={{ height: height ?? placeholder(lines) }} />}
   </section>;
 }
 
