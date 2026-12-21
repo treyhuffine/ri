@@ -88,7 +88,7 @@ export function MobileDestination({ view, ctx, onShow, onBack, needsInput }: Mob
               </IconButton>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" sideOffset={6} className="min-w-48">
-              {MORE_VIEWS.filter((v) => v !== 'results' || ctx.hasResults).map((v) => {
+              {MORE_VIEWS.filter((v) => v === 'review' ? !!ctx.review : v !== 'results' || ctx.hasResults).map((v) => {
                 const Icon = VIEW_ICONS[v];
                 return (
                   <MenuAction kind="menu" key={v} onClick={() => onShow(v)}>

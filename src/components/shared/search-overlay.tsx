@@ -33,6 +33,7 @@ import { useStartSkill } from '@/hooks/use-start-skill';
 import { closeTaskBoard, openBoard } from '@/lib/client/task-board';
 import { openScratchpad, showDeckBeside, useScratchpadAvailable } from '@/components/scratchpad/scratchpad-host';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
+import { openCodeReview } from '@/lib/client/code-review';
 import { closeCalendarModal, openCalendarModal } from '@/lib/client/calendar-modal';
 import { openResultsModal } from '@/lib/client/results-modal';
 import { appPlaces } from '@/components/apps/app-places';
@@ -198,6 +199,12 @@ export function SearchOverlay() {
       case 'open-task-board':
         setOpen(false);
         openBoard({ view: cmd.id === 'open-task-board' ? 'tasks' : 'activity' });
+        break;
+      case 'open-code-review':
+        setOpen(false);
+        closeTaskBoard();
+        closeCalendarModal();
+        openCodeReview();
         break;
       case 'open-calendar':
         setOpen(false);

@@ -48,6 +48,8 @@ export function MobileLayout() {
       return <SkillView skillRef={skillRef} onBack={goHome} assumeNarrow />;
     }
     switch (mobileTab) {
+      case 'review':
+        return <ContentPanel panelId="a" mobileTab={team ? 'chat' : 'review'} />;
       case 'chat':
         return <ContentPanel panelId="a" mobileTab="chat" />;
       case 'tasks':

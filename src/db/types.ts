@@ -4,7 +4,7 @@
 import type { InferSelectModel, InferInsertModel } from 'drizzle-orm';
 import type { HarnessId } from '@/lib/harness/registry';
 import type {
-  userState, scratchpad, executionScratchpads, messageScratchpads, harnessSettings, harnessOperations, areas, stream, tasks, taskCompletions, taskStatusChanges, notes, decks, apiKeys, home, devices, deviceGrants, members, teamGrants, teamConnections, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks,
+  pullRequests, pullRequestChats, userState, scratchpad, executionScratchpads, messageScratchpads, harnessSettings, harnessOperations, areas, stream, tasks, taskCompletions, taskStatusChanges, notes, decks, apiKeys, home, devices, deviceGrants, members, teamGrants, teamConnections, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks,
   teamActivity, memberPreferences, memberChatViews, memberExecutionViews, workspaces, referenceFolders, executions, executionTasks, executionReviews, chatSessions, externalSessionImports, chatEvents, queuedMessages, chatRefs, agentCoordinationRequests, agentCoordinationDeliveries,
   triggers, runs, previewTargets, entityVersions, workResults, workResultTasks, workResultDecisions, workResultAiReviews,
   notificationChannels, webPushSubscriptions, notificationDeliveries,
@@ -410,6 +410,8 @@ export type UpdatePreviewTargetInput = Partial<Omit<CreatePreviewTargetInput, 'c
 
 // ─── Chat Sessions ────────────────────────────────────────────
 
+export type PullRequestRecord = InferSelectModel<typeof pullRequests>;
+export type PullRequestChatRecord = InferSelectModel<typeof pullRequestChats>;
 export type ChatSessionRecord = InferSelectModel<typeof chatSessions>;
 export type CreateChatSessionInput = PolicyOptional<Omit<InferInsertModel<typeof chatSessions>, 'id'>, 'status' | 'permissionMode'>;
 export type UpdateChatSessionInput = Partial<Omit<CreateChatSessionInput, 'startedAt'>>;

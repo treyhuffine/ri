@@ -35,6 +35,7 @@ import { evaluationChatInputSchema } from '@/lib/plugins/evaluation-contract';
 import { accountEvaluationCatalog, accountEvaluationRpc, accountRpcSchema, endAccountEvaluation, launchAccountEvaluation } from '@/lib/server/operations/plugins/account-evaluation';
 import { MAX_WORK_DAYS, getWorkRange, saveWorkReport } from '@/lib/work/service';
 import { ONBOARDING_REPLY_MAX, ONBOARDING_STEPS } from '@/lib/onboarding/progress';
+import { codeReviewRouter } from './code-review-router';
 import { resultsRouter } from './results-router';
 import { spacesRouter } from '@/lib/spaces/router';
 import { completeSharedTask, transitionSharedTask, updateTaskWithShared } from '@/lib/spaces/commands';
@@ -120,6 +121,7 @@ export const appRouter = router({
   integrationSources: integrationSourcesRouter,
   ...internalRouters,
   results: resultsRouter,
+  codeReview: codeReviewRouter,
   // A personal home's teams (docs/homes-spec.md §9.3, P7).
   spaces: spacesRouter,
   // How the client reaches the server: every signed-in caller's, a team's members included.

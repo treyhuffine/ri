@@ -1,0 +1,304 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { sanitizeChildEnv } from '@/lib/utils/sanitize-child-env';
+import { untraced } from '@/lib/utils/untraced';
+import { githubPullUrl } from '../remote';
+import { classifyRollupItem, mapReviewDecision } from '../pr-mergeable';
+import type { PullRequestRecord } from '@/db/types';
+import type { PullSummary, PullDetails, Section, ReviewAction, LineAnchor, DiscussionThread } from './types';
+
+const execute = promisify(execFile);
+export type Address = { repo: string; number: number };
+
+/** What a failed gh call means for the person, from its error output. */
+function ghFailure(stderr: string | undefined, code?: string) {
+  if (code === 'ENOENT') return new Error('Install GitHub CLI on your Home computer, then run gh auth login.');
+  if (/auth login|not logged|bad credentials|authentication failed|HTTP 401/i.test(stderr ?? '')) {
+    return new Error('Run gh auth login on your Home computer to connect GitHub.');
+  }
+  if (/HTTP 404|Could not resolve to a/i.test(stderr ?? '')) return new Error('GitHub could not find this pull request. Check the link and account access.');
+  if (/rate limit/i.test(stderr ?? '')) return new Error('GitHub’s rate limit was reached. Try again later.');
+  // execFile's error.message includes the command and possibly review text.
+  return new Error(stderr?.trim().split('\n')[0]?.slice(0, 300) || 'Could not reach GitHub. Try again.');
+}
+
+/**
+ * Run gh. With `partial`, a GraphQL answer that carries data comes back even
+ * though gh exits nonzero on any error in it, so the caller can keep the
+ * rest (see `graphql`).
+ */
+export async function gh(args: string[], { partial = false } = {}) {
+  try {
+    const { stdout } = await execute(untraced('gh'), args, {
+      env: sanitizeChildEnv({ GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_PAGER: 'cat' }),
+      timeout: 30000, maxBuffer: 16 * 1024 * 1024,
+    });
+    return stdout;
+  } catch (error) {
+    const { code, stderr, stdout } = error as { code?: string; stderr?: string; stdout?: string };
+    // gh reports HTTP 304 with a non-zero exit even for a successful revalidation.
+    if (args.includes('--include') && stderr?.trim() === 'gh: HTTP 304') return 'HTTP/2.0 304 Not Modified\r\n\r\n';
+    if (partial && stdout) {
+      try {
+        if (JSON.parse(stdout)?.data) return stdout;
+      } catch {
+        // Not a GraphQL answer: an HTTP failure, classified below.
+      }
+    }
+    throw ghFailure(stderr, code);
+  }
+}
+
+export async function account() {
+  const login = (await gh(['auth', 'status', '--active', '--hostname', 'github.com', '--json', 'hosts',
+    '--jq', '.hosts["github.com"][] | select(.active) | .login'])).trim();
+  if (!login || login === 'null') throw new Error('Run gh auth login on your Home computer to connect GitHub.');
+  return login.toLowerCase();
+}
+
+type GraphqlError = { message?: string; path?: (string | number)[] };
+
+/**
+ * An organization that requires SSO hides its pull requests from a token
+ * that isn't authorized for it, and so can an IP allow list. GitHub still
+ * answers the rest of a search, with a null node and an error for each hidden
+ * one, which `search` skips. Any other error fails the read.
+ */
+export function hiddenSearchResult(error: GraphqlError) {
+  return error.path?.[0] === 'search' && error.path[1] === 'nodes' && typeof error.path[2] === 'number';
+}
+
+async function graphql<T>(viewer: string, query: string, args: string[]) {
+  const { data, errors } = JSON.parse(await gh(['api', 'graphql', '-f', 'query=' + query, ...args], { partial: true })) as
+    { data?: { viewer?: { login?: string } }; errors?: GraphqlError[] };
+  const failed = errors?.find(error => !hiddenSearchResult(error));
+  if (failed) throw ghFailure('gh: ' + (failed.message ?? 'GitHub could not answer.'));
+  if (data?.viewer?.login?.toLowerCase() !== viewer) throw new Error('GitHub account or access changed. Reopen Code review.');
+  return data as T;
+}
+
+const searchQuery = `query($q:String!, $cursor:String) {
+  viewer { login }
+  search(query:$q, type:ISSUE, first:100, after:$cursor) {
+    pageInfo { endCursor hasNextPage }
+    nodes { ... on PullRequest {
+      repository { nameWithOwner } number title author { login } updatedAt state isDraft
+      headRefName baseRefName headRefOid baseRefOid additions deletions reviewDecision
+    } }
+  }
+}`;
+
+type Check = { name?: string; context?: string; detailsUrl?: string; targetUrl?: string; state?: string; status?: string; conclusion?: string };
+type Commits = { nodes: { commit: { statusCheckRollup: { state: string; contexts: { nodes: Check[] } } | null } }[] };
+type SearchRow = {
+  repository: { nameWithOwner: string }; number: number; title: string; author: { login: string } | null;
+  updatedAt: string; state: PullSummary['state']; isDraft: boolean; headRefName: string; baseRefName: string;
+  headRefOid: string; baseRefOid: string; additions: number; deletions: number; reviewDecision?: string;
+};
+type Search = { search: { nodes: SearchRow[]; pageInfo: { hasNextPage: boolean; endCursor: string } } };
+
+export async function search(viewer: string, section: Section) {
+  const rows: PullSummary[] = [];
+  let cursor = '';
+  const q = 'is:pr is:open sort:updated-desc ' + (section === 'authored' ? 'author:@me' : 'review-requested:@me');
+  do {
+    const { search: page } = await graphql<Search>(viewer, searchQuery, ['-f', 'q=' + q, ...(cursor ? ['-f', 'cursor=' + cursor] : [])]);
+    for (const pr of page.nodes) {
+      if (!pr?.repository) continue;
+      const repo = pr.repository.nameWithOwner;
+      rows.push({
+        repo, number: pr.number, url: githubPullUrl(repo, pr.number), title: pr.title, author: pr.author?.login ?? 'ghost',
+        updatedAt: pr.updatedAt, state: pr.state, draft: pr.isDraft, head: pr.headRefName, base: pr.baseRefName,
+        headSha: pr.headRefOid, baseSha: pr.baseRefOid, additions: pr.additions, deletions: pr.deletions,
+        decision: mapReviewDecision(pr.reviewDecision), checks: null,
+      });
+    }
+    cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : '';
+  } while (cursor && rows.length < 1000);
+  return rows;
+}
+
+export const endpoint = (ref: Address) => `repos/${ref.repo}/pulls/${ref.number}`;
+
+async function readPull(ref: Address, previous?: PullRequestRecord) {
+  const headers = previous?.etag && previous.details ? ['-H', 'If-None-Match: ' + previous.etag] : [];
+  const response = await gh(['api', endpoint(ref), '--include', ...headers]);
+  const split = response.search(/\r?\n\r?\n/);
+  const meta = response.slice(0, split);
+  if (/^HTTP\/\S+ 304/.test(response) && previous?.details) {
+    return { summary: previous.summary, details: previous.details, etag: previous.etag };
+  }
+  const pr = JSON.parse(response.slice(split).trim());
+  const repo = pr.base.repo.full_name;
+  if (repo.toLowerCase() !== ref.repo.toLowerCase() || pr.number !== ref.number) {
+    throw new Error('This repository moved. Open the new pull request link.');
+  }
+  const summary: PullSummary = {
+    repo, number: pr.number, url: githubPullUrl(repo, pr.number), title: pr.title, author: pr.user?.login ?? 'ghost',
+    updatedAt: pr.updated_at, state: pr.merged ? 'MERGED' : pr.state.toUpperCase(), draft: !!pr.draft,
+    head: pr.head.ref, base: pr.base.ref, headSha: pr.head.sha, baseSha: pr.base.sha,
+    additions: pr.additions, deletions: pr.deletions, decision: null, checks: null,
+  };
+  const details: PullDetails = {
+    nodeId: pr.node_id, body: pr.body ?? '', createdAt: pr.created_at, changedFiles: pr.changed_files,
+    labels: pr.labels.map((l: { name: string }) => l.name),
+    reviewers: [...pr.requested_reviewers.map((r: { login: string }) => r.login),
+      ...pr.requested_teams.map((t: { slug: string }) => t.slug)].map(name => ({ name, state: 'REQUESTED' })),
+    runs: [], mergeable: 'UNKNOWN', mergeMethods: [], canUpdate: false,
+  };
+  return { summary, details, etag: meta.match(/^etag:\s*(.+)$/im)?.[1].trim() ?? null };
+}
+
+// A PR's entity tag need not change when a workflow finishes. Always read
+// the live review decision, merge permissions and check rollup separately.
+const statusQuery = `query($o:String!, $r:String!, $n:Int!) {
+  viewer { login }
+  repository(owner:$o,name:$r) {
+    viewerPermission squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed
+    pullRequest(number:$n) {
+      headRefOid baseRefOid viewerCanUpdate mergeable reviewDecision
+      latestReviews(first:100) { nodes { author { login } state } }
+      commits(last:1) { nodes { commit { statusCheckRollup {
+        state contexts(first:100) { nodes {
+          ...on CheckRun { name status conclusion detailsUrl }
+          ...on StatusContext { context state targetUrl }
+        } }
+      } } } }
+    }
+  }
+}`;
+type Repository = {
+  viewerPermission: string; squashMergeAllowed: boolean; mergeCommitAllowed: boolean; rebaseMergeAllowed: boolean;
+  pullRequest: { headRefOid: string; baseRefOid: string; viewerCanUpdate: boolean; mergeable: string; reviewDecision?: string;
+    latestReviews: { nodes: { author: { login: string } | null; state: string }[] }; commits: Commits };
+};
+
+export async function fetchPull(viewer: string, ref: Address, previous?: PullRequestRecord) {
+  const [owner, name] = ref.repo.split('/');
+  const [{ summary, details, etag }, { repository }] = await Promise.all([
+    readPull(ref, previous), graphql<{ repository: Repository }>(viewer, statusQuery,
+      ['-f', 'o=' + owner, '-f', 'r=' + name, '-F', 'n=' + ref.number]),
+  ]);
+  const pr = repository?.pullRequest;
+  if (!pr || pr.headRefOid !== summary.headSha || pr.baseRefOid !== summary.baseSha) {
+    throw new Error('The pull request changed while loading. Refresh to see the latest version.');
+  }
+  const rollup = pr.commits.nodes[0]?.commit.statusCheckRollup;
+  summary.checks = rollup?.state ?? null;
+  summary.decision = mapReviewDecision(pr.reviewDecision);
+  details.runs = (rollup?.contexts.nodes ?? []).map(run => {
+    const url = run.detailsUrl ?? run.targetUrl;
+    return { name: run.name ?? run.context ?? 'Check', state: classifyRollupItem(run), url: url && /^https?:\/\//i.test(url) ? url : null };
+  });
+  details.canUpdate = pr.viewerCanUpdate;
+  details.mergeable = pr.mergeable;
+  details.mergeMethods = [];
+  if (['ADMIN', 'MAINTAIN', 'WRITE'].includes(repository.viewerPermission)) {
+    if (repository.squashMergeAllowed) details.mergeMethods.push('squash');
+    if (repository.mergeCommitAllowed) details.mergeMethods.push('merge');
+    if (repository.rebaseMergeAllowed) details.mergeMethods.push('rebase');
+  }
+  const requested = details.reviewers.filter(r => r.state === 'REQUESTED');
+  details.reviewers = [...requested, ...pr.latestReviews.nodes.flatMap(r =>
+    r.author && r.state !== 'REQUESTED' && !requested.some(p => p.name === r.author?.login) ? [{ name: r.author.login, state: r.state }] : [])];
+  return { summary, details, etag };
+}
+
+export interface ReviewInput extends Address {
+  viewer: string;
+  headSha: string;
+  baseSha: string;
+  base: string;
+  action: ReviewAction;
+  body?: string;
+  method?: PullDetails['mergeMethods'][number];
+  anchor?: LineAnchor;
+  replyTo?: number;
+}
+
+export async function submitReview(input: ReviewInput) {
+  const { viewer, action, method, body, headSha, baseSha } = input;
+  const { summary, details } = await fetchPull(viewer, input);
+  if (summary.base !== input.base || summary.headSha !== headSha || summary.baseSha !== baseSha) {
+    throw new Error('This pull request changed. Refresh and review it again.');
+  }
+  if (action === 'DISCUSS' || action === 'LINE' || action === 'REPLY') {
+    if (!body?.trim()) throw new Error('Write a comment first.');
+    const args = ['api', '-X', 'POST'];
+    const comments = endpoint(input) + '/comments';
+    if (action === 'LINE') {
+      const anchor = input.anchor;
+      if (!anchor) throw new Error('Choose a line to comment on.');
+      args.push(comments, '-f', 'commit_id=' + headSha, '-f', 'path=' + anchor.path,
+        '-F', 'line=' + anchor.line, '-f', 'side=' + anchor.side);
+    } else if (action === 'REPLY') {
+      if (!input.replyTo) throw new Error('Choose a thread to reply to.');
+      args.push(comments + '/' + input.replyTo + '/replies');
+    } else args.push(issues(input));
+    await gh([...args, '-f', 'body=' + body.trim()]);
+    return;
+  }
+  if (summary.state !== 'OPEN') throw new Error('This pull request is no longer open.');
+  if (action === 'READY') {
+    if (!summary.draft || !details.canUpdate) throw new Error('This draft cannot be marked ready.');
+    await gh(['api', 'graphql', '-f', 'query=mutation($id:ID!){ markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id}} }', '-f', 'id=' + details.nodeId]);
+  } else if (action === 'MERGE') {
+    if (summary.draft || !method || !details.mergeMethods.includes(method) || details.mergeable === 'CONFLICTING') {
+      throw new Error('This pull request cannot be merged with that method.');
+    }
+    const result = JSON.parse(await gh(['api', '-X', 'PUT', endpoint(input) + '/merge', '-f', 'sha=' + headSha, '-f', 'merge_method=' + method]));
+    if (!result.merged) throw new Error(result.message || 'GitHub could not merge this pull request.');
+  } else {
+    if (action === 'APPROVE' && summary.draft) throw new Error('This pull request is now a draft.');
+    if (action !== 'COMMENT' && summary.author.toLowerCase() === viewer) throw new Error('You can only comment on your own pull request.');
+    if (action !== 'APPROVE' && !body?.trim()) throw new Error('Write a review first.');
+    await gh(['api', '-X', 'POST', endpoint(input) + '/reviews', '-f', 'commit_id=' + headSha, '-f', 'event=' + action,
+      ...(body?.trim() ? ['-f', 'body=' + body.trim()] : [])]);
+  }
+}
+
+type CommentRow = {
+  id: number; user: { login: string } | null; body?: string; html_url: string;
+  created_at: string; submitted_at?: string; state?: string;
+  in_reply_to_id?: number; path?: string; line?: number; original_line?: number; side?: LineAnchor['side'];
+};
+
+const issues = (ref: Address) => `repos/${ref.repo}/issues/${ref.number}/comments`;
+
+/** GitHub stores conversation comments, reviews and line threads separately.
+ * Keep replies with their root even across page boundaries. */
+export async function discussion(ref: Address) {
+  const read = async (route: string): Promise<CommentRow[]> => {
+    const pages: CommentRow[][] = JSON.parse(await gh(['api', route + '?per_page=100', '--paginate', '--slurp']));
+    return pages.flat();
+  };
+  const [comments, reviews, lines] = await Promise.all([
+    read(issues(ref)), read(endpoint(ref) + '/reviews'), read(endpoint(ref) + '/comments'),
+  ]);
+  const post = (row: CommentRow) => ({
+    id: row.id, author: row.user?.login ?? 'ghost', body: row.body ?? '',
+    url: row.html_url, createdAt: row.submitted_at ?? row.created_at,
+  });
+  const threads: DiscussionThread[] = [
+    ...comments.map(row => ({ ...post(row), kind: 'comment' as const, replies: [] })),
+    ...reviews.filter(row => row.body && row.submitted_at).map(row => ({
+      ...post(row), kind: 'review' as const, state: row.state, replies: [],
+    })),
+  ];
+  const roots = new Map<number, DiscussionThread>();
+  for (const row of lines) {
+    if (row.in_reply_to_id) continue;
+    const line = row.line ?? row.original_line;
+    const anchor = row.path && line && row.side ? { path: row.path, side: row.side, line } : undefined;
+    const thread: DiscussionThread = { ...post(row), kind: 'line', anchor, outdated: !row.line, replies: [] };
+    roots.set(row.id, thread);
+    threads.push(thread);
+  }
+  for (const row of lines) {
+    if (!row.in_reply_to_id) continue;
+    const root = roots.get(row.in_reply_to_id);
+    if (root) root.replies.push(post(row));
+    else threads.push({ ...post(row), kind: 'comment', replies: [] });
+  }
+  return threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}

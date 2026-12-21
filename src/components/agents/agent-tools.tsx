@@ -2,12 +2,14 @@
 
 import { SegmentedRoot, SegmentedList, SegmentedPanel } from '@/components/system/segmented-control';
 
+import { ReviewTool } from '@/components/code-review/review-tool';
+import { useHomeStorageScope } from '@/components/home/home-context';
 import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useState, type ReactNode } from 'react';
-import { AppWindow, CornerDownRight, FolderTree, MessagesSquare, Settings2, X, type LucideIcon } from 'lucide-react';
+import { AppWindow, CornerDownRight, FolderTree, GitPullRequest, MessagesSquare, Settings2, X, type LucideIcon } from 'lucide-react';
 import { useStartedSummary } from '@/hooks/use-started-chats';
 import { StartedChatsView } from '@/components/executions/workbench/started-chats-view';
 import type { WorkspaceRecord } from '@/db/types';
@@ -28,8 +30,8 @@ import { AgentBesideChat, BesideChatTabLabel } from './agent-beside-chat';
  * as in an execution (docs/agents-view-spec.md §10).
  */
 /** The tabs to show: Started chats once the main chat has started one, or while it's the tab on screen. */
-export function agentToolTabs(hasStarted: boolean, current: AgentTab) {
-  return AGENT_TOOL_TABS.filter((t) => t.id !== 'started' || hasStarted || current === 'started');
+export function agentToolTabs(hasStarted: boolean, current: AgentTab, canReview: boolean) {
+  return AGENT_TOOL_TABS.filter((t) => t.id === 'review' ? canReview : t.id !== 'started' || hasStarted || current === 'started');
 }
 
 export const AGENT_TOOL_TABS: ReadonlyArray<{ id: AgentTab; label: string; Icon: LucideIcon }> = [
@@ -39,6 +41,7 @@ export const AGENT_TOOL_TABS: ReadonlyArray<{ id: AgentTab; label: string; Icon:
   { id: 'started', label: 'Started chats', Icon: CornerDownRight },
   { id: 'files', label: 'Files', Icon: FolderTree },
   { id: 'preview', label: 'Preview', Icon: AppWindow },
+  { id: 'review', label: 'Code review', Icon: GitPullRequest },
   { id: 'setup', label: 'Setup', Icon: Settings2 },
 ];
 
@@ -69,6 +72,7 @@ export function AgentTools({
   workspace,
   tab,
   onSelectTab,
+  onAsk,
   file,
   chat,
   panel,
@@ -76,6 +80,7 @@ export function AgentTools({
   workspace: WorkspaceRecord;
   tab: AgentTab;
   onSelectTab: (tab: AgentTab) => void;
+  onAsk: (url: string) => void;
   /** The file beside the main chat: its surface, whether its tab is in front, and how to bring it there. */
   file?: { host: string; active: boolean; onShow: () => void } | null;
   /** The chat beside the main chat. */
@@ -89,7 +94,7 @@ export function AgentTools({
   const fileActive = !!file?.active && !chatActive;
   const toolActive = !fileActive && !chatActive;
   const started = useStartedSummary({ workspaceId: workspace.id });
-  const tabs = agentToolTabs(started.count > 0, tab);
+  const tabs = agentToolTabs(started.count > 0, tab, !useHomeStorageScope());
 
   return (
     <SegmentedRoot asChild mode="tabs" value={toolActive ? tab : null} onChange={onSelectTab}>
@@ -154,7 +159,7 @@ export function AgentTools({
           />
         </div>
         <div className="flex-1 min-h-0 relative">
-          <AgentToolPanels workspace={workspace} tab={tab} onSelectTab={onSelectTab} />
+          <AgentToolPanels workspace={workspace} tab={tab} onSelectTab={onSelectTab} onAsk={onAsk} toolActive={toolActive} />
           {/* Mounted while there's a file, like a visited tab, so a PDF keeps its page behind another tab. */}
           {file && (
             <div
@@ -203,6 +208,8 @@ export function AgentToolPanels({
   tab,
   onSelectTab,
   startedInChats = false,
+  toolActive = true,
+  onAsk,
 }: {
   workspace: WorkspaceRecord;
   /** The tab in front, or null while the main chat is. */
@@ -210,7 +217,10 @@ export function AgentToolPanels({
   onSelectTab: (tab: AgentTab) => void;
   /** Started chats is a filter in Chats rather than a tab (one-pane mode). */
   startedInChats?: boolean;
+  toolActive?: boolean;
+  onAsk: (url: string) => void;
 }) {
+  const canReview = !useHomeStorageScope();
   const shown = startedInChats && tab === 'started' ? 'overview' : tab;
   // Every tab the user has opened in this agent, the current one included.
   // Derived during render, so a tab that arrives through the URL mounts
@@ -234,6 +244,8 @@ export function AgentToolPanels({
         return <AgentFiles workspace={workspace} />;
       case 'preview':
         return <AgentPreview workspace={workspace} active={tab === 'preview'} onOpenSetup={() => onSelectTab('setup')} />;
+      case 'review':
+        return canReview ? <ReviewTool scope={'agent:' + workspace.id} active={toolActive && tab === id} onAsk={onAsk} /> : null;
       case 'setup':
         return <AgentSetup workspace={workspace} />;
     }

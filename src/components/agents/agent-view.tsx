@@ -24,7 +24,8 @@ import { useWorkbenchHotkeys } from '@/components/executions/workbench/use-workb
 import { useMainChat } from '@/hooks/use-main-chat';
 import { useAgentChatPlace } from '@/lib/client/agent-chat-place';
 import { routeAgentChat } from '@/lib/client/agent-chat-routing';
-import { hasWorkbenchView } from '@/components/executions/workbench/view-request';
+import { referencePull } from '@/lib/client/code-review';
+import { hasWorkbenchView, useWorkbenchViewRequests } from '@/components/executions/workbench/view-request';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
 import { useBesidePreview, useBesideRegion } from '@/components/chat-ui/artifacts/artifact-preview-provider';
@@ -112,7 +113,8 @@ export function AgentView({
   const navigation = useWorkNavigation();
   const activity = useWorkActivity();
   const { openAgent, goHome } = navigation;
-  const storageId = homeStorageIdentity(workspaceId, useHomeStorageScope());
+  const homeScope = useHomeStorageScope();
+  const storageId = homeStorageIdentity(workspaceId, homeScope);
 
   // The chat beside the main chat: where the view can keep one, there's
   // room for two panes, and chats are set to open beside.
@@ -130,7 +132,8 @@ export function AgentView({
     () => readLastAgentTab(storageId),
     () => DEFAULT_AGENT_TAB,
   );
-  const activeTab = tab ?? lastTab;
+  const selectedTab = tab ?? lastTab;
+  const activeTab = homeScope && selectedTab === 'review' ? DEFAULT_AGENT_TAB : selectedTab;
 
   // A file or a chat opened from the main chat shows in the tools as one
   // more tab, in front until another tab is picked (here or through the
@@ -239,6 +242,16 @@ export function AgentView({
     openTools();
     selectTab(next);
   }, [openTools, selectTab]);
+  useWorkbenchViewRequests(!homeScope && width ? 'agent:' + workspaceId : null, ({ view }) => {
+    if (view !== 'review') return;
+    if (narrow) selectPane('review');
+    else showToolFromBox('review');
+  });
+  const askAgent = (url: string) => {
+    if (narrow) selectPane('chat');
+    else if (shape.maximized) dispatch({ type: 'toggleMaximize' });
+    referencePull(url, () => rootRef.current);
+  };
   const showFileFromBox = useCallback(() => {
     openTools();
     bring('file');
@@ -369,6 +382,7 @@ export function AgentView({
       key={workspace.id}
       workspace={workspace}
       tab={activeTab}
+      onAsk={askAgent}
       onSelectTab={selectTab}
       file={{ host: besideHost, active: fileActive, onShow: showFile }}
       chat={chatTab}
@@ -417,6 +431,7 @@ export function AgentView({
               workspace={workspace}
               tab={onChat ? null : activeTab}
               onSelectTab={selectTab}
+              onAsk={askAgent}
               startedInChats
             />
           </div>

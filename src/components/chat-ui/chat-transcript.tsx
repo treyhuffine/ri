@@ -221,7 +221,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
 
   return (
     <BackgroundTasksByCallContext.Provider value={taskByCall}>
-    <Conversation className="flex-1 min-h-0" initial="instant">
+    <Conversation data-chat-links="" className="flex-1 min-h-0" initial="instant">
       <ConversationContent className="gap-3 px-3.5 pt-3 pb-6 sm:px-5 sm:pt-4 sm:pb-8 max-w-3xl mx-auto" scrollClassName={scrollClassName}>
         <OpenAtLatest sessionId={session.id} ready={!isLoading} />
         <ScrollUpPager

@@ -1,5 +1,6 @@
 'use client';
 
+import { ReviewTool, type ReviewToolProps } from '@/components/code-review/review-tool';
 import type { FileHistoryEntry } from '@/hooks/use-file-history';
 import { ReferencesPane, type EntityChipInsert } from '../references-pane';
 import { ScratchpadPane } from '../scratchpad-pane';
@@ -35,6 +36,7 @@ export interface WorkbenchViewContext {
   onSelectResult: (resultId: string | null) => void;
   /** Results is listed: handoffs are on, or this chat made some. */
   hasResults: boolean;
+  review?: Omit<ReviewToolProps, 'active'>;
   fileHistory: FileHistoryEntry[];
   onReferenceInChat: (relativePath: string) => void;
   onInsertChip: (attrs: EntityChipInsert) => void;
@@ -108,6 +110,8 @@ export function WorkbenchViewBody({ view, ctx, active = true }: { view: PanelVie
           onReferenceInChat={ctx.onReferenceInChat}
         />
       );
+    case 'review':
+      return ctx.review ? <ReviewTool key={ctx.worktreeId} {...ctx.review} active={active} /> : null;
     case 'results':
       // Every tab of a chat shares its results, as it does its files. A file
       // in one opens beside the chat, like the chat's own.

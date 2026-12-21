@@ -32,6 +32,7 @@ beforeAll(async () => {
       '@/components/chat/main-chat-history-menu': `export const MainChatHistoryMenu=()=>null;`,
       '@/components/chat-ui/chat-menu': `export const ChatMenu=()=>null;`,
       '@/components/chat-ui/read-state-button': `export const ReadStateButton=()=>null;`,
+      '@/components/code-review/review-tool': `export const ReviewTool=()=>null;`,
       './agent-tools-box': `export const AgentToolsBox=()=>null;`,
       './agent-beside-chat': `export const AgentBesideChat=()=>null;export const BesideChatTabLabel=()=>null;`,
       '@/components/chat/harness-chat': `import React from 'react';export const HarnessChat=()=> <div>Start a conversation</div>;export const HarnessChatSession=({sessionId,onSwitchProvider})=><section><div>Conversation {sessionId}</div><button onClick={()=>onSwitchProvider({harness:'codex',model:'fixture-codex'})}>Switch model</button></section>;`,
