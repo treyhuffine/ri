@@ -81,7 +81,7 @@ function upstream(authState: AuthenticationState): Awaited<ReturnType<typeof res
   return {
     providerType: 'opencode', binary: { installed: true }, source: 'filesystem', options: [],
     authState, hasConfiguredUpstream: authState === 'connected', hasSubscription: false, hasApiKey: false,
-    hasBedrock: false, apiKeyVar: null, checkedAt: new Date().toISOString(), revision: 1, needsSignIn: false,
+    hasBedrock: false, apiKeyVar: null, checkedAt: new Date().toISOString(), revision: 1,
   };
 }
 

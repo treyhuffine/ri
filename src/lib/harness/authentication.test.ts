@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getProvider, clearBinaryCache } from '@agentex/agent';
 import { readHarnessAuthentication, clearHarnessAuthenticationCache } from './authentication';
 import { HARNESS_REGISTRY, type HarnessId } from './registry';
+import { resolveHarnessAuth } from './runtime';
 import { POST } from '@/lib/server/operations/harness/auth';
 
 const fixture = vi.hoisted(() => ({ relevant: new Set<string>(), cursorKey: null as string | null }));
@@ -224,6 +225,18 @@ describe('sharing, ordering and relevant warnings', () => {
     fs.writeFileSync(gate, '');
     expect(await old).toMatchObject({ authState: 'connected', revision: connected.revision });
     expect(fake.count()).toBe(3);
+  });
+  it('shares device evidence while the Home checks current work on every read', async () => {
+    const fake = cli('claude', claude(false), 1);
+    const report = await resolveHarnessAuth('claude');
+    expect(report.authState).toBe('disconnected');
+    expect(report).not.toHaveProperty('needsSignIn');
+    expect(await readHarnessAuthentication('claude')).toMatchObject({ revision: report.revision, needsSignIn: false });
+    fixture.relevant.add('claude');
+    expect(await readHarnessAuthentication('claude')).toMatchObject({ revision: report.revision, needsSignIn: true });
+    fixture.relevant.delete('claude');
+    expect(await readHarnessAuthentication('claude')).toMatchObject({ revision: report.revision, needsSignIn: false });
+    expect(fake.count()).toBe(1);
   });
   it('leaves a never-used installation in Models, but remembers a confirmed connection loss', async () => {
     const fake = cli('claude', claude(false), 1);
