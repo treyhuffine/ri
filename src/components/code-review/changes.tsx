@@ -95,7 +95,7 @@ export function Changes(props: DiscussionProps) {
   // Switching views rebuilds the files around you at new heights, and the
   // browser's own scroll anchoring gives up when the file you're reading is
   // rebuilt too. Keep that file where it was on screen until the heights
-  // settle, or until you scroll yourself.
+  // settle, or until you scroll yourself (wheel, touch, keys or the scrollbar).
   const content = useRef<HTMLDivElement | null>(null);
   const hold = useRef<{ path: string; offset: number; until: number } | null>(null);
   const switchView = () => {
@@ -164,7 +164,7 @@ export function Changes(props: DiscussionProps) {
           })}
         </nav>}
         {/* A scrollbar that appears as files load would narrow the diffs, rewrap their lines and move everything below. */}
-        <div ref={scroller} onScroll={track} onWheel={release} onTouchMove={release} onKeyDown={release} className="relative min-w-0 flex-1 overflow-auto [scrollbar-gutter:stable]" data-changes-scroll="">
+        <div ref={scroller} onScroll={track} onWheel={release} onTouchMove={release} onKeyDown={release} onPointerDown={release} className="relative min-w-0 flex-1 overflow-auto [scrollbar-gutter:stable]" data-changes-scroll="">
           <div ref={content}>{files.map(file => <FileSection key={file.path} {...props} file={file} wide={wide} select={select} scroller={scroller}
             picked={file.path === target}
             register={register} folded={fold(file)} toggle={() => setHidden(was => ({ ...was, [file.path]: !fold(file) }))} />)}</div>
