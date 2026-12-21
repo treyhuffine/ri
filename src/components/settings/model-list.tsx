@@ -9,7 +9,7 @@ import { useExecutionRuntimeScope } from '@/components/home/execution-runtime-co
 
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronRight, Loader2, MessageSquarePlus, Settings2, X } from 'lucide-react';
+import { Check, ChevronRight, Loader2, MessageSquarePlus, RefreshCw, Settings2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { PROVIDERS, findProvider, type ModelOption, type ProviderId } from '@/lib/harness/options';
 import { useHarnessConnection } from '@/hooks/use-harness-connection';
@@ -112,17 +112,19 @@ function ProviderGroup({
   selectionOnly?: boolean;
 }) {
   const { connection } = useHarnessConnection(providerId);
-  const { models } = useHarnessModels(providerId);
+  const loadModels = connection.connected || providerId === selected.harness;
+  const { models } = useHarnessModels(providerId, { enabled: loadModels });
   // Bundled models we ship auto-join the allowlist on upgrade (see
   // reconcileEnabledModels), so a new default sits in the main list, not behind
   // this drawer. The drawer still backs everything the *provider* discovers
   // beyond our curated set — those stay one click away instead of one settings
   // trip away — plus typing in an exact model id.
-  const catalog = useHarnessModels(providerId, { catalog: true });
+  const catalog = useHarnessModels(providerId, { catalog: true, enabled: loadModels });
   const save = useSaveHarnessModels();
   const removeCustom = useRemoveCustomModel();
   const queryClient = useQueryClient();
   const [showMore, setShowMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const connected = connection.connected;
   const provider = findProvider(providerId)!;
   // Pinned ids sort above the catalog: they are the one part of this list the
@@ -203,6 +205,17 @@ function ProviderGroup({
           </Tip>
         )}
         <ConnectionBadge harness={providerId} className="ml-auto" />
+        {loadModels && <Button type="button" variant="ghost" size="xs"
+          aria-label={`Refresh ${provider.name} models`} disabled={refreshing || catalog.data?.catalogRefreshing}
+          onClick={() => {
+            setRefreshing(true);
+            void catalog.refresh().catch(error => toast.error('Could not refresh models', {
+              description: error instanceof Error ? error.message : String(error),
+            })).finally(() => setRefreshing(false));
+          }}>
+          {refreshing || catalog.data?.catalogRefreshing ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
+          Refresh
+        </Button>}
       </div>
 
       {/* Shows the login/check CTA only when the provider isn't cleanly connected. */}

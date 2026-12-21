@@ -48,6 +48,12 @@ export function listBackgroundTaskIds(chatSessionId: string): string[] {
   return here.length > 0 ? here : remoteChat(chatSessionId)?.backgroundTaskIds ?? [];
 }
 
+/** Read the same runner as listBackgroundTaskIds, including during a transfer. */
+export function backgroundTaskFacts(chatSessionId: string): ReturnType<typeof local.backgroundTaskFacts> {
+  if (local.hasBackgroundTasks(chatSessionId)) return local.backgroundTaskFacts(chatSessionId);
+  return remoteChat(chatSessionId)?.backgroundTaskFacts ?? new Map();
+}
+
 export function getSessionInventory(chatSessionId: string): RuntimeCommandInventory | null {
   return local.getSessionInventory(chatSessionId) ?? remoteChat(chatSessionId)?.inventory ?? null;
 }

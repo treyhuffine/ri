@@ -143,6 +143,8 @@ export const userState = sqliteTable('user_state', {
   defaultVariant: text(),
   defaultEffort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
   defaultServiceTier: text(),
+  // Personal shortcuts, independent of visibility and model defaults.
+  modelFavorites: text({ mode: 'json' }).$type<Array<{ harness: (typeof HARNESS_VALUES)[number]; modelId: string }>>(),
   // Monthly spend ceiling in USD for scheduled + manual runs combined.
   // Null means no budget enforced. When `currentMonthSpend()` crosses
   // thresholds, dispatch behavior changes: <75% no-op, 75–99% warn in
@@ -1528,6 +1530,7 @@ export const memberPreferences = sqliteTable('member_preferences', {
   memberId: text().notNull().references((): AnySQLiteColumn => members.id, { onDelete: 'cascade' }),
   voiceAutoSend: integer({ mode: 'boolean' }),
   voiceModel: text(),
+  modelFavorites: text({ mode: 'json' }).$type<NonNullable<(typeof userState.$inferSelect)['modelFavorites']>>(),
   currentMainChats: text({ mode: 'json' }).$type<Record<string, string>>().notNull().default({}),
 }, table => [uniqueIndex('uniq_member_preferences').on(table.memberId)]);
 
@@ -2067,7 +2070,7 @@ export const executionReviews = sqliteTable(
 // Durable handoff snapshots. These feature-owned rows never change task lifecycle.
 export type WorkResultLink =
   | { kind: 'url'; label: string; url: string }
-  | { kind: 'preview'; label: string; previewTargetId: string };
+  | { kind: 'preview'; label: string; previewTargetId: string; path?: string };
 
 /**
  * What helps a person understand, check and steer a handoff, shown under the
@@ -2430,6 +2433,10 @@ export const chatSessions = sqliteTable(
     // until set, cleared when a new message reaches the chat. It never
     // changes whether the chat is read.
     turnStatus: text({ mode: 'json' }).$type<ChatTurnStatus>(),
+    // The plan event (chat_events.id) that was the agent's checklist when its
+    // work last finished. Progress shows nothing for it, and for a list that
+    // lasts the session leaves its steps behind (lib/executions/plan.ts, visiblePlan).
+    planClosedId: text(),
 
     // Rail sort key: "when did anything last happen here", human OR agent.
     //

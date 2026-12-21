@@ -34,7 +34,9 @@ export type GlobalSessionStreamMessage =
    * asleep, stopped): what executions there say about it changes (P3.2).
    */
   | { kind: 'device_updated'; deviceId: string }
-  | { kind: 'rate_limits_updated' };
+  | { kind: 'rate_limits_updated' }
+  | { kind: 'model_favorites_updated' }
+  | { kind: 'harness_models_updated'; harness: import('@/lib/harness/registry').HarnessId };
 
 /** Payload variants carried by the in-process realtime bus. */
 export type SessionStreamMessage =
@@ -66,6 +68,8 @@ export type SessionStreamMessage =
   | { kind: 'transfer'; transfer: unknown }
   /** The chat's queue of messages waiting for their turn (docs/message-queue.md), in full. */
   | { kind: 'queue'; messages: unknown[]; limit: unknown }
+  /** Its work finished and closed the checklist, so what Progress shows changed. */
+  | { kind: 'plan_closed' }
   | GlobalSessionStreamMessage;
 
 type Listener = (message: SessionStreamMessage) => void;
@@ -152,6 +156,11 @@ export function publishChatEvent(event: ChatEventRecord): void {
 export function publishRuntime(sessionId: string, running: boolean): void {
   publish(sessionChannel(sessionId), { kind: 'runtime', running });
   publishGlobal({ kind: 'session_updated', sessionId, reason: 'runtime' });
+}
+
+/** A chat's work finished and closed its checklist (sessions/plan-close.ts). */
+export function publishPlanClosed(sessionId: string): void {
+  publish(sessionChannel(sessionId), { kind: 'plan_closed' });
 }
 
 /** A chat's queue changed: every screen showing the chat gets the whole queue. */

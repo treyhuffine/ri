@@ -1,0 +1,1 @@
+ALTER TABLE `chat_sessions` ADD `plan_closed_id` text;

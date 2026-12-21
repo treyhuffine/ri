@@ -40,6 +40,7 @@ beforeEach(async () => {
 afterEach(async () => {
   vi.useRealTimers();
   runnerState.backgroundTasks.delete(chat.id);
+  runnerState.backgroundTaskFacts.delete(chat.id);
   runnerState.runningSessions.delete(chat.id);
   await home.cleanup();
 });
@@ -64,10 +65,12 @@ function subagentRunning(taskType = 'subagent'): void {
   } as never);
   q.insertChatEvent(row!);
   runnerState.backgroundTasks.set(chat.id, new Set(['task-1']));
+  runnerState.backgroundTaskFacts.set(chat.id, new Map([['task-1', { taskType, parentTaskId: null, backgrounded: true }]]));
 }
 
 function workEnded(): void {
   runnerState.backgroundTasks.delete(chat.id);
+  runnerState.backgroundTaskFacts.delete(chat.id);
 }
 
 /** A run Ri sent, started at START. */

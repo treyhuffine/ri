@@ -31,7 +31,8 @@ const REDACTED_EXECUTION_FIELDS = [
 
 // `scratchPad` on a chat is retired (the pad moved to its execution) but the
 // column stays until the next baseline squash, so it stays off the wire too.
-const REDACTED_SESSION_FIELDS = ['scratchPad', 'externalTranscriptPath'] as const;
+// `planClosedId` is the server's own note for Progress (sessions.planGet).
+const REDACTED_SESSION_FIELDS = ['scratchPad', 'externalTranscriptPath', 'planClosedId'] as const;
 
 type Redacted<T> = Omit<
   T,

@@ -33,19 +33,24 @@ Select **Sign in** to open and focus that harness's controls in **Models**. When
 - Antigravity lists one entry per model and shows reasoning choices when the selected model supports them.
 - The model menu in a chat can make the model you picked your default.
 
+Model menus show the last loaded list immediately, including after Ri restarts. Ri checks for changes in the background every five minutes while the page is visible. It also checks when it notices a harness update or a change to its sign-in or settings. A failed check keeps the last successful list.
+
+If a model you expect is missing, select **Refresh models** at the bottom of the model menu. Your search stays open while it checks. When the menu is filtered to one harness, it refreshes that harness. You can also refresh in **Settings**, under **Models**. Updated lists appear in your other open Ri windows too. A menu loads models for connected harnesses and keeps the current chat's harness visible.
+
 ## Choose a model in a chat
 
 The model and its effort decide how a chat works, so the model menu asks for both. Effort is how hard the model thinks before it answers.
 
 Opening the model menu closes any skill or mention suggestions and keeps your draft as you wrote it.
-On a small screen or with many models, only the model list scrolls. Search and settings stay in place, including in **New chat**.
 
-- Pick a model, and the menu shows its effort levels. Choose one to switch. If you close the menu instead, the model keeps the effort that's marked.
-- Picked the wrong model? **Models** at the top takes you back, and nothing changes.
-- The icons below the search show one harness's models at a time, so you can find a model without typing.
-- **Effort** and **Speed** at the bottom show what the chat uses. Pick one to change it.
-- To change only the effort, pick the model you're already on.
-- Some changes can't apply to a chat that's already started, like another harness, or a new model or effort on a harness that can't switch mid chat. The menu says so and asks before it starts a new chat. A chat with nothing in it yet just switches.
+- **All** lets you scroll through your connected providers, with your favorites first. Provider buttons narrow the list. Search finds models across providers, including outside Favorites.
+- Select the star beside a model to add or remove a favorite. This does not select the model or change your default. **Favorites** shows your saved collection. Favorites follow you between devices connected to the same Home. In a team, each person has their own favorites.
+- On a computer, models and effort appear side by side. On a phone, the settings sit below the list. Picking a model opens its effort choices with the remembered level marked.
+- Choose an effort to apply the model and effort together. **Use** accepts the marked effort. **Models** takes you back with your search kept. Closing with **×**, Escape or a tap outside leaves an unfinished model choice unapplied.
+- **Speed** and **Variant** appear when the selected model supports them. Speed stays within reach at the bottom on a phone.
+- **Add provider** opens the supported choices. Pick one to reach its install and sign-in controls. Setup names the computer where your chats run.
+- Some changes need a new chat, such as switching providers after a chat has started. The picker explains why. Choose the effort, then select **Start new chat**. Closing starts nothing. An empty chat switches without that confirmation.
+- A favorite that becomes unavailable stays visible with a reason. You can remove it or reconnect its provider. A favorite never changes to another model by itself.
 
 ## Know your limits
 

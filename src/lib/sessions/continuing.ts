@@ -8,34 +8,19 @@
  * list says so. A command left running doesn't count: a dev server or a watch
  * can run for hours, and the agent isn't waiting on it.
  */
-import { getChatSession, listBackgroundTaskEvents } from '@/lib/db/queries';
-import { decodeBackgroundTaskEvent, isSubagentTaskType } from '@/lib/executor/background-task-event';
-import { listBackgroundTaskIds, listBackgroundTaskSessions } from '@/lib/executor/live-state';
+import { getChatSession } from '@/lib/db/queries';
+import { listBackgroundTaskSessions } from '@/lib/executor/live-state';
+import { backgroundWork } from './background-work';
 import type { ChatTurnStatus } from './turn-status';
 
-/**
- * A subagent this chat's agent started is running now, here or on a connected
- * device. A subagent's own helpers don't count: the agent hears back from the
- * subagent, not from them. A task's records each say only part of this (the
- * start names the type and the parent), so they're read together.
- */
+/** A subagent this chat's agent started is running now, here or on a connected device. */
 export function subagentsRunning(chatSessionId: string): boolean {
-  const ids = listBackgroundTaskIds(chatSessionId);
-  if (ids.length === 0) return false;
-  const subagents = new Set<string>();
-  const nested = new Set<string>();
-  for (const event of listBackgroundTaskEvents(chatSessionId, ids)) {
-    const task = decodeBackgroundTaskEvent(event.raw);
-    if (!task) continue;
-    if (isSubagentTaskType(task.taskType)) subagents.add(task.taskId);
-    if (task.parentTaskId) nested.add(task.taskId);
-  }
-  return [...subagents].some((id) => !nested.has(id));
+  return backgroundWork(chatSessionId).subagents > 0;
 }
 
 /** Working with no turn running: a subagent is still going, and the agent didn't end its turn needing you. */
-export function continuesOnItsOwn(chat: { id: string; turnStatus: ChatTurnStatus | null }): boolean {
-  return !chat.turnStatus?.needsYou && subagentsRunning(chat.id);
+export function continuesOnItsOwn(chat: { id: string; turnStatus: ChatTurnStatus | null }, hasSubagents?: boolean): boolean {
+  return !chat.turnStatus?.needsYou && (hasSubagents ?? subagentsRunning(chat.id));
 }
 
 /**

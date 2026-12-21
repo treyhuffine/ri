@@ -1,105 +1,43 @@
 # Combined model menu
 
-The chat composer, new-chat launcher and scheduled-run pickers use one control
-for model, reasoning effort and model variants. Its button shows the model with its effort, or its variant where a model has one that isn't an effort level. A phone's button shows the short effort word (`high`, `xhigh`) too, so a chat's effort is visible without opening the menu. OpenCode's effort levels come from agentex as the model's efforts, so OpenCode shows an Effort row like every other harness.
-Search matches model labels, exact IDs and harness names across the supported
-catalog, including models inside collapsed sections. Arrow keys and Enter select
-a result. Closing the menu clears its search, its provider filter and the
-provider sections.
+Model menus immediately serve the last successful catalog saved under the Home's
+config folder. Runtime probes and provider discovery run behind that list.
+Connected harnesses refresh every five minutes while a page is visible. The
+server shares unfinished work across tabs, and completion travels over the
+existing page stream to invalidate both model projections. Failed checks keep
+the last successful catalog and use a 30-second retry cooldown. Native credential
+and configuration file identities isolate accounts. Executable changes trigger
+a background refresh, and reported harness versions still participate in the
+validation cache key. Every actual discovery bypasses Agent Ex's separate TTL.
 
-Opening the menu on a computer focuses search, so typing filters at once. On a
-touch-first device (`useTouchFirst`: a finger that can't hover) it focuses the
-panel instead, so the on-screen keyboard stays down until search is tapped. It
-follows the input device, not the width, like the composer's Enter.
+Enabled choices and full catalogs keep separate browser projections because
+recency changes faster than model metadata. Queries remain in the browser cache
+for 30 minutes, with 30-second freshness for choices and fallback catalogs and
+five-minute freshness for live catalogs. Menus load connected harnesses and the
+current harness. A fixed Refresh models action stays available during search,
+refreshes the current provider filter, and updates other windows without closing the menu. Saved display catalogs
+never supply launch validation or repair defaults. See [the cache audit](cache-audit.md)
+for the original measured baseline.
 
-With two or more providers listed, a row of provider icons below search
-narrows the list to one provider without the keyboard: All, then each
-provider in list order. One provider shows all of its visible models rather
-than its two recent ones, and keeps its More models section. The filter works
-with search.
+## Browsing and favorites
 
-The panel grows to use the available viewport space, up to 720px. Only the
-model list scrolls, keeping search and settings visible. When choices are
-clipped, clickable More models above/below cues show the direction to scroll.
+The chat composer, new-chat launcher and scheduled-run pickers share one model menu. All shows the connected catalogs, grouped by harness, with Favorites first and no duplicate rows. Each model names its harness. Named provider filters are optional shortcuts. Search crosses filters and Favorites so an unfamiliar or newly released model remains discoverable.
 
-## Picking a model, then its effort
+Favorites are explicit personal preferences keyed by harness and model ID. They do not change model defaults, effort, visibility settings or recency. A nullable JSON column on user_state stores the personal Home collection. Team viewers use their own member_preferences row. The favorites operation admits ordinary team readers without allowing them to alter shared model settings. An explicit add/remove is idempotent and merges inside a transaction. Browser updates are optimistic. Disconnected or removed catalog entries remain removable favorites with an unavailable reason.
 
-Model and effort are one decision, so picking a model whose harness has effort
-levels replaces the list with that model's screen: a Back row (Models), the
-model's name and mark, and its effort levels with their hints, the effort it
-would get marked and focused. That is the chat's own effort checked against
-the new model, or for another provider its remembered effort. Choosing a level
-applies the model and effort together and closes the menu. A choice is
-remembered for that provider, like any explicit effort.
+Migration 0054 adds only the two nullable preference columns. It scans no transcript data and adds no indexes or policy defaults.
 
-- Back, ArrowLeft or Escape returns to the list with nothing changed, its search
-  and filter as they were, and focus back in search (or on the panel on touch).
-  A wrong pick costs nothing.
-- Closing the menu any other way, such as a tap outside, applies the pick with
-  the marked effort. The model was the decision, so it isn't lost.
-- Tapping the model that's already selected opens its effort levels, the quick
-  way to change only effort.
-- A model without effort levels applies and closes at once.
-- A screen fits its choices rather than keeping the list's height, so on a phone
-  it sits just above the button, in thumb reach.
+## Layout and selection
 
-Effort, Variant and Speed rows at the bottom of the list show their current
-values. Each opens the same kind of screen in place of the list (Enter, a
-click, a tap or ArrowRight), and choosing applies and closes. There are no
-flyout menus and nothing opens on hover. Speed is never asked after a model
-pick: it's a rarely changed cost setting. In the launcher, a same-provider pick
-whose model doesn't offer the chosen speed says so on its effort screen.
+On a computer the list stays visible beside the selected model's effort and settings. On a phone the same sections stack with comfortable rows. Picking a model focuses its effort screen on a phone while retaining the list, filter, search and scroll for Back. A computer keeps the list alongside that screen. Search and actions stay fixed while model choices scroll. The phone keeps Speed above the action bar.
 
-The compact list shows the two most recently used enabled models per connected
-harness, based on choices within the last 30 days. The current selection
-stays visible even when it is older. Empty drafts, scheduled chats and AI-review
-chats do not crowd out the person's choices. Archived chats and imported native
-history count. A provider with no recent history shows its configured default
-or first available model, rather than its whole catalog. Unavailable models
-cannot be selected.
-Each provider has its own More models expander for additional supported models.
-Picking a model already enabled selects it directly. Picking another adds it to
-the enabled list before selecting it, preserving the
-provider's configured default model, variant and effort. Unavailable models are
-excluded from these additional choices. If the provider's whole supported list
-is already visible, its All models expander says so.
+A model pick is pending until an effort is chosen or Use accepts the remembered effort. Back, the visible close button, Escape and outside dismissal cancel an unfinished pick. Selecting an effort applies model and effort together and closes. A model without effort applies directly. Changing a favorite never selects its row. A touch-first device keeps the keyboard down until search is tapped.
 
-Manage models opens Settings > Models, where the existing Visible models
-checklist controls eligible models. Recency shapes the compact list without
-changing those settings. Remaining enabled models are also expandable for team
-members who cannot configure model settings. Accepted sends and explicit model
-changes record usage separately from preferences, so switching models within
-one chat preserves both choices. Existing chats bootstrap the history from
-their metadata, without reading transcript events. Usage refreshes when the
-menu reopens after 30 seconds. Migration 0025 adds the small usage table without
-changing existing data or defaults.
-Connecting a harness and
-pinning an exact model ID also live in Settings.
+The remembered effort is checked against the chosen model's capabilities. The same harness keeps the current chat's effort where supported, and another harness restores its remembered effort. Existing variant and speed validation remains in effect. An incompatible faster tier resets using the existing policy and is explained on the selection screen.
 
-## When a change needs a new chat
+A provider change, a model or effort change unsupported in a started chat, or a model change during a running turn still requires Start new chat. The screen explains why and preserves the old chat. An empty chat needs no confirmation. A pending confirmation never starts a chat on dismissal.
 
-A change asks first, with Start new chat, only when it can't apply to this
-chat and the chat has history to keep:
-
-- a model from another harness,
-- another model on a harness that can't switch models in a started chat
-  (`sessionModelChange`: Cursor and Antigravity today),
-- a new effort on a harness that can't change effort in a started chat
-  (`sessionEffortChange`: Antigravity today), from the Effort row or by
-  tapping the current model,
-- any model pick while a turn is running.
-
-Its screen says which of these it is, and lists the effort levels with the
-one the new chat would get marked: the destination harness's remembered
-effort, or this chat's own on the same harness. Choosing a level only marks
-it, Start new chat applies both, and closing the menu starts nothing. A fresh
-chat on the same model keeps this chat's variant and speed.
-
-An empty chat (its transcript loaded with no events, and nothing sending or
-running) has nothing to lose, so it's replaced without asking once its effort
-is chosen. A chat whose transcript is still loading asks. The new chat window
-and schedules never ask, since no chat exists yet. Effort, variant and speed
-changes to a running chat stay disabled during its turn.
+Add provider opens the supported harness choices and names the Home's computer. Each choice links to its exact existing install and sign-in controls in Settings. Provider setup continues to use the existing connection and billing-consent flow. Manage models remains available for defaults, model visibility and exact model IDs. Team members without configuration permission do not get setup actions.
 
 ## Speed
 
@@ -190,81 +128,43 @@ stay local to the example.
 
 ## Implementation and verification
 
-- [x] Verify hover, pointer transit, click, touch and keyboard option menus
-- [x] Verify provider visibility, scroll cues, search and short viewport layout
-- [x] Persist deliberate model choices and bootstrap from chat metadata without scanning transcripts
-- [x] Keep two recent models per provider and the current selection visible
-- [x] Verify full enabled catalogs collapse, provider expansion, search and cold starts
-- [x] One searchable menu in the chat composer, launcher and scheduled-run pickers
-- [x] Existing model visibility settings and one Manage models destination
-- [x] Independent provider expanders and search across additional supported models
-- [x] Provider/model-aware effort and variant options
-- [x] Controlled speed UI and interactive gallery states
-- [x] Upgrade to Agentex 0.0.48 and carry live model speed metadata
-- [x] Save speed with chats, launches, scheduled runs and deliberate defaults
-- [x] Validate speed at server and local/remote runner boundaries
-- [x] Connect Normal, Fast and Ultrafast in the live menu
-- [x] Verify persistence, unsupported models, session recycling and browser behavior
-- [x] Verify offline queued work, permission replies, interruption and close during recycling
-- [x] Verify stale send snapshots, restart recovery and journal compaction
-- [x] Verify server-created schedules select Normal and legacy schedules retain NULL
-- [x] Verify sibling-chat permission answers, interruption and close during recycling
-- [x] Verify fresh heartbeat creation and dispatch, concurrent seeding and legacy NULLs
-- [x] Verify manual and automatic AI-review speed snapshots, retries and assignment guards
-- [x] Resolve omitted schedule models from the same live catalog as speed validation
-- [x] Verify workspace one-offs, first and later recurring fires, discovery changes and concurrent fires
-- [x] Effort screen after a model pick, with Back, Escape and close-applies
-- [x] Setting screens in place of flyout menus for effort, variant and speed
-- [x] Provider filter below search, all of a provider's models when narrowed
-- [x] Search focus on computers only, and the short effort on a phone's button
-- [x] Effort changes that need a new chat ask first, with the reason, like model changes
+Shared presentation lives in `src/components/chat-ui/model-menu/`. The composer,
+new-chat launcher and scheduled-run controls supply their existing selection
+operations. `ModelMenuRows` groups All and Favorites. `use-model-favorites` owns
+optimistic personal preferences and the page stream invalidates them on a
+change or reconnect. The catalog stays cached independently.
 
-Presentation lives in `src/components/chat-ui/model-menu/`. Saved visible
-model reads are composed by `src/components/settings/visible-model-options.tsx`.
-Chat switching stays in `src/components/executions/composer-provider-menu.tsx`.
-Choosing another provider starts a fresh chat immediately when the current
-transcript has loaded with no events and no send or turn is in flight. Chats
-with history, or whose transcript is still loading, keep the confirmation.
-Both paths preserve the selected model and the destination provider's settings.
+The gallery imports the same rows, settings and provider cards with fictional
+models and local state. Its selections connect no accounts and start no chats.
 
-Run `pnpm gallery:build`, then:
+Browser verification:
 
 ```sh
-RI_MODEL_MENU_BROWSER_TEST=1 pnpm exec vitest run src/components/chat-ui/model-menu/model-menu.browser.test.ts --testTimeout=15000
+RI_MODEL_MENU_BROWSER_TEST=1 pnpm test src/components/chat-ui/model-menu/model-menu.browser.test.ts
 ```
 
-The browser tests use a local fixture server and mocked harness reads. They
-exercise the actual menu, keyboard search, the effort screen after a pick
-(Back, Escape, close-applies, the current model's levels), the provider filter,
-touch-only search focus, effort changes, provider-switch
-confirmation, remembered effort, visibility settings, provider expansion,
-enabling a hidden model without changing defaults, save failures, running-state guards,
-speed capability sets and phone-width collision handling. They never start a
-harness or access a real home's data. Set `RI_REVIEW_CHROMIUM` to override the
-Chromium executable and `RI_MODEL_MENU_SCREENSHOTS` to save review images.
+The suite covers desktop and phone layouts, dark mode, short viewports,
+keyboard search, named filters, complete catalogs, favorite controls without
+selection, unavailable favorites, Back and explicit cancellation, remembered
+and explicit effort, provider-switch confirmation, running-chat guards, native
+speed IDs, unavailable speed choices, model-enable failures and read-only team
+settings. It also exercises the actual launcher. Set `RI_REVIEW_CHROMIUM` to
+choose Chromium and `RI_MODEL_MENU_SCREENSHOTS` to save review images and a
+standalone interactive example.
 
-Presentation regressions include setting screens opened by click, tap and
-ArrowRight, focus returning to their row on ArrowLeft and Escape, a screen
-fitting above a bottom composer, touch without hover, four connected
-providers, a 266-model expander, short viewports and scroll cues that update
-after search or scrolling.
+Persistence and optimistic state:
 
-Recent model regressions: `pnpm exec vitest run src/lib/db/queries.recent-models.test.ts src/lib/executor/recent-models.test.ts src/components/chat-ui/model-menu/compact-models.test.ts`.
-These cover same-chat model changes, accepted and rejected sends, schedule
-exclusion, imported and archived history, stale choices, disabled models and
-first-use fallbacks. The browser suite also checks a fully enabled catalog,
-independent expanders, search and selection without changing settings,
-including for team members without settings access.
+```sh
+pnpm test src/lib/db/model-favorites.test.ts src/hooks/use-model-favorites.test.tsx src/lib/server/operations/harness/models/favorites.test.ts src/hooks/use-global-session-stream.test.tsx
+```
 
-Speed integration regressions: `pnpm exec vitest run src/lib/harness/service-tiers.test.ts src/lib/executor/speed.test.ts src/lib/executor/trigger-selection.test.ts src/lib/executor/devices.speed.test.ts`. The browser suite also covers live native tier IDs, unavailable choices and launcher persistence.
+These checks reopen the database, repeat adds and removals, preserve unrelated
+picks after a failed save, isolate team members, refuse session callers,
+reuse unchanged browser data and recover after a missed update notice.
 
-Review regressions include a home and worker in separate processes: Fast to Normal must finish earlier queued work, retire the remote handle before the next send, preserve the native conversation, and pass explicit Normal to the new handle. Permission replies, interruption, explicit close, stale preparation snapshots and received-command recovery exercise the actual worker loop. Command and journal tests cover teardown, close failure, placement fences, restart and compaction. Schedule creation tests run the resulting schedule through dispatch into the fake harness, alongside legacy NULL schedules. Scheduled model changes and the actual saved-schedule picker separately verify the difference between NULL and Normal.
-
-Schedule selection regressions deliberately put a live provider model ahead
-of a different bundled model. They verify manual and timed workspace fires,
-first and subsequent cron/every fires, and coordinator fires through the actual
-dispatcher into the fake harness. Coverage includes explicit Ultrafast, newly
-initialized Normal, legacy NULL, explicit models, provider-owned IDs outside
-bundled naming conventions, changing catalog order, and simultaneous first
-fires sharing one execution. These checks use disposable homes and no live
-provider inference.
+The harness, migration, guide and process-state suites check the surrounding
+contracts. Existing speed and dispatch tests remain under
+`src/lib/harness/service-tiers.test.ts`, `src/lib/executor/speed.test.ts`,
+`src/lib/executor/trigger-selection.test.ts` and
+`src/lib/executor/devices.speed.test.ts`. Provider setup keeps its existing
+sign-in and billing-consent controls.

@@ -1,8 +1,9 @@
-import { backgroundWork, liveTaskIds, planWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
+import { backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
 import { ApiError } from '@/lib/api/client';
+import { decodePlan, isPlanRow } from '@/lib/executions/plan';
 
 /** An independent in-memory Home for a single sandboxed example. Never calls a real API. */
 export class GalleryRuntime {
@@ -45,6 +46,8 @@ export class GalleryRuntime {
     }
     if (example === 'activity' && state === 'background') this.events = backgroundWork();
     if (example === 'activity' && state === 'plan') this.events = planWork();
+    if (example === 'activity' && ['plan-working', 'plan-needs-you', 'plan-stopped'].includes(state)) this.events = planInProgress(state);
+    if (example === 'activity' && state === 'timer') this.events = timerWork();
     if (example === 'connections') {
       this.events = [event('connection_request', { toolInput: CONNECTION_VIEW })];
       if (state === 'connected') this.events.push(connectionResponse('allowed'));
@@ -123,9 +126,14 @@ export class GalleryRuntime {
     if (path === 'sessions.restartPost') { this.changed('Example chat restarted. No harness stopped'); return { ok: true }; }
     if (path === 'sessions.runtimeStatusGet') {
       const live = liveTaskIds(this.events);
-      return { running: this.pending.length > 0, backgroundTasks: live.length > 0, backgroundTaskIds: live, canStop: true, activeTurnId: null };
+      return { needsYou: !!planState(this.example, this.state)?.needsYou, running: this.pending.length > 0 || !!planState(this.example, this.state)?.running, backgroundTasks: live.length > 0, backgroundTaskIds: live, canStop: true, activeTurnId: null };
     }
-    if (path === 'sessions.planGet') return this.events.filter((row) => row.source === 'system' && row.content === 'plan');
+    if (path === 'sessions.planGet') {
+      // The example's latest checklist. Its examples never close one.
+      const row = this.events.filter(isPlanRow).at(-1);
+      const plan = row && decodePlan(row.raw);
+      return { plan: row && plan ? { at: row.createdAt, ...plan } : null };
+    }
     if (path === 'sessions.pendingInputRequestIdPost') {
       this.pending = [];
       if (body.enableAutoMode) this.autoMode = true;
@@ -139,8 +147,8 @@ export class GalleryRuntime {
         ? this.state === 'long' ? 'Finish bounded full-date GEX runner and dated RUT input verification before the production handoff' : 'Prepare the runner handoff'
         : 'Review date handling';
       return { id, permissionMode: this.example === 'permissions' && !this.autoMode ? 'ask' : 'auto_all', prePlanMode: null, type: this.example === 'chat-messages' ? 'execution' : 'coordinator', status: this.archived.has(id) ? 'archived' : 'active', harness: 'claude', execution: null, surfaceKind: null, workspaceId: ['chat-messages', 'html', 'add-menu'].includes(this.example) ? RECORD_ID : null, scratchPad: '', userId: 'local',
-        // The background examples' agent ended its turn saying nothing is needed, as its status line would.
-        turnStatus: this.example === 'activity' && (this.state === 'background' || this.state === 'plan') ? { line: 'Waiting on the reviews, nothing needed', needsYou: false, effort: null, unblocks: null, at: NOW } : null,
+        // What each plan box example's agent said when it ended its turn, as its status line would.
+        turnStatus: typeof planState(this.example, this.state)?.needsYou === 'boolean' ? { line: planState(this.example, this.state)!.needsYou ? 'Pick how all-day events should move' : 'Waiting on the work it started, nothing needed', needsYou: planState(this.example, this.state)!.needsYou, effort: null, unblocks: null, at: new Date().toISOString() } : null,
         label: this.example === 'chat-messages' ? label : this.example === 'coordination' && id === SENDER_CHAT_ID ? 'Review date handling across every market calendar before the next scheduled run and confirm all source dates against the bounded historical runner' : 'Gallery conversation', createdAt: NOW, updatedAt: NOW };
     }
     if (path === 'sessions.archivePost') {

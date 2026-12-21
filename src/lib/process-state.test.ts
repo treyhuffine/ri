@@ -52,8 +52,6 @@ const PER_COPY: Record<string, string> = {
   'src/lib/triage/llm.ts:providerInitialized': 'lazy setup, safe to repeat per copy',
   'src/lib/auth/host-key.ts:cache': 'cache: keyed by file path and mtime',
   'src/lib/integrations/write-policy.ts:cache': 'cache: keyed by file path and mtime',
-  'src/lib/harness/model-discovery.ts:cache': 'cache: TTL',
-  'src/lib/harness/runtime.ts:cache': 'cache: TTL',
   'src/lib/reference-folders/resolve.ts:gitCache': 'cache: TTL',
   'src/lib/preview/portless.ts:detectCache': 'cache: TTL',
   'src/lib/coordinator/claude-agents-md.ts:cached': 'cache: TTL',

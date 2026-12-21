@@ -7,10 +7,11 @@ import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import * as q from '@/lib/db/queries';
 import type { ChatSessionRecord } from '@/db/types';
 import { runnerState } from '@/lib/runner/live-state';
-import { parseStreamEvent } from '@/lib/runner/parse';
+import { _recordBackgroundTaskEvent } from '@/lib/runner/local-runner';
 import { listContinuingSessions, subagentsRunning } from './continuing';
 
 vi.mock('@agentex/agent', () => ({}));
+vi.mock('@/lib/runner/sink', async (original) => ({ ...await original<object>(), runnerSink: () => ({ signal() {} }) }));
 
 let home: TestHome;
 let chats: ChatSessionRecord[];
@@ -22,34 +23,35 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  for (const chat of chats) runnerState.backgroundTasks.delete(chat.id);
+  for (const chat of chats) {
+    runnerState.backgroundTasks.delete(chat.id);
+    runnerState.backgroundTaskFacts.delete(chat.id);
+  }
   await home.cleanup();
 });
 
 /** A task the agent started, still running. */
 function running(chat: ChatSessionRecord, taskType: string): void {
   const taskId = `task-${chat.id}`;
-  q.insertChatEvent(parseStreamEvent(chat.id, {
+  _recordBackgroundTaskEvent(chat.id, {
     type: 'background_task', phase: 'started', taskId, taskType, description: 'Work', status: 'running',
     providerType: 'claude', sessionId: 'native', messageId: null, eventId: null, parentToolCallId: null, timestamp: '2026-12-03T10:00:00.000Z', raw: {},
-  } as never)!);
-  runnerState.backgroundTasks.set(chat.id, new Set([taskId]));
+  });
 }
 
 /** A helper a subagent started (agentex 0.0.57+ names the parent; older Claude events carry it on raw). */
 function helper(chat: ChatSessionRecord, parentOnEvent: boolean): void {
   const taskId = `helper-${chat.id}`;
-  q.insertChatEvent(parseStreamEvent(chat.id, {
+  _recordBackgroundTaskEvent(chat.id, {
     type: 'background_task', phase: 'started', taskId, taskType: 'subagent', description: 'Fetch a page', status: 'running',
     parentTaskId: parentOnEvent ? 'research' : null,
     providerType: 'claude', sessionId: 'native', messageId: null, eventId: null, parentToolCallId: null, timestamp: '2026-12-03T10:00:00.000Z',
     raw: parentOnEvent ? {} : { type: 'system', subtype: 'task_started', task_id: taskId, parent_task_id: 'research', spawn_depth: 2 },
-  } as never)!);
-  q.insertChatEvent(parseStreamEvent(chat.id, {
+  });
+  _recordBackgroundTaskEvent(chat.id, {
     type: 'background_task', phase: 'progress', taskId, taskType: 'subagent', description: 'Fetching', status: 'running', parentTaskId: null,
     providerType: 'claude', sessionId: 'native', messageId: null, eventId: null, parentToolCallId: null, timestamp: '2026-12-03T10:00:01.000Z', raw: {},
-  } as never)!);
-  runnerState.backgroundTasks.set(chat.id, new Set([taskId]));
+  });
 }
 
 describe('a subagent\'s helpers', () => {

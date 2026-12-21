@@ -6,6 +6,8 @@ export type Section = 'authored' | 'requested';
 export interface PullSummary extends PrRef {
   title: string;
   author: string;
+  /** The author's GitHub picture, only ever on GitHub's own avatar host. Missing on copies saved before it was read. */
+  avatar?: string | null;
   updatedAt: string;
   state: 'OPEN' | 'CLOSED' | 'MERGED';
   draft: boolean;
@@ -24,7 +26,8 @@ export interface PullDetails {
   body: string;
   createdAt: string;
   labels: string[];
-  reviewers: { name: string; state: string }[];
+  /** A requested team is `team`, by its slug. */
+  reviewers: { name: string; state: string; team?: boolean }[];
   runs: { name: string; state: 'passed' | 'pending' | 'failed'; url: string | null }[];
   mergeable: string;
   mergeMethods: ('squash' | 'merge' | 'rebase')[];
@@ -44,7 +47,19 @@ export interface PullFile {
   patch?: string;
 }
 
-export type ReviewAction = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' | 'DISCUSS' | 'LINE' | 'REPLY' | 'READY' | 'MERGE';
+export type ReviewAction = 'COMMENT' | 'APPROVE' | 'REQUEST_CHANGES' | 'DISCUSS' | 'LINE' | 'REPLY' | 'READY' | 'DRAFT' | 'MERGE';
+
+/** Who can be asked to review, and the labels a repository has. */
+export interface PullOptions {
+  reviewers: string[];
+  labels: { name: string; color: string | null }[];
+}
+
+export interface PullEdit {
+  kind: 'reviewer' | 'team' | 'label';
+  op: 'add' | 'remove';
+  name: string;
+}
 
 export interface LineAnchor {
   path: string;

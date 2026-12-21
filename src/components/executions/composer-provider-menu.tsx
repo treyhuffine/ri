@@ -1,5 +1,6 @@
 'use client';
 
+import { ModelProviderSetup } from '@/components/chat-ui/model-menu/model-provider-setup';
 import { ChipButton } from '@/components/system/chip-button';
 import { useHomeStorageScope } from '@/components/home/home-context';
 
@@ -18,7 +19,7 @@ import {
   type ProviderId,
 } from '@/lib/harness/options';
 import type { EffortLevel } from '@/db/types';
-import { useHarnessModels } from '@/hooks/use-harness-models';
+import { useHarnessModels, useRefreshHarnessModels } from '@/hooks/use-harness-models';
 import {
   focusModelMenuOnOpen,
   ModelMenuContent,
@@ -83,7 +84,7 @@ interface ComposerProviderMenuProps {
  * The composer's searchable menu uses the saved visible models from connected
  * harnesses, with effort and variants in the same panel. Picking a model shows
  * it with its effort levels in place of the list. Choosing one applies both,
- * closing the menu any other way applies the marked effort, and Back returns
+ * Use accepts the marked effort. Closing or Back returns
  * to the list with nothing changed. A model in a *different* provider can't
  * change this session mid-stream (the agents can't resume each other), so
  * unless the chat is empty its screen adds Start new chat, and closing it
@@ -116,10 +117,12 @@ export function ComposerProviderMenu({
   currentProviderOnly,
 }: ComposerProviderMenuProps) {
   const manageModels = useSettingsLink('models');
+  const [addingProvider, setAddingProvider] = useState(false);
   const [pending, setPending] = useState<PendingPick | null>(null);
   const defaultSelection = useDefaultSelection();
   const storageScope = useHomeStorageScope();
   const providers = useVisibleModelProviders(currentProvider, currentProviderOnly);
+  const refreshModels = useRefreshHarnessModels();
   const { models: currentModels } = useHarnessModels(currentProvider);
   const currentModel =
     currentModels.find((option) => option.id === model) ?? null;
@@ -174,11 +177,8 @@ export function ComposerProviderMenu({
     } else onSelectModel(pick.model.id, chosen ?? undefined);
   };
 
-  // Tapping outside closes the menu. A pick that changes this chat in place
-  // (or an empty chat's provider) keeps its marked effort, and a new chat
-  // still needs its button.
+  // Dismissing leaves every unfinished model choice unapplied.
   const handleOpenChange = (next: boolean) => {
-    if (!next && pending && pending.mode !== 'confirm') apply(pending, null);
     if (!next) setPending(null);
     onOpenChange(next);
   };
@@ -237,7 +237,7 @@ export function ComposerProviderMenu({
   } : null;
 
   return (
-    <Popover open={open} onOpenChange={handleOpenChange}>
+    <><ModelProviderSetup open={addingProvider} onOpenChange={setAddingProvider} onChoose={close} /><Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger asChild>
         <Tip label="Choose a model and adjust its settings">
           <ChipButton
@@ -258,13 +258,17 @@ export function ComposerProviderMenu({
       <PopoverContent padding="none"
         align="end"
         sideOffset={6}
-        className="w-80 max-w-[calc(100vw-1rem)] overflow-hidden"
+        className="w-[min(680px,calc(100vw-1rem))] overflow-hidden"
         onOpenAutoFocus={focusModelMenuOnOpen}
       >
         <ModelMenuContent
           key={open ? 'open' : 'closed'}
           current={{ harness: currentProvider, label: fallbackLabel }}
           providers={providers}
+          onClose={close}
+          onAddProvider={manageModels ? () => setAddingProvider(true) : undefined}
+          onRefreshModels={refreshModels.mutate}
+          refreshingModels={refreshModels.isPending}
           pick={pick}
           effort={effort}
           speed={onSelectSpeed ? {
@@ -317,7 +321,7 @@ export function ComposerProviderMenu({
           />
         </ModelMenuContent>
       </PopoverContent>
-    </Popover>
+    </Popover></>
   );
 }
 

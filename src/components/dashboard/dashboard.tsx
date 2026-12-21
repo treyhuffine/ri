@@ -33,6 +33,7 @@ import { TabletLayout } from '@/components/mobile/tablet-layout';
 import { AuthRecoveryCard } from '@/components/auth/auth-recovery-card';
 import { useRailContextHydrate } from '@/hooks/use-rail-context-hydrate';
 import { useGlobalSessionStream } from '@/hooks/use-global-session-stream';
+import { useHarnessCatalogRefresh } from '@/hooks/use-harness-catalog-refresh';
 import { cn } from '@/lib/utils';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useTeamRefresh } from '@/components/spaces/use-team-refresh';
@@ -83,6 +84,7 @@ export function DashboardShell() {
   // background sessions, with the rail poll as a safety net.
   useRailContextHydrate();
   useGlobalSessionStream();
+  useHarnessCatalogRefresh();
   // Keep a ref so the keyboard handler can read the current rail context
   // without re-binding on every navigation.
   const railViewRef = useRef(activeView.kind);

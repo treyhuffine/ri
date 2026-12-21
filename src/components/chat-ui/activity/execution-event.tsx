@@ -1269,7 +1269,7 @@ const TOOL_GLYPH_ICONS: Record<ToolGlyph, typeof Wrench> = {
   bash: Terminal,
   search: Search,
   web: Globe,
-  task: Boxes,
+  task: Bot,
   plan: ClipboardList,
   todo: ListTodo,
   question: HelpCircle,

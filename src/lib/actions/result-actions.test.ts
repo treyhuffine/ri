@@ -126,6 +126,104 @@ describe('signed handoff action surface', () => {
     expect((await runAction('report_result', input, { remote: false })).error?.code).toBe('unsupported');
   });
 
+  it('opens a saved Try it target after the chat finishes and again after idle eviction', async () => {
+    const { runAction } = await import('./dispatch');
+    const q = await import('@/lib/db/queries');
+    const api = await import('@/lib/server/operations/results');
+    const { getSupervisor } = await import('@/lib/preview/supervisor');
+    const { idleEvictSweep } = await import('@/lib/preview/service');
+    const startCommand = `node -e "require('http').createServer((req,res)=>res.end('demo ' + req.url)).listen(process.env.PORT)"`;
+    const workspace = q.createWorkspace({ name: 'Handoff App', cwd: root, isGit: false, startCommand });
+    const execution = q.createExecution({ workspaceId: workspace.id });
+    const session = q.createChatSession({ type: 'execution', harness: 'claude', executionId: execution.id });
+    const context = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
+    const guidance = await runAction('get_handoff_context', {}, context);
+    const { preview } = guidance.result as { preview: Record<string, string> };
+    expect(preview).toEqual({ kind: 'preview', label: 'Open preview', preview_target_id: 'current' });
+    expect(q.getPreviewTarget(execution.id)).toBeUndefined();
+    const page = '/tasks?view=day';
+    const input = { request_id: 'app', body: 'Try the new calendar.', try_it: [{ ...preview, path: page }] };
+    for (const path of ['//example.org', '/\\example.org', 'https://example.org', '/\n/example.org']) {
+      expect((await runAction('report_result', { ...input, try_it: [{ ...preview, path }] }, context)).error?.code).toBe('invalid_params');
+    }
+    const created = await runAction('report_result', input, context);
+    expect(created.ok, JSON.stringify(created.error)).toBe(true);
+    const id = (created.result as { result_id: string }).result_id;
+    const target = q.getPreviewTarget(execution.id)!;
+    expect(target.port).toBeNull();
+    expect(q.getWorkResult(id)?.result.walkthrough?.tryIt).toEqual([{ kind: 'preview', previewTargetId: target.id, label: 'Open preview', path: page }]);
+    expect((await runAction('report_result', input, context)).result).toMatchObject({ result_id: id });
+    const params = { id, targetId: target.id };
+    const url = 'http://localhost/api/results/' + id + '/previews/' + target.id;
+    const request = { headers: new Headers(), url, nextUrl: new URL(url), signal: new AbortController().signal };
+    expect(await api.openPreview({ ...params, targetId: 'unlisted' }, request)).toMatchObject({ status: 404 });
+    const manual = api.saveInput.parse({ requestId: 'page', body: 'Open a specific page', links: [{ kind: 'preview', label: 'Open', previewTargetId: target.id, path: page }] });
+    expect(await api.save(manual, request)).toMatchObject({ ok: true });
+    expect(await api.save({ ...manual, requestId: 'bad-page', links: [{ kind: 'preview', label: 'Open', previewTargetId: target.id, path: '//other.test' }] }, request)).toMatchObject({ status: 422 });
+    expect(await api.preview(params, request)).toMatchObject({ ok: true, data: { serverStatus: 'idle' } });
+    expect(getSupervisor().liveKeys()).toEqual([]);
+    const beamd = await import('@/lib/preview/beamd/cli');
+    const list = vi.spyOn(beamd, 'beamdList').mockResolvedValue([]);
+    const close = vi.spyOn(beamd, 'beamdClose').mockResolvedValue({ name: 'handoff-app', removed: true });
+    const openTunnel = vi.spyOn(beamd, 'beamdOpen').mockRejectedValue(new Error('Unexpected public tunnel'));
+    try {
+      const open = async () => {
+        const answer = await api.openPreview(params, request);
+        if (!answer.ok) throw new Error(JSON.stringify(answer.body));
+        expect(answer.data.serverStatus).toBe('running');
+        expect(await (await fetch(answer.data.localUrl + page)).text()).toBe('demo ' + page);
+        return answer.data.localUrl;
+      };
+      const [first, second] = await Promise.all([open(), open()]);
+      expect(first).toBe(second);
+      expect(first).toBe('http://localhost:' + q.getPreviewTarget(execution.id)!.port);
+      expect(await idleEvictSweep(-1)).toBe(1);
+      expect(await api.preview(params, request)).toMatchObject({ data: { localUrl: null } });
+      expect(await open()).toBe(first);
+      expect(close).not.toHaveBeenCalled();
+      expect(openTunnel).not.toHaveBeenCalled();
+
+      // A reported healthy tunnel can exist with its backend gone. The first
+      // remote viewer must bring up a real listener before reusing the URL.
+      await getSupervisor().stop(target.id);
+      const { writePreviewSettings } = await import('@/lib/preview/settings');
+      writePreviewSettings({ activeProvider: 'beamd' });
+      const remoteUrl = 'https://handoff-app.example.test';
+      const port = q.getPreviewTarget(execution.id)!.port!;
+      list.mockImplementation(async () => {
+        expect(await (await fetch(first + page)).text()).toBe('demo ' + page);
+        return [{ name: target.previewName, url: remoteUrl, port, healthy: true }];
+      });
+      expect(await api.openPreview({ ...params, remote: true }, request)).toMatchObject({ ok: true, data: { remoteUrl, serverStatus: 'running' } });
+      expect(openTunnel).not.toHaveBeenCalled();
+      list.mockResolvedValue([{ name: target.previewName, url: remoteUrl, port: port + 1, healthy: true }]);
+      expect(await idleEvictSweep(-1)).toBe(1);
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      await getSupervisor().stopAll();
+      list.mockRestore();
+      openTunnel.mockRestore();
+      close.mockRestore();
+    }
+  }, 30_000);
+
+  it('does not offer an unconfigured app or bind a target from a different chat', async () => {
+    const { runAction } = await import('./dispatch');
+    const q = await import('@/lib/db/queries');
+    const workspace = q.createWorkspace({ name: 'No command', cwd: root, isGit: false });
+    const execution = q.createExecution({ workspaceId: workspace.id });
+    const session = q.createChatSession({ type: 'execution', harness: 'claude', executionId: execution.id });
+    const context = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
+    expect((await runAction('get_handoff_context', {}, context)).result).toMatchObject({ preview: null });
+    const other = q.createExecution({ workspaceId: workspace.id });
+    const target = q.createPreviewTarget({ executionId: other.id, previewName: 'other' });
+    for (const preview_target_id of ['current', target.id]) {
+      const input = { request_id: 'unavailable', body: 'Test', try_it: [{ kind: 'preview', label: 'Open', preview_target_id }] };
+      expect((await runAction('report_result', input, context)).ok).toBe(false);
+    }
+    expect(q.getPreviewTarget(execution.id)).toBeUndefined();
+  });
+
   it('saves the parts that make checking quick, and folds a replaced handoff from its event alone', async () => {
     const { runAction } = await import('./dispatch');
     const q = await import('@/lib/db/queries');

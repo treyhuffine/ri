@@ -1,6 +1,10 @@
 import { Checkbox } from '@/components/ui/checkbox';
 import { useState } from 'react';
-import { ModelMenuProvider } from '@/components/chat-ui/model-menu/model-menu-provider';
+import { ModelMenuRows } from '@/components/chat-ui/model-menu/model-menu-rows';
+import { ModelProviderChoice } from '@/components/chat-ui/model-menu/model-provider-setup';
+import { HARNESS_IDS } from '@/lib/harness/registry';
+import { Button } from '@/components/system/button';
+import type { ModelFavorite } from '@/db/types';
 import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import {
   Dialog,
@@ -60,6 +64,10 @@ export function ModelMenuPreview({ state }: { state: string }) {
   const [speed, setSpeed] = useState<SpeedMode>('default');
   const [visible, setVisible] = useState(['opus', 'gpt-6.1-sol', 'auto']);
   const [manage, setManage] = useState(false);
+  const [open, setOpen] = useState(true);
+  const [adding, setAdding] = useState(false);
+  const [setup, setSetup] = useState<ProviderId | null>(null);
+  const [favorites, setFavorites] = useState<ModelFavorite[]>([{ harness: 'codex', modelId: 'gpt-6.1-sol' }]);
   // The pick states open on a model's effort screen, as just after tapping it.
   const [pending, setPending] = useState<(typeof MODELS)[number] | null>(
     state === 'picked' ? MODELS[2] : state === 'new-chat' ? MODELS[0] : null,
@@ -77,6 +85,7 @@ export function ModelMenuPreview({ state }: { state: string }) {
     setEffort(level ?? explicitEffortForModel(row.harness, row.model, effort));
     if (row.harness !== selection.harness) setSpeed('default');
     setPending(null);
+    setOpen(false);
   };
   const pick = (row: (typeof MODELS)[number]) => {
     if (effortOptionsForModel(row.harness, row.model).length) setPending(row);
@@ -97,47 +106,37 @@ export function ModelMenuPreview({ state }: { state: string }) {
     onBack: () => setPending(null),
   } : null;
   return (
-    <div className="mx-auto w-80 max-w-full">
-      <div className="ri-model-menu-preview overflow-hidden rounded-xl border border-border bg-card shadow-lg">
+    <div className="mx-auto w-full max-w-[680px]">
+      <div hidden={!open} className="ri-model-menu-preview overflow-hidden rounded-xl border border-border bg-card shadow-lg">
         <ModelMenuContent
           current={{ harness: selection.harness, label: selection.model.label }}
           providers={[...new Set(MODELS.map((row) => row.harness))]}
+          onRefreshModels={() => {}}
+          onClose={() => { setPending(null); setOpen(false); }}
+          onAddProvider={() => { setSetup(null); setAdding(true); }}
           pick={pendingPick}
           effort={effort}
           efforts={efforts}
-          onEffortChange={setEffort}
+          onEffortChange={level => { setEffort(level); setOpen(false); }}
           speed={{
             value: speed,
             modes,
-            onChange: setSpeed,
+            onChange: value => { setSpeed(value); setOpen(false); },
             pending: state === 'pending',
           }}
           onManageModels={() => setManage(true)}
         >
-          {[...new Set(MODELS.map((row) => row.harness))].map((harness) => (
-            <ModelMenuProvider
-              key={harness}
-              harness={harness}
-              models={MODELS.filter(
-                (row) =>
-                  row.harness === harness && visible.includes(row.model.id),
-              ).map((row) => row.model)}
-              additionalModels={MODELS.filter(
-                (row) =>
-                  row.harness === harness && !visible.includes(row.model.id),
-              ).map((row) => row.model)}
-              selectedModel={
-                selection.harness === harness ? selection.model.id : null
-              }
-              startsNewChat={selection.harness !== harness}
-              onSelect={(model) => pick({ harness, model })}
-            />
-          ))}
+          <ModelMenuRows rows={MODELS.map(row => ({ ...row,
+            selected: row.harness === selection.harness && row.model.id === selection.model.id,
+            startsNewChat: row.harness !== selection.harness,
+          }))} favorites={favorites}
+            onFavorite={(row, favorite) => setFavorites(current => [...current.filter(item => item.harness !== row.harness || item.modelId !== row.model.id), ...(favorite ? [{ harness: row.harness, modelId: row.model.id }] : [])])}
+            onSelect={row => pick(row)} />
         </ModelMenuContent>
       </div>
-      <div
+      <Button type="button" variant="secondary" onClick={() => setOpen(true)}
         aria-label="Current model"
-        className="mt-4 inline-flex max-w-full items-center gap-1.5 rounded-md border border-border px-2 py-1 text-[11px]"
+        className="mt-4 inline-flex max-w-full items-center gap-1.5"
       >
         <HarnessMark id={selection.harness} />
         <ModelMenuLabel
@@ -145,7 +144,14 @@ export function ModelMenuPreview({ state }: { state: string }) {
           effort={efforts.find((option) => option.id === effort)?.label}
           speed={modes.includes(speed) ? speed : 'default'}
         />
-      </div>
+      </Button>
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent className="max-w-xl" aria-describedby="example-provider-description">
+          <DialogHeader><DialogTitle>{setup ? findProvider(setup)?.name : 'Add provider'}</DialogTitle></DialogHeader>
+          <p id="example-provider-description" className="text-sm text-muted-foreground">{setup ? 'In Ri, this opens the provider’s install and sign-in controls on your computer. This example connects no accounts.' : 'Choose a provider to connect on your computer. These are example connection states.'}</p>
+          {setup ? <Button type="button" variant="secondary" onClick={() => setSetup(null)}>Back to providers</Button> : <div className="grid gap-2 sm:grid-cols-2">{HARNESS_IDS.map(harness => <ModelProviderChoice key={harness} harness={harness} onChoose={() => setSetup(harness)} status={<span className="text-xs text-muted-foreground">{harness === 'codex' ? 'Connected' : 'Not connected'}</span>} action={harness === 'codex' ? 'Manage connection' : 'Connect account'} />)}</div>}
+        </DialogContent>
+      </Dialog>
       <Dialog open={manage} onOpenChange={setManage}>
         <DialogContent className="max-w-sm">
           <DialogHeader>

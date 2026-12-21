@@ -12,12 +12,13 @@ import path from 'node:path';
 
 const TEST_DB = path.join(os.tmpdir(), `ri-rail-route-${process.pid}.db`);
 const pending = new Map<string, unknown[]>();
-const background = new Map<string, string[]>();
+const background = new Map<string, Map<string, { taskType: string }>>();
 
 vi.mock('@/lib/executor/live-state', () => ({
   listRunningSessions: () => [],
   listBackgroundTaskSessions: () => [...background.keys()],
-  listBackgroundTaskIds: (id: string) => background.get(id) ?? [],
+  listBackgroundTaskIds: (id: string) => [...(background.get(id)?.keys() ?? [])],
+  backgroundTaskFacts: (id: string) => background.get(id) ?? new Map(),
   listSessionsWithPending: () => [...pending.keys()],
   listForSession: (id: string) => pending.get(id) ?? [],
 }));
@@ -86,14 +87,9 @@ describe('GET /api/sessions/rail continuingSessionIds', () => {
   /** An execution chat with a task it started still running. */
   async function chatRunning(taskType: string, label: string) {
     const q = await import('@/lib/db/queries');
-    const { parseStreamEvent } = await import('@/lib/runner/parse');
     const ws = q.createWorkspace({ name: label, cwd: os.tmpdir(), isGit: false, filesToCopy: [], status: 'active' });
     const chat = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label }).session;
-    q.insertChatEvent(parseStreamEvent(chat.id, {
-      type: 'background_task', phase: 'started', taskId: `task-${label}`, taskType, description: label, status: 'running',
-      providerType: 'claude', sessionId: 'native', messageId: null, eventId: null, parentToolCallId: null, timestamp: new Date().toISOString(), raw: {},
-    } as never)!);
-    background.set(chat.id, [`task-${label}`]);
+    background.set(chat.id, new Map([[`task-${label}`, { taskType }]]));
     return chat;
   }
 

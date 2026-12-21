@@ -19,6 +19,7 @@ import type { PullSummary } from '@/lib/github/review/types';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { cn } from '@/lib/utils';
 import { PullPanel } from './pull-panel';
+import { Avatar } from './avatar';
 
 function Section({ title, rows, selected, onSelect }: {
   title: string; rows: PullSummary[]; selected?: string; onSelect: (pr: PrRef) => void;
@@ -37,6 +38,7 @@ function Section({ title, rows, selected, onSelect }: {
             className="w-full" surface="plain" density="comfortable" onClick={() => onSelect(pr)}
             title={<span className="line-clamp-2 [overflow-wrap:anywhere]">{pr.title}</span>}
             description={<span className="flex min-w-0 items-center gap-1.5">
+              <Avatar login={pr.author} url={pr.avatar} />
               <span className="truncate">{pr.repo.split('/')[1]} #{pr.number} · {pr.author}</span>
               <span className="ml-auto shrink-0">{formatCompactRelative(pr.updatedAt)}</span>
             </span>}

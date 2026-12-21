@@ -18,6 +18,7 @@ export function LauncherPicker({
   title,
   trigger,
   children,
+  hideHeader = false,
   ...popoverProps
 }: {
   open: boolean;
@@ -25,6 +26,7 @@ export function LauncherPicker({
   title: string;
   trigger: ReactElement;
   children: ReactNode;
+  hideHeader?: boolean;
 } & Pick<ComponentProps<typeof LauncherPopoverContent>, 'align' | 'className' | 'style' | 'onOpenAutoFocus'>) {
   const touch = useTouchFirst();
   const drawer = useViewportTier() === 'phone';
@@ -65,12 +67,12 @@ export function LauncherPicker({
           style={{ '--launcher-viewport-bottom': visibleBottom ? `${visibleBottom}px` : undefined } as CSSProperties}
           onOpenAutoFocus={onOpenAutoFocus}
         >
-          <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2">
+          {hideHeader ? <DialogPrimitive.Title className="sr-only">{title}</DialogPrimitive.Title> : <div className="flex shrink-0 items-center justify-between border-b border-border px-4 py-2">
             <DialogPrimitive.Title className="text-base">{title}</DialogPrimitive.Title>
             <DialogPrimitive.Close asChild>
               <IconButton label="Close picker" variant="ghost" size="touch"><X size={18} /></IconButton>
             </DialogPrimitive.Close>
-          </div>
+          </div>}
           <div className="ri-launch-picker-body">{children}</div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

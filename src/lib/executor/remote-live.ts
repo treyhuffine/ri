@@ -13,6 +13,8 @@
 import { recordCoordinationProducer } from '@/lib/coordination/run-context';
 import type { RuntimeCommandInventory } from '@agentex/agent';
 import type { PendingInput } from '@/lib/runner/pending';
+import type { BackgroundTaskFacts } from './background-task-event';
+import type { WorkerLive } from '@/lib/workers/protocol';
 import type { RunnerSignal } from '@/lib/runner/types';
 
 export interface RemoteChatState {
@@ -20,17 +22,13 @@ export interface RemoteChatState {
   running: boolean;
   pending: PendingInput[];
   backgroundTaskIds: string[];
+  backgroundTaskFacts: ReadonlyMap<string, BackgroundTaskFacts>;
   inventory: RuntimeCommandInventory | null;
   inventoryPosition?: number;
 }
 
 /** What a worker reports as live, in its heartbeat. */
-export interface WorkerLiveSnapshot {
-  producingRuns?: Record<string, string | null>;
-  running: string[];
-  pending: PendingInput[];
-  backgroundTasks: Record<string, string[]>;
-}
+export type WorkerLiveSnapshot = Omit<WorkerLive, 'generations'>;
 
 const MIRROR_KEY = Symbol.for('@ri/remote-live');
 const globalRef = globalThis as unknown as { [MIRROR_KEY]?: Map<string, RemoteChatState> };
@@ -62,7 +60,7 @@ export function currentRemoteSignal(deviceId: string, position?: number): boolea
 function chatState(chatSessionId: string, deviceId: string): RemoteChatState {
   let state = mirror.get(chatSessionId);
   if (!state || state.deviceId !== deviceId) {
-    state = { deviceId, running: false, pending: [], backgroundTaskIds: [], inventory: null };
+    state = { deviceId, running: false, pending: [], backgroundTaskIds: [], backgroundTaskFacts: new Map(), inventory: null };
     mirror.set(chatSessionId, state);
   }
   return state;
@@ -92,6 +90,7 @@ export function mirrorSignal(deviceId: string, chatSessionId: string, signal: Ru
       return;
     case 'background_tasks':
       state.backgroundTaskIds = signal.taskIds;
+      state.backgroundTaskFacts = new Map(Object.entries(signal.facts ?? {}));
       return;
     case 'pending_input':
       if (!state.pending.some((p) => p.requestId === signal.pending.requestId)) state.pending = [...state.pending, signal.pending];
@@ -126,6 +125,7 @@ export function replaceDeviceMirror(deviceId: string, snapshot: WorkerLiveSnapsh
       recordCoordinationProducer(chatSessionId, null);
       state.pending = [];
       state.backgroundTaskIds = [];
+      state.backgroundTaskFacts = new Map();
     }
   }
   for (const chatSessionId of touched) {
@@ -134,6 +134,7 @@ export function replaceDeviceMirror(deviceId: string, snapshot: WorkerLiveSnapsh
     recordCoordinationProducer(chatSessionId, snapshot.producingRuns?.[chatSessionId] ?? null);
     state.pending = snapshot.pending.filter((p) => p.sessionId === chatSessionId);
     state.backgroundTaskIds = snapshot.backgroundTasks[chatSessionId] ?? [];
+    state.backgroundTaskFacts = new Map(Object.entries(snapshot.backgroundTaskFacts?.[chatSessionId] ?? {}));
   }
 }
 

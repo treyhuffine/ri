@@ -3,7 +3,7 @@ import type { Serialize } from '@trpc/server/unstable-core-do-not-import';
 /** JSON may omit undefined provider payloads. Rail projections also omit
  * large scratchpad and transcript-path fields that detail reads retain. */
 export type ChatSessionRecord = Serialize<Session>;
-export type ChatSessionWithExecution = Omit<Serialize<ExecutionSession>, 'scratchPad' | 'externalTranscriptPath'> & Partial<Pick<Serialize<ExecutionSession>, 'scratchPad' | 'externalTranscriptPath'>>;
+export type ChatSessionWithExecution = Omit<Serialize<ExecutionSession>, 'scratchPad' | 'externalTranscriptPath' | 'planClosedId'> & Partial<Pick<Serialize<ExecutionSession>, 'scratchPad' | 'externalTranscriptPath' | 'planClosedId'>>;
 export type ChatEventRecord = Serialize<Event> & {
   /** Lifted by `toChatEventDTO`: a provider's usage limit stopped the turn here (docs/send-later.md). */
   limitFailure?: true;

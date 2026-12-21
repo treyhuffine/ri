@@ -65,6 +65,7 @@ import { emailMcpServer, EMAIL_COMPOSER_INSTRUCTIONS } from '@/lib/email/surface
 import { handoffPreamble } from '@/lib/transfer/handoff';
 import { coordinationMcpServer, COORDINATION_INSTRUCTIONS } from '@/lib/coordination/surface';
 import { GUIDE_INSTRUCTION } from '@/lib/guide/instructions';
+import { planInstructions } from '@/lib/executions/plan-instructions';
 import { configureTeamSession } from './team-session-policy';
 import { assertPersonalCapability } from '@/lib/home/authority';
 import { conservativePlanReturn } from './permission-map';
@@ -492,6 +493,7 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
       ...(args.surfaceKind !== 'result_review' ? [{ name: 'agent coordination', text: COORDINATION_INSTRUCTIONS }] : []),
       ...(args.surfaceKind !== 'result_review' ? [{ name: 'email composer', text: EMAIL_COMPOSER_INSTRUCTIONS }] : []),
       ...(args.surfaceKind !== 'result_review' ? [{ name: 'user guide', text: GUIDE_INSTRUCTION }] : []),
+      ...(args.surfaceKind !== 'result_review' ? [{ name: 'plan', text: planInstructions(args.harness) }] : []),
     ];
 
     // Reference folders (docs/reference-folders-spec.md §6/§7). The prompt

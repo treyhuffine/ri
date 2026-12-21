@@ -14,7 +14,10 @@ const listModels = vi.hoisted(() => vi.fn<(options: ListModelsOptions) => Promis
 
 vi.mock('@agentex/agent', () => ({ getProvider: () => ({ listModels }) }));
 vi.mock('./runtime', () => ({
-  runtimeContextForHarness: async () => ({ cwd: '/agent' }),
+  runtimeContextForHarness: async (_provider: string, options: { cwd?: string; refresh?: boolean }) => ({
+    cwd: options.cwd ?? '/agent',
+    ...(options.refresh ? { refresh: true } : {}),
+  }),
   getHarnessRuntime: async () => ({
     binary: { status: 'supported', command: 'opencode', version: '2.4.1', protocolProfile: 'opencode-server-auth-v2' },
   }),
@@ -65,11 +68,16 @@ describe('a stand-in catalog is checked again before a model is refused', () => 
 });
 
 describe('a live catalog is trusted as it is', () => {
-  it('refuses a model it does not list without asking again', async () => {
+  it('finds a newly released explicit model on the fresh check', async () => {
+    listModels.mockResolvedValueOnce([model(SONNET)]).mockResolvedValue([model(SONNET), model(OPUS)]);
+    expect((await resolveHarnessSelection('opencode', { model: OPUS })).model).toBe(OPUS);
+    expect(listModels).toHaveBeenCalledTimes(2);
+  });
+  it('refreshes before refusing an explicitly selected model without substituting another', async () => {
     listModels.mockResolvedValue([model(SONNET)]);
     await expect(resolveHarnessSelection('opencode', { model: OPUS })).rejects.toThrow(HarnessSelectionError);
     await expect(resolveHarnessSelection('opencode', { model: OPUS })).rejects.toThrow(`Model ${OPUS} is unavailable for opencode`);
-    expect(listModels).toHaveBeenCalledTimes(1);
+    expect(listModels).toHaveBeenCalledTimes(3);
   });
 
   it('replaces a retired default at once, so a stale default never costs a read per start', async () => {
@@ -101,14 +109,83 @@ describe('how long a catalog is kept', () => {
     expect(listModels).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps a live answer for 15 minutes', async () => {
+  it('keeps a live answer for five minutes', async () => {
     listModels.mockResolvedValue([model(OPUS)]);
     await getHarnessModels('opencode');
-    vi.setSystemTime(T0 + 14 * 60_000);
+    vi.setSystemTime(T0 + 4 * 60_000);
     await getHarnessModels('opencode');
     expect(listModels).toHaveBeenCalledTimes(1);
-    vi.setSystemTime(T0 + 16 * 60_000);
+    vi.setSystemTime(T0 + 6 * 60_000);
     await getHarnessModels('opencode');
+    expect(listModels).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('sharing model discovery', () => {
+  it('shares an unfinished discovery between enabled-list and catalog reads', async () => {
+    let finish!: (models: ProviderModel[]) => void;
+    listModels.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const calls = [getHarnessModels('opencode'), getHarnessModels('opencode')];
+    await vi.waitFor(() => expect(listModels).toHaveBeenCalledTimes(1));
+    finish([model(OPUS)]);
+    const values = await Promise.all(calls);
+    expect(values[0]).toBe(values[1]);
+    expect(listModels).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts the freshness window when discovery finishes', async () => {
+    let finish!: (models: ProviderModel[]) => void;
+    listModels.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    const first = getHarnessModels('opencode');
+    await vi.waitFor(() => expect(listModels).toHaveBeenCalledTimes(1));
+    vi.setSystemTime(T0 + 20 * 60_000);
+    const joined = getHarnessModels('opencode');
+    finish([model(OPUS)]);
+    await Promise.all([first, joined]);
+    vi.setSystemTime(T0 + 24 * 60_000);
+    await getHarnessModels('opencode');
+    expect(listModels).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets an explicit refresh update subsequent ordinary reads', async () => {
+    listModels.mockResolvedValueOnce([model(OPUS)]).mockResolvedValue([model(SONNET)]);
+    await getHarnessModels('opencode');
+    await getHarnessModels('opencode', { refresh: true });
+    expect((await getHarnessModels('opencode')).models.map(entry => entry.id)).toEqual([SONNET]);
+    expect(listModels).toHaveBeenCalledTimes(2);
+    expect(listModels.mock.calls[1]![0].cacheTtlMs).toBe(0);
+  });
+
+  it('keeps a refresh when an earlier discovery finishes afterwards', async () => {
+    let finish!: (models: ProviderModel[]) => void;
+    listModels.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue([model(SONNET)]);
+    const old = getHarnessModels('opencode');
+    await vi.waitFor(() => expect(listModels).toHaveBeenCalledTimes(1));
+    await getHarnessModels('opencode', { refresh: true });
+    finish([model(OPUS)]);
+    await old;
+    expect((await getHarnessModels('opencode')).models.map(entry => entry.id)).toEqual([SONNET]);
+    expect(listModels).toHaveBeenCalledTimes(2);
+  });
+
+  it('shares the catalog and its invalidation across server module copies', async () => {
+    listModels.mockResolvedValue([model(OPUS)]);
+    await getHarnessModels('opencode');
+    vi.resetModules();
+    const other = await import('./model-discovery');
+    await other.getHarnessModels('opencode');
+    expect(listModels).toHaveBeenCalledTimes(1);
+    other.clearHarnessModelCache('opencode');
+    await getHarnessModels('opencode');
+    expect(listModels).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps project-specific catalogs apart', async () => {
+    listModels.mockResolvedValue([model(OPUS)]);
+    await getHarnessModels('opencode', { cwd: '/a' });
+    await getHarnessModels('opencode', { cwd: '/b' });
+    await getHarnessModels('opencode', { cwd: '/a' });
     expect(listModels).toHaveBeenCalledTimes(2);
   });
 });

@@ -19,7 +19,7 @@
 
 import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { subscribe, sessionChannel, type SessionStreamMessage } from '@/lib/realtime/bus';
-import { chatEventsPosition, listChatEventsToResume } from '@/lib/db/queries';
+import { chatEventsPosition, chatTurnState, listChatEventsToResume } from '@/lib/db/queries';
 import * as executor from '@/lib/executor/adapter';
 import { listForSession as listPendingForSession } from '@/lib/executor/live-state';
 import { listPendingApprovals } from '@/lib/integrations/approval';
@@ -45,7 +45,7 @@ export function openSessionFeed(
     switch (message.kind) {
       case 'chat_event': writeChatEvent(message.event); break;
       case 'title_changed': emit('title_changed', {}); break;
-      case 'runtime': emit('runtime', { running: message.running }); break;
+      case 'runtime': emit('runtime', chatTurnState(sessionId, message.running)); break;
       case 'background_tasks': emit('background_tasks', { active: message.active, taskIds: message.taskIds }); break;
       case 'pending_input': emit('pending_input', { pending: message.pending }); break;
       case 'integration_approvals': emit('integration_approvals', { pending: message.pending }); break;
@@ -53,6 +53,7 @@ export function openSessionFeed(
       case 'delivery': emit('delivery', { eventId: message.eventId, delivery: message.delivery }); break;
       case 'transfer': emit('transfer', { transfer: message.transfer }); break;
       case 'queue': emit('queue', { messages: message.messages, limit: message.limit }); break;
+      case 'plan_closed': emit('plan_closed', {}); break;
       case 'session_updated': break;
       case 'device_updated': break;
     }
@@ -71,8 +72,8 @@ export function openSessionFeed(
     }
   }
 
-  // The current ephemeral state: in-process lookups, no DB hit.
-  emit('runtime', { running: executor.isRunning(sessionId) });
+  // Seed the same snapshot an idle edge would deliver, including after reconnect.
+  emit('runtime', chatTurnState(sessionId, executor.isRunning(sessionId)));
   emit('background_tasks', { active: executor.hasBackgroundTasks(sessionId), taskIds: executor.listBackgroundTaskIds(sessionId) });
   emit('pending_input', { pending: listPendingForSession(sessionId) });
   // Live integration approval ids: approval cards offer buttons only for these.

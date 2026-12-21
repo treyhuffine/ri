@@ -161,12 +161,15 @@ export function decodeBackgroundTaskEvent(value: unknown): DecodedBackgroundTask
     // detail from it so the existing command/output sheet remains useful.
     const raw = asRecord(event.raw);
     const patch = asRecord(raw?.patch);
+    const taskType = str(event.taskType);
+    const description = str(event.description) ?? str(patch?.description);
     return {
       phase,
       taskId,
-      taskType: str(event.taskType),
+      taskType,
       status: status(event.status),
-      description: str(event.description) ?? str(patch?.description),
+      description: event.providerType === 'codex' && description && isSubagentTaskType(taskType)
+        ? readableTaskName(description) : description,
       summary: str(event.summary) ?? str(raw?.summary),
       // agentex 0.0.57+ names both; older builds left them on Claude's raw record.
       parentTaskId: str(event.parentTaskId) ?? str(raw?.parent_task_id),
@@ -219,6 +222,32 @@ export function decodeBackgroundTaskEvent(value: unknown): DecodedBackgroundTask
 export function isActiveBackgroundTaskEvent(event: DecodedBackgroundTaskEvent): boolean {
   if (event.status && TERMINAL_BACKGROUND_TASK_STATUSES.has(event.status)) return false;
   return event.phase !== 'completed';
+}
+
+/** What a task is, gathered across its records: each one says only part of it. */
+export interface BackgroundTaskFacts {
+  taskType: string | null;
+  parentTaskId: string | null;
+  backgrounded: boolean | null;
+}
+
+/** Fold one record into what is known of its task. Only its start names the type and the parent. */
+export function mergeTaskFacts(known: BackgroundTaskFacts | undefined, event: DecodedBackgroundTaskEvent): BackgroundTaskFacts {
+  return {
+    taskType: event.taskType ?? known?.taskType ?? null,
+    parentTaskId: event.parentTaskId ?? known?.parentTaskId ?? null,
+    backgrounded: event.backgrounded ?? known?.backgrounded ?? null,
+  };
+}
+
+/**
+ * Codex names a subagent by its path in the chat ("/root/review_1513_repair").
+ * The name is the last part, in words: "Review 1513 repair".
+ */
+export function readableTaskName(name: string): string {
+  const last = /^(?:\/root\/(?:[\w-]+\/)*)?([\w-]+)$/.exec(name)?.[1];
+  const words = last?.replace(/[_-]+/g, ' ').trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : name;
 }
 
 /**

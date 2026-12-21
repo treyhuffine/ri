@@ -298,9 +298,7 @@ export function ExecutionChatColumn({
             <ExecutionReviewBar executionId={session.executionId} />
           </div>
         )}
-        {/* The input region: pending questions, then the composer. No rule
-            above it, so it reads as one piece with the conversation. Work
-            still going shows in the plan box at the end of the chat. */}
+        {/* Questions and the composer stay below Progress. */}
         <div className={cn('flex-shrink-0 bg-background', clearBox)}>
           {/* A move to another device, while it runs or once it stopped (P4.2). */}
           <div className="space-y-1.5 px-3 pt-2 empty:hidden">
