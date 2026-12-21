@@ -162,8 +162,9 @@ function TaskRow({ icon: Icon, task, now, onOpen, children }: {
     <div className="flex min-w-0 items-center gap-3 text-[12.5px]">
       <InlineAction type="button" onClick={() => onOpen(task.taskId)} className="flex min-h-7! min-w-0 items-center gap-2! text-left pointer-coarse:min-h-10!">
         <Icon aria-hidden className="size-3.5 shrink-0" />
-        <span className="min-w-0 truncate @md:max-w-[70%]">{taskName(task)}</span>
-        {task.activity && <span className="hidden min-w-0 truncate text-(--t3) @md:block">{task.activity}</span>}
+        <span className="min-w-0 truncate">{taskName(task)}</span>
+        {/* When the row runs out of room, what it's doing now gives way before its name. */}
+        {task.activity && <span className="hidden min-w-0 shrink-[4] truncate text-(--t3) @md:block">{task.activity}</span>}
         {elapsed && <span className="shrink-0 tabular-nums text-(--t3)">{elapsed}</span>}
         <ChevronRight aria-hidden className="size-3.5 shrink-0" />
       </InlineAction>
