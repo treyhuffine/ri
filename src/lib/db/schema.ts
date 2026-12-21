@@ -16,7 +16,6 @@ import { PERMISSION_MODES } from '@/lib/permissions/modes';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import type { OnboardingRecord } from '@/lib/onboarding/progress';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
-import type { ClosedPlan } from '@/lib/executions/plan';
 import type { ChatLimitState } from '@/lib/sessions/chat-limit-state';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExplicitHarnessSelection } from '@/lib/harness/options';
@@ -2431,9 +2430,10 @@ export const chatSessions = sqliteTable(
     // until set, cleared when a new message reaches the chat. It never
     // changes whether the chat is read.
     turnStatus: text({ mode: 'json' }).$type<ChatTurnStatus>(),
-    // The agent's checklist when its work last finished, so Progress shows
-    // only what later work adds or changes (lib/executions/plan.ts, visiblePlan).
-    planClosed: text({ mode: 'json' }).$type<ClosedPlan>(),
+    // The plan event (chat_events.id) that was the agent's checklist when its
+    // work last finished. Progress shows nothing for it, and for a list that
+    // lasts the session leaves its steps behind (lib/executions/plan.ts, visiblePlan).
+    planClosedId: text(),
 
     // Rail sort key: "when did anything last happen here", human OR agent.
     //

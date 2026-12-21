@@ -64,8 +64,8 @@ export function isPlanRow(row: { source: string; content: string | null }): bool
 }
 
 /**
- * The checklist a chat had when its work last finished (`chat_sessions.plan_closed`):
- * the plan row's id and every step it held.
+ * The checklist a chat had when its work last finished: its plan event's id
+ * (`chat_sessions.plan_closed_id`) and the steps that event holds.
  */
 export interface ClosedPlan {
   id: string;

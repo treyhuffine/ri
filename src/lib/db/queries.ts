@@ -11660,15 +11660,24 @@ export function getLatestPlanEvent(sessionId: string): ChatEventRecord | null {
   return row ? hydrateRow(row) : null;
 }
 
-/** What Progress shows for a chat: its latest checklist, less what finished work left behind. */
+/**
+ * What Progress shows for a chat: its latest checklist, less what finished
+ * work left behind. The closed checklist's steps are read from its own event,
+ * by id, only when a list that lasts the session needs them.
+ */
 export function getVisiblePlan(sessionId: string): PlanSnapshot | null {
   const row = getLatestPlanEvent(sessionId);
   const plan = row && decodePlan(row.raw);
   if (!row || !plan) return null;
-  const chat = getDb().select({ closed: chatSessions.planClosed, harness: chatSessions.harness }).from(chatSessions)
+  const chat = getDb().select({ closedId: chatSessions.planClosedId, harness: chatSessions.harness }).from(chatSessions)
     .where(eq(chatSessions.id, sessionId)).get();
-  return visiblePlan({ id: row.id, at: row.createdAt, ...plan }, chat?.closed ?? null,
-    !!chat && !!HARNESS_PLANS[chat.harness]?.listLastsSession);
+  const closedId = chat?.closedId ?? null;
+  const lastsSession = !!chat && !!HARNESS_PLANS[chat.harness]?.listLastsSession;
+  const closedRaw = closedId && closedId !== row.id && lastsSession
+    ? getDb().select({ raw: chatEvents.raw }).from(chatEvents).where(eq(chatEvents.id, closedId)).get()?.raw
+    : undefined;
+  const closed = closedId ? { id: closedId, steps: decodePlan(closedRaw)?.steps ?? [] } : null;
+  return visiblePlan({ id: row.id, at: row.createdAt, ...plan }, closed, lastsSession);
 }
 
 /**
@@ -11677,11 +11686,10 @@ export function getVisiblePlan(sessionId: string): PlanSnapshot | null {
  * False when the chat has no checklist, or it's closed already.
  */
 export function closeChatPlan(sessionId: string): boolean {
-  const row = getLatestPlanEvent(sessionId);
-  const plan = row && decodePlan(row.raw);
-  if (!row || !plan) return false;
-  return getDb().update(chatSessions).set({ planClosed: { id: row.id, steps: plan.steps } })
-    .where(and(eq(chatSessions.id, sessionId), sql`json_extract(${chatSessions.planClosed}, '$.id') IS NOT ${row.id}`))
+  const latest = getLatestPlanEvent(sessionId);
+  if (!latest) return false;
+  return getDb().update(chatSessions).set({ planClosedId: latest.id })
+    .where(and(eq(chatSessions.id, sessionId), sql`${chatSessions.planClosedId} IS NOT ${latest.id}`))
     .run().changes > 0;
 }
 

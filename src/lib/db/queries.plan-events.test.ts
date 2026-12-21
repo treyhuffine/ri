@@ -85,7 +85,7 @@ describe('getLatestPlanEvent', () => {
     expect(q.closeChatPlan(sessionId)).toBe(true);
     expect(q.closeChatPlan(sessionId)).toBe(false);
     expect(q.getVisiblePlan(sessionId)).toBeNull();
-    expect(q.getChatSession(sessionId)?.planClosed?.steps).toEqual([step('Find it', 'completed'), step('Fix it', 'in_progress')]);
+    expect(q.getChatSession(sessionId)?.planClosedId).toBe(q.getLatestPlanEvent(sessionId)!.id);
 
     // Claude's list lasts the session: the new work's first step arrives with the old ones.
     emit(sessionId, { type: 'plan', steps: [step('Find it', 'completed'), step('Fix it', 'in_progress'), step('Update the docs', 'pending')], explanation: null });
@@ -106,6 +106,32 @@ describe('getLatestPlanEvent', () => {
       emit(codex, { type: 'plan', steps: list(done), explanation: null });
       expect(q.getVisiblePlan(codex)?.steps).toEqual(list(done));
     }
+  });
+
+  it('reads a closed checklist by its event id, and only for a list that lasts the session', async () => {
+    const { q, sessionId, emit } = await seed();
+    const { getRawDb } = await import('@/lib/db');
+    const db = getRawDb();
+    q.closeChatPlan(sessionId);
+    emit(sessionId, { type: 'plan', steps: [step('Find it', 'completed'), step('Fix it', 'in_progress'), step('Ship it', 'pending')], explanation: null });
+    const codex = q.createChatSession({ harness: 'codex', type: 'execution', userId: 'local' }).id;
+    emit(codex, { type: 'plan', steps: [step('Run it', 'completed')], explanation: null });
+    q.closeChatPlan(codex);
+    emit(codex, { type: 'plan', steps: [step('Run it', 'in_progress')], explanation: null });
+
+    const reads = (chat: string) => {
+      const prepare = vi.spyOn(db, 'prepare');
+      expect(q.getVisiblePlan(chat)).not.toBeNull();
+      const statements = prepare.mock.calls.map(([s]) => s).filter((s) => s.includes('chat_events'));
+      prepare.mockRestore();
+      return statements;
+    };
+    const claude = reads(sessionId);
+    expect(claude).toHaveLength(2);
+    const lookup = claude.find((s) => !s.includes('INDEXED BY'))!;
+    const plan = (db.prepare(`EXPLAIN QUERY PLAN ${lookup}`).all('x') as { detail: string }[]).map((r) => r.detail);
+    expect(plan).toEqual(['SEARCH chat_events USING INDEX sqlite_autoindex_chat_events_1 (id=?)']);
+    expect(reads(codex)).toHaveLength(1);
   });
 
   it('reads the latest plan through the plan index, never a walk of the session', async () => {

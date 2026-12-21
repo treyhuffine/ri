@@ -46,6 +46,8 @@ it('counts live tasks in exact chats, including main chats and a sibling omitted
   expect(rail.backgroundChats.reduce((sum, chat) => sum + chat.taskCount, 0)).toBe(4);
   expect(rail.backgroundChats[0]).not.toHaveProperty('scratchPad');
   expect(rail.backgroundChats[0]).not.toHaveProperty('externalTranscriptPath');
+  // Progress's closed checklist is the server's own note, never on the polled list.
+  expect(rail.sessions[0]).not.toHaveProperty('planClosedId');
 });
 
 it('uses live state after completion or a restart, even when historical starts remain', async () => {
