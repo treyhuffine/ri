@@ -10,7 +10,7 @@ import type { PendingInput } from '@/lib/api/sessions';
 import { isMutatingToolUse } from '@/lib/executor/mutation-detect';
 import { worktreeScopeFromCache } from '@/hooks/use-execution';
 import { hot } from '@/lib/_debug/hot-path';
-import { isPlanRow, resetsPlan } from '@/lib/executions/plan';
+import { isPlanRow } from '@/lib/executions/plan';
 import { invalidateRailSoon } from '@/lib/query/invalidate-rail';
 import {
   withBackgroundTaskStatus,
@@ -121,16 +121,9 @@ export function useSessionStream(sessionId: string | null): void {
         return out;
       });
 
-      // The latest checklist can fall outside the transcript's loaded page.
-      // Keep the single-row fallback current on live updates and replays.
-      if (isPlanRow(event) || resetsPlan(event)) {
-        const previous = queryClient.getQueryData<ChatEventDTO[]>(planKey)?.[0];
-        if (!previous || compareTranscriptEvents(previous, event) < 0) {
-          // Keep the request as a boundary too, in case the page or an older snapshot arrives late.
-          void queryClient.cancelQueries({ queryKey: planKey });
-          queryClient.setQueryData(planKey, [event]);
-        }
-      }
+      // The server says what Progress shows (sessions.planGet), so a new
+      // checklist version asks it again, live or replayed.
+      if (isPlanRow(event)) void queryClient.invalidateQueries({ queryKey: planKey });
 
       // A message that references a task or note: the server recorded the
       // reference (chat_refs) before publishing the message, so refresh the
@@ -276,6 +269,8 @@ export function useSessionStream(sessionId: string | null): void {
         invalidateRail();
       },
       chat_event: handleChatEvent,
+      // The work finished and closed its checklist (sessions/plan-close.ts).
+      plan_closed: () => void queryClient.invalidateQueries({ queryKey: planKey }),
       delivery: handleDelivery,
       transfer: handleTransfer,
       queue: handleQueue,

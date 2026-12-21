@@ -53,6 +53,7 @@ export function openSessionFeed(
       case 'delivery': emit('delivery', { eventId: message.eventId, delivery: message.delivery }); break;
       case 'transfer': emit('transfer', { transfer: message.transfer }); break;
       case 'queue': emit('queue', { messages: message.messages, limit: message.limit }); break;
+      case 'plan_closed': emit('plan_closed', {}); break;
       case 'session_updated': break;
       case 'device_updated': break;
     }

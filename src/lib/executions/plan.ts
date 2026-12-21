@@ -63,52 +63,33 @@ export function isPlanRow(row: { source: string; content: string | null }): bool
   return row.source === 'system' && row.content === PLAN_EVENT_CONTENT;
 }
 
-type PlanEvent = { id?: string; source: string; content: string | null; createdAt: string; raw?: unknown; continuesPlan?: boolean };
-
-// Both stored messages and their browser projection carry the same decision.
-// Coordination sends have their own typed envelope, including on older chats.
-export function continuesPlan(row: Pick<PlanEvent, 'source' | 'raw' | 'continuesPlan'>): boolean {
-  if (row.source !== 'user') return false;
-  const raw = asRecord(row.raw);
-  if (row.continuesPlan || raw?.continuesPlan === true) return true;
-  const delivery = asRecord(raw?.agentCoordination);
-  const kind = delivery?.kind;
-  if (kind === 'message') return !!delivery?.relatedRequestId && !delivery.lateFollowup;
-  return kind === 'answer' || kind === 'blocked' ||
-    kind === 'failed' || kind === 'cancelled';
+/**
+ * The checklist a chat had when its work last finished (`chat_sessions.plan_closed`):
+ * the plan row's id and every step it held.
+ */
+export interface ClosedPlan {
+  id: string;
+  steps: PlanStep[];
 }
 
-export function resetsPlan(row: Pick<PlanEvent, 'source' | 'raw' | 'continuesPlan'>): boolean {
-  return row.source === 'cron' || (row.source === 'user' && !continuesPlan(row));
-}
+const stepKey = (step: PlanStep) => JSON.stringify([step.id, step.title, step.status]);
 
-/** Compare transcript positions only, never use a checklist edit to infer a turn. */
-export function afterPlanPosition(a: Pick<PlanEvent, 'createdAt' | 'id'>, b: Pick<PlanEvent, 'createdAt' | 'id'>): boolean {
-  return a.createdAt > b.createdAt || (a.createdAt === b.createdAt && (a.id ?? '') > (b.id ?? ''));
-}
-
-/** A fresh request replaces the last checklist. A reply to a question,
- * permission response or a turn the harness starts itself is still the
- * same work. No provider turn ID or interpretation of the text is needed. */
-export function latestPlan(rows: readonly PlanEvent[]): PlanSnapshot | null {
-  let latest: PlanSnapshot | null = null;
-  let newest: PlanEvent | undefined;
-  for (const row of rows) {
-    const reset = resetsPlan(row);
-    if (!reset && !isPlanRow(row)) continue;
-    if (newest && afterPlanPosition(newest, row)) continue;
-    const plan = reset ? null : decodePlan(row.raw);
-    if (!reset && !plan) continue;
-    newest = row;
-    latest = plan ? { at: row.createdAt, ...plan } : null;
-  }
-  return latest;
-}
-
-/** An empty server snapshot retires even a cached plan from before a gap.
- * Until it loads, the page itself may already contain the live plan. */
-export function planForPage(page: readonly PlanEvent[], snapshot: readonly PlanEvent[] | undefined): PlanSnapshot | null {
-  return snapshot?.length === 0 ? null : latestPlan([...(snapshot ?? []), ...page]);
+/**
+ * What Progress shows: the latest checklist, less every step it still holds
+ * unchanged from the checklist closed when the last work finished. Nothing,
+ * once that checklist is the latest.
+ *
+ * Claude's list lasts the whole session, so new work's first step arrives
+ * with every earlier step beside it. Codex and OpenCode write a fresh list.
+ * The same rule serves both: the new work's checklist holds what it added or
+ * changed, and a step the agent forgot to check off stays behind.
+ */
+export function visiblePlan(latest: (PlanSnapshot & { id: string }) | null, closed: ClosedPlan | null): PlanSnapshot | null {
+  if (!latest || latest.id === closed?.id) return null;
+  if (!closed) return latest;
+  const settled = new Set(closed.steps.map(stepKey));
+  const steps = latest.steps.filter((step) => !settled.has(stepKey(step)));
+  return steps.length > 0 ? { ...latest, steps } : null;
 }
 
 /** Whether any step is still to do or under way. A plan with none left is finished. */

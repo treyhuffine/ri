@@ -54,6 +54,7 @@ import { settleTurn } from './turns';
 import { drainQueue, lastTurnFinishedNormally, noteTurnEnded } from '@/lib/sessions/message-queue-state';
 import { noteTurnEndedForLimit } from '@/lib/sessions/chat-limit';
 import { turnFinished } from '@/lib/sessions/turn-finished';
+import { closePlanIfWorkFinished } from '@/lib/sessions/plan-close';
 import { recordAgentRequestOutput, queueAgentBlockedUpdates, recordConversationOutput, conversationThreadForSession, queueConversationOutput } from '@/lib/db/queries';
 import { isProgressNote } from '@/lib/executions/progress-note';
 
@@ -185,7 +186,10 @@ export function applyRunnerSignal(
           console.warn('[limit] could not note the turn for its usage limit:', error);
         }
         scheduleQueueDrain(chatSessionId);
-        if (signal.ok && !signal.stopped) turnFinished(chatSessionId);
+        if (signal.ok && !signal.stopped) {
+          if (current) closeFinishedPlan(chatSessionId);
+          turnFinished(chatSessionId);
+        }
       });
       return;
     case 'own_turn_started':
@@ -196,6 +200,7 @@ export function applyRunnerSignal(
     case 'own_turn_ended':
       // No run to finish: the ping is all it needs (notifications/turn-pings.ts).
       if (current) after.tasks.push(() => {
+        if (signal.reason === 'result') closeFinishedPlan(chatSessionId);
         void import('@/lib/notifications/turn-pings')
           .then((pings) => pings.notifyOwnTurnEnded(chatSessionId, signal))
           .catch((error) => console.warn(`[notify] could not ping the end of ${chatSessionId}'s turn:`, error));
@@ -491,4 +496,13 @@ function scheduleQueueDrain(sessionId: string): void {
     void drainQueue(sessionId)
       .catch((error) => console.warn(`[queue] could not send the next queued message for ${sessionId}:`, error));
   });
+}
+
+/** A turn ended normally. If that finished the work, Progress closes its checklist. */
+function closeFinishedPlan(sessionId: string): void {
+  try {
+    closePlanIfWorkFinished(sessionId);
+  } catch (error) {
+    console.warn(`[plan] could not close the checklist for ${sessionId}:`, error);
+  }
 }

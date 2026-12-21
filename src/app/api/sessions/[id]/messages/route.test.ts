@@ -220,30 +220,6 @@ describe('POST /api/sessions/[id]/messages — pre-flight behavior', () => {
     expect(recordSkillUse.mock.calls).toEqual([['review'], ['ship']]);
   });
 
-  it('records a reply to an outstanding question before the send clears the status', async () => {
-    getChatSessionWithExecution.mockReturnValue({ id: SESSION_ID, status: 'active', executionId: EXECUTION_ID,
-      harness: 'claude', label: 'Test', workspaceId: 'ws-1', turnStatus: { needsYou: true } });
-    insertChatEvent.mockImplementation((input: unknown) => input);
-    const response = await POST(makeRequest({ content: 'Use the first option', id: CLIENT_ID }), makeParams());
-    expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ continuesPlan: true });
-  });
-
-  it('preserves mid-turn direction but a queued next turn cannot answer a later question', async () => {
-    const { sendHumanMessage } = await import('@/lib/sessions/send-message');
-    insertChatEvent.mockImplementation((input: unknown) => input);
-    for (const fromQueue of ['mid-turn', 'next-turn'] as const) {
-      const session = { ...getChatSessionWithExecution(SESSION_ID), turnStatus: fromQueue === 'next-turn' ? { needsYou: true } : null };
-      const saved = await sendHumanMessage(session, {
-        id: CLIENT_ID, content: 'Use local time', attachments: [], senderSessionId: null,
-        actor: { source: 'human', sessionId: null, apiKeyId: null }, connectedContext: null,
-        fromQueue, isExistingRetry: false,
-      });
-      expect(saved.ok).toBe(true);
-      expect(!!insertChatEvent.mock.calls.at(-1)![0].raw?.continuesPlan).toBe(fromQueue === 'mid-turn');
-    }
-  });
-
   it('fresh send while a run is in flight → 201 (concurrent send allowed)', async () => {
     // No prior chat_event for this body.id. A previous turn for this
     // chat is still running — the user's own in-flight `manual` run.

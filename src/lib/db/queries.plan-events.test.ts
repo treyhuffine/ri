@@ -1,7 +1,7 @@
 /**
- * `getLatestPlanEvent`: a chat's latest plan for the plan box. It can sit far
- * behind the loaded transcript page once subagents stream their steps, so it
- * is read through its own partial index, never a session walk.
+ * A chat's checklist for Progress: `getLatestPlanEvent` reads the newest plan
+ * row through its own partial index, never a session walk, and
+ * `getVisiblePlan` takes away what finished work closed (`closeChatPlan`).
  * Rows go through `parseStreamEvent`, as in the app.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
@@ -55,21 +55,22 @@ describe('getLatestPlanEvent', () => {
     emit(session.id, { type: 'assistant', text: 'Found it.' });
     emit(session.id, { type: 'plan', steps: [step('Find it', 'completed'), step('Fix it', 'in_progress')], explanation: 'Found the cause' });
     emit(other.id, { type: 'plan', steps: [step('Elsewhere', 'pending')], explanation: null });
-    return { q, sessionId: session.id };
+    return { q, sessionId: session.id, emit };
   }
 
   it('is this chat\'s newest plan, stored as a system row the transcript skips', async () => {
     const { q, sessionId } = await seed();
     const row = q.getLatestPlanEvent(sessionId)!;
     expect([row.source, row.content]).toEqual(['system', 'plan']);
-    const { latestPlan } = await import('@/lib/executions/plan');
-    expect(latestPlan([row])).toMatchObject({ explanation: 'Found the cause', steps: [{ title: 'Find it', status: 'completed' }, { title: 'Fix it', status: 'in_progress' }] });
+    expect(q.getVisiblePlan(sessionId)).toMatchObject({ explanation: 'Found the cause', steps: [{ title: 'Find it', status: 'completed' }, { title: 'Fix it', status: 'in_progress' }] });
   });
 
   it('is null for a chat that never wrote one', async () => {
     const { q } = await seed();
     const quiet = q.createChatSession({ harness: 'claude', type: 'execution', userId: 'local' });
     expect(q.getLatestPlanEvent(quiet.id)).toBeNull();
+    expect(q.getVisiblePlan(quiet.id)).toBeNull();
+    expect(q.closeChatPlan(quiet.id)).toBe(false);
   });
 
   it('ships only the plan to the browser', async () => {
@@ -79,73 +80,35 @@ describe('getLatestPlanEvent', () => {
     expect(only!.raw).toEqual({ steps: [step('Find it', 'completed'), step('Fix it', 'in_progress')], explanation: 'Found the cause' });
   });
 
-  it('keeps a clarification and excludes a checklist replaced behind the loaded page', async () => {
-    const { q, sessionId } = await seed();
-    const answer = q.insertChatEvent({ sessionId, role: 'user', source: 'user', content: 'Use local time',
-      raw: { continuesPlan: true }, createdAt: '2026-12-08T10:01:00.000Z' })!;
-    const { toChatEventDTO } = await import('@/lib/api/dto/chat-event');
-    expect(toChatEventDTO(answer).continuesPlan).toBe(true);
-    expect(q.getLatestPlanEvent(sessionId)).not.toBeNull();
-    q.insertChatEvent({ sessionId, role: 'user', source: 'user', content: 'New question', createdAt: '2026-12-08T10:02:00.000Z' });
-    expect(q.getLatestPlanEvent(sessionId)).toBeNull();
+  it('closes the latest checklist once, and shows new work only what it adds or changes', async () => {
+    const { q, sessionId, emit } = await seed();
+    expect(q.closeChatPlan(sessionId)).toBe(true);
+    expect(q.closeChatPlan(sessionId)).toBe(false);
+    expect(q.getVisiblePlan(sessionId)).toBeNull();
+    expect(q.getChatSession(sessionId)?.planClosed?.steps).toEqual([step('Find it', 'completed'), step('Fix it', 'in_progress')]);
+
+    // Claude's list lasts the session: the new work's first step arrives with the old ones.
+    emit(sessionId, { type: 'plan', steps: [step('Find it', 'completed'), step('Fix it', 'in_progress'), step('Update the docs', 'pending')], explanation: null });
+    expect(q.getVisiblePlan(sessionId)?.steps).toEqual([step('Update the docs', 'pending')]);
+    emit(sessionId, { type: 'plan', steps: [step('Find it', 'completed'), step('Fix it', 'completed'), step('Update the docs', 'in_progress')], explanation: null });
+    expect(q.getVisiblePlan(sessionId)?.steps).toEqual([step('Fix it', 'completed'), step('Update the docs', 'in_progress')]);
   });
 
-  it('agrees with live progress after a request falls off the loaded page', async () => {
-    const { q, sessionId } = await seed();
-    const { latestPlan } = await import('@/lib/executions/plan');
-    const { toChatEventDTOs } = await import('@/lib/api/dto/chat-event');
-    const sender = q.createChatSession({ harness: 'codex', type: 'coordinator', userId: 'local' });
-    const plan = q.getLatestPlanEvent(sessionId)!;
-    const incoming = (kind: string, createdAt: string) => q.insertChatEvent({
-      sessionId, role: 'user', source: 'user', senderSessionId: sender.id, content: 'Continue',
-      raw: { agentCoordination: { kind } }, createdAt,
-    })!;
-    const answer = incoming('answer', '2026-12-08T10:01:00.000Z');
-    expect(latestPlan(toChatEventDTOs([plan, answer]))?.steps).toHaveLength(2);
-    expect(q.getLatestPlanEvent(sessionId)?.id).toBe(plan.id);
-    const next = incoming('request', '2026-12-08T10:02:00.000Z');
-    expect(latestPlan(toChatEventDTOs([plan, next]))).toBeNull();
-    q.insertChatEvent({ sessionId, role: 'assistant', source: 'agent', content: 'Checking', createdAt: '2026-12-08T10:03:00.000Z' });
-    expect(q.listChatEvents(sessionId, { limit: 1 })[0]!.source).toBe('agent');
-    expect(q.getLatestPlanEvent(sessionId)).toBeNull();
-    // Older replays cannot undo a reset. A later checklist belongs to the new work.
-    incoming('message', '2026-12-08T09:59:00.000Z');
-    expect(q.getLatestPlanEvent(sessionId)).toBeNull();
-    const current = q.insertChatEvent({ sessionId, role: 'system', source: 'system', content: 'plan',
-      raw: { steps: [step('Review', 'pending')] }, createdAt: '2026-12-08T10:04:00.000Z' })!;
-    expect(q.getLatestPlanEvent(sessionId)?.id).toBe(current.id);
-    q.insertChatEvent({ sessionId, role: 'user', source: 'cron', content: 'Check again', createdAt: '2026-12-08T10:05:00.000Z' });
-    expect(q.getLatestPlanEvent(sessionId)).toBeNull();
-  });
-
-  it('reads the request position without parsing messages for new work', async () => {
-    const { q, sessionId } = await seed();
-    q.insertChatEvent({ sessionId, role: 'user', source: 'user', content: 'New work' });
-    const { getRawDb } = await import('@/lib/db');
-    const prepare = vi.spyOn(getRawDb(), 'prepare');
-    expect(q.getLatestPlanEvent(sessionId)).toBeNull();
-    const sql = prepare.mock.calls.map(([s]) => s);
-    prepare.mockRestore();
-    expect(sql.some(s => s.includes('plan_reset'))).toBe(true);
-    expect(sql.filter(s => s.includes('chat_events'))).toHaveLength(1);
-  });
-
-  it('uses the two partial indexes for pre-upgrade chats, never a walk of the session', async () => {
+  it('reads the latest plan through the plan index, never a walk of the session', async () => {
     const { q, sessionId } = await seed();
     const { getRawDb } = await import('@/lib/db');
     const db = getRawDb();
     const prepare = vi.spyOn(db, 'prepare');
-    q.getLatestPlanEvent(sessionId);
-    const sql = prepare.mock.calls.map(([s]) => s).find((s) => s.includes('"chat_events"') && s.includes('INDEXED BY'));
-    const recall = prepare.mock.calls.map(([s]) => s).find((s) => s.includes('INDEXED BY idx_chat_events_recall'))!;
+    q.getVisiblePlan(sessionId);
+    const statements = prepare.mock.calls.map(([s]) => s);
     prepare.mockRestore();
+    const sql = statements.find((s) => s.includes('"chat_events"') && s.includes('INDEXED BY'));
     expect(sql).toBeDefined();
+    expect(statements.filter((s) => s.includes('chat_events'))).toHaveLength(1);
     const params = Array((sql!.match(/\?/g) ?? []).length).fill('x');
     const plan = (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as { detail: string }[]).map((r) => r.detail);
     expect(plan.some((line) => /^SEARCH chat_events USING (COVERING )?INDEX idx_chat_events_plan \(session_id=\?\)$/.test(line))).toBe(true);
     expect(plan).toContain('SEARCH chat_events USING INTEGER PRIMARY KEY (rowid=?)');
     expect(plan.some((line) => /SCAN chat_events|idx_chat_events_session/.test(line))).toBe(false);
-    const reads = db.prepare(`EXPLAIN QUERY PLAN ${recall}`).all(...Array((recall.match(/\?/g) ?? []).length).fill('x')) as { detail: string }[];
-    expect(reads.map((r) => r.detail)).toEqual([expect.stringContaining('SEARCH chat_events USING INDEX idx_chat_events_recall (session_id=?)')]);
   });
 });

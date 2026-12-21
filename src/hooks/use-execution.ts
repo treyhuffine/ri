@@ -820,12 +820,9 @@ export function useSendMessage(id: string) {
       // The optimistic row and the persisted row share the same id
       // (`input.eventId`), so React's reconciler keeps the same DOM
       // node when the POST resolves — no unmount/remount flash.
-      const runtime = qc.getQueryData<SessionRuntimeStatus>(runtimeKey);
       const placeholder: ChatEventDTO = {
         id: input.eventId,
         sessionId: id,
-        ...(runtime?.running || (runtime?.needsYou ?? qc.getQueryData<ChatSessionWithExecution>(SESSION_KEY(id))?.turnStatus?.needsYou)
-          ? { continuesPlan: true } : {}),
         senderSessionId: null,
         authorMemberId: null,
         phase: null,

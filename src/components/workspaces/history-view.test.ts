@@ -42,7 +42,7 @@ function s(id: string, iso: string): RailSession {
     lastViewedAt: null,
     unreadMarkerAt: null,
     turnStatus: null,
-    planReset: null,
+    planClosed: null,
     externalSessionId: null,
     externalProviderType: null,
 

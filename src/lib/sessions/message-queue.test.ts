@@ -96,7 +96,7 @@ describe('message queue', () => {
     await queue.drainMessageQueue(id);
     expect(sentContents()).toEqual(['then write the tests']);
     const [, input] = sendHumanMessage.mock.calls[0]!;
-    expect(input).toMatchObject({ id: queued.id, fromQueue: 'next-turn', actor: { source: 'human', sessionId: null, apiKeyId: 'key-1' }, isExistingRetry: false });
+    expect(input).toMatchObject({ id: queued.id, actor: { source: 'human', sessionId: null, apiKeyId: 'key-1' }, isExistingRetry: false });
     // It left the queue as it became the chat's message, under the same id.
     expect(q.listQueuedMessages(id)).toEqual([]);
     expect(q.getChatEventById(queued.id)?.content).toBe('then write the tests');
@@ -206,7 +206,6 @@ describe('message queue', () => {
     await queue.sendQueuedNow(id, message.id, { source: 'human', sessionId: null, apiKeyId: null });
     expect(abort).not.toHaveBeenCalled();
     expect(sentContents()).toEqual(['actually use the other file']);
-    expect(sendHumanMessage.mock.calls[0]![1]).toMatchObject({ fromQueue: 'mid-turn' });
   });
 
   it('stops the turn first on a harness that takes one message at a time', async () => {
@@ -219,7 +218,6 @@ describe('message queue', () => {
     await queue.sendQueuedNow(id, message.id, actor);
     expect(abort).toHaveBeenCalledWith(id, actor);
     expect(sentContents()).toEqual(['stop and do this']);
-    expect(sendHumanMessage.mock.calls[0]![1]).toMatchObject({ fromQueue: 'next-turn' });
   });
 
   it('leaves a message being sent now to Send now, even when the queue could take it', async () => {
@@ -294,6 +292,6 @@ describe('message queue', () => {
     const chatId = chat();
     const queued = queue.queueMessage({ chatSessionId: chatId, id: uuidv7(), content: 'Use [[scratchpad]]', attachments: [], draft: null, appContext: null, apiKeyId: 'key-1', sendingNow: true });
     await queue.sendQueuedNow(chatId, queued.id, { source: 'human', sessionId: null, apiKeyId: null });
-    expect(sendHumanMessage.mock.calls.at(-1)?.[1]).toMatchObject({ id: queued.id, fromQueue: 'next-turn' });
+    expect(sendHumanMessage.mock.calls.at(-1)?.[1]).toMatchObject({ id: queued.id, fromQueue: true });
   });
 });

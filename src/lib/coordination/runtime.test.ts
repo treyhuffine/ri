@@ -521,7 +521,7 @@ it('keeps a message\'s scratchpad copy through a retry and a resend, and shares 
   const { sendHumanMessage } = await import('@/lib/sessions/send-message');
   await sendHumanMessage(q.getChatSessionWithExecution(chat.id)!, {
     id: 'queued-before-0001', content: 'Old queued [[scratchpad]]', attachments: [], senderSessionId: null,
-    actor: { source: 'human', sessionId: null, apiKeyId: null }, connectedContext: null, fromQueue: 'next-turn', isExistingRetry: false,
+    actor: { source: 'human', sessionId: null, apiKeyId: null }, connectedContext: null, fromQueue: true, isExistingRetry: false,
   });
   await vi.waitFor(() => expect(received).toHaveLength(3), { timeout: 10_000, interval: 25 });
   expect(received[2]).toContain('<scratchpad status="not shared" />');

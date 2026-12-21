@@ -94,7 +94,7 @@ To change a chat's read state, keep it in the rail or rename it, open the three-
 
 When the agent shares a checklist, **Progress** shows where it is, even while you read earlier messages. It opens above the message box with the steps expanded. A check marks a finished step, a dot marks the current step and an empty circle marks one still to come. Select **Progress** to hide the steps or show them again.
 
-If you fold the checklist, it stays folded while you answer a question or approve a step. When **Send now** gives the agent directions during the same turn, it keeps the checklist too. When the work ends, the checklist clears. A new request gets its own checklist, even when it comes from another chat.
+The checklist lasts as long as the work does. It stays while the agent works, while it waits for your answer or approval, and while subagents it started are running. Answering, approving or sending directions keeps the same checklist, folded if you folded it. When the agent finishes and needs nothing from you, the checklist clears. Your next request then shows only its own steps.
 
 The dot can stay on the same step during a long wait. Check the chat’s status to see if it needs you. For a check-in scheduled in Ri, look in [Up next](/docs/concepts/chats#up-next) for the time and the message.
 

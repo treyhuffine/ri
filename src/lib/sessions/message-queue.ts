@@ -269,8 +269,7 @@ export async function sendQueuedNow(chatSessionId: string, id: string, actor: Wo
       await executor.abort(chatSessionId, actor);
       if (!await quiet(chatSessionId)) throw new ActionError('conflict', "The current turn hasn't stopped yet. Try Send now again in a moment.");
     }
-    // Capture this before sendQueued marks the chat busy for preparation.
-    return await sendQueued(chat, message, { midTurn: executor.isRunning(chatSessionId) });
+    return await sendQueued(chat, message);
   } finally {
     sending.delete(chatSessionId);
   }
@@ -284,7 +283,7 @@ export async function sendQueuedNow(chatSessionId: string, id: string, actor: Wo
 async function sendQueued(
   chat: NonNullable<ReturnType<typeof q.getChatSessionWithExecution>>,
   message: QueuedMessageRecord,
-  options: { sentLater?: boolean; midTurn?: boolean } = {},
+  options: { sentLater?: boolean } = {},
 ): Promise<ChatEventRecord> {
   const sent = q.getChatEventById(message.id);
   if (sent) {
@@ -312,7 +311,7 @@ async function sendQueued(
         ? { sendAt: message.sendAt, ...(message.automatic && message.limitEventId ? { afterLimit: true } : {}) }
         : null,
       limitContinue: !!(message.automatic && message.limitEventId),
-      fromQueue: options.midTurn ? 'mid-turn' : 'next-turn',
+      fromQueue: true,
       isExistingRetry: false,
       onSaved: () => {
         q.removeQueuedMessage(chat.id, message.id);

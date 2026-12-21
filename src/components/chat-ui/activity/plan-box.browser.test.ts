@@ -33,15 +33,21 @@ beforeAll(async () => {
     if(params.has('history')) events.unshift(...Array.from({length:24},(_,i)=>({sessionId:'chat-a',id:'q'+i,createdAt:ago(50-i),role:'user',source:'user',content:'Earlier question '+i,attachments:[]})));
     const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
     client.setQueryData(['session','chat-a','events'],events);
-    client.setQueryData(['session','chat-a','plan'],events.filter(e=>e.content==='plan'));
+    // What the server says Progress shows (sessions.planGet).
+    const shown=(row)=>({plan:row?{at:row.createdAt,steps:row.raw.steps,explanation:null}:null});
+    client.setQueryData(['session','chat-a','plan'],shown(events.filter(e=>e.content==='plan').at(-1)));
     const turnStatus=params.has('silent')?null:{needsYou:params.has('needs'),line:params.has('needs')?'Pick one':'Waiting on the reviews, nothing needed',at:ago(1)};
     client.setQueryData(['session','chat-a'],{id:'chat-a',harness:'claude',turnStatus});
     client.setQueryData(['session','chat-a','pending-input'],params.has('approval')?[{kind:'permission',requestId:'r',sessionId:'chat-a',toolUseId:'t',toolName:'Bash',input:{},createdAt:ago(0)}]:[]);
     const runtimeKey=trpc.sessions.runtimeStatusGet.queryKey({params:{id:'chat-a'}});
     client.setQueryData(runtimeKey,{running:params.has('running'),needsYou:!!turnStatus?.needsYou,backgroundTasks:live.length>0,backgroundTaskIds:live,canStop:true,activeTurnId:null});
-    window.advance=()=>client.setQueryData(['session','chat-a','events'],[...events,plan('p4',1,4)]);
-    window.followUp=(continuesPlan)=>client.setQueryData(['session','chat-a','events'],[...events,
-      {id:'follow',createdAt:ago(0),role:'user',source:'user',content:'Use local time',attachments:[],continuesPlan}]);
+    window.advance=()=>{
+      const next=plan('p4',1,4);
+      client.setQueryData(['session','chat-a','events'],[...events,next]);
+      client.setQueryData(['session','chat-a','plan'],shown(next));
+    };
+    // The work finished, and the home closed its checklist.
+    window.closePlan=()=>client.setQueryData(['session','chat-a','plan'],shown(null));
     const root=createRoot(document.getElementById('root'));
     let running=params.has('running');
     window.setRuntime=(active,needsYou)=>{
@@ -184,15 +190,21 @@ it('goes away once nothing runs and the agent needs nothing, even with a step it
   } finally { await silent.close(); }
 });
 
-it('keeps steps through a reply, then ignores the old plan on a fresh request', async () => {
+it('keeps the checklist through a question and its answer, and clears it once the work finishes', async () => {
   const page = await open('state=stopped&running&silent');
   try {
     await toggle(page).waitFor();
-    await page.evaluate('window.followUp(true)');
-    await page.getByText('Use local time').waitFor();
+    await page.evaluate('window.setRuntime(false,true)');
     expect(await toggle(page).isVisible()).toBe(true);
-    await page.evaluate('window.followUp(false)');
+    await page.evaluate('window.setRuntime(true,false)');
+    expect(await toggle(page).isVisible()).toBe(true);
+    await page.evaluate('window.closePlan()');
+    await page.evaluate('window.setRuntime(false,false)');
     await page.locator(box).waitFor({ state: 'detached' });
+    // New work starts clean: the closed checklist doesn't come back with it.
+    await page.evaluate('window.setRuntime(true,false)');
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(await page.locator(box).count()).toBe(0);
   } finally { await page.close(); }
 });
 

@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "9093d573-4465-4066-97a5-ab9ac29fae73",
+  "id": "cbacfd3e-e1d3-4afd-800a-81a308a8fc01",
   "prevId": "c4352748-50a4-487c-9553-e8a3cef35303",
   "tables": {
     "agent_coordination_deliveries": {
@@ -1564,8 +1564,8 @@
           "notNull": false,
           "autoincrement": false
         },
-        "plan_reset": {
-          "name": "plan_reset",
+        "plan_closed": {
+          "name": "plan_closed",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

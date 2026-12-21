@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePlan, isPlanRow, latestPlan, planForPage, planIsOpen, planProgress, type PlanSnapshot } from './plan';
+import { decodePlan, isPlanRow, planIsOpen, planProgress, visiblePlan, type PlanSnapshot } from './plan';
 
 const steps = (under: number, titles = ['Find it', 'Fix it', 'Review it', 'Hand it over']) =>
   titles.map((title, i) => ({ id: String(i + 1), title, activeTitle: null, status: (i < under ? 'completed' : i === under ? 'in_progress' : 'pending') as 'completed' | 'in_progress' | 'pending' }));
@@ -20,51 +20,46 @@ describe('decodePlan', () => {
   it('is null for anything that holds no plan', () => {
     expect(decodePlan(null)).toBeNull();
     expect(decodePlan({ type: 'background_task' })).toBeNull();
+    expect(isPlanRow({ source: 'system', content: 'plan' })).toBe(true);
+    expect(isPlanRow({ source: 'system', content: 'background_task' })).toBe(false);
   });
 });
 
-describe('latestPlan', () => {
-  const row = (createdAt: string, under: number, content = 'plan') => ({ source: 'system', content, createdAt, raw: { steps: steps(under) } });
+describe('visiblePlan', () => {
+  const step = (id: string, title: string, status: 'pending' | 'in_progress' | 'completed' | 'cancelled') => ({ id, title, activeTitle: null, status });
+  const latest = (id: string, list: ReturnType<typeof step>[]) => ({ id, at: '2026-12-08T10:00:00Z', steps: list, explanation: null });
+  const firstWork = [step('1', 'Find it', 'completed'), step('2', 'Fix it', 'completed'), step('3', 'Hand it over', 'completed')];
 
-  it('is the newest plan row, whatever order they come in', () => {
-    const rows = [row('2026-12-08T10:02:00Z', 2), row('2026-12-08T10:03:00Z', 0, 'background_task'), row('2026-12-08T10:00:00Z', 0)];
-    expect(latestPlan(rows)).toEqual({ at: '2026-12-08T10:02:00Z', steps: steps(2), explanation: null });
-    expect(isPlanRow(rows[1]!)).toBe(false);
+  it('is the latest checklist while no work has finished', () => {
+    expect(visiblePlan(latest('p1', steps(1)), null)?.steps).toEqual(steps(1));
+    expect(visiblePlan(null, null)).toBeNull();
   });
 
-  it('skips a row that holds no plan, and is null without one', () => {
-    expect(latestPlan([row('2026-12-08T10:00:00Z', 1), { source: 'system', content: 'plan', createdAt: '2026-12-08T10:01:00Z', raw: null }])?.at).toBe('2026-12-08T10:00:00Z');
-    expect(latestPlan([])).toBeNull();
+  it('is nothing once finished work closed the latest checklist, forgotten steps included', () => {
+    const forgotten = [...firstWork.slice(0, 2), step('3', 'Hand it over', 'in_progress')];
+    expect(visiblePlan(latest('p1', forgotten), { id: 'p1', steps: forgotten })).toBeNull();
   });
 
-  it('retires an unfinished checklist on a new request, even if the fallback arrives later', () => {
-    const old = row('2026-12-08T10:00:00Z', 1);
-    for (const source of ['user', 'cron']) {
-      const request = { source, content: 'What time is it?', createdAt: '2026-12-08T10:01:00Z' };
-      expect(latestPlan([request, old])).toBeNull();
-      expect(latestPlan([old, request, row('2026-12-08T10:02:00Z', 2)])?.steps).toEqual(steps(2));
-    }
+  it("drops Claude's earlier steps from new work's checklist, which its session-long list carries along", () => {
+    const next = [...firstWork, step('4', 'Update the docs', 'in_progress')];
+    expect(visiblePlan(latest('p2', next), { id: 'p1', steps: firstWork })?.steps).toEqual([step('4', 'Update the docs', 'in_progress')]);
   });
 
-  it('keeps the checklist through a reply, approval, steering or automatic continuation', () => {
-    const old = row('2026-12-08T10:00:00Z', 1);
-    for (const source of ['user', 'question_response', 'permission_response', 'approval_response', 'result', 'agent']) {
-      const event = { source, content: 'Continue', createdAt: '2026-12-08T10:01:00Z', continuesPlan: source === 'user' };
-      expect(latestPlan([old, event])?.steps).toEqual(steps(1));
-    }
+  it('keeps an earlier step the new work changed, and leaves a forgotten one behind', () => {
+    const closed = [step('1', 'Find it', 'completed'), step('2', 'Hand it over', 'in_progress')];
+    expect(visiblePlan(latest('p2', [...closed, step('3', 'Rename it', 'pending')]), { id: 'p1', steps: closed })?.steps)
+      .toEqual([step('3', 'Rename it', 'pending')]);
+    expect(visiblePlan(latest('p3', [closed[0]!, step('2', 'Hand it over', 'completed'), step('3', 'Rename it', 'in_progress')]), { id: 'p1', steps: closed })?.steps)
+      .toEqual([step('2', 'Hand it over', 'completed'), step('3', 'Rename it', 'in_progress')]);
   });
 
-  it('distinguishes a pending read from a confirmed reset after a missed page', () => {
-    const cached = row('2026-12-08T10:00:00Z', 1);
-    expect(planForPage([cached], undefined)?.steps).toEqual(steps(1));
-    expect(planForPage([cached], [])).toBeNull();
-    expect(planForPage([cached], [row('2026-12-08T11:00:00Z', 3)])?.steps).toEqual(steps(3));
+  it("shows a fresh list whole: Codex and OpenCode write one, numbered by position", () => {
+    const fresh = [step('1', 'Read the report', 'in_progress'), step('2', 'Fix the parser', 'pending')];
+    expect(visiblePlan(latest('p2', fresh), { id: 'p1', steps: firstWork })?.steps).toEqual(fresh);
   });
 
-  it('uses transcript order for updates in the same millisecond', () => {
-    const first = { ...row('2026-12-08T10:00:00Z', 1), id: 'a' };
-    const newer = { ...row(first.createdAt, 2), id: 'b' };
-    expect(latestPlan([newer, first])?.steps).toEqual(steps(2));
+  it('is nothing when the new version holds only what finished work left', () => {
+    expect(visiblePlan(latest('p2', firstWork), { id: 'p1', steps: firstWork })).toBeNull();
   });
 });
 

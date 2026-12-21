@@ -61,7 +61,7 @@ it.each(['personal', 'team'])('upgrades a populated %s Home after production 001
     for (const table of preservedTables) expect(rows(db, table)).toEqual(before[table].map(row => ({
       ...row,
       ...(['workspaces', 'executions', 'chat_sessions'].includes(table) ? { created_by_member_id: null, agent_coordination_policy: null } : {}),
-      ...(table === 'chat_sessions' ? { service_tier: null, coordination_held_at: null, turn_status: null, app_tools: null, limit_state: null, plan_reset: null } : {}),
+      ...(table === 'chat_sessions' ? { service_tier: null, coordination_held_at: null, turn_status: null, app_tools: null, limit_state: null, plan_closed: null } : {}),
       ...(table === 'home' ? { color: null } : {}),
     })));
     expect(rows(db, 'notes')).toEqual(notes.map(row => ({ ...row, kind: null })));

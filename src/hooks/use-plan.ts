@@ -1,23 +1,20 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useMemo } from 'react';
 
-import { useSessionEvents } from '@/hooks/use-execution';
 import { sessionsApi } from '@/lib/api/sessions';
-import { planForPage, type PlanSnapshot } from '@/lib/executions/plan';
+import type { PlanSnapshot } from '@/lib/executions/plan';
 
 /**
- * The agent's plan for one chat, or null when it never wrote one. New versions
- * arrive on the transcript's live page. Refresh the latest on a fresh
- * connection too, since it can sit far behind the loaded page.
+ * What Progress shows for one chat, or null. The server decides
+ * (`sessions.planGet`), and the session stream asks again when a checklist
+ * version arrives, when work closes one, and after a reconnect.
  */
 export function usePlan(sessionId: string): PlanSnapshot | null {
-  const { data: pageEvents } = useSessionEvents(sessionId);
-  const { data: fetched } = useQuery({
+  const { data } = useQuery({
     queryKey: ['session', sessionId, 'plan'],
     queryFn: () => sessionsApi.plan(sessionId),
     staleTime: 60_000,
   });
-  return useMemo(() => planForPage(pageEvents ?? [], fetched), [pageEvents, fetched]);
+  return data && 'plan' in data ? data.plan : null;
 }

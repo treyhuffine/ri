@@ -3,6 +3,7 @@ import type { ChatEventRecord, EmailDraft, WorkResultDecisionRecord } from '@/db
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
 import { ApiError } from '@/lib/api/client';
+import { decodePlan, isPlanRow } from '@/lib/executions/plan';
 
 /** An independent in-memory Home for a single sandboxed example. Never calls a real API. */
 export class GalleryRuntime {
@@ -127,7 +128,12 @@ export class GalleryRuntime {
       const live = liveTaskIds(this.events);
       return { needsYou: !!planState(this.example, this.state)?.needsYou, running: this.pending.length > 0 || !!planState(this.example, this.state)?.running, backgroundTasks: live.length > 0, backgroundTaskIds: live, canStop: true, activeTurnId: null };
     }
-    if (path === 'sessions.planGet') return this.events.filter((row) => row.source === 'system' && row.content === 'plan');
+    if (path === 'sessions.planGet') {
+      // The example's latest checklist. Its examples never close one.
+      const row = this.events.filter(isPlanRow).at(-1);
+      const plan = row && decodePlan(row.raw);
+      return { plan: row && plan ? { at: row.createdAt, ...plan } : null };
+    }
     if (path === 'sessions.pendingInputRequestIdPost') {
       this.pending = [];
       if (body.enableAutoMode) this.autoMode = true;
