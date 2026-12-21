@@ -2,7 +2,6 @@
 import { MenuAction } from '@/components/system/menu-action';
 import { Field } from '@/components/system/field';
 import { Button } from '@/components/system/button';
-import { SegmentedControl } from '@/components/system/segmented-control';
 
 import {
   createContext,
@@ -24,6 +23,9 @@ import {
   Settings2,
   RefreshCw,
   Zap,
+  X,
+  Plus,
+  Star,
 } from 'lucide-react';
 import {
   Command,
@@ -31,6 +33,8 @@ import {
   CommandInput,
   CommandItem,
 } from '@/components/ui/command';
+import { useViewportTier } from '@/hooks/use-viewport-tier';
+import { cn } from '@/lib/utils';
 import { ModelMenuList } from './model-menu-list';
 import { HarnessIcon } from '@/components/settings/harness-connection-ui';
 import { Tip } from '@/components/ui/tip';
@@ -63,10 +67,10 @@ export interface SpeedControl {
  */
 export function focusModelMenuOnOpen(event: Event) {
   dismissOpenSuggestions();
-  if (!window.matchMedia(TOUCH_FIRST_QUERY).matches) return;
-  event.preventDefault();
   if (event.currentTarget instanceof HTMLElement) {
-    event.currentTarget.focus({ preventScroll: true });
+    const target = window.matchMedia(TOUCH_FIRST_QUERY).matches
+      ? event.currentTarget : event.currentTarget.querySelector<HTMLElement>('[cmdk-input]');
+    if (target) { event.preventDefault(); target.focus({ preventScroll: true }); }
   }
 }
 
@@ -96,17 +100,14 @@ export interface ModelMenuPick {
     requireChange?: boolean;
     onStart: (effort: EffortLevel | null) => void;
   };
-  onChoose?: (effort: EffortLevel) => void;
+  onChoose?: (effort: EffortLevel | null) => void;
   /** Returns to the list without applying the pick. */
   onBack: () => void;
 }
 
-const ProviderFilter = createContext<ProviderId | null>(null);
-
-/** The provider the menu is narrowed to, or null for every provider. */
-export function useModelMenuProviderFilter() {
-  return useContext(ProviderFilter);
-}
+export type ModelMenuView = 'all' | 'favorites' | ProviderId;
+const ProviderFilter = createContext<ModelMenuView>('all');
+export function useModelMenuView() { return useContext(ProviderFilter); }
 
 type SettingScreen = 'effort' | 'speed' | 'variant';
 
@@ -117,288 +118,117 @@ interface Choice {
   disabled?: boolean;
 }
 
-/** Shared by the live composer and the isolated gallery. No saved or runtime state. */
-export function ModelMenuContent({
-  children,
-  current,
-  providers = [],
-  pick,
-  effort,
-  efforts = [],
-  onEffortChange,
-  variant,
-  speed,
-  disabled,
-  onManageModels,
-  onRefreshModels,
-  refreshingModels,
-  onOpenEffort,
-  footer,
+/** Shared presentation for chats, new chats, schedules and the gallery. */
+export function ModelMenuContent({ children, current, providers = [], pick, effort, efforts = [],
+  onEffortChange, variant, speed, disabled, onManageModels, onRefreshModels,
+  refreshingModels, onOpenEffort, onClose, onAddProvider, footer,
 }: {
   children: ReactNode;
-  /** The selected model, named at the top of its settings. */
   current?: { harness: ProviderId; label: string };
-  /** Providers listed in the menu. Two or more show a filter below search. */
   providers?: readonly ProviderId[];
   pick?: ModelMenuPick | null;
   effort?: EffortLevel | null;
   efforts?: readonly EffortOption[];
   onEffortChange?: (effort: EffortLevel) => void;
-  variant?: {
-    value: string | null;
-    options: NonNullable<ModelOption['variants']>;
-    onChange: (id: string) => void;
-  };
+  variant?: { value: string | null; options: NonNullable<ModelOption['variants']>; onChange: (id: string) => void };
   speed?: SpeedControl;
   disabled?: boolean;
   onManageModels?: () => void;
   onRefreshModels?: (providers: readonly ProviderId[]) => void;
   refreshingModels?: boolean;
-  /**
-   * Opens effort through the host's pick screen instead of this menu's own,
-   * for a chat whose effort can only change in a new chat.
-   */
   onOpenEffort?: () => void;
+  onClose?: () => void;
+  onAddProvider?: () => void;
   footer?: ReactNode;
 }) {
   const touch = useTouchFirst();
+  const tier = useViewportTier();
+  const wide = tier === 'tablet' || tier === 'desktop';
   const root = useRef<HTMLDivElement>(null);
-  const opener = useRef<HTMLElement | null>(null);
-  const wasCovered = useRef(false);
   const [screen, setScreen] = useState<SettingScreen | null>(null);
-  const [filter, setFilter] = useState<ProviderId | null>(null);
-  const activeFilter = filter && providers.includes(filter) ? filter : null;
+  const [view, setView] = useState<ModelMenuView>('all');
+  const [searchMode, setSearchMode] = useState(false);
   const covered = Boolean(pick) || screen !== null;
-
-  // Escape goes back one step from a screen. Radix closes the popover on
-  // Escape unless something already handled the key, and its listener runs
-  // in the document's capture phase, so this one runs on the window first.
+  const title = current?.label ?? 'Model';
+  const variants = variant?.options.filter(option => !option.disabled) ?? [];
+  const speedChoices: readonly Choice[] = speed
+    ? speed.options ?? speed.modes.map(id => ({ id, label: serviceTierLabel(id) })) : [];
+  const showSpeed = speed && speedChoices.length > 1;
+  const back = () => { if (pick) pick.onBack(); else setScreen(null); };
+  const wasCovered = useRef(false);
   useEffect(() => {
-    if (!covered) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      const surface = root.current?.parentElement;
-      const active = document.activeElement;
-      if (!surface || (active && active !== document.body && !surface.contains(active))) return;
-      event.preventDefault();
-      if (pick) pick.onBack();
-      else setScreen(null);
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [covered, pick]);
-
-  // Back from a screen returns focus to the row that opened it, or to search.
-  useEffect(() => {
-    if (covered) {
-      wasCovered.current = true;
-      return;
-    }
+    if (covered) { wasCovered.current = true; return; }
     if (!wasCovered.current) return;
     wasCovered.current = false;
-    const target = opener.current;
-    opener.current = null;
-    if (target?.isConnected && !target.matches(':disabled')) target.focus({ preventScroll: true });
-    else if (!touch) root.current?.querySelector<HTMLElement>('[cmdk-input]')?.focus({ preventScroll: true });
-    else root.current?.parentElement?.focus({ preventScroll: true });
+    const target = touch ? root.current?.parentElement : root.current?.querySelector<HTMLElement>('[cmdk-input]');
+    target?.focus({ preventScroll: true });
   }, [covered, touch]);
-
-  const open = (next: SettingScreen) => (row: HTMLElement) => {
-    opener.current = row;
-    setScreen(next);
-  };
-  const effortLabel =
-    efforts.find((option) => option.id === effort)?.label ?? effort ?? 'Choose';
-  const variants = variant?.options.filter((option) => !option.disabled) ?? [];
-  const showSpeed = speed && (speed.modes.some(mode => mode !== 'default')
-    || (speed.value && speed.value !== 'default' && speed.modes.includes('default')));
-  const speedChoices: readonly Choice[] = speed
-    ? speed.options ?? speed.modes.map((id) => ({ id, label: serviceTierLabel(id) }))
-    : [];
-  const settingsTitle = current?.label ?? 'Model';
-
-  return (
-    <ProviderFilter.Provider value={activeFilter}>
-      <div
-        ref={root}
-        className="flex max-h-[min(720px,calc(var(--radix-popover-content-available-height,100dvh)-1rem))] min-h-0 min-w-0 flex-col"
-      >
-        {/* The list stays mounted under a screen, so Back finds its search and filter as they were. */}
-        <div hidden={covered} className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <Command
-            label="Search models"
-            className="h-auto min-h-0 flex-1 rounded-none bg-transparent [&_[cmdk-input-wrapper]]:shrink-0"
-          >
-            <Field asChild purpose="embedded">
-              <CommandInput placeholder="Search models" aria-label="Search models" />
-            </Field>
-            {providers.length > 1 && (
-              <ProviderFilterRow
-                providers={providers}
-                value={activeFilter}
-                onChange={setFilter}
-                touch={touch}
-              />
-            )}
-            <ModelMenuList>
-              <CommandEmpty className="px-3 py-6 text-center text-[12px] text-muted-foreground">
-                No supported models match.
-              </CommandEmpty>
-              {children}
-            </ModelMenuList>
-          </Command>
-          <div className="shrink-0 border-t border-border p-1.5">
-            {efforts.length > 0 && onEffortChange && (
-              <SettingRow
-                label="Effort"
-                value={effortLabel}
-                onOpen={onOpenEffort ? (row) => {
-                  opener.current = row;
-                  onOpenEffort();
-                } : open('effort')}
-                disabled={disabled}
-              />
-            )}
-            {variant && variants.length > 0 && (
-              <SettingRow
-                label="Variant"
-                value={
-                  variants.find((option) => option.id === variant.value)?.name ??
-                  'Default'
-                }
-                onOpen={open('variant')}
-                disabled={disabled}
-              />
-            )}
-            {showSpeed && (
-              <SettingRow
-                label="Speed"
-                value={speed.pending ? 'Coming soon' : speed.value ? speed.options?.find(option => option.id === speed.value)?.label ?? serviceTierLabel(speed.value) : 'Provider default'}
-                onOpen={open('speed')}
-                disabled={disabled || speed.pending}
-              />
-            )}
-            {onRefreshModels && <MenuAction type="button"
-              onClick={() => onRefreshModels(activeFilter ? [activeFilter] : providers)}
-              disabled={refreshingModels} className="flex w-full items-center gap-2">
-              {refreshingModels ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
-              Refresh models
-            </MenuAction>}
-            {onManageModels && <MenuAction
-              type="button"
-              onClick={onManageModels}
-              className="flex w-full items-center gap-2"
-            >
-              <Settings2 size={13} />
-              Manage models
-              <span className="ml-auto text-[10.5px] text-muted-foreground/70">
-                Show or hide
-              </span>
-            </MenuAction>}
-          </div>
-          {footer && (
-            <div className="shrink-0 border-t border-border px-2.5 pb-0.5 pt-2">
-              {footer}
-            </div>
-          )}
-        </div>
-        {/* A screen fits its choices, so on a phone they sit just above the button, in thumb reach. */}
-        {covered && (
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {pick ? (
-              <PickScreen key={`${pick.harness}:${pick.label}`} pick={pick} touch={touch} />
-            ) : screen === 'effort' && onEffortChange ? (
-              <MenuScreen harness={current?.harness} title={settingsTitle} onBack={() => setScreen(null)} touch={touch}>
-                <ChoiceList
-                  label="Effort"
-                  value={effort ?? null}
-                  options={efforts.map((option) => ({ id: option.id, label: option.label, hint: option.hint }))}
-                  disabled={disabled}
-                  touch={touch}
-                  onChoose={(id) => {
-                    onEffortChange(id as EffortLevel);
-                    setScreen(null);
-                  }}
-                />
-              </MenuScreen>
-            ) : screen === 'variant' && variant ? (
-              <MenuScreen harness={current?.harness} title={settingsTitle} onBack={() => setScreen(null)} touch={touch}>
-                <ChoiceList
-                  label="Variant"
-                  value={variant.value}
-                  options={variants.map((option) => ({ id: option.id, label: option.name, hint: option.description }))}
-                  disabled={disabled}
-                  touch={touch}
-                  onChoose={(id) => {
-                    variant.onChange(id);
-                    setScreen(null);
-                  }}
-                />
-              </MenuScreen>
-            ) : screen === 'speed' && speed ? (
-              <MenuScreen harness={current?.harness} title={settingsTitle} onBack={() => setScreen(null)} touch={touch}>
-                <ChoiceList
-                  label="Speed"
-                  value={speed.value}
-                  options={speedChoices}
-                  disabled={disabled || speed.pending}
-                  touch={touch}
-                  onChoose={(id) => {
-                    speed.onChange(id as SpeedMode);
-                    setScreen(null);
-                  }}
-                />
-              </MenuScreen>
-            ) : null}
-          </div>
-        )}
-      </div>
-    </ProviderFilter.Provider>
-  );
-}
-
-/** A tap narrows the list to one provider, without the on-screen keyboard. */
-function ProviderFilterRow({
-  providers,
-  value,
-  onChange,
-  touch,
-}: {
-  providers: readonly ProviderId[];
-  value: ProviderId | null;
-  onChange: (provider: ProviderId | null) => void;
-  touch: boolean;
-}) {
-  return (
-    <div
-      className="shrink-0 px-1.5 pt-1.5 [&_.ri-segment-label:empty]:hidden"
-      onKeyDown={(event) => {
-        // cmdk treats Enter anywhere in its tree as selecting the highlighted model.
-        if (event.key === 'Enter') event.stopPropagation();
-      }}
-    >
-      <SegmentedControl
-        mode="choice"
-        ariaLabel="Show models from"
-        value={value ?? 'all'}
-        onChange={(next) => onChange(next === 'all' ? null : next)}
-        size={touch ? 'touch' : 'compact'}
-        options={[
-          { value: 'all', label: 'All' },
-          ...providers.map((id) => {
-            const name = findProvider(id)?.name ?? id;
-            return {
-              value: id,
-              label: '',
-              ariaLabel: name,
-              hint: name,
-              icon: <HarnessIcon id={id} size={14} />,
-            };
-          }),
-        ]}
-      />
+  useEffect(() => {
+    if (!covered) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !root.current?.contains(document.activeElement)) return;
+      event.preventDefault();
+      if (pick) pick.onBack(); else setScreen(null);
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [covered, pick]);
+  const settings = <>
+    <div className="flex items-center gap-2 px-3 pb-1 pt-3">
+      {current && <HarnessIcon id={current.harness} size={16} />}
+      <span className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere]">{title}</span>
     </div>
-  );
+    {efforts.length > 0 && onEffortChange && (onOpenEffort
+      ? <SettingRow label="Effort" value={efforts.find(option => option.id === effort)?.label ?? 'Choose'} onOpen={onOpenEffort} disabled={disabled} />
+      : <><div className="ri-model-effort-expanded"><ChoiceList label="Effort" value={effort ?? null} options={efforts.map(option => ({ id: option.id, label: option.label, hint: option.hint }))}
+          onChoose={id => onEffortChange(id as EffortLevel)} disabled={disabled} touch={touch} /></div>
+          <div className="ri-model-effort-compact"><SettingRow label="Effort" value={efforts.find(option => option.id === effort)?.label ?? 'Choose'} onOpen={() => setScreen('effort')} disabled={disabled} /></div></>)}
+    {variants.length > 0 && variant && <SettingRow label="Variant" value={variants.find(option => option.id === variant.value)?.name ?? 'Default'} onOpen={() => setScreen('variant')} disabled={disabled} />}
+    {showSpeed && wide && <SettingRow label="Speed" value={speed.pending ? 'Coming soon' : speed.value ? serviceTierLabel(speed.value) : 'Provider default'} onOpen={() => setScreen('speed')} disabled={disabled || speed.pending} />}
+    {!efforts.length && !variants.length && !showSpeed && <p className="px-3 pb-3 text-xs text-muted-foreground">This model has no additional settings.</p>}
+  </>;
+  return <ProviderFilter.Provider value={view}>
+    <div ref={root} data-model-picker className="flex min-h-0 max-h-[min(720px,calc(var(--radix-popover-content-available-height,100dvh)-1rem))] flex-1 flex-col">
+      <div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2">
+        <span className="text-sm font-semibold">Models</span>
+        {onClose && <Button type="button" variant="ghost" size={touch ? 'touch' : 'sm'} aria-label="Close models" onClick={onClose}><X size={16} /></Button>}
+      </div>
+      <div className={cn('flex min-h-0 flex-1 flex-col md:flex-row', !wide && covered && 'min-h-0')}>
+        <div hidden={!wide && covered} className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <Command label="Search models" className="h-auto min-h-0 flex-1 rounded-none bg-transparent [&_[cmdk-input-wrapper]]:shrink-0 [&:has([data-model-loading])_[cmdk-empty]]:hidden">
+            <Field asChild purpose="embedded"><CommandInput placeholder="Search all models" aria-label="Search models" onFocus={() => setSearchMode(true)} /></Field>
+            <div className="shrink-0 overflow-x-auto border-b border-border px-2 py-2 [scrollbar-width:none]" onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation(); }}>
+              <div role="group" aria-label="Show models from" className="flex w-max gap-1">
+                {([{ id: 'all', name: 'All' }, { id: 'favorites', name: 'Favorites' }, ...providers.map(id => ({ id, name: findProvider(id)?.name ?? id }))] as const).map(option => <Button key={option.id} type="button" aria-label={option.name} size={touch ? 'touch' : 'sm'} variant={view === option.id ? 'secondary' : 'ghost'} aria-pressed={view === option.id} onClick={() => setView(option.id)} className="shrink-0 gap-1.5">
+                  {option.id === 'favorites' ? <Star size={13} /> : option.id !== 'all' ? <HarnessIcon id={option.id as ProviderId} size={14} /> : null}{option.name}
+                </Button>)}
+              </div>
+            </div>
+            <ModelMenuList><CommandEmpty className="px-3 py-8 text-center text-sm text-muted-foreground">{view === 'favorites' ? 'No favorites match. Find a model in All and use its star to keep it here.' : 'No models match. Try another name or provider.'}</CommandEmpty>{children}</ModelMenuList>
+          </Command>
+        </div>
+        <div hidden={!wide && searchMode && !covered} className={cn('flex min-h-0 shrink-0 flex-col border-t border-border md:w-64 md:border-l md:border-t-0', wide && 'max-h-[520px]', !wide && covered && 'flex-1 shrink', !wide && !covered && 'max-h-[min(240px,30dvh)]')}>
+          {pick ? <PickScreen key={`${pick.harness}:${pick.label}`} pick={pick} touch={touch} />
+            : screen ? <MenuScreen harness={current?.harness} title={title} onBack={back} touch={touch}>
+                <ChoiceList label={screen === 'effort' ? 'Effort' : screen === 'variant' ? 'Variant' : 'Speed'}
+                  value={screen === 'effort' ? effort ?? null : screen === 'variant' ? variant?.value ?? null : speed?.value ?? null}
+                  options={screen === 'effort' ? efforts.map(option => ({ id: option.id, label: option.label, hint: option.hint })) : screen === 'variant' ? variants.map(option => ({ id: option.id, label: option.name, hint: option.description })) : speedChoices}
+                  disabled={disabled} touch={touch} onChoose={id => { if (screen === 'effort') onEffortChange?.(id as EffortLevel); else if (screen === 'variant') variant?.onChange(id); else speed?.onChange(id); setScreen(null); }} />
+              </MenuScreen>
+            : <div className="min-h-0 overflow-y-auto overscroll-contain p-1.5">{settings}</div>}
+        </div>
+      </div>
+      {!wide && !pick && showSpeed && <div className="shrink-0 border-t border-border p-1"><SettingRow label="Speed" value={speed.pending ? 'Coming soon' : speed.value ? serviceTierLabel(speed.value) : 'Provider default'} onOpen={() => setScreen('speed')} disabled={disabled || speed.pending} /></div>}
+      <div className="flex shrink-0 items-center gap-1 border-t border-border p-2">
+        {onAddProvider && <Button type="button" variant="ghost" size={touch ? 'touch' : 'sm'} onClick={onAddProvider}><Plus size={14} />Add provider</Button>}
+        {onRefreshModels && <Button type="button" aria-label="Refresh models" variant="ghost" size={touch ? 'touch' : 'sm'} onClick={() => onRefreshModels(view === 'all' || view === 'favorites' ? providers : [view])} disabled={refreshingModels}>
+          {refreshingModels ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}<span className="hidden md:inline">Refresh models</span>
+        </Button>}
+        {onManageModels && <Button type="button" aria-label="Manage models" variant="ghost" size={touch ? 'touch' : 'sm'} onClick={onManageModels} className="ml-auto"><Settings2 size={14} /><span className="hidden md:inline">Manage models</span></Button>}
+      </div>
+      {footer && <div className="shrink-0 border-t border-border px-3 py-2">{footer}</div>}
+    </div>
+  </ProviderFilter.Provider>;
 }
 
 function SettingRow({
@@ -442,21 +272,21 @@ function PickScreen({ pick, touch }: { pick: ModelMenuPick; touch: boolean }) {
       description={start?.description}
       onBack={pick.onBack}
       touch={touch}
-      footer={start && (
+      footer={(
         <Button
           type="button"
-          onClick={() => start.onStart(marked)}
-          disabled={start.pending || (start.requireChange && marked === pick.effort)}
+          onClick={() => start ? start.onStart(marked) : pick.onChoose?.(pick.effort)}
+          disabled={start?.pending || (start?.requireChange && marked === pick.effort)}
           variant="primary"
           size={touch ? 'touch' : 'md'}
           className="inline-flex w-full items-center justify-center gap-1.5"
         >
-          {start.pending ? (
+          {start?.pending ? (
             <Loader2 size={13} className="animate-spin" />
           ) : (
-            <MessageSquarePlus size={13} />
+            start ? <MessageSquarePlus size={13} /> : <Check size={13} />
           )}
-          Start new chat
+          <span className="min-w-0 truncate">{start ? 'Start new chat' : `Use ${pick.label}${pick.effort ? ' · ' + (pick.efforts.find(option => option.id === pick.effort)?.label ?? pick.effort) : ''}`}</span>
         </Button>
       )}
     >
@@ -539,7 +369,7 @@ function MenuScreen({
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
         <div className="flex items-center gap-2 px-2.5 pb-1 pt-1.5">
           {harness && <HarnessIcon id={harness} size={16} className="text-muted-foreground" />}
-          <span className="min-w-0 truncate text-[13px] font-semibold text-foreground pointer-coarse:text-[15px]">
+          <span className="min-w-0 [overflow-wrap:anywhere] text-[13px] font-semibold text-foreground pointer-coarse:text-[15px]">
             {title}
           </span>
         </div>
@@ -656,6 +486,8 @@ export function ModelMenuItem({
   disabled,
   pending,
   onSelect,
+  favorite,
+  onFavorite,
 }: {
   harness: ProviderId;
   model: ModelOption;
@@ -665,25 +497,37 @@ export function ModelMenuItem({
   disabled?: boolean;
   pending?: boolean;
   onSelect: () => void;
+  favorite?: boolean;
+  onFavorite?: () => void;
 }) {
+  const detailId = useId();
   return (
     <CommandItem
       value={`${harness}:${model.id}`}
       keywords={[model.label, harness, model.id]}
-      onSelect={onSelect}
+      onSelect={() => { if (!disabled && model.availability !== 'unavailable') onSelect(); }}
       disabled={disabled || model.availability === 'unavailable'}
+      aria-disabled={disabled || model.availability === 'unavailable' || undefined}
+      aria-describedby={detailId}
       aria-label={`${model.label}${startsNewChat ? ', new chat' : ''}`}
-      className="gap-2.5 rounded-md px-2.5 py-2 text-[12px] data-[selected=true]:bg-muted/70"
+      className="min-h-12 gap-2.5 rounded-lg py-2.5 pl-3 pr-14 text-[13px] data-[selected=true]:bg-muted/70 pointer-coarse:min-h-14"
     >
       <HarnessIcon id={harness} size={15} className="text-muted-foreground" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate">{model.label}</span>
+        <span className="block [overflow-wrap:anywhere]">{model.label}</span>
+        <span id={detailId} className="block text-[11px] text-muted-foreground">{findProvider(harness)?.name ?? harness}{model.providerName ? ` · ${model.providerName}` : ''}</span>
+        {model.availability === 'unavailable' && model.availabilityReason && <span className="block text-[11px] text-muted-foreground">{model.availabilityReason}</span>}
         {model.custom && (
           <span className="block truncate font-mono text-[10px] text-muted-foreground">
             {model.id}
           </span>
         )}
       </span>
+      {onFavorite && <Button type="button" variant="ghost" size="touch" aria-label={`${favorite ? 'Remove' : 'Add'} ${model.label} ${favorite ? 'from' : 'to'} favorites`} aria-pressed={favorite}
+        aria-disabled={false} aria-describedby={detailId}
+        onClick={event => { event.stopPropagation(); onFavorite(); }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }} className="pointer-events-auto absolute right-1 top-1/2 shrink-0 -translate-y-1/2">
+        <Star size={16} className={favorite ? 'fill-amber-500 text-amber-500' : 'text-muted-foreground'} />
+      </Button>}
       {isDefault && (
         <span className="text-[10px] text-muted-foreground">default</span>
       )}

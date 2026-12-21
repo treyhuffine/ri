@@ -19,6 +19,23 @@ afterEach(() => { client.clear(); vi.unstubAllGlobals(); });
 
 function Listens() { useGlobalSessionStream(); return null; }
 
+it('refreshes personal favorites after another window changes them and after reconnect', async () => {
+  const root = createRoot(document.createElement('div'));
+  const key = trpc.harness.modelFavoritesGet.queryKey({});
+  const catalog = trpc.harness.modelsGet.queryKey({ query: { provider: 'codex' } });
+  try {
+    await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Listens))));
+    client.setQueryData(key, { favorites: [] });
+    client.setQueryData<unknown>(catalog, { models: [] });
+    act(() => stream.listener!('model_favorites_updated', {}));
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(catalog)?.isInvalidated).toBe(false);
+    client.setQueryData(key, { favorites: [] });
+    act(() => stream.listener!('ready', {}));
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+  } finally { await act(async () => root.unmount()); }
+});
+
 it('updates both model projections for the changed harness and catches up on reconnect', async () => {
   const root = createRoot(document.createElement('div'));
   const codex = trpc.harness.modelsGet.queryKey({ query: { provider: 'codex' } });

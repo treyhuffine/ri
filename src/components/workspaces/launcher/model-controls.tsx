@@ -1,5 +1,6 @@
 'use client';
 
+import { ModelProviderSetup } from '@/components/chat-ui/model-menu/model-provider-setup';
 import { ChipButton } from '@/components/system/chip-button';
 import { useState } from 'react';
 import { HarnessMark } from '@/components/settings/harness-connection-ui';
@@ -32,8 +33,8 @@ export interface LaunchHarnessSelection {
  * Model picker. Simpler than the composer's equivalent: there's no session
  * to take over yet, so every provider is a plain pick with no "this starts
  * a new chat" confirm. Picking a model shows its effort levels in place of
- * the list. Choosing one applies both, closing the menu keeps the marked
- * effort, and Back returns to the list with nothing changed.
+ * the list on a phone. Choosing one or Use applies both. Dismissing or Back
+ * leaves the selection unchanged.
  */
 export function ModelControl({
   size = "compact",
@@ -63,6 +64,7 @@ export function ModelControl({
   disabled?: boolean;
 }) {
   const manageModels = useSettingsLink('models');
+  const [addingProvider, setAddingProvider] = useState(false);
   const storageScope = useHomeStorageScope();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState<{ harness: ProviderId; model: ModelOption } | null>(null);
@@ -118,9 +120,8 @@ export function ModelControl({
     close();
   };
 
-  // Tapping outside closes the menu and keeps a pick with its marked effort.
+  // Dismissing leaves the staged model and effort unchanged.
   const handleOpenChange = (next: boolean) => {
-    if (!next && pending) apply(pending.harness, pending.model, null);
     if (!next) setPending(null);
     setOpen(next);
   };
@@ -147,12 +148,13 @@ export function ModelControl({
   // The model list owns scrolling. Its desktop popover must not add another
   // scroll container or cap the whole menu, leaving settings out of reach.
   return (
-    <LauncherPicker
+    <><ModelProviderSetup open={addingProvider} onOpenChange={setAddingProvider} onChoose={close} /><LauncherPicker
       open={open}
       onOpenChange={handleOpenChange}
       title="Models"
+      hideHeader
       align="end"
-      className="w-80 max-w-[calc(100vw-1rem)] overflow-hidden p-0"
+      className="w-[min(680px,calc(100vw-1rem))] overflow-hidden p-0"
       style={{ maxHeight: 'none' }}
       onOpenAutoFocus={focusModelMenuOnOpen}
       trigger={
@@ -175,6 +177,8 @@ export function ModelControl({
           key={open ? 'open' : 'closed'}
           current={{ harness: selection.harness, label }}
           providers={providers}
+          onClose={close}
+          onAddProvider={manageModels ? () => setAddingProvider(true) : undefined}
           onRefreshModels={refreshModels.mutate}
           refreshingModels={refreshModels.isPending}
           pick={pick}
@@ -219,6 +223,6 @@ export function ModelControl({
             disabled={disabled}
           />
         </ModelMenuContent>
-    </LauncherPicker>
+    </LauncherPicker></>
   );
 }

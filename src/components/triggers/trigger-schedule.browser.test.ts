@@ -71,7 +71,7 @@ beforeAll(async () => {
     }});
     export const useWorkspaces=()=>({data:[{id:'agent-id',name:'Briefing agent',emoji:null}]});
     export const useUserState=()=>({data:{defaultHarness:'codex',defaultModel:'gpt-5.5'}});
-    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const useHarnessModels=()=>({models:[{id:'gpt-5.5',label:'GPT-5.5'}]});
+    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const harnessModelsQueryOptions=(harness,options={})=>({queryKey:["fixture-models",harness,options.catalog],enabled:options.enabled,queryFn:async()=>{const result=useHarnessModels(harness,options);return {...result.data,models:result.models,enabledModelIds:result.data?.enabledModelIds??result.models.map(row=>row.id)}}}); export const useHarnessModels=()=>({models:[{id:'gpt-5.5',label:'GPT-5.5'}]});
     export const ModelControl=()=>null;
     export const EffortControl=()=>null;
   `;

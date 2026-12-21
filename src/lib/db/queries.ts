@@ -17,6 +17,7 @@ import { assertPersonalCapability, registerHomeKindReader } from '@/lib/home/aut
 import { getDb, getRawDb, isDatabaseOpen } from '@/lib/db';
 import { agentMessageAdmission, settleCoordinationForDeletedChat } from './coordination-queries';
 import { processState } from '@/lib/process-state';
+export { getModelFavorites, setModelFavorite } from './model-favorites';
 import { defaultPersonalArea, recordReferenceAreaChoice, referenceAreaChoice } from './private-area-defaults';
 export { harnessHasDependentWork } from './harness-auth';
 export { bindLegacyTeamChat } from './team-chat-cutover';

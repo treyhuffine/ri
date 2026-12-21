@@ -44,7 +44,7 @@ import { ConfirmProvider } from '@/components/system/confirm-dialog';
 import { WorkContext, type WorkActivity, type WorkNavigation } from '@/contexts/work-context';
 import { focusModelMenuOnOpen, ModelMenuContent, ModelMenuLabel } from '@/components/chat-ui/model-menu/model-menu';
 import { HarnessMark } from '@/components/settings/harness-connection-ui';
-import { ModelMenuProvider } from '@/components/chat-ui/model-menu/model-menu-provider';
+import { ModelMenuRows } from '@/components/chat-ui/model-menu/model-menu-rows';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
 import { MessageQueueStrip, queuedMessagePreview, type QueueStripMessage, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
@@ -154,6 +154,7 @@ function SharedConversation() {
   const [hasContent, setHasContent] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [model, setModel] = useState('example-balanced');
+  const [favoriteModels, setFavoriteModels] = useState<string[]>([]);
   const [events, setEvents] = useState(() => [
     event('user', { id: 'shared-maya', role: 'user', authorMemberId: 'maya', content: 'What is ready for the Friday review?' }),
     event('tool_call', { id: 'shared-read', toolName: 'mcp__ri_team__list_tasks', toolInput: { status: 'todo', limit: 20 } }),
@@ -185,8 +186,8 @@ function SharedConversation() {
               size="xs"
               className="inline-flex items-center gap-1.5"
             ><HarnessMark id="claude" /><ModelMenuLabel model={models.find(option => option.id === model)!.label} /></Button></Tip></PopoverTrigger>
-            <PopoverContent padding="none" className="w-80" align="start" onOpenAutoFocus={focusModelMenuOnOpen}><ModelMenuContent disabled={off}>
-              <ModelMenuProvider harness="claude" models={models} additionalModels={[]} selectedModel={model} disabled={off} onSelect={option => { setModel(option.id); setModelMenuOpen(false); }} />
+            <PopoverContent padding="none" className="w-[min(680px,calc(100vw-1rem))]" align="start" onOpenAutoFocus={focusModelMenuOnOpen}><ModelMenuContent disabled={off} providers={['claude']} current={{harness:'claude',label:models.find(option=>option.id===model)!.label}} onClose={()=>setModelMenuOpen(false)}>
+              <ModelMenuRows rows={models.map(option=>({harness:'claude',model:option,selected:option.id===model,disabled:off}))} favorites={favoriteModels.map(modelId=>({harness:'claude',modelId}))} onFavorite={(row,favorite)=>setFavoriteModels(current=>favorite?[...current,row.model.id]:current.filter(id=>id!==row.model.id))} onSelect={row => { setModel(row.model.id); setModelMenuOpen(false); }} />
             </ModelMenuContent></PopoverContent>
           </Popover>
           <Button

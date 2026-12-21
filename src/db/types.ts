@@ -22,7 +22,7 @@ export type ConversationInput = InferSelectModel<typeof conversationInputs>;
 export type ConversationOutput = InferSelectModel<typeof conversationOutputs>;
 export type CreateTeamActivityInput = InferInsertModel<typeof teamActivity>;
 export type MemberPreferencesRecord = InferSelectModel<typeof memberPreferences>;
-export type UpdateMemberPreferencesInput = Pick<InferInsertModel<typeof memberPreferences>, 'voiceAutoSend' | 'voiceModel'>;
+export type UpdateMemberPreferencesInput = Pick<InferInsertModel<typeof memberPreferences>, 'voiceAutoSend' | 'voiceModel' | 'modelFavorites'>;
 export type MemberChatViewRecord = InferSelectModel<typeof memberChatViews>;
 export type MemberExecutionViewRecord = InferSelectModel<typeof memberExecutionViews>;
 export type { DeckItem, DeckAlternative, DeckChange, DeckOrigin, CalendarBlock, Attachment, StoredAttachment, RunArtifactRef, PreviewUrl, EntityVersionSnapshot, StoredNotificationEvent, StoredRenderedNotification, TriageDraft, StreamAutonomyConfig, StreamAutonomyLevel, TriageDisposition, LifecycleCommandResult } from '@/lib/db/schema';
@@ -93,6 +93,7 @@ export type UserStateRecord = Omit<InferSelectModel<typeof userState>, 'coordina
 export type UpdateUserStateInput = Partial<
   Omit<InferInsertModel<typeof userState>, 'id' | 'coordinatorImage'> & { coordinatorImage: Attachment | null }
 >;
+export type ModelFavorite = NonNullable<UserStateRecord['modelFavorites']>[number];
 
 // ─── Scratchpad ────────────────────────────────────────────────
 

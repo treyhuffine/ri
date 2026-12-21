@@ -143,6 +143,8 @@ export const userState = sqliteTable('user_state', {
   defaultVariant: text(),
   defaultEffort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
   defaultServiceTier: text(),
+  // Personal shortcuts, independent of visibility and model defaults.
+  modelFavorites: text({ mode: 'json' }).$type<Array<{ harness: (typeof HARNESS_VALUES)[number]; modelId: string }>>(),
   // Monthly spend ceiling in USD for scheduled + manual runs combined.
   // Null means no budget enforced. When `currentMonthSpend()` crosses
   // thresholds, dispatch behavior changes: <75% no-op, 75–99% warn in
@@ -1528,6 +1530,7 @@ export const memberPreferences = sqliteTable('member_preferences', {
   memberId: text().notNull().references((): AnySQLiteColumn => members.id, { onDelete: 'cascade' }),
   voiceAutoSend: integer({ mode: 'boolean' }),
   voiceModel: text(),
+  modelFavorites: text({ mode: 'json' }).$type<NonNullable<(typeof userState.$inferSelect)['modelFavorites']>>(),
   currentMainChats: text({ mode: 'json' }).$type<Record<string, string>>().notNull().default({}),
 }, table => [uniqueIndex('uniq_member_preferences').on(table.memberId)]);
 

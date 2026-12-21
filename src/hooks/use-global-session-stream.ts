@@ -22,6 +22,7 @@ export function useGlobalSessionStream(): void {
     // Chat-tab strips too: any open strip refreshes whichever chat changed.
     const refresh = () => invalidateRailSoon(queryClient, { includeChatStrips: true });
     return pageStream().subscribeGlobal((event, data) => {
+      if (event === 'ready' || event === 'model_favorites_updated') void queryClient.invalidateQueries({ queryKey: trpc.harness.modelFavoritesGet.pathKey() });
       if (event === 'ready') void queryClient.invalidateQueries({ queryKey: trpc.harness.modelsGet.pathKey() });
       if (event === 'harness_models_updated') {
         const harness = (data as { harness?: unknown } | null)?.harness;
