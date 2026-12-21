@@ -49,7 +49,7 @@ beforeAll(async () => {
     export const useCheckInNow=()=>({isPending:false,mutate:()=>{}});
     export const useUserState=()=>({data:{timezone:'America/Denver'}});
     export const useCoordinatorName=()=>'Rye';
-    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const useHarnessModels=()=>({models:query.has('opencode')?[{id:'anthropic/claude-sonnet-5-5',label:'Claude Sonnet 5.5',supportedEfforts:['none','low','medium','high','xhigh','max']}]:[{id:'opus',label:'Opus'}]});
+    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const harnessModelsQueryOptions=(harness,options={})=>({queryKey:["fixture-models",harness,options.catalog],enabled:options.enabled,queryFn:async()=>{const result=useHarnessModels(harness,options);return {...result.data,models:result.models,enabledModelIds:result.data?.enabledModelIds??result.models.map(row=>row.id)}}}); export const useHarnessModels=()=>({models:query.has('opencode')?[{id:'anthropic/claude-sonnet-5-5',label:'Claude Sonnet 5.5',supportedEfforts:['none','low','medium','high','xhigh','max']}]:[{id:'opus',label:'Opus'}]});
     export const useDefaultSelection=()=>null;
     export const useSettingsLink=()=>null;
     export const useHomeStorageScope=()=>null;
@@ -58,7 +58,7 @@ beforeAll(async () => {
     export const AwakeNote=()=>null;
     export const MakeDefaultRow=()=>null;
     export const ProviderIcon=()=>null;
-    export const HarnessIcon=()=>null;
+    export const ConnectionBadge=()=>null; export const HarnessIcon=()=>null;
     export const HarnessMark=()=>null;
     export const useRouter=()=>({push:()=>{}});
     export default function Link({href,children,...rest}){return <a href={href} {...rest}>{children}</a>;}
@@ -383,7 +383,7 @@ describe('runs on', () => {
     try {
       await openModelMenu(page);
       // Nothing saved: the effort it will run on, like any provider.
-      await page.getByRole('button', { name: 'Effort: Medium' }).click();
+      expect(await page.getByRole('menuitemradio', { name: /^Medium/ }).getAttribute('aria-checked')).toBe('true');
       // Every level the model offers, the ones below Low included.
       await page.getByRole('menuitemradio', { name: /^None/ }).waitFor();
       await page.getByRole('menuitemradio', { name: /^High/ }).click();
@@ -391,7 +391,7 @@ describe('runs on', () => {
       const chip = page.getByRole('button', { name: 'Model and settings: Claude Sonnet 5.5, High effort', exact: true });
       await chip.waitFor();
       await chip.click();
-      await page.getByRole('button', { name: 'Effort: High' }).waitFor();
+      expect(await page.getByRole('menuitemradio', { name: /^High/ }).getAttribute('aria-checked')).toBe('true');
       expect(await page.getByRole('button', { name: /^Variant:/ }).count()).toBe(0);
     } finally { await page.close(); }
   });

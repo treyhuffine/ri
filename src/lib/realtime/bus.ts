@@ -35,6 +35,7 @@ export type GlobalSessionStreamMessage =
    */
   | { kind: 'device_updated'; deviceId: string }
   | { kind: 'rate_limits_updated' }
+  | { kind: 'model_favorites_updated' }
   | { kind: 'harness_models_updated'; harness: import('@/lib/harness/registry').HarnessId };
 
 /** Payload variants carried by the in-process realtime bus. */

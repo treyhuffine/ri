@@ -45,6 +45,7 @@ function record(overrides: Partial<UserStateRecord> = {}): UserStateRecord {
     defaultVariant: null,
     defaultEffort: null,
     defaultServiceTier: null,
+    modelFavorites: null,
     monthlyBudgetUsd: null,
     streamAutonomy: null,
     executionInactiveAfterDays: null,

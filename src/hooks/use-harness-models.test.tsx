@@ -17,13 +17,14 @@ vi.mock('@/lib/trpc/client', async importOriginal => ({
 }));
 vi.mock('@/hooks/use-harness-connection', () => ({
   useHarnessConnection: (harness: string) => ({ connection: { connected: fakes.connected.has(harness) } }),
+  useHarnessConnections: (harnesses: string[]) => harnesses.map(harness => ({ harness, connection: { connected: fakes.connected.has(harness) } })),
 }));
+vi.mock('@/hooks/use-model-favorites', () => ({ useModelFavorites: () => ({ favorites: [], setFavorite: vi.fn() }) }));
+vi.mock('@/components/chat-ui/model-menu/model-menu-rows', () => ({ ModelMenuRows: () => null }));
 vi.mock('@/hooks/use-harnesses', () => ({ useSaveHarnessModels: () => ({}) }));
 vi.mock('@/components/home/execution-runtime-context', () => ({
   useExecutionRuntimeScope: () => ({ personalControls: true, canConfigureModels: true }),
 }));
-vi.mock('@/components/chat-ui/model-menu/model-menu', () => ({ useModelMenuProviderFilter: () => null }));
-vi.mock('@/components/chat-ui/model-menu/model-menu-provider', () => ({ ModelMenuProvider: () => null }));
 
 let root: Root;
 let client: QueryClient;
@@ -64,12 +65,12 @@ describe('model reads in the browser', () => {
   it('only loads the current and connected harnesses when opening a menu', async () => {
     await render(<VisibleModelOptions currentProvider="claude" model="opus" onPick={() => {}} />);
     const queries = fakes.query.mock.calls.map(([input]) => input.query);
-    expect(queries).toHaveLength(4);
-    expect(queries.map(query => query.provider).sort()).toEqual(['claude', 'claude', 'codex', 'codex']);
+    expect(queries).toHaveLength(2);
+    expect(queries.map(query => query.provider).sort()).toEqual(['claude', 'codex']);
     expect(queries.filter(query => query.scope === 'catalog')).toHaveLength(2);
     fakes.connected.add('opencode');
     await render(<VisibleModelOptions currentProvider="claude" model="opus" onPick={() => {}} />);
-    expect(fakes.query.mock.calls.slice(4).map(([input]) => input.query.provider)).toEqual(['opencode', 'opencode']);
+    expect(fakes.query.mock.calls.slice(2).map(([input]) => input.query.provider)).toEqual(['opencode']);
   });
 
   it('shows the retained catalog while rechecking after a six-minute absence', async () => {

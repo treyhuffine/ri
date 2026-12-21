@@ -38,7 +38,7 @@ const MODULES: Record<string, string> = {
   'hooks/use-reference-folders': `export const useReferenceFolders=()=>({data:[]});export const useLoadReferenceTree=()=>async()=>[];`,
   'hooks/use-harness-models': `
     const models={claude:[{id:'opus',label:location.search.includes('longModel')?'A model with a very long display name':'Opus',supportedEfforts:['low','medium','high','max']}],codex:Array.from({length:32},(_,i)=>({id:i===0?'gpt-test':'gpt-'+i,label:i===0?'Test model':'Model '+String(i+1).padStart(2,'0'),supportedEfforts:['low','medium','high','xhigh']}))};
-    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const useHarnessModels=h=>({models:models[h]??[],data:{recentModelIds:[],defaultModel:h==='claude'?'opus':'gpt-test'},isLoading:false,isError:false});`,
+    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const harnessModelsQueryOptions=(harness,options={})=>({queryKey:["fixture-models",harness,options.catalog],enabled:options.enabled,queryFn:async()=>{const result=useHarnessModels(harness,options);return {...result.data,models:result.models,enabledModelIds:result.data?.enabledModelIds??result.models.map(row=>row.id)}}}); export const useHarnessModels=h=>({models:models[h]??[],data:{recentModelIds:[],defaultModel:h==='claude'?'opus':'gpt-test'},isLoading:false,isError:false});`,
   'hooks/use-harness-connection': `
     const connected=h=>h==='claude'||h==='codex';
     export const useHarnessConnection=h=>({connection:{connected:connected(h)}});
