@@ -111,6 +111,14 @@ describe('describeChatStatus', () => {
     }
   });
 
+  it('marks what one tab is doing, which the tab says instead of the bar beside the chat\u2019s title', () => {
+    for (const k of ['pending', 'working', 'background'] as const) expect(describeChatStatus(k, null, ago('1m')).tabOnly).toBe(true);
+    expect(describeChatStatus('background', null, ago('1m'), null, 2).tabOnly).toBe(true);
+    for (const k of ['archived', 'setup-failed', 'setting-up', 'waiting', 'disconnected', 'asleep'] as const) {
+      expect(describeChatStatus(k, null, ago('1m')).tabOnly).toBeUndefined();
+    }
+  });
+
   it('never says "Ready"', () => {
     const kinds = ['archived', 'setup-failed', 'setting-up', 'pending', 'working', 'background', 'respond', 'idle', 'ready'] as const;
     for (const k of kinds) expect(describeChatStatus(k, '2026-07-15T20:00:00.000Z', ago('1m')).label).not.toMatch(/ready/i);

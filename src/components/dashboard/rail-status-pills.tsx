@@ -6,7 +6,7 @@ import { Button } from '@/components/system/button';
 import { useState } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
-import { startedByOfActivity, type ActivityItem, type ActivitySession } from '@/lib/sessions/activity-buckets';
+import { startedByOfActivity, type ActivityItem } from '@/lib/sessions/activity-buckets';
 import { stackStartedChats, type StartedBy } from '@/lib/sessions/started-by';
 import { openBoard } from '@/lib/client/task-board';
 import { useRailSessions } from '@/hooks/use-workspaces';
@@ -17,6 +17,7 @@ import {
   type BucketId,
 } from '@/components/workspaces/bucket-config';
 import { cn } from '@/lib/utils';
+import type { RailSession } from '@/lib/api/sessions';
 import { executionView } from '@/lib/client/active-view';
 import { AgentAttentionRow } from '@/components/workspaces/agent-attention-row';
 import { AgentIcon } from '@/components/agents/agent-icon';
@@ -130,7 +131,7 @@ function ActivityStatusPill({ bucketId, recentItems, allItems, afterDays }: Acti
           ) : entry.item.kind === 'agent' ? (
             <AgentAttentionRow key={entry.item.id} item={entry.item.item} variant="pill" onPick={close} />
           ) : (
-            <PillSessionRow key={entry.item.id} session={entry.item.session} onPick={close} />
+            <PillSessionRow key={entry.item.id} session={entry.item.session} openTabId={entry.item.openTabId} onPick={close} />
           ))}
         </>
       )}
@@ -139,22 +140,25 @@ function ActivityStatusPill({ bucketId, recentItems, allItems, afterDays }: Acti
 }
 
 interface PillSessionRowProps {
-  session: ActivitySession;
+  session: RailSession;
+  /** The tab behind this list: the question, the newest reply or the running turn. */
+  openTabId: string;
   onPick: () => void;
   /** Off inside a stack, whose head already says who started them. */
   showMark?: boolean;
 }
 
-function PillSessionRow({ session, onPick, showMark = true }: PillSessionRowProps) {
-  const { activeSessionId, setActiveView } = useDashboard();
-  const isActive = activeSessionId === session.id;
-  const tab = session.tabLabel;
-  const label = tab ?? session.execution?.label ?? session.label ?? 'Untitled';
+function PillSessionRow({ session, openTabId, onPick, showMark = true }: PillSessionRowProps) {
+  const { activeExecutionId, setActiveView } = useDashboard();
+  const isActive = !!session.executionId && activeExecutionId === session.executionId;
+  // Rail rows are one-per-execution, so title by the stable execution label
+  // (survives "new chat"); fall back to the chat label for legacy/orphaned rows.
+  const label = session.execution?.label ?? session.label ?? 'Untitled';
   const labelIsPlaceholder = !(session.execution?.label ?? session.label);
   const wsName = session.workspaceName ?? 'No agent';
 
   const handleOpen = () => {
-    setActiveView(executionView(session.id));
+    setActiveView(executionView(openTabId));
     onPick();
   };
 
@@ -176,7 +180,7 @@ function PillSessionRow({ session, onPick, showMark = true }: PillSessionRowProp
           </span>
         </div>
         <div className="text-[10px] truncate mt-0.5 text-muted-foreground/70">
-          {tab && session.execution?.label && session.execution.label !== tab && `${session.execution.label} · `}{wsName}
+          {wsName}
         </div>
       </div>
     </MenuAction>
@@ -189,14 +193,14 @@ function PillSessionRow({ session, onPick, showMark = true }: PillSessionRowProp
  */
 function PillStack({ startedBy, rows, onPick }: { startedBy: StartedBy; rows: ActivityItem[]; onPick: () => void }) {
   const [open, setOpen] = useState(false);
-  const sessions = rows.flatMap((row) => (row.kind === 'execution' ? [row.session] : []));
-  if (!sessions.length) return null;
+  const chats = rows.flatMap((row) => (row.kind === 'execution' ? [row] : []));
+  if (!chats.length) return null;
   return (
     <div className="flex flex-col" data-started-stack={startedBy.address}>
-      <StartedGroupHeading startedBy={startedBy} count={sessions.length} open={open} onToggle={() => setOpen((v) => !v)} onPick={onPick} />
+      <StartedGroupHeading startedBy={startedBy} count={chats.length} open={open} onToggle={() => setOpen((v) => !v)} onPick={onPick} />
       {open && (
         <div className="ml-[14px] border-l border-border pl-0.5">
-          {sessions.map((session) => <PillSessionRow key={session.id} session={session} onPick={onPick} showMark={false} />)}
+          {chats.map((chat) => <PillSessionRow key={chat.id} session={chat.session} openTabId={chat.openTabId} onPick={onPick} showMark={false} />)}
         </div>
       )}
     </div>

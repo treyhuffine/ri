@@ -7,7 +7,7 @@ import { IconButton } from '@/components/system/icon-button';
 import { Button } from '@/components/system/button';
 import { StatusBadge } from '@/components/system/status-badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/system/menu';
-import { BACKGROUND_DOT, BACKGROUND_LABEL } from '@/components/workspaces/activity-style';
+import { BACKGROUND_DOT, BACKGROUND_LABEL, UNREAD_WHILE_WORKING_DOT, UNREAD_WITH_BACKGROUND_DOT } from '@/components/workspaces/activity-style';
 import { InactiveFold } from '@/components/workspaces/inactive-fold';
 import { WorkspaceCreateModal } from '@/components/workspaces/workspace-create-modal';
 import { ChatAskSize, ChatStatusLine } from '@/components/workspaces/chat-status-line';
@@ -31,7 +31,7 @@ import { agentVoice, mainChatActivity, type AgentActivity, type VoiceTone } from
 import { cn } from '@/lib/utils';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { latestActivityAt, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
-import { isUnreadTab, railCounts, unreadTabId } from '@/lib/sessions/rail-unread';
+import { chatCounts, rollUpChat } from '@/lib/sessions/chat-rollup';
 import type { AgentTab } from '@/types/dashboard';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -324,9 +324,9 @@ function WorkspaceBlock({ workspace }: { workspace: WorkspaceWithCounts }) {
     const kept: typeof all = [];
     const folded: typeof all = [];
     for (const s of all) (isInactive(s) && !isOpen(s) ? folded : kept).push(s);
-    const { needs: blocked, unread, working } = railCounts(kept, pendingInputSessionIds, streamingSessionIds, isInactive);
-    const needsYou = blocked + unread;
-    return { sessions: kept, inactive: folded, counts: { needsYou, working, blocked } };
+    // Each chat counts once, by what its tabs most need from you (chat-rollup.ts).
+    const { needs: blocked, unread, working } = chatCounts(kept, pendingInputSessionIds, streamingSessionIds, isInactive);
+    return { sessions: kept, inactive: folded, counts: { needsYou: blocked + unread, working, blocked } };
   }, [rail?.sessions, workspace.id, activeSessionId, activeExecutionId, isInactive, pendingInputSessionIds, streamingSessionIds]);
 
   const toggle = () => toggleOpen(workspace.id);
@@ -444,9 +444,9 @@ function WorkspaceBlock({ workspace }: { workspace: WorkspaceWithCounts }) {
             </Button>
           ) : (
             <>
-              <GroupedSessionList sessions={sessions} workspaceId={workspace.id} touch renderRow={(s, groupAddress) => <MobileChatRow session={s} includeTabs inactive={isInactive(s)} hideMark={s.startedBy?.address === groupAddress} />} />
+              <GroupedSessionList sessions={sessions} workspaceId={workspace.id} touch renderRow={(s, groupAddress) => <MobileChatRow session={s} inactive={isInactive(s)} hideMark={s.startedBy?.address === groupAddress} />} />
               <InactiveFold sectionId={`agent:${workspace.id}`} count={inactive.length} touch className="pl-8">
-                <GroupedSessionList sessions={inactive} workspaceId={workspace.id} touch renderRow={(s, groupAddress) => <MobileChatRow session={s} includeTabs inactive hideMark={s.startedBy?.address === groupAddress} />} />
+                <GroupedSessionList sessions={inactive} workspaceId={workspace.id} touch renderRow={(s, groupAddress) => <MobileChatRow session={s} inactive hideMark={s.startedBy?.address === groupAddress} />} />
               </InactiveFold>
             </>
           )}
@@ -488,8 +488,6 @@ function ChatCounts({ needsYou, working, blocked }: { needsYou: number; working:
 
 interface MobileChatRowProps {
   session: ChatSessionWithExecution & StartedFields;
-  /** Only the agent tree rolls up tabs. A status list opens its exact chat. */
-  includeTabs?: boolean;
   /** Its agent, in lists that hold several agents' chats. */
   agentName?: string;
   /** What it's blocked on, when it's waiting on you. */
@@ -502,29 +500,34 @@ interface MobileChatRowProps {
 
 /**
  * One chat. A dot for its state (amber: wants you, pulsing while blocked;
- * green: working; a sky ring: background work), its title, bold while
- * unread, then what it's blocked on or what its agent said at the end of its
- * turn (docs/chat-status-lines.md), then its agent and where it runs. Its
- * age at the end, or "needs input" / "working" while those hold.
+ * green: working; amber in a green ring: a new reply while another tab
+ * works; a sky ring: background work), its title, bold while unread, then
+ * what it's blocked on or what its agent said at the end of its turn
+ * (docs/chat-status-lines.md), then its agent and where it runs. Its age at
+ * the end, or "needs input" / "working" while those hold.
+ *
+ * The row stands for all the chat's tabs (chat-rollup.ts) and opens the one
+ * that needs you: the question, the newest reply or the running turn.
  */
-function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMark = false, includeTabs = false }: MobileChatRowProps) {
+function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMark = false }: MobileChatRowProps) {
   const { activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds } = useWorkActivity();
   const { openExecution } = useWorkNavigation();
-  const isPending = pendingInputSessionIds.has(session.id);
+  const { dot, openTabId } = rollUpChat(session, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds);
   // Pending wins over streaming: when the agent is blocked on user input
   // the process is still "running," but a green "working" pip would
   // mislead — nothing is happening until the user responds.
-  const isStreaming = !isPending && streamingSessionIds.has(session.id);
-  const unreadId = includeTabs && !isPending ? unreadTabId(session, pendingInputSessionIds, streamingSessionIds) : undefined;
-  const unread = !!unreadId || isUnreadTab(session, pendingInputSessionIds, streamingSessionIds);
+  const isPending = dot.isPending;
+  const isStreaming = !isPending && dot.isStreaming;
+  // A reply in one tab can wait while another tab works.
+  const unread = !isPending && dot.isUnread;
   // The turn is over but something it started is still running. Not working.
-  const isBackground = !isPending && !isStreaming && backgroundSessionIds.has(session.id);
+  const isBackground = !isPending && !isStreaming && dot.isBackground;
   const timestamp = session.lastActivityAt ?? session.lastOutcomeEventAt ?? session.startedAt;
   // One row per execution: active when the open view is its primary chat
   // or any sibling chat of the same execution.
   const isActive =
     activeSessionId === session.id ||
-    (includeTabs && !!session.executionId && activeExecutionId === session.executionId);
+    (!!session.executionId && activeExecutionId === session.executionId);
 
   // Title by the execution (stable across its chats); fall back to the
   // primary chat's label for legacy executions that were never named.
@@ -549,7 +552,7 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
   return (
     <MenuAction selected={!!((isActive))}
       type="button"
-      onClick={() => openExecution(unreadId ?? session.id)}
+      onClick={() => openExecution(openTabId)}
       data-chat-row={session.id}
       muted={inactive && !isActive} className="w-full flex items-start gap-2 text-left"
     >
@@ -560,8 +563,8 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
           className={cn(
             'w-2 h-2 rounded-full',
             isPending && 'bg-amber-500 animate-pulse',
-            isStreaming && (unread ? 'ring-[1.5px] ring-emerald-500 ring-offset-1 ring-offset-background' : 'bg-emerald-500 animate-pulse'),
-            unread && (isBackground ? 'bg-amber-500 ring-[1.5px] ring-sky-500 ring-offset-1 ring-offset-background' : 'bg-amber-500'),
+            isStreaming && (unread ? UNREAD_WHILE_WORKING_DOT : 'bg-emerald-500 animate-pulse'),
+            !isStreaming && unread && (isBackground ? UNREAD_WITH_BACKGROUND_DOT : 'bg-amber-500'),
             !isPending && !isStreaming && !unread && isBackground && BACKGROUND_DOT,
           )}
         />

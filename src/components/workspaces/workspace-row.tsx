@@ -12,7 +12,7 @@ import { useDashboard } from '@/contexts/dashboard-context';
 import { useUpdateWorkspace, useWorkspaceSessions, useRailSessions } from '@/hooks/use-workspaces';
 import { useAgentViewMode } from '@/lib/client/agent-view-mode';
 import { sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
-import { railCounts } from '@/lib/sessions/rail-unread';
+import { chatCounts } from '@/lib/sessions/chat-rollup';
 import { cn } from '@/lib/utils';
 import { hot } from '@/lib/_debug/hot-path';
 import type { WorkspaceWithCounts } from '@/db/types';
@@ -118,11 +118,12 @@ export function WorkspaceRow({
 
   // Per-state counts for the header dots. Computed off the rail data
   // (cross-workspace, always loaded) so the indicators are accurate
-  // whether the workspace is expanded or collapsed. A row can have work
-  // in one tab and an unread reply in another. Count attention once per row.
+  // whether the workspace is expanded or collapsed. Each chat counts once,
+  // by what its tabs most need from you, as the header's pills count it
+  // (chat-rollup.ts), so the totals never double-count.
   const counts = useMemo(() => {
     hot('memo WorkspaceRow.counts');
-    return railCounts(childSessions, pendingInputSessionIds, streamingSessionIds, isInactive);
+    return chatCounts(childSessions, pendingInputSessionIds, streamingSessionIds, isInactive);
   }, [childSessions, streamingSessionIds, pendingInputSessionIds, isInactive]);
   // `attention` rolls unread + needs-approval into one amber count — they
   // share the same urgency color across the app (NeedsReviewSection

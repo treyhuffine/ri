@@ -96,10 +96,15 @@ shortcuts at every width. The toggles are `WorkbenchToggles`
 (`workbench/workbench-toggles.tsx`), shared with the agent view's header,
 which folds them at its own widths (docs/agents-view-spec.md §10).
 
-**Status is precise and scoped.** The header describes the selected chat:
-Working, Needs input, "Background task running" when child work outlives the
-turn (`describeChatStatus` in `execution-header-status.ts`). A chat at rest
-says nothing there. Where its status is asked for (the ⋯ menu's details, a
+**Status is precise and scoped.** The header sits beside the execution's own
+title, so it speaks for the whole execution: setting up, setup failed, its
+device away or asleep (`describeChatStatus` in `execution-header-status.ts`).
+What one tab is doing (Working, Needs input, "Background task running" when
+child work outlives the turn, subagents) is `tabOnly`: where the tab strip
+shows, that tab carries it (`tab-activity.tsx`), the current tab included, and
+the header leaves it out. A phone has no strip, so its header keeps it under
+the title. Everything outside the execution sums its tabs up instead
+(`src/lib/sessions/chat-rollup.ts`). A chat at rest says nothing there. Where its status is asked for (the ⋯ menu's details, a
 chat beside its agent's) it reads "Finished 5m ago", never "Ready", since a
 finished turn is not finished work.
 The Run row describes the app process. Changes counts describe the whole
@@ -947,8 +952,11 @@ What actually shipped diverged from the sketch below (kept for the
   (never the execution title), X closes, and tabs **drag to reorder**
   (`@dnd-kit` horizontal sortable + `MouseSensor` 5px activation so
   click/double-click still pass through). Per tab: primary dot +
-  semibold = unread, emerald pulse = agent actively working (executor
-  `running` state, enriched onto the history rows). The old header
+  semibold = unread, amber pulse = waiting on your answer (the live
+  pending set), emerald pulse = agent actively working (executor
+  `running` state, enriched onto the history rows), sky ring = a
+  background task. The current tab shows its own state too, since the
+  header above speaks only for the whole execution. The old header
   `ExecutionChatControls` (New chat button + history dropdown) was
   deleted — one surface, not two.
 - **Manual order** persists on `chat_sessions.tab_sort_key` — a

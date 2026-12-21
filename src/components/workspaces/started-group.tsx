@@ -6,7 +6,7 @@ import { useCoordinatorName } from '@/hooks/use-user-state';
 import type { RailSession } from '@/lib/api/sessions';
 import { coverAttachmentUrl } from '@/lib/attachments/view';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
-import { railCounts } from '@/lib/sessions/rail-unread';
+import { chatCounts } from '@/lib/sessions/chat-rollup';
 import { entryNewest, groupRecentSessions, startedByTitle, type StartedBy } from '@/lib/sessions/started-by';
 import { cn } from '@/lib/utils';
 import { CoordinatorAvatar } from '@/components/shared/coordinator-mark';
@@ -125,7 +125,7 @@ export function RecentGroup({
     if (open !== next) onToggle();
     setFoldedFor(next ? null : activeChildId);
   };
-  const counts = railCounts(childSessions, pendingInputSessionIds, streamingSessionIds);
+  const counts = chatCounts(childSessions, pendingInputSessionIds, streamingSessionIds);
   const title = startedByTitle(startedBy, useCoordinatorName());
   return (
     <div className="flex flex-col" data-started-group={startedBy.address}>

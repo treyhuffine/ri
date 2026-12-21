@@ -10,12 +10,13 @@ import { SessionRowMenu } from './session-row-menu';
 
 interface SessionRowActionsProps {
   sessionId: string;
-  readSessionId?: string;
   executionId: string | null;
   workspaceId: string | null;
   label: string;
   /** Read state for the menu's Mark read / Mark unread. */
   isUnread: boolean;
+  /** The tabs Mark as read clears (`SessionRowMenu`). */
+  unreadTabIds?: readonly string[];
   /**
    * The row's pin. Undefined on rows that can't be pinned (an archived chat
    * in Recent), which drop the toggle.
@@ -45,11 +46,11 @@ interface SessionRowActionsProps {
  */
 export function SessionRowActions({
   sessionId,
-  readSessionId,
   executionId,
   workspaceId,
   label,
   isUnread,
+  unreadTabIds,
   isPinned,
   archivable = false,
   onOpenWorkspaceSettings,
@@ -68,10 +69,10 @@ export function SessionRowActions({
       {isPinned !== undefined && <PinToggle sessionId={sessionId} isPinned={isPinned} />}
       <SessionRowMenu
         sessionId={sessionId}
-        readSessionId={readSessionId}
         executionId={executionId}
         workspaceId={workspaceId}
         isUnread={isUnread}
+        unreadTabIds={unreadTabIds}
         label={label}
         onOpenWorkspaceSettings={onOpenWorkspaceSettings}
         onOpenLauncher={onOpenLauncher}

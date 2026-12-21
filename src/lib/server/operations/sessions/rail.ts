@@ -1,6 +1,7 @@
 import { conversationViews } from '@/lib/sessions/view-state';
-import { currentPrivateMainChat, listAgentMainChats, listBackgroundTaskChats, listRailSessions, listRailSiblingTabs, listWorkResultReviewAttentionSessions, runningTeamChatIds, isTeamError } from '@/lib/db/queries';
+import { currentPrivateMainChat, listAgentMainChats, listBackgroundTaskChats, listWorkResultReviewAttentionSessions, runningTeamChatIds, isTeamError } from '@/lib/db/queries';
 import { listContinuingSessions } from '@/lib/sessions/continuing';
+import { listRailChats } from '@/lib/sessions/rail-chats';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 // Read running/pending state via a leaf snapshot module (globalThis-backed)
@@ -8,9 +9,6 @@ import { z as rpcZ } from 'zod/v4';
 // pending-input.ts drags in the full executor + @agentex/agent graph, which
 // Turbopack dev is extremely slow to compile — it made this route hang on
 // cold compile. The snapshot reads the same live state with no heavy imports.
-import { toRailSessionDTOs } from '@/lib/api/dto/rail-session';
-import { withStartedChats } from '@/lib/sessions/started-chats';
-import { sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
 import { listBackgroundTaskIds, listForSession } from '@/lib/executor/live-state';
 import {
   listBackgroundTaskSessions,
@@ -19,28 +17,8 @@ import {
 } from '@/lib/executor/status-snapshot';
 import { pendingSummary } from '@/lib/runner/pending-summary';
 import type { RailMainChat } from '@/lib/sessions/contracts';
-import { getRequestKey, type RequestKey } from '@/lib/auth/request-key';
-import { executionCatalogAuthority, sessionAuthority, executionOperationFailure, sharedSiblingFilter } from '@/lib/workspaces/access';
-
-/** Keep a single row per execution. Project read receipts and returned
- * delegations for all its visible tabs together, before grouping them. */
-function railRows(key: RequestKey | null, visible: (id: string) => boolean, sharedOnly: boolean) {
-  const primary = toRailSessionDTOs(listRailSessions({ sharedOnly }).filter(row => visible(row.id)));
-  const tabs = listRailSiblingTabs(primary);
-  const siblings = sharedOnly ? tabs.filter(sharedSiblingFilter(primary)) : tabs;
-  type Row = typeof primary[number] | typeof siblings[number];
-  const chats = withStartedChats<Row>(conversationViews<Row>(key, [...primary, ...siblings]));
-  type Tab = Exclude<typeof chats[number], { execution: unknown }>;
-  const byExecution = new Map<string, Tab[]>();
-  const rows = chats.filter(chat => 'execution' in chat);
-  for (const chat of chats) {
-    if ('execution' in chat || !chat.executionId) continue;
-    const list = byExecution.get(chat.executionId) ?? [];
-    list.push(chat);
-    byExecution.set(chat.executionId, list);
-  }
-  return { rows, byExecution, ids: chats.map(chat => chat.id) };
-}
+import { getRequestKey } from '@/lib/auth/request-key';
+import { executionCatalogAuthority, sessionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
 
 /**
  * One-shot fetch for the left rail's "by status" view. Returns all active
@@ -75,8 +53,9 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
       try { sessionAuthority(key, chatId, 'read'); return true; }
       catch (error) { if (!isTeamError(error)) throw error; return false; }
     };
-    // Redacted to what the rail draws. See lib/api/dto/rail-session.ts.
-    const { rows, byExecution, ids: chatIds } = railRows(key, visible, !!authority);
+    // One row per chat with its other open tabs, redacted to what the rail
+    // draws. See lib/sessions/rail-chats.ts and lib/api/dto/rail-session.ts.
+    const { chats, ids: chatIds } = listRailChats(key, visible, !!authority);
     const mainRows = conversationViews(key, listAgentMainChats().filter(chat => visible(chat.id)));
     const ids = new Set([...chatIds, ...mainRows.map(chat => chat.id)]);
     const pendingSessionIds = listSessionsWithPending().filter(id => !authority || ids.has(id));
@@ -92,10 +71,11 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
     }));
     const pending = new Set(pendingSessionIds);
     // Board context uses live requests after the owning Home's visibility checks.
-    const sessions = rows.map(session => {
-      const request = pending.has(session.id) ? listForSession(session.id)[0] : undefined;
-      const otherTabs = session.executionId ? byExecution.get(session.executionId) : undefined;
-      return { ...session, ...(otherTabs && { otherTabs: sortSessionsHotnessDesc(otherTabs) }), ...(request ? { waitingOn: pendingSummary(request) } : {}) };
+    // A question in any of the chat's tabs is what the chat waits on.
+    const sessions = chats.map(session => {
+      const asking = [session, ...(session.otherTabs ?? [])].find(tab => pending.has(tab.id));
+      const request = asking ? listForSession(asking.id)[0] : undefined;
+      return { ...session, ...(request ? { waitingOn: pendingSummary(request) } : {}) };
     });
     const mainChats: RailMainChat[] = mainRows.map((chat) => {
       const request = pending.has(chat.id) ? listForSession(chat.id)[0] : undefined;

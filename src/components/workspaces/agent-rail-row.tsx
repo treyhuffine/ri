@@ -15,7 +15,7 @@ import { useMarkSessionRead, useMarkSessionUnread, useRailSessions, useUpdateWor
 import { useAgentViewMode } from '@/lib/client/agent-view-mode';
 import { useRailStyle } from '@/lib/client/rail-style';
 import { isSessionUnread, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
-import { railCounts } from '@/lib/sessions/rail-unread';
+import { chatCounts } from '@/lib/sessions/chat-rollup';
 import {
   agentVoice,
   mainChatActivity,
@@ -153,7 +153,7 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
     const kept: typeof all = [];
     const folded: typeof all = [];
     for (const s of all) (isInactive(s) && !isOpen(s) ? folded : kept).push(s);
-    const { needs: blocked, unread, working } = railCounts(kept, pendingInputSessionIds, streamingSessionIds, isInactive);
+    const { needs: blocked, unread, working } = chatCounts(kept, pendingInputSessionIds, streamingSessionIds, isInactive);
     const needsYou = blocked + unread;
     return {
       sessions: kept,

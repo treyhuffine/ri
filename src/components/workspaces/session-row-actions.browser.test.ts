@@ -105,6 +105,7 @@ beforeAll(async () => {
           <section data-list="tabs">
             <SessionRow session={s('launch','Launch',{otherTabs:[
               session('copy','Copy',{executionId:'launch',lastOutcomeEventAt:'2026-10-26T12:00:00Z'}),
+              session('notes','Notes',{executionId:'launch',lastOutcomeEventAt:'2026-10-26T11:00:00Z'}),
             ]})}/>
           </section>
         </>;
@@ -316,7 +317,7 @@ const settle = (page: Page, outcome: 'archived' | 'dirty' | 'failed') => page.ev
 /** Long enough for a settled request's follow-ups (dialog, toast, any navigation) to have run. */
 const afterSettling = (page: Page) => page.waitForTimeout(200);
 
-it('marks the unread tab as read from the shared sidebar row', async () => {
+it('marks every tab with a new reply as read from the chat’s row', async () => {
   const page = await browser.newPage();
   try {
     await open(page);
@@ -324,7 +325,7 @@ it('marks the unread tab as read from the shared sidebar row', async () => {
     await target.hover();
     await target.getByRole('button', { name: 'Session actions' }).click();
     await page.getByRole('menuitem', { name: 'Mark as read' }).click();
-    expect(await actions(page)).toEqual([{ kind: 'read', value: 'copy' }]);
+    expect(await actions(page)).toEqual([{ kind: 'read', value: 'copy' }, { kind: 'read', value: 'notes' }]);
   } finally {
     await page.close();
   }

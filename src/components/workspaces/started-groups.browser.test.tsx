@@ -164,18 +164,20 @@ it('keeps status counts and approval rows while every parent type opens independ
   await page.close();
 });
 
-it('keeps a single working rail row and opens each unread tab independently without stacking them', async () => {
+it('keeps a chat with replies in two tabs to one row and one Unread entry, opening a reply', async () => {
   const page = await pageFor('tabs');
   const row = page.locator('aside div[role="button"]').filter({ hasText: 'Plan the launch' });
   await row.locator('[aria-label="working, unread in another tab"]').waitFor();
   expect(await row.count()).toBe(1);
   await row.click();
   expect(await actions(page)).toEqual([{ kind: 'navigate', value: { kind: 'execution', id: 'review' } }]);
-  await page.getByRole('button', { name: 'Unread: 2', exact: true }).click();
+  // The chat counts once in the top bar, under what it needs from you first.
+  await page.getByRole('button', { name: 'Unread: 1', exact: true }).click();
   expect(await page.locator('[data-started-stack]').count()).toBe(0);
-  expect(await page.getByText('Review copy', { exact: true }).count()).toBe(1);
-  await page.getByText('Check pricing', { exact: true }).click();
-  expect((await actions(page)).at(-1)).toEqual({ kind: 'navigate', value: { kind: 'execution', id: 'pricing' } });
+  expect(await page.getByText('Review copy', { exact: true }).count()).toBe(0);
+  const entry = page.getByText('Plan the launch', { exact: true }).last();
+  await entry.click();
+  expect((await actions(page)).at(-1)).toEqual({ kind: 'navigate', value: { kind: 'execution', id: 'review' } });
   await page.close();
 });
 

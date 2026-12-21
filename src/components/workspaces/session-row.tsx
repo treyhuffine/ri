@@ -8,7 +8,6 @@ import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { GitBranch, Moon, Pin } from 'lucide-react';
 
 import { executionView } from '@/lib/client/active-view';
-import { unreadTabId } from '@/lib/sessions/rail-unread';
 import { hasChatStatus, StatusPip, useChatStatus } from './chat-status';
 import { useSessionRowHover } from './session-hover-context';
 import { ROW_ACTIONS_GIVE_WAY, SessionRowActions } from './session-row-actions';
@@ -93,15 +92,13 @@ export function SessionRow({
   density = 'regular',
   inactive = false,
 }: SessionRowProps) {
-  const { activeSessionId, activeExecutionId, setActiveView, pendingInputSessionIds, streamingSessionIds } = useDashboard();
+  const { activeSessionId, activeExecutionId, setActiveView } = useDashboard();
+  // Working, needs input, unread, background: one reading for every rail row.
+  // A row stands for its whole chat, so it sums up every open tab and opens
+  // the one that needs you (chat-rollup.ts).
   const status = useChatStatus(session);
-  const { isPending } = status;
-  const unreadId = session.status === 'active' ? unreadTabId(session, pendingInputSessionIds, streamingSessionIds) : undefined;
-  const isUnread = !!unreadId;
-  // Never route away from a question. Mark as read still targets the reply,
-  // while selection and archive keep the execution.
-  const targetId = isPending ? session.id : unreadId ?? session.id;
-  const { rowRef, onMouseEnter, onMouseLeave, closeNow } = useSessionRowHover(targetId);
+  const { isPending, isUnread, openTabId, unreadTabIds } = status;
+  const { rowRef, onMouseEnter, onMouseLeave, closeNow } = useSessionRowHover(openTabId);
   const dismissFlyout = useDismissRailFlyout();
 
   // Multi-select for bulk archive lives only on the canonical tree row;
@@ -113,16 +110,12 @@ export function SessionRow({
   // Activity, not outcome: this is the row's rank made visible. The unread
   // derivation above deliberately stays on `lastOutcomeEventAt`.
   const timestamp = session.lastActivityAt ?? session.lastOutcomeEventAt ?? session.startedAt;
-  // This row stands for an execution (its primary chat). It's "active"
-  // when the open view is its primary chat OR — in the tree — any sibling
-  // chat of the same execution (tracked via activeExecutionId), so opening
-  // a different chat from the in-execution history doesn't drop the
-  // highlight onto nothing. needs-review rows stay strict (per-chat).
+  // This row stands for a chat (an execution and its tabs). It's "active"
+  // while any of its tabs is open (tracked via activeExecutionId), so
+  // switching tabs inside the chat doesn't drop the highlight onto nothing.
   const isActive =
     activeSessionId === session.id ||
-    (variant === 'tree' &&
-      !!session.executionId &&
-      activeExecutionId === session.executionId);
+    (!!session.executionId && activeExecutionId === session.executionId);
 
   // Read receipt fires on navigate-away, not click-in (handled in
   // ExecutionView's cleanup). Clicking the row stays cheap and the
@@ -136,7 +129,7 @@ export function SessionRow({
     }
     closeNow();
     dismissFlyout?.();
-    setActiveView(executionView(targetId));
+    setActiveView(executionView(openTabId));
   };
 
   // Title by the execution (stable across its chats), falling back to the
@@ -153,7 +146,7 @@ export function SessionRow({
   const actions = !selectable && (
     <SessionRowActions
       sessionId={session.id}
-      readSessionId={unreadId ?? session.id}
+      unreadTabIds={unreadTabIds}
       executionId={session.executionId ?? null}
       workspaceId={session.workspaceId ?? null}
       isUnread={isUnread || isPending}
@@ -229,7 +222,7 @@ export function SessionRow({
         ) : (
           // Idle rows keep the branch glyph, so the row still parses as an
           // execution at rest.
-          <StatusPip {...status} isUnread={isUnread} idle={<GitBranch size={10} className="flex-shrink-0 opacity-50" />} />
+          <StatusPip {...status} idle={<GitBranch size={10} className="flex-shrink-0 opacity-50" />} />
         )}
       </span>
       {density === 'compact' ? (
@@ -296,7 +289,7 @@ export function SessionRow({
             <div className="flex items-center gap-1.5 mt-0.5 text-[9px] leading-none">
               {/* The checkbox has the dot's slot. A chat still working or
                   waiting on you is worth seeing before archiving it. */}
-              {selectable && (isUnread || hasChatStatus(status)) && <StatusPip {...status} isUnread={isUnread} />}
+              {selectable && hasChatStatus(status) && <StatusPip {...status} />}
               {isPinned && !hidePinMarker && (
                 <Pin
                   size={9}

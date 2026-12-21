@@ -105,8 +105,14 @@ beforeAll(async () => {
         // Unread, but untouched past the week: folds.
         chat('web-3','web','Audit old landing pages',{unread:true,minutesAgo:12*24*60}),
       ];
+      // The server's unread list, newest first: one row per tab.
+      const unreadTabs=['ri-1','fin-1','fin-2','web-3'].map(id=>sessions.find(s=>s.id===id));
       if(new URLSearchParams(location.search).has('tabs')) {
-        sessions.find(s=>s.id==='fin-3').otherTabs=[{...chat('receipts','fin','Receipts',{unread:true}),executionId:'fin-3'}];
+        // Tax estimate works in one tab while two others have new replies.
+        const tab=(id,label,minutesAgo)=>({...chat(id,'fin',label,{unread:true,minutesAgo}),executionId:'fin-3',execution:{label:'Tax estimate',pinnedAt:null}});
+        const receipts=tab('receipts','Receipts',4), mileage=tab('mileage','Mileage',6);
+        sessions.find(s=>s.id==='fin-3').otherTabs=[receipts,mileage].map(({execution,...rest})=>rest);
+        unreadTabs.splice(1,0,receipts,mileage);
       }
       client.setQueryData(['workspaces',{status:'active'}],workspaces);
       client.setQueryData(['sessions','rail'],{sessions,pendingSessionIds:['web-1'],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[],resultReviewAttention:[],homeChat:null,mainChats:[
@@ -115,8 +121,7 @@ beforeAll(async () => {
         main('fin-main','fin','Categorized October.'),
         main('res-main','res','Reading the three papers now.'),
       ]});
-      // The server's unread list, newest first.
-      client.setQueryData(['sessions','needs-review'],['ri-1','fin-1','fin-2','web-3'].map(id=>sessions.find(s=>s.id===id)));
+      client.setQueryData(['sessions','needs-review'],unreadTabs);
       client.setQueryData(trpc.userState.list.queryKey({}),{executionInactiveAfterDays:7});
       const noop=()=>{};
       const navigation={
@@ -257,18 +262,25 @@ it('puts Agents first, and Unread shows what wants you with matching counts', as
   }
 }, 30_000);
 
-it('opens the unread tab under the agent and the running tab under Working', async () => {
+it('lists a chat once however many tabs have news, and opens the newest reply', async () => {
   const { page, errors } = await phone('&tabs');
   try {
     const lenses = page.getByRole('group', { name: 'Show chats' });
+    // Tax estimate counts once, under Unread, and leaves Working while it has replies.
+    expect(await tabs(page)).toEqual(['Agents', 'Unread5', 'Working1']);
+    await lenses.getByRole('button', { name: /^Unread/ }).tap();
+    expect(await rowTitles(page)).toEqual(['Ri', 'Fix login bug', 'Tax estimate', 'Reconcile Amex', 'Import Chase CSV']);
+    await panel(page).locator('[data-chat-row="receipts"]').tap();
+    expect((await actions(page)).at(-1)).toEqual({ kind: 'openExecution', value: 'receipts' });
+
+    await lenses.getByRole('button', { name: /^Working/ }).tap();
+    expect(await panel(page).locator('[data-chat-row]').evaluateAll((els) => els.map((el) => el.getAttribute('data-chat-row')))).toEqual(['ri-1']);
+
     await lenses.getByRole('button', { name: 'Agents', exact: true }).tap();
     await panel(page).getByRole('button', { name: 'Show chats in Finances' }).tap();
     const row = panel(page).locator('[data-chat-row="fin-3"]');
     await row.tap();
     expect((await actions(page)).at(-1)).toEqual({ kind: 'openExecution', value: 'receipts' });
-    await lenses.getByRole('button', { name: /^Working/ }).tap();
-    await row.tap();
-    expect((await actions(page)).at(-1)).toEqual({ kind: 'openExecution', value: 'fin-3' });
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -347,7 +359,7 @@ it('remembers the picked tab across a reload', async () => {
   }
 }, 30_000);
 
-it('keeps the same destinations in the agent’s own Unread and Working lists', async () => {
+it('keeps a chat in one place in the agent’s own lists, opening its newest reply', async () => {
   const { page, errors } = await phone('&panel=chats&tabs');
   try {
     const lenses = page.getByRole('group', { name: 'Show chats' });
@@ -356,8 +368,7 @@ it('keeps the same destinations in the agent’s own Unread and Working lists', 
     await row.tap();
     expect((await actions(page)).at(-1)).toEqual({ kind: 'openExecution', value: 'receipts' });
     await lenses.getByRole('button', { name: /^Working/ }).tap();
-    await row.tap();
-    expect((await actions(page)).at(-1)).toEqual({ kind: 'openExecution', value: 'fin-3' });
+    expect(await row.count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

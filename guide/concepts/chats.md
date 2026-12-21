@@ -76,7 +76,7 @@ Phones have less room, so a chat keeps the conversation in focus with one top ba
 
 ## Knowing where it stands
 
-The bar at the top of a chat says what it is doing while it works or needs you. Once it's done, the time under its last message tells you how long ago that was.
+A chat can have several tabs, each its own conversation in the same folder. On a computer, each tab shows what it's doing: an amber pulse while it waits on your answer, a green pulse while it works, and a blue ring while something it started keeps running. The bar at the top speaks for the whole chat, so it only speaks up when something is true for every tab, like the chat still setting up or its computer going offline. On a phone there are no tabs, so the line under the title says what the chat is doing. Once a turn is done, the time under its last message tells you how long ago that was.
 
 While a chat works, it writes you short notes as it goes: what it found and what it will do next. The notes stay in the conversation after the turn ends, and the steps between them fold into one line you can open. Click a file the chat read to look at it, beside the chat or large. Click a file it changed to see the change in **Files**.
 
@@ -84,7 +84,7 @@ When a chat ends a turn, it writes one line under its title: what it did and wha
 
 The rail and the top bar sort your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. A chat counts as read once you engage with it or leave it.
 
-If you have several tabs open in a chat, its row under the agent shows an unread dot when any tab has a new reply. A green ring means another tab is still working. Click the row to open the most recent unread tab. A question waiting for you takes priority. Reading one tab leaves the others unread. To pick a specific reply, open **Unread** in the top bar.
+In the rail, the top bar and Board, each chat counts once, however many tabs it has. Its dot shows what it most needs from you: a question in any tab first, then a new reply, then work going on. A new reply while another tab works is an amber dot with a green ring. Open the chat from any list and you land on the tab that needs you. Reading one tab leaves the others unread, and the tabs show which ones are left. **Mark as read** on a chat's row clears all its tabs.
 
 Older chats step aside after **1 week without activity** by default, including unread chats and chats waiting for your response. They stay saved. In a top bar popover or **Board**, under **Agent Activity**, **Show older** brings them back into the list. The button shows how many are hidden, and the line beside it says why. **Hide older** returns to recent chats. Even a top bar list with no recent chats opens when it has older ones. Expanding a popover into Board keeps older chats visible if you showed them there, and reloading that Board keeps the choice.
 

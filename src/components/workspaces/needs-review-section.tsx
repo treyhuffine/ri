@@ -8,6 +8,7 @@ import { useAgentAttention } from '@/hooks/use-agent-attention';
 import { AgentAttentionRow } from './agent-attention-row';
 import { InactiveFold } from './inactive-fold';
 import { useInactivity } from '@/hooks/use-inactivity';
+import { foldTabsIntoChats } from '@/lib/sessions/chat-rollup';
 
 /**
  * Top of the rail: everything that wants you, across agents. Agents first
@@ -44,12 +45,14 @@ export function NeedsReviewSection() {
   );
 }
 
-type WaitingChat = NonNullable<ReturnType<typeof useNeedsReviewSessions>['data']>[number];
+type WaitingTab = NonNullable<ReturnType<typeof useNeedsReviewSessions>['data']>[number];
+type WaitingChat = ReturnType<typeof foldTabsIntoChats<WaitingTab>>[number];
 
 /**
  * Everything that wants you: agents whose own chat does (when asked for), and
  * chats with output you haven't read or a prompt waiting, newest first, the
- * inactive ones apart.
+ * inactive ones apart. A chat is one entry however many of its tabs have
+ * something new, and opens the newest (chat-rollup.ts).
  */
 export function useWaitingChats({ includeAgents }: { includeAgents: boolean }) {
   const { streamingSessionIds, pendingInputSessionIds, openAgent } = useDashboard();
@@ -66,9 +69,9 @@ export function useWaitingChats({ includeAgents }: { includeAgents: boolean }) {
   // there is, so let those through even though they look "streaming."
   const filtered = useMemo(
     () =>
-      (candidates ?? []).filter(
+      foldTabsIntoChats((candidates ?? []).filter(
         (s) => pendingInputSessionIds.has(s.id) || !streamingSessionIds.has(s.id),
-      ),
+      )),
     [candidates, streamingSessionIds, pendingInputSessionIds],
   );
 
