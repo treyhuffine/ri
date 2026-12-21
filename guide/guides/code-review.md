@@ -37,7 +37,9 @@ To start a separate chat, choose **New chat with this pull request** under the t
 
 **Summary** shows the description, branches, reviewers, checks and labels. **Comments** shows the discussion, reviews and line threads. Write a general comment there or choose **Reply** under a line thread. **Post on GitHub** shares it with people who can read the pull request.
 
-To comment on one line, open **Changes**, pick a file and choose the plus beside the line. Check the filename and line number before posting. Removed lines use the old file's numbers. Added lines use the new file's numbers.
+**Changes** shows every changed file in one scroll, each under its own header with the lines it adds and removes. On a wide panel the files are listed beside the changes, so you can jump to one, and on a narrow one they're in a menu at the top. A file you've finished with can be hidden from its header. A very large file, like a lockfile, starts hidden, and its header says how many lines it changes.
+
+To comment on one line, find it in **Changes** and choose the plus beside it. Check the filename and line number before posting. Removed lines use the old file's numbers. Added lines use the new file's numbers.
 
 Ri compares committed code without switching branches or touching your edits. With a local copy you can switch between a unified diff and a side-by-side view. Otherwise Ri shows the patch from GitHub. GitHub can shorten large patches and omit binary files.
 

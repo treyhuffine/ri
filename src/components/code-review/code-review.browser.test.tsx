@@ -82,10 +82,14 @@ const pr = (number: number) => ({
   body: 'The calendar keeps the date you selected when you switch between **Day** and **Week**.\n\n## What changed\n\n- Remember the selected date when you change views.\n- Keep today visible when you first open the calendar.\n\n## How to check\n\nSelect Friday, switch to Week, then switch back to Day. Friday should still be selected.',
 });
 
-async function screen(width: number, theme: string) {
+type ChangedFile = { path: string; status: string; additions: number; deletions: number };
+const twoFiles: ChangedFile[] = ['calendar.ts', 'dates.ts'].map(path => ({ path, status: 'modified', additions: 1, deletions: 1 }));
+
+async function screen(width: number, theme: string, changed: ChangedFile[] = twoFiles) {
   const page = await fixture.browser.newPage({ viewport: { width, height: 820 }, hasTouch: width < 768 });
   page.setDefaultTimeout(4000);
   const submitted: unknown[] = [];
+  const loaded: string[] = [];
   const errors: string[] = [];
   let pushed = false;
   page.on('pageerror', e => errors.push(e.message));
@@ -95,13 +99,14 @@ async function screen(width: number, theme: string) {
     const input = JSON.parse(url.searchParams.get('input') ?? '{}');
     const viewer = 'sam';
     if (op === 'submit') submitted.push(route.request().postDataJSON());
+    if (op === 'file') loaded.push(input.path);
     const data = op === 'inbox' ? { viewer, authored: [3,4,5,6,7,8].map(pr), requested: [pr(1),pr(2)] } :
       op === 'pull' ? { viewer, pull: pushed ?
         { ...pr(input.number), headSha: 'c'.repeat(40), title: 'Updated title' } : pr(input.number), chats: input.number === 1 ? [{
         sessionId: 'chat', type: 'execution', status: 'active', source: 'created', label: 'Keep the selected day',
         resultId: 'r1', resultTitle: 'Calendar handoff',
       }] : [] } :
-      op === 'files' ? { local: true, files: ['calendar.ts', 'dates.ts'].map(path => ({ path, status: 'modified', additions: 1, deletions: 1 })) } :
+      op === 'files' ? { local: true, files: changed } :
       op === 'comments' ? [{
         kind: 'line', id: 14, author: 'riley', createdAt: pr(1).createdAt, body: 'Can we also test Friday?',
         anchor: { path: 'calendar.ts', side: 'RIGHT', line: 1 }, url: pr(1).url, replies: [],
@@ -112,7 +117,7 @@ async function screen(width: number, theme: string) {
   });
   await page.route('**/api/attachments/123.patch', route => route.fulfill({body:'diff --git a/task b/task\n+Saved local change'}));
   await page.goto(fixture.url + '/?' + theme);
-  return { page, submitted, errors, push: async () => {
+  return { page, submitted, errors, loaded, push: async () => {
     pushed = true;
     await page.evaluate(() => window.dispatchEvent(new Event('push')));
   } };
@@ -129,18 +134,25 @@ for (const [width, theme] of [[1360, 'light'], [850, 'dark'], [375, 'dark']] as 
       const panel = page.locator('[data-code-review]');
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await page.getByRole('tab', { name: 'Changes' }).click();
-      if (width >= 720) await page.locator('.cm-mergeView').waitFor();
-      else await page.getByRole('button', { name: 'Comment on new line 1' }).waitFor();
+      const first = page.getByRole('region', { name: 'calendar.ts' });
+      if (width >= 720) await first.locator('.cm-mergeView').waitFor();
+      else await first.getByRole('button', { name: 'Comment on new line 1' }).waitFor();
+      // Every file in one scroll, each under its own header.
+      await page.getByRole('region', { name: 'dates.ts' }).getByRole('button', { name: 'Comment on new line 1' }).waitFor();
       if (process.env.REVIEW_SCREENSHOTS && width === 1360) {
         await page.screenshot({ path: process.env.REVIEW_SCREENSHOTS + '/comparison.png' });
       }
       if (width >= 720) {
-        await page.getByRole('button', { name: 'Comment on new line 1' }).click();
+        await first.getByRole('button', { name: 'Comment on new line 1' }).click();
         await page.getByRole('textbox', { name: 'Line comment' }).waitFor();
         await page.getByRole('button', { name: 'Cancel' }).click();
       }
       await page.getByRole('button', { name: 'Next file' }).click();
-      expect(await page.getByRole('combobox', { name: 'Changed file' }).inputValue()).toBe('1');
+      // A wide panel lists the files beside the diffs, a narrow one in a picker.
+      if (width >= 1000) {
+        await expect.poll(() => page.getByRole('navigation', { name: 'Changed files' })
+          .locator('[aria-current="true"]').textContent()).toContain('dates.ts');
+      } else expect(await page.getByRole('combobox', { name: 'Changed file' }).inputValue()).toBe('dates.ts');
       if (width < 768) {
         await page.getByRole('button', { name: 'Review', exact: true }).click();
         await page.getByRole('combobox', { name: 'Review decision' }).selectOption('APPROVE');
@@ -214,7 +226,7 @@ it('posts general comments, replies to existing threads and targets the deleted 
     await post.first().click();
     await expect.poll(() => submitted.length).toBe(2);
     await page.getByRole('tab', { name: 'Changes' }).click();
-    await page.getByRole('button', { name: 'Comment on old line 1' }).click();
+    await page.getByRole('region', { name: 'calendar.ts' }).getByRole('button', { name: 'Comment on old line 1' }).click();
     await page.getByRole('textbox', { name: 'Line comment' }).fill('What about today?');
     await post.click();
     await expect.poll(() => submitted).toMatchObject([
@@ -284,3 +296,36 @@ for (const width of [375, 1180]) {
     } finally { await page.close(); }
   });
 }
+
+it('folds a large file, hides any file, and loads diffs only as they come near', async () => {
+  const many: ChangedFile[] = Array.from({ length: 40 }, (_, i) => ({
+    path: `src/feature/file-${String(i + 1).padStart(2, '0')}.ts`, status: 'modified', additions: 20, deletions: 5,
+  }));
+  many.splice(1, 0, { path: 'pnpm-lock.yaml', status: 'modified', additions: 1400, deletions: 300 });
+  const { page, loaded, errors } = await screen(1360, 'dark', many);
+  // Forty-one files build a dozen editors as they come near. On a busy test
+  // machine that can hold a click for seconds, which says nothing about order.
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    const lockfile = page.getByRole('region', { name: 'pnpm-lock.yaml' });
+    await lockfile.getByRole('button', { name: 'Show 1,700 changed lines' }).waitFor();
+    await expect.poll(() => loaded.includes('src/feature/file-01.ts')).toBe(true);
+    expect(loaded).not.toContain('pnpm-lock.yaml');
+    expect(loaded).not.toContain('src/feature/file-40.ts');
+    if (process.env.REVIEW_SCREENSHOTS) await page.screenshot({ path: process.env.REVIEW_SCREENSHOTS + '/changes-many.png' });
+    await lockfile.getByRole('button', { name: 'Show 1,700 changed lines' }).click();
+    await expect.poll(() => loaded.includes('pnpm-lock.yaml')).toBe(true);
+    const first = page.getByRole('region', { name: 'src/feature/file-01.ts' });
+    await first.getByRole('button', { name: 'Hide changes' }).click();
+    expect(await first.locator('.cm-mergeView').count()).toBe(0);
+    await first.getByRole('button', { name: 'Show changes' }).click();
+    await first.locator('.cm-mergeView').waitFor();
+    // Picking a file from the list scrolls to it and loads its diff.
+    await page.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /file-40\.ts/ }).click();
+    await expect.poll(() => loaded.includes('src/feature/file-40.ts')).toBe(true);
+    await page.getByRole('region', { name: 'src/feature/file-40.ts' }).locator('.cm-mergeView').waitFor();
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 60_000);

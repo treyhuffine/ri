@@ -1302,6 +1302,12 @@ html:has([data-slot='home-shell']) body {
 .diff-view-host .cm-mergeViewGutter {
   border-right: 1px solid var(--border);
 }
+/* A comparison that grows to its content, one of several in a scroll. */
+.diff-view-fit .cm-mergeView,
+.diff-view-fit .cm-editor {
+  height: auto;
+  overflow: visible;
+}
 
 /* Prevent iOS Safari from auto-zooming when focusing inputs with <16px text.
  * Desktop keeps its original sizing; only the mobile viewport is bumped.
