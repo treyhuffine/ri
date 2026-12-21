@@ -97,11 +97,12 @@ function ProviderModels({
   disabled?: boolean;
   markProviderSwitches: boolean;
 }) {
-  const enabled = useHarnessModels(harness);
+  const { connection } = useHarnessConnection(harness);
+  const loadModels = connection.connected || harness === currentProvider;
+  const enabled = useHarnessModels(harness, { enabled: loadModels });
   const { models } = enabled;
   const { canConfigureModels } = useExecutionRuntimeScope();
-  const catalog = useHarnessModels(harness, { catalog: true });
-  const { connection } = useHarnessConnection(harness);
+  const catalog = useHarnessModels(harness, { catalog: true, enabled: loadModels });
   const save = useSaveHarnessModels();
   const queryClient = useQueryClient();
   const [pendingModel, setPendingModel] = useState<string | null>(null);
@@ -173,7 +174,7 @@ function ProviderModels({
       loading={catalog.isLoading}
       error={catalog.isError}
       onRetry={() => {
-        void catalog.refetch();
+        void catalog.refresh().catch(() => toast.error('Could not refresh models'));
       }}
       onSelect={(model) => {
         void pick(model);

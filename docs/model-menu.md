@@ -1,5 +1,24 @@
 # Combined model menu
 
+Model menus immediately serve the last successful catalog saved under the Home's
+config folder. Runtime probes and provider discovery run behind that list.
+Connected harnesses refresh every five minutes while a page is visible. The
+server shares unfinished work across tabs, and completion travels over the
+existing page stream to invalidate both model projections. Failed checks keep
+the last successful catalog and use a 30-second retry cooldown. Native credential
+and configuration file identities isolate accounts. Executable changes trigger
+a background refresh, and reported harness versions still participate in the
+validation cache key. Every actual discovery bypasses Agent Ex's separate TTL.
+
+Enabled choices and full catalogs keep separate browser projections because
+recency changes faster than model metadata. Queries remain in the browser cache
+for 30 minutes, with 30-second freshness for choices and fallback catalogs and
+five-minute freshness for live catalogs. Menus load connected harnesses and the
+current harness. A fixed Refresh models action stays available during search,
+refreshes the current provider filter, and updates other windows without closing the menu. Saved display catalogs
+never supply launch validation or repair defaults. See [the cache audit](cache-audit.md)
+for the original measured baseline.
+
 The chat composer, new-chat launcher and scheduled-run pickers use one control
 for model, reasoning effort and model variants. Its button shows the model with its effort, or its variant where a model has one that isn't an effort level. A phone's button shows the short effort word (`high`, `xhigh`) too, so a chat's effort is visible without opening the menu. OpenCode's effort levels come from agentex as the model's efforts, so OpenCode shows an Effort row like every other harness.
 Search matches model labels, exact IDs and harness names across the supported

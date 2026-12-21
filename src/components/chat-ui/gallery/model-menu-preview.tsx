@@ -102,6 +102,7 @@ export function ModelMenuPreview({ state }: { state: string }) {
         <ModelMenuContent
           current={{ harness: selection.harness, label: selection.model.label }}
           providers={[...new Set(MODELS.map((row) => row.harness))]}
+          onRefreshModels={() => {}}
           pick={pendingPick}
           effort={effort}
           efforts={efforts}

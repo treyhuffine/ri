@@ -33,6 +33,10 @@ Select **Sign in** to open and focus that harness's controls in **Models**. When
 - Antigravity lists one entry per model and shows reasoning choices when the selected model supports them.
 - The model menu in a chat can make the model you picked your default.
 
+Model menus show the last loaded list immediately, including after Ri restarts. Ri checks for changes in the background every five minutes while the page is visible. It also checks when it notices a harness update or a change to its sign-in or settings. A failed check keeps the last successful list.
+
+If a model you expect is missing, select **Refresh models** at the bottom of the model menu. Your search stays open while it checks. When the menu is filtered to one harness, it refreshes that harness. You can also refresh in **Settings**, under **Models**. Updated lists appear in your other open Ri windows too. A menu loads models for connected harnesses and keeps the current chat's harness visible.
+
 ## Choose a model in a chat
 
 The model and its effort decide how a chat works, so the model menu asks for both. Effort is how hard the model thinks before it answers.

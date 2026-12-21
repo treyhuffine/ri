@@ -92,8 +92,10 @@ beforeAll(async () => {
           );
           builder.onLoad({ filter: /.*/, namespace: 'menu-fixture' }, () => ({
             loader: 'js',
+            resolveDir: process.cwd(),
             contents: `
-        const fixture = window.__modelMenuFixture ??= {saved:[], recent:{codex:['gpt-6.1-sol','gpt-6-astra'],claude:['opus']}, models:{
+        import {useState} from 'react';
+        const fixture = window.__modelMenuFixture ??= {saved:[], refreshes:[], recent:{codex:['gpt-6.1-sol','gpt-6-astra'],claude:['opus']}, models:{
           codex:[{id:'gpt-6.1-sol',label:'6.1 Sol',supportedEfforts:['low','medium','high','xhigh']},{id:'gpt-6-astra',label:'6 Astra',supportedEfforts:['medium','high','max']}],
           claude:[{id:'opus',label:'Opus',supportedEfforts:['low','medium','high','max']}],
           cursor:[{id:'disconnected-model',label:'Disconnected model'}],opencode:[],antigravity:[]
@@ -129,10 +131,17 @@ beforeAll(async () => {
           extra.antigravity = Array.from({length:12},(_,i)=>({id:'gemini-'+i,label:'Gemini '+i}));
         }
         export const useHarnessModels = (harness,options={}) => ({
-          models:options.catalog ? [...(fixture.models[harness]??[]),...(extra[harness]??[])] : fixture.models[harness]??[],
+          models:options.catalog ? [...(fixture.models[harness]??[]),...(extra[harness]??[]),...(fixture.refreshes.includes(harness)?[{id:'fresh-'+harness,label:'Fresh '+harness+' model'}]:[])] : fixture.models[harness]??[],
           data: harness ? {recentModelIds:fixture.recent[harness]??[],enabledModelIds:(fixture.models[harness]??[]).map(model=>model.id), defaultModel:harness==='codex'?'gpt-6.1-sol':'opus',defaultVariant:'standard',defaultEffort:'xhigh'} : undefined,
-          isLoading:false,isError:false,refetch:async()=>{}
+          isLoading:false,isError:false,refetch:async()=>{},refresh:async()=>{
+            fixture.refreshes.push(harness);
+            if(!extra[harness].some(model=>model.id==='fresh-'+harness)) extra[harness].push({id:'fresh-'+harness,label:'Fresh '+harness+' model'});
+          }
         });
+        export const useRefreshHarnessModels = () => {
+          const [,update]=useState(0);
+          return {isPending:false,mutate:providers=>{fixture.refreshes.push(...providers);update(value=>value+1)}};
+        };
         export const useSaveHarnessModels = () => ({mutateAsync:async input=>{
           fixture.saved.push(input);
           if(location.search.includes('save-error')) throw new Error('Could not save');
@@ -190,6 +199,23 @@ async function openPage(query = '', width = 1000, height = 800, touch = false) {
   await page.waitForSelector('main');
   return page;
 }
+
+it.skipIf(!enabled).each([1000, 390])('refreshes model choices without closing the menu at width %s', async width => {
+  const page = await openPage('', width, 800, width === 390);
+  try {
+    await page.getByRole('button', { name: /6\.1 Sol/ }).click();
+    const search = page.getByRole('combobox', { name: 'Search models' });
+    await search.fill('Fresh codex model');
+    await page.getByRole('button', { name: 'Refresh models', exact: true }).click();
+    await page.getByRole('option', { name: /Fresh codex model/ }).waitFor();
+    expect(await page.evaluate(() => (window as unknown as { __modelMenuFixture: { refreshes: string[] } }).__modelMenuFixture.refreshes)).toEqual(['codex', 'claude']);
+    expect(await search.inputValue()).toBe('Fresh codex model');
+    if (process.env.RI_MODEL_MENU_SCREENSHOTS) {
+      await fs.mkdir(process.env.RI_MODEL_MENU_SCREENSHOTS, { recursive: true });
+      await page.locator('[data-slot="popover-content"]').screenshot({ path: path.join(process.env.RI_MODEL_MENU_SCREENSHOTS, `model-catalog-refresh-${width}.png`), animations: 'disabled' });
+    }
+  } finally { await page.close(); }
+});
 
 /** The effort screen a model pick opens, named by the picked model. */
 function effortScreen(page: Page, model: string) {

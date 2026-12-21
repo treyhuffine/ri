@@ -232,6 +232,7 @@ export class PageStream {
     source.addEventListener('session_updated', toGlobals('session_updated'));
     source.addEventListener('device_updated', toGlobals('device_updated'));
     source.addEventListener('rate_limits_updated', toGlobals('rate_limits_updated'));
+    source.addEventListener('harness_models_updated', toGlobals('harness_models_updated'));
     source.addEventListener('session', (raw) => {
       if (this.source !== source) return;
       const frame = parse(raw as MessageEvent) as { s: string; e: string; d: unknown; i?: string } | null;

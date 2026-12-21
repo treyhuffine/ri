@@ -20,7 +20,7 @@ export function openPageFeed(subscription: PageSubscription, emit: (event: strin
   const stops: Array<() => void> = [];
   try {
     stops.push(subscribe(globalSessionChannel, message => {
-      if ((message.kind === 'device_updated' || message.kind === 'session_updated') && (!options.globalAllowed || options.globalAllowed(message))) emit(message.kind, message);
+      if ((message.kind === 'device_updated' || message.kind === 'session_updated' || message.kind === 'harness_models_updated') && (!options.globalAllowed || options.globalAllowed(message))) emit(message.kind, message);
     }));
     for (const [id, after, since] of subscription.s) {
       if (options.sessionAllowed && !options.sessionAllowed(id)) continue;

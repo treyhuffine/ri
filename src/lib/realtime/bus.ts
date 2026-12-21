@@ -34,7 +34,8 @@ export type GlobalSessionStreamMessage =
    * asleep, stopped): what executions there say about it changes (P3.2).
    */
   | { kind: 'device_updated'; deviceId: string }
-  | { kind: 'rate_limits_updated' };
+  | { kind: 'rate_limits_updated' }
+  | { kind: 'harness_models_updated'; harness: import('@/lib/harness/registry').HarnessId };
 
 /** Payload variants carried by the in-process realtime bus. */
 export type SessionStreamMessage =
