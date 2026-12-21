@@ -81,3 +81,14 @@ export function useSubmitReview() {
     },
   }));
 }
+
+/** Who can be asked to review and the repository's labels, read when a picker opens. */
+export function usePullOptions(detail: ReviewDetail, enabled: boolean) {
+  const { repo, number } = detail.pull;
+  return useQuery({ ...api.options.queryOptions({ repo, number, viewer: detail.viewer }), enabled, staleTime: 5 * 60_000, retry: false });
+}
+
+export function useEditPull() {
+  const qc = useQueryClient();
+  return useMutation(api.edit.mutationOptions({ retry: false, onSettled: () => refreshCodeReview(qc) }));
+}

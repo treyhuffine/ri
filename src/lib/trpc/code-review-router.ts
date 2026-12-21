@@ -10,7 +10,7 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/);
 const revision = address.extend({ viewer: z.string().min(1).max(100), headSha: sha, baseSha: sha });
 const submission = revision.extend({
   base: z.string().min(1),
-  action: z.enum(['COMMENT', 'APPROVE', 'REQUEST_CHANGES', 'DISCUSS', 'LINE', 'REPLY', 'READY', 'MERGE']),
+  action: z.enum(['COMMENT', 'APPROVE', 'REQUEST_CHANGES', 'DISCUSS', 'LINE', 'REPLY', 'READY', 'DRAFT', 'MERGE']),
   body: z.string().max(65536).optional(),
   replyTo: z.number().int().positive().optional(),
   anchor: z.object({
@@ -27,4 +27,11 @@ export const codeReviewRouter = router({
   files: p.input(revision).query(({ input }) => review.files(input)),
   file: p.input(revision.extend({ path: z.string().min(1).max(4096) })).query(({ input }) => review.file(input)),
   submit: p.input(submission).mutation(({ input }) => review.review(input)),
+  options: p.input(address.extend({ viewer: z.string().min(1).max(100) })).query(({ input }) => review.options(input)),
+  edit: p.input(address.extend({ viewer: z.string().min(1).max(100) }).and(z.discriminatedUnion('kind', [
+    // GitHub logins and team slugs are letters, digits and hyphens. Labels are free text up to 50 characters.
+    z.object({ kind: z.literal('reviewer'), op: z.enum(['add', 'remove']), name: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/) }),
+    z.object({ kind: z.literal('team'), op: z.enum(['add', 'remove']), name: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/) }),
+    z.object({ kind: z.literal('label'), op: z.enum(['add', 'remove']), name: z.string().min(1).max(100) }),
+  ]))).mutation(({ input }) => review.edit(input)),
 });

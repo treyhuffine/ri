@@ -35,7 +35,7 @@ To start a separate chat, choose **New chat with this pull request** under the t
 
 ## Leave a comment on GitHub
 
-**Summary** shows the description, branches, reviewers, checks and labels. **Comments** shows the discussion, reviews and line threads. Write a general comment there or choose **Reply** under a line thread. **Post on GitHub** shares it with people who can read the pull request.
+**Summary** shows the description, branches, reviewers, checks and labels. If you can change the pull request, the plus beside **Reviewers** asks someone to review it, with GitHub's suggestions first, and the plus beside **Labels** adds or removes labels. These go straight to GitHub, the way they do there. **Comments** shows the discussion, reviews and line threads. Write a general comment there or choose **Reply** under a line thread. **Post on GitHub** shares it with people who can read the pull request.
 
 To comment on one line, open **Changes**, pick a file and choose the plus beside the line. Check the filename and line number before posting. Removed lines use the old file's numbers. Added lines use the new file's numbers.
 
@@ -43,4 +43,4 @@ Ri compares committed code without switching branches or touching your edits. Wi
 
 ## Review and merge
 
-**Review** opens a form for a review comment or a request for changes. You can also **Approve** someone else's work. On a phone, choose **Approve** under **Review**. **Mark ready** takes a draft out of draft, and **Merge** lets you choose a method the repository allows. Each action asks you to confirm. If the code changed while you were reviewing it, refresh and check the changes again.
+**Review** opens a form for a review comment or a request for changes. You can also **Approve** someone else's work. On a phone, choose **Approve** under **Review**. **Mark ready** takes a draft out of draft, and **Convert to draft**, in the menu beside **Add to chat**, puts it back. **Merge** lets you choose a method the repository allows. Each action asks you to confirm. If the code changed while you were reviewing it, refresh and check the changes again.

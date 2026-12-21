@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchPull, discussion, account, search, submitReview, type ReviewInput } from './github';
+import { fetchPull, discussion, account, editPull, githubAvatar, pullOptions, search, submitReview, type ReviewInput } from './github';
 
 const exec = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => {
@@ -11,7 +11,7 @@ const review: ReviewInput = {
   viewer: 'sam', repo: 'acme/site', number: 17, base: 'main', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), action: 'APPROVE',
 };
 const response = (value: unknown) => ({ stdout: JSON.stringify(value) });
-function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open' } = {}) {
+function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open', canUpdate = true } = {}) {
   exec.mockImplementation(async (cmd: string, args: string[]) => {
     expect(cmd).toBe('gh');
     if (args.includes('--include')) {
@@ -23,7 +23,7 @@ function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open'
     }
     if (args.some(a => a.startsWith('query=query'))) {
       return response({ data: { viewer: { login: viewer }, repository: { viewerPermission: 'WRITE', squashMergeAllowed: true,
-        pullRequest: { headRefOid: review.headSha, baseRefOid: review.baseSha, viewerCanUpdate: true,
+        pullRequest: { headRefOid: review.headSha, baseRefOid: review.baseSha, viewerCanUpdate: canUpdate,
           latestReviews: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'PENDING',
             contexts: { nodes: [{ context: 'Deploy', state: 'EXPECTED' }, { name: 'Unit', status: 'COMPLETED', conclusion: 'SUCCESS' }] },
           } } }] } },
@@ -82,6 +82,16 @@ describe('writes through gh', () => {
     await submitReview({ ...review, action: 'READY' });
     expect(exec.mock.calls.at(-1)?.[1]).toContain('id=node');
   });
+  it('converts an open pull request back to a draft, and refuses one that is already a draft', async () => {
+    await submitReview({ ...review, action: 'DRAFT' });
+    const args = exec.mock.calls.at(-1)?.[1] as string[];
+    expect(args.find(a => a.startsWith('query='))).toContain('convertPullRequestToDraft');
+    expect(args).toContain('id=node');
+    stub({ draft: true });
+    await expect(submitReview({ ...review, action: 'DRAFT' })).rejects.toThrow('draft');
+    stub({ canUpdate: false });
+    await expect(submitReview({ ...review, action: 'DRAFT' })).rejects.toThrow('draft');
+  });
   it.each([
     [{ base: 'release', action: 'MERGE', method: 'squash' }, {}], [{}, { draft: true }],
     [{ headSha: 'd'.repeat(40) }, {}], [{ baseSha: 'e'.repeat(40) }, {}],
@@ -125,4 +135,51 @@ it.each([
   await expect(submitReview({ ...input, headSha: 'd'.repeat(40) })).rejects.toThrow('changed');
   await expect(submitReview({ ...input, body: ' ' })).rejects.toThrow('comment');
   expect(exec.mock.calls.filter(([, args]) => args.includes('POST'))).toHaveLength(1);
+});
+
+describe('reviewers and labels', () => {
+  const target = { viewer: 'sam', repo: 'acme/site', number: 17 };
+  const last = () => exec.mock.calls.at(-1)?.[1];
+  it('requests and removes people and teams on the pull request', async () => {
+    await editPull({ ...target, kind: 'reviewer', op: 'add', name: 'riley' });
+    expect(last()).toEqual(['api', '-X', 'POST', 'repos/acme/site/pulls/17/requested_reviewers', '-f', 'reviewers[]=riley']);
+    await editPull({ ...target, kind: 'reviewer', op: 'remove', name: 'riley' });
+    expect(last()).toEqual(['api', '-X', 'DELETE', 'repos/acme/site/pulls/17/requested_reviewers', '-f', 'reviewers[]=riley']);
+    await editPull({ ...target, kind: 'team', op: 'remove', name: 'web-team' });
+    expect(last()).toEqual(['api', '-X', 'DELETE', 'repos/acme/site/pulls/17/requested_reviewers', '-f', 'team_reviewers[]=web-team']);
+  });
+  it('adds labels and removes one by its encoded name', async () => {
+    await editPull({ ...target, kind: 'label', op: 'add', name: 'needs review' });
+    expect(last()).toEqual(['api', '-X', 'POST', 'repos/acme/site/issues/17/labels', '-f', 'labels[]=needs review']);
+    await editPull({ ...target, kind: 'label', op: 'remove', name: 'needs review/ui' });
+    expect(last()).toEqual(['api', '-X', 'DELETE', 'repos/acme/site/issues/17/labels/needs%20review%2Fui']);
+  });
+  it.each([
+    [{ kind: 'reviewer', name: 'taylor' }, {}, 'own'],
+    [{ kind: 'label', name: 'bug' }, { canUpdate: false }, 'change'],
+    [{ kind: 'label', name: 'bug' }, { state: 'closed' }, 'open'],
+  ] as const)('refuses %j when %j', async (change, options, message) => {
+    stub(options);
+    await expect(editPull({ ...target, op: 'add', ...change })).rejects.toThrow(message);
+    expect(exec.mock.calls.filter(([, args]) => args.includes('POST'))).toHaveLength(0);
+  });
+});
+
+it('keeps only pictures from GitHub\'s own avatar host', () => {
+  expect(githubAvatar('https://avatars.githubusercontent.com/u/1?s=64&v=4')).toBe('https://avatars.githubusercontent.com/u/1?s=64&v=4');
+  for (const url of ['http://avatars.githubusercontent.com/u/1', 'https://example.com/a.png', 'https://avatars.githubusercontent.com.evil.test/u/1', 'not a url', null]) {
+    expect(githubAvatar(url)).toBeNull();
+  }
+});
+
+it('reads every page of labels, not just the first few hundred', async () => {
+  const pages = Array.from({ length: 7 }, (_, page) => Array.from({ length: 100 }, (_, i) => ({ name: `area-${page * 100 + i}`, color: 'd73a4a' })));
+  exec.mockImplementation(async (_cmd: string, args: string[]) => args.some(a => a.startsWith('query='))
+    ? response({ data: { viewer: { login: 'sam' }, repository: { assignableUsers: { nodes: [{ login: 'riley' }] },
+      pullRequest: { suggestedReviewers: [{ reviewer: { login: 'jordan' } }] } } } })
+    : response(pages));
+  const options = await pullOptions('sam', { repo: 'acme/site', number: 17 });
+  expect(options.labels).toHaveLength(700);
+  expect(options.labels.at(-1)).toEqual({ name: 'area-699', color: '#d73a4a' });
+  expect(options.reviewers).toEqual(['jordan', 'riley']);
 });
