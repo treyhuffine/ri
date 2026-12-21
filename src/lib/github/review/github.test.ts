@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchPull, discussion, account, submitReview, type ReviewInput } from './github';
+import { fetchPull, discussion, account, search, submitReview, type ReviewInput } from './github';
 
 const exec = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => {
@@ -41,6 +41,22 @@ it('refreshes check runs even when gh exits nonzero for a 304', async () => {
   const again = await fetchPull('sam', review, { ...data, details: { ...data.details, runs: [] },
     id: 'pr', viewer: 'sam', repo: review.repo, number: 17, section: 'requested', createdAt: '', updatedAt: '', fetchedAt: '' });
   expect(again.details).toMatchObject({ body: 'Description', runs: [{ state: 'pending' }, { state: 'passed' }] });
+});
+
+it('keeps the results GitHub shows when an organization that requires SSO hides others', async () => {
+  const node = { number: 3, title: 'Visible', updatedAt: '2026-01-01T00:00:00Z', state: 'OPEN', isDraft: false, author: { login: 'sam' },
+    headRefName: 'fix', baseRefName: 'main', headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), additions: 1, deletions: 0,
+    reviewDecision: null, repository: { nameWithOwner: 'acme/site' } };
+  const answer = { data: { viewer: { login: 'sam' }, search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [node, null] } },
+    errors: [{ type: 'FORBIDDEN', path: ['search', 'nodes', 1], message: 'Resource protected by organization SAML enforcement.' }] };
+  // gh exits nonzero on any GraphQL error, with the whole answer on stdout.
+  exec.mockRejectedValueOnce(Object.assign(new Error('gh failed'), { stdout: JSON.stringify(answer), stderr: 'gh: Resource protected by organization SAML enforcement.' }));
+  expect(await search('sam', 'authored')).toMatchObject([{ repo: 'acme/site', number: 3, title: 'Visible' }]);
+  const broken = { data: { viewer: { login: 'sam' }, search: null }, errors: [{ type: 'INTERNAL', path: ['search'], message: 'Something went wrong' }] };
+  exec.mockRejectedValueOnce(Object.assign(new Error('gh failed'), { stdout: JSON.stringify(broken), stderr: 'gh: Something went wrong' }));
+  await expect(search('sam', 'authored')).rejects.toThrow('Something went wrong');
+  exec.mockRejectedValueOnce(Object.assign(new Error('gh failed'), { stdout: '{"message":"Bad credentials"}', stderr: 'gh: Bad credentials (HTTP 401)' }));
+  await expect(search('sam', 'authored')).rejects.toThrow('gh auth login');
 });
 
 it('distinguishes missing CLI and sign-in errors without exposing commands', async () => {

@@ -51,8 +51,11 @@ export function saveInbox(viewer: string, inbox: Record<Section, PullSummary[]>,
           continue;
         }
         const sameHead = previous?.summary.headSha === entry.headSha;
-        const changed = previous && (!sameHead || previous.summary.baseSha !== entry.baseSha || previous.summary.base !== entry.base ||
-          previous.summary.updatedAt !== entry.updatedAt);
+        // Only a new commit or base makes saved details wrong. A comment,
+        // label or review moves updatedAt too, and clearing details then
+        // would refuse every file read and write until the next detail read.
+        // The conditional GET already returns fresh details when the PR changed.
+        const changed = previous && (!sameHead || previous.summary.baseSha !== entry.baseSha || previous.summary.base !== entry.base);
         const summary = sameHead && previous ? { ...entry, checks: entry.checks ?? previous.summary.checks } : entry;
         const row = { id, viewer, repo: summary.repo.toLowerCase(), number: summary.number, section, summary, fetchedAt };
         tx.insert(pulls).values(row).onConflictDoUpdate({ target: pulls.id,

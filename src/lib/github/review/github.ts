@@ -10,7 +10,24 @@ import type { PullSummary, PullDetails, Section, ReviewAction, LineAnchor, Discu
 const execute = promisify(execFile);
 export type Address = { repo: string; number: number };
 
-export async function gh(args: string[]) {
+/** What a failed gh call means for the person, from its error output. */
+function ghFailure(stderr: string | undefined, code?: string) {
+  if (code === 'ENOENT') return new Error('Install GitHub CLI on your Home computer, then run gh auth login.');
+  if (/auth login|not logged|bad credentials|authentication failed|HTTP 401/i.test(stderr ?? '')) {
+    return new Error('Run gh auth login on your Home computer to connect GitHub.');
+  }
+  if (/HTTP 404|Could not resolve to a/i.test(stderr ?? '')) return new Error('GitHub could not find this pull request. Check the link and account access.');
+  if (/rate limit/i.test(stderr ?? '')) return new Error('GitHub’s rate limit was reached. Try again later.');
+  // execFile's error.message includes the command and possibly review text.
+  return new Error(stderr?.trim().split('\n')[0]?.slice(0, 300) || 'Could not reach GitHub. Try again.');
+}
+
+/**
+ * Run gh. With `partial`, a GraphQL answer that carries data comes back even
+ * though gh exits nonzero on any error in it, so the caller can keep the
+ * rest (see `graphql`).
+ */
+export async function gh(args: string[], { partial = false } = {}) {
   try {
     const { stdout } = await execute(untraced('gh'), args, {
       env: sanitizeChildEnv({ GH_HOST: 'github.com', GH_PROMPT_DISABLED: '1', GH_PAGER: 'cat' }),
@@ -18,17 +35,17 @@ export async function gh(args: string[]) {
     });
     return stdout;
   } catch (error) {
-    const { code, stderr } = error as { code?: string; stderr?: string };
+    const { code, stderr, stdout } = error as { code?: string; stderr?: string; stdout?: string };
     // gh reports HTTP 304 with a non-zero exit even for a successful revalidation.
     if (args.includes('--include') && stderr?.trim() === 'gh: HTTP 304') return 'HTTP/2.0 304 Not Modified\r\n\r\n';
-    if (code === 'ENOENT') throw new Error('Install GitHub CLI on your Home computer, then run gh auth login.');
-    if (/auth login|not logged|bad credentials|authentication failed|HTTP 401/i.test(stderr ?? '')) {
-      throw new Error('Run gh auth login on your Home computer to connect GitHub.');
+    if (partial && stdout) {
+      try {
+        if (JSON.parse(stdout)?.data) return stdout;
+      } catch {
+        // Not a GraphQL answer: an HTTP failure, classified below.
+      }
     }
-    if (/HTTP 404|Could not resolve to a/i.test(stderr ?? '')) throw new Error('GitHub could not find this pull request. Check the link and account access.');
-    if (/rate limit/i.test(stderr ?? '')) throw new Error('GitHub’s rate limit was reached. Try again later.');
-    // execFile's error.message includes the command and possibly review text.
-    throw new Error(stderr?.trim().split('\n')[0]?.slice(0, 300) || 'Could not reach GitHub. Try again.');
+    throw ghFailure(stderr, code);
   }
 }
 
@@ -39,9 +56,24 @@ export async function account() {
   return login.toLowerCase();
 }
 
+type GraphqlError = { message?: string; path?: (string | number)[] };
+
+/**
+ * An organization that requires SSO hides its pull requests from a token
+ * that isn't authorized for it, and so can an IP allow list. GitHub still
+ * answers the rest of a search, with a null node and an error for each hidden
+ * one, which `search` skips. Any other error fails the read.
+ */
+export function hiddenSearchResult(error: GraphqlError) {
+  return error.path?.[0] === 'search' && error.path[1] === 'nodes' && typeof error.path[2] === 'number';
+}
+
 async function graphql<T>(viewer: string, query: string, args: string[]) {
-  const { data, errors } = JSON.parse(await gh(['api', 'graphql', '-f', 'query=' + query, ...args]));
-  if (errors?.length || data?.viewer?.login?.toLowerCase() !== viewer) throw new Error('GitHub account or access changed. Reopen Code review.');
+  const { data, errors } = JSON.parse(await gh(['api', 'graphql', '-f', 'query=' + query, ...args], { partial: true })) as
+    { data?: { viewer?: { login?: string } }; errors?: GraphqlError[] };
+  const failed = errors?.find(error => !hiddenSearchResult(error));
+  if (failed) throw ghFailure('gh: ' + (failed.message ?? 'GitHub could not answer.'));
+  if (data?.viewer?.login?.toLowerCase() !== viewer) throw new Error('GitHub account or access changed. Reopen Code review.');
   return data as T;
 }
 

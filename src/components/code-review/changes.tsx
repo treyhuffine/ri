@@ -56,7 +56,7 @@ export function Changes(props: DiscussionProps) {
       </div>}
       {commentError && <Callout role="alert" tone="warning">{commentError.message}</Callout>}
       <div className="min-h-0 flex-1 overflow-auto">
-        <FileDiff {...props} index={index} path={file.path} key={file.path} wide={wide}
+        <FileDiff {...props} path={file.path} key={file.path} wide={wide}
           select={select} />
       </div>
     </>}
@@ -68,10 +68,10 @@ export function Changes(props: DiscussionProps) {
   </div>;
 }
 
-function FileDiff({ detail, index, path, wide, select, threads }: DiscussionProps & {
-  index: number; path: string; wide: boolean; select: (anchor: LineAnchor) => void;
+function FileDiff({ detail, path, wide, select, threads }: DiscussionProps & {
+  path: string; wide: boolean; select: (anchor: LineAnchor) => void;
 }) {
-  const { data, error } = usePullFile(detail, index);
+  const { data, error } = usePullFile(detail, path);
   const patch = data?.kind === 'patch' || data?.kind === 'split' ? data.patch : null;
   const rows = useMemo(() => patchRows(path, patch ?? ''), [path, patch]);
   const conversations = useMemo(() => new Set(threads?.flatMap(t =>

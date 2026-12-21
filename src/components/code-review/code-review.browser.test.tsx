@@ -20,8 +20,18 @@ beforeAll(async () => {
     }, true);
     window.addEventListener('push', () => refreshCodeReview(getQueryClient()));
     document.documentElement.classList.toggle('dark',location.search.includes('dark'));
+    // ?pending: open as a chat whose own PR is still being looked up.
+    function Harness() {
+      const [chat, setChat] = React.useState(location.search.includes('pending') ? { pending: true } : {});
+      React.useEffect(() => {
+        const found = () => setChat({ url: 'https://github.com/acme/planner/pull/5' });
+        window.addEventListener('chat-pr', found);
+        return () => window.removeEventListener('chat-pr', found);
+      }, []);
+      return <CodeReview active initialUrl={chat.url} initialPending={chat.pending} onAsk={url => document.body.dataset.draft=url} />;
+    }
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={getQueryClient()}>
-      <TipProvider><div style={{height:'100vh'}}><CodeReview active onAsk={url => document.body.dataset.draft=url} /></div></TipProvider>
+      <TipProvider><div style={{height:'100vh'}}><Harness /></div></TipProvider>
     </QueryClientProvider>);
   `, [{
     name: 'isolated-review',
@@ -135,6 +145,17 @@ for (const [width, theme] of [[1360, 'light'], [850, 'dark'], [375, 'dark']] as 
     } finally { await page.close(); }
   });
 }
+
+it('waits for the chat\'s own PR instead of selecting the first in the list', async () => {
+  const { page, errors } = await screen(1360, 'light&pending');
+  try {
+    await page.getByRole('button', { name: titles[0] }).waitFor();
+    expect(await page.getByRole('heading', { name: titles[0] }).count()).toBe(0);
+    await page.evaluate(() => window.dispatchEvent(new Event('chat-pr')));
+    await page.getByRole('heading', { name: titles[4] }).waitFor();
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
 
 it('puts the URL in the current chat draft without sending or navigating to the author', async () => {
   const { page } = await screen(1280, 'dark');

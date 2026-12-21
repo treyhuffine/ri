@@ -123,10 +123,13 @@ export async function changedFiles(viewer: string, pull: Pull) {
     ({ path, oldPath, additions, deletions, status, binary })) };
 }
 
-// A client selects a file index, never a path, working folder or Git object.
-export async function fileContents(viewer: string, pull: Pull, index: number) {
+// A client names a file by its path in this PR's list. Git only ever sees
+// the list's own entry, never a path, folder or object from the client. A
+// position would point at another file whenever the list is rebuilt in a
+// different order (a GitHub read one time, a local one the next).
+export async function fileContents(viewer: string, pull: Pull, path: string) {
   const { files, local } = await changes(viewer, pull);
-  const file = files[index];
+  const file = files.find(entry => entry.path === path);
   if (!file) throw new Error('Refresh the file list.');
   if (!local) return { kind: 'patch' as const, patch: file.patch ?? null };
   if (file.binary) return { kind: 'binary' as const };

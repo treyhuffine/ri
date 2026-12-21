@@ -50,7 +50,7 @@ function Section({ title, rows, selected, onSelect }: {
   );
 }
 
-export function CodeReview({ active, initialUrl, onAsk, scope = 'home' }: ReviewToolProps) {
+export function CodeReview({ active, initialUrl, initialPending, onAsk, scope = 'home' }: ReviewToolProps) {
   const [measure, width] = useElementWidth<HTMLDivElement>();
   const compact = (width ?? 0) < 900;
   const inbox = usePullInbox(active);
@@ -72,7 +72,9 @@ export function CodeReview({ active, initialUrl, onAsk, scope = 'home' }: Review
   // Pin the first choice. A list refresh or a search must never swap out
   // the PR under a review in progress or discard a half-written comment.
   const suggested = destination?.ref ?? (picked === undefined && initialUrl ? extractPullRequestUrl(initialUrl) : null);
-  const selected = picked ?? suggested ?? (compact ? null : requested[0] ?? authored[0]);
+  // The saved list usually loads before the chat's PR lookup answers. Wait
+  // for it, so the chat's own PR isn't pinned away by the list's first.
+  const selected = picked ?? suggested ?? (compact || initialPending ? null : requested[0] ?? authored[0]);
   if (selected && !picked) setPicked(selected);
   const empty = !authored.length && !requested.length;
   const loading = empty && !query && inbox.isFetching;

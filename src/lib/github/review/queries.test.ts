@@ -13,7 +13,7 @@ const summary: PullSummary = {
   checks: 'PENDING', decision: null, additions: 10, deletions: 2,
 };
 
-it('isolates accounts, replaces membership, and rejects cached details for a changed head', async () => {
+it('isolates accounts, replaces membership, keeps details across activity and rejects them for a changed head', async () => {
   const q = await import('@/lib/db/queries');
   const at = () => new Date(Date.now() + 100).toISOString();
   q.saveInbox('sam', { authored: [summary], requested: [] }, at());
@@ -23,6 +23,10 @@ it('isolates accounts, replaces membership, and rejects cached details for a cha
     nodeId: 'node', body: 'description', createdAt: at(), labels: [], reviewers: [], runs: [], mergeable: 'UNKNOWN',
     canUpdate: false, mergeMethods: [], changedFiles: 1,
   }, 'tag');
+  expect(q.cachedPull('sam', ref)?.etag).toBe('tag');
+  // A comment or label moves updatedAt without changing the code under review.
+  q.saveInbox('sam', { authored: [{ ...summary, updatedAt: at() }], requested: [] }, at());
+  expect(q.cachedPull('sam', ref)?.details?.body).toBe('description');
   expect(q.cachedPull('sam', ref)?.etag).toBe('tag');
   q.saveInbox('sam', { authored: [{ ...summary, headSha: 'c'.repeat(40) }], requested: [] }, at());
   expect(q.cachedPull('sam', ref)?.details).toBeNull();

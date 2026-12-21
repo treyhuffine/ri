@@ -24,6 +24,6 @@ export const codeReviewRouter = router({
   pull: p.input(address.extend({ saved: z.boolean(), viewer: z.string().optional() })).query(({ input }) => review.pull(input, input.saved, input.viewer)),
   comments: p.input(revision).query(({ input }) => review.comments(input)),
   files: p.input(revision).query(({ input }) => review.files(input)),
-  file: p.input(revision.extend({ index: z.number().int().nonnegative() })).query(({ input }) => review.file(input)),
+  file: p.input(revision.extend({ path: z.string().min(1).max(4096) })).query(({ input }) => review.file(input)),
   submit: p.input(submission).mutation(({ input }) => review.review(input)),
 });

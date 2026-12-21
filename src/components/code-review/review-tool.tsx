@@ -10,6 +10,8 @@ export interface ReviewToolProps {
   active: boolean;
   scope?: string;
   initialUrl?: string;
+  /** The chat's own PR is still being looked up. Don't pick another one first. */
+  initialPending?: boolean;
   onAsk: (url: string) => void;
 }
 

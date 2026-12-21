@@ -51,8 +51,8 @@ export function usePullFiles(detail: ReviewDetail) {
   return useQuery({ ...api.files.queryOptions(revision(detail)), staleTime: Infinity, retry: false });
 }
 
-export function usePullFile(detail: ReviewDetail, index: number) {
-  return useQuery({ ...api.file.queryOptions({ ...revision(detail), index }), staleTime: Infinity, gcTime: 60000, retry: false });
+export function usePullFile(detail: ReviewDetail, path: string) {
+  return useQuery({ ...api.file.queryOptions({ ...revision(detail), path }), staleTime: Infinity, gcTime: 60000, retry: false });
 }
 
 export function refreshCodeReview(qc: QueryClient) {

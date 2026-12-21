@@ -16,7 +16,9 @@ export interface PrRef {
   number: number;
 }
 
-const PR_URL_RE = /https?:\/\/github\.com\/([\w-]+\/[\w.-]+)\/pull\/(\d+)\b/i;
+// The number ends at anything but a letter or digit, so `/files`, `)` and
+// Markdown's `_` around a link still match, and `pull/12abc` doesn't.
+const PR_URL_RE = /https?:\/\/github\.com\/([\w-]+\/[\w.-]+)\/pull\/(\d+)(?![\dA-Za-z])/i;
 
 export function pullRequestRefs(text: string): PrRef[] {
   return Array.from(text.matchAll(new RegExp(PR_URL_RE, 'gi')), match => extractPullRequestUrl(match[0]))

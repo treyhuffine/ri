@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, MessageSquare, Reply } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
@@ -36,6 +35,12 @@ function Post({ post }: { post: DiscussionPost }) {
   </div>;
 }
 
+type Draft = { text: string; target: ReturnType<typeof revision> };
+// Unsent comments, kept for as long as this window is open. Not in the query
+// cache: it drops entries nothing observes, which threw a draft away about
+// five minutes after its form closed.
+const drafts = new Map<string, Draft>();
+
 export function CommentForm({ detail, anchor, replyTo, cancel, disabled }: {
   detail: ReviewDetail;
   anchor?: LineAnchor;
@@ -45,13 +50,11 @@ export function CommentForm({ detail, anchor, replyTo, cancel, disabled }: {
 }) {
   // Keep drafts in this window, isolated by account, repository and anchor.
   // A panel switch can unmount the form, including during a submission.
-  const cache = useQueryClient();
-  const key = ['pull-comment', detail.viewer, detail.pull.url, anchor ?? replyTo ?? 'general'];
-  type Draft = { text: string; target: ReturnType<typeof revision> };
-  const [draft, setDraft] = useState(() => cache.getQueryData<Draft>(key));
+  const key = JSON.stringify([detail.viewer, detail.pull.url, anchor ?? replyTo ?? 'general']);
+  const [draft, setDraft] = useState(() => drafts.get(key));
   const save = (value?: Draft) => {
-    if (value) cache.setQueryData(key, value);
-    else cache.removeQueries({ queryKey: key, exact: true });
+    if (value) drafts.set(key, value);
+    else drafts.delete(key);
     setDraft(value);
   };
   const text = draft?.text ?? '';
@@ -65,7 +68,7 @@ export function CommentForm({ detail, anchor, replyTo, cancel, disabled }: {
     event.preventDefault();
     if (disabled || busy || stale || !text.trim()) return;
     void submit.mutateAsync({ ...pinned, action, body: text, anchor, replyTo }).then(() => {
-      if (cache.getQueryData<Draft>(key)?.text === text) save();
+      if (drafts.get(key)?.text === text) save();
       toast.success('Posted on GitHub');
       cancel?.();
     }, () => { /* The form displays the mutation error. */ });

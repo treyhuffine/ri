@@ -9,10 +9,13 @@ import { account, discussion, fetchPull, search, submitReview, type Address, typ
 const state = processState('review.work', () => ({
   index: new Map<string, Promise<void>>(),
   reads: new Map<string, Promise<unknown>>(),
+  // Bumped by every write, so a read asked for after a review, comment or
+  // merge never joins one that started before it and shows the old state.
+  writes: 0,
 }));
 
 function once<T>(key: string, run: () => Promise<T>): Promise<T> {
-  const id = getDbPath() + ':' + key;
+  const id = getDbPath() + ':' + state.writes + ':' + key;
   const pending = state.reads.get(id);
   if (pending) return pending as Promise<T>;
   const result = run().finally(() => state.reads.delete(id));
@@ -86,8 +89,8 @@ export async function files(input: Revision) {
   return changedFiles(input.viewer, await revision(input));
 }
 
-export async function file(input: Revision & { index: number }) {
-  return fileContents(input.viewer, await revision(input), input.index);
+export async function file(input: Revision & { path: string }) {
+  return fileContents(input.viewer, await revision(input), input.path);
 }
 
 export async function comments(input: Revision) {
@@ -102,5 +105,6 @@ export async function review(input: ReviewInput) {
     if (!diff.files.some(file => file.path === input.anchor?.path && !file.binary)) throw new Error('Choose a changed file.');
   }
   await submitReview(input);
+  state.writes++;
   return { ok: true };
 }

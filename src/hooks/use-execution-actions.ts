@@ -137,14 +137,30 @@ export interface OpenablePr {
  * repo remote. Null only when no PR is known at all.
  */
 export function useOpenablePr(session: ChatSessionWithExecution | undefined): OpenablePr | null {
-  const { data: prResp } = useSessionPr(session?.id ?? null);
-  const { data: prLink } = useSessionPrLink(session);
-  return useMemo(() => {
-    const pr = prResp?.pr;
-    if (pr) return { number: pr.number, url: pr.url, closed: pr.state === 'CLOSED' };
+  return useOpenablePrLookup(session).pr;
+}
+
+/** A query that hasn't answered yet and is going to. A disabled one never will. */
+function awaiting(query: { isPending: boolean; fetchStatus: string }) {
+  return query.isPending && query.fetchStatus !== 'idle';
+}
+
+/**
+ * `useOpenablePr`, plus whether a lookup is still on its way, so a surface
+ * that would otherwise pick something else first can wait for the chat's PR.
+ */
+export function useOpenablePrLookup(session: ChatSessionWithExecution | undefined): { pr: OpenablePr | null; pending: boolean } {
+  const live = useSessionPr(session?.id ?? null);
+  const link = useSessionPrLink(session);
+  const prResp = live.data;
+  const prLink = link.data;
+  const pr = useMemo(() => {
+    const found = prResp?.pr;
+    if (found) return { number: found.number, url: found.url, closed: found.state === 'CLOSED' };
     const linked = prLink?.linked;
     return linked ? { number: linked.number, url: linked.url, closed: false } : null;
   }, [prResp, prLink]);
+  return { pr, pending: !pr && (awaiting(live) || awaiting(link)) };
 }
 
 export function useOpenPr(id: string) {

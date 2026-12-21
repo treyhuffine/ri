@@ -1,7 +1,7 @@
 'use client';
 import { referencePull } from '@/lib/client/code-review';
 import { useHomeStorageScope } from '@/components/home/home-context';
-import { useOpenablePr } from '@/hooks/use-execution-actions';
+import { useOpenablePrLookup } from '@/hooks/use-execution-actions';
 import { useStartedSummary } from '@/hooks/use-started-chats';
 
 import { Button } from '@/components/system/button';
@@ -232,7 +232,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
   const canReview = !useHomeStorageScope();
   const reviewing = (wide ? wb.view : mobileView) === 'review';
-  const chatPull = useOpenablePr(canReview && reviewing ? session : undefined);
+  const chatPull = useOpenablePrLookup(canReview && reviewing ? session : undefined);
 
   // Selected file in the Files view. Lifted here because Changes (open in
   // Files), the transcript's file chips and the tree all set it. Starts
@@ -431,7 +431,8 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     hasResults,
     review: canReview ? {
       scope: session.id,
-      initialUrl: chatPull?.url,
+      initialUrl: chatPull.pr?.url,
+      initialPending: chatPull.pending,
       onAsk: url => {
         if (surface === 'phone') setMobileView(null);
         else if (wb.maximized) workbench.dispatch({ type: 'toggleMaximize' });
