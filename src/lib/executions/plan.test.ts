@@ -29,37 +29,48 @@ describe('visiblePlan', () => {
   const step = (id: string, title: string, status: 'pending' | 'in_progress' | 'completed' | 'cancelled') => ({ id, title, activeTitle: null, status });
   const latest = (id: string, list: ReturnType<typeof step>[]) => ({ id, at: '2026-12-08T10:00:00Z', steps: list, explanation: null });
   const firstWork = [step('1', 'Find it', 'completed'), step('2', 'Fix it', 'completed'), step('3', 'Hand it over', 'completed')];
+  const titles = (plan: ReturnType<typeof visiblePlan>) => plan?.steps.map((s) => `${s.title}: ${s.status}`) ?? null;
 
   it('is the latest checklist while no work has finished', () => {
-    expect(visiblePlan(latest('p1', steps(1)), null)?.steps).toEqual(steps(1));
-    expect(visiblePlan(null, null)).toBeNull();
+    for (const lastsSession of [true, false]) {
+      expect(visiblePlan(latest('p1', steps(1)), null, lastsSession)?.steps).toEqual(steps(1));
+      expect(visiblePlan(null, null, lastsSession)).toBeNull();
+    }
   });
 
   it('is nothing once finished work closed the latest checklist, forgotten steps included', () => {
     const forgotten = [...firstWork.slice(0, 2), step('3', 'Hand it over', 'in_progress')];
-    expect(visiblePlan(latest('p1', forgotten), { id: 'p1', steps: forgotten })).toBeNull();
+    for (const lastsSession of [true, false]) {
+      expect(visiblePlan(latest('p1', forgotten), { id: 'p1', steps: forgotten }, lastsSession)).toBeNull();
+    }
   });
 
-  it("drops Claude's earlier steps from new work's checklist, which its session-long list carries along", () => {
-    const next = [...firstWork, step('4', 'Update the docs', 'in_progress')];
-    expect(visiblePlan(latest('p2', next), { id: 'p1', steps: firstWork })?.steps).toEqual([step('4', 'Update the docs', 'in_progress')]);
+  describe('a list that lasts the session (Claude)', () => {
+    it("leaves earlier work's steps behind, which new work's checklist carries along", () => {
+      const next = [...firstWork, step('4', 'Update the docs', 'in_progress')];
+      expect(visiblePlan(latest('p2', next), { id: 'p1', steps: firstWork }, true)?.steps).toEqual([step('4', 'Update the docs', 'in_progress')]);
+    });
+
+    it('keeps an earlier step the new work changed, and leaves a forgotten one behind', () => {
+      const closed = [step('1', 'Find it', 'completed'), step('2', 'Hand it over', 'in_progress')];
+      expect(visiblePlan(latest('p2', [...closed, step('3', 'Rename it', 'pending')]), { id: 'p1', steps: closed }, true)?.steps)
+        .toEqual([step('3', 'Rename it', 'pending')]);
+      expect(visiblePlan(latest('p3', [closed[0]!, step('2', 'Hand it over', 'completed'), step('3', 'Rename it', 'in_progress')]), { id: 'p1', steps: closed }, true)?.steps)
+        .toEqual([step('2', 'Hand it over', 'completed'), step('3', 'Rename it', 'in_progress')]);
+    });
+
+    it('is nothing when the new version holds only what finished work left', () => {
+      expect(visiblePlan(latest('p2', firstWork), { id: 'p1', steps: firstWork }, true)).toBeNull();
+    });
   });
 
-  it('keeps an earlier step the new work changed, and leaves a forgotten one behind', () => {
-    const closed = [step('1', 'Find it', 'completed'), step('2', 'Hand it over', 'in_progress')];
-    expect(visiblePlan(latest('p2', [...closed, step('3', 'Rename it', 'pending')]), { id: 'p1', steps: closed })?.steps)
-      .toEqual([step('3', 'Rename it', 'pending')]);
-    expect(visiblePlan(latest('p3', [closed[0]!, step('2', 'Hand it over', 'completed'), step('3', 'Rename it', 'in_progress')]), { id: 'p1', steps: closed })?.steps)
-      .toEqual([step('2', 'Hand it over', 'completed'), step('3', 'Rename it', 'in_progress')]);
-  });
-
-  it("shows a fresh list whole: Codex and OpenCode write one, numbered by position", () => {
-    const fresh = [step('1', 'Read the report', 'in_progress'), step('2', 'Fix the parser', 'pending')];
-    expect(visiblePlan(latest('p2', fresh), { id: 'p1', steps: firstWork })?.steps).toEqual(fresh);
-  });
-
-  it('is nothing when the new version holds only what finished work left', () => {
-    expect(visiblePlan(latest('p2', firstWork), { id: 'p1', steps: firstWork })).toBeNull();
+  it('shows a list rewritten whole (Codex, OpenCode) as written, though new work repeats the same steps', () => {
+    // Numbered by position, so a step finished again looks just like last time's.
+    const closed = { id: 'p1', steps: firstWork };
+    const again = (done: number) => latest(`p${done + 2}`, firstWork.map((s, i) => ({ ...s, status: i < done ? 'completed' as const : i === done ? 'in_progress' as const : 'pending' as const })));
+    expect(titles(visiblePlan(again(0), closed, false))).toEqual(['Find it: in_progress', 'Fix it: pending', 'Hand it over: pending']);
+    expect(titles(visiblePlan(again(1), closed, false))).toEqual(['Find it: completed', 'Fix it: in_progress', 'Hand it over: pending']);
+    expect(titles(visiblePlan(again(2), closed, false))).toEqual(['Find it: completed', 'Fix it: completed', 'Hand it over: in_progress']);
   });
 });
 

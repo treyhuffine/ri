@@ -94,6 +94,20 @@ describe('getLatestPlanEvent', () => {
     expect(q.getVisiblePlan(sessionId)?.steps).toEqual([step('Fix it', 'completed'), step('Update the docs', 'in_progress')]);
   });
 
+  it("shows a Codex chat's next checklist as written, even when it repeats the same steps", async () => {
+    const { q, emit } = await seed();
+    const codex = q.createChatSession({ harness: 'codex', type: 'execution', userId: 'local' }).id;
+    const list = (done: number) => ['Run the tests', 'Fix the failures', 'Commit'].map((title, i) =>
+      ({ id: String(i + 1), title, activeTitle: null, status: i < done ? 'completed' : i === done ? 'in_progress' : 'pending' }));
+    emit(codex, { type: 'plan', steps: list(3), explanation: null });
+    expect(q.closeChatPlan(codex)).toBe(true);
+    expect(q.getVisiblePlan(codex)).toBeNull();
+    for (const done of [0, 1, 2]) {
+      emit(codex, { type: 'plan', steps: list(done), explanation: null });
+      expect(q.getVisiblePlan(codex)?.steps).toEqual(list(done));
+    }
+  });
+
   it('reads the latest plan through the plan index, never a walk of the session', async () => {
     const { q, sessionId } = await seed();
     const { getRawDb } = await import('@/lib/db');

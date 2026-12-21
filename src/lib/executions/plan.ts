@@ -75,18 +75,21 @@ export interface ClosedPlan {
 const stepKey = (step: PlanStep) => JSON.stringify([step.id, step.title, step.status]);
 
 /**
- * What Progress shows: the latest checklist, less every step it still holds
- * unchanged from the checklist closed when the last work finished. Nothing,
- * once that checklist is the latest.
- *
- * Claude's list lasts the whole session, so new work's first step arrives
- * with every earlier step beside it. Codex and OpenCode write a fresh list.
- * The same rule serves both: the new work's checklist holds what it added or
- * changed, and a step the agent forgot to check off stays behind.
+ * What Progress shows: the latest checklist, or nothing once finished work
+ * closed it. Where the harness's list lasts the whole session (Claude's
+ * Tasks), new work's checklist arrives with every earlier step beside it, so
+ * the steps still there unchanged from the closed checklist stay behind,
+ * including one the agent forgot to check off. A list the agent rewrites
+ * whole, numbered by position (Codex, OpenCode), shows as written: the same
+ * step repeated is new work.
  */
-export function visiblePlan(latest: (PlanSnapshot & { id: string }) | null, closed: ClosedPlan | null): PlanSnapshot | null {
+export function visiblePlan(
+  latest: (PlanSnapshot & { id: string }) | null,
+  closed: ClosedPlan | null,
+  listLastsSession: boolean,
+): PlanSnapshot | null {
   if (!latest || latest.id === closed?.id) return null;
-  if (!closed) return latest;
+  if (!closed || !listLastsSession) return latest;
   const settled = new Set(closed.steps.map(stepKey));
   const steps = latest.steps.filter((step) => !settled.has(stepKey(step)));
   return steps.length > 0 ? { ...latest, steps } : null;

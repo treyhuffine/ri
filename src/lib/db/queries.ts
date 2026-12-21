@@ -49,6 +49,7 @@ import { mergeScratchpad, SCRATCHPAD_MAX_LENGTH, ScratchpadChangedError, Scratch
 import { FILE_TOOL_NAMES, fileTargetPath, isSubagentTool } from '@/lib/executions/tool-display';
 import { isProgressNote, PROGRESS_NOTE_PHASE } from '@/lib/executions/progress-note';
 import { decodePlan, visiblePlan, type PlanSnapshot } from '@/lib/executions/plan';
+import { HARNESS_PLANS } from '@/lib/executions/plan-instructions';
 import { replyNamesTextFile } from '@/lib/sessions/reply-text';
 import { replyNamesFile } from '@/lib/sessions/reply-artifacts';
 import { isArtifactMessage, isRecallMessage } from '@/lib/db/schema';
@@ -11659,9 +11660,10 @@ export function getVisiblePlan(sessionId: string): PlanSnapshot | null {
   const row = getLatestPlanEvent(sessionId);
   const plan = row && decodePlan(row.raw);
   if (!row || !plan) return null;
-  const closed = getDb().select({ closed: chatSessions.planClosed }).from(chatSessions)
-    .where(eq(chatSessions.id, sessionId)).get()?.closed ?? null;
-  return visiblePlan({ id: row.id, at: row.createdAt, ...plan }, closed);
+  const chat = getDb().select({ closed: chatSessions.planClosed, harness: chatSessions.harness }).from(chatSessions)
+    .where(eq(chatSessions.id, sessionId)).get();
+  return visiblePlan({ id: row.id, at: row.createdAt, ...plan }, chat?.closed ?? null,
+    !!chat && !!HARNESS_PLANS[chat.harness]?.listLastsSession);
 }
 
 /**
