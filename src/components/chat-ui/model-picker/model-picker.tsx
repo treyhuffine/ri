@@ -33,6 +33,8 @@ export interface ModelPickerProps {
   /** The pick can't join this chat. Nothing changes until Start new chat. */
   newChat?: { reason: string; pending?: boolean; onStart: () => void; onCancel: () => void };
   onClose: () => void;
+  /** Something was picked since the menu opened, so closing it reads as Done. */
+  changed?: boolean;
   loading?: boolean;
   refreshing?: boolean;
   onRefresh?: () => void;
@@ -157,7 +159,7 @@ export function ModelPicker(props: ModelPickerProps) {
   const searchBox = (
     <div className={cn('flex shrink-0 items-center border-b border-border', wide ? 'h-10' : 'min-h-12', '[&_[cmdk-input-wrapper]]:min-w-0 [&_[cmdk-input-wrapper]]:flex-1 [&_[cmdk-input-wrapper]]:border-b-0')}>
       <Field asChild purpose="embedded"><CommandInput value={search} onValueChange={setSearch} placeholder="Search models" aria-label="Search models" /></Field>
-      {!wide && <IconButton type="button" size="touch" label="Close" onClick={onClose} className="mr-1.5"><X /></IconButton>}
+      {!wide && <CloseControl {...props} touch className="mr-1.5" />}
     </div>
   );
 
@@ -192,7 +194,7 @@ export function ModelPicker(props: ModelPickerProps) {
               <IconButton type="button" size="touch" label="Back to models" onClick={back}><ChevronLeft /></IconButton>
               <HarnessMark id={selection.harness} size={16} />
               <span className="min-w-0 flex-1 truncate pl-1.5 text-[15px] font-medium">{selection.label}</span>
-              <IconButton type="button" size="touch" label="Close" onClick={onClose}><X /></IconButton>
+              <CloseControl {...props} touch />
             </div>
             <Settings {...props} roomy />
           </div>
@@ -216,7 +218,7 @@ export function ModelPicker(props: ModelPickerProps) {
           <div className="flex h-10 shrink-0 items-center gap-2 border-b border-border pl-3 pr-1.5">
             <HarnessMark id={selection.harness} size={14} />
             <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{selection.label}</span>
-            <IconButton type="button" size="sm" label="Close" shortcut="Esc" onClick={onClose}><X /></IconButton>
+            <CloseControl {...props} />
           </div>
           <Settings {...props} roomy={touch} onCancel={back} />
         </div>
@@ -230,6 +232,16 @@ export function ModelPicker(props: ModelPickerProps) {
       </div>
     </div>
   );
+}
+
+/**
+ * Every way out keeps the pick, but a cross can read as cancel. Once something
+ * changed, the same spot says Done. A pick that needs a new chat keeps the
+ * cross, because leaving that one does cancel it.
+ */
+function CloseControl({ changed, newChat, onClose, touch, className }: Pick<ModelPickerProps, 'changed' | 'newChat' | 'onClose'> & { touch?: boolean; className?: string }) {
+  if (changed && !newChat) return <Button type="button" size={touch ? 'touch' : 'sm'} onClick={onClose} className={cn('shrink-0', className)}>Done</Button>;
+  return <IconButton type="button" size={touch ? 'touch' : 'sm'} label="Close" shortcut={touch ? undefined : 'Esc'} onClick={onClose} className={className}><X /></IconButton>;
 }
 
 function RailButton({ label, selected, onClick, children }: { label: string; selected: boolean; onClick: () => void; children: ReactNode }) {
