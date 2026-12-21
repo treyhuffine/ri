@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { build } from 'esbuild';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { beforeAll, afterAll, beforeEach, expect, it } from 'vitest';
 import type { TaskListDTO } from '@/lib/api/dto/entity-list';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
@@ -29,6 +29,7 @@ beforeAll(async () => {
   const css = await postcss([require('@tailwindcss/postcss')()]).process(fs.readFileSync('src/app/globals.css', 'utf8'), { from: path.resolve('src/app/globals.css') });
   const fixture = `
     import {useSyncExternalStore} from 'react';
+    import {isSessionInactive,resolveInactiveAfterDays} from '@/lib/sessions/inactive';
     const listeners=new Set(); const subscribe=fn=>{listeners.add(fn);return()=>listeners.delete(fn)};
     let view={kind:'home'};window.destinations=[];
     const navigate=next=>{view=next;window.destinations.push(next);listeners.forEach(fn=>fn())};
@@ -44,14 +45,21 @@ beforeAll(async () => {
     export const useSearchParams=()=>new URLSearchParams(useSyncExternalStore(subscribeLocation,()=>location.search));
     const now=new Date().toISOString();const old='2026-01-01T00:00:00Z';
     const session=(id,label,extra={})=>({id,label,status:'active',surfaceKind:null,startedAt:now,lastActivityAt:now,lastOutcomeEventAt:null,unreadMarkerAt:null,lastViewedAt:null,workspaceName:'Builder',workspaceAttachments:[],workspaceEmoji:null,workspaceAreaId:null,...extra});
-    const rail={sessions:[session('approval','Ship the board',{waitingOn:'May I publish this?'}),session('reply','Review the work',{lastOutcomeEventAt:now}),session('work','Building now'),session('quiet','Quiet conversation'),session('inactive','Old work',{lastActivityAt:old}),session('import','Settled import',{surfaceKind:'imported_agent'})],mainChats:[{id:'main',workspaceId:'builder',lastOutcomeEventAt:now,unreadMarkerAt:null,lastViewedAt:null,preview:'Ready for review',waitingOn:'Which option do you prefer?'}],resultReviewAttention:[],pendingSessionIds:['approval','main']};
+    const oldStamps={startedAt:old,lastActivityAt:old};
+    const rail={sessions:[session('approval','Ship the board',{waitingOn:'May I publish this?'}),session('reply','Review the work',{lastOutcomeEventAt:now}),session('work','Building now'),session('quiet','Quiet conversation'),session('inactive','Old work',oldStamps),session('import','Settled import',{surfaceKind:'imported_agent'})],mainChats:[{id:'main',workspaceId:'builder',lastOutcomeEventAt:now,unreadMarkerAt:null,lastViewedAt:null,preview:'Ready for review',waitingOn:'Which option do you prefer?'}],resultReviewAttention:[],pendingSessionIds:['approval','main']};
+    if(new URLSearchParams(location.search).has('olderOnly')){
+      rail.sessions=[session('inactive','Old work',oldStamps),session('old-unread','Old unread reply',{...oldStamps,lastOutcomeEventAt:old}),session('approval','Old approval',oldStamps),session('work','Still working',oldStamps),session('import','Settled import',{...oldStamps,surfaceKind:'imported_agent'}),session('returned','Answer already returned',{...oldStamps,answerReturnedAt:old}),session('archived','Archived work',{...oldStamps,status:'archived'})];
+      rail.mainChats=[];
+    }
     const agents=[{id:'builder',name:'Builder',attachments:[],emoji:null,areaId:null,purpose:'Build things'}];
     let activityState=new URLSearchParams(location.search).get('fixture')??'ready';
     window.setActivityState=next=>{activityState=next;listeners.forEach(fn=>fn())};
     const refetch=async()=>window.setActivityState('ready');
     export const useRailSessions=()=>{const state=useSyncExternalStore(subscribe,()=>activityState);return {data:state==='ready'?rail:undefined,isPending:state==='loading',isError:state==='error',refetch}};
     export const useWorkspaces=()=>{const state=useSyncExternalStore(subscribe,()=>activityState);return {data:state==='ready'?agents:undefined,isPending:state==='loading',isError:state==='error',refetch}};
-    export const useInactivity=()=>({isInactive:s=>s.id==='inactive'});
+    const threshold=new URLSearchParams(location.search).get('inactiveAfter');
+    const afterDays=resolveInactiveAfterDays(threshold===null?null:Number(threshold));
+    export const useInactivity=()=>({afterDays,isInactive:s=>isSessionInactive(s,afterDays,Date.now(),streaming.has(s.id))});
     export const TeamLabel=()=>null;
     const teamIdentity=()=>({home:new URLSearchParams(location.search).get('home')??'team-a',viewer:new URLSearchParams(location.search).get('viewer')??'owner'});
     export const useHomeContext=()=>({home:{id:teamIdentity().home,kind:'team'},viewer:{id:teamIdentity().viewer},capabilities:{privatePlanning:false,administerMembers:teamIdentity().viewer==='owner'}});
@@ -135,6 +143,134 @@ async function open(search = '') {
 }
 const dialog = (page: Page) => page.getByRole('dialog', { name: 'Board', exact: true });
 const picker = (page: Page) => dialog(page).getByRole('button', { name: /^Columns,/ });
+async function capture(target: Page | Locator, name: string) {
+  const output = process.env.RI_ARTIFACT_SCREENSHOTS;
+  if (!output) return;
+  fs.mkdirSync(output, { recursive: true });
+  await target.screenshot({ path: path.join(output, `${name}.png`), animations: 'disabled' });
+}
+
+it('explains the age filter, reveals older HUD chats and carries the same list into Board', async () => {
+  const page = await open();
+  try {
+    await page.getByRole('button', { name: 'Waiting response: 1', exact: true }).click();
+    const popover = page.locator('[data-slot="popover-content"]');
+    await popover.getByText('Hidden after 1 week without activity.', { exact: true }).waitFor();
+    expect(await popover.getByText('Old work', { exact: true }).count()).toBe(0);
+    const show = popover.getByRole('button', { name: 'Show older (1)', exact: true });
+    expect(await show.getAttribute('aria-pressed')).toBe('false');
+    await capture(popover, 'hud-show-older');
+    await show.press('Space');
+    await popover.getByText('Old work', { exact: true }).waitFor();
+    expect(await popover.getByRole('button', { name: 'Hide older (1)', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    await page.getByRole('button', { name: 'Waiting response: 2', exact: true }).waitFor();
+    await popover.getByRole('button', { name: 'Hide older (1)', exact: true }).click();
+    expect(await popover.getByText('Old work', { exact: true }).count()).toBe(0);
+    await popover.getByRole('button', { name: 'Show older (1)', exact: true }).click();
+    await popover.getByRole('button', { name: 'Expand Waiting response in Board' }).click();
+    const waiting = dialog(page).getByRole('region', { name: 'Waiting response', exact: true });
+    await waiting.getByText('Old work', { exact: true }).waitFor();
+    await capture(dialog(page), 'board-older-shown');
+    expect(await waiting.getByRole('button').count()).toBe(2);
+    expect(await page.evaluate(() => new URLSearchParams(location.search).get('boardOlder'))).toBe('1');
+    await page.reload();
+    await waiting.getByText('Old work', { exact: true }).waitFor();
+    await dialog(page).getByRole('button', { name: 'Hide older (1)', exact: true }).click();
+    expect(await waiting.getByText('Old work', { exact: true }).count()).toBe(0);
+    expect(await waiting.getByRole('button').count()).toBe(1);
+    await page.reload();
+    await dialog(page).getByRole('button', { name: 'Show older (1)', exact: true }).waitFor();
+    expect(await waiting.getByText('Old work', { exact: true }).count()).toBe(0);
+    expect(mutations).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it.each([
+  ['Waiting response', 'Old work', 'inactive'],
+  ['Unread', 'Old unread reply', 'old-unread'],
+  ['Needs approval', 'Old approval', 'approval'],
+])('opens an older-only %s HUD list, reveals its chat and navigates to it', async (bucket, title, id) => {
+  const page = await open('?olderOnly=1');
+  try {
+    await page.getByRole('button', { name: `${bucket}: 0`, exact: true }).click();
+    const popover = page.locator('[data-slot="popover-content"]');
+    await popover.getByText('No recent chats here', { exact: true }).waitFor();
+    await popover.getByRole('button', { name: 'Show older (1)', exact: true }).click();
+    await page.getByRole('button', { name: `${bucket}: 1`, exact: true }).waitFor();
+    await popover.getByRole('button', { name: new RegExp(title) }).click();
+    expect(await page.evaluate(() => (window as unknown as { destinations: unknown[] }).destinations)).toEqual([{ kind: 'execution', id }]);
+    await popover.waitFor({ state: 'hidden' });
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('uses the chosen threshold, shows only older chats in visible columns and keeps running work visible', async () => {
+  const page = await open('?olderOnly=1&inactiveAfter=3');
+  try {
+    await page.getByRole('button', { name: 'Working: 1', exact: true }).click();
+    const popover = page.locator('[data-slot="popover-content"]');
+    await popover.getByText('Still working', { exact: true }).waitFor();
+    expect(await popover.getByRole('button', { name: /older/ }).count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Board', exact: true }).click();
+    await dialog(page).getByText('Hidden after 3 days without activity.', { exact: true }).waitFor();
+    await dialog(page).getByRole('button', { name: 'Show older (3)', exact: true }).click();
+    for (const title of ['Old work', 'Old unread reply', 'Old approval', 'Still working']) {
+      await dialog(page).getByText(title, { exact: true }).waitFor();
+    }
+    for (const title of ['Settled import', 'Answer already returned', 'Archived work']) {
+      expect(await dialog(page).getByText(title, { exact: true }).count()).toBe(0);
+    }
+    await picker(page).click();
+    await page.getByRole('menuitemcheckbox', { name: 'Unread', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await dialog(page).getByRole('button', { name: 'Hide older (2)', exact: true }).click();
+    await dialog(page).getByRole('button', { name: 'Show older (2)', exact: true }).waitFor();
+    expect(await dialog(page).getByText('Old work', { exact: true }).count()).toBe(0);
+    expect(await dialog(page).getByText('Still working', { exact: true }).count()).toBe(1);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('shows every eligible chat with no older toggle when inactivity is set to Never', async () => {
+  const page = await open('?olderOnly=1&inactiveAfter=0');
+  try {
+    await page.getByRole('button', { name: 'Waiting response: 1', exact: true }).click();
+    const popover = page.locator('[data-slot="popover-content"]');
+    await popover.getByText('Old work', { exact: true }).waitFor();
+    expect(await popover.getByRole('button', { name: /older/ }).count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Board', exact: true }).click();
+    await dialog(page).getByText('Old unread reply', { exact: true }).waitFor();
+    expect(await dialog(page).getByRole('button', { name: /older/ }).count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('keeps the explanation and older toggle readable on a narrow Board', async () => {
+  const page = await open('?board=activity&olderOnly=1');
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const show = dialog(page).getByRole('button', { name: 'Show older (3)', exact: true });
+    await show.waitFor();
+    const fits = () => show.evaluate(button => {
+      const controls = button.parentElement!;
+      const bounds = controls.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      return controls.scrollWidth <= controls.clientWidth && box.left >= bounds.left && box.right <= bounds.right;
+    });
+    expect(await fits()).toBe(true);
+    await capture(dialog(page), 'board-show-older-narrow');
+    await show.click();
+    await dialog(page).getByText('Old unread reply', { exact: true }).waitFor();
+    const hide = dialog(page).getByRole('button', { name: 'Hide older (3)', exact: true });
+    await hide.click();
+    expect(await fits()).toBe(true);
+    expect(await dialog(page).getByText('Old unread reply', { exact: true }).count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
 
 it('remembers the selected view and independent column choices across close/reopen and reload, including all hidden', async () => {
   const page = await open();

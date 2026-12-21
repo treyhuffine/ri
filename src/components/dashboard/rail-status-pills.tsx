@@ -29,6 +29,7 @@ import { BackgroundTasksPill } from './background-tasks-pill';
 import { StatusPill } from './status-pill';
 import { StartedMark } from '@/components/workspaces/started-mark';
 import { StartedGroupHeading } from '@/components/workspaces/started-group-heading';
+import { OlderChatsToggle } from '@/components/workspaces/older-chats-toggle';
 
 // The HUD's compact status overview stays visible regardless of rail collapse.
 // Its popovers and Agent Activity share the same rows. A row opens the chat,
@@ -36,9 +37,7 @@ import { StartedGroupHeading } from '@/components/workspaces/started-group-headi
 
 export function RailStatusPills() {
   const { data } = useRailSessions();
-  // Inactive work and settled imports are left out (`bucketSessions`), the
-  // same reading the collapsed rail's Agents badge counts.
-  const buckets = useActivityBuckets();
+  const { recent, all, afterDays } = useActivityBuckets();
 
   return (
     <div className="flex items-center gap-1">
@@ -46,7 +45,9 @@ export function RailStatusPills() {
         <ActivityStatusPill
           key={bucketId}
           bucketId={bucketId}
-          items={buckets[bucketId]}
+          recentItems={recent[bucketId]}
+          allItems={all[bucketId]}
+          afterDays={afterDays}
         />
       ))}
       <BackgroundTasksPill chats={data?.backgroundChats ?? []} />
@@ -87,15 +88,24 @@ export function ReviewAttentionPill({ reviews, pendingSessionIds }: { reviews: N
 
 interface ActivityStatusPillProps {
   bucketId: BucketId;
-  items: ActivityItem[];
+  recentItems: ActivityItem[];
+  allItems: ActivityItem[];
+  afterDays: number | null;
 }
 
-function ActivityStatusPill({ bucketId, items }: ActivityStatusPillProps) {
+function ActivityStatusPill({ bucketId, recentItems, allItems, afterDays }: ActivityStatusPillProps) {
   const cfg = BUCKET_CONFIG[bucketId];
+  const [showOlder, setShowOlder] = useState(false);
+  const items = showOlder ? allItems : recentItems;
+  const olderCount = allItems.length - recentItems.length;
   return (
     <StatusPill
       {...cfg}
       count={items.length}
+      hasContent={allItems.length > 0}
+      footer={olderCount > 0 && <div className="border-t border-border/40 px-3 py-2">
+        <OlderChatsToggle count={olderCount} afterDays={afterDays} shown={showOlder} onShownChange={setShowOlder} />
+      </div>}
       action={(close) => (
         <Tip label={`Show ${cfg.label} in Agent Activity`}>
           <Button
@@ -104,7 +114,7 @@ function ActivityStatusPill({ bucketId, items }: ActivityStatusPillProps) {
             onClick={() => {
               close();
               // Let the popover restore focus before the Board captures its opener.
-              requestAnimationFrame(() => openBoard({ focusBucket: bucketId }));
+              requestAnimationFrame(() => openBoard({ focusBucket: bucketId, ...(showOlder ? { showOlder: true } : {}) }));
             }}
             variant="secondary"
             size="sm"
@@ -115,6 +125,7 @@ function ActivityStatusPill({ bucketId, items }: ActivityStatusPillProps) {
     >
       {(close) => (
         <>
+          {!items.length && <p className="px-3 py-4 text-xs text-muted-foreground">No recent chats here</p>}
           {stackStartedChats(items, bucketId, startedByOfActivity).map((entry) => entry.kind === 'stack' ? (
             <PillStack key={entry.key} startedBy={entry.startedBy} rows={entry.items} onPick={close} />
           ) : entry.item.kind === 'agent' ? (

@@ -13,22 +13,26 @@ import { activityDestination, startedByOfActivity, type ActivityItem } from '@/l
 import { stackStartedChats, type StartedBy } from '@/lib/sessions/started-by';
 import { StartedFromLine } from '@/components/workspaces/started-mark';
 import { StartedGroupHeading } from '@/components/workspaces/started-group-heading';
-import { clearBoardFocus, closeTaskBoard } from '@/lib/client/task-board';
+import { clearBoardFocus, closeTaskBoard, setBoardShowOlder, useBoardState } from '@/lib/client/task-board';
 import { latestActivityAt } from '@/lib/utils/session-sort';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { agentVoice } from '@/lib/utils/agent-rail';
 import { cn } from '@/lib/utils';
 import { ColumnPicker, HiddenColumnsEmpty } from './column-picker';
 import { ListToolbar } from '@/components/shared/list-toolbar';
+import { OlderChatsToggle } from '@/components/workspaces/older-chats-toggle';
 
 const COLUMN_OPTIONS = BUCKET_ORDER.map((id) => ({ id, label: BUCKET_CONFIG[id].label }));
 
 export function AgentActivityBoard({ focusBucket }: { focusBucket: BucketId | null }) {
-  const buckets = useActivityBuckets();
+  const { recent, all, afterDays } = useActivityBuckets();
+  const { showOlder } = useBoardState();
+  const buckets = showOlder ? all : recent;
   const rail = useRailSessions();
   const agents = useWorkspaces({ status: 'active' });
   const { visible, setVisible } = useBoardColumns('ri.board.columns.activity', BUCKET_ORDER, BUCKET_ORDER);
   const columns = revealedColumns(BUCKET_ORDER, visible, focusBucket);
+  const olderCount = columns.reduce((count, id) => count + all[id].length - recent[id].length, 0);
   const targetRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -51,6 +55,9 @@ export function AgentActivityBoard({ focusBucket }: { focusBucket: BucketId | nu
         clearBoardFocus();
       }} />
     </ListToolbar>
+    {olderCount > 0 && <div className="border-b border-border px-3 py-1.5">
+      <OlderChatsToggle count={olderCount} afterDays={afterDays} shown={showOlder} onShownChange={setBoardShowOlder} />
+    </div>}
     {focusBucket && !visible.includes(focusBucket) && <p className="px-4 pt-2 text-xs text-muted-foreground" role="status">
       Showing {BUCKET_CONFIG[focusBucket].label} for this visit. Your saved columns are unchanged.
     </p>}

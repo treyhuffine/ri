@@ -1,5 +1,5 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { boardFromSearch, openBoard, openTaskBoard, closeTaskBoard, clearBoardFocus, syncBoardFromUrl, toggleBoard, BOARD_VIEW_KEY } from './task-board';
+import { boardFromSearch, openBoard, openTaskBoard, closeTaskBoard, clearBoardFocus, setBoardShowOlder, syncBoardFromUrl, toggleBoard, BOARD_VIEW_KEY } from './task-board';
 import { viewFromSearchParams, viewKey } from './active-view';
 
 const storage = new Map<string, string>();
@@ -40,7 +40,7 @@ describe('Board entry contract', () => {
     expect(url.search).toBe('?period=October');
   });
   it('preserves legacy Tasks links and validates activity focus', () => {
-    expect(boardFromSearch('?board=1')).toEqual({ open: true, view: 'tasks', focusBucket: null });
+    expect(boardFromSearch('?board=1')).toEqual({ open: true, view: 'tasks', focusBucket: null, showOlder: false });
     expect(boardFromSearch('?board=activity&boardFocus=unread')?.focusBucket).toBe('unread');
     expect(boardFromSearch('?board=tasks&boardFocus=unread')?.focusBucket).toBeNull();
     expect(boardFromSearch('?board=activity&boardFocus=invalid')?.focusBucket).toBeNull();
@@ -58,6 +58,28 @@ describe('Board entry contract', () => {
     closeTaskBoard();
     expect(url.searchParams.has('board')).toBe(false);
     expect(url.searchParams.get('keep')).toBe('yes');
+  });
+  it('carries older chats from HUD to Board and reload, without changing the underlying app view', () => {
+    url = new URL('http://localhost/apps/finance/views/view-1?period=October');
+    const view = () => viewKey(viewFromSearchParams(url.searchParams, url.pathname));
+    const before = view();
+    openBoard({ focusBucket: 'waiting', showOlder: true });
+    expect(view()).toBe(before);
+    expect(boardFromSearch(url.search)).toEqual({ open: true, view: 'activity', focusBucket: 'waiting', showOlder: true });
+    syncBoardFromUrl();
+    clearBoardFocus();
+    expect(url.searchParams.get('boardOlder')).toBe('1');
+    setBoardShowOlder(false);
+    expect(url.searchParams.has('boardOlder')).toBe(false);
+    setBoardShowOlder(true);
+    openTaskBoard();
+    expect(url.searchParams.has('boardOlder')).toBe(false);
+    expect(boardFromSearch('?board=tasks&boardOlder=1')?.showOlder).toBe(false);
+    openBoard({ showOlder: true });
+    closeTaskBoard();
+    expect(url.search).toBe('?period=October');
+    openBoard();
+    expect(url.searchParams.has('boardOlder')).toBe(false);
   });
 });
 

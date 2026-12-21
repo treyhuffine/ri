@@ -13,11 +13,23 @@ import type { RailSession } from '@/lib/api/sessions';
  * the header's pills and the collapsed rail's Agents badge.
  */
 export function useSessionBuckets(): Record<BucketId, RailSession[]> {
+  return useSessionBucketLists().recent;
+}
+
+/** Both activity views can reveal older chats without changing the global threshold. */
+export function useSessionBucketLists() {
   const { data } = useRailSessions();
   const { streamingSessionIds, pendingInputSessionIds } = useDashboard();
-  const { isInactive } = useInactivity();
+  const { isInactive, afterDays } = useInactivity();
   return useMemo(
-    () => bucketSessions(data?.sessions ?? [], pendingInputSessionIds, streamingSessionIds, isInactive),
-    [data?.sessions, pendingInputSessionIds, streamingSessionIds, isInactive],
+    () => {
+      const all = bucketSessions(data?.sessions ?? [], pendingInputSessionIds, streamingSessionIds, () => false);
+      const recent = { ...all };
+      for (const bucket of Object.keys(all) as BucketId[]) {
+        recent[bucket] = all[bucket].filter(session => !isInactive(session));
+      }
+      return { recent, all, afterDays };
+    },
+    [data?.sessions, pendingInputSessionIds, streamingSessionIds, isInactive, afterDays],
   );
 }

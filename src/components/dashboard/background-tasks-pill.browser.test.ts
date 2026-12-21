@@ -29,7 +29,7 @@ beforeAll(async () => {
         let buckets={needsApproval:[],unread:[],working:[],waiting:[]};
         const listeners=new Set();
         window.setActivityBuckets=value=>{buckets=value;listeners.forEach(fn=>fn());};
-        export const useActivityBuckets=()=>useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>buckets);
+        export const useActivityBuckets=()=>{const all=useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>buckets);return {recent:all,all,afterDays:7};};
       `,
       'hooks/use-areas': `export const useAreas=()=>({data:[]});`,
       'hooks/use-tasks': `export const useDeadlines=()=>({data:[{id:'overdue',daysUntil:-1,overdue:true},{id:'today',daysUntil:0,overdue:false}]});`,
