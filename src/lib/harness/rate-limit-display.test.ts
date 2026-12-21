@@ -32,20 +32,19 @@ describe('header usage warnings', () => {
     expect(enabledUsageWarnings({ usageWarning50: false, usageWarning80: false, usageWarning90: false })).toEqual([]);
   });
 
-  it('shows fresh positive usage below 50% and keeps higher warning colors independent', () => {
+  it('shows positive usage below 50% and keeps higher warning colors independent', () => {
     const buckets = [bucket('five_hour', { usedPercent: 0.1 })];
-    expect(rateLimitWarning(buckets, only(0), NOW)).toMatchObject({ percent: 0.1, tone: 'normal' });
+    expect(rateLimitWarning(buckets, only(0), NOW)).toMatchObject({ percent: 0.1, tone: 'normal', observedAt: at(-0.1) });
     expect(rateLimitWarning(buckets, DEFAULTS, NOW)).toBeUndefined();
     expect(rateLimitWarning([bucket('five_hour', { usedPercent: 85 })], only(0, 80), NOW)?.tone).toBe('warn');
     expect(rateLimitWarning([bucket('five_hour', { usedPercent: 95 })], only(0, 90), NOW)?.tone).toBe('critical');
   });
 
-  it('omits zero, unknown, reset and stale usage from the above-zero badge', () => {
+  it('omits zero, unknown and reset usage from the above-zero badge', () => {
     expect(rateLimitWarning([
       bucket('five_hour', { usedPercent: 0 }),
       bucket('unknown'),
       bucket('reset', { usedPercent: 1, resetAt: at(-0.01) }),
-      bucket('stale', { usedPercent: 1, observedAt: at(-1) }),
       bucket('extra_usage', { overage: { enabled: true }, usedPercent: 25 }),
     ], only(0), NOW)).toBeUndefined();
   });
@@ -100,17 +99,42 @@ describe('header usage warnings', () => {
     expect(rateLimitWarning(buckets, DEFAULTS, NOW)).toBeUndefined();
   });
 
-  it('does not let a fresh bucket keep another bucket’s old warning alive', () => {
-    expect(rateLimitWarning([
-      bucket('five_hour', { usedPercent: 98, observedAt: at(-1) }),
-      bucket('seven_day', { usedPercent: 10 }),
-      bucket('extra_usage', { overage: { enabled: false, reason: 'out_of_credits' } }),
-    ], DEFAULTS, NOW)).toBeUndefined();
-    expect(rateLimitWarning([bucket('five_hour', { usedPercent: 98, observedAt: 'invalid' })], DEFAULTS, NOW)).toBeUndefined();
+  it('keeps an older weekly warning until its known reset when refreshes are unavailable', () => {
+    const buckets = [bucket('seven_day', { usedPercent: 97, observedAt: at(-1), resetAt: at(24) })];
+    expect(rateLimitWarning(buckets, DEFAULTS, NOW)).toMatchObject({ label: 'Weekly', percent: 97, tone: 'critical' });
+    expect(rateLimitWarning(buckets, DEFAULTS, new Date(at(24)))).toBeUndefined();
+  });
+
+  it('keeps older enforcement until its known reset without inventing a percentage', () => {
+    const buckets = [bucket('enforcement', { enforcement: { allowed: false }, observedAt: at(-1), resetAt: at(1) })];
+    expect(rateLimitWarning(buckets, DEFAULTS, NOW)).toMatchObject({ blocked: true, tone: 'critical' });
+    expect(rateLimitWarning(buckets, DEFAULTS, NOW)?.percent).toBeUndefined();
+    expect(rateLimitWarning(buckets, DEFAULTS, new Date(at(1)))).toBeUndefined();
+  });
+
+  it.each([undefined, 'invalid'])('retains old readings without a valid reset time (%s)', (resetAt) => {
+    const buckets = [bucket('seven_day', { usedPercent: 97, observedAt: at(-24 * 365), resetAt })];
+    expect(rateLimitWarning(buckets, DEFAULTS, NOW)).toMatchObject({ percent: 97, tone: 'critical' });
+    expect(rateLimitWarning(buckets, DEFAULTS, new Date(at(24)))).toMatchObject({ percent: 97, tone: 'critical' });
+    expect(rateLimitWarning([bucket('five_hour', { usedPercent: 0.1, observedAt: at(-1), resetAt })], only(0), NOW)?.percent).toBe(0.1);
+    expect(rateLimitWarning([bucket('enforcement', { enforcement: { allowed: false }, observedAt: at(-1), resetAt })], DEFAULTS, NOW)?.blocked).toBe(true);
   });
 });
 
 describe('rateLimitRows', () => {
+  it('keeps observation ages per allowance and drops malformed reset text without hiding usage', () => {
+    const rows = rateLimitRows([
+      bucket('five_hour', { usedPercent: 5, observedAt: NOW.toISOString() }),
+      bucket('seven_day', { usedPercent: 97, observedAt: at(-96), resetAt: 'invalid' }),
+    ], NOW);
+    expect(rows[0]).toMatchObject({ percent: 5, observedAt: NOW.toISOString() });
+    expect(rows[1]).toMatchObject({ percent: 97, observedAt: at(-96) });
+    expect(rows[1].reset).toBeUndefined();
+    expect(resetLabel('invalid', NOW)).toBeUndefined();
+    expect(ageLabel(at(-96), NOW)).toBe('4 days ago');
+    expect(JSON.stringify(rows)).not.toContain('Invalid Date');
+    expect(rateLimitWarning([bucket('seven_day', { usedPercent: 97, resetAt: 'invalid' })], DEFAULTS, NOW)?.percent).toBe(97);
+  });
   it('names Claude windows from their ids, shared windows first, each with its own reset', () => {
     const rows = rateLimitRows([
       bucket('seven_day_opus', { applicability: { kind: 'model_family', family: 'opus' }, usedPercent: 30, resetAt: at(72) }),
@@ -140,23 +164,23 @@ describe('rateLimitRows', () => {
       bucket('quiet', { enforcement: { allowed: true } }),
     ], NOW);
     expect(rows).toEqual([
-      { key: 'five_hour', label: '5-hour', detail: 'Reset since last report', blocked: false, tone: 'normal' },
+      { key: 'five_hour', label: '5-hour', detail: 'Reset since last report', blocked: false, tone: 'normal', observedAt: at(-0.1) },
       expect.objectContaining({ key: 'seven_day', percent: 101, blocked: true }),
       expect.objectContaining({ key: 'codex:enforcement', detail: 'Limit reached', blocked: true }),
-      { key: 'codex:credits', label: 'Credits', detail: (12.5).toLocaleString([], { maximumFractionDigits: 2 }), blocked: false, tone: 'normal' },
+      { key: 'codex:credits', label: 'Credits', detail: (12.5).toLocaleString([], { maximumFractionDigits: 2 }), blocked: false, tone: 'normal', observedAt: at(-0.1) },
     ]);
   });
 
   it('shows extra usage only when it says something, and never as a blocked window', () => {
     expect(rateLimitRows([bucket('extra_usage', { overage: { isUsing: true } })], NOW))
-      .toEqual([{ key: 'extra_usage', label: 'Extra usage', detail: 'In use', blocked: false, tone: 'normal' }]);
+      .toEqual([{ key: 'extra_usage', label: 'Extra usage', detail: 'In use', blocked: false, tone: 'normal', observedAt: at(-0.1) }]);
     expect(rateLimitRows([bucket('overage', { overage: {} })], NOW)).toEqual([]);
     // Claude Code's real report on 2026-10-09: extra usage enabled, out of credits.
     expect(rateLimitRows([bucket('overage', {
       applicability: { kind: 'provider_pool', pool: 'overage' },
       overage: { status: 'rejected', reason: 'out_of_credits', isUsing: false, enabled: true },
       enforcement: { status: 'rejected' },
-    })], NOW)).toEqual([{ key: 'overage', label: 'Extra usage', detail: 'Out of credits', blocked: false, tone: 'normal' }]);
+    })], NOW)).toEqual([{ key: 'overage', label: 'Extra usage', detail: 'Out of credits', blocked: false, tone: 'normal', observedAt: at(-0.1) }]);
   });
 
   it('formats a long credit balance', () => {
@@ -202,7 +226,7 @@ describe('real harness reads', () => {
       bucket('overage', { observedAt: at(-2), applicability: pool('overage'), overage: { reason: 'out_of_credits', enabled: true } }),
       bucket('extra_usage', { observedAt: at(-0.1), applicability: pool('extra_usage'), usedPercent: 0, overage: { enabled: false } }),
     ], NOW);
-    expect(rows).toEqual([{ key: 'extra_usage', label: 'Extra usage', detail: 'Off', blocked: false, tone: 'normal' }]);
+    expect(rows).toEqual([{ key: 'extra_usage', label: 'Extra usage', detail: 'Off', blocked: false, tone: 'normal', observedAt: at(-0.1) }]);
   });
 
   it('marks a full Codex window as reached, while the pool stays allowed on credits', () => {

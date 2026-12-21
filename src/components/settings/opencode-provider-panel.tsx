@@ -1,4 +1,6 @@
 'use client';
+
+import { refreshHarnessAuthentication } from '@/hooks/use-harness-connection';
 import { MenuAction } from '@/components/system/menu-action';
 
 import { Card } from '@/components/system/card';
@@ -51,7 +53,7 @@ export function OpenCodeProviderPanel() {
 
   const refresh = () => {
     void providers.refetch();
-    void queryClient.invalidateQueries({ queryKey: trpc.harness.authGet.pathKey() });
+    void refreshHarnessAuthentication(queryClient, 'opencode').catch(() => {});
     void queryClient.invalidateQueries({ queryKey: trpc.harness.modelsGet.pathKey() });
     void queryClient.invalidateQueries({ queryKey: trpc.homeExecutionChoices.queryKey() });
   };

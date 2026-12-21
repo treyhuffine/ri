@@ -16,6 +16,9 @@ import { SearchOverlay } from '@/components/shared/search-overlay';
 import { NoteSlideout } from '@/components/notes/note-slideout';
 import { TaskSlideout } from '@/components/tasks/task-slideout';
 import { TaskBoardModal } from '@/components/tasks/task-board-modal';
+import { chatPullLink, requestPull } from '@/lib/client/pull-navigation';
+import { OPEN_CODE_REVIEW } from '@/lib/client/code-review';
+import { requestWorkbenchView, takeWorkbenchView } from '@/components/executions/workbench/view-request';
 import { CalendarModal } from '@/components/calendar/calendar-modal';
 import { TriggersModal } from '@/components/triggers/triggers-modal';
 import { ResultsModal } from '@/components/results/results-modal';
@@ -55,7 +58,7 @@ export function DashboardShell() {
   const allAgents = team && params.get('view') === 'agents';
   const {
     theme,
-    activeView,
+    activeView, showPanelTab, setMobileTab, setPanelTab,
     goHome,
     openExecution,
     openNoteId, openTaskId, openAreaId, areasListOpen,
@@ -154,6 +157,49 @@ export function DashboardShell() {
 
   const hasHistory = slideoutStack.length > 1;
   const tier = useViewportTier();
+  useEffect(() => {
+    if (team || !tier) return;
+    // Open Code review where the person is, and say where (the scope a
+    // requested PR is held for). A chat or agent shows it in its own tools.
+    // `settled` means the page has loaded, so a mounted workbench has already
+    // taken the ask by the time `requestWorkbenchView` returns. One that's left
+    // waiting has no workbench (a main chat or another chat with no tools), so
+    // Home's opens instead of nothing. On a fresh load the ask waits for the
+    // workbench to mount, as before.
+    const open = (settled = true) => {
+      const target = activeView.kind === 'execution' && !activeView.history ? activeView.id
+        : activeView.kind === 'agent' ? 'agent:' + activeView.id : null;
+      if (target) {
+        requestWorkbenchView(target, 'review');
+        if (!settled || !takeWorkbenchView(target)) return target;
+      }
+      if (activeView.kind !== 'home') goHome();
+      if (tier === 'phone') setMobileTab('review');
+      else if (tier === 'tablet') setPanelTab('a', 'review');
+      else showPanelTab('review');
+      return 'home';
+    };
+    const openFromEvent = () => { open(); };
+    const follow = (event: MouseEvent) => {
+      const ref = chatPullLink(event);
+      if (!ref || (activeView.kind === 'execution' && activeView.history)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      requestPull(open(), ref);
+    };
+    document.addEventListener('click', follow, true);
+    window.addEventListener(OPEN_CODE_REVIEW, openFromEvent);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('codeReview')) {
+      url.searchParams.delete('codeReview');
+      window.history.replaceState(window.history.state, '', url);
+      open(false);
+    }
+    return () => {
+      document.removeEventListener('click', follow, true);
+      window.removeEventListener(OPEN_CODE_REVIEW, openFromEvent);
+    };
+  }, [activeView, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
 
   return (
     <div className={cn(
@@ -238,6 +284,7 @@ function PersonalDashboardServices() {
   useTeamRefresh();
   return null;
 }
+
 
 export function Dashboard() {
   // Suspense boundary is required because DashboardProvider reads the URL via

@@ -1,3 +1,4 @@
+import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 import {
   getClaudeAuthStatus,
   startClaudeLogin,
@@ -28,8 +29,10 @@ import { z as rpcZ } from 'zod/v4';
  * message and it goes through.
  */
 export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: OperationContext) {
+  const denied = homeSettingsAdmission(request.headers, 'manageSignIns');
+  if (denied) return denied;
   try {
-    const initial = await getClaudeAuthStatus();
+    const initial = await getClaudeAuthStatus({ fresh: true });
     if (!initial.loggedIn) {
       if (!isDesktopRequest(request)) return reply({ ok: false, error: 'Sign in on the device running Ri: run claude auth login --claudeai in its terminal or SSH session, follow the sign-in link, then retry here.' }, { status: 409 });
       startClaudeLogin();

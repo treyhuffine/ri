@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { MergeView } from '@codemirror/merge';
 import { EditorView } from '@codemirror/view';
-import { EditorState } from '@codemirror/state';
+import { EditorState, type Extension } from '@codemirror/state';
 import { FileX, Lock, FileWarning } from 'lucide-react';
 import { useFolderBaseFile, useFolderFile } from '@/hooks/use-folder';
 import type { FolderSource } from '@/lib/folders/source';
@@ -33,9 +33,6 @@ interface DiffViewProps {
  * preamble — matches GitHub PR review behavior.
  */
 export function DiffView({ source, path, status }: DiffViewProps) {
-  const theme = useDocumentTheme();
-  const isDark = theme === 'dark';
-
   // For deleted files we don't read the working-tree file (it's gone) —
   // we only need the base. For added/untracked files there's no base.
   const needsBase = status !== 'added' && status !== 'untracked';
@@ -64,62 +61,6 @@ export function DiffView({ source, path, status }: DiffViewProps) {
   const error = currentQuery.error || baseQuery.error;
   const tooLarge = currentQuery.data?.tooLarge || baseQuery.data?.tooLarge;
   const isBinary = currentQuery.data?.isBinary || baseQuery.data?.isBinary;
-
-  const hostRef = useRef<HTMLDivElement>(null);
-  const mergeViewRef = useRef<MergeView | null>(null);
-
-  const extensions = useMemo(
-    () => [
-      languageFor(path),
-      cmTheme(isDark ? 'dark' : 'light'),
-      EditorView.editable.of(false),
-      EditorState.readOnly.of(true),
-      EditorView.lineWrapping,
-    ],
-    [path, isDark],
-  );
-
-  // Construct / recreate the MergeView whenever the file or its
-  // contents change. The library's `reconfigure` API doesn't cover
-  // doc changes, so a tear-down/rebuild is the cleanest path.
-  useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    if (isLoading || error || tooLarge || isBinary) return;
-
-    mergeViewRef.current?.destroy();
-    const view = new MergeView({
-      a: {
-        doc: baseContent,
-        extensions,
-      },
-      b: {
-        doc: currentContent,
-        extensions,
-      },
-      parent: host,
-      orientation: 'a-b',
-      highlightChanges: true,
-      gutter: true,
-      collapseUnchanged: { margin: 3, minSize: 6 },
-    });
-    mergeViewRef.current = view;
-
-    // Scroll the first changed chunk into view (left side; the views
-    // are synchronized so scrolling one moves the other).
-    const firstChunk = view.chunks[0];
-    if (firstChunk) {
-      const line = view.b.state.doc.lineAt(Math.min(firstChunk.fromB, view.b.state.doc.length));
-      view.b.dispatch({
-        effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 24 }),
-      });
-    }
-
-    return () => {
-      view.destroy();
-      if (mergeViewRef.current === view) mergeViewRef.current = null;
-    };
-  }, [baseContent, currentContent, extensions, isLoading, error, tooLarge, isBinary]);
 
   if (isLoading) {
     // Two panes, because that's what lands: a centered spinner in a
@@ -156,6 +97,77 @@ export function DiffView({ source, path, status }: DiffViewProps) {
       />
     );
   }
+
+  return <DiffContents path={path} baseContent={baseContent} currentContent={currentContent} />;
+}
+
+/** The worktree and Code review share the same read-only comparison. */
+export function DiffContents({ path, baseContent, currentContent, gutters }: {
+  path: string; baseContent: string; currentContent: string;
+  gutters?: { left: Extension; right: Extension };
+}) {
+  const theme = useDocumentTheme();
+  const isDark = theme === 'dark';
+
+  const hostRef = useRef<HTMLDivElement>(null);
+  const mergeViewRef = useRef<MergeView | null>(null);
+
+  const extensions = useMemo(
+    () => [
+      languageFor(path),
+      cmTheme(isDark ? 'dark' : 'light'),
+      EditorView.editable.of(false),
+      EditorState.readOnly.of(true),
+      EditorView.lineWrapping,
+    ],
+    [path, isDark],
+  );
+
+  // Construct / recreate the MergeView whenever the file or its
+  // contents change. The library's `reconfigure` API doesn't cover
+  // doc changes, so a tear-down/rebuild is the cleanest path.
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    mergeViewRef.current?.destroy();
+    const view = new MergeView({
+      a: {
+        doc: baseContent,
+        extensions: gutters ? [...extensions, gutters.left] : extensions,
+      },
+      b: {
+        doc: currentContent,
+        extensions: gutters ? [...extensions, gutters.right] : extensions,
+      },
+      parent: host,
+      orientation: 'a-b',
+      highlightChanges: true,
+      gutter: true,
+      collapseUnchanged: { margin: 3, minSize: 6 },
+    });
+    // CodeMirror treats line numbers as decoration. Review gutters also
+    // contain buttons, which need to be reachable by assistive technology.
+    if (gutters) {
+      for (const gutter of host.querySelectorAll('.cm-gutters')) gutter.removeAttribute('aria-hidden');
+    }
+    mergeViewRef.current = view;
+
+    // Scroll the first changed chunk into view (left side; the views
+    // are synchronized so scrolling one moves the other).
+    const firstChunk = view.chunks[0];
+    if (firstChunk) {
+      const line = view.b.state.doc.lineAt(Math.min(firstChunk.fromB, view.b.state.doc.length));
+      view.b.dispatch({
+        effects: EditorView.scrollIntoView(line.from, { y: 'start', yMargin: 24 }),
+      });
+    }
+
+    return () => {
+      view.destroy();
+      if (mergeViewRef.current === view) mergeViewRef.current = null;
+    };
+  }, [baseContent, currentContent, extensions, gutters]);
 
   return (
     <div

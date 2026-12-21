@@ -13,7 +13,9 @@ There's no setup wizard. The first time your Ri opens, your [main chat](/docs/co
 
 Ri needs an AI tool to think with. That's the harness, like Claude Code or Codex, and it runs on the plan you already pay for.
 
-If Ri finds Codex or Claude Code already signed in on your computer, it uses it and tells you which model it set as your default, with a way to change it. Otherwise it shows you the harnesses to pick from. Pick one, install it and sign in if you haven't, and Ri checks that it works by sending it one short request. [Harnesses](/docs/guides/harnesses) has the install and sign-in steps for each.
+Ri can set up Codex or Claude Code automatically when it confirms your subscription, or Claude Code with Amazon Bedrock. It sends a short request to check that the harness works, then shows your default model and how to change it.
+
+Otherwise, pick a harness and sign in. If the harness will use an API key, Ri asks you to accept API billing before it sends the test request. You can sign in with your plan and select **Recheck** instead. [Harnesses](/docs/guides/harnesses) has the steps for each tool.
 
 In the desktop app, Claude Code and Codex install and sign in with one click.
 

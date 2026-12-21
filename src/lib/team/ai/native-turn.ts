@@ -33,10 +33,12 @@ export async function teamAgentAvailability(chat: { workspaceId: string; harness
   const workspace = q.getWorkspace(chat.workspaceId);
   if (!workspace || workspace.status !== 'active') return { state: 'unavailable' as const, reason: 'This team agent is unavailable.' };
   try {
-  const [runtime, auth] = await Promise.all([getHarnessRuntime(chat.harness), resolveHarnessAuth(chat.harness)]);
-  if (runtime.binary.status !== 'supported') return { state: 'unavailable' as const, reason: `${harnessDefinition(chat.harness).name} is not installed or supported on this team server.` };
-  if (!auth.options.some(option => option.present)) return { state: 'needs_sign_in' as const, reason: `Sign in to ${harnessDefinition(chat.harness).name} on this team server. Everyone on the team uses this sign-in.` };
-  return { state: 'ready' as const, reason: null };
+    const [runtime, auth] = await Promise.all([getHarnessRuntime(chat.harness), resolveHarnessAuth(chat.harness)]);
+    const name = harnessDefinition(chat.harness).name;
+    if (runtime.binary.status !== 'supported') return { state: 'unavailable' as const, reason: `${name} is not installed or supported on this team server.` };
+    if (auth.authState === 'disconnected') return { state: 'needs_sign_in' as const, reason: `Sign in to ${name} on this team server. Everyone on the team uses this sign-in.` };
+    if (auth.authState !== 'connected') return { state: 'unavailable' as const, reason: `Could not check the ${name} sign-in. Try again.` };
+    return { state: 'ready' as const, reason: null };
   } catch (error) {
     return { state: 'unavailable' as const, reason: error instanceof Error ? error.message : 'The selected harness could not be checked. Try again.' };
   }

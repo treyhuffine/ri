@@ -17,6 +17,8 @@ In a narrow window, **New chat** slides up from the bottom and fills most of the
 
 Pick a PR when starting a chat to keep it one click away in the top bar. In **Worktree**, the chat starts from the PR's code. In **Live**, one attached PR links to the chat while it works in the folder as it stands. Attaching several PRs in Live leaves the choice to you. You can link or unlink a PR in the chat's three-dot menu under **Link PR**. Use a PR number or its GitHub URL.
 
+Open [Code review](/docs/guides/code-review) to find GitHub pull requests across agents, read changes beside your chat and comment on GitHub. The speech bubble adds the link to your draft so you can ask the current agent privately.
+
 If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. The chat's three-dot menu then lists it under **Mentioned in this chat**, with its title and repository. Choose **Link PR** or **Dismiss**. On your phone it's a pill above the message box. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
 
 ## Where worktrees live
@@ -61,7 +63,7 @@ Next to the conversation, a panel shows what the chat is working with:
 | **Changes** | What it changed, file by file. |
 | **Files** | The folder it works in. |
 
-**Results**, **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. The [scratchpad](/docs/concepts/scratchpad) is the same in every tab of the chat. Results lists the work this chat has [handed off to you](/docs/concepts/chats#when-a-chat-finishes-work), so you can read it without leaving the chat. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
+**Code review** is available in your personal Home. **Results**, **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. The [scratchpad](/docs/concepts/scratchpad) is the same in every tab of the chat. Results lists the work this chat has [handed off to you](/docs/concepts/chats#when-a-chat-finishes-work), so you can read it without leaving the chat. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
 
 ## On your phone
 

@@ -21,6 +21,7 @@ beforeAll(async () => {
       '@/contexts/dashboard-context': `
         import{useSyncExternalStore}from'react';let active='chat';const listeners=new Set();
         export const useDashboard=()=>({panelATab:useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>active),panelBTab:'notes',theme:'light',filesInFront:{},expandedPanel:null,setPanelTab:(_,tab)=>{active=tab;listeners.forEach(fn=>fn())},setFocusedPanel:()=>{}});`,
+      '@/components/code-review/review-tool': `export const ReviewTool=()=>null;`,
       '@/components/home/home-context': `export const useHomeContext=()=>({home:{kind:location.search.includes('team')?'team':'personal'},capabilities:{},viewer:{}});`,
       '@/hooks/use-tasks': `
         import{useSyncExternalStore}from'react';let data=[{daysUntil:-1},{daysUntil:0},{daysUntil:1}];const listeners=new Set();

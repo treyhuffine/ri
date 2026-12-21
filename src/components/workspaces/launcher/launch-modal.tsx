@@ -221,7 +221,14 @@ function LaunchModalInner({
   // "Start with agent" seeds a task context chip (folded into the prompt) and
   // records ownership of the task via seed.taskId on launch.
   const [chips, setChips] = useState<LaunchChip[]>(() =>
-    seed?.taskId
+    seed?.pullRequest ? [{
+      id: 'context:pr:' + seed.pullRequest.url,
+      chipKind: 'context',
+      sourceKind: 'pr',
+      label: `${seed.pullRequest.repo} #${seed.pullRequest.number}`,
+      context: { heading: 'Pull request', body: seed.pullRequest.url },
+      prNumber: seed.workspaceId ? seed.pullRequest.number : null,
+    }] : seed?.taskId
       ? [
           {
             id: `context:task:${seed.taskId}`,
@@ -714,6 +721,12 @@ function LaunchModalInner({
                   open={agentPickerOpen}
                   onOpenChange={setAgentPickerOpen}
                   onChange={(id) => {
+                    // The URL remains useful across agents, the number only belongs to the matching repo.
+                    if (seed?.pullRequest) {
+                      const pr = seed.pullRequest;
+                      setChips(prev => prev.map(c => c.id === 'context:pr:' + pr.url ?
+                        { ...c, prNumber: seed.workspaceId === id ? pr.number : null } : c));
+                    }
                     setWorkspaceId(id);
                     setError(null);
                     if (!touch) editorRef.current?.focus({ end: true });
@@ -789,7 +802,7 @@ function LaunchModalInner({
                   // Opened with no agent, the draft is the launcher's own and
                   // stays put while an agent is picked. Keyed to the agent, a
                   // pick would swap in that agent's draft over what you typed.
-                  draftKey={pickAgent ? 'launcher:new' : workspaceId ? `launcher:${workspaceId}` : undefined}
+                  draftKey={seed?.pullRequest ? 'launcher:pr:' + seed.pullRequest.url : pickAgent ? 'launcher:new' : workspaceId ? `launcher:${workspaceId}` : undefined}
                   onContentChange={setHasContent}
                   onPendingUploadsChange={setPendingUploads}
                   onSubmit={() => void launch()}

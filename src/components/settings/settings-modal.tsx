@@ -142,6 +142,7 @@ export function SettingsModal() {
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? openSettings() : closeSettings())}>
       <SettingsPanel
+        onOpenAutoFocus={section === 'models' && anchor ? (event) => event.preventDefault() : undefined}
         title={def.title}
         description={def.description}
         bodyClassName={section === 'plugins' ? 'pt-0' : undefined}

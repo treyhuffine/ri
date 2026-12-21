@@ -1,0 +1,886 @@
+diff --git a/dist/providers/opencode/manager.js b/dist/providers/opencode/manager.js
+index 9547c65a7913e44db370edef73525702d9f8372e..d71ef60c5b493f0641fbe33cbdf2bb7974aafc88 100644
+--- a/dist/providers/opencode/manager.js
++++ b/dist/providers/opencode/manager.js
+@@ -264,11 +264,14 @@ export const openCodeUpstreamProviders = {
+         try {
+             if (serverApiVersion(runtime.server) === 2) {
+                 await ensureV2IntegrationsReady(runtime.server.client);
++                // A partial response can confirm a connection, but cannot rule one out.
+                 const [providersPayload, integrationsPayload, credentialsPayload] = await Promise.all([
+                     runtime.server.client.json("/api/provider"),
+-                    runtime.server.client.json("/api/integration").catch(() => []),
+-                    runtime.server.client.json("/api/credential").catch(() => []),
++                    runtime.server.client.json("/api/integration").catch(() => null),
++                    runtime.server.client.json("/api/credential").catch(() => null),
+                 ]);
++                const complete = [providersPayload, integrationsPayload, credentialsPayload]
++                    .every(payload => Array.isArray(payload) || Array.isArray(rec(payload)["data"]));
+                 const integrationsById = new Map();
+                 for (const raw of v2DataArray(integrationsPayload)) {
+                     const entry = rec(raw);
+@@ -325,16 +328,20 @@ export const openCodeUpstreamProviders = {
+                         authMethodIds: v2InteractiveMethods(integrationId, integration).map((entry) => entry.method.id),
+                     });
+                 }
++                if (!complete && !providers.some(provider => provider.connected)) {
++                    throw new Error("Could not determine OpenCode provider connections");
++                }
+                 return providers;
+             }
+             const [providers, methods] = await Promise.all([
+                 runtime.server.client.json("/provider"),
+                 runtime.server.client.json("/provider/auth"),
+             ]);
+-            const connected = new Set(Array.isArray(providers["connected"])
+-                ? providers["connected"].filter((item) => typeof item === "string")
+-                : []);
+-            return (Array.isArray(providers["all"]) ? providers["all"] : []).map((raw) => {
++            if (!Array.isArray(providers["connected"]) || !Array.isArray(providers["all"])) {
++                throw new Error("Could not determine OpenCode provider connections");
++            }
++            const connected = new Set(providers["connected"].filter((item) => typeof item === "string"));
++            return providers["all"].map((raw) => {
+                 const provider = rec(raw);
+                 const id = typeof provider["id"] === "string" ? provider["id"] : "";
+                 const auth = Array.isArray(methods[id]) ? methods[id] : [];
+diff --git a/dist/types.d.ts b/dist/types.d.ts
+index 0b15ae494208deaf8758a97426c37582e83c7bcd..e06005ad5439298e4f7b46d8085b4c4b212d93b6 100644
+--- a/dist/types.d.ts
++++ b/dist/types.d.ts
+@@ -1590,6 +1590,7 @@ export interface AuthIdentity {
+ }
+ /** Full auth report for a provider. */
+ export interface AuthReport {
++    authState?: "connected" | "disconnected" | "unknown";
+     providerType: string;
+     /** Whether the CLI binary is installed and what we know about it. */
+     binary: BinaryStatus;
+@@ -1610,6 +1611,7 @@ export interface AuthReport {
+ }
+ /** Optional context for auth resolution. */
+ export interface AuthResolveContext {
++    includeVersion?: boolean;
+     /** Additional env vars layered on top of process.env. */
+     env?: Record<string, string>;
+     /** Override the CLI binary path (passed through to findBinary). */
+diff --git a/dist/utils/auth.js b/dist/utils/auth.js
+index ec4ef8f6d9164c474d49a74d317b633544f4bcdd..5f8db82d6f6bf96a3cc0a5af303c3cb845865cc8 100644
+--- a/dist/utils/auth.js
++++ b/dist/utils/auth.js
+@@ -4,6 +4,7 @@ import * as path from "node:path";
+ import * as os from "node:os";
+ import { buildEnv, ensurePathInEnv } from "./env.js";
+ import { findBinary } from "./binary.js";
++import { parseAntigravityModels } from "../providers/antigravity/discovery.js";
+ import { runChildProcess } from "./process.js";
+ function hasEnv(env, key) {
+     const v = env[key];
+@@ -87,7 +88,7 @@ export function detectAuth(providerType, env) {
+ // ---------------------------------------------------------------------------
+ // Binary status probe — spawns `<cli> --version` to populate BinaryStatus.
+ // ---------------------------------------------------------------------------
+-async function checkBinary(name, configOverride, env) {
++async function checkBinary(name, configOverride, env, includeVersion = true) {
+     let resolved;
+     try {
+         resolved = await findBinary(name, configOverride);
+@@ -102,6 +103,8 @@ async function checkBinary(name, configOverride, env) {
+     let version;
+     try {
+         ensurePathInEnv(env);
++        if (!includeVersion)
++            return { installed: true, resolvedPath: resolved.bin, prefixArgs: resolved.prefixArgs };
+         const proc = await runChildProcess({
+             runId: "check-binary",
+             command: resolved.bin,
+@@ -140,7 +143,7 @@ function classifyClaudeAuthMethod(raw) {
+ }
+ async function resolveClaudeAuth(ctx) {
+     const env = buildEnv(ctx?.env);
+-    const binary = await checkBinary("claude", ctx?.command, env);
++    const binary = await checkBinary("claude", ctx?.command, env, ctx?.includeVersion !== false);
+     const apiKeyOption = {
+         method: "api_key",
+         source: { kind: "env", var: "ANTHROPIC_API_KEY" },
+@@ -179,74 +182,55 @@ async function resolveClaudeAuth(ctx) {
+             source: "filesystem",
+         };
+     }
+-    // Binary present — try `claude auth status --json`.
++    // A parsed loggedIn boolean is evidence even when a signed-out CLI exits 1.
++    // Malformed output, timeouts and unsupported commands establish nothing.
+     try {
+         ensurePathInEnv(env);
+         const proc = await runChildProcess({
+-            runId: "claude-auth-status",
+-            command: binary.resolvedPath,
++            runId: "claude-auth-status", command: binary.resolvedPath,
+             args: [...binary.prefixArgs, "auth", "status", "--json"],
+-            cwd: process.cwd(),
+-            env,
+-            timeoutSec: 10,
++            cwd: process.cwd(), env, timeoutSec: 10,
+         });
+-        if (proc.exitCode === 0 && proc.stdout.trim()) {
++        if (!proc.timedOut && !proc.aborted && (proc.exitCode === 0 || proc.exitCode === 1) && proc.stdout.trim()) {
+             const data = JSON.parse(proc.stdout);
+-            const active = classifyClaudeAuthMethod(data.authMethod);
+-            const loggedIn = data.loggedIn === true;
+-            const subPresent = loggedIn && (active === "subscription" || active === null);
+-            const subOption = {
+-                method: "subscription",
+-                source: { kind: "cli", command: "claude auth status --json" },
+-                present: subPresent,
+-            };
+-            // Identity
+-            const identity = {};
+-            if (data.email)
+-                identity.email = data.email;
+-            if (data.orgName)
+-                identity.orgName = data.orgName;
+-            if (data.subscriptionType)
+-                identity.subscriptionType = data.subscriptionType;
+-            if (data.authMethod)
+-                identity.authMethod = data.authMethod;
+-            return {
+-                providerType: "claude",
+-                binary: stripPrefixArgs(binary),
+-                options: [apiKeyOption, bedrockOption, subOption],
+-                identity: Object.keys(identity).length > 0 ? identity : undefined,
+-                source: "cli",
+-            };
++            if (typeof data.loggedIn === "boolean") {
++                const active = classifyClaudeAuthMethod(data.authMethod);
++                const source = { kind: "cli", command: "claude auth status --json" };
++                if (data.loggedIn && active === "api_key") {
++                    apiKeyOption.present = true;
++                    apiKeyOption.source = source;
++                }
++                if (data.loggedIn && active === "bedrock") {
++                    bedrockOption.present = true;
++                    bedrockOption.source = source;
++                }
++                const subOption = { method: "subscription", source,
++                    present: data.loggedIn && active === "subscription" };
++                const identity = {};
++                if (data.email)
++                    identity.email = data.email;
++                if (data.orgName)
++                    identity.orgName = data.orgName;
++                if (data.subscriptionType)
++                    identity.subscriptionType = data.subscriptionType;
++                if (data.authMethod)
++                    identity.authMethod = data.authMethod;
++                const options = [apiKeyOption, bedrockOption, subOption];
++                return { providerType: "claude", binary: stripPrefixArgs(binary), options,
++                    identity: Object.keys(identity).length ? identity : undefined, source: "cli",
++                    authState: data.loggedIn || options.some(o => o.present) ? "connected" : "disconnected" };
++            }
+         }
+     }
+-    catch {
+-        // fall through to filesystem
+-    }
+-    // CLI call failed (old version, parse error, etc). Fall back to filesystem.
+-    const subOption = process.platform === "darwin"
+-        ? {
+-            method: "subscription",
+-            source: { kind: "keychain", service: "Claude Code" },
+-            present: false,
+-        }
+-        : await (async () => {
+-            const credPath = path.join(providerHome("CLAUDE_CONFIG_DIR", ".claude"), ".credentials.json");
+-            return {
+-                method: "subscription",
+-                source: { kind: "file", path: credPath },
+-                present: await fileExists(credPath),
+-            };
+-        })();
+-    return {
+-        providerType: "claude",
+-        binary: stripPrefixArgs(binary),
+-        options: [apiKeyOption, bedrockOption, subOption],
+-        source: "filesystem",
+-    };
++    catch { /* A failed probe is unknown, not a logout. */ }
++    return { providerType: "claude", binary: stripPrefixArgs(binary),
++        options: [apiKeyOption, bedrockOption, { method: "subscription",
++                source: { kind: "cli", command: "claude auth status --json" }, present: false }],
++        source: "filesystem", authState: apiKeyOption.present || bedrockOption.present ? "connected" : "unknown" };
+ }
+ // ---------------------------------------------------------------------------
+-// Codex — `codex login status`. Text-only output; regex with multiple
+-// tolerant patterns + filesystem fallback for forward-compat.
++// Codex can store an API key or a subscription in the same file.
++// Only a recognized login status establishes a subscription.
+ // ---------------------------------------------------------------------------
+ const CODEX_SUBSCRIPTION_PATTERNS = [
+     /logged\s+in\s+using\s+chatgpt/i,
+@@ -262,39 +246,26 @@ const CODEX_API_KEY_PATTERNS = [
+     /signed\s+in.*api[-_ ]?key/i,
+ ];
+ const CODEX_NOT_LOGGED_IN_PATTERNS = [
+-    /not\s+logged\s+in/i,
+-    /not\s+authenticated/i,
++    /\bnot\s+(?:logged\s+in|signed\s+in|authenticated|using\s+subscription)\b/i,
+     /please\s+(run\s+)?`?codex\s+login`?/i,
+     /no\s+authentication/i,
+ ];
+ async function resolveCodexAuth(ctx) {
+     const env = buildEnv(ctx?.env);
+-    const binary = await checkBinary("codex", ctx?.command, env);
++    const binary = await checkBinary("codex", ctx?.command, env, ctx?.includeVersion !== false);
+     const apiKeyOption = {
+         method: "api_key",
+         source: { kind: "env", var: "OPENAI_API_KEY" },
+         present: hasEnv(env, "OPENAI_API_KEY"),
+     };
+-    const authPath = path.join(providerHome("CODEX_HOME", ".codex"), "auth.json");
+     if (!binary.installed) {
+-        const subPresent = await fileExists(authPath);
+-        return {
+-            providerType: "codex",
+-            binary: stripPrefixArgs(binary),
+-            options: [
+-                apiKeyOption,
+-                {
+-                    method: "subscription",
+-                    source: { kind: "file", path: authPath },
+-                    present: subPresent,
+-                },
+-            ],
+-            source: "filesystem",
+-        };
++        return { providerType: "codex", binary: stripPrefixArgs(binary), options: [apiKeyOption],
++            source: "filesystem", authState: "unknown" };
+     }
+     let subscriptionPresent = false;
+     let activeAuthMethod;
+     let usedCli = false;
++    let authState = "unknown";
+     try {
+         ensurePathInEnv(env);
+         const proc = await runChildProcess({
+@@ -306,30 +277,25 @@ async function resolveCodexAuth(ctx) {
+             timeoutSec: 10,
+         });
+         const out = `${proc.stdout}\n${proc.stderr}`.trim();
+-        if (CODEX_SUBSCRIPTION_PATTERNS.some((r) => r.test(out))) {
+-            subscriptionPresent = true;
+-            activeAuthMethod = "chatgpt";
+-            usedCli = true;
+-        }
+-        else if (CODEX_API_KEY_PATTERNS.some((r) => r.test(out))) {
+-            // API key is the active auth; subscription status unknown from this output alone.
+-            // Trust the filesystem to know if a subscription is ALSO stored.
+-            subscriptionPresent = await fileExists(authPath);
+-            activeAuthMethod = "api_key";
+-            usedCli = true;
+-        }
+-        else if (CODEX_NOT_LOGGED_IN_PATTERNS.some((r) => r.test(out))) {
+-            subscriptionPresent = false;
+-            usedCli = true;
+-        }
+-        else {
+-            // Unknown wording (forward-compat) — fall back to filesystem.
+-            subscriptionPresent = await fileExists(authPath);
++        if (!proc.timedOut && !proc.aborted) {
++            if (CODEX_NOT_LOGGED_IN_PATTERNS.some(r => r.test(out))) {
++                authState = "disconnected";
++            }
++            else if (proc.exitCode === 0 && CODEX_API_KEY_PATTERNS.some(r => r.test(out))) {
++                authState = "connected";
++                apiKeyOption.present = true;
++                apiKeyOption.source = { kind: "cli", command: "codex login status" };
++                activeAuthMethod = "api_key";
++            }
++            else if (proc.exitCode === 0 && CODEX_SUBSCRIPTION_PATTERNS.some(r => r.test(out))) {
++                authState = "connected";
++                subscriptionPresent = true;
++                activeAuthMethod = "chatgpt";
++            }
++            usedCli = authState !== "unknown";
+         }
+     }
+-    catch {
+-        subscriptionPresent = await fileExists(authPath);
+-    }
++    catch { /* Failed status checks leave the login method unknown. */ }
+     return {
+         providerType: "codex",
+         binary: stripPrefixArgs(binary),
+@@ -337,12 +303,11 @@ async function resolveCodexAuth(ctx) {
+             apiKeyOption,
+             {
+                 method: "subscription",
+-                source: usedCli
+-                    ? { kind: "cli", command: "codex login status" }
+-                    : { kind: "file", path: authPath },
++                source: { kind: "cli", command: "codex login status" },
+                 present: subscriptionPresent,
+             },
+         ],
++        authState: apiKeyOption.present ? "connected" : authState,
+         identity: activeAuthMethod ? { authMethod: activeAuthMethod } : undefined,
+         source: usedCli ? "cli" : "filesystem",
+     };
+@@ -353,7 +318,7 @@ async function resolveCodexAuth(ctx) {
+ // ---------------------------------------------------------------------------
+ async function resolveGeminiAuth(ctx) {
+     const env = buildEnv(ctx?.env);
+-    const binary = await checkBinary("gemini", ctx?.command, env);
++    const binary = await checkBinary("gemini", ctx?.command, env, ctx?.includeVersion !== false);
+     const credPath = path.join(providerHome("GEMINI_CONFIG_DIR", ".gemini"), "oauth_creds.json");
+     return {
+         providerType: "gemini",
+@@ -405,10 +370,11 @@ function readAgyModelProvider(env) {
+ }
+ async function resolveAntigravityAuth(ctx) {
+     const env = buildEnv(ctx?.env);
+-    const binary = await checkBinary("agy", ctx?.command, env);
++    const binary = await checkBinary("agy", ctx?.command, env, ctx?.includeVersion !== false);
+     const apiKeyProvider = readAgyModelProvider(env) === "gemini";
+     let signedIn = false;
+     let usedCli = false;
++    let authState = "unknown";
+     if (binary.installed && binary.resolvedPath) {
+         try {
+             const result = await runChildProcess({
+@@ -420,7 +386,15 @@ async function resolveAntigravityAuth(ctx) {
+                 timeoutSec: 20,
+             });
+             const output = `${result.stdout}\n${result.stderr}`;
+-            signedIn = result.exitCode === 0 && !/sign in|authentication required/i.test(output);
++            if (!result.timedOut && !result.aborted) {
++                if (/please (?:sign in|visit the URL to log in)|not (?:logged in|signed in|authenticated)|authentication required/i.test(output)) {
++                    authState = "disconnected";
++                }
++                else if (result.exitCode === 0 && parseAntigravityModels(result.stdout).length > 0) {
++                    signedIn = true;
++                    authState = "connected";
++                }
++            }
+             usedCli = !result.timedOut;
+         }
+         catch {
+@@ -429,6 +403,7 @@ async function resolveAntigravityAuth(ctx) {
+     }
+     return {
+         providerType: "antigravity",
++        authState: apiKeyProvider && hasEnv(env, "GEMINI_API_KEY") ? "connected" : authState,
+         binary: stripPrefixArgs(binary),
+         options: [
+             {
+@@ -451,7 +426,7 @@ async function resolveAntigravityAuth(ctx) {
+ // ---------------------------------------------------------------------------
+ async function resolveCursorAuth(ctx) {
+     const env = buildEnv(ctx?.env);
+-    const binary = await checkBinary("agent", ctx?.command, env);
++    const binary = await checkBinary("agent", ctx?.command, env, ctx?.includeVersion !== false);
+     const apiKey = {
+         method: "api_key",
+         source: { kind: "env", var: "CURSOR_API_KEY" },
+@@ -459,6 +434,7 @@ async function resolveCursorAuth(ctx) {
+     };
+     let nativePresent = false;
+     let usedCli = false;
++    let authState = "unknown";
+     if (binary.installed && binary.resolvedPath) {
+         try {
+             const result = await runChildProcess({
+@@ -470,8 +446,15 @@ async function resolveCursorAuth(ctx) {
+                 timeoutSec: 10,
+             });
+             const output = `${result.stdout}\n${result.stderr}`;
+-            nativePresent = result.exitCode === 0 && /logged\s+in|authenticated|account\s*:/i.test(output)
+-                && !/not\s+logged\s+in|unauthenticated/i.test(output);
++            if (!result.timedOut && !result.aborted) {
++                if (/\b(?:not\s+(?:logged\s+in|authenticated|signed\s+in)|unauthenticated|authentication required|please.*(?:login|sign in))\b/i.test(output)) {
++                    authState = "disconnected";
++                }
++                else if (result.exitCode === 0 && /\b(?:logged\s+in|authenticated)\b|account\s*:\s*\S/i.test(output)) {
++                    nativePresent = true;
++                    authState = "connected";
++                }
++            }
+             usedCli = true;
+         }
+         catch {
+@@ -480,6 +463,7 @@ async function resolveCursorAuth(ctx) {
+     }
+     return {
+         providerType: "cursor",
++        authState: apiKey.present ? "connected" : authState,
+         binary: stripPrefixArgs(binary),
+         options: [
+             apiKey,
+@@ -494,7 +478,7 @@ async function resolveCursorAuth(ctx) {
+ }
+ async function resolveOpencodeAuth(ctx) {
+     const env = buildEnv(ctx?.env);
+-    const binary = await checkBinary("opencode", ctx?.command, env);
++    const binary = await checkBinary("opencode", ctx?.command, env, ctx?.includeVersion !== false);
+     return {
+         providerType: "opencode",
+         binary: stripPrefixArgs(binary),
+@@ -507,7 +491,7 @@ async function resolveOpencodeAuth(ctx) {
+ }
+ async function resolvePiAuth(ctx) {
+     const env = buildEnv(ctx?.env);
+-    const binary = await checkBinary("pi", ctx?.command, env);
++    const binary = await checkBinary("pi", ctx?.command, env, ctx?.includeVersion !== false);
+     return {
+         providerType: "pi",
+         binary: stripPrefixArgs(binary),
+@@ -530,7 +514,7 @@ const cache = new Map();
+ function cacheKey(providerType, ctx) {
+     const envKey = ctx?.env ? JSON.stringify(ctx.env) : "";
+     const cmdKey = ctx?.command ?? "";
+-    return `${providerType}|${envKey}|${cmdKey}`;
++    return `${providerType}|${envKey}|${cmdKey}|${ctx?.includeVersion !== false}`;
+ }
+ async function resolveInternal(providerType, ctx) {
+     switch (providerType) {
+@@ -671,4 +655,3 @@ export async function isLoggedIn(providerType, ctx) {
+     const report = await resolveAuthForProvider(providerType, ctx);
+     return report.options.some((o) => o.present);
+ }
+-//# sourceMappingURL=auth.js.map
+\ No newline at end of file
+diff --git a/src/providers/opencode/manager.ts b/src/providers/opencode/manager.ts
+index 777622fc743e6d94ae20ab6ecabd68cff58c3f94..bc3cd00809f5573e40008b687de876e60773dc7c 100644
+--- a/src/providers/opencode/manager.ts
++++ b/src/providers/opencode/manager.ts
+@@ -313,11 +313,14 @@ export const openCodeUpstreamProviders: UpstreamProviderManager = {
+     try {
+       if (serverApiVersion(runtime.server) === 2) {
+         await ensureV2IntegrationsReady(runtime.server.client);
++        // A partial response can confirm a connection, but cannot rule one out.
+         const [providersPayload, integrationsPayload, credentialsPayload] = await Promise.all([
+           runtime.server.client.json<unknown>("/api/provider"),
+-          runtime.server.client.json<unknown>("/api/integration").catch(() => []),
+-          runtime.server.client.json<unknown>("/api/credential").catch(() => []),
++          runtime.server.client.json<unknown>("/api/integration").catch(() => null),
++          runtime.server.client.json<unknown>("/api/credential").catch(() => null),
+         ]);
++        const complete = [providersPayload, integrationsPayload, credentialsPayload]
++          .every(payload => Array.isArray(payload) || Array.isArray(rec(payload)["data"]));
+         const integrationsById = new Map<string, Record<string, unknown>>();
+         for (const raw of v2DataArray(integrationsPayload)) {
+           const entry = rec(raw);
+@@ -373,6 +376,9 @@ export const openCodeUpstreamProviders: UpstreamProviderManager = {
+             authMethodIds: v2InteractiveMethods(integrationId, integration).map((entry) => entry.method.id),
+           });
+         }
++        if (!complete && !providers.some(provider => provider.connected)) {
++          throw new Error("Could not determine OpenCode provider connections");
++        }
+         return providers;
+       }
+ 
+@@ -380,10 +386,11 @@ export const openCodeUpstreamProviders: UpstreamProviderManager = {
+         runtime.server.client.json<Record<string, unknown>>("/provider"),
+         runtime.server.client.json<Record<string, unknown>>("/provider/auth"),
+       ]);
+-      const connected = new Set(Array.isArray(providers["connected"])
+-        ? providers["connected"].filter((item): item is string => typeof item === "string")
+-        : []);
+-      return (Array.isArray(providers["all"]) ? providers["all"] : []).map((raw) => {
++      if (!Array.isArray(providers["connected"]) || !Array.isArray(providers["all"])) {
++        throw new Error("Could not determine OpenCode provider connections");
++      }
++      const connected = new Set(providers["connected"].filter((item): item is string => typeof item === "string"));
++      return providers["all"].map((raw) => {
+         const provider = rec(raw);
+         const id = typeof provider["id"] === "string" ? provider["id"] : "";
+         const auth = Array.isArray(methods[id]) ? methods[id] : [];
+diff --git a/src/types.ts b/src/types.ts
+index 50ac146e8643f94d693365d7700f02710a2fdd80..bda6ea9dd20dd217f2fcaa1d75a0bd25cd07d6f2 100644
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -1705,6 +1705,8 @@ export interface AuthIdentity {
+ 
+ /** Full auth report for a provider. */
+ export interface AuthReport {
++  /** Current evidence, distinct from credential-presence hints and installation. */
++  authState?: "connected" | "disconnected" | "unknown";
+   providerType: string;
+   /** Whether the CLI binary is installed and what we know about it. */
+   binary: BinaryStatus;
+@@ -1726,6 +1728,8 @@ export interface AuthReport {
+ 
+ /** Optional context for auth resolution. */
+ export interface AuthResolveContext {
++  /** Routine auth reads can omit the separate version subprocess. Defaults to true. */
++  includeVersion?: boolean;
+   /** Additional env vars layered on top of process.env. */
+   env?: Record<string, string>;
+   /** Override the CLI binary path (passed through to findBinary). */
+diff --git a/src/utils/auth.ts b/src/utils/auth.ts
+index 3c8b99c6b0633c00c29e9847f7aa00fa80d4d15a..50302f9e9aaf529b64d85c278c59ccd6cbec59ad 100644
+--- a/src/utils/auth.ts
++++ b/src/utils/auth.ts
+@@ -12,6 +12,7 @@ import type {
+ } from "../types.js";
+ import { buildEnv, ensurePathInEnv } from "./env.js";
+ import { findBinary } from "./binary.js";
++import { parseAntigravityModels } from "../providers/antigravity/discovery.js";
+ import { runChildProcess } from "./process.js";
+ 
+ // ---------------------------------------------------------------------------
+@@ -117,6 +118,7 @@ async function checkBinary(
+   name: string,
+   configOverride: string | undefined,
+   env: Record<string, string>,
++  includeVersion = true,
+ ): Promise<BinaryStatus & { prefixArgs: string[] }> {
+   let resolved;
+   try {
+@@ -132,6 +134,7 @@ async function checkBinary(
+   let version: string | undefined;
+   try {
+     ensurePathInEnv(env);
++    if (!includeVersion) return { installed: true, resolvedPath: resolved.bin, prefixArgs: resolved.prefixArgs };
+     const proc = await runChildProcess({
+       runId: "check-binary",
+       command: resolved.bin,
+@@ -182,7 +185,7 @@ function classifyClaudeAuthMethod(raw: string | undefined): "subscription" | "ap
+ 
+ async function resolveClaudeAuth(ctx?: AuthResolveContext): Promise<AuthReport> {
+   const env = buildEnv(ctx?.env);
+-  const binary = await checkBinary("claude", ctx?.command, env);
++  const binary = await checkBinary("claude", ctx?.command, env, ctx?.includeVersion !== false);
+ 
+   const apiKeyOption: AuthOption = {
+     method: "api_key",
+@@ -228,79 +231,45 @@ async function resolveClaudeAuth(ctx?: AuthResolveContext): Promise<AuthReport>
+     };
+   }
+ 
+-  // Binary present — try `claude auth status --json`.
++  // A parsed loggedIn boolean is evidence even when a signed-out CLI exits 1.
++  // Malformed output, timeouts and unsupported commands establish nothing.
+   try {
+     ensurePathInEnv(env);
+     const proc = await runChildProcess({
+-      runId: "claude-auth-status",
+-      command: binary.resolvedPath!,
++      runId: "claude-auth-status", command: binary.resolvedPath!,
+       args: [...binary.prefixArgs, "auth", "status", "--json"],
+-      cwd: process.cwd(),
+-      env,
+-      timeoutSec: 10,
++      cwd: process.cwd(), env, timeoutSec: 10,
+     });
+-
+-    if (proc.exitCode === 0 && proc.stdout.trim()) {
++    if (!proc.timedOut && !proc.aborted && (proc.exitCode === 0 || proc.exitCode === 1) && proc.stdout.trim()) {
+       const data: ClaudeAuthStatusJson = JSON.parse(proc.stdout);
+-      const active = classifyClaudeAuthMethod(data.authMethod);
+-      const loggedIn = data.loggedIn === true;
+-
+-      const subPresent = loggedIn && (active === "subscription" || active === null);
+-      const subOption: AuthOption = {
+-        method: "subscription",
+-        source: { kind: "cli", command: "claude auth status --json" },
+-        present: subPresent,
+-      };
+-
+-      // Identity
+-      const identity: AuthIdentity = {};
+-      if (data.email) identity.email = data.email;
+-      if (data.orgName) identity.orgName = data.orgName;
+-      if (data.subscriptionType) identity.subscriptionType = data.subscriptionType;
+-      if (data.authMethod) identity.authMethod = data.authMethod;
+-
+-      return {
+-        providerType: "claude",
+-        binary: stripPrefixArgs(binary),
+-        options: [apiKeyOption, bedrockOption, subOption],
+-        identity: Object.keys(identity).length > 0 ? identity : undefined,
+-        source: "cli",
+-      };
+-    }
+-  } catch {
+-    // fall through to filesystem
+-  }
+-
+-  // CLI call failed (old version, parse error, etc). Fall back to filesystem.
+-  const subOption: AuthOption = process.platform === "darwin"
+-    ? {
+-        method: "subscription",
+-        source: { kind: "keychain", service: "Claude Code" },
+-        present: false,
++      if (typeof data.loggedIn === "boolean") {
++        const active = classifyClaudeAuthMethod(data.authMethod);
++        const source = { kind: "cli" as const, command: "claude auth status --json" };
++        if (data.loggedIn && active === "api_key") { apiKeyOption.present = true; apiKeyOption.source = source; }
++        if (data.loggedIn && active === "bedrock") { bedrockOption.present = true; bedrockOption.source = source; }
++        const subOption: AuthOption = { method: "subscription", source,
++          present: data.loggedIn && active === "subscription" };
++        const identity: AuthIdentity = {};
++        if (data.email) identity.email = data.email;
++        if (data.orgName) identity.orgName = data.orgName;
++        if (data.subscriptionType) identity.subscriptionType = data.subscriptionType;
++        if (data.authMethod) identity.authMethod = data.authMethod;
++        const options = [apiKeyOption, bedrockOption, subOption];
++        return { providerType: "claude", binary: stripPrefixArgs(binary), options,
++          identity: Object.keys(identity).length ? identity : undefined, source: "cli",
++          authState: data.loggedIn || options.some(o => o.present) ? "connected" : "disconnected" };
+       }
+-    : await (async () => {
+-        const credPath = path.join(
+-          providerHome("CLAUDE_CONFIG_DIR", ".claude"),
+-          ".credentials.json",
+-        );
+-        return {
+-          method: "subscription" as const,
+-          source: { kind: "file" as const, path: credPath },
+-          present: await fileExists(credPath),
+-        };
+-      })();
+-
+-  return {
+-    providerType: "claude",
+-    binary: stripPrefixArgs(binary),
+-    options: [apiKeyOption, bedrockOption, subOption],
+-    source: "filesystem",
+-  };
++    }
++  } catch { /* A failed probe is unknown, not a logout. */ }
++  return { providerType: "claude", binary: stripPrefixArgs(binary),
++    options: [apiKeyOption, bedrockOption, { method: "subscription",
++      source: { kind: "cli", command: "claude auth status --json" }, present: false }],
++    source: "filesystem", authState: apiKeyOption.present || bedrockOption.present ? "connected" : "unknown" };
+ }
+ 
+ // ---------------------------------------------------------------------------
+-// Codex — `codex login status`. Text-only output; regex with multiple
+-// tolerant patterns + filesystem fallback for forward-compat.
++// Codex can store an API key or a subscription in the same file.
++// Only a recognized login status establishes a subscription.
+ // ---------------------------------------------------------------------------
+ 
+ const CODEX_SUBSCRIPTION_PATTERNS: RegExp[] = [
+@@ -317,43 +286,29 @@ const CODEX_API_KEY_PATTERNS: RegExp[] = [
+   /signed\s+in.*api[-_ ]?key/i,
+ ];
+ const CODEX_NOT_LOGGED_IN_PATTERNS: RegExp[] = [
+-  /not\s+logged\s+in/i,
+-  /not\s+authenticated/i,
++  /\bnot\s+(?:logged\s+in|signed\s+in|authenticated|using\s+subscription)\b/i,
+   /please\s+(run\s+)?`?codex\s+login`?/i,
+   /no\s+authentication/i,
+ ];
+ 
+ async function resolveCodexAuth(ctx?: AuthResolveContext): Promise<AuthReport> {
+   const env = buildEnv(ctx?.env);
+-  const binary = await checkBinary("codex", ctx?.command, env);
++  const binary = await checkBinary("codex", ctx?.command, env, ctx?.includeVersion !== false);
+ 
+   const apiKeyOption: AuthOption = {
+     method: "api_key",
+     source: { kind: "env", var: "OPENAI_API_KEY" },
+     present: hasEnv(env, "OPENAI_API_KEY"),
+   };
+-  const authPath = path.join(providerHome("CODEX_HOME", ".codex"), "auth.json");
+-
+   if (!binary.installed) {
+-    const subPresent = await fileExists(authPath);
+-    return {
+-      providerType: "codex",
+-      binary: stripPrefixArgs(binary),
+-      options: [
+-        apiKeyOption,
+-        {
+-          method: "subscription",
+-          source: { kind: "file", path: authPath },
+-          present: subPresent,
+-        },
+-      ],
+-      source: "filesystem",
+-    };
++    return { providerType: "codex", binary: stripPrefixArgs(binary), options: [apiKeyOption],
++      source: "filesystem", authState: "unknown" };
+   }
+ 
+   let subscriptionPresent = false;
+   let activeAuthMethod: string | undefined;
+   let usedCli = false;
++  let authState: AuthReport["authState"] = "unknown";
+ 
+   try {
+     ensurePathInEnv(env);
+@@ -368,26 +323,22 @@ async function resolveCodexAuth(ctx?: AuthResolveContext): Promise<AuthReport> {
+ 
+     const out = `${proc.stdout}\n${proc.stderr}`.trim();
+ 
+-    if (CODEX_SUBSCRIPTION_PATTERNS.some((r) => r.test(out))) {
+-      subscriptionPresent = true;
+-      activeAuthMethod = "chatgpt";
+-      usedCli = true;
+-    } else if (CODEX_API_KEY_PATTERNS.some((r) => r.test(out))) {
+-      // API key is the active auth; subscription status unknown from this output alone.
+-      // Trust the filesystem to know if a subscription is ALSO stored.
+-      subscriptionPresent = await fileExists(authPath);
+-      activeAuthMethod = "api_key";
+-      usedCli = true;
+-    } else if (CODEX_NOT_LOGGED_IN_PATTERNS.some((r) => r.test(out))) {
+-      subscriptionPresent = false;
+-      usedCli = true;
+-    } else {
+-      // Unknown wording (forward-compat) — fall back to filesystem.
+-      subscriptionPresent = await fileExists(authPath);
++    if (!proc.timedOut && !proc.aborted) {
++      if (CODEX_NOT_LOGGED_IN_PATTERNS.some(r => r.test(out))) {
++        authState = "disconnected";
++      } else if (proc.exitCode === 0 && CODEX_API_KEY_PATTERNS.some(r => r.test(out))) {
++        authState = "connected";
++        apiKeyOption.present = true;
++        apiKeyOption.source = { kind: "cli", command: "codex login status" };
++        activeAuthMethod = "api_key";
++      } else if (proc.exitCode === 0 && CODEX_SUBSCRIPTION_PATTERNS.some(r => r.test(out))) {
++        authState = "connected";
++        subscriptionPresent = true;
++        activeAuthMethod = "chatgpt";
++      }
++      usedCli = authState !== "unknown";
+     }
+-  } catch {
+-    subscriptionPresent = await fileExists(authPath);
+-  }
++  } catch { /* Failed status checks leave the login method unknown. */ }
+ 
+   return {
+     providerType: "codex",
+@@ -396,12 +347,11 @@ async function resolveCodexAuth(ctx?: AuthResolveContext): Promise<AuthReport> {
+       apiKeyOption,
+       {
+         method: "subscription",
+-        source: usedCli
+-          ? { kind: "cli", command: "codex login status" }
+-          : { kind: "file", path: authPath },
++        source: { kind: "cli", command: "codex login status" },
+         present: subscriptionPresent,
+       },
+     ],
++    authState: apiKeyOption.present ? "connected" : authState,
+     identity: activeAuthMethod ? { authMethod: activeAuthMethod } : undefined,
+     source: usedCli ? "cli" : "filesystem",
+   };
+@@ -414,7 +364,7 @@ async function resolveCodexAuth(ctx?: AuthResolveContext): Promise<AuthReport> {
+ 
+ async function resolveGeminiAuth(ctx?: AuthResolveContext): Promise<AuthReport> {
+   const env = buildEnv(ctx?.env);
+-  const binary = await checkBinary("gemini", ctx?.command, env);
++  const binary = await checkBinary("gemini", ctx?.command, env, ctx?.includeVersion !== false);
+ 
+   const credPath = path.join(providerHome("GEMINI_CONFIG_DIR", ".gemini"), "oauth_creds.json");
+   return {
+@@ -470,10 +420,11 @@ function readAgyModelProvider(env: Record<string, string | undefined>): string |
+ 
+ async function resolveAntigravityAuth(ctx?: AuthResolveContext): Promise<AuthReport> {
+   const env = buildEnv(ctx?.env);
+-  const binary = await checkBinary("agy", ctx?.command, env);
++  const binary = await checkBinary("agy", ctx?.command, env, ctx?.includeVersion !== false);
+   const apiKeyProvider = readAgyModelProvider(env) === "gemini";
+   let signedIn = false;
+   let usedCli = false;
++  let authState: AuthReport["authState"] = "unknown";
+   if (binary.installed && binary.resolvedPath) {
+     try {
+       const result = await runChildProcess({
+@@ -485,7 +436,14 @@ async function resolveAntigravityAuth(ctx?: AuthResolveContext): Promise<AuthRep
+         timeoutSec: 20,
+       });
+       const output = `${result.stdout}\n${result.stderr}`;
+-      signedIn = result.exitCode === 0 && !/sign in|authentication required/i.test(output);
++      if (!result.timedOut && !result.aborted) {
++        if (/please (?:sign in|visit the URL to log in)|not (?:logged in|signed in|authenticated)|authentication required/i.test(output)) {
++          authState = "disconnected";
++        } else if (result.exitCode === 0 && parseAntigravityModels(result.stdout).length > 0) {
++          signedIn = true;
++          authState = "connected";
++        }
++      }
+       usedCli = !result.timedOut;
+     } catch {
+       // Presence stays false; the binary could not be run.
+@@ -493,6 +451,7 @@ async function resolveAntigravityAuth(ctx?: AuthResolveContext): Promise<AuthRep
+   }
+   return {
+     providerType: "antigravity",
++    authState: apiKeyProvider && hasEnv(env, "GEMINI_API_KEY") ? "connected" : authState,
+     binary: stripPrefixArgs(binary),
+     options: [
+       {
+@@ -517,7 +476,7 @@ async function resolveAntigravityAuth(ctx?: AuthResolveContext): Promise<AuthRep
+ 
+ async function resolveCursorAuth(ctx?: AuthResolveContext): Promise<AuthReport> {
+   const env = buildEnv(ctx?.env);
+-  const binary = await checkBinary("agent", ctx?.command, env);
++  const binary = await checkBinary("agent", ctx?.command, env, ctx?.includeVersion !== false);
+   const apiKey = {
+     method: "api_key" as const,
+     source: { kind: "env" as const, var: "CURSOR_API_KEY" },
+@@ -525,6 +484,7 @@ async function resolveCursorAuth(ctx?: AuthResolveContext): Promise<AuthReport>
+   };
+   let nativePresent = false;
+   let usedCli = false;
++  let authState: AuthReport["authState"] = "unknown";
+   if (binary.installed && binary.resolvedPath) {
+     try {
+       const result = await runChildProcess({
+@@ -536,8 +496,14 @@ async function resolveCursorAuth(ctx?: AuthResolveContext): Promise<AuthReport>
+         timeoutSec: 10,
+       });
+       const output = `${result.stdout}\n${result.stderr}`;
+-      nativePresent = result.exitCode === 0 && /logged\s+in|authenticated|account\s*:/i.test(output)
+-        && !/not\s+logged\s+in|unauthenticated/i.test(output);
++      if (!result.timedOut && !result.aborted) {
++        if (/\b(?:not\s+(?:logged\s+in|authenticated|signed\s+in)|unauthenticated|authentication required|please.*(?:login|sign in))\b/i.test(output)) {
++          authState = "disconnected";
++        } else if (result.exitCode === 0 && /\b(?:logged\s+in|authenticated)\b|account\s*:\s*\S/i.test(output)) {
++          nativePresent = true;
++          authState = "connected";
++        }
++      }
+       usedCli = true;
+     } catch {
+       // Presence remains unknown and false for an unsupported old binary.
+@@ -545,6 +511,7 @@ async function resolveCursorAuth(ctx?: AuthResolveContext): Promise<AuthReport>
+   }
+   return {
+     providerType: "cursor",
++    authState: apiKey.present ? "connected" : authState,
+     binary: stripPrefixArgs(binary),
+     options: [
+       apiKey,
+@@ -560,7 +527,7 @@ async function resolveCursorAuth(ctx?: AuthResolveContext): Promise<AuthReport>
+ 
+ async function resolveOpencodeAuth(ctx?: AuthResolveContext): Promise<AuthReport> {
+   const env = buildEnv(ctx?.env);
+-  const binary = await checkBinary("opencode", ctx?.command, env);
++  const binary = await checkBinary("opencode", ctx?.command, env, ctx?.includeVersion !== false);
+   return {
+     providerType: "opencode",
+     binary: stripPrefixArgs(binary),
+@@ -574,7 +541,7 @@ async function resolveOpencodeAuth(ctx?: AuthResolveContext): Promise<AuthReport
+ 
+ async function resolvePiAuth(ctx?: AuthResolveContext): Promise<AuthReport> {
+   const env = buildEnv(ctx?.env);
+-  const binary = await checkBinary("pi", ctx?.command, env);
++  const binary = await checkBinary("pi", ctx?.command, env, ctx?.includeVersion !== false);
+   return {
+     providerType: "pi",
+     binary: stripPrefixArgs(binary),
+@@ -601,7 +568,7 @@ const cache = new Map<string, { report: AuthReport; ts: number }>();
+ function cacheKey(providerType: string, ctx?: AuthResolveContext): string {
+   const envKey = ctx?.env ? JSON.stringify(ctx.env) : "";
+   const cmdKey = ctx?.command ?? "";
+-  return `${providerType}|${envKey}|${cmdKey}`;
++  return `${providerType}|${envKey}|${cmdKey}|${ctx?.includeVersion !== false}`;
+ }
+ 
+ async function resolveInternal(providerType: string, ctx?: AuthResolveContext): Promise<AuthReport> {

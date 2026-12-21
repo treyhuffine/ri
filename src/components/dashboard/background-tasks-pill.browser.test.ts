@@ -49,6 +49,7 @@ beforeAll(async () => {
       'components/desktop/desktop-nav-buttons': `import React from 'react';import{ArrowLeft,ArrowRight}from'lucide-react';export const DesktopNavButtons=()=>document.documentElement.dataset.riDesktop?<div className="flex shrink-0 gap-0.5"><button aria-label="Back" className="p-1"><ArrowLeft size={14}/></button><button aria-label="Forward" className="p-1"><ArrowRight size={14}/></button></div>:null;`,
       'components/scratchpad/scratchpad-host': `export const ScratchpadButton=()=>null;export const DeckBesideButton=()=>null;`,
       'rate-limits-pill': `export const RateLimitsPill=()=>null;`,
+      'harness-sign-in-pill': `export const HarnessSignInPill=()=>null;`,
       'budget-warning-pill': `export const BudgetWarningPill=()=>null;`,
       'create-menu': `import React from 'react';import{Plus}from'lucide-react';export const CreateMenu=()=> <button aria-label="Create" className="hud-create flex h-7 shrink-0 items-center gap-1.5 rounded-lg border border-border px-2 text-[11px]"><Plus size={14}/><span className="hud-create-label">Create</span></button>;`,
       'next/link': `import React from 'react';export default function Link(props){return <a {...props}/>;}`,

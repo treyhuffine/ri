@@ -1,3 +1,4 @@
+import { clearHarnessAuthenticationCache } from '@/lib/harness/authentication';
 import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 import { clearHarnessModelCache } from '@/lib/harness/model-discovery';
 import { openCodeProviderManager, openCodeRuntimeContext } from '@/lib/harness/opencode';
@@ -27,6 +28,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
       const { recycleHarnessSessions } = await import('@/lib/executor/adapter');
       await recycleHarnessSessions('opencode');
       clearHarnessModelCache('opencode');
+      clearHarnessAuthenticationCache('opencode');
       clearHarnessRuntimeCache('opencode');
       return reply({ ok: true });
     }

@@ -18,6 +18,7 @@ import { getDb, getRawDb, isDatabaseOpen } from '@/lib/db';
 import { agentMessageAdmission, settleCoordinationForDeletedChat } from './coordination-queries';
 import { processState } from '@/lib/process-state';
 import { defaultPersonalArea, recordReferenceAreaChoice, referenceAreaChoice } from './private-area-defaults';
+export { harnessHasDependentWork } from './harness-auth';
 export { bindLegacyTeamChat } from './team-chat-cutover';
 export { projectMemberWorkViews, setMemberChatRead, setMemberSessionPinned, getMemberPreferences, updateMemberPreferences, setMemberCurrentMainChat } from './member-work-views';
 import { clearMemberExecutionPins } from './member-work-views';
@@ -79,6 +80,8 @@ import { queueConversationHumanMessage, failConversationMessage } from './conver
 import { NOTIFICATION_MAX_PENDING, NOTIFICATION_CLEANUP_BATCH, NOTIFICATION_EXPIRED_REASON } from '@/lib/notifications/backlog-policy';
 import { deviceDesktopNotificationChannelId } from '@/lib/notifications/desktop-contract';
 export * from '@/lib/work-results/queries';
+export * from '@/lib/github/review/queries';
+import { recordCreatedPull } from '@/lib/github/review/queries';
 export * from '@/lib/work-results/completion-queries';
 export * from './work-result-runtime-queries';
 export * from './coordination-queries';
@@ -11129,6 +11132,7 @@ function insertChatEventRow(input: CreateChatEventInput, broadcasts?: ChatEventR
     .all();
   if (rows.length === 0) return null;
   const row = hydrateRow(rows[0]!);
+  if (input.source === 'tool_result') recordCreatedPull(row);
 
   if (isOutcomeEvent(input)) {
     bumpSessionOutcome(input.sessionId, at);
@@ -11182,6 +11186,7 @@ export function replaceChatEventPart(input: CreateChatEventInput): ChatEventReco
   if (!row) return null;
 
   const hydrated = hydrateRow(row);
+  if (input.source === 'tool_result') recordCreatedPull(hydrated);
   const at = input.createdAt ?? new Date().toISOString();
   if (isOutcomeEvent(input)) {
     bumpSessionOutcome(input.sessionId, at);

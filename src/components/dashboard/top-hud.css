@@ -8,3 +8,35 @@ html:root [data-slot="top-hud"] .ri-button.ri-button--icon { padding-inline: 0; 
 html:root [data-slot="top-hud"] .ri-button--secondary:not([class*='ri-tone--'], [aria-expanded='true'], [aria-pressed='true'], .ri-button--pressed):not(:hover) { background-color: transparent; }
 /* Create matches the icon group's track beside it, so the two read as one row. */
 html:root [data-slot="top-hud"] .ri-button--primary { --control-size: 28px; padding-inline: 11px; }
+
+/* Measure what remains after the status counts, calendar, budget and
+   actions take their space. Keep the nearby view control in this group. */
+.hud-recovery { container: recovery / inline-size; }
+.hud-calendar:has(button) { min-width: 6rem; }
+@container top-hud (width < 42rem) {
+  html:root [data-slot="top-hud"] .top-hud-row .ri-button:not(.ri-button--icon, .ri-button--primary, .harness-sign-in-chip, .usage-hud-trigger) {
+    padding-inline: 4px;
+  }
+}
+
+@container recovery (width < 29rem) {
+  .harness-sign-in-label { display: none; }
+}
+@container recovery (width < 22rem) {
+  .hud-view-label { display: none; }
+}
+@container recovery (width < 16rem) {
+  .usage-hud-badge { display: none; }
+  html:root [data-slot="top-hud"] :is(.harness-sign-in-chip, .usage-hud-trigger) {
+    width: var(--control-size);
+    min-width: var(--control-size);
+    padding-inline: 0;
+    justify-content: center;
+    gap: 0;
+  }
+}
+
+/* More than three plans need another pair of badge widths. */
+@container recovery (width < 22rem) {
+  .usage-hud-trigger:has(.usage-hud-badge:nth-of-type(4)) .usage-hud-badge { display: none; }
+}

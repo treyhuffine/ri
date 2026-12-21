@@ -18,6 +18,7 @@ import {
   FileText,
   Files,
   GitCompareArrows,
+  GitPullRequest,
   ListTodo,
   MoreHorizontal,
   NotebookPen,
@@ -40,6 +41,7 @@ export const VIEW_ICONS: Record<PanelView, React.ComponentType<{ size?: number; 
   artifacts: Files,
   changes: GitCompareArrows,
   files: FileText,
+  review: GitPullRequest,
   results: FileCheck2,
   notes: ListTodo,
   scratch: NotebookPen,
@@ -83,7 +85,7 @@ export function WorkbenchPanel({ workbench, ctx, changedFiles, linkedCount, scra
   const status = ctx.controller.runStatus;
   const moreActive = MORE_VIEWS.includes(view);
   // Results and Started chats are listed once there can be some, or while open.
-  const moreViews = MORE_VIEWS.filter((v) => v === view
+  const moreViews = MORE_VIEWS.filter((v) => v === 'review' ? !!ctx.review : v === view
     || (v === 'results' ? ctx.hasResults : v === 'started' ? (started?.count ?? 0) > 0 : true));
   const MoreIcon = moreActive ? VIEW_ICONS[view] : MoreHorizontal;
   const runTone = RUN_STATUS_TONE[status];

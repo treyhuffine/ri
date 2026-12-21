@@ -19,6 +19,7 @@ import type { StoredRateLimitBucket } from './rate-limits';
 export interface RateLimitRow {
   key: string;
   label: string;
+  observedAt?: string;
   /** Measured use, 0 to 100 or above. Absent when unknown or reset since. */
   percent?: number;
   /** Short text in place of, or beside, the percentage. */
@@ -32,9 +33,6 @@ export interface RateLimitRow {
 }
 
 export type RateLimitTone = 'normal' | 'warn' | 'critical';
-
-/** Old cached readings remain inspectable, but cannot keep a warning lit forever. */
-export const RATE_LIMIT_WARNING_MAX_AGE_MS = 10 * 60_000;
 
 /** The levels that can highlight Usage, lowest first. */
 export const USAGE_WARNING_THRESHOLDS = [
@@ -64,17 +62,13 @@ export function rateLimitWarning(
   now = new Date(),
 ): RateLimitRow | undefined {
   if (!thresholds.length) return undefined;
-  // Normalize duplicates before filtering freshness: an old named window
-  // must not make its repeated collection look like a separate allowance.
-  const fresh = new Set(buckets.filter((bucket) => {
-    const age = now.getTime() - Date.parse(bucket.observedAt);
-    return Number.isFinite(age) && age < RATE_LIMIT_WARNING_MAX_AGE_MS;
-  }).map((bucket) => bucket.id));
+  // Report age never hides usage. Row normalization handles known resets
+  // and repeated allowances before choosing the most urgent warning.
   return rateLimitRows(buckets, now)
     .flatMap((row) => {
       const used = row.percent ?? 0;
       const tone = row.blocked ? 'critical' : thresholds.findLast(({ percent }) => used > 0 && used >= percent)?.tone;
-      return tone && fresh.has(row.key) ? [{ ...row, tone }] : [];
+      return tone ? [{ ...row, tone }] : [];
     })
     .sort(byUrgency)[0];
 }
@@ -166,7 +160,8 @@ function windowLabel(bucket: StoredRateLimitBucket, prefixPool: boolean): string
 }
 
 /** "resets 3:40 PM", "resets Mon 9 AM", "resets Oct 14". */
-export function resetLabel(resetAt: string, now = new Date()): string {
+export function resetLabel(resetAt: string, now = new Date()): string | undefined {
+  if (!Number.isFinite(Date.parse(resetAt))) return undefined;
   // Providers report a reset a few milliseconds either side of the minute.
   const at = new Date(Math.round(Date.parse(resetAt) / 60_000) * 60_000);
   if (at.getTime() <= now.getTime()) return 'reset since';
@@ -179,9 +174,11 @@ export function resetLabel(resetAt: string, now = new Date()): string {
 /** "just now", "4 min ago", "3 hr ago", "Oct 7". */
 export function ageLabel(observedAt: string, now = new Date()): string {
   const ms = now.getTime() - new Date(observedAt).getTime();
+  if (!Number.isFinite(ms)) return 'unknown';
   if (ms < 60_000) return 'just now';
   if (ms < HOUR) return `${Math.floor(ms / 60_000)} min ago`;
   if (ms < DAY) return `${Math.floor(ms / HOUR)} hr ago`;
+  if (ms < 7 * DAY) return `${Math.floor(ms / DAY)} ${ms < 2 * DAY ? 'day' : 'days'} ago`;
   return new Date(observedAt).toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
@@ -216,6 +213,7 @@ export function rateLimitRows(buckets: StoredRateLimitBucket[], now = new Date()
     const blocked = isBlocked(bucket);
     const expired = bucket.resetAt !== undefined && Date.parse(bucket.resetAt) <= now.getTime();
     const label = windowLabel(bucket, pools.size > 1);
+    const reset = bucket.resetAt ? resetLabel(bucket.resetAt, now) : undefined;
     if (bucket.credits) {
       const { unlimited, balance, hasCredits } = bucket.credits;
       const detail = unlimited ? 'Unlimited' : balance !== undefined ? formatBalance(balance) : hasCredits === false ? 'None' : undefined;
@@ -233,15 +231,15 @@ export function rateLimitRows(buckets: StoredRateLimitBucket[], now = new Date()
     if (unnamedPool(bucket) && !((bucket.usedPercent ?? 0) > 0) && !blocked) continue;
     if (bucket.usedPercent === undefined) {
       // An allowance without a measurement shows only when the provider says it blocks.
-      if (blocked && !expired) rows.push({ key: bucket.id, label, detail: 'Limit reached', blocked, ...(bucket.resetAt ? { reset: resetLabel(bucket.resetAt, now) } : {}) });
+      if (blocked && !expired) rows.push({ key: bucket.id, label, detail: 'Limit reached', blocked, ...(reset ? { reset } : {}) });
       continue;
     }
     rows.push(expired
       ? { key: bucket.id, label, detail: 'Reset since last report', blocked: false }
       : {
         key: bucket.id, label, percent: bucket.usedPercent, blocked,
-        ...(bucket.resetAt ? { reset: resetLabel(bucket.resetAt, now) } : {}),
+        ...(reset ? { reset } : {}),
       });
   }
-  return rows.map((row) => ({ ...row, tone: rateLimitTone(row.percent, row.blocked) }));
+  return rows.map((row) => ({ ...row, observedAt: shown.find(bucket => bucket.id === row.key)?.observedAt, tone: rateLimitTone(row.percent, row.blocked) }));
 }

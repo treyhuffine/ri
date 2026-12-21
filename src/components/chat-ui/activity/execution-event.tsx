@@ -892,7 +892,8 @@ function ClaudeAuthRequiredBanner({
   sessionId?: string;
 }) {
   const login = useClaudeLogin();
-  const { data: authStatus } = useClaudeAuthStatus();
+  const { data: authStatus, isLoading } = useClaudeAuthStatus(true);
+  const recheck = useRecheckHarnessConnection();
   const isLoggedIn = authStatus?.loggedIn === true;
 
   const reason = meta.reason ?? null;
@@ -913,11 +914,18 @@ function ClaudeAuthRequiredBanner({
     ? (login.error.message || 'Login failed. Try again.')
     : null;
 
-  // Two distinct visual states for the actionable banner:
-  // - Logged in: auth's been restored (either via our button or
-  //   out-of-band). The only remaining action is to retry the message
-  //   that originally failed. Calm, green-tinted.
-  // - Logged out: the original failure state. Loud, amber.
+  // An inconclusive check is separate from a confirmed need to log in.
+  if (authStatus?.loggedIn === undefined) {
+    const checking = isLoading || recheck.isPending;
+    return (
+      <Callout padding="md" density="row" tone="neutral">
+        <div className="flex items-center justify-between gap-2">
+          <span>{checking ? 'Checking Claude sign-in…' : 'Ri could not confirm the Claude sign-in.'}</span>
+          <Button size="xs" variant="secondary" disabled={checking} onClick={() => recheck.mutate('claude')}>Check again</Button>
+        </div>
+      </Callout>
+    );
+  }
   if (isLoggedIn && !!sessionId) {
     return <AuthRestoredBanner sessionId={sessionId} />;
   }
@@ -978,7 +986,7 @@ function CliSignInBanner({
 }) {
   // A disabled query still returns whatever its key has cached, so the
   // placeholder id is only read when `harness` is real.
-  const { connection, isLoading } = useHarnessConnection(harness ?? DEFAULT_HARNESS, harness !== null);
+  const { connection, isLoading } = useHarnessConnection(harness ?? DEFAULT_HARNESS, harness !== null, true);
   const recheck = useRecheckHarnessConnection();
   const command = loginCommand ?? (harness ? harnessDefinition(harness).loginCommand : null);
   // A cached success may predate this failure. Only a fresh, explicit check

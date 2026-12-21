@@ -1,0 +1,164 @@
+'use client';
+
+import { useState } from 'react';
+import { ArrowLeft, Ellipsis, ArrowRight, CheckCircle2, CircleDashed, CircleX, ExternalLink, FileCheck2, Link2, MessageCircle, RefreshCw, MessageSquarePlus } from 'lucide-react';
+import { useViewportTier } from '@/hooks/use-viewport-tier';
+import { useElementWidth } from '@/hooks/use-element-width';
+import { cn } from '@/lib/utils';
+import { GitHubMarkdown } from './github-markdown';
+import { Discussion } from './discussion';
+import { toast } from 'sonner';
+import { useWorkNavigation } from '@/contexts/work-context';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/system/menu';
+import { MenuAction } from '@/components/system/menu-action';
+import { IconButton } from '@/components/system/icon-button';
+import { InlineAction } from '@/components/system/inline-action';
+import { StatusBadge } from '@/components/system/status-badge';
+import { Callout } from '@/components/system/callout';
+import { SegmentedList, SegmentedPanel, SegmentedRoot } from '@/components/system/segmented-control';
+import { Skeleton } from '@/components/ui/skeleton';
+import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
+import { usePullDetail, useDiscussion, type ReviewDetail } from '@/hooks/use-code-review';
+import { openResultsModal } from '@/lib/client/results-modal';
+import type { PrRef } from '@/lib/executions/pr-link';
+import { formatAgo } from '@/lib/utils/relative-time';
+import { ReviewActions } from './review-actions';
+import { Totals } from './totals';
+import { Changes } from './changes';
+
+type Props = { viewer?: string; back: () => void; address: PrRef; compact: boolean; active: boolean; onAsk: (url: string) => void };
+type Tab = 'summary' | 'changes' | 'comments';
+
+export function PullPanel({ viewer, address, compact, active, onAsk, back }: Props) {
+  const request = usePullDetail(address, active && !!viewer, viewer);
+  const detail = request.data;
+  const [tab, setTab] = useState<Tab>('summary');
+  const [measure, width] = useElementWidth<HTMLElement>();
+  const narrow = (width ?? 0) < 690;
+  const touch = useViewportTier() === 'phone';
+  const refresh = request.refresh;
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(address.url); toast.success('Link copied'); }
+    catch { toast.error('Could not copy the link.'); }
+  };
+  return (
+    <SegmentedRoot mode="tabs" value={tab} onChange={setTab}>
+      <header ref={measure} className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border px-2 py-2">
+        {compact && <IconButton label="Back to pull requests" size={touch ? 'touch' : 'sm'} onClick={back}><ArrowLeft /></IconButton>}
+        <SegmentedList ariaLabel="Pull request" size={touch ? 'touch' : 'compact'} grow
+          options={[{ value: 'summary', label: 'Summary' }, { value: 'changes', label: 'Changes', disabled: !detail },
+            { value: 'comments', label: 'Comments', disabled: !detail }]} />
+        <IconButton label="Ask the current agent" tooltip="Add the pull request to this chat’s draft" variant="secondary"
+          size={touch ? 'touch' : 'md'} onClick={() => onAsk(address.url)}><MessageCircle /></IconButton>
+        <div className={cn('ml-auto flex flex-wrap items-center gap-1', narrow && 'w-full')}>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <IconButton label="Pull request options" size={touch ? 'touch' : 'sm'}><Ellipsis /></IconButton>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <MenuAction kind="menu" onSelect={refresh} disabled={request.isFetching}><RefreshCw />Refresh</MenuAction>
+              <MenuAction kind="menu" onSelect={() => void copy()}><Link2 />Copy link</MenuAction>
+              <MenuAction kind="menu" asChild><a href={address.url} target="_blank" rel="noopener noreferrer"><ExternalLink />Open on GitHub</a></MenuAction>
+              {detail && <MenuAction kind="menu" onSelect={() => openLauncher({ workspaceId: detail.workspaceId, pullRequest: address })}>
+                <MessageSquarePlus />New chat with this pull request
+              </MenuAction>}
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <span className="mr-auto" />
+          {detail && detail.pull.state === 'OPEN' && <ReviewActions detail={detail} phone={touch} disabled={request.saved} />}
+        </div>
+      </header>
+      {request.error && <Callout tone="warning" role="alert" className="m-3">
+        {request.error.message} {detail && `Showing a copy saved ${formatAgo(detail.fetchedAt)}.`}
+      </Callout>}
+      {!detail && request.isFetching && <div className="space-y-4 p-6" role="status" aria-label="Loading pull request">
+        <Skeleton className="h-5 w-36" /><Skeleton className="h-8 w-4/5" /><Skeleton className="h-28 w-full" />
+      </div>}
+      {detail && <Body detail={detail} active={active} tab={tab} disabled={request.saved} />}
+    </SegmentedRoot>
+  );
+}
+
+function Body({ detail, active, tab, disabled }: { detail: ReviewDetail; active: boolean; tab: Tab; disabled: boolean }) {
+  const comments = useDiscussion(detail, active && tab !== 'summary');
+  const props = { detail, disabled, threads: comments.data, error: comments.error };
+  const [visited, setVisited] = useState(false);
+  if (!visited && tab === 'changes') setVisited(true);
+  return <>
+    <SegmentedPanel value="summary" className="@container/summary min-h-0 flex-1 overflow-y-auto">
+      <Summary detail={detail} />
+    </SegmentedPanel>
+    <SegmentedPanel value="changes" keepMounted className="min-h-0 flex-1 overflow-hidden">
+      {visited && <Changes {...props} />}
+    </SegmentedPanel>
+    <SegmentedPanel value="comments" keepMounted className="min-h-0 flex-1 overflow-hidden">
+      <Discussion {...props} />
+    </SegmentedPanel>
+  </>;
+}
+
+function stateLabel(value: string) {
+  const text = value.toLowerCase().replaceAll('_', ' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function Summary({ detail }: { detail: ReviewDetail }) {
+  const { openExecution, openLinkedChat } = useWorkNavigation();
+  const { pull, chats } = detail;
+  const status = pull.state === 'OPEN' && pull.draft ? 'Draft' : stateLabel(pull.state);
+  return (
+    <div className="mx-auto grid max-w-[84rem] gap-6 px-5 py-6 @[720px]/summary:grid-cols-[minmax(0,1fr)_14rem] @[900px]/summary:gap-10 @[900px]/summary:p-8">
+      <article className="min-w-0 [overflow-wrap:anywhere]">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <StatusBadge tone={status === 'Open' ? 'success' : status === 'Merged' ? 'info' : 'neutral'}>{status}</StatusBadge>
+          {pull.repo} #{pull.number}
+          <Totals {...pull} />
+        </div>
+        <h2 className="mt-3 text-xl font-semibold leading-snug tracking-tight @[640px]/summary:text-2xl">{pull.title}</h2>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <span className="font-medium text-foreground">{pull.author}</span>
+          <time dateTime={pull.createdAt}>{formatAgo(pull.createdAt)}</time>
+          <StatusBadge code>{pull.head}</StatusBadge><ArrowRight size={13} aria-label="into" /><StatusBadge code>{pull.base}</StatusBadge>
+        </div>
+        <div className="mt-6 text-sm leading-relaxed">
+          {pull.body ? <GitHubMarkdown body={pull.body} url={pull.url} /> : <p className="text-muted-foreground">No description.</p>}
+        </div>
+      </article>
+      <aside className="min-w-0 divide-y divide-border text-[13px] [overflow-wrap:anywhere]">
+        {chats.length > 0 && <section className="space-y-2 pb-4">
+          <h3 className="font-medium text-muted-foreground">In Ri</h3>
+          {chats.map(chat => <div key={chat.sessionId} className="space-y-1">
+            <InlineAction className="flex items-start gap-2 text-left" onClick={() => { (openLinkedChat ?? openExecution)(chat.sessionId); }}>
+              <MessageCircle className="mt-0.5 size-3.5 shrink-0" />
+              <span>{chat.label || chat.agent || 'Open chat'}</span>
+            </InlineAction>
+            {chat.resultId && <InlineAction className="flex items-start gap-2 text-left" onClick={() => {
+              openResultsModal({ resultId: chat.resultId! });
+            }}><FileCheck2 className="mt-0.5 size-3.5 shrink-0" />{chat.resultTitle || 'Open handoff'}</InlineAction>}
+          </div>)}
+        </section>}
+        <section className="space-y-2 pb-4 [&:not(:first-child)]:pt-4">
+          <h3 className="font-medium text-muted-foreground">{pull.reviewers.length || pull.decision ? 'Reviewers' : 'No reviewers'}</h3>
+          {pull.decision && <StatusBadge tone={pull.decision === 'approved' ? 'success' : 'warning'}>{stateLabel(pull.decision)}</StatusBadge>}
+          {pull.reviewers.map(r => <div key={r.name} className="flex flex-wrap items-center justify-between gap-1">
+            {r.name}<StatusBadge>{stateLabel(r.state)}</StatusBadge>
+          </div>)}
+        </section>
+        <section className="space-y-2 py-4">
+          <h3 className="font-medium text-muted-foreground">{pull.runs.length ? 'Checks' : 'No checks'}</h3>
+          {pull.runs.map((run, i) => <div key={i} className="flex items-start gap-2">
+            {run.state === 'passed' ? <CheckCircle2 aria-label="Passed" className="mt-0.5 size-3.5 shrink-0 text-[var(--success)]" /> :
+              run.state === 'failed' ? <CircleX aria-label="Failed" className="mt-0.5 size-3.5 shrink-0 text-[var(--danger)]" /> :
+              <CircleDashed aria-label="Pending" className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />}
+            {run.url ? <InlineAction asChild><a target="_blank" rel="noopener noreferrer" href={run.url}>{run.name}</a></InlineAction> : run.name}
+          </div>)}
+          {pull.mergeable === 'CONFLICTING' && <StatusBadge tone="danger">Merge conflicts</StatusBadge>}
+        </section>
+        <section className="space-y-2 py-4">
+          <h3 className="font-medium text-muted-foreground">{pull.labels.length ? 'Labels' : 'No labels'}</h3>
+          <div className="flex flex-wrap gap-1">{pull.labels.map(label => <StatusBadge key={label}>{label}</StatusBadge>)}</div>
+        </section>
+      </aside>
+    </div>
+  );
+}

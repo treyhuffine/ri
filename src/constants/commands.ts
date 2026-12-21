@@ -205,6 +205,7 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   { id: 'go-notes', label: 'Go to Notes', keywords: 'navigate notes', icon: 'FileText', group: 'navigate' },
   { id: 'go-stream', label: 'Go to Stream', keywords: 'navigate stream capture', icon: 'Radio', group: 'navigate' },
   { id: 'go-chat', label: 'Go to Chat', keywords: 'navigate chat ai', icon: 'MessagesSquare', group: 'navigate' },
+  { id: 'open-code-review', label: 'Open code review', keywords: 'github pull requests pr changes diff approvals', icon: 'GitPullRequest', group: 'navigate' },
   { id: 'open-calendar', label: 'Open calendar', keywords: 'calendar day week schedule meetings agenda events', icon: 'Calendar', shortcut: HOTKEYS.calendar.label, group: 'navigate' },
   { id: 'open-schedules', label: 'Schedules and Triggers', keywords: 'schedules triggers recurring cron automation heartbeat runs', icon: 'Clock', group: 'navigate' },
   SAVED_RESULTS_COMMAND,

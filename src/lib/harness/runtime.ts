@@ -1,12 +1,13 @@
 import {
   getProvider,
-  type AuthReport,
   type CapabilityStatus,
   type ProviderCapabilities,
   type ProviderConfig,
   type ProviderRuntimeContext,
   type ProviderRuntimeReport,
 } from '@agentex/agent';
+import { getAppRoot } from '@/lib/config/paths';
+import { readHarnessAuthProbe, type AuthProbeOptions } from './auth-probe';
 import { HARNESS_REGISTRY, harnessCapabilityReason, type HarnessCapabilities, type HarnessId } from './registry';
 import { openCursorApiKey } from './credentials';
 import { registerHarnessRuntimeSecret } from './redaction';
@@ -82,17 +83,9 @@ export async function runtimeContextForHarness(
   };
 }
 
-export async function resolveHarnessAuth(
-  harness: HarnessId,
-  options: { cwd?: string; fresh?: boolean } = {},
-): Promise<AuthReport> {
-  const provider = getProvider(HARNESS_REGISTRY[harness].agentexProviderId);
-  const ctx = await runtimeContextForHarness(harness, { cwd: options.cwd });
-  return provider.resolveAuth({
-    env: ctx.env,
-    command: ctx.config?.command,
-    fresh: options.fresh,
-  });
+export function resolveHarnessAuth(harness: HarnessId, options: AuthProbeOptions = {}) {
+  return readHarnessAuthProbe(harness, options, () =>
+    runtimeContextForHarness(harness, { cwd: options.cwd ?? getAppRoot() }));
 }
 
 function missingReport(reason: string): ProviderRuntimeReport {
