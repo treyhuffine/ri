@@ -30,6 +30,14 @@ describe('classifySession', () => {
     }), NONE, NONE)).toBe('waiting');
   });
 
+  it('keeps a finished scheduled run out of the lists, and shows it while it runs or asks you', () => {
+    // Its result is under the schedule's Recent runs, so a nightly schedule never piles up here.
+    const run = session({ createdByRunId: 'run-1', lastOutcomeEventAt: '2026-07-01T00:00:00.000Z', lastViewedAt: null });
+    expect(classifySession(run, NONE, NONE)).toBeNull();
+    expect(classifySession(run, NONE, new Set(['s1']))).toBe('working');
+    expect(classifySession(run, new Set(['s1']), new Set(['s1']))).toBe('needsApproval');
+  });
+
   it('keeps a settled import out of the status buckets entirely', () => {
     // The regression this exists for: imports land active now, and `waiting` is
     // the only bucket they could fall into. Left there, one bulk import (the

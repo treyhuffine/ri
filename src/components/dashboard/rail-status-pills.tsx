@@ -20,6 +20,7 @@ import { cn } from '@/lib/utils';
 import type { RailSession } from '@/lib/api/sessions';
 import { executionView } from '@/lib/client/active-view';
 import { AgentAttentionRow } from '@/components/workspaces/agent-attention-row';
+import { ChatAskSize, ChatStatusLine } from '@/components/workspaces/chat-status-line';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { Tip } from '@/components/ui/tip';
 import { ResultLink } from '@/components/results/result-link';
@@ -179,8 +180,11 @@ function PillSessionRow({ session, openTabId, onPick, showMark = true }: PillSes
             {label}
           </span>
         </div>
-        <div className="text-[10px] truncate mt-0.5 text-muted-foreground/70">
-          {wsName}
+        {/* What its agent said at the end of its turn, and the size of your part (docs/chat-status-lines.md). */}
+        <ChatStatusLine status={session.turnStatus} className="mt-0.5" />
+        <div className="flex min-w-0 items-center gap-2 mt-0.5 text-[10px] text-muted-foreground/70">
+          <span className="min-w-0 truncate">{wsName}</span>
+          <ChatAskSize status={session.turnStatus} />
         </div>
       </div>
     </MenuAction>

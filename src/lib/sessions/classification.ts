@@ -4,7 +4,8 @@ import { isSessionUnread } from '@/lib/utils/session-sort';
 export type BucketId = 'needsApproval' | 'unread' | 'waiting' | 'working';
 
 /** One tab's fields that decide its bucket. A chat's tabs are summed up in chat-rollup.ts. */
-export type ClassifiableSession = Pick<ChatSessionRecord, 'id' | 'surfaceKind' | 'lastOutcomeEventAt' | 'unreadMarkerAt' | 'lastViewedAt'> & { answerReturnedAt?: string | null };
+export type ClassifiableSession = Pick<ChatSessionRecord, 'id' | 'surfaceKind' | 'lastOutcomeEventAt' | 'unreadMarkerAt' | 'lastViewedAt'>
+  & Parameters<typeof isSessionUnread>[0];
 
 // Each session lives in exactly one bucket. Priority order (resolves
 // overlaps) is encoded here, NOT in BUCKET_ORDER — visual order and
@@ -47,6 +48,12 @@ export function classifySession(
   // above: it comes back the moment it needs you, works again, or you write
   // in it, and its starter's Started chats and Recent always list it.
   if (session.answerReturnedAt) return null;
+
+  // Nor does a chat a schedule started once its run is done: it's the
+  // schedule's record, read from the schedule's Recent runs, so a pile of
+  // them never builds up here (isSessionUnread). It still shows while it
+  // runs or asks you something, above.
+  if (session.createdByRunId) return null;
 
   return 'waiting';
 }

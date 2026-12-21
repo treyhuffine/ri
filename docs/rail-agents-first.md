@@ -32,7 +32,7 @@ So there's one state vocabulary for every conversation, the same colors and shap
 
 When chats are hidden, hovering the agent's header opens its chat chooser beside the rail, using the same full-height flyout as Apps. The header stays at the top while long chat lists scroll beneath it. Selecting a chat opens it without expanding the list. Inactive chats, their Show toggle and each chat's menu work the same as in the expanded list. Right arrow on the agent's name enters the chooser from the keyboard. See [rail.md](rail.md) for timing and dismissal rules.
 
-**Needs you** (the group at the top, formerly Unread) lists everything that wants you across agents: agents first, then executions, the same order as the tree. The header's Unread and Needs approval pills and the collapsed rail's Agents badge count agents the same way, through `useAgentAttention`, so they always agree with each other and with the agent's own row.
+**No Unread list in the rail** (since 2026-12-21, PR #185). The group at the top (Needs you, formerly Unread) and the agents-only rail's Unread row duplicated the header's pills, which are the one list of what wants you, visible from every view. Their only extra was the chats scheduled runs start, and those are the schedule's record now, read from its Recent runs, never unread (`isSessionUnread`). The status line and size chip they showed moved into the header's lists and Board. The header's Unread and Needs approval pills and the collapsed rail's Agents badge count agents through `useAgentAttention`, so they agree with each other and with the agent's own row.
 
 Opening an agent marks its main chat read (`HarnessChat` does on mount), and the rail's cache updates at once (`useMarkSessionRead` patches `mainChats` too), so its "New reply" clears as soon as you look.
 
@@ -47,7 +47,7 @@ What changes, all in the client (`railStyle` `agentsOnly`, no schema):
 - **No chats under the agents.** No thread rows, no Show chats toggle, no folded "N executions" line. Clicking an agent always opens it.
 - **Each agent's dot, bold name and line are its own**, as in agents first: its main chat's state.
 - **Its chats count at the row's end** (added 2026-10-31): amber for the ones that need you (waiting on you or unread, pulsing while one is blocked on you), green for the ones working, in the header's colors. The header's pills count every chat. These say which agent's, which a glance at a row of agents couldn't. Inactive chats don't count. The counts give way to the row's actions on hover and open no tooltip (rows open none, 0afe117d). Screen readers get them as words ("2 chats need you, 1 working").
-- **Unread under the pins** (since 2026-11-03), one row with a count (`UnreadRow`). A list of every waiting chat under the pins crowded the agents, so it's a row like Apps: resting on it peeks the chats beside the rail, and a click holds them. Chats only, since the agents say what they want on their own rows. The count is the active chats, and inactive ones wait behind the flyout's fold. Each chat shows its status line when its agent set one: what it needs and how long your part takes ([chat-status-lines.md](chat-status-lines.md)). Resting on a chat there shows its latest messages beside the flyout, the same preview as the wide rail's rows, and moving onto the preview holds the flyout. One filter in the flyout's header narrows it to one agent's chats, offering only the agents with a chat there. It stays set as you open chats, so you can work through one agent's in turn, even though opening one collapses the rail and remounts the row (`unread-agent-filter.ts`). It lets go once that agent has nothing left, and a reload clears it, since a narrowed list hides chats that want you. The row keeps counting every agent's.
+- **Unread under the pins** (2026-11-03 to 2026-12-21), one row with a count (`UnreadRow`) whose flyout listed the waiting chats with an agent filter. Retired with the rail's other Unread list, above.
 - **Agents | Recent stays** (back 2026-10-31, after a day without it showed coming back to Ri meant staring at the agents with no idea what was worked on lately). Recent lists every chat touched within the inactive threshold, whatever its status, archived included, newest first. Older ones fold behind "N inactive hidden" · Show, the one rule every list hides by. This applies in every rail style.
 - **Selecting chats to archive unfolds them under each agent** (back 2026-11-02, after the rail lost bulk archive along with its chat rows). It's the one time chats show under the agents here. The list header's Select chats to archive shows in every rail style, on both lists, and you select in the list you're on. A first try switched to Recent, which felt like being sent somewhere else and lost which agent each chat belonged to. See [rail.md](rail.md#selecting-chats-to-archive).
 - **Pins stay**, under the switch as in the other styles. A pin is the escape hatch for the chats you're hands-on with. Pin one from its header or from its row in Recent.
@@ -91,7 +91,6 @@ Not done: the collapsed strip itself. Its Agents button shows as active on any a
 ## Findings along the way
 
 - **Structured questions haven't reached any chat since mid-August.** The run-everything permission mode starts Claude with `--dangerously-skip-permissions`, and in that mode the question tool isn't available, so agents ask in plain text instead. In prod the last structured question was on 2026-08-12, from a chat in the same mode, so something changed after that, likely the Claude CLI or agentex. It affects executions and main chats alike. For the rail it means an agent's question usually arrives as a new reply, with the question in its preview line, and "waiting on you" comes mostly from permission prompts in the other modes. Worth its own fix.
-- **Needs you counts the Heartbeat chats, the header pills don't.** Scheduled runs are Needs Review candidates but not rail sessions. This predates the trial.
 - **The desktop app's activity** (`/api/desktop/activity`) still counts executions only. Its click targets open sessions, not agents, so agents there need a contract change.
 
 ## What to watch during the trial
@@ -99,7 +98,6 @@ Not done: the collapsed strip itself. Its Agents button shows as active on any a
 - Is the agent's voice line enough to decide whether to go in, or do you still open agents to check?
 - Is bold plus a dot the right strength for "the agent wants you", or too quiet?
 - Do three quiet executions hide something you reach for often?
-- With agents carrying their own state, does the Needs you group earn its space at the top?
 
 ## Retiring the switch
 

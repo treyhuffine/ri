@@ -87,6 +87,8 @@ interface UnreadableSession {
    * nothing since (docs/started-chats.md). Lists carry it, other reads don't.
    */
   answerReturnedAt?: string | null;
+  /** The schedule run that started this chat, when a schedule did. */
+  createdByRunId?: string | null;
 }
 
 /**
@@ -115,6 +117,13 @@ export function isSessionUnread(s: UnreadableSession): boolean {
   if (s.answerReturnedAt) {
     const read = Math.max(timestampEpoch(s.answerReturnedAt), timestampEpoch(s.lastViewedAt));
     return !!s.unreadMarkerAt && timestampEpoch(s.unreadMarkerAt) > read;
+  }
+  // A chat a schedule started is the schedule's record, not a conversation
+  // you're following, so a run finishing never makes it unread: its result
+  // is under the schedule's Recent runs, and runs never pile up as replies
+  // to read. Mark as unread still brings one back.
+  if (s.createdByRunId) {
+    return !!s.unreadMarkerAt && timestampEpoch(s.unreadMarkerAt) > timestampEpoch(s.lastViewedAt);
   }
   const activity = latestActivityAt(s);
   if (!activity) return false;

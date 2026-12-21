@@ -102,6 +102,14 @@ describe('sortSessionsHotnessDesc', () => {
 });
 
 describe('isSessionUnread', () => {
+  it('never counts a chat a schedule started as unread, unless you marked it', () => {
+    // Its result is under the schedule's Recent runs. Runs never pile up as replies to read.
+    const run = { createdByRunId: 'run-1', lastOutcomeEventAt: '2026-08-13T11:00:00.000Z', unreadMarkerAt: null, lastViewedAt: null };
+    expect(isSessionUnread(run)).toBe(false);
+    expect(isSessionUnread({ ...run, unreadMarkerAt: '2026-08-13T12:00:00.000Z', lastViewedAt: '2026-08-13T11:30:00.000Z' })).toBe(true);
+    expect(isSessionUnread({ ...run, unreadMarkerAt: '2026-08-13T12:00:00.000Z', lastViewedAt: '2026-08-13T12:30:00.000Z' })).toBe(false);
+  });
+
   it('stays keyed to agent output, not to activity', () => {
     // The whole reason `lastActivityAt` is a separate column: your own
     // typing bumps activity and must NOT make the chat unread.
