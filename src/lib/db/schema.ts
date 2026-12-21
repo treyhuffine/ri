@@ -2430,6 +2430,10 @@ export const chatSessions = sqliteTable(
     // until set, cleared when a new message reaches the chat. It never
     // changes whether the chat is read.
     turnStatus: text({ mode: 'json' }).$type<ChatTurnStatus>(),
+    // The plan event (chat_events.id) that was the agent's checklist when its
+    // work last finished. Progress shows nothing for it, and for a list that
+    // lasts the session leaves its steps behind (lib/executions/plan.ts, visiblePlan).
+    planClosedId: text(),
 
     // Rail sort key: "when did anything last happen here", human OR agent.
     //

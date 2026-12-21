@@ -124,3 +124,25 @@ it("replays nothing and says so from a cursor that isn't this chat's", async () 
   expect(ready.resumed).toBe(false);
   expect(events).toEqual([]);
 });
+
+it('delivers the current question with the idle edge, independent of the last plan edit', async () => {
+  const { openSessionFeed } = await import('./session-feed');
+  const { homeSink } = await import('@/lib/executor/home-sink');
+  const runtime: unknown[] = [];
+  const end = openSessionFeed(chat, null, (event, data) => { if (event === 'runtime') runtime.push(data); });
+  const question = { needsYou: true, at: '2026-12-18T09:00:00Z', effort: null, unblocks: null, line: 'Which file?' };
+  try {
+    homeSink.signal(chat, { type: 'running', running: true });
+    q.setChatTurnStatus(chat, question);
+    q.insertChatEvent({ sessionId: chat, role: 'system', source: 'system', content: 'plan', raw: { steps: [] } });
+    homeSink.signal(chat, { type: 'running', running: false });
+    expect(runtime.at(-1)).toEqual({ running: false, needsYou: true });
+    expect(q.chatTurnState(chat, false)).toEqual(runtime.at(-1));
+
+    homeSink.signal(chat, { type: 'own_turn_started' });
+    homeSink.signal(chat, { type: 'running', running: true });
+    expect(q.getChatSession(chat)?.turnStatus).toBeNull();
+    homeSink.signal(chat, { type: 'running', running: false });
+    expect(runtime.at(-1)).toEqual({ running: false, needsYou: false });
+  } finally { end(); }
+});

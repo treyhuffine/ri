@@ -212,11 +212,48 @@ export function liveTaskIds(events: readonly ChatEventRecord[]): string[] {
   return [...state].filter(([, live]) => live).map(([id]) => id);
 }
 
+/** The plan box's states in the gallery: what the agent is doing in each, as its chat would report it. */
+export const PLAN_STATES = {
+  plan: { running: false, needsYou: false },
+  'plan-working': { running: true, needsYou: null },
+  'plan-needs-you': { running: false, needsYou: true },
+  'plan-stopped': { running: false, needsYou: null },
+  background: { running: false, needsYou: false },
+  timer: { running: false, needsYou: false },
+} as const satisfies Record<string, { running: boolean; needsYou: boolean | null }>;
+
+export function planState(example: string, state: string): { running: boolean; needsYou: boolean | null } | null {
+  return example === 'activity' && Object.hasOwn(PLAN_STATES, state) ? PLAN_STATES[state as keyof typeof PLAN_STATES] : null;
+}
+
+/** Progress on its own, before the agent starts any background work. */
+export function planInProgress(state: string): ChatEventRecord[] {
+  const kept = planWork().filter((row) => ['plan-ask', 'plan-1', 'plan-found', 'plan-2', 'plan-3'].includes(row.id));
+  if (state === 'plan-working') return kept;
+  const when = new Date(Date.now() - 2 * 60_000).toISOString();
+  const content = state === 'plan-needs-you'
+    ? 'Should all-day events stay on their original date when you change time zones?'
+    : 'I hit the usage limit before I could run the tests. I can pick this up after 6 PM.';
+  return [...kept, event('agent', { id: 'plan-paused', content, createdAt: when, updatedAt: when })];
+}
+
+/** An agent that set itself a timer and comes back when it ends. */
+export function timerWork(): ChatEventRecord[] {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const at = (minutes: number, source: string, input: Partial<ChatEventRecord>) => event(source, { createdAt: ago(minutes), updatedAt: ago(minutes), ...input });
+  const description = 'Wait about 9 minutes, then check staging';
+  return [
+    at(5, 'user', { id: 'timer-ask', role: 'user', content: 'Deploy it to staging and make sure it comes up.' }),
+    at(3, 'tool_call', { id: 'timer-call', toolName: 'Bash', externalToolCallId: 'timer-call-id', toolInput: { command: 'sleep 540', description, run_in_background: true } }),
+    at(3, 'tool_result', { id: 'timer-result', role: 'tool', externalToolCallId: 'timer-call-id', content: 'Command running in background with ID: timer' }),
+    at(3, 'system', { id: 'timer-start', role: 'system', content: 'background_task', raw: { type: 'background_task', phase: 'started', taskId: 'timer', taskType: 'process', toolUseId: 'timer-call-id', description, status: 'running', parentTaskId: null, backgrounded: true } }),
+    at(2, 'agent', { id: 'timer-reply', content: 'The deploy is running. I\'ll check staging when it should be up.' }),
+  ];
+}
+
 /**
  * The plan box's own example: the agent fixed a bug, opened a PR, and ended
- * its turn while two review subagents work for "Review the fix" and the
- * preview server keeps running. The plan was written as it went, so each
- * reviewer belongs to the step that was under way when it started.
+ * its turn while two review subagents and the preview server keep running.
  */
 export function planWork(): ChatEventRecord[] {
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();

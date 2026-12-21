@@ -278,7 +278,7 @@ function parseEvent(chatSessionId: string, event: StreamEvent): CreateChatEventI
       };
     }
     // The agent's plan (agentex 0.0.57+). A system row the transcript skips:
-    // the plan box at the end of the chat reads it (lib/executions/plan.ts).
+    // Progress above the message box reads it (lib/executions/plan.ts).
     case 'plan':
       return {
         ...base,

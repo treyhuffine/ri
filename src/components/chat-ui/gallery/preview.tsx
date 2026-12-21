@@ -70,7 +70,7 @@ import { ModelMenuPreview } from './model-menu-preview';
 import { galleryExample, type ChatUiExampleId } from './catalog';
 
 declare const __GALLERY_EXAMPLE__: ChatUiExampleId;
-import { CHAT_ID, DRAFT_ID, event, HANDOFF_EARLIER_ID, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState } from './fixtures';
+import { CHAT_ID, DRAFT_ID, event, HANDOFF_EARLIER_ID, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState, planState } from './fixtures';
 import { fixtureConfig as config, fixtureQueryClient as client, fixtureRuntime as runtime } from './fixture-client';
 
 document.documentElement.classList.toggle('dark', config.theme === 'dark');
@@ -733,8 +733,8 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'html' && <HtmlPreviewLink sessionId={CHAT_ID} path="review-plan.html">An interactive plan for the Friday review</HtmlPreviewLink>}
     {__GALLERY_EXAMPLE__ === 'handoffs' && <Handoffs />}
     {__GALLERY_EXAMPLE__ === 'new-messages' && <NewMessagesExample />}
-    {__GALLERY_EXAMPLE__ === 'activity' && (config.state === 'background' || config.state === 'plan') && <BackgroundActivityExample />}
-    {__GALLERY_EXAMPLE__ === 'activity' && config.state !== 'background' && config.state !== 'plan' && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
+    {planState(__GALLERY_EXAMPLE__, config.state) && <BackgroundActivityExample />}
+    {__GALLERY_EXAMPLE__ === 'activity' && !planState(__GALLERY_EXAMPLE__, config.state) && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
     {__GALLERY_EXAMPLE__ === 'connected-app' && <div className="h-[580px]"><ConnectedCompanion chatId={CHAT_ID}>{() => <div className="p-2"><p className="text-sm text-muted-foreground">The estimate is $960 for eight hours. Try changing the hours in the app.</p><ConnectedView captureId={DRAFT_ID} chatId={CHAT_ID} /></div>}</ConnectedCompanion></div>}
     {runtime.logs.length > 0 && <Card padding="md" className="mt-6 space-y-1" aria-live="polite" key={`log-${revision}`}><p className="font-medium text-foreground">In this example</p>{runtime.logs.map((line, index) => <p key={index}>{line}</p>)}</Card>}
   </div>;
@@ -743,15 +743,12 @@ function Example() {
 const root = document.getElementById('root')!;
 createRoot(root).render(<QueryClientProvider client={client}><ThemeProvider attribute="class" forcedTheme={config.theme} enableSystem={false}><TipProvider><ConfirmProvider><ArtifactPreviewProvider><ChatCapabilities.Provider value={{ deliveryReceipts: false }}><Example /></ChatCapabilities.Provider></ArtifactPreviewProvider></ConfirmProvider></TipProvider></ThemeProvider></QueryClientProvider>);
 
-/**
- * Work the agent left running, through the real transcript and plan box: the
- * feed keeps to the agent, the commands end on the rows that started them,
- * the subagent's steps stay inside it, and the box at the end says where the
- * work stands. "Work left running" has no plan; "Plan with subagents" does.
- */
+/** Progress stays below the scrolling transcript, as it does in a chat. */
 function BackgroundActivityExample() {
   const { data: events } = useSessionEvents(CHAT_ID);
+  const running = !!planState(__GALLERY_EXAMPLE__, config.state)?.running;
   return <div className="flex h-[560px] flex-col rounded-xl border border-border">
-    <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} after={<PlanBox sessionId={CHAT_ID} isRunning={false} />} />
+    <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={running} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} />
+    <PlanBox sessionId={CHAT_ID} isRunning={running} />
   </div>;
 }

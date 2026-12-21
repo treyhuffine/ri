@@ -16,6 +16,7 @@
  */
 
 import { APP_NAME } from '@/constants/app';
+import { readableTaskName } from '@/lib/executor/background-task-event';
 
 export type ToolGlyph =
   | 'read'
@@ -248,8 +249,10 @@ export function describeToolCall(toolName: string | null | undefined, input: unk
       return { glyph: 'task', verb: 'Subagent', target: str(o.description) ?? str(o.subagent_type), kind: 'subagent' };
     // Codex's equivalent. `message` is an encrypted blob, so the task name is
     // the only human-readable handle it gives us.
-    case 'spawn_agent':
-      return { glyph: 'task', verb: 'Subagent', target: str(o.task_name), kind: 'subagent' };
+    case 'spawn_agent': {
+      const name = str(o.task_name);
+      return { glyph: 'task', verb: 'Subagent', target: name && readableTaskName(name), kind: 'subagent' };
+    }
     case 'AskUserQuestion':
       return { glyph: 'question', verb: 'Ask', kind: 'other' };
 

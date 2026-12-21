@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePlan, isPlanRow, planIsOpen, planSnapshots, planSummary, stepForWork, type PlanSnapshot } from './plan';
+import { decodePlan, isPlanRow, planIsOpen, planProgress, visiblePlan, type PlanSnapshot } from './plan';
 
 const steps = (under: number, titles = ['Find it', 'Fix it', 'Review it', 'Hand it over']) =>
   titles.map((title, i) => ({ id: String(i + 1), title, activeTitle: null, status: (i < under ? 'completed' : i === under ? 'in_progress' : 'pending') as 'completed' | 'in_progress' | 'pending' }));
@@ -20,82 +20,70 @@ describe('decodePlan', () => {
   it('is null for anything that holds no plan', () => {
     expect(decodePlan(null)).toBeNull();
     expect(decodePlan({ type: 'background_task' })).toBeNull();
+    expect(isPlanRow({ source: 'system', content: 'plan' })).toBe(true);
+    expect(isPlanRow({ source: 'system', content: 'background_task' })).toBe(false);
   });
 });
 
-describe('planSnapshots', () => {
-  it('keeps plan rows only, oldest first', () => {
-    const rows = [
-      { source: 'system', content: 'plan', createdAt: '2026-12-08T10:02:00Z', raw: { steps: steps(2) } },
-      { source: 'system', content: 'background_task', createdAt: '2026-12-08T10:01:00Z', raw: { steps: steps(0) } },
-      { source: 'system', content: 'plan', createdAt: '2026-12-08T10:00:00Z', raw: { steps: steps(0) } },
-    ];
-    expect(planSnapshots(rows).map((s) => s.at)).toEqual(['2026-12-08T10:00:00Z', '2026-12-08T10:02:00Z']);
-    expect(isPlanRow(rows[1]!)).toBe(false);
+describe('visiblePlan', () => {
+  const step = (id: string, title: string, status: 'pending' | 'in_progress' | 'completed' | 'cancelled') => ({ id, title, activeTitle: null, status });
+  const latest = (id: string, list: ReturnType<typeof step>[]) => ({ id, at: '2026-12-08T10:00:00Z', steps: list, explanation: null });
+  const firstWork = [step('1', 'Find it', 'completed'), step('2', 'Fix it', 'completed'), step('3', 'Hand it over', 'completed')];
+  const titles = (plan: ReturnType<typeof visiblePlan>) => plan?.steps.map((s) => `${s.title}: ${s.status}`) ?? null;
+
+  it('is the latest checklist while no work has finished', () => {
+    for (const lastsSession of [true, false]) {
+      expect(visiblePlan(latest('p1', steps(1)), null, lastsSession)?.steps).toEqual(steps(1));
+      expect(visiblePlan(null, null, lastsSession)).toBeNull();
+    }
+  });
+
+  it('is nothing once finished work closed the latest checklist, forgotten steps included', () => {
+    const forgotten = [...firstWork.slice(0, 2), step('3', 'Hand it over', 'in_progress')];
+    for (const lastsSession of [true, false]) {
+      expect(visiblePlan(latest('p1', forgotten), { id: 'p1', steps: forgotten }, lastsSession)).toBeNull();
+    }
+  });
+
+  describe('a list that lasts the session (Claude)', () => {
+    it("leaves earlier work's steps behind, which new work's checklist carries along", () => {
+      const next = [...firstWork, step('4', 'Update the docs', 'in_progress')];
+      expect(visiblePlan(latest('p2', next), { id: 'p1', steps: firstWork }, true)?.steps).toEqual([step('4', 'Update the docs', 'in_progress')]);
+    });
+
+    it('keeps an earlier step the new work changed, and leaves a forgotten one behind', () => {
+      const closed = [step('1', 'Find it', 'completed'), step('2', 'Hand it over', 'in_progress')];
+      expect(visiblePlan(latest('p2', [...closed, step('3', 'Rename it', 'pending')]), { id: 'p1', steps: closed }, true)?.steps)
+        .toEqual([step('3', 'Rename it', 'pending')]);
+      expect(visiblePlan(latest('p3', [closed[0]!, step('2', 'Hand it over', 'completed'), step('3', 'Rename it', 'in_progress')]), { id: 'p1', steps: closed }, true)?.steps)
+        .toEqual([step('2', 'Hand it over', 'completed'), step('3', 'Rename it', 'in_progress')]);
+    });
+
+    it('is nothing when the new version holds only what finished work left', () => {
+      expect(visiblePlan(latest('p2', firstWork), { id: 'p1', steps: firstWork }, true)).toBeNull();
+    });
+  });
+
+  it('shows a list rewritten whole (Codex, OpenCode) as written, though new work repeats the same steps', () => {
+    // Numbered by position, so a step finished again looks just like last time's.
+    const closed = { id: 'p1', steps: firstWork };
+    const again = (done: number) => latest(`p${done + 2}`, firstWork.map((s, i) => ({ ...s, status: i < done ? 'completed' as const : i === done ? 'in_progress' as const : 'pending' as const })));
+    expect(titles(visiblePlan(again(0), closed, false))).toEqual(['Find it: in_progress', 'Fix it: pending', 'Hand it over: pending']);
+    expect(titles(visiblePlan(again(1), closed, false))).toEqual(['Find it: completed', 'Fix it: in_progress', 'Hand it over: pending']);
+    expect(titles(visiblePlan(again(2), closed, false))).toEqual(['Find it: completed', 'Fix it: completed', 'Hand it over: in_progress']);
   });
 });
 
-describe('planIsOpen and planSummary', () => {
+describe('planIsOpen and planProgress', () => {
   it('is open while a step is to do or under way', () => {
     expect(planIsOpen(snapshot('t', 2))).toBe(true);
     expect(planIsOpen({ steps: steps(4) })).toBe(false);
     expect(planIsOpen(null)).toBe(false);
-    expect(planSummary(steps(2))).toBe('2 of 4 steps done');
-    expect(planSummary(steps(0, ['Only']))).toBe('0 of 1 step done');
-  });
-});
-
-describe('stepForWork', () => {
-  const history = [snapshot('2026-12-08T10:00:00Z', 1), snapshot('2026-12-08T10:05:00Z', 2), snapshot('2026-12-08T10:09:00Z', 3)];
-  const current = history.at(-1)!;
-
-  it('keeps work under the step that was under way when it started, after the agent moves on', () => {
-    expect(stepForWork(history, '2026-12-08T10:06:00Z', current)).toBe('3');
   });
 
-  it('falls back to the step under way now when the plan came after the work', () => {
-    expect(stepForWork(history, '2026-12-08T09:00:00Z', current)).toBe('4');
-    expect(stepForWork(history, undefined, current)).toBe('4');
-  });
-
-  it('follows the step by title when positional ids shift under it', () => {
-    // Codex and OpenCode number steps by position. The agent inserted a step above the review.
-    const before: PlanSnapshot = { at: '2026-12-08T10:00:00Z', explanation: null, steps: [
-      { id: '1', title: 'Fix it', activeTitle: null, status: 'completed' },
-      { id: '2', title: 'Review the fix', activeTitle: null, status: 'in_progress' },
-      { id: '3', title: 'Hand it over', activeTitle: null, status: 'pending' },
-    ] };
-    const after: PlanSnapshot = { at: '2026-12-08T10:10:00Z', explanation: null, steps: [
-      { id: '1', title: 'Fix it', activeTitle: null, status: 'completed' },
-      { id: '2', title: 'Fix the week view too', activeTitle: null, status: 'in_progress' },
-      { id: '3', title: 'Review the fix', activeTitle: null, status: 'in_progress' },
-      { id: '4', title: 'Hand it over', activeTitle: null, status: 'pending' },
-    ] };
-    expect(stepForWork([before, after], '2026-12-08T10:05:00Z', after)).toBe('3');
-  });
-
-  it('keeps a renamed step by its stable id', () => {
-    const before: PlanSnapshot = { at: '2026-12-08T10:00:00Z', explanation: null, steps: [{ id: '7', title: 'Review', activeTitle: null, status: 'in_progress' }] };
-    const after: PlanSnapshot = { at: '2026-12-08T10:10:00Z', explanation: null, steps: [{ id: '7', title: 'Review the fix carefully', activeTitle: null, status: 'in_progress' }] };
-    expect(stepForWork([before, after], '2026-12-08T10:05:00Z', after)).toBe('7');
-  });
-
-  it('leaves work unclaimed when the agent drops its numbered step, not under the step that moved up', () => {
-    // Codex and OpenCode number by position: removing "Review the fix" makes "Hand it over" step 2.
-    const before: PlanSnapshot = { at: '2026-12-08T10:00:00Z', explanation: null, steps: [
-      { id: '1', title: 'Fix it', activeTitle: null, status: 'completed' },
-      { id: '2', title: 'Review the fix', activeTitle: null, status: 'in_progress' },
-      { id: '3', title: 'Hand it over', activeTitle: null, status: 'pending' },
-    ] };
-    const after: PlanSnapshot = { at: '2026-12-08T10:10:00Z', explanation: null, steps: [
-      { id: '1', title: 'Fix it', activeTitle: null, status: 'completed' },
-      { id: '2', title: 'Hand it over', activeTitle: null, status: 'in_progress' },
-    ] };
-    expect(stepForWork([before, after], '2026-12-08T10:05:00Z', after)).toBeNull();
-  });
-
-  it('is null when no step is under way', () => {
-    const done = { at: 't', steps: steps(4), explanation: null };
-    expect(stepForWork([done], '2026-12-08T10:06:00Z', done)).toBeNull();
+  it('counts the steps the plan still has', () => {
+    expect(planProgress(steps(0).slice(0, 1))).toBe('0 of 1 step done');
+    expect(planProgress(steps(2))).toBe('2 of 4 steps done');
+    expect(planProgress([...steps(1), { id: '5', title: 'Dropped', activeTitle: null, status: 'cancelled' }])).toBe('1 of 4 steps done');
   });
 });

@@ -94,9 +94,13 @@ describe('turn liveness from the provider stream', () => {
       const before = Date.now();
       await persistStreamEvent('chat-1', turnStart('resume'), noopWriter);
       await persistStreamEvent('chat-1', turnEnd(), noopWriter);
+      // Replayed starts cannot clear a later status. Only a live resume does.
+      expect(signals.some(s => s.type === 'own_turn_started')).toBe(false);
       const own = signals.filter((s) => s.type === 'own_turn_ended');
       expect(own).toEqual([{ type: 'own_turn_ended', turnId: 't1', startedAt: expect.any(String), reason: 'result' }]);
       expect(Date.parse((own[0] as { startedAt: string }).startedAt)).toBeGreaterThanOrEqual(before);
+      await persistStreamEvent('chat-1', turnStart('resume'), noopWriter, { trackBackgroundTaskRuntime: true });
+      expect(signals.filter(s => s.type === 'own_turn_started')).toHaveLength(1);
     } finally {
       spy.mockRestore();
     }

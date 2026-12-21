@@ -13,6 +13,7 @@
  * see the running flag flip.
  */
 
+import type { BackgroundTaskFacts } from '@/lib/executor/background-task-event';
 import type { AgentSession, RuntimeCommandInventory } from '@agentex/agent';
 import type { PermissionMode } from '@/db/types';
 import type { HarnessId } from '@/lib/harness/registry';
@@ -77,6 +78,12 @@ export interface RunnerState {
   /** Active provider-neutral background task ids, grouped by chat session. */
   backgroundTasks: Map<string, Set<string>>;
   /**
+   * What each of those tasks is, as its records have said so far. Kept beside
+   * the ids so counting them for the rail never reads a chat's events: one
+   * chat can hold hundreds of megabytes of task records.
+   */
+  backgroundTaskFacts: Map<string, Map<string, BackgroundTaskFacts>>;
+  /**
    * Chat sessions whose provider reports a turn currently open.
    *
    * Distinct from `inflightCount`, which only counts turns *we* dispatched.
@@ -139,6 +146,7 @@ function initState(): RunnerState {
     interruptGenerations: existing.interruptGenerations ?? new Map(),
     nextDispatchGeneration: typeof existing.nextDispatchGeneration === 'number' ? existing.nextDispatchGeneration : 0,
     backgroundTasks: existing.backgroundTasks ?? new Map(),
+    backgroundTaskFacts: existing.backgroundTaskFacts ?? new Map(),
     openStreamTurns: existing.openStreamTurns ?? new Set(),
     sessionInventories: existing.sessionInventories ?? new Map(),
     pendingRecycles: existing.pendingRecycles ?? new Set(),
@@ -173,6 +181,11 @@ export function hasBackgroundTasks(chatSessionId: string): boolean {
 
 export function listBackgroundTaskIds(chatSessionId: string): string[] {
   return Array.from(runnerState.backgroundTasks.get(chatSessionId) ?? []);
+}
+
+/** What the chat's active tasks are. A task missing here hasn't been described to this process. */
+export function backgroundTaskFacts(chatSessionId: string): ReadonlyMap<string, BackgroundTaskFacts> {
+  return runnerState.backgroundTaskFacts.get(chatSessionId) ?? new Map();
 }
 
 /**

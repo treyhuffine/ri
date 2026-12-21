@@ -15,6 +15,7 @@ import type {
   WorkerReportedState,
 } from '@/db/types';
 import type { PendingInput } from '@/lib/runner/pending';
+import type { BackgroundTaskFacts } from '@/lib/executor/background-task-event';
 import type { InputFile, RunnerSignal, SessionSpec } from '@/lib/runner/types';
 
 /**
@@ -287,6 +288,8 @@ export interface WorkerLive {
   running: string[];
   pending: PendingInput[];
   backgroundTasks: Record<string, string[]>;
+  /** Current classification only. Older workers report just the live ids. */
+  backgroundTaskFacts?: Record<string, Record<string, BackgroundTaskFacts>>;
   /** The placement generation of each chat named above, which the home checks is still this device's. */
   generations?: Record<string, number | null>;
 }

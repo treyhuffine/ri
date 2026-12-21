@@ -48,6 +48,9 @@ const body = z.object({
       producingRuns: z.record(z.string(), z.string().nullable()).optional(),
       pending: z.array(z.object({ requestId: z.string(), sessionId: z.string() }).passthrough()).max(1000),
       backgroundTasks: z.record(z.string(), z.array(z.string())),
+      backgroundTaskFacts: z.record(z.string(), z.record(z.string(), z.object({
+        taskType: z.string().nullable(), parentTaskId: z.string().nullable(), backgrounded: z.boolean().nullable(),
+      }))).optional(),
       generations: z.record(z.string(), z.number().int().nullable()).optional(),
     })
     .optional(),
@@ -78,6 +81,7 @@ function ownLive(deviceId: string, live: z.infer<typeof body>['live'] & object):
     producingRuns: Object.fromEntries(Object.entries(live.producingRuns ?? {}).filter(([chat, runId]) => ours(chat) && (!runId || sendForRun(deviceId, chat, runId)))),
     pending: (live.pending as unknown as WorkerLiveSnapshot['pending']).filter((p) => ours(p.sessionId)),
     backgroundTasks: Object.fromEntries(Object.entries(live.backgroundTasks).filter(([chat]) => ours(chat))),
+    backgroundTaskFacts: Object.fromEntries(Object.entries(live.backgroundTaskFacts ?? {}).filter(([chat]) => ours(chat))),
   };
 }
 
