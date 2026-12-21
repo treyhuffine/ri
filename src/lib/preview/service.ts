@@ -37,11 +37,11 @@ import {
 } from '@/lib/db/queries';
 import type { ExecutionRecord, WorkspaceRecord, PreviewTargetRecord, PreviewUrl } from '@/db/types';
 import { getSupervisor, type PreviewStatus, type PreviewProcessRecord } from './supervisor';
-import { allocatePort, isPortListening } from './net';
+import { allocatePort, confirmListening, isPortListening } from './net';
 import { previewName as buildPreviewName } from './preview-name';
 import { readPreviewSettings } from './settings';
 import { getProvider, tryGetProvider, listProviders, PreviewProviderError } from './providers';
-import { beamdClose } from './beamd/cli';
+import { closeOwnedTunnel } from './beamd/ownership';
 
 export class PreviewServiceError extends Error {
   readonly code: string;
@@ -190,12 +190,7 @@ async function getOrCreateTarget(
   service: string | null,
 ): Promise<PreviewTargetRecord> {
   let target = getPreviewTarget(ctx.execution.id, service);
-  if (target) {
-    // Backfill a port for legacy/partial rows.
-    if (target.port == null) {
-      target = updatePreviewTarget(target.id, { port: await allocatePort() }) ?? target;
-    }
-  } else {
+  if (!target) {
     const port = await allocatePort();
     try {
       target = createPreviewTarget({
@@ -213,6 +208,14 @@ async function getOrCreateTarget(
       target = getPreviewTarget(ctx.execution.id, service);
       if (!target) throw err;
     }
+  }
+  // Handoffs reserve the target before they need a port. Concurrent first
+  // opens must all use the port the first opener persisted while we awaited.
+  if (target.port == null) {
+    const port = await allocatePort();
+    target = getPreviewTargetById(target.id);
+    if (!target) throw new PreviewServiceError('not_found', 'Preview no longer available.', 404);
+    if (target.port == null) target = updatePreviewTarget(target.id, { port }) ?? target;
   }
   return ensureFreeStablePort(target);
 }
@@ -235,10 +238,34 @@ async function ensureFreeStablePort(target: PreviewTargetRecord): Promise<Previe
   if (target.port == null) return target;
   // Our own running server legitimately holds the port — leave it.
   if (getSupervisor().isListening(target.id)) return target;
-  if (!(await isPortListening(target.port))) return target;
+  if (!(await isPortListening(target.port)) || getSupervisor().getPort(target.id) === target.port) return target;
   const fresh = await allocatePort();
   return updatePreviewTarget(target.id, { port: fresh }) ?? target;
 }
+
+/** A git chat records a path even in live mode. During provisioning the
+ * path can be empty. Falling back to the agent folder would run other code. */
+function checkPreviewFolder(ctx: WorktreeContext) {
+  const { execution, workspace, cwd } = ctx;
+  if (execution.status === 'archived' || workspace.status !== 'active') {
+    throw new PreviewServiceError('archived', 'Reopen the original chat and agent to start this preview.', 409);
+  }
+  if ((workspace.isGit && !execution.worktreePath) || execution.setupError) {
+    throw new PreviewServiceError('setup', 'The chat folder is not ready. Check setup in the original chat.', 409);
+  }
+  if (!fs.statSync(/* turbopackIgnore: true */ cwd, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new PreviewServiceError('missing_folder', 'The original preview folder is no longer available.', 404);
+  }
+}
+
+/**
+ * How long a running preview's port may stay silent on an explicit open
+ * before Ri restarts it. A watcher can outlive its web server, and then the
+ * port never answers again. A dev server reloading after an edit or a config
+ * change goes quiet for a few seconds and comes back, and restarting it then
+ * would throw away a reload in progress. A healthy server answers at once.
+ */
+const STALE_LISTENER_GRACE_MS = 8_000;
 
 /** Does the execution have a manual preview URL for this service? */
 function executionHasManualUrl(execution: ExecutionRecord, service: string | null): boolean {
@@ -262,12 +289,16 @@ async function ensureServerListening(
   target: PreviewTargetRecord,
 ): Promise<PreviewProcessRecord> {
   const sup = getSupervisor();
+  checkPreviewFolder(ctx);
   const current = sup.status(target.id);
   if (current && (current.status === 'running' || current.status === 'starting')) {
     if (current.status === 'starting') {
       return (await sup.awaitListening(target.id)) ?? current;
     }
-    return current;
+    // On an explicit open, give a reload time to finish before restarting
+    // only our own stale process (`STALE_LISTENER_GRACE_MS`).
+    if (current.port && await confirmListening([current.port], { timeoutMs: STALE_LISTENER_GRACE_MS })) return current;
+    if (sup.status(target.id)?.pid === current.pid) await sup.stop(target.id);
   }
 
   const command = resolveStartCommand(ctx.workspace);
@@ -283,6 +314,12 @@ async function ensureServerListening(
     throw new PreviewServiceError('no_port', 'No port assigned for this preview.', 500);
   }
 
+  // Port allocation and checking the old listener yield to archive and move.
+  const now = loadContext(ctx.execution.id);
+  checkPreviewFolder(now);
+  if (now.elsewhere || now.cwd !== ctx.cwd || resolveStartCommand(now.workspace) !== command) {
+    throw new PreviewServiceError('changed', 'The preview changed. Open it again from the chat.', 409);
+  }
   await sup.start({ key: target.id, command, cwd: ctx.cwd, port: target.port });
   const settled = await sup.awaitListening(target.id);
   return settled ?? sup.status(target.id)!;
@@ -392,7 +429,7 @@ export async function resolvePreview(
     return snapshotFromRecord(
       ctx, target, getSupervisor().status(target.id), remoteInfo, null,
       remoteInfo.id === 'localhost'
-        ? { code: 'no_remote_provider', message: 'No remote provider is configured.', hint: 'Choose a remote provider (e.g. Beam) in preview settings.' }
+        ? { code: 'no_remote_provider', message: 'No remote provider is configured.', hint: 'Choose a remote provider such as Beamd in preview settings or open the preview on the computer running it.' }
         : { code: 'unknown_provider', message: `Remote provider "${remoteInfo.id}" is not available.` },
     );
   }
@@ -505,8 +542,9 @@ export async function stopPreview(executionId: string, service: string | null = 
     : [getPreviewTarget(executionId, service)].filter((t): t is PreviewTargetRecord => !!t);
   const cwd = safeWorktreeCwd(executionId);
   for (const t of targets) {
+    const port = sup.getPort(t.id) ?? t.port;
     await sup.stop(t.id);
-    await closeRemoteTunnel(t.previewName, cwd);
+    await closeRemoteTunnel(t.previewName, port, cwd);
   }
 }
 
@@ -524,17 +562,14 @@ function safeWorktreeCwd(executionId: string): string | undefined {
   }
 }
 
-/**
- * Close a dynamic remote tunnel by name (beamd). Best-effort + idempotent —
- * `beamd close` is a no-op if the machine isn't connected or the tunnel
- * doesn't exist, so we always just try (covers the case where the user
- * switched the active provider away before hitting Stop).
- */
-async function closeRemoteTunnel(previewName: string, cwd?: string): Promise<void> {
+/** A handoff can reserve a name without ever opening a tunnel. Never
+ * close another app's tunnel just because it has the same name. */
+async function closeRemoteTunnel(previewName: string, port: number | null, cwd?: string): Promise<void> {
+  if (!port) return;
   try {
-    await beamdClose(previewName, { cwd });
+    await closeOwnedTunnel(port, previewName, cwd);
   } catch {
-    // Idempotent — a dangling tunnel self-expires.
+    // Teardown is best effort if the provider is offline.
   }
 }
 
@@ -641,8 +676,9 @@ export async function idleEvictSweep(idleMinutes = DEFAULT_IDLE_MINUTES): Promis
     if (!target || target.pinned) continue; // pinned previews are kept warm intentionally
     const lastViewed = target.lastViewedAt ? Date.parse(target.lastViewedAt) : Date.parse(target.updatedAt);
     if (Number.isFinite(lastViewed) && lastViewed < cutoff) {
+      const port = sup.getPort(key) ?? target.port;
       await sup.stop(key);
-      await closeRemoteTunnel(target.previewName, safeWorktreeCwd(target.executionId));
+      await closeRemoteTunnel(target.previewName, port, safeWorktreeCwd(target.executionId));
       evicted++;
     }
   }

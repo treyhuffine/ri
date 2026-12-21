@@ -40,13 +40,32 @@ async function handleGET(
     }
 
     const dir = getAttachmentsDir();
-    const absolute = path.join(dir, fileName);
+    const absolute = path.join(/* turbopackIgnore: true */ dir, fileName);
 
     // Defense-in-depth: ensure the resolved path is still inside the
     // attachments dir after symlink / normalization resolution. The regex
     // above already blocks `/` and `..`, but belt-and-suspenders.
     if (path.relative(dir, absolute).startsWith('..')) {
       return Response.json({ error: 'Invalid filename' }, { status: 400 });
+    }
+
+    // Only an HTML upload saved on this handoff can opt into the same
+    // isolated document viewer as a chat artifact. Raw uploads stay inert.
+    const query = request.nextUrl.searchParams;
+    const handoff = query.get('handoff');
+    if (handoff !== null && query.get('download') !== '1') {
+      const { workResultActorFromRequest, workResultErrorResponse } = await import('@/lib/work-results/http');
+      const { getWorkResult } = await import('@/lib/db/queries');
+      const { HTML_FILE, htmlFilePreviewResponse, htmlPreviewTheme } = await import('@/lib/sessions/html-preview-response');
+      try {
+        const actor = workResultActorFromRequest(request);
+        const result = getWorkResult(handoff, actor.userId)?.result;
+        if (!HTML_FILE.test(fileName) || !result?.attachments?.some(file => file.fileName === fileName && file.mimeType === 'text/plain')
+            || !(await fs.lstat(/* turbopackIgnore: true */ absolute).catch(() => null))?.isFile()) {
+          return Response.json({ error: 'Preview unavailable' }, { status: 404 });
+        }
+        return await htmlFilePreviewResponse(request, absolute, htmlPreviewTheme(query.get('theme')));
+      } catch (error) { return workResultErrorResponse(error); }
     }
 
     const mime = /\.webm$/i.test(fileName) && request.nextUrl.searchParams.get('media') === 'video' ? 'video/webm' : resolveMime(null, fileName);

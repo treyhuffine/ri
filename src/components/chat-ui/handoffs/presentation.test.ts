@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkResultRecord, WorkResultAiReviewRecord, WorkResultDecisionRecord } from '@/db/types';
-import { callFeedbackText, dispositionLabel, handoffOpenLinks, handoffReviewLabel, prNumberFromUrl, refreshResultOperationEvent, resultEventId, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl } from './presentation';
+import { callFeedbackText, dispositionLabel, handoffOpenLinks, handoffReviewLabel, prNumberFromUrl, previewPageUrl, refreshResultOperationEvent, resultEventId, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl } from './presentation';
 
 const result = { codeRevision: null } as WorkResultRecord;
 const review = {
@@ -82,4 +82,14 @@ describe('handoff card helpers', () => {
     expect(prNumberFromUrl('https://github.com/a/b')).toBeNull();
     expect(callFeedbackText('Kept the migration')).toBe('About "Kept the migration": ');
   });
+});
+
+it('applies a saved page to the resolved preview only on its own origin', () => {
+  const base = 'https://demo.example.test';
+  expect(previewPageUrl(base, '/tasks?view=day#today')).toBe(base + '/tasks?view=day#today');
+  expect(previewPageUrl(base + '/manual')).toBe(base + '/manual');
+  expect(previewPageUrl(null, '/tasks')).toBeNull();
+  for (const path of ['//other.test', '/\\other.test', 'https://other.test', 'javascript:alert(1)']) {
+    expect(previewPageUrl(base, path)).toBeNull();
+  }
 });

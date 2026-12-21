@@ -306,6 +306,45 @@ describe('retention and evidence authority', () => {
     expect(fs.readFileSync(path.join(root, 'attachments', file.fileName), 'utf8')).toBe('feedback screenshot context');
   });
 
+  it('opens only HTML saved on the requested handoff as a sandboxed document', async () => {
+    const { GET } = await import('@/app/api/attachments/[fileName]/route');
+    const { NextRequest } = await import('next/server');
+    const html = '<button>Try it</button><script>document.title="Demo"</script>';
+    const { POST } = await import('@/app/api/attachments/route');
+    const form = new FormData();
+    form.append('file', new File([html], 'demo.html', { type: 'text/html' }));
+    const upload = await POST(new NextRequest('http://localhost/api/attachments', { method: 'POST', body: form }));
+    expect(upload.status).toBe(201);
+    const file = await upload.json();
+    expect(file.mimeType).toBe('text/plain');
+    const text = await saveAttachment({ data: Buffer.from(html), originalName: 'demo.txt', mimeType: 'text/plain' });
+    const { result } = createWorkResult(human, { requestId: 'demo', body: 'Test the app.', attachments: [file, text] });
+    const other = createWorkResult(human, { requestId: 'other', body: 'One more test.' }).result;
+    const serve = (fileName: string, query = '') => GET(new NextRequest('http://localhost/api/attachments/' + fileName + query), { params: Promise.resolve({ fileName }) });
+    const query = '?handoff=' + result.id;
+    expect((await serve(file.fileName, '?handoff=' + other.id)).status).toBe(404);
+    expect((await serve(text.fileName, query)).status).toBe(404);
+    const raw = await serve(file.fileName);
+    expect(raw.headers.get('content-type')).toMatch(/^text\/plain/);
+    expect(raw.headers.get('content-security-policy')).not.toContain('allow-scripts');
+    expect(await raw.text()).toBe(html);
+    const response = await serve(file.fileName, query);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toMatch(/^text\/html/);
+    const policy = response.headers.get('content-security-policy');
+    expect(policy).toContain('sandbox allow-scripts');
+    expect(policy).not.toContain('allow-same-origin');
+    expect(policy).toContain("connect-src 'none'");
+    expect(await response.text()).toContain(html);
+    const download = await serve(file.fileName, query + '&download=1');
+    expect(download.headers.get('content-disposition')).toContain('attachment');
+    expect(await download.text()).toBe(html);
+    const savedPath = path.join(root, 'attachments', file.fileName);
+    fs.unlinkSync(savedPath);
+    fs.symlinkSync(path.join(root, 'attachments', text.fileName), savedPath);
+    expect((await serve(file.fileName, query)).status).toBe(404);
+  });
+
   it('retains exact same-target findings, original file and preview context without its producing conversation', async () => {
     const { actor, session, execution } = agent();
     const file = await saveAttachment({ data: Buffer.from('selected original file'), originalName: 'selected.txt', mimeType: 'text/plain' });
