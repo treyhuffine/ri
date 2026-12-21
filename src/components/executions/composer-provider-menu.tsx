@@ -18,7 +18,7 @@ import {
   type ProviderId,
 } from '@/lib/harness/options';
 import type { EffortLevel } from '@/db/types';
-import { useHarnessModels } from '@/hooks/use-harness-models';
+import { useHarnessModels, useRefreshHarnessModels } from '@/hooks/use-harness-models';
 import {
   focusModelMenuOnOpen,
   ModelMenuContent,
@@ -120,6 +120,7 @@ export function ComposerProviderMenu({
   const defaultSelection = useDefaultSelection();
   const storageScope = useHomeStorageScope();
   const providers = useVisibleModelProviders(currentProvider, currentProviderOnly);
+  const refreshModels = useRefreshHarnessModels();
   const { models: currentModels } = useHarnessModels(currentProvider);
   const currentModel =
     currentModels.find((option) => option.id === model) ?? null;
@@ -265,6 +266,8 @@ export function ComposerProviderMenu({
           key={open ? 'open' : 'closed'}
           current={{ harness: currentProvider, label: fallbackLabel }}
           providers={providers}
+          onRefreshModels={refreshModels.mutate}
+          refreshingModels={refreshModels.isPending}
           pick={pick}
           effort={effort}
           speed={onSelectSpeed ? {

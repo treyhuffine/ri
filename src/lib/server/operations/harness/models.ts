@@ -2,7 +2,7 @@ import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 
 import { getAppRoot } from '@/lib/config/paths';
 import { ensureHarnessSettings, listRecentHarnessModelIds, upsertHarnessSettings } from '@/lib/db/queries';
-import { getHarnessModels, migrateLegacyAntigravitySettings, withBundledFallback } from '@/lib/harness/model-discovery';
+import { getHarnessModelsForDisplay, withBundledFallback } from '@/lib/harness/model-discovery';
 import { customModelOption, modelsForProvider, type ModelOption } from '@/lib/harness/options';
 import { isHarnessId } from '@/lib/harness/registry';
 import { reply, type OperationContext } from '@/lib/server/operation';
@@ -24,7 +24,7 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
   const refresh = url.searchParams.get('refresh') === 'true';
   const cwd = url.searchParams.get('cwd') || getAppRoot();
   const showCatalog = url.searchParams.get('scope') === 'catalog';
-  const discovery = await getHarnessModels(provider, { cwd, refresh });
+  const discovery = await getHarnessModelsForDisplay(provider, { cwd, refresh });
   // Discovery wins on everything the provider is authoritative about, but the
   // hint is picker copy, not provider data. A bundled hint answers "which of
   // these should I pick" ("latest · fast + cheap"); a provider description
@@ -63,9 +63,6 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     catalogById.set(id, customModelOption(id));
   }
   const catalog = [...catalogById.values()];
-  if (provider === 'antigravity' && discovery.source === 'provider') {
-    settings = migrateLegacyAntigravitySettings(catalog);
-  }
   const byId = new Map(catalog.map((model) => [model.id, model]));
   const models: ModelOption[] = catalog.map((model) => ({
     ...model,
@@ -88,6 +85,8 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
   const enabledModels = models.filter((model) => model.enabled && model.availability !== 'unavailable');
   return reply({
     source: discovery.source,
+    catalogObservedAt: discovery.observedAt,
+    catalogRefreshing: discovery.refreshing,
     customModelIds: settings.customModels,
     models: showCatalog
       ? models

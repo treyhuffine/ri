@@ -22,6 +22,7 @@ import {
   ChevronRight,
   MessageSquarePlus,
   Settings2,
+  RefreshCw,
   Zap,
 } from 'lucide-react';
 import {
@@ -129,6 +130,8 @@ export function ModelMenuContent({
   speed,
   disabled,
   onManageModels,
+  onRefreshModels,
+  refreshingModels,
   onOpenEffort,
   footer,
 }: {
@@ -149,6 +152,8 @@ export function ModelMenuContent({
   speed?: SpeedControl;
   disabled?: boolean;
   onManageModels?: () => void;
+  onRefreshModels?: (providers: readonly ProviderId[]) => void;
+  refreshingModels?: boolean;
   /**
    * Opens effort through the host's pick screen instead of this menu's own,
    * for a chat whose effort can only change in a new chat.
@@ -273,6 +278,12 @@ export function ModelMenuContent({
                 disabled={disabled || speed.pending}
               />
             )}
+            {onRefreshModels && <MenuAction type="button"
+              onClick={() => onRefreshModels(activeFilter ? [activeFilter] : providers)}
+              disabled={refreshingModels} className="flex w-full items-center gap-2">
+              {refreshingModels ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+              Refresh models
+            </MenuAction>}
             {onManageModels && <MenuAction
               type="button"
               onClick={onManageModels}

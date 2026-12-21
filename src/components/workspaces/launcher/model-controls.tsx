@@ -12,7 +12,7 @@ import { useHomeStorageScope } from '@/components/home/home-context';
 import { Tip } from '@/components/ui/tip';
 import type { EffortLevel } from '@/db/types';
 import { useDefaultSelection } from '@/hooks/use-default-selection';
-import { useHarnessModels } from '@/hooks/use-harness-models';
+import { useHarnessModels, useRefreshHarnessModels } from '@/hooks/use-harness-models';
 import { effortForModel, effortOptionsForModel, explicitVariantForModel, type ModelOption, type ProviderId } from '@/lib/harness/options';
 import { serviceTierForModel, serviceTierOptions, serviceTierLabel } from '@/lib/harness/service-tiers';
 import { readProviderSpeed } from '@/lib/executions/provider-speed';
@@ -68,6 +68,7 @@ export function ModelControl({
   const [pending, setPending] = useState<{ harness: ProviderId; model: ModelOption } | null>(null);
   const defaultSelection = useDefaultSelection();
   const providers = useVisibleModelProviders(selection.harness);
+  const refreshModels = useRefreshHarnessModels();
   const { models } = useHarnessModels(selection.harness);
   const currentModel = models.find(model => model.id === selection.model) ?? null;
   const effortOptions = effortOptionsForModel(selection.harness, currentModel);
@@ -174,6 +175,8 @@ export function ModelControl({
           key={open ? 'open' : 'closed'}
           current={{ harness: selection.harness, label }}
           providers={providers}
+          onRefreshModels={refreshModels.mutate}
+          refreshingModels={refreshModels.isPending}
           pick={pick}
           effort={effort}
           speed={{
