@@ -22,6 +22,7 @@ function device(overrides: Partial<DeviceView> = {}): DeviceView {
     lastSeenAt: null,
     worker: worker(),
     keys: [],
+    holdings: { agents: 0, chats: 0, openChats: 0, waiting: 0 },
     ...overrides,
   };
 }

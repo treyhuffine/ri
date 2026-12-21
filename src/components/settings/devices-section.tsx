@@ -13,6 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, KeyRound, Link2, Pencil, Plus, Trash2, Check, Loader2, ChevronDown } from 'lucide-react';
 import { computerLine, computersThatRunAgents, deviceStatus, lastActiveLabel } from '@/lib/devices/availability';
 import { AvailabilityDot } from '@/components/devices/availability-dot';
+import { FoldDeviceDialog, holdingsPhrase } from '@/components/settings/fold-device-dialog';
 import { cn } from '@/lib/utils';
 import { devicesApi, type DeviceKeyView, type DeviceView, type PairDeviceResponse, type UpdateDeviceBody } from '@/lib/api/devices';
 import { settingsApi } from '@/lib/api/settings';
@@ -86,6 +87,8 @@ export function DevicesSection() {
     },
   });
 
+  // Where an entry nothing signs in with can fold into: a computer that runs agents, not the one running Ri.
+  const foldTargets = useMemo(() => computersThatRunAgents(devices ?? []).filter((d) => !d.isHome), [devices]);
   // Computers that run agents (the Home first), then every other device, each as they were added.
   const groups = useMemo(() => {
     const all = devices ?? [];
@@ -143,6 +146,7 @@ export function DevicesSection() {
                   key={d.id}
                   device={d}
                   computer={group.computers}
+                  foldTargets={foldTargets}
                   onChanged={refresh}
                   onPairAgain={() => addKeyMutation.mutate(d.id)}
                   pairingAgain={addKeyMutation.isPending && addKeyMutation.variables === d.id}
@@ -391,8 +395,20 @@ function Marker({ children }: { children: React.ReactNode }) {
   return <StatusBadge tone="neutral">{children}</StatusBadge>;
 }
 
+/**
+ * An entry nothing signs in with that still holds agents or chats: an import
+ * of a computer's earlier Ri, or the old entry of a computer that paired
+ * again. It can be folded into the computer it is (docs/multi-device-spec.md, item 2).
+ */
+function holdsWorkWithoutKeys(device: DeviceView): boolean {
+  return !device.isHome && device.keys.length === 0 && (device.holdings.agents > 0 || device.holdings.openChats > 0);
+}
+
 /** The line under a phone's or browser's name: what it is, when it was last active, and whether it's this one. */
 function otherDeviceLine(device: DeviceView): string {
+  if (holdsWorkWithoutKeys(device)) {
+    return [kindLabel(device.kind), 'No longer signs in', holdingsPhrase(device.holdings)].filter(Boolean).join(' · ');
+  }
   return [kindLabel(device.kind), lastActiveLabel(lastActive(device)), device.isThisDevice ? 'This device' : null]
     .filter(Boolean)
     .join(' · ');
@@ -401,6 +417,7 @@ function otherDeviceLine(device: DeviceView): string {
 function DeviceRow({
   device,
   computer,
+  foldTargets,
   onChanged,
   onPairAgain,
   pairingAgain,
@@ -409,6 +426,8 @@ function DeviceRow({
   device: DeviceView;
   /** Listed under Computers: it runs agents, so it gets a dot. */
   computer: boolean;
+  /** Computers it could be the same as, for "Same computer as…". */
+  foldTargets: DeviceView[];
   onChanged: () => void;
   onPairAgain: () => void;
   pairingAgain: boolean;
@@ -417,6 +436,8 @@ function DeviceRow({
 }) {
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
+  const [folding, setFolding] = useState(false);
+  const foldable = !computer && holdsWorkWithoutKeys(device) && foldTargets.length > 0;
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(device.name);
   const [draftKind, setDraftKind] = useState<DeviceKind>(device.kind);
@@ -548,6 +569,11 @@ function DeviceRow({
                 <p className="text-xs text-muted-foreground">A laptop, so schedules run while it&apos;s awake.</p>
               )}
               <DeviceWaiting device={device} />
+              {foldable && (
+                <Button type="button" variant="secondary" size="xs" className="mt-1.5" onClick={() => setFolding(true)}>
+                  Same computer as…
+                </Button>
+              )}
             </div>
           </div>
           <div className="flex flex-shrink-0 items-center gap-1">
@@ -601,6 +627,10 @@ function DeviceRow({
       )}
 
       {pairing}
+
+      {foldable && folding && (
+        <FoldDeviceDialog device={device} targets={foldTargets} open={folding} onOpenChange={setFolding} onDone={onChanged} />
+      )}
 
       {open && (
         <div className={cn('space-y-2 border-t border-border/60 pt-2', availability && 'pl-[18px]')} data-device-details>

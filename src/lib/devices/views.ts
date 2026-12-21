@@ -8,7 +8,7 @@
 
 import type { ApiKeyRecord } from '@/db/types';
 import { isHostKeyHash } from '@/lib/auth/host-key';
-import { getHome, listApiKeys, listDevices, listEnrolledDeviceIds } from '@/lib/db/queries';
+import { deviceHoldings, getHome, listApiKeys, listDevices, listEnrolledDeviceIds } from '@/lib/db/queries';
 import { hostIsPortable } from '@/lib/home/portable';
 import { runtimeReleaseIdentity } from '@/lib/releases/runtime-identity';
 import { isDeviceConnected } from '@/lib/workers/hub';
@@ -72,6 +72,7 @@ export async function listDeviceViews(opts: { includeRevoked?: boolean; callerKe
             compatibility: workerCompatibilityView(d.id, d.name, d.workerProtocol),
           },
       keys: deviceKeys,
+      holdings: deviceHoldings(d.id),
     };
   });
 }

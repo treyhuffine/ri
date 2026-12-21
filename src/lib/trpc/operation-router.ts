@@ -42,6 +42,7 @@ import * as operation32 from "@/lib/server/operations/devices/[id]";
 import * as operation33 from "@/lib/server/operations/devices/[id]/folders";
 import * as operation34 from "@/lib/server/operations/devices/[id]/harnesses";
 import * as operation35 from "@/lib/server/operations/devices/[id]/keys";
+import * as deviceFold from "@/lib/server/operations/devices/[id]/fold";
 import * as operation36 from "@/lib/server/operations/devices/[id]/keys/[keyId]";
 import * as operation37 from "@/lib/server/operations/devices/associate";
 import * as operation38 from "@/lib/server/operations/devices/me/desktop-notifications";
@@ -350,6 +351,8 @@ export const internalRouters = {
     delete: p.input(operation32.DELETEInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation32.DELETE(input, operationContext(ctx.request, input, "/devices/[id]")))),
     foldersGet: p.input(operation33.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation33.GET(input, operationContext(ctx.request, input, "/devices/[id]/folders")))),
     harnessesGet: p.input(operation34.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation34.GET(input, operationContext(ctx.request, input, "/devices/[id]/harnesses")))),
+    foldGet: p.input(deviceFold.GETInput).query(async ({ input, ctx }) => unwrapOperation(await deviceFold.GET(input, operationContext(ctx.request, input, "/devices/[id]/fold")))),
+    foldPost: p.input(deviceFold.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await deviceFold.POST(input, operationContext(ctx.request, input, "/devices/[id]/fold")))),
     keysPost: p.input(operation35.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation35.POST(input, operationContext(ctx.request, input, "/devices/[id]/keys")))),
     keysKeyIdDelete: p.input(operation36.DELETEInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation36.DELETE(input, operationContext(ctx.request, input, "/devices/[id]/keys/[keyId]")))),
     associatePost: p.input(operation37.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation37.POST(input, operationContext(ctx.request, input, "/devices/associate")))),

@@ -5006,7 +5006,164 @@ function retireIfEmpty(tx: Tx, deviceId: string | null, now: string): void {
   if (!device || device.status !== 'active') return;
   const key = tx.select({ id: apiKeys.id }).from(apiKeys).where(and(eq(apiKeys.deviceId, deviceId), isNull(apiKeys.revokedAt))).get();
   if (key) return;
+  // A device that owns work stays, keyless, so its folders and chats aren't
+  // stranded on a revoked row: it can be folded into the computer it is
+  // (docs/multi-device-spec.md, item 2).
+  if (deviceOwnsWork(tx, deviceId)) return;
   tx.update(devices).set({ status: 'revoked', revokedAt: now, updatedAt: now }).where(eq(devices.id, deviceId)).run();
+}
+
+/**
+ * Whether a device owns work that revoking it would strand: an agent folder
+ * there, a chat open there, or an agent whose default it is.
+ */
+function deviceOwnsWork(tx: Pick<ReturnType<typeof getDb>, 'select'>, deviceId: string): boolean {
+  return !!(
+    tx.select({ id: workspaceSetups.id }).from(workspaceSetups).where(eq(workspaceSetups.deviceId, deviceId)).get()
+    ?? tx.select({ id: executionPlacements.id }).from(executionPlacements)
+      .where(and(eq(executionPlacements.deviceId, deviceId), isNull(executionPlacements.endedAt))).get()
+    ?? tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.defaultDeviceId, deviceId)).get()
+  );
+}
+
+/** What a device holds, for its line in Settings, Devices and a fold's preview. */
+export interface DeviceHoldings {
+  /** Agents with a folder there. */
+  agents: number;
+  /** Chats that ran there, open or not. */
+  chats: number;
+  /** Chats that run there now. */
+  openChats: number;
+  /** Instructions queued or sent there and not yet settled. */
+  waiting: number;
+}
+
+export function deviceHoldings(deviceId: string): DeviceHoldings {
+  const db = getDb();
+  const count = (rows: { n: number } | undefined) => rows?.n ?? 0;
+  return {
+    agents: count(db.select({ n: sql<number>`count(*)` }).from(workspaceSetups).where(eq(workspaceSetups.deviceId, deviceId)).get()),
+    chats: count(db.select({ n: sql<number>`count(distinct ${executionPlacements.executionId})` }).from(executionPlacements).where(eq(executionPlacements.deviceId, deviceId)).get()),
+    openChats: count(db.select({ n: sql<number>`count(*)` }).from(executionPlacements)
+      .where(and(eq(executionPlacements.deviceId, deviceId), isNull(executionPlacements.endedAt))).get()),
+    waiting: count(db.select({ n: sql<number>`count(*)` }).from(workerCommands)
+      .where(and(eq(workerCommands.deviceId, deviceId), inArray(workerCommands.state, ['queued', 'sent']))).get()),
+  };
+}
+
+export class DeviceFoldError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DeviceFoldError';
+  }
+}
+
+/**
+ * Why `fromId` can't be folded into `intoId`, or null when it can
+ * (docs/multi-device-spec.md, item 2): `from` is an entry nothing signs in
+ * with any more, `into` a computer that runs agents, and neither is the
+ * computer running Ri.
+ */
+export function deviceFoldProblem(fromId: string, intoId: string): string | null {
+  const db = getDb();
+  if (fromId === intoId) return 'Pick another computer.';
+  const from = getDevice(fromId);
+  const into = getDevice(intoId);
+  if (!from || from.status !== 'active') return 'That entry is no longer here.';
+  if (!into || into.status !== 'active') return 'That computer is no longer connected to this Ri.';
+  const host = getHome()?.hostDeviceId ?? null;
+  if (fromId === host || intoId === host) return `Ri runs on ${getDevice(host ?? '')?.name ?? 'that computer'}. Moving Ri is a separate step.`;
+  const fromKey = db.select({ id: apiKeys.id }).from(apiKeys).where(and(eq(apiKeys.deviceId, fromId), isNull(apiKeys.revokedAt))).get();
+  if (fromKey) return `${from.name} still signs in to this Ri, so it may be a different computer. Remove its sign-ins first if it isn't.`;
+  if (!activeWorkerKeyIn(db, intoId)) return `${into.name} doesn't run agents yet.`;
+  return null;
+}
+
+/** What moved in a fold. */
+export interface DeviceFoldResult {
+  agents: number;
+  chats: number;
+  /** Folders or links both had: the live computer's were kept. */
+  keptLive: number;
+}
+
+/**
+ * Fold `fromId`'s records into `intoId`: the same computer, filed under two
+ * entries. Agent folders and links, chat placements (history included: it
+ * ran on this computer), native sessions, pinned chats, imported sessions,
+ * review checkouts, transfers and agent defaults move. Where both have a row
+ * for the same thing, the live computer's is kept. Command history stays on
+ * the old entry, which is retired. The caller holds the transaction and has
+ * already settled the old entry's commands, so none of them is ever sent to
+ * the computer it folds into.
+ */
+export function foldDeviceRecords(fromId: string, intoId: string, reason: string): DeviceFoldResult {
+  const problem = deviceFoldProblem(fromId, intoId);
+  if (problem) throw new DeviceFoldError(problem);
+  const db = getDb();
+  const now = new Date().toISOString();
+  let keptLive = 0;
+
+  // Agent folders: one per agent per device.
+  const liveAgents = new Set(db.select({ id: workspaceSetups.workspaceId }).from(workspaceSetups).where(eq(workspaceSetups.deviceId, intoId)).all().map((r) => r.id));
+  const fromSetups = db.select({ id: workspaceSetups.id, workspaceId: workspaceSetups.workspaceId }).from(workspaceSetups).where(eq(workspaceSetups.deviceId, fromId)).all();
+  let agents = 0;
+  for (const setup of fromSetups) {
+    if (liveAgents.has(setup.workspaceId)) {
+      db.delete(workspaceSetups).where(eq(workspaceSetups.id, setup.id)).run();
+      keptLive += 1;
+    } else {
+      db.update(workspaceSetups).set({ deviceId: intoId, updatedAt: now }).where(eq(workspaceSetups.id, setup.id)).run();
+      agents += 1;
+    }
+  }
+
+  // Linked folders: one per reference per device.
+  const liveLinks = new Set(db.select({ id: folderLinks.referenceFolderId }).from(folderLinks).where(eq(folderLinks.deviceId, intoId)).all().map((r) => r.id));
+  for (const link of db.select({ id: folderLinks.id, ref: folderLinks.referenceFolderId }).from(folderLinks).where(eq(folderLinks.deviceId, fromId)).all()) {
+    if (liveLinks.has(link.ref)) {
+      db.delete(folderLinks).where(eq(folderLinks.id, link.id)).run();
+      keptLive += 1;
+    } else db.update(folderLinks).set({ deviceId: intoId, updatedAt: now }).where(eq(folderLinks.id, link.id)).run();
+  }
+
+  // Imported sessions: one per external session per device.
+  const liveImports = new Set(
+    db.select({ provider: externalSessionImports.providerType, external: externalSessionImports.externalSessionId })
+      .from(externalSessionImports).where(eq(externalSessionImports.deviceId, intoId)).all()
+      .map((r) => `${r.provider}\u0000${r.external}`),
+  );
+  for (const row of db.select({ id: externalSessionImports.id, provider: externalSessionImports.providerType, external: externalSessionImports.externalSessionId })
+    .from(externalSessionImports).where(eq(externalSessionImports.deviceId, fromId)).all()) {
+    if (liveImports.has(`${row.provider}\u0000${row.external}`)) {
+      db.delete(externalSessionImports).where(eq(externalSessionImports.id, row.id)).run();
+      keptLive += 1;
+    } else db.update(externalSessionImports).set({ deviceId: intoId }).where(eq(externalSessionImports.id, row.id)).run();
+  }
+
+  // Review checkouts: one per execution per device.
+  const liveCheckouts = new Set(db.select({ id: reviewCheckouts.executionId }).from(reviewCheckouts).where(eq(reviewCheckouts.deviceId, intoId)).all().map((r) => r.id));
+  for (const row of db.select({ id: reviewCheckouts.id, executionId: reviewCheckouts.executionId }).from(reviewCheckouts).where(eq(reviewCheckouts.deviceId, fromId)).all()) {
+    if (liveCheckouts.has(row.executionId)) db.delete(reviewCheckouts).where(eq(reviewCheckouts.id, row.id)).run();
+    else db.update(reviewCheckouts).set({ deviceId: intoId, updatedAt: now }).where(eq(reviewCheckouts.id, row.id)).run();
+  }
+  db.update(reviewCheckouts).set({ sourceDeviceId: intoId, updatedAt: now }).where(eq(reviewCheckouts.sourceDeviceId, fromId)).run();
+
+  // No unique key per device: these simply move.
+  const chats = db.select({ n: sql<number>`count(distinct ${executionPlacements.executionId})` }).from(executionPlacements).where(eq(executionPlacements.deviceId, fromId)).get()?.n ?? 0;
+  db.update(executionPlacements).set({ deviceId: intoId, updatedAt: now }).where(eq(executionPlacements.deviceId, fromId)).run();
+  db.update(executionTransfers).set({ fromDeviceId: intoId, updatedAt: now }).where(eq(executionTransfers.fromDeviceId, fromId)).run();
+  db.update(executionTransfers).set({ toDeviceId: intoId, updatedAt: now }).where(eq(executionTransfers.toDeviceId, fromId)).run();
+  db.update(nativeSessions).set({ deviceId: intoId, updatedAt: now }).where(eq(nativeSessions.deviceId, fromId)).run();
+  db.update(chatSessions).set({ deviceId: intoId }).where(eq(chatSessions.deviceId, fromId)).run();
+  db.update(workspaces).set({ defaultDeviceId: intoId, updatedAt: now }).where(eq(workspaces.defaultDeviceId, fromId)).run();
+
+  db.update(notificationChannels).set({ enabled: false, updatedAt: now })
+    .where(eq(notificationChannels.id, deviceDesktopNotificationChannelId(fromId))).run();
+  db.update(devices).set({ status: 'revoked', revokedAt: now, updatedAt: now }).where(eq(devices.id, fromId)).run();
+  console.info(`[devices] folded ${fromId} into ${intoId}: ${reason}`);
+  recomputeWorkspaceSetups(intoId);
+  return { agents, chats, keptLive };
 }
 
 /**
@@ -7068,18 +7225,24 @@ export function sendForRun(deviceId: string, chatSessionId: string, runId: strin
  * ones become uncertain, since they may have arrived. Returns them, for
  * their runs.
  */
-export function retireDeviceCommands(deviceId: string): WorkerCommandRecord[] {
+export function retireDeviceCommands(
+  deviceId: string,
+  reasons: { cancelled: string; uncertain: string } = {
+    cancelled: 'Local execution on this device was turned off before this reached it.',
+    uncertain: 'Local execution on this device was turned off before it acknowledged this.',
+  },
+): WorkerCommandRecord[] {
   const db = getDb();
   const now = new Date().toISOString();
   const cancelled = db
     .update(workerCommands)
-    .set({ state: 'cancelled', error: 'Local execution on this device was turned off before this reached it.', finishedAt: now, updatedAt: now })
+    .set({ state: 'cancelled', error: reasons.cancelled, finishedAt: now, updatedAt: now })
     .where(and(eq(workerCommands.deviceId, deviceId), eq(workerCommands.state, 'queued')))
     .returning()
     .all();
   const uncertain = db
     .update(workerCommands)
-    .set({ state: 'uncertain', error: 'Local execution on this device was turned off before it acknowledged this.', updatedAt: now })
+    .set({ state: 'uncertain', error: reasons.uncertain, updatedAt: now })
     .where(and(eq(workerCommands.deviceId, deviceId), eq(workerCommands.state, 'sent')))
     .returning()
     .all();

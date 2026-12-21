@@ -55,6 +55,7 @@ function device(id: string, name: string, overrides: Record<string, unknown> = {
     id, name, kind: 'computer', platform: 'darwin', hostname: null, status: 'active', isHome: false, isThisDevice: false, runsAgents: true, lastSeenAt: null,
     worker: { enrolled: true, connected: false, protocol: 1, version: '0.1.2', reportedState: null },
     keys: [key(`${id}-worker`, `${name} worker`, 'worker')],
+    holdings: { agents: 0, chats: 0, openChats: 0, waiting: 0 },
     ...overrides,
   };
 }
@@ -131,4 +132,26 @@ it('marks a laptop Home, whose schedules run only while it is awake', async () =
   expect(list('Computers')).toEqual([{ name: 'MacBook Pro', line: 'Home', dot: 'online' }]);
   expect(document.body.textContent).toContain("A laptop, so schedules run while it's awake.");
   expect(document.querySelector('section[aria-label="Other devices"]')).toBeNull();
+});
+
+it('offers to fold an entry nothing signs in with that still holds agents into a computer that runs them', async () => {
+  const imported = device('imported', 'Old laptop', {
+    runsAgents: false, worker: null, keys: [],
+    holdings: { agents: 14, chats: 213, openChats: 10, waiting: 134 },
+  });
+  mocks.devices = [device('mini', 'Mac Mini', { isHome: true, worker: null }), device('laptop', 'Laptop'), imported];
+  await render();
+  expect(list('Other devices')).toEqual([{ name: 'Old laptop', line: 'Computer · No longer signs in · 14 agents and 213 chats, 10 of them open', dot: null }]);
+  expect(document.querySelector('li[data-device="imported"]')?.textContent).toContain('Same computer as…');
+  // A phone that signs in, or an entry holding nothing, isn't offered it.
+  expect(document.querySelector('li[data-device="laptop"]')?.textContent).not.toContain('Same computer as…');
+});
+
+it('offers no fold when no other computer runs agents', async () => {
+  mocks.devices = [
+    device('mini', 'Mac Mini', { isHome: true, worker: null }),
+    device('imported', 'Old laptop', { runsAgents: false, worker: null, keys: [], holdings: { agents: 2, chats: 0, openChats: 0, waiting: 0 } }),
+  ];
+  await render();
+  expect(document.body.textContent).not.toContain('Same computer as…');
 });
