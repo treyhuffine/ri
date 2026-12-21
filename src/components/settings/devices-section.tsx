@@ -275,7 +275,7 @@ function NewChatsComputer({ computers }: { computers: DeviceView[] }) {
       }}
       label="New chats start on"
       description="When the agent is set up there and doesn't have a computer of its own. Run on can still pick another."
-      controlClassName="mt-1 w-full"
+      controlClassName="mt-1 w-full sm:w-64"
       data-new-chats-computer
     >
       {computers.map((c) => (

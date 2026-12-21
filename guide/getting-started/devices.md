@@ -48,9 +48,23 @@ A connected computer can also run chats, in its own folders, with its own harnes
 - Later, open **Settings** on that computer, go to **This computer**, and turn it on under **Agents on this computer**.
 - From a terminal on a computer you connected with `ri connect`, run `ri worker enroll`. To enroll with a code instead, make one with `ri worker grant` on the computer that runs your Ri and pass it with `--code`.
 
-When you start a chat, **Run on** picks the computer it runs on.
-
 **Settings**, under **Devices**, lists everything that reaches your Ri in two groups. **Computers** are the ones that run agents, with your Home first. **Other devices** are your phones and browsers, with when each was last active. Open a device's details to see the keys it signs in with and the version of Ri it runs.
+
+## Set up your agents on a computer
+
+An agent runs on a computer once its project is there. Set them all up in one go: in **Settings**, under **Devices**, each computer says how many of your agents are set up on it, and **Set up agents** opens a list of every agent with what will happen to it. On the computer itself, **This computer** has the same button once its agents are on.
+
+- **Use the copy at…** means Ri found the project already on that computer, by its Git address, and uses it as it is.
+- **Copy it from Git** means Ri copies the project down into its own projects folder there.
+- **Needs you** means there's a choice to make first, like a project with no Git address or a linked folder Ri can't find. Pick **Set up…** to make it.
+
+Tick the agents you want and choose **Set up**. If one fails, the others carry on, and that one says why with **Try again**.
+
+## Choose where new chats start
+
+When an agent is set up on more than one computer, a new chat starts on your Home unless you say otherwise. To change that, use **New chats start on** under your computers in **Settings**, under **Devices**. A new chat from the desktop, your phone's plus button, or another agent then starts on that computer, as long as the agent is set up there. An agent that isn't stays where it was.
+
+Two things still come first. An agent can have a computer of its own, saved with **Make this the default** in **Run on**. And **Run on** picks a different computer for one chat, without changing anything else. Your schedules, heartbeat and main chat keep running on your Home, which stays on.
 
 ## See which computers are online
 
@@ -60,4 +74,10 @@ Once a second computer runs agents, the space switcher lists your computers unde
 - **Gray:** it's asleep, or offline with when it was last seen. A message you send to a chat there waits and goes when it's back.
 - **Amber:** it needs an update before it can take work.
 
-Your Home comes first, marked **Home**, because it holds your Ri. Pick any computer to open **Settings**, under **Devices**, where the same dots appear.
+A computer that stops answering turns gray within about a minute, even if it never said goodbye, like a laptop closed mid-chat. Your Home comes first, marked **Home**, because it holds your Ri. Pick any computer to open **Settings**, under **Devices**, where the same dots appear.
+
+## The same computer twice
+
+A computer can end up in **Devices** twice, for example when you bring in a Ri it used to run on its own, or connect it again with a new link. The old entry keeps that computer's agents and chats, and says **No longer signs in**.
+
+Choose **Same computer as…** on it and pick the computer it really is. Ri shows what moves first: the agents, the chats and anything still waiting for the old entry. The agents and chats move to that computer, and the old entry leaves the list. Anything that was waiting for the old entry is cancelled instead of sent, so nothing old runs by surprise.

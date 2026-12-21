@@ -11,7 +11,7 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Loader2 } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
 import { ChoiceRow } from '@/components/system/choice-row';
@@ -79,8 +79,9 @@ export function FoldDeviceDialog({
           {targets.length > 1 && (
             <div className="space-y-1" role="radiogroup" aria-label="Which computer is it?">
               {targets.map((t) => (
-                <ChoiceRow key={t.id} selected={t.id === into} type="button" role="radio" aria-checked={t.id === into} onClick={() => setInto(t.id)} className="w-full text-left">
-                  {t.name}
+                <ChoiceRow key={t.id} selected={t.id === into} type="button" role="radio" aria-checked={t.id === into} onClick={() => setInto(t.id)} className="flex w-full items-center justify-between text-left">
+                  <span>{t.name}</span>
+                  {t.id === into && <Check size={14} aria-hidden />}
                 </ChoiceRow>
               ))}
             </div>
@@ -92,7 +93,7 @@ export function FoldDeviceDialog({
           )}
           {p && (
             <ul className="space-y-1 text-[13px] text-muted-foreground" data-fold-preview>
-              {holdingsPhrase(p.holdings) && <li>{holdingsPhrase(p.holdings)} move to {p.into.name}.</li>}
+              {holdingsPhrase(p.holdings) && <li>Moving to {p.into.name}: {holdingsPhrase(p.holdings)}.</li>}
               {p.bothHave > 0 && <li>{plural(p.bothHave, 'agent is', 'agents are')} set up on both: {p.into.name}&apos;s folders are kept.</li>}
               {p.holdings.waiting > 0 && (
                 <li>
