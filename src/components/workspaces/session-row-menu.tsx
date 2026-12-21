@@ -16,6 +16,7 @@ import { useArchiveExecution } from '@/hooks/use-archive-execution';
 
 interface SessionRowMenuProps {
   sessionId: string;
+  readSessionId?: string;
   /** The row's execution: archiving it leaves a viewer on any of its chats. */
   executionId: string | null;
   workspaceId: string | null;
@@ -63,6 +64,7 @@ interface SessionRowMenuProps {
  */
 export function SessionRowMenu({
   sessionId,
+  readSessionId = sessionId,
   executionId,
   workspaceId,
   isUnread,
@@ -109,7 +111,7 @@ export function SessionRowMenu({
         onClick={(e) => e.stopPropagation()}
       >
         {isUnread ? (
-          <MenuAction kind="menu" onSelect={() => markRead.mutate(sessionId)}>
+          <MenuAction kind="menu" onSelect={() => markRead.mutate(readSessionId)}>
             <Eye size={12} /> Mark as read
           </MenuAction>
         ) : (

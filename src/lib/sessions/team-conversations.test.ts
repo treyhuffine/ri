@@ -40,6 +40,30 @@ it('creates ordinary sibling conversations with the original execution destinati
   await expect(member.sessions.newChatPost.mutate({ params: params(), body: {} })).rejects.toThrow(/Team AI is off/);
 });
 
+it('keeps sibling unread markers private to the member who set them', async () => {
+  const { session: next } = await member.sessions.newChatPost.mutate({ params: params(), body: {} });
+  q.updateChatSession(next.id, { lastActivityAt: '2099-01-01T00:00:00.000Z' });
+  await member.sessions.unreadPost.mutate({ params: params(), body: {} });
+  const sibling = async (viewer: typeof member) => (await viewer.sessions.railGet.query({}))
+    .sessions.find(row => row.id === next.id)?.otherTabs?.find(tab => tab.id === session.id);
+  expect((await sibling(member))?.unreadMarkerAt).toBeTruthy();
+  expect((await sibling(owner))?.unreadMarkerAt).toBeNull();
+  expect((await member.sessions.needsReviewGet.query({})).map(row => row.id)).toContain(session.id);
+  expect((await owner.sessions.needsReviewGet.query({})).map(row => row.id)).not.toContain(session.id);
+});
+
+it('excludes unshared tabs even when they have the newest activity inside a shared execution', async () => {
+  const hidden = q.createChatSession({
+    type: 'execution', workspaceId: fixture.workspace.id, executionId: session.executionId,
+    userId: 'local', harness: 'codex', label: 'Unshared tab',
+    lastActivityAt: '2099-01-01T00:00:00.000Z', lastOutcomeEventAt: '2099-01-01T00:00:00.000Z',
+  });
+  const rail = await member.sessions.railGet.query({});
+  expect(rail.sessions.map(row => row.id)).toContain(session.id);
+  expect(JSON.stringify(rail)).not.toContain(hidden.id);
+  expect((await member.sessions.needsReviewGet.query({})).map(row => row.id)).not.toContain(hidden.id);
+});
+
 it('allows another member to close accepted work and preserves shared history', async () => {
   const sibling = await member.sessions.newChatPost.mutate({ params: params(), body: {} });
   const accepted = q.acceptTeamChatSend({ chatId: session.id, memberId: fixture.owner.member.id, requestingApiKeyId: fixture.owner.key.id, clientSendId: 'owner-work', text: 'Keep this accepted request' });

@@ -1,4 +1,4 @@
-import { listNeedsReviewSessionCandidates, listRailSessions } from '@/lib/db/queries';
+import { listMemberUnreadCandidates, listNeedsReviewSessionCandidates } from '@/lib/db/queries';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 import { getRequestKey } from '@/lib/auth/request-key';
@@ -21,8 +21,7 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
     const key = getRequestKey(request.headers);
     const authority = executionCatalogAuthority(key);
     const visible = executionCatalogFilter(key);
-    const rows = authority ? conversationViews(key, listRailSessions().filter(visible))
-      .filter(row => [row.lastOutcomeEventAt, row.unreadMarkerAt].some(at => at && at > (row.lastViewedAt ?? '')))
+    const rows = authority ? conversationViews(key, listMemberUnreadCandidates(authority.member.id).filter(visible))
       : listNeedsReviewSessionCandidates().filter(visible);
     // A started chat whose answer went back isn't unread: the chat that
     // asked has it (docs/started-chats.md). The shared rule decides.

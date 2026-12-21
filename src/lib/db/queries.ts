@@ -22,6 +22,7 @@ export { harnessHasDependentWork } from './harness-auth';
 export { bindLegacyTeamChat } from './team-chat-cutover';
 export { projectMemberWorkViews, setMemberChatRead, setMemberSessionPinned, getMemberPreferences, updateMemberPreferences, setMemberCurrentMainChat } from './member-work-views';
 import { clearMemberExecutionPins } from './member-work-views';
+import { memberChatViews } from './schema';
 export { listPersonalAreaDefaults, setPersonalAreaDefault } from './private-area-defaults';
 import { emailDraftFieldsSchema, emailDraftPatchSchema, parseEmailDraft, EmailDraftError, type EmailDraftFields } from '@/lib/email/validation';
 import type { EmailDraft } from '@/db/types';
@@ -6734,6 +6735,12 @@ export function runningTeamChatTurn(chatId: string): TeamChatTurnRecord | null {
   return getDb().select().from(teamChatTurns).where(and(eq(teamChatTurns.status, 'running'), eq(teamChatTurns.chatSessionId, chatId))).limit(1).get() ?? null;
 }
 
+/** Use the status index once for the rail, regardless of the number of tabs. */
+export function runningTeamChatIds(): string[] {
+  return getDb().selectDistinct({ id: teamChatTurns.chatSessionId }).from(teamChatTurns)
+    .where(eq(teamChatTurns.status, 'running')).all().map(row => row.id);
+}
+
 /** Chats with a turn waiting, for restarting work after the team starts. */
 export function teamChatsWithQueuedTurns(): string[] {
   return getDb().selectDistinct({ chatId: teamChatTurns.chatSessionId }).from(teamChatTurns).where(eq(teamChatTurns.status, 'queued')).all().map((r) => r.chatId);
@@ -10507,6 +10514,25 @@ export function listNeedsReviewSessionCandidates(): ChatSessionWithExecution[] {
   );
 }
 
+/** The team's Unread list uses the member's own receipts for every open
+ * tab. As on the rail, only active agents and active executions qualify. */
+export function listMemberUnreadCandidates(memberId: string): ChatSessionWithExecution[] {
+  const rows = getDb().select({ ...getTableColumns(chatSessions), execution: getTableColumns(executions) })
+    .from(chatSessions)
+    .innerJoin(executions, eq(executions.id, chatSessions.executionId))
+    .innerJoin(workspaces, eq(workspaces.id, executions.workspaceId))
+    .leftJoin(memberChatViews, and(eq(memberChatViews.memberId, memberId), eq(memberChatViews.chatSessionId, chatSessions.id)))
+    .where(and(
+      eq(workspaces.status, 'active'), eq(executions.status, 'active'), eq(chatSessions.status, 'active'),
+      eq(chatSessions.surfaceKind, TEAM_CHAT_SURFACE),
+      sql`MAX(COALESCE(${chatSessions.lastOutcomeEventAt}, ''), COALESCE(${memberChatViews.unreadMarkerAt}, ''))
+        > COALESCE(${memberChatViews.lastViewedAt}, '')`,
+    ))
+    .orderBy(sql`COALESCE(${chatSessions.lastActivityAt}, ${chatSessions.startedAt}) DESC`)
+    .all();
+  return rows.map(row => flattenSessionExecution(row));
+}
+
 // ─── Rail (status view) ────────────────────────────────────────
 //
 // One join of chat_sessions × workspaces for the left-rail "by status"
@@ -10533,12 +10559,10 @@ export interface RailSessionRow extends ChatSessionWithExecution {
  * running/pending correlation, mark-read all key off chat_session_id), and
  * the bucket classification reads the chat's outcome/viewed timestamps.
  *
- * V1 is 1:1 (one chat per execution), so "primary chat" is simply the one
- * chat. When multi-chat-per-execution lands (spec §7), this is where the
- * per-execution state rollup goes — the structure (one row per execution)
- * is already correct.
+ * The UI also reads listRailSiblingTabs for unread replies. Keep this
+ * primary row stable for selection, archive, pin and activity ordering.
  */
-export function listRailSessions(): RailSessionRow[] {
+export function listRailSessions({ sharedOnly = false }: { sharedOnly?: boolean } = {}): RailSessionRow[] {
   const db = getDb();
   const rows = db
     .select({
@@ -10567,7 +10591,8 @@ export function listRailSessions(): RailSessionRow[] {
         SELECT cs2.id FROM chat_sessions cs2
         WHERE cs2.execution_id = ${executions.id} AND cs2.status = 'active'
           AND COALESCE(cs2.surface_kind, '') <> 'result_review'
-        ORDER BY COALESCE(cs2.last_activity_at, cs2.started_at) DESC
+          ${sharedOnly ? sql`AND cs2.surface_kind = ${TEAM_CHAT_SURFACE}` : sql.empty()}
+        ORDER BY COALESCE(cs2.last_activity_at, cs2.started_at) DESC, cs2.id DESC
         LIMIT 1
       )`,
     )
@@ -10575,6 +10600,29 @@ export function listRailSessions(): RailSessionRow[] {
     .orderBy(sql`COALESCE(${chatSessions.lastActivityAt}, ${chatSessions.startedAt}) DESC`)
     .all();
   return rows.map((r) => hydrateRailRow(r));
+}
+
+// Drive the join from the visible rail, looking up only active tabs by
+// (execution_id, status). One parameter regardless of the number of rows.
+// No transcript, placement, workspace or full execution reads per tab.
+export const RAIL_SIBLING_TABS_SQL = `
+  SELECT s.id, s.execution_id AS executionId, s.workspace_id AS workspaceId,
+         s.surface_kind AS surfaceKind, s.label, s.started_at AS startedAt,
+         s.last_activity_at AS lastActivityAt, s.last_outcome_event_at AS lastOutcomeEventAt,
+         s.last_viewed_at AS lastViewedAt, s.unread_marker_at AS unreadMarkerAt
+    FROM json_each(?) AS rail
+    CROSS JOIN chat_sessions AS s
+   WHERE s.execution_id = rail.key AND s.status = 'active'
+     AND s.id <> rail.value AND COALESCE(s.surface_kind, '') <> 'result_review'
+`;
+
+type RailSiblingTab = Pick<ChatSessionRecord, 'id' | 'executionId' | 'workspaceId' | 'surfaceKind' | 'label' | 'startedAt'
+  | 'lastActivityAt' | 'lastOutcomeEventAt' | 'lastViewedAt' | 'unreadMarkerAt'>;
+
+export function listRailSiblingTabs(rows: readonly Pick<RailSessionRow, 'executionId' | 'id'>[]): RailSiblingTab[] {
+  if (!rows.length) return [];
+  const primary = Object.fromEntries(rows.map(row => [row.executionId!, row.id]));
+  return getRawDb().prepare(RAIL_SIBLING_TABS_SQL).all(JSON.stringify(primary)) as RailSiblingTab[];
 }
 
 /**

@@ -5,6 +5,7 @@ import { useWorkActivity } from '@/contexts/work-context';
 import { useRailSessions } from '@/hooks/use-workspaces';
 import { useInactivity } from '@/hooks/use-inactivity';
 import { classifySession, type BucketId } from '@/components/workspaces/bucket-config';
+import { unreadTabId } from '@/lib/sessions/rail-unread';
 import { selectPinnedSessions, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
 import type { RailSession } from '@/lib/api/sessions';
 
@@ -66,9 +67,12 @@ export function useAgentExecutions(workspaceId: string): AgentExecutions & { isL
     for (const session of all) {
       const bucket = classifySession(session, pendingInputSessionIds, streamingSessionIds);
       const inactive = isInactive(session);
-      if (bucket === 'needsApproval' || bucket === 'unread') {
-        (inactive ? out.needsYouInactive : out.needsYou).push({ session, bucket });
-      } else if (bucket === 'working') out.working.push(session);
+      if (bucket === 'working') out.working.push(session);
+      if (bucket === 'needsApproval' || unreadTabId(session, pendingInputSessionIds, streamingSessionIds)) {
+        (inactive ? out.needsYouInactive : out.needsYou).push({
+          session, bucket: bucket === 'needsApproval' ? bucket : 'unread',
+        });
+      }
     }
     return out;
   }, [data?.sessions, workspaceId, pendingInputSessionIds, streamingSessionIds, isInactive]);

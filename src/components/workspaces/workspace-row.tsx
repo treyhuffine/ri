@@ -11,7 +11,8 @@ import { CSS } from '@dnd-kit/utilities';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { useUpdateWorkspace, useWorkspaceSessions, useRailSessions } from '@/hooks/use-workspaces';
 import { useAgentViewMode } from '@/lib/client/agent-view-mode';
-import { sortSessionsHotnessDesc, isSessionUnread } from '@/lib/utils/session-sort';
+import { sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
+import { railCounts } from '@/lib/sessions/rail-unread';
 import { cn } from '@/lib/utils';
 import { hot } from '@/lib/_debug/hot-path';
 import type { WorkspaceWithCounts } from '@/db/types';
@@ -117,40 +118,18 @@ export function WorkspaceRow({
 
   // Per-state counts for the header dots. Computed off the rail data
   // (cross-workspace, always loaded) so the indicators are accurate
-  // whether the workspace is expanded or collapsed. Classification follows
-  // `classifySession`'s order (approval, working, unread), as the header's
-  // pills do, so a session lives in exactly one bucket and the totals don't
-  // double-count.
+  // whether the workspace is expanded or collapsed. A row can have work
+  // in one tab and an unread reply in another. Count attention once per row.
   const counts = useMemo(() => {
     hot('memo WorkspaceRow.counts');
-    let working = 0;
-    let needsApproval = 0;
-    let unread = 0;
-    const rows = railData?.sessions ?? [];
-    for (const s of rows) {
-      if (s.workspaceId !== workspace.id || s.status !== 'active') continue;
-      // Inactive work sits folded, so it no longer asks for attention here.
-      if (isInactive(s)) continue;
-      if (pendingInputSessionIds.has(s.id)) {
-        needsApproval++;
-        continue;
-      }
-      if (streamingSessionIds.has(s.id)) {
-        working++;
-        continue;
-      }
-      if (isSessionUnread(s)) {
-        unread++;
-      }
-    }
-    return { working, needsApproval, unread };
-  }, [railData?.sessions, workspace.id, streamingSessionIds, pendingInputSessionIds, isInactive]);
+    return railCounts(childSessions, pendingInputSessionIds, streamingSessionIds, isInactive);
+  }, [childSessions, streamingSessionIds, pendingInputSessionIds, isInactive]);
   // `attention` rolls unread + needs-approval into one amber count — they
   // share the same urgency color across the app (NeedsReviewSection
   // header, the header's pills, here), so rendering them as two identical
   // amber pills would just look like a duplicate. The header's pills
   // still separate them into distinct buckets for triage.
-  const attentionCount = counts.needsApproval + counts.unread;
+  const attentionCount = counts.needs + counts.unread;
   const hasAnyCount = counts.working > 0 || attentionCount > 0;
 
   // Which agent you're in: its own page, or one of its chats whose row isn't

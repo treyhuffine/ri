@@ -8,6 +8,7 @@ import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { GitBranch, Moon, Pin } from 'lucide-react';
 
 import { executionView } from '@/lib/client/active-view';
+import { unreadTabId } from '@/lib/sessions/rail-unread';
 import { hasChatStatus, StatusPip, useChatStatus } from './chat-status';
 import { useSessionRowHover } from './session-hover-context';
 import { ROW_ACTIONS_GIVE_WAY, SessionRowActions } from './session-row-actions';
@@ -92,8 +93,15 @@ export function SessionRow({
   density = 'regular',
   inactive = false,
 }: SessionRowProps) {
-  const { activeSessionId, activeExecutionId, setActiveView } = useDashboard();
-  const { rowRef, onMouseEnter, onMouseLeave, closeNow } = useSessionRowHover(session.id);
+  const { activeSessionId, activeExecutionId, setActiveView, pendingInputSessionIds, streamingSessionIds } = useDashboard();
+  const status = useChatStatus(session);
+  const { isPending } = status;
+  const unreadId = session.status === 'active' ? unreadTabId(session, pendingInputSessionIds, streamingSessionIds) : undefined;
+  const isUnread = !!unreadId;
+  // Never route away from a question. Mark as read still targets the reply,
+  // while selection and archive keep the execution.
+  const targetId = isPending ? session.id : unreadId ?? session.id;
+  const { rowRef, onMouseEnter, onMouseLeave, closeNow } = useSessionRowHover(targetId);
   const dismissFlyout = useDismissRailFlyout();
 
   // Multi-select for bulk archive lives only on the canonical tree row;
@@ -101,10 +109,6 @@ export function SessionRow({
   // present two checkboxes. Selection is off outside the rail's list (e.g.
   // Pinned), which keeps the row inert there.
   const { selectable, selected, toggle } = useRowSelection(session.id, { enabled: variant === 'tree' });
-
-  // Working, needs input, unread, background: one reading for every rail row.
-  const status = useChatStatus(session);
-  const { isPending, isUnread } = status;
 
   // Activity, not outcome: this is the row's rank made visible. The unread
   // derivation above deliberately stays on `lastOutcomeEventAt`.
@@ -132,7 +136,7 @@ export function SessionRow({
     }
     closeNow();
     dismissFlyout?.();
-    setActiveView(executionView(session.id));
+    setActiveView(executionView(targetId));
   };
 
   // Title by the execution (stable across its chats), falling back to the
@@ -149,6 +153,7 @@ export function SessionRow({
   const actions = !selectable && (
     <SessionRowActions
       sessionId={session.id}
+      readSessionId={unreadId ?? session.id}
       executionId={session.executionId ?? null}
       workspaceId={session.workspaceId ?? null}
       isUnread={isUnread || isPending}
@@ -224,7 +229,7 @@ export function SessionRow({
         ) : (
           // Idle rows keep the branch glyph, so the row still parses as an
           // execution at rest.
-          <StatusPip {...status} idle={<GitBranch size={10} className="flex-shrink-0 opacity-50" />} />
+          <StatusPip {...status} isUnread={isUnread} idle={<GitBranch size={10} className="flex-shrink-0 opacity-50" />} />
         )}
       </span>
       {density === 'compact' ? (
@@ -291,7 +296,7 @@ export function SessionRow({
             <div className="flex items-center gap-1.5 mt-0.5 text-[9px] leading-none">
               {/* The checkbox has the dot's slot. A chat still working or
                   waiting on you is worth seeing before archiving it. */}
-              {selectable && hasChatStatus(status) && <StatusPip {...status} />}
+              {selectable && (isUnread || hasChatStatus(status)) && <StatusPip {...status} isUnread={isUnread} />}
               {isPinned && !hidePinMarker && (
                 <Pin
                   size={9}

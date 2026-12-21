@@ -30,7 +30,8 @@ import { startExecution } from '@/lib/executions/start-execution';
 import { agentVoice, mainChatActivity, type AgentActivity, type VoiceTone } from '@/lib/utils/agent-rail';
 import { cn } from '@/lib/utils';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
-import { isSessionUnread, latestActivityAt, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
+import { latestActivityAt, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
+import { isUnreadTab, railCounts, unreadTabId } from '@/lib/sessions/rail-unread';
 import type { AgentTab } from '@/types/dashboard';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -323,17 +324,8 @@ function WorkspaceBlock({ workspace }: { workspace: WorkspaceWithCounts }) {
     const kept: typeof all = [];
     const folded: typeof all = [];
     for (const s of all) (isInactive(s) && !isOpen(s) ? folded : kept).push(s);
-    let needsYou = 0;
-    let working = 0;
-    let blocked = 0;
-    for (const s of kept) {
-      if (isInactive(s)) continue;
-      if (pendingInputSessionIds.has(s.id)) {
-        needsYou++;
-        blocked++;
-      } else if (streamingSessionIds.has(s.id)) working++;
-      else if (isSessionUnread(s)) needsYou++;
-    }
+    const { needs: blocked, unread, working } = railCounts(kept, pendingInputSessionIds, streamingSessionIds, isInactive);
+    const needsYou = blocked + unread;
     return { sessions: kept, inactive: folded, counts: { needsYou, working, blocked } };
   }, [rail?.sessions, workspace.id, activeSessionId, activeExecutionId, isInactive, pendingInputSessionIds, streamingSessionIds]);
 
@@ -452,9 +444,9 @@ function WorkspaceBlock({ workspace }: { workspace: WorkspaceWithCounts }) {
             </Button>
           ) : (
             <>
-              <GroupedSessionList sessions={sessions} workspaceId={workspace.id} touch renderRow={(s, groupAddress) => <MobileChatRow session={s} inactive={isInactive(s)} hideMark={s.startedBy?.address === groupAddress} />} />
+              <GroupedSessionList sessions={sessions} workspaceId={workspace.id} touch renderRow={(s, groupAddress) => <MobileChatRow session={s} includeTabs inactive={isInactive(s)} hideMark={s.startedBy?.address === groupAddress} />} />
               <InactiveFold sectionId={`agent:${workspace.id}`} count={inactive.length} touch className="pl-8">
-                <GroupedSessionList sessions={inactive} workspaceId={workspace.id} touch renderRow={(s, groupAddress) => <MobileChatRow session={s} inactive hideMark={s.startedBy?.address === groupAddress} />} />
+                <GroupedSessionList sessions={inactive} workspaceId={workspace.id} touch renderRow={(s, groupAddress) => <MobileChatRow session={s} includeTabs inactive hideMark={s.startedBy?.address === groupAddress} />} />
               </InactiveFold>
             </>
           )}
@@ -496,6 +488,8 @@ function ChatCounts({ needsYou, working, blocked }: { needsYou: number; working:
 
 interface MobileChatRowProps {
   session: ChatSessionWithExecution & StartedFields;
+  /** Only the agent tree rolls up tabs. A status list opens its exact chat. */
+  includeTabs?: boolean;
   /** Its agent, in lists that hold several agents' chats. */
   agentName?: string;
   /** What it's blocked on, when it's waiting on you. */
@@ -513,7 +507,7 @@ interface MobileChatRowProps {
  * turn (docs/chat-status-lines.md), then its agent and where it runs. Its
  * age at the end, or "needs input" / "working" while those hold.
  */
-function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMark = false }: MobileChatRowProps) {
+function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMark = false, includeTabs = false }: MobileChatRowProps) {
   const { activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds } = useWorkActivity();
   const { openExecution } = useWorkNavigation();
   const isPending = pendingInputSessionIds.has(session.id);
@@ -521,7 +515,8 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
   // the process is still "running," but a green "working" pip would
   // mislead — nothing is happening until the user responds.
   const isStreaming = !isPending && streamingSessionIds.has(session.id);
-  const unread = !isStreaming && !isPending && isSessionUnread(session);
+  const unreadId = includeTabs && !isPending ? unreadTabId(session, pendingInputSessionIds, streamingSessionIds) : undefined;
+  const unread = !!unreadId || isUnreadTab(session, pendingInputSessionIds, streamingSessionIds);
   // The turn is over but something it started is still running. Not working.
   const isBackground = !isPending && !isStreaming && backgroundSessionIds.has(session.id);
   const timestamp = session.lastActivityAt ?? session.lastOutcomeEventAt ?? session.startedAt;
@@ -529,7 +524,7 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
   // or any sibling chat of the same execution.
   const isActive =
     activeSessionId === session.id ||
-    (!!session.executionId && activeExecutionId === session.executionId);
+    (includeTabs && !!session.executionId && activeExecutionId === session.executionId);
 
   // Title by the execution (stable across its chats); fall back to the
   // primary chat's label for legacy executions that were never named.
@@ -554,7 +549,7 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
   return (
     <MenuAction selected={!!((isActive))}
       type="button"
-      onClick={() => openExecution(session.id)}
+      onClick={() => openExecution(unreadId ?? session.id)}
       data-chat-row={session.id}
       muted={inactive && !isActive} className="w-full flex items-start gap-2 text-left"
     >
@@ -565,7 +560,7 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
           className={cn(
             'w-2 h-2 rounded-full',
             isPending && 'bg-amber-500 animate-pulse',
-            isStreaming && 'bg-emerald-500 animate-pulse',
+            isStreaming && (unread ? 'ring-[1.5px] ring-emerald-500 ring-offset-1 ring-offset-background' : 'bg-emerald-500 animate-pulse'),
             unread && (isBackground ? 'bg-amber-500 ring-[1.5px] ring-sky-500 ring-offset-1 ring-offset-background' : 'bg-amber-500'),
             !isPending && !isStreaming && !unread && isBackground && BACKGROUND_DOT,
           )}

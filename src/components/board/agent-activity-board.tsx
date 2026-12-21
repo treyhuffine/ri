@@ -103,9 +103,10 @@ function ActivityCard({ row, showFrom = true }: { row: ActivityItem; showFrom?: 
   const identity = main?.workspace ?? {
     name, attachments: session?.workspaceAttachments ?? [], emoji: session?.workspaceEmoji ?? null, areaId: session?.workspaceAreaId ?? null,
   };
-  const title = main ? `${name}'s main chat` : session?.execution?.label ?? session?.label ?? 'Untitled chat';
+  const title = main ? `${name}'s main chat` : session?.tabLabel ?? session?.execution?.label ?? session?.label ?? 'Untitled chat';
+  const subtitle = session?.tabLabel ? session.execution?.label : session?.label;
   const context = main ? agentVoice({ activity: main.activity, waitingOn: main.chat.waitingOn, preview: main.chat.preview, purpose: main.workspace.purpose }).text
-    : session?.waitingOn ?? (session?.label !== title ? session?.label : null);
+    : session?.waitingOn ?? (subtitle !== title ? subtitle : null);
   const at = main ? latestActivityAt(main.chat) : session?.lastActivityAt ?? session?.startedAt;
   const ago = formatCompactRelative(at);
   const destination = activityDestination(row);

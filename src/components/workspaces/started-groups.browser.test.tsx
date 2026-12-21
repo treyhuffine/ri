@@ -43,6 +43,13 @@ beforeAll(async () => {
       chat('approve-a','Approval A',by()),chat('approve-b','Approval B',by()),
       chat('unread-a','Unread A',by('home','ri-main'),{lastViewedAt:null,lastOutcomeEventAt:at}),
       chat('unread-b','Unread B',by('home','ri-main'),{lastViewedAt:null,lastOutcomeEventAt:at})];
+    if(new URLSearchParams(location.search).get('surface')==='tabs') {
+      localStorage.setItem('ri.client.railStyle','agents');
+      const tab=(id,label)=>chat(id,label,null,{executionId:'work-a',lastViewedAt:null,lastOutcomeEventAt:at});
+      sessions.splice(0,sessions.length,chat('work-a','Plan the launch',null,{
+        otherTabs:[tab('review','Review copy'),tab('pricing','Check pricing')],
+      }));
+    }
     client.setQueryData(['workspaces',{status:'active'}],[workspace]);
     client.setQueryData(['sessions','rail'],{sessions,mainChats:[],homeChat:null,pendingSessionIds:['approve-a','approve-b'],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[],resultReviewAttention:[]});
     client.setQueryData(['sessions','history'],{sessions});
@@ -154,6 +161,21 @@ it('keeps status counts and approval rows while every parent type opens independ
   await page.getByRole('button', { name: 'Needs approval: 2', exact: true }).click();
   await expect.poll(() => page.getByRole('button', { name: /Approval [AB]/ }).count()).toBe(2);
   await expect.poll(() => page.locator('[data-started-stack]').count()).toBe(0);
+  await page.close();
+});
+
+it('keeps a single working rail row and opens each unread tab independently without stacking them', async () => {
+  const page = await pageFor('tabs');
+  const row = page.locator('aside div[role="button"]').filter({ hasText: 'Plan the launch' });
+  await row.locator('[aria-label="working, unread in another tab"]').waitFor();
+  expect(await row.count()).toBe(1);
+  await row.click();
+  expect(await actions(page)).toEqual([{ kind: 'navigate', value: { kind: 'execution', id: 'review' } }]);
+  await page.getByRole('button', { name: 'Unread: 2', exact: true }).click();
+  expect(await page.locator('[data-started-stack]').count()).toBe(0);
+  expect(await page.getByText('Review copy', { exact: true }).count()).toBe(1);
+  await page.getByText('Check pricing', { exact: true }).click();
+  expect((await actions(page)).at(-1)).toEqual({ kind: 'navigate', value: { kind: 'execution', id: 'pricing' } });
   await page.close();
 });
 

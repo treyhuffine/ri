@@ -1,5 +1,5 @@
 import { conversationViews } from '@/lib/sessions/view-state';
-import { currentPrivateMainChat, listAgentMainChats, listBackgroundTaskChats, listRailSessions, listWorkResultReviewAttentionSessions, runningTeamChatTurn, isTeamError } from '@/lib/db/queries';
+import { currentPrivateMainChat, listAgentMainChats, listBackgroundTaskChats, listRailSessions, listRailSiblingTabs, listWorkResultReviewAttentionSessions, runningTeamChatIds, isTeamError } from '@/lib/db/queries';
 import { listContinuingSessions } from '@/lib/sessions/continuing';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
@@ -10,6 +10,7 @@ import { z as rpcZ } from 'zod/v4';
 // cold compile. The snapshot reads the same live state with no heavy imports.
 import { toRailSessionDTOs } from '@/lib/api/dto/rail-session';
 import { withStartedChats } from '@/lib/sessions/started-chats';
+import { sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
 import { listBackgroundTaskIds, listForSession } from '@/lib/executor/live-state';
 import {
   listBackgroundTaskSessions,
@@ -18,8 +19,28 @@ import {
 } from '@/lib/executor/status-snapshot';
 import { pendingSummary } from '@/lib/runner/pending-summary';
 import type { RailMainChat } from '@/lib/sessions/contracts';
-import { getRequestKey } from '@/lib/auth/request-key';
-import { executionCatalogAuthority, sessionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
+import { getRequestKey, type RequestKey } from '@/lib/auth/request-key';
+import { executionCatalogAuthority, sessionAuthority, executionOperationFailure, sharedSiblingFilter } from '@/lib/workspaces/access';
+
+/** Keep a single row per execution. Project read receipts and returned
+ * delegations for all its visible tabs together, before grouping them. */
+function railRows(key: RequestKey | null, visible: (id: string) => boolean, sharedOnly: boolean) {
+  const primary = toRailSessionDTOs(listRailSessions({ sharedOnly }).filter(row => visible(row.id)));
+  const tabs = listRailSiblingTabs(primary);
+  const siblings = sharedOnly ? tabs.filter(sharedSiblingFilter(primary)) : tabs;
+  type Row = typeof primary[number] | typeof siblings[number];
+  const chats = withStartedChats<Row>(conversationViews<Row>(key, [...primary, ...siblings]));
+  type Tab = Exclude<typeof chats[number], { execution: unknown }>;
+  const byExecution = new Map<string, Tab[]>();
+  const rows = chats.filter(chat => 'execution' in chat);
+  for (const chat of chats) {
+    if ('execution' in chat || !chat.executionId) continue;
+    const list = byExecution.get(chat.executionId) ?? [];
+    list.push(chat);
+    byExecution.set(chat.executionId, list);
+  }
+  return { rows, byExecution, ids: chats.map(chat => chat.id) };
+}
 
 /**
  * One-shot fetch for the left rail's "by status" view. Returns all active
@@ -55,11 +76,12 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
       catch (error) { if (!isTeamError(error)) throw error; return false; }
     };
     // Redacted to what the rail draws. See lib/api/dto/rail-session.ts.
-    const rows = withStartedChats(toRailSessionDTOs(conversationViews(key, listRailSessions().filter(session => visible(session.id)))));
+    const { rows, byExecution, ids: chatIds } = railRows(key, visible, !!authority);
     const mainRows = conversationViews(key, listAgentMainChats().filter(chat => visible(chat.id)));
-    const ids = new Set([...rows.map(session => session.id), ...mainRows.map(chat => chat.id)]);
+    const ids = new Set([...chatIds, ...mainRows.map(chat => chat.id)]);
     const pendingSessionIds = listSessionsWithPending().filter(id => !authority || ids.has(id));
-    const runningSessionIds = [...new Set([...listRunningSessions().filter(visible), ...(authority ? [...ids].filter(id => runningTeamChatTurn(id)) : [])])];
+    const teamRunning = authority ? runningTeamChatIds().filter(id => ids.has(id)) : [];
+    const runningSessionIds = [...new Set([...listRunningSessions().filter(visible), ...teamRunning])];
     const backgroundSessionIds = listBackgroundTaskSessions().filter(visible);
     // Working with no turn running: a subagent is still going and the agent
     // didn't say it needs you, so it reports back by itself (sessions/continuing.ts).
@@ -72,7 +94,8 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
     // Board context uses live requests after the owning Home's visibility checks.
     const sessions = rows.map(session => {
       const request = pending.has(session.id) ? listForSession(session.id)[0] : undefined;
-      return { ...session, ...(request ? { waitingOn: pendingSummary(request) } : {}) };
+      const otherTabs = session.executionId ? byExecution.get(session.executionId) : undefined;
+      return { ...session, ...(otherTabs && { otherTabs: sortSessionsHotnessDesc(otherTabs) }), ...(request ? { waitingOn: pendingSummary(request) } : {}) };
     });
     const mainChats: RailMainChat[] = mainRows.map((chat) => {
       const request = pending.has(chat.id) ? listForSession(chat.id)[0] : undefined;

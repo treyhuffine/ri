@@ -10,6 +10,7 @@ import { SessionRowMenu } from './session-row-menu';
 
 interface SessionRowActionsProps {
   sessionId: string;
+  readSessionId?: string;
   executionId: string | null;
   workspaceId: string | null;
   label: string;
@@ -44,6 +45,7 @@ interface SessionRowActionsProps {
  */
 export function SessionRowActions({
   sessionId,
+  readSessionId,
   executionId,
   workspaceId,
   label,
@@ -66,6 +68,7 @@ export function SessionRowActions({
       {isPinned !== undefined && <PinToggle sessionId={sessionId} isPinned={isPinned} />}
       <SessionRowMenu
         sessionId={sessionId}
+        readSessionId={readSessionId}
         executionId={executionId}
         workspaceId={workspaceId}
         isUnread={isUnread}

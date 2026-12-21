@@ -84,6 +84,8 @@ When a chat ends a turn, it writes one line under its title: what it did and wha
 
 The rail and the top bar sort your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. A chat counts as read once you engage with it or leave it.
 
+If you have several tabs open in a chat, its row under the agent shows an unread dot when any tab has a new reply. A green ring means another tab is still working. Click the row to open the most recent unread tab. A question waiting for you takes priority. Reading one tab leaves the others unread. To pick a specific reply, open **Unread** in the top bar.
+
 Older chats step aside after **1 week without activity** by default, including unread chats and chats waiting for your response. They stay saved. In a top bar popover or **Board**, under **Agent Activity**, **Show older** brings them back into the list. The button shows how many are hidden, and the line beside it says why. **Hide older** returns to recent chats. Even a top bar list with no recent chats opens when it has older ones. Expanding a popover into Board keeps older chats visible if you showed them there, and reloading that Board keeps the choice.
 
 Change the time in **Settings**, under **General**, **Inactive chats**, or choose **Never** to keep every chat in its list. Showing older chats does not change that setting. Opening a chat does not reset its activity timer. Sending it a message or new activity brings it back, and running work never goes inactive. You can also expand the **inactive** row in an agent's chat list.

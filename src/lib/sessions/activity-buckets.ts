@@ -1,14 +1,41 @@
 import type { RailSession } from '@/lib/api/sessions';
 import type { AgentAttentionItem } from '@/hooks/use-agent-attention';
-import type { BucketId } from './classification';
+import { bucketSessions, type BucketId } from './classification';
+import { isUnreadTab } from './rail-unread';
 import { latestActivityAt, sessionHotnessKey } from '@/lib/utils/session-sort';
 import { timestampEpoch } from '@/lib/utils/timestamps';
 
-export type ActivityItem = { kind: 'execution'; id: string; session: RailSession } | { kind: 'agent'; id: string; item: AgentAttentionItem };
+export type ActivitySession = Pick<RailSession, 'id' | 'startedAt' | 'lastActivityAt' | 'unreadMarkerAt'
+  | 'workspaceName' | 'workspaceAttachments' | 'workspaceEmoji' | 'workspaceAreaId'
+  | 'execution' | 'label' | 'startedBy' | 'waitingOn'> & { tabLabel?: string | null };
+
+/** The tree has one row per execution. Unread has one destination per reply,
+ * sharing the row's agent and execution but never another tab's parent. */
+export function railActivityBuckets(
+  rows: RailSession[], pending: ReadonlySet<string>, streaming: ReadonlySet<string>,
+): Record<BucketId, ActivitySession[]> {
+  const primary = bucketSessions(rows, pending, streaming, () => false);
+  const unread: ActivitySession[] = primary.unread.map(row =>
+    row.otherTabs?.length ? { ...row, tabLabel: row.label } : row);
+  for (const row of rows) {
+    if (row.status !== 'active' || !row.otherTabs) continue;
+    for (const tab of row.otherTabs) {
+      if (!isUnreadTab(tab, pending, streaming)) continue;
+      unread.push({
+        ...tab, execution: row.execution, workspaceName: row.workspaceName,
+        workspaceAttachments: row.workspaceAttachments, workspaceEmoji: row.workspaceEmoji,
+        workspaceAreaId: row.workspaceAreaId, tabLabel: tab.label,
+      });
+    }
+  }
+  return { ...primary, unread };
+}
+
+export type ActivityItem = { kind: 'execution'; id: string; session: ActivitySession } | { kind: 'agent'; id: string; item: AgentAttentionItem };
 export type ActivityBuckets = Record<BucketId, ActivityItem[]>;
 
 /** The HUD and Board read exactly the same rows, once each, newest first. */
-export function combineActivityBuckets(sessions: Record<BucketId, RailSession[]>, agents: readonly AgentAttentionItem[]): ActivityBuckets {
+export function combineActivityBuckets(sessions: Record<BucketId, ActivitySession[]>, agents: readonly AgentAttentionItem[]): ActivityBuckets {
   const result: ActivityBuckets = { needsApproval: [], unread: [], working: [], waiting: [] };
   const seen = new Set<string>();
   // Main chats retain their agent destination even if a stale rail row overlaps.

@@ -15,6 +15,7 @@ import { useMarkSessionRead, useMarkSessionUnread, useRailSessions, useUpdateWor
 import { useAgentViewMode } from '@/lib/client/agent-view-mode';
 import { useRailStyle } from '@/lib/client/rail-style';
 import { isSessionUnread, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
+import { railCounts } from '@/lib/sessions/rail-unread';
 import {
   agentVoice,
   mainChatActivity,
@@ -152,18 +153,8 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
     const kept: typeof all = [];
     const folded: typeof all = [];
     for (const s of all) (isInactive(s) && !isOpen(s) ? folded : kept).push(s);
-    let working = 0;
-    let needsYou = 0;
-    let blocked = 0;
-    for (const s of kept) {
-      if (isInactive(s)) continue;
-      // The rail's buckets: pending wins over streaming, unread needs you too.
-      if (pendingInputSessionIds.has(s.id)) {
-        needsYou++;
-        blocked++;
-      } else if (streamingSessionIds.has(s.id)) working++;
-      else if (isSessionUnread(s)) needsYou++;
-    }
+    const { needs: blocked, unread, working } = railCounts(kept, pendingInputSessionIds, streamingSessionIds, isInactive);
+    const needsYou = blocked + unread;
     return {
       sessions: kept,
       inactive: folded,

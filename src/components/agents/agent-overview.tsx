@@ -10,6 +10,7 @@ import { Button } from '@/components/system/button';
 import type { ReactNode } from 'react';
 import { AppWindow, ExternalLink, ListTodo, Loader2, Moon, Pin, Plus } from 'lucide-react';
 import { useWorkNavigation, useWorkActivity } from '@/contexts/work-context';
+import { unreadTabId } from '@/lib/sessions/rail-unread';
 import { useAgentExecutions, useAgentPreviews, useAgentTasks } from '@/hooks/use-agent';
 import { useDiffStats } from '@/hooks/use-workspaces';
 import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
@@ -242,7 +243,10 @@ function Section({
 /** One execution: label, diff, harness and last activity. Opens the execution view. */
 function ExecutionRow({ session, state, inactive = false }: { session: RailSession; state: RowState; inactive?: boolean }) {
   const { openExecution } = useWorkNavigation();
-  const { activeSessionId, backgroundSessionIds } = useWorkActivity();
+  const { activeSessionId, backgroundSessionIds, pendingInputSessionIds, streamingSessionIds } = useWorkActivity();
+  const targetId = state === 'unread'
+    ? unreadTabId(session, pendingInputSessionIds, streamingSessionIds) ?? session.id
+    : session.id;
   const { data: diffStats } = useDiffStats(session.id, session.executionId ?? null);
   // The turn is over but something it started is still running. Not working.
   const background = state !== 'working' && backgroundSessionIds.has(session.id);
@@ -255,11 +259,11 @@ function ExecutionRow({ session, state, inactive = false }: { session: RailSessi
     <div
       role="button"
       tabIndex={0}
-      onClick={() => openExecution(session.id)}
+      onClick={() => openExecution(targetId)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          openExecution(session.id);
+          openExecution(targetId);
         }
       }}
       className={cn(
@@ -306,6 +310,7 @@ function ExecutionRow({ session, state, inactive = false }: { session: RailSessi
         </span>
         <SessionRowMenu
           sessionId={session.id}
+          readSessionId={targetId}
           executionId={session.executionId ?? null}
           workspaceId={session.workspaceId ?? null}
           isUnread={state === 'unread'}

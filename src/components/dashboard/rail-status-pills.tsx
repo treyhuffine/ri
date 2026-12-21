@@ -6,7 +6,7 @@ import { Button } from '@/components/system/button';
 import { useState } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { useActivityBuckets } from '@/hooks/use-activity-buckets';
-import { startedByOfActivity, type ActivityItem } from '@/lib/sessions/activity-buckets';
+import { startedByOfActivity, type ActivityItem, type ActivitySession } from '@/lib/sessions/activity-buckets';
 import { stackStartedChats, type StartedBy } from '@/lib/sessions/started-by';
 import { openBoard } from '@/lib/client/task-board';
 import { useRailSessions } from '@/hooks/use-workspaces';
@@ -17,7 +17,6 @@ import {
   type BucketId,
 } from '@/components/workspaces/bucket-config';
 import { cn } from '@/lib/utils';
-import type { RailSession } from '@/lib/api/sessions';
 import { executionView } from '@/lib/client/active-view';
 import { AgentAttentionRow } from '@/components/workspaces/agent-attention-row';
 import { AgentIcon } from '@/components/agents/agent-icon';
@@ -140,7 +139,7 @@ function ActivityStatusPill({ bucketId, recentItems, allItems, afterDays }: Acti
 }
 
 interface PillSessionRowProps {
-  session: RailSession;
+  session: ActivitySession;
   onPick: () => void;
   /** Off inside a stack, whose head already says who started them. */
   showMark?: boolean;
@@ -149,9 +148,8 @@ interface PillSessionRowProps {
 function PillSessionRow({ session, onPick, showMark = true }: PillSessionRowProps) {
   const { activeSessionId, setActiveView } = useDashboard();
   const isActive = activeSessionId === session.id;
-  // Rail rows are one-per-execution, so title by the stable execution label
-  // (survives "new chat"); fall back to the chat label for legacy/orphaned rows.
-  const label = session.execution?.label ?? session.label ?? 'Untitled';
+  const tab = session.tabLabel;
+  const label = tab ?? session.execution?.label ?? session.label ?? 'Untitled';
   const labelIsPlaceholder = !(session.execution?.label ?? session.label);
   const wsName = session.workspaceName ?? 'No agent';
 
@@ -178,7 +176,7 @@ function PillSessionRow({ session, onPick, showMark = true }: PillSessionRowProp
           </span>
         </div>
         <div className="text-[10px] truncate mt-0.5 text-muted-foreground/70">
-          {wsName}
+          {tab && session.execution?.label && session.execution.label !== tab && `${session.execution.label} · `}{wsName}
         </div>
       </div>
     </MenuAction>

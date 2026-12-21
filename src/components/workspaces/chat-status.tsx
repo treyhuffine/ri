@@ -70,6 +70,13 @@ export function StatusPip({ isStreaming, isPending, isUnread, isBackground, idle
       </Tip>
     );
   }
+  if (isStreaming && isUnread) {
+    return (
+      <Tip label="Working, unread reply in another tab">
+        <span aria-label="working, unread in another tab" className="h-2 w-2 shrink-0 rounded-full bg-amber-500 ring-[1.5px] ring-emerald-500 ring-offset-1 ring-offset-background" />
+      </Tip>
+    );
+  }
   if (isStreaming) {
     return (
       <Tip label="Working">

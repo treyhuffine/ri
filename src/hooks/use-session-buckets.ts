@@ -4,15 +4,15 @@ import { useMemo } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { useRailSessions } from '@/hooks/use-workspaces';
 import { useInactivity } from '@/hooks/use-inactivity';
-import { bucketSessions, type BucketId } from '@/lib/sessions/classification';
-import type { RailSession } from '@/lib/api/sessions';
+import type { BucketId } from '@/lib/sessions/classification';
+import { railActivityBuckets } from '@/lib/sessions/activity-buckets';
 
 /**
  * The rail's active work by status (Needs approval, Unread, Working, Waiting),
  * hottest first in each, with inactive work left out. One reading shared by
  * the header's pills and the collapsed rail's Agents badge.
  */
-export function useSessionBuckets(): Record<BucketId, RailSession[]> {
+export function useSessionBuckets() {
   return useSessionBucketLists().recent;
 }
 
@@ -23,7 +23,7 @@ export function useSessionBucketLists() {
   const { isInactive, afterDays } = useInactivity();
   return useMemo(
     () => {
-      const all = bucketSessions(data?.sessions ?? [], pendingInputSessionIds, streamingSessionIds, () => false);
+      const all = railActivityBuckets(data?.sessions ?? [], pendingInputSessionIds, streamingSessionIds);
       const recent = { ...all };
       for (const bucket of Object.keys(all) as BucketId[]) {
         recent[bucket] = all[bucket].filter(session => !isInactive(session));
