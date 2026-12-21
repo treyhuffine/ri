@@ -9,6 +9,11 @@
  * no longer runs here at its generation is marked stale instead of sent, and
  * a send whose app context is no longer allowed is withdrawn just before the
  * device would take it (`createStreamPump`).
+ *
+ * The same ping timer closes the stream once the home hasn't heard from the
+ * computer within the liveness window (docs/multi-device-spec.md, item 1). A
+ * half-open stream never fails a write, so without this a laptop that slept
+ * would stay listed, and shown online, for as long as its socket lived.
  */
 
 import { readMaintenance } from '@/lib/service/maintenance';
@@ -19,7 +24,7 @@ import { uuidv7 } from 'uuidv7';
 import type { WorkerCommandRecord } from '@/db/types';
 import { getAckedEventSeq, getHome, getWorkerDevice, queuedSendsForDevice, staleQueuedCommands, takeCommandsForStream } from '@/lib/db/queries';
 import { inTransaction } from '@/lib/effects/after-commit';
-import { isDeviceConnected, registerConnection } from '@/lib/workers/hub';
+import { isDeviceConnected, registerConnection, workerGoneQuiet } from '@/lib/workers/hub';
 import { deviceTerminalsGone } from '@/lib/terminal/remote';
 import { WORKER_STREAM_PING_MS, type WorkerCommand, type WorkerStreamEvent } from '@/lib/workers/protocol';
 import { requireWorker } from '@/lib/workers/route-auth';
@@ -112,6 +117,13 @@ export async function GET(request: NextRequest) {
       const ping = setInterval(() => {
         if (!getWorkerDevice(worker.apiKeyId)) {
           send({ type: 'revoked', message: `Local execution on ${worker.device.name} was turned off.` });
+          close();
+          return;
+        }
+        // Gone quiet: closed the way a drop is, so its sends say they wait,
+        // every screen learns it, and its terminals end.
+        if (workerGoneQuiet(worker.device.id)) {
+          console.info(`[workers] ${worker.device.name} hasn't been heard from in a while: closing its stream`);
           close();
           return;
         }

@@ -3,15 +3,24 @@
  * (docs/homes-build.md, "P2.2 Enrollment and the worker connection").
  *
  * Each worker holds one event stream open (`/api/workers/me/stream`). A
- * reconnect can briefly overlap the stream it replaces, so the newest one
- * receives what's sent. A request is a read with a timeout: the home sends
- * it down the stream and the worker answers over HTTP. Nothing here is
+ * worker runs one stream at a time, so a new one replaces the ones before it,
+ * which are closed. A request is a read with a timeout: the home sends it
+ * down the stream and the worker answers over HTTP. Nothing here is
  * persisted. Kept on globalThis so every route bundle shares it.
+ *
+ * A computer can take work only while it's live: it has a stream, and the
+ * home heard from it within `WORKER_LIVENESS_MS` (docs/multi-device-spec.md,
+ * item 1). An open stream alone proves nothing: a laptop that slept or left
+ * the network can leave one half-open, its pings still "sent", for as long as
+ * the socket lives. Heartbeats come over plain HTTP every 20 seconds, so a
+ * computer that stopped sending them is no longer counted, and its stream's
+ * own ping timer closes the stream (`workerGoneQuiet`).
  */
 
 import { readMaintenance } from '@/lib/service/maintenance';
 import { uuidv7 } from 'uuidv7';
 import {
+  WORKER_LIVENESS_MS,
   WORKER_REQUEST_TIMEOUT_MS,
   type WorkerRequestKind,
   type WorkerRequestResult,
@@ -39,12 +48,16 @@ interface PendingRequest {
 interface HubState {
   connections: Map<string, WorkerConnection[]>;
   pending: Map<string, PendingRequest>;
+  /** When the home last heard from each computer: a heartbeat, or a stream opening. */
+  heard: Map<string, number>;
 }
 
 const HUB_KEY = Symbol.for('@ri/worker-hub');
-const globalRef = globalThis as unknown as { [HUB_KEY]?: HubState };
+const globalRef = globalThis as unknown as { [HUB_KEY]?: Partial<HubState> };
 if (!globalRef[HUB_KEY]) globalRef[HUB_KEY] = { connections: new Map(), pending: new Map() };
-const hub = globalRef[HUB_KEY]!;
+// A hub made by an earlier build in the same process has no `heard` yet.
+globalRef[HUB_KEY]!.heard ??= new Map();
+const hub = globalRef[HUB_KEY] as HubState;
 
 export class WorkerUnavailableError extends Error {
   constructor(readonly deviceId: string) {
@@ -63,15 +76,49 @@ export class WorkerRequestError extends Error {
   }
 }
 
-/** Track a newly opened stream. Returns the function that forgets it. */
+/**
+ * Track a newly opened stream, and close the ones it replaces: a worker opens
+ * a new stream only once it has given up on the old one, which may be
+ * half-open and would otherwise stay listed. Returns the function that
+ * forgets it. Forgetting is by connection, so an old stream's late close
+ * never removes a newer one.
+ */
 export function registerConnection(connection: WorkerConnection): () => void {
-  const list = hub.connections.get(connection.deviceId) ?? [];
-  hub.connections.set(connection.deviceId, [...list, connection]);
+  const replaced = hub.connections.get(connection.deviceId) ?? [];
+  hub.connections.set(connection.deviceId, [connection]);
+  hub.heard.set(connection.deviceId, Date.now());
+  for (const old of replaced) {
+    try {
+      old.close();
+    } catch (err) {
+      console.warn(`[workers] could not close a replaced stream of ${connection.deviceId}:`, err);
+    }
+  }
   return () => {
     const remaining = (hub.connections.get(connection.deviceId) ?? []).filter((c) => c.id !== connection.id);
     if (remaining.length > 0) hub.connections.set(connection.deviceId, remaining);
     else hub.connections.delete(connection.deviceId);
   };
+}
+
+/** A computer was heard from: its heartbeat arrived. */
+export function noteWorkerHeard(deviceId: string, at = Date.now()): void {
+  hub.heard.set(deviceId, Math.max(at, hub.heard.get(deviceId) ?? 0));
+}
+
+/** Whether the home heard from a computer within the liveness window. */
+function heardRecently(deviceId: string, now = Date.now()): boolean {
+  const at = hub.heard.get(deviceId);
+  return at !== undefined && now - at <= WORKER_LIVENESS_MS;
+}
+
+/**
+ * A computer whose stream is still listed but that hasn't been heard from
+ * within the window: its stream's ping timer closes the stream, as a real
+ * disconnect would.
+ */
+export function workerGoneQuiet(deviceId: string, now = Date.now()): boolean {
+  return !heardRecently(deviceId, now);
 }
 
 /** A command was queued for this device: its stream sends it now, if it's connected. */
@@ -96,16 +143,26 @@ export function sendToWorker(deviceId: string, event: WorkerStreamEvent): boolea
   }
 }
 
+/** Whether a computer can take work now: it has a stream and was heard from recently. */
 export function isDeviceConnected(deviceId: string): boolean {
-  return (hub.connections.get(deviceId)?.length ?? 0) > 0;
+  return latest(deviceId) !== null && heardRecently(deviceId);
 }
 
-/** Optional commands must never be silently ignored by an older worker. */
+/**
+ * Optional commands must never be silently ignored by an older worker. What a
+ * worker supports is its installed version's, whether or not it's live now,
+ * so this reads the latest stream even while the computer is quiet.
+ */
 export function deviceSupportsCapability(deviceId: string, capability: string): boolean {
-  return newest(deviceId)?.capabilities?.includes(capability) ?? false;
+  return latest(deviceId)?.capabilities?.includes(capability) ?? false;
 }
 
+/** The stream to send through: the latest, and only while the computer is live. */
 function newest(deviceId: string): WorkerConnection | null {
+  return heardRecently(deviceId) ? latest(deviceId) : null;
+}
+
+function latest(deviceId: string): WorkerConnection | null {
   const list = hub.connections.get(deviceId);
   if (!list || list.length === 0) return null;
   return list.reduce((a, b) => (b.openedAt >= a.openedAt ? b : a));
@@ -185,4 +242,5 @@ export function _resetWorkerHub(): void {
   for (const pending of hub.pending.values()) clearTimeout(pending.timer);
   hub.pending.clear();
   hub.connections.clear();
+  hub.heard.clear();
 }
