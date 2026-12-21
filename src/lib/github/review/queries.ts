@@ -101,6 +101,9 @@ export function recordCreatedPull(row: ChatEventRecord) {
 type Handoff = Pick<WorkResultRecord, 'id' | 'sourceChatSessionId' | 'links' | 'body' | 'walkthrough'>;
 export function recordHandoffPulls(result: Handoff) {
   if (!result.sourceChatSessionId) return;
+  for (const change of result.walkthrough?.changes ?? []) {
+    if (change.number) link({ repo: change.repo, number: change.number }, result.sourceChatSessionId, 'handoff', result.id);
+  }
   const text = [result.body, result.walkthrough?.details,
     ...[...result.links, ...result.walkthrough?.tryIt ?? []].map(l => l.kind === 'url' ? l.url : '')].join('\n');
   for (const ref of pullRequestRefs(text)) link(ref, result.sourceChatSessionId, 'handoff', result.id);
@@ -115,6 +118,14 @@ export function indexHandoffPage(before?: string) {
     .orderBy(desc(workResults.id)).limit(50).all();
   getDb().transaction(() => { for (const row of rows) recordHandoffPulls(row); });
   return rows.length === 50 ? rows[49].id : undefined;
+}
+
+// Picker suggestions only. The handoff owns the pinned patch and revision.
+// Both handoffs and created pulls already have indexed chat associations.
+export function chatChanges(sessionId: string) {
+  return getDb().select({ repo: links.repo, number: links.number })
+    .from(links).where(eq(links.sessionId, sessionId))
+    .orderBy(desc(links.createdAt), desc(links.id)).limit(50).all();
 }
 
 export function reviewFolders() {

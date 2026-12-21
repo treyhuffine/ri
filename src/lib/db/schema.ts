@@ -2077,6 +2077,11 @@ export type WorkResultLink =
  * decision between options.
  */
 export interface WorkResultWalkthrough {
+  /** Server-captured changes. A review belongs to these patches, even after a force push. */
+  changes?: {
+    repo: string; branch: string; headSha: string; baseSha: string;
+    number?: number; base?: string; fileName: string; digest: string;
+  }[];
   /** Where the person can use the work now: a running local app, a beamd link, a preview, staging. */
   tryIt?: WorkResultLink[];
   /** Choices the agent made without asking that the person might want otherwise, each with what it means for them. */

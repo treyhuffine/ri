@@ -134,6 +134,9 @@ export function useSessionStream(sessionId: string | null): void {
       if (event.source === 'result' || event.source === 'background_task') {
         invalidateRail();
       }
+      if (event.source === 'work_result' || (event.source === 'tool_result' && event.content?.includes('/pull/'))) {
+        void queryClient.invalidateQueries(trpc.codeReview.attached.queryFilter({ sessionId }));
+      }
       if (event.source === 'work_result') {
         void queryClient.invalidateQueries({ queryKey: ['results'] });
       }

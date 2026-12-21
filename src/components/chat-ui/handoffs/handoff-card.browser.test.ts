@@ -31,6 +31,8 @@ beforeAll(async () => {
             sourceChatSessionId: 'chat', codeRevision: { commitSha: 'abc123', workingTreeState: 'clean' },
             walkthrough: {
               checked: ['Ran the preview checks', 'Read the report', 'Checked the fallback'],
+              changes: params.has('changes') ? [{ repo: 'acme/planner', number: 80, branch: 'fix', base: 'main',
+                headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), fileName: 'saved.patch', digest: 'd' }] : undefined,
               decision: decision ? { question: 'Publish the preview?', options: [
                 { label: 'Publish now', detail: 'Use this preview.', message: 'Publish it.', recommended: true },
                 { label: 'Wait', detail: 'Keep it private.', message: 'Wait.' },
@@ -50,7 +52,13 @@ beforeAll(async () => {
           export const useRetryResultFeedback = () => mutation;
         `,
         '@/hooks/use-execution': `export const useSendMessage = () => ({ isPending: false, mutate(message) { window.__sent = message; } });`,
-        '@/hooks/use-execution-actions': `export const useSessionPr = () => ({ data: undefined });`,
+        '@/hooks/use-execution-actions': `
+          const params = new URLSearchParams(location.search);
+          // ?changes: the chat's PR is the saved change. ?moved: it has a newer commit since.
+          const pr = { url: 'https://github.com/acme/planner/pull/80', headSha: (params.has('moved') ? 'c' : 'a').repeat(40),
+            checks: { state: 'passing', total: 2, passed: 2, failed: 0, pending: 0 } };
+          export const useSessionPr = () => ({ data: params.has('changes') ? { pr } : undefined });
+        `,
         '@/hooks/use-session-stream': `export const useSessionStream = () => {};`,
         '@/lib/api/fs': `export const clientIsHost = () => false;`,
         '@/components/home/home-link': `export const HomeLink = (props) => <a {...props} />;`,
@@ -154,3 +162,13 @@ for (const theme of ['light', 'dark']) {
     } finally { await page.close(); }
   });
 }
+
+it('shows live checks on a saved change while its PR still points at the saved commit', async () => {
+  for (const [query, shown] of [['changes', 1], ['changes&moved', 0]] as const) {
+    const page = await open(1000, query);
+    try {
+      await page.getByRole('link', { name: /acme\/planner #80/ }).waitFor();
+      expect(await page.getByText('· checks passed').count()).toBe(shown);
+    } finally { await page.close(); }
+  }
+});

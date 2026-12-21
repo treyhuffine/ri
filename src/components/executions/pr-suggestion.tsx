@@ -1,10 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { ArrowUpRight, GitPullRequest } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { Button } from '@/components/system/button';
-import { Popover, PopoverTrigger, PopoverContent } from '@/components/system/popover';
-import { StatusShelfPill } from '@/components/chat-ui/mobile-status-shelf';
 import type { SuggestedPr } from '@/hooks/use-pr-suggestions';
 import { extractPullRequestUrl } from '@/lib/executions/pr-link';
 
@@ -19,7 +16,7 @@ interface PrSuggestionProps {
 /**
  * PRs a chat mentions that it could link. A quiet, opt-in association:
  * discovering a reference never changes the chat. The rows sit in the chat's
- * ⋯ menu above Link PR, and on the phone behind a status pill.
+ * ⋯ menu above Link PR on every screen.
  */
 export function PrSuggestionRows({ prs, onLink, onDismiss, pending, error }: PrSuggestionProps) {
   if (prs.length === 0) return null;
@@ -41,26 +38,5 @@ export function PrSuggestionRows({ prs, onLink, onDismiss, pending, error }: PrS
       ))}
       {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
     </div>
-  );
-}
-
-/** The phone's pill for the same suggestions, in the row above the message box. */
-export function PrSuggestion(props: PrSuggestionProps) {
-  const [open, setOpen] = useState(false);
-  const { prs } = props;
-  if (prs.length === 0) return null;
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <StatusShelfPill>
-          <GitPullRequest size={12} aria-hidden />
-          <span>{prs.length === 1 ? `Link PR #${prs[0].number}` : 'Link a PR'}</span>
-        </StatusShelfPill>
-      </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-80 max-w-[calc(100vw-1.5rem)] space-y-3" aria-label="Link a mentioned PR">
-        <p className="text-xs text-muted-foreground">Mentioned in this chat. Link a PR to keep it in the top bar.</p>
-        <PrSuggestionRows {...props} />
-      </PopoverContent>
-    </Popover>
   );
 }

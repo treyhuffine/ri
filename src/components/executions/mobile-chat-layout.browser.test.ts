@@ -1,7 +1,7 @@
 /**
  * Phone chat layout: one top bar with a title chat switcher, one horizontal
- * status pill shelf above the message box (git, Up next, collaboration, PR
- * suggestion, linked tasks), muted mic popover when voice is unavailable,
+ * status pill shelf above the message box (git, Up next, collaboration,
+ * linked tasks), muted mic popover when voice is unavailable,
  * flush bottom navigation, and both status pills + bottom nav hiding while
  * typing so the transcript keeps its vertical budget.
  */
@@ -25,7 +25,6 @@ beforeAll(async () => {
     import { ExecutionHeader } from './src/components/executions/execution-header';
     import { ExecutionComposer } from './src/components/executions/execution-composer';
     import { MobileGitPill } from './src/components/executions/mobile-git-pill';
-    import { PrSuggestion } from './src/components/executions/pr-suggestion';
     import { ExecutionTaskChips } from './src/components/executions/execution-task-chips';
     import { HomePhoneBar } from './src/components/mobile/mobile-tab-bar';
     import { MessageSquare, Bot, Plus, Layers3, MoreHorizontal } from 'lucide-react';
@@ -148,19 +147,7 @@ beforeAll(async () => {
                   effort="medium"
                   onSend={() => {}}
                   mobileShelfStart={<MobileGitPill session={session} workspace={workspace} onOpenChanges={() => window.__events.push(['openChanges'])} />}
-                  mobileShelfEnd={
-                    <>
-                      <PrSuggestion
-                        presentation="pill"
-                        prs={[{ number: 123, title: 'Fix 0DTE docs', url: 'https://github.com/org/repo/pull/123' }]}
-                        onLink={() => window.__events.push(['linkPr'])}
-                        onDismiss={() => window.__events.push(['dismissPr'])}
-                        pending={false}
-                        error={null}
-                      />
-                      <ExecutionTaskChips executionId="exec-1" presentation="pill" />
-                    </>
-                  }
+                  mobileShelfEnd={<ExecutionTaskChips executionId="exec-1" presentation="pill" />}
                 />
                 <HomePhoneBar tabs={tabs} />
               </div>
@@ -284,7 +271,7 @@ it('keeps phone chat chrome compact with ~60%+ transcript height and zero horizo
       };
     });
 
-    // Even with git, 3 up next, 3 collaborating chats, PR suggestion, task, and bottom nav:
+    // Even with git, 3 up next, 3 collaborating chats, task, and bottom nav:
     // the transcript keeps >60% of the viewport and the status shelf stays one compact row.
     expect(metrics.transcriptShare).toBeGreaterThan(0.6);
     expect(metrics.shelfHeight).toBeLessThanOrEqual(42);

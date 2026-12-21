@@ -11,6 +11,7 @@ import { MessageFileChip } from '@/components/chat-ui/artifacts/message-file-chi
 import { MessageFileStrip } from '@/components/chat-ui/artifacts/message-file-strip';
 import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
 import { composerTarget, composerWithin } from '@/components/chat/editor/composer-focus';
+import { changeAttributes, changeUrl } from '@/lib/client/pull-navigation';
 import { useSendMessage } from '@/hooks/use-execution';
 import { useSessionPr } from '@/hooks/use-execution-actions';
 import { useCancelResultReview, useRequestResultReview } from '@/hooks/use-results';
@@ -28,12 +29,22 @@ function useOnHost(): boolean {
 }
 
 /** PR state for the exact commit this handoff saved, or null when the PR has moved on or there is none. */
+/**
+ * The chat's PR with its live checks, while it still points at what was
+ * handed off: the commit saved for it in `changes`, or else the chat
+ * folder's clean commit.
+ */
 function useBoundPr(result: WorkResultRecord) {
-  const query = useSessionPr(result.codeRevision ? result.sourceChatSessionId : null);
+  const changes = result.walkthrough?.changes;
+  const query = useSessionPr(result.codeRevision || changes?.length ? result.sourceChatSessionId : null);
   const pr = query.data?.pr;
+  if (!pr?.url || !pr.headSha) return null;
+  const head = pr.headSha.toLowerCase();
+  const saved = changes?.find(change => change.number && sameUrl(changeUrl(change), pr.url));
   const revision = result.codeRevision;
-  if (!pr?.url || !pr.headSha || !revision?.commitSha || revision.workingTreeState !== 'clean'
-    || pr.headSha.toLowerCase() !== revision.commitSha.toLowerCase()) return null;
+  const bound = saved ? saved.headSha.toLowerCase() === head
+    : !!revision?.commitSha && revision.workingTreeState === 'clean' && revision.commitSha.toLowerCase() === head;
+  if (!bound) return null;
   const checks = pr.checks;
   const state: keyof typeof CHECK_WORDS | null = !checks ? null : checks.state === 'passing' ? 'passing' : checks.state === 'failing' ? 'failing' : 'pending';
   return { url: pr.url, state, checks };
@@ -50,7 +61,12 @@ function HandoffLinks({ result }: { result: WorkResultRecord }) {
   const onHost = useOnHost();
   const pr = useBoundPr(result);
   const { open, localOnly } = handoffOpenLinks(result.walkthrough?.tryIt ?? [], onHost);
-  const references = [...result.links];
+  const targets = (result.walkthrough?.changes ?? []).map(change => ({
+    kind: 'url' as const, label: change.number ? change.repo + ' #' + change.number : 'Local · ' + change.branch,
+    url: changeUrl(change), change,
+  }));
+  const references = [...targets, ...result.links.filter(link =>
+    link.kind !== 'url' || !targets.some(t => sameUrl(t.url, link.url)))];
   if (pr && !references.some((link) => link.kind === 'url' && sameUrl(link.url, pr.url))) {
     const number = prNumberFromUrl(pr.url);
     references.unshift({ kind: 'url', label: number ? `PR #${number}` : 'Pull request', url: pr.url });
@@ -70,6 +86,17 @@ function HandoffLinks({ result }: { result: WorkResultRecord }) {
 function HandoffLink({ resultId, link, open, checks }: { resultId: string; link: WorkResultLink; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
   if (link.kind === 'preview') return <ResultPreview resultId={resultId} targetId={link.previewTargetId} label={link.label} />;
   const url = resultLinkUrl(link.url);
+  if ('change' in link) {
+    const change = link.change as NonNullable<WorkResultWalkthrough['changes']>[number];
+    return <Button asChild data-handoff="action" size="sm">
+      <a data-chat-links="" href={link.url} {...changeAttributes(change)} target="_blank" rel="noopener noreferrer">
+        {change.number && <GitPullRequest />}
+        <span className="min-w-0 truncate">{link.label}</span>
+        <code>{change.headSha.slice(0, 8)}</code>
+        {checks && <span data-handoff="checks" data-state={checks}>· {CHECK_WORDS[checks]}</span>}
+      </a>
+    </Button>;
+  }
   if (!url) return <span className="text-xs text-muted-foreground">{link.label}: unavailable link</span>;
   const local = isLocalAddress(url);
   const icon = open ? (local ? <Monitor /> : <Globe />) : checks !== undefined && /\/pull\/\d+/.test(url) ? <GitPullRequest /> : null;

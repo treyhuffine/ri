@@ -11,6 +11,7 @@ import { createSuggestionPopupRenderer, type SuggestionRenderProps } from '../su
 import { MentionMenuList } from './popup'
 import {
   buildItems,
+  chatPullRows,
   canBrowseReference,
   entitySearchFor,
   filterQueryText,
@@ -150,7 +151,7 @@ declare module '@tiptap/core' {
  * inserts a folder chip and closes the picker. Typing `/` just after that chip
  * restores `@<alias>/` to optionally search its files.
  *
- * Issues and PRs are gated behind a `#` after the `@` (`@#193`) — see `github-trigger.ts`.
+ * Chat PRs appear at @. The complete list of issues and PRs is under @#.
  * This replaced a standalone `#` trigger whose send-time raw-text expansion
  * surprised users by rewriting numbers they meant literally. `task:`,
  * `note:`, `agent:`, `app:`, `connector:` and `file:` narrow the same way
@@ -244,8 +245,10 @@ export const MentionMenuExtension = Extension.create<MentionMenuOptions, Mention
       if (sources && sources.total > sources.items.length) {
         sourceItems.push({ kind: 'more', of: 'app', total: sources.total, shown: sources.items.length, query: parsed.text, narrowed: !!parsed.filter })
       }
+      const prs = getPrs()
       const items = [
         ...kindSuggestions(query),
+        ...(!parsed.filter && !drillDown ? chatPullRows(prs, query) : []),
         ...sourceItems,
         ...appMentionItems(appMentions, parsed.filter === 'app'),
         ...buildItems({
@@ -254,7 +257,7 @@ export const MentionMenuExtension = Extension.create<MentionMenuOptions, Mention
           entities,
           references,
           referenceFiles,
-          prs: getPrs(),
+          prs,
           issues: getIssues(),
           drillDown,
           query,

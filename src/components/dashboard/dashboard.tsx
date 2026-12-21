@@ -184,7 +184,6 @@ export function DashboardShell() {
       const ref = chatPullLink(event);
       if (!ref || (activeView.kind === 'execution' && activeView.history)) return;
       event.preventDefault();
-      event.stopPropagation();
       requestPull(open(), ref);
     };
     document.addEventListener('click', follow, true);

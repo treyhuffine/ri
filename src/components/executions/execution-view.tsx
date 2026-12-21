@@ -34,8 +34,6 @@ import { useFileHistory } from '@/hooks/use-file-history';
 import { ExecutionActionBar } from './action-bar/execution-action-bar';
 import { ExecutionTaskChips } from './execution-task-chips';
 import { MobileGitPill } from './mobile-git-pill';
-import { PrSuggestion } from './pr-suggestion';
-import { usePrSuggestions } from '@/hooks/use-pr-suggestions';
 import { ExecutionSkeleton } from './execution-skeleton';
 import { useOpenReferenceListener } from '@/lib/entity-refs/open-event';
 import { hot } from '@/lib/_debug/hot-path';
@@ -433,10 +431,10 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
       scope: session.id,
       initialUrl: chatPull.pr?.url,
       initialPending: chatPull.pending,
-      onAsk: url => {
+      onAddToChat: pull => {
         if (surface === 'phone') setMobileView(null);
         else if (wb.maximized) workbench.dispatch({ type: 'toggleMaximize' });
-        referencePull(url, () => surfaceRef.current);
+        referencePull(pull, () => surfaceRef.current);
       },
     } : undefined,
     fileHistory,
@@ -481,11 +479,8 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
           onOpenChanges={() => setMobileView('changes')}
         />
       ) : undefined}
-      mobileShelfEnd={isPhone ? (
-        <>
-          <MobilePrSuggestionPill session={session} isGit={!!workspace?.isGit} />
-          {session.executionId && <ExecutionTaskChips executionId={session.executionId} presentation="pill" />}
-        </>
+      mobileShelfEnd={isPhone && session.executionId ? (
+        <ExecutionTaskChips executionId={session.executionId} presentation="pill" />
       ) : undefined}
       // It reopens as it's opened. When that fails, say why rather than "Resuming…" for good.
       composerDisabledReason={reopenFailed && !continueWork.isPending ? 'Reopen this chat to reply' : undefined}
@@ -626,18 +621,5 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
       </div>
     </div>
     </>
-  );
-}
-
-function MobilePrSuggestionPill({ session, isGit }: { session: NonNullable<ReturnType<typeof useExecutionChat>['session']>; isGit: boolean }) {
-  const prSuggestions = usePrSuggestions(session, isGit);
-  return (
-    <PrSuggestion
-      prs={prSuggestions.prs}
-      onLink={prSuggestions.link}
-      onDismiss={prSuggestions.dismiss}
-      pending={prSuggestions.pending}
-      error={prSuggestions.error}
-    />
   );
 }

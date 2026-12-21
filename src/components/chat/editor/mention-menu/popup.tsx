@@ -59,7 +59,7 @@ const KIND_NOUNS = { task: 'tasks', note: 'notes', agent: 'agents', file: 'files
 /** The chips above the list: every kind, then each one alone. */
 const KIND_CHIPS: readonly (MentionFilter | null)[] = [null, ...MENTION_KINDS.map((kind) => kind.filter)]
 
-type Section = 'filter' | 'app' | 'entity' | 'agent' | 'task' | 'note' | 'reference' | 'file' | 'github' | `ref:${string}` | `mention:${string}`
+type Section = 'chatPulls' | 'filter' | 'app' | 'entity' | 'agent' | 'task' | 'note' | 'reference' | 'file' | 'github' | `ref:${string}` | `mention:${string}`
 
 function sectionFor(item: MentionItem): Section {
   // A kind suggestion leads the list on its own, with no header.
@@ -97,7 +97,7 @@ function keyFor(item: MentionItem): string {
     case 'reference':
       return `reference:${item.id}`
     case 'pr':
-      return `pr:${item.number}`
+      return `pr:${item.url.toLowerCase()}`
     case 'issue':
       return `issue:${item.number}`
     case 'more':
@@ -282,7 +282,7 @@ export const MentionMenuList = forwardRef<SuggestionPopupRef, MentionMenuListPro
     const rows: React.ReactNode[] = []
     let prevSection: Section | null = null
     items.forEach((item, index) => {
-      const section = sectionFor(item)
+      const section = item.kind === 'pr' && item.chatRepo && !parsed.filter ? 'chatPulls' : sectionFor(item)
       if (section !== prevSection) {
         if (section !== 'filter') {
           rows.push(
@@ -409,6 +409,7 @@ function SectionHeader({ kind, label: named }: { kind: Section; label?: string }
   else if (kind === 'task') label = 'Tasks'
   else if (kind === 'note') label = 'Notes'
   else if (kind === 'reference') label = 'Reference folders'
+  else if (kind === 'chatPulls') label = 'Pull requests in this chat'
   else if (kind === 'github') label = 'Issues and pull requests'
   else if (kind.startsWith('ref:')) label = `In @${kind.slice(4)} · read-only`
   else label = 'Files'
@@ -588,7 +589,7 @@ function RowBody({ item }: { item: MentionItem }) {
         <span className="text-[11px] text-foreground truncate min-w-0">{item.title}</span>
         {item.kind === 'pr' && (
           <span className="ml-auto pl-2 font-mono text-[10px] text-muted-foreground/70 truncate max-w-[40%]">
-            {item.headRefName}
+            {item.chatRepo ?? item.headRefName}
           </span>
         )}
       </>

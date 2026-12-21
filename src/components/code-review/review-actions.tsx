@@ -25,12 +25,13 @@ export function ReviewActions({ detail, disabled, phone }: { detail: ReviewDetai
   const size = phone ? 'touch' : 'sm';
   return <>
     <Button size={size} disabled={disabled} onClick={() => begin('COMMENT')}>Review</Button>
-    {other && !pull.draft && <Button size={size} disabled={disabled} onClick={() => begin('APPROVE')}>Approve</Button>}
+    {/* On phones the Review form already offers Approve. */}
+    {!phone && other && !pull.draft && <Button size={size} disabled={disabled} onClick={() => begin('APPROVE')}>Approve</Button>}
     {pull.draft && pull.canUpdate &&
       <Button size={size} variant="primary" disabled={disabled} onClick={() => begin('READY')}><Check />Mark ready</Button>}
     {!pull.draft && pull.mergeMethods.length > 0 &&
       <Button size={size} variant="primary" disabled={disabled || pull.mergeable === 'CONFLICTING'} onClick={() => begin('MERGE')}>
-        <GitMerge />Merge
+        {!phone && <GitMerge />}Merge
       </Button>}
     {pending && <SubmitDialog initial={pending.action} detail={pending.detail} close={() => setPending(null)} />}
   </>;
