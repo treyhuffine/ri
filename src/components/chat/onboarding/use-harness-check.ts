@@ -36,11 +36,11 @@ export function useHarnessCheck(enabled: boolean) {
   });
 }
 
-async function runHarnessCheck(queryClient: QueryClient): Promise<HarnessCheck> {
+export async function runHarnessCheck(queryClient: QueryClient): Promise<HarnessCheck> {
   const entries = await Promise.all(
     HARNESS_IDS.map(async (id) => {
-      const report = await trpcClient.harness.authPost.mutate({body: { harness: id }}).catch(() => null);
-      if (report) setHarnessAuthentication(queryClient, id, report);
+      const result = await trpcClient.harness.authPost.mutate({ body: { harness: id } }).catch(() => null);
+      const report = result && setHarnessAuthentication(queryClient, id, result);
       return [id, report] as const;
     }),
   );
@@ -49,8 +49,12 @@ async function runHarnessCheck(queryClient: QueryClient): Promise<HarnessCheck> 
   if (!harness) return { status: 'attention', suggested: suggestedHarness(reports), reports, problem: null };
   try {
     const verify = await trpcClient.harness.verifyPost.mutate({body: { harness }});
-    if (verify.authentication) setHarnessAuthentication(queryClient, harness, verify.authentication);
-    if (verify.ok) return { status: 'ready', harness, report: reports[harness]! };
+    const report = verify.authentication && setHarnessAuthentication(queryClient, harness, verify.authentication);
+    if (report) reports[harness] = report;
+    // Credentials may change during verification. Only the final check can approve setup.
+    if (verify.ok && report && autoHarness({ [harness]: report }) === harness) {
+      return { status: 'ready', harness, report };
+    }
     return { status: 'attention', suggested: harness, reports, problem: verify.errorMessage ?? null };
   } catch (err) {
     return { status: 'attention', suggested: harness, reports, problem: apiErrorText(err) };

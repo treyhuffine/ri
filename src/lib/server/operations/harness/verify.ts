@@ -1,4 +1,5 @@
 import { readHarnessAuthentication, type HarnessAuthentication } from '@/lib/harness/authentication';
+import { canVerifyHarness } from '@/lib/harness/setup-auth';
 import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 import { getAppRoot } from '@/lib/config/paths';
 import { ensureHarnessSettings } from '@/lib/db/queries';
@@ -45,6 +46,14 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
     const usesDefaultTuning = model === settings.defaultModel;
     const effortSupported = effortOptionsForModel(harness, selectedModel).some((option) => option.id === settings.defaultEffort);
     const runtime = await runtimeContextForHarness(harness, { cwd, refresh: true });
+    // Status may have changed while the model catalog was loading.
+    const current = await readHarnessAuthentication(harness, { fresh: true });
+    if (!canVerifyHarness(harness, current, rpcInput.body.acceptsApiKeyBilling === true)) {
+      return reply({
+        authentication: current, ok: false, status: 'skipped', durationMs: 0, costUsd: null,
+        billingType: null, model, summary: null, errorMessage: 'Check the sign-in and billing choice before sending a test request.',
+      } satisfies HarnessVerifyResponse);
+    }
     const start = Date.now();
     const result = await provider.execute({
       prompt: "Respond with 'ok'.",
@@ -67,7 +76,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
     // next /api/harness/auth call re-reads from source (e.g., user just
     // finished `claude login` and the verify confirmed it works).
     if (ok) clearAuthCache();
-    const authentication = ok ? await readHarnessAuthentication(harness, { fresh: true }).catch(() => undefined) : undefined;
+    const authentication = ok ? await readHarnessAuthentication(harness, { fresh: true }) : current;
 
     const payload: HarnessVerifyResponse = {
       authentication,
@@ -88,4 +97,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
   }
 }
 
-export const POSTInput = rpcZ.object({ body: rpcZ.object({ "harness": rpcZ.enum(["cursor", "antigravity", "claude", "codex", "opencode"]) }).strict() }).strict();
+export const POSTInput = rpcZ.object({ body: rpcZ.object({
+  harness: rpcZ.enum(['cursor', 'antigravity', 'claude', 'codex', 'opencode']),
+  acceptsApiKeyBilling: rpcZ.boolean().optional(),
+}).strict() }).strict();

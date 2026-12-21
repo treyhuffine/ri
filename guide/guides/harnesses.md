@@ -21,9 +21,9 @@ In the desktop app, Claude Code and Codex install and sign in with one click.
 
 Then open **Settings**, under **Models**. **Harnesses and models** shows each harness with its state, such as **Subscription**, **API key**, **Not installed** or **Not connected**, and the command to run next. **Could not check** means Ri could not confirm its current sign-in. Click **Check again** once you've run the command. A harness signed in with an API key instead of a plan bills you per use, and shows as **API key**.
 
-An amber **Sign in** button appears when Ri confirms that a harness needs sign-in and you have connected it before, chosen it as your default, or have running chats or an enabled schedule that uses it. Unused installations stay in **Models**. Failed checks do not count as sign-out.
+An amber **Sign in** button appears when Ri confirms that a harness needs sign-in and you have connected it before, chosen it as your default, or have running chats or an enabled schedule that uses it. Unused installations stay in **Models**. A schedule that sends messages to an existing chat follows that chat’s current harness. Failed checks do not count as sign-out, even if OpenCode can list providers but cannot read their connections.
 
-Select **Sign in** to open and focus that harness's controls in **Models**. Narrow windows and phones show one amber sign-in icon beside Usage. After signing in, return to Ri or select **Check again**. Chat recovery, Models and the top bar share the result. The warning also works when usage percentages are turned off. A failed usage refresh alone does not mean you are signed out.
+Select **Sign in** to open and focus that harness's controls in **Models**. When space is tight, the top bar shows an amber sign-in icon and a gauge in the color of the most urgent usage warning. Phones show one sign-in icon beside Usage. After signing in, return to Ri or select **Check again**. Chat recovery, Models and the top bar share the result. The warning also works when usage percentages are turned off. A failed usage refresh alone does not mean you are signed out.
 
 ## Pick models
 

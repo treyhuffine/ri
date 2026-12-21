@@ -46,15 +46,17 @@ beforeAll(async () => {
         const q=new URLSearchParams(location.search), out=(q.get('out')??'').split(',');
         const f=window.authFixture={calls:[],logins:[],revision:1,ever:new Set(),required:new Set(q.has('unused')?[]:['claude','codex',...out]),hold:false,pending:[],fail:new Set(q.has('error')?['claude']:[]),states:Object.fromEntries(HARNESS_IDS.map(h=>[h,{binary:{installed:h==='claude'||h==='codex'||(q.has('hud')&&h==='cursor')},hasSubscription:!out.includes(h)}]))};
         const key=({body:{harness}})=>['fixture-auth',harness];
-        async function read({body}){f.calls.push(body);if(f.fail.has(body.harness))throw new Error('Auth check unavailable');const v=structuredClone(f.states[body.harness]);const state=v.authState??(v.hasSubscription||v.hasApiKey||v.hasBedrock||v.hasConfiguredUpstream?'connected':'disconnected');if(state==='connected')f.ever.add(body.harness);const result={...v,authState:state,revision:f.revision++,checkedAt:new Date().toISOString(),needsSignIn:state==='disconnected'&&v.binary.installed&&(f.required.has(body.harness)||f.ever.has(body.harness))};if(f.hold&&body.harness==='claude'&&!body.fresh)return new Promise(resolve=>f.pending.push(()=>resolve(result)));return result;}
+        async function read({body}){f.calls.push(body);if(f.fail.has(body.harness))throw new Error('Auth check unavailable');const v=structuredClone(f.states[body.harness]);const state=v.authState??(v.hasSubscription||v.hasApiKey||v.hasBedrock||v.hasConfiguredUpstream?'connected':'disconnected');if(state==='connected')f.ever.add(body.harness);const result={...v,authState:state,revision:f.revision++,checkedAt:new Date().toISOString(),needsSignIn:state==='disconnected'&&v.binary.installed&&(f.required.has(body.harness)||f.ever.has(body.harness))};if(f.hold&&body.harness==='claude'&&!body.fresh)return new Promise((resolve,reject)=>f.pending.push(()=>f.fail.has(body.harness)?reject(new Error('Auth unavailable')):resolve(result)));return result;}
         export const trpc={harness:{authGet:{queryKey:key}},homeExecutionChoices:{queryKey:()=>['fixture-choices']}};
         export const trpcClient={harness:{authGet:{query:read},authPost:{mutate:read}},claudeAuth:{loginPost:{mutate:async()=>{f.states.claude.hasSubscription=true;return {ok:true,status:{loggedIn:true,authentication:await read({body:{harness:'claude',fresh:true}})}};}}}};
       `,
       '@/hooks/use-latest-execution': `export const useLatestExecutionId=()=>null;`,
       './rail-status-pills': `import React from 'react';import{StatusPill}from'@/components/dashboard/status-pill';import{Boxes,MessageCircle,CheckCircle}from'lucide-react';export const RailStatusPills=()=> <div className="flex items-center gap-1">{[['Needs you',3,MessageCircle],['Working',4,CheckCircle],['Unread',2,MessageCircle],['Background tasks',6,Boxes]].map(([label,count,Icon])=><StatusPill key={label} label={label} count={count} icon={<Icon/>} accentClass="">{()=>null}</StatusPill>)}</div>;`,
       './create-menu': `import React from 'react';import{Button}from'@/components/system/button';import{Plus}from'lucide-react';export const CreateMenu=()=> <Button aria-label="Create" variant="primary" size="sm" className="flex shrink-0 items-center gap-1" onClick={()=>window.created=true}><Plus/><span className="hud-create-label">Create</span></Button>;`,
-      '@/components/desktop/desktop-nav-buttons': `import React from 'react';import{Button}from'@/components/system/button';import{ArrowLeft,ArrowRight}from'lucide-react';export const DesktopNavButtons=()=> <div className="flex items-center gap-0.5"><Button aria-label="Back"><ArrowLeft/></Button><Button aria-label="Forward"><ArrowRight/></Button></div>;`,
-      '@/components/calendar/work/work-hud-pill': `import React from 'react';import{Button}from'@/components/system/button';import{Users}from'lucide-react';export const WorkHudPill=()=> <Button className="flex shrink-0 items-center gap-1.5"><Users/><span>32h</span><span className="hud-work-label">human work today</span></Button>;`,
+      '@/hooks/use-desktop-app':`export const useDesktopApp=()=>true;`,
+      '@/lib/client/history-navigation':`export const goBack=()=>{},goForward=()=>{},useHistoryNavigation=()=>({canGoBack:true,canGoForward:true});`,
+      '@/hooks/use-work': `export const useWorkRange=start=>({data:{start,dayList:[{stats:{personHours:32,handsOnMinutes:50,agentMinutes:300}}]}});`,
+      '@/lib/client/calendar-work':`export const useHudWork=()=>({on:true});`,
       '@/components/calendar/hud-day-button': `import React from 'react';import{Button}from'@/components/system/button';import{Calendar}from'lucide-react';export const HudDayButton=()=> <Button className="flex min-w-0 max-w-full items-center gap-1.5"><Calendar/><span className="truncate">Product discussion with the team</span><span className="shrink-0">in 14m</span></Button>;`,
       '@/hooks/use-runs-stats': `export const useRunsStats=()=>({data:{budgetState:new URLSearchParams(location.search).has('budget')?'warn':'ok',budgetFraction:0.87,budget:50}});`,
       '@/hooks/use-user-state': `
@@ -256,6 +258,29 @@ it('refreshes on external-login return even while an older signed-out read is pe
   await page.close();
 });
 
+it('does not discard a successful chat login when an older poll rejects', async () => {
+  const page = await open('out=claude&chat');
+  await page.evaluate('authFixture.hold=true;void refreshHarnessAuth()');
+  await page.waitForFunction('authFixture.pending.length===1');
+  await page.getByRole('button', { name: 'Sign in from chat' }).click();
+  await expect.poll(() => page.locator('[data-chat-auth]').textContent()).toBe('connected');
+  await page.evaluate("authFixture.fail.add('claude');authFixture.pending.splice(0).forEach(release=>release())");
+  await page.clock.runFor(100);
+  expect(await page.locator('[data-chat-auth]').textContent()).toBe('connected');
+  await page.close();
+});
+
+it('leaves an unused installation cached across repeated focus events', async () => {
+  const page = await open('unused&out=claude');
+  for (let i = 0; i < 5; i++) {
+    await page.clock.fastForward(2000);
+    await page.evaluate("window.dispatchEvent(new Event('focus'))");
+    await page.clock.runFor(100);
+  }
+  expect(await page.evaluate('authFixture.calls.length')).toBe(5);
+  await page.close();
+});
+
 it.each(['manual', 'desktop', 'chat'])('does not let a delayed signed-out poll undo %s recovery', async recovery => {
   const page = await open('out=claude&chat');
   if (recovery !== 'chat') {
@@ -312,3 +337,30 @@ for (const width of [800, 832, 900]) for (const budget of [false, true]) {
     await page.close();
   });
 }
+
+it.each(['cursor', 'claude,codex,cursor'])('reserves space for calendar and Create as the header expands with %s', async out => {
+  const page = await open(`hud&out=${out}&budget`, 1080);
+  await page.getByRole('button', { name: /^Sign in required/ }).waitFor();
+  for (const width of [768, 800, 832, 900, 1050, 1060, 1080, 1100, 1120, 1160, 1280, 1320, 1440, 1600]) {
+    await page.setViewportSize({ width, height: 760 });
+    if ([800, 1080, 1440].includes(width)) {
+      await page.screenshot({ path: path.join(output, `header-${out.split(',').length}-${width}.png`), clip: { x: 0, y: 0, width, height: 52 } });
+    }
+    const problems = await page.locator('.top-hud-row').evaluate(row => {
+      const bounds = row.getBoundingClientRect();
+      let right = bounds.left;
+      const issues = [];
+      for (const button of row.querySelectorAll('button')) {
+        const box = button.getBoundingClientRect();
+        if (box.width === 0) continue;
+        if (box.left < right - 1 || box.right > bounds.right + 1 || button.scrollWidth > button.clientWidth + 1) {
+          issues.push(button.getAttribute('aria-label') ?? button.textContent);
+        }
+        right = box.right;
+      }
+      return issues;
+    });
+    expect(problems, `At ${width} px`).toEqual([]);
+  }
+  await page.close();
+});

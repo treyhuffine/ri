@@ -19,3 +19,20 @@ it('counts a running chat by primary key, without treating every old open chat a
   expect(harnessHasDependentWork('cursor', [])).toBe(false);
   expect(harnessHasDependentWork('cursor', [session.id])).toBe(true);
 });
+
+it('follows a scheduled chat through a harness switch and stops counting it when archived', () => {
+  q.updateUserState({ defaultHarness: 'codex' });
+  const chat = q.createChatSession({ harness: 'claude', type: 'content', model: 'test-model' });
+  const trigger = q.createTrigger({
+    name: 'Scheduled chat', harness: 'claude', targetKind: 'session', targetSessionId: chat.id,
+    prompt: 'test', kind: 'every', intervalSeconds: 600, enabled: true,
+  });
+  q.updateChatSession(chat.id, { harness: 'cursor' });
+  expect(harnessHasDependentWork('claude', [])).toBe(false);
+  expect(harnessHasDependentWork('cursor', [])).toBe(true);
+  q.updateTrigger(trigger.id, { enabled: false });
+  expect(harnessHasDependentWork('cursor', [])).toBe(false);
+  q.updateTrigger(trigger.id, { enabled: true });
+  q.archiveChatSession(chat.id);
+  expect(harnessHasDependentWork('cursor', [])).toBe(false);
+});

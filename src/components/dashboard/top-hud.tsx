@@ -58,46 +58,45 @@ export function TopHud() {
           rather than the screen width. The phone has its own header. */}
       <div className="top-hud-content min-w-0 flex-1">
         <div className="top-hud-row flex h-full items-center gap-4 whitespace-nowrap [&_svg]:shrink-0">
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex grow basis-[34rem] items-center gap-1">
             <RailStatusPills />
-            {!team && <><HarnessSignInPill /><RateLimitsPill /></>}
+            <div className="hud-recovery flex min-w-24 flex-1 items-center gap-1">
+              {!team && <><HarnessSignInPill /><RateLimitsPill /></>}
+              {closeLabel ? (
+                <Tip label={closeLabel} shortcut={HOTKEYS.closeView.label} onlyWhenTextHidden>
+                  <Button
+                    type="button"
+                    onClick={goHome}
+                    aria-label={closeLabel}
+                    variant="secondary"
+                    size="sm"
+                    className="flex shrink-0 items-center gap-1.5"
+                  >
+                    <X size={12} />
+                    <span className="hud-view-label text-[11px] font-medium">{closeLabel}</span>
+                  </Button>
+                </Tip>
+              ) : latestExecutionId ? (
+                <Tip label="Open latest chat" shortcut={HOTKEYS.closeView.label} onlyWhenTextHidden>
+                  <Button
+                    type="button"
+                    onClick={() => openExecution(latestExecutionId)}
+                    aria-label="Open latest chat"
+                    variant="ghost"
+                    size="sm"
+                    className="flex shrink-0 items-center gap-1.5"
+                  >
+                    <MessageSquare size={12} />
+                    <span className="hud-view-label text-[11px] font-medium">Open latest chat</span>
+                  </Button>
+                </Tip>
+              ) : null}
+            </div>
           </div>
-
-          {closeLabel ? (
-            <Tip label={closeLabel} shortcut={HOTKEYS.closeView.label} onlyWhenTextHidden>
-              <Button
-                type="button"
-                onClick={goHome}
-                aria-label={closeLabel}
-                variant="secondary"
-                size="sm"
-                className="flex shrink-0 items-center gap-1.5"
-              >
-                <X size={12} />
-                <span className="hud-view-label text-[11px] font-medium">{closeLabel}</span>
-              </Button>
-            </Tip>
-          ) : latestExecutionId ? (
-            <Tip label="Open latest chat" shortcut={HOTKEYS.closeView.label} onlyWhenTextHidden>
-              <Button
-                type="button"
-                onClick={() => openExecution(latestExecutionId)}
-                aria-label="Open latest chat"
-                variant="ghost"
-                size="sm"
-                className="flex shrink-0 items-center gap-1.5"
-              >
-                <MessageSquare size={12} />
-                <span className="hud-view-label text-[11px] font-medium">Open latest chat</span>
-              </Button>
-            </Tip>
-          ) : null}
-
-          <div className="min-w-4 flex-1" aria-hidden />
 
           {!team && <div className="shrink-0"><WorkHudPill /></div>}
 
-          {!team && <><div className="hud-calendar min-w-0"><HudDayButton /></div><BudgetWarningPill /></>}
+          {!team && <><div className="hud-calendar"><HudDayButton /></div><BudgetWarningPill /></>}
 
           <div className="flex shrink-0 items-center gap-2">
             <ButtonGroup variant="toolbar">

@@ -6,6 +6,10 @@ import { appRouter } from '@/lib/trpc/router';
 import type { RequestKey } from '@/lib/auth/request-key';
 import { API_KEY_ID_HEADER, API_KEY_SCOPE_HEADER, MEMBER_ID_HEADER } from '@/lib/auth/request-key';
 import * as q from '@/lib/db/queries';
+import { teamAgentAvailability } from '@/lib/team/ai/native-turn';
+import { teamAiStatus } from '@/lib/team/ai/settings';
+import { fakeHarnessRuntime } from '@/test/fixtures/harness-runtime';
+import type { AuthenticationState } from '@/lib/harness/authentication';
 import { resolveHomeContext } from './context';
 import { resolveHomeExecutionChoices } from './execution-choices';
 
@@ -24,9 +28,9 @@ function deferredRuntime() {
     await wait;
     return { harness, binary: { status: 'supported', command: 'fixture', version: '1.0', protocolProfile: null }, capabilities: {} } as Awaited<ReturnType<typeof getHarnessRuntime>>;
   });
-  vi.mocked(resolveHarnessAuth).mockImplementation(async () => {
+  vi.mocked(resolveHarnessAuth).mockImplementation(async harness => {
     await wait;
-    return { options: [{ present: true }] } as Awaited<ReturnType<typeof resolveHarnessAuth>>;
+    return { ...upstream('connected'), providerType: harness };
   });
   return release;
 }
@@ -71,4 +75,28 @@ it('keeps content usable when harness discovery fails, and does no probes with A
   vi.clearAllMocks(); q.saveTeamAiSettings({ enabled: false }, fixture.owner.member.id);
   expect(await resolveHomeExecutionChoices(key)).toEqual([expect.objectContaining({ available: false, unavailableReason: 'Team AI is off.' })]);
   expect(getHarnessRuntime).not.toHaveBeenCalled(); expect(resolveHarnessAuth).not.toHaveBeenCalled();
+});
+
+function upstream(authState: AuthenticationState): Awaited<ReturnType<typeof resolveHarnessAuth>> {
+  return {
+    providerType: 'opencode', binary: { installed: true }, source: 'filesystem', options: [],
+    authState, hasConfiguredUpstream: authState === 'connected', hasSubscription: false, hasApiKey: false,
+    hasBedrock: false, apiKeyVar: null, checkedAt: new Date().toISOString(), revision: 1, needsSignIn: false,
+  };
+}
+
+it.each([
+  ['connected', 'ready'], ['disconnected', 'needs_sign_in'], ['unknown', 'unavailable'],
+] as const)('agrees on %s upstream-only OpenCode across Home, Team AI and chat', async (authState, expected) => {
+  vi.mocked(getHarnessRuntime).mockImplementation(async harness => {
+    const runtime = fakeHarnessRuntime(harness);
+    if (harness !== 'opencode') runtime.binary.status = 'missing';
+    return runtime;
+  });
+  vi.mocked(resolveHarnessAuth).mockResolvedValue(upstream(authState));
+  const choices = await resolveHomeExecutionChoices(key);
+  expect(choices).toEqual([expect.objectContaining({ available: expected === 'ready' })]);
+  if (authState === 'unknown') expect(choices[0].unavailableReason).toContain('Could not check');
+  expect((await teamAiStatus()).state).toBe(expected);
+  expect((await teamAgentAvailability({ workspaceId: fixture.workspace.id, harness: 'opencode' })).state).toBe(expected);
 });

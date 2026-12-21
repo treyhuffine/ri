@@ -11,7 +11,7 @@ const fixtures = vi.hoisted(() => ({
   connection: { connection: { connected: false }, isLoading: false },
   recheck: { isSuccess: false, isPending: false, isError: false, variables: undefined as string | undefined, mutate: vi.fn() },
   claudeLogin: { isPending: false, error: null, mutate: vi.fn() },
-  claudeStatus: { data: { loggedIn: false } },
+  claudeStatus: { data: { loggedIn: false as boolean | undefined } },
   useConnection: vi.fn(),
   useClaudeLogin: vi.fn(),
   useClaudeStatus: vi.fn(),
@@ -102,7 +102,7 @@ describe('provider-aware auth_required transcript recovery', () => {
     expect(button('Log in')).toBeUndefined();
     expect(fixtures.useClaudeLogin).not.toHaveBeenCalled();
     expect(fixtures.useClaudeStatus).not.toHaveBeenCalled();
-    expect(fixtures.useConnection).toHaveBeenCalledWith(harness, true);
+    expect(fixtures.useConnection).toHaveBeenCalledWith(harness, true, true);
     await click('Check again');
     expect(fixtures.recheck.mutate).toHaveBeenCalledExactlyOnceWith(harness);
   });
@@ -148,6 +148,15 @@ describe('provider-aware auth_required transcript recovery', () => {
     expect(fixtures.useConnection).not.toHaveBeenCalled();
     await click('Log in');
     expect(fixtures.claudeLogin.mutate).toHaveBeenCalledOnce();
+  });
+
+  it('offers a neutral recheck when the Claude status is unknown', async () => {
+    fixtures.claudeStatus.data.loggedIn = undefined;
+    await renderAuth('claude');
+    expect(container.textContent).toContain('could not confirm');
+    expect(button('Log in')).toBeUndefined();
+    await click('Check again');
+    expect(fixtures.recheck.mutate).toHaveBeenCalledWith('claude');
   });
 
   it('keeps Claude recovery after its existing login status probe', async () => {

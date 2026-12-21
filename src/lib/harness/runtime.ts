@@ -1,6 +1,5 @@
 import {
   getProvider,
-  type AuthReport,
   type CapabilityStatus,
   type ProviderCapabilities,
   type ProviderConfig,
@@ -85,7 +84,7 @@ export async function runtimeContextForHarness(
 export async function resolveHarnessAuth(
   harness: HarnessId,
   options: { cwd?: string; fresh?: boolean } = {},
-): Promise<AuthReport> {
+) {
   const { readHarnessAuthentication } = await import('./authentication');
   return readHarnessAuthentication(harness, options);
 }

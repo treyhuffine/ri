@@ -4,6 +4,7 @@ import { DEFAULT_HARNESS, HARNESS_IDS } from '@/lib/harness/registry';
 
 function report(opts: { installed?: boolean; subscription?: boolean; apiKey?: boolean; bedrock?: boolean }) {
   return {
+    authState: 'connected',
     binary: { installed: opts.installed ?? true },
     hasSubscription: !!opts.subscription,
     hasApiKey: !!opts.apiKey,
@@ -39,6 +40,13 @@ describe('autoHarness', () => {
 
   it('asks when only an API key is there, since that bills per call', () => {
     expect(autoHarness({ claude: report({ apiKey: true }), codex: report({ apiKey: true }) })).toBeNull();
+  });
+
+  it('keeps an unknown status and an overriding Claude key out of automatic setup', () => {
+    const unknown = { authState: 'unknown', binary: { installed: true }, hasSubscription: true } as never;
+    expect(autoHarness({ codex: unknown })).toBeNull();
+    expect(autoHarness({ claude: report({ subscription: true, apiKey: true }) })).toBeNull();
+    expect(autoHarness({ codex: report({ subscription: true, apiKey: true }) })).toBe('codex');
   });
 
   it('asks for Cursor, OpenCode and Antigravity, which need a model picked', () => {

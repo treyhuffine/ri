@@ -40,7 +40,14 @@ function newer(current: HarnessAuthResponse | undefined, incoming: HarnessAuthRe
   return current && current.revision > incoming.revision ? current : incoming;
 }
 export function setHarnessAuthentication(qc: QueryClient, harness: ProviderId, data: HarnessAuthResponse) {
-  qc.setQueryData<HarnessAuthResponse>(harnessAuthKey(harness), current => newer(current, data));
+  const queryKey = harnessAuthKey(harness);
+  const current = qc.getQueryData<HarnessAuthResponse>(queryKey);
+  if (current && current.revision > data.revision) return current;
+  // TanStack cancels the retryer synchronously. A late rejection from an
+  // earlier poll must not turn this successful recovery into a query error.
+  void qc.cancelQueries({ queryKey, exact: true });
+  qc.setQueryData(queryKey, data);
+  return data;
 }
 
 function subscribeVisibility(listener: () => void) {
@@ -51,47 +58,53 @@ function usePageVisible() {
   return useSyncExternalStore(subscribeVisibility, () => document.visibilityState !== 'hidden', () => false);
 }
 
-function authOptions(qc: QueryClient, harness: ProviderId, enabled: boolean, refetchInterval?: number) {
+function authOptions(qc: QueryClient, harness: ProviderId, enabled: boolean, refetchInterval?: number, recovery = false) {
   return {
     queryKey: harnessAuthKey(harness),
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const cached = qc.getQueryData<HarnessAuthResponse>(harnessAuthKey(harness));
       const data = await trpcClient.harness.authGet.query({ body: { harness,
-        recheckDisconnected: cached?.authState === 'disconnected',
+        recheckDisconnected: cached?.authState === 'disconnected' && (cached.needsSignIn || recovery),
       } }, { signal });
       return newer(qc.getQueryData<HarnessAuthResponse>(harnessAuthKey(harness)), data);
     },
     enabled, staleTime: 60_000, refetchInterval, refetchIntervalInBackground: false,
-    refetchOnWindowFocus: 'always' as const,
+    refetchOnWindowFocus: true,
   };
 }
 
-/** TanStack follows visibility changes. Browsers also emit a window focus without one. */
-function useAuthReturn(qc: QueryClient, harnesses: readonly ProviderId[], enabled: boolean) {
+// A visible warning or an open recovery panel deserves an immediate check
+// after an external login. All other observers use normal query freshness.
+function useAuthReturn(qc: QueryClient, harnesses: readonly ProviderId[], enabled: boolean, recovery = false) {
   const ids = harnesses.join(',');
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !ids) return;
     const refresh = () => {
       if (document.visibilityState === 'hidden') return;
       for (const harness of ids.split(',') as ProviderId[]) {
-        if (harness && qc.getQueryData<HarnessAuthResponse>(harnessAuthKey(harness))?.authState === 'disconnected') {
-          const filters = { queryKey: harnessAuthKey(harness), exact: true };
-          // Cancel before enqueueing the read. Other consumers handling this
-          // focus event then join the same new query instead of cancelling it.
-          void qc.cancelQueries(filters).then(() => qc.invalidateQueries(filters, { cancelRefetch: false }));
-        }
+        const queryKey = harnessAuthKey(harness);
+        const report = qc.getQueryData<HarnessAuthResponse>(queryKey);
+        if (report?.authState !== 'disconnected' || !(report.needsSignIn || recovery)) continue;
+        // All listeners cancel first, then join the same new request.
+        void qc.cancelQueries({ queryKey, exact: true }).then(() =>
+          qc.fetchQuery({ ...authOptions(qc, harness, true, undefined, true), staleTime: 0 })
+        ).catch(() => { /* The query already records an unavailable check. */ });
       }
     };
+    document.addEventListener('visibilitychange', refresh);
     window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [qc, ids, enabled]);
+    return () => {
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [qc, ids, enabled, recovery]);
 }
 
-export function useHarnessConnection(harness: ProviderId, enabled = true) {
+export function useHarnessConnection(harness: ProviderId, enabled = true, recovery = false) {
   const qc = useQueryClient();
   const visible = usePageVisible();
   const query = useQuery(authOptions(qc, harness, enabled && visible));
-  useAuthReturn(qc, [harness], enabled && visible);
+  useAuthReturn(qc, [harness], enabled, recovery);
   const connection = useMemo(() => deriveConnection(query.data, query.isError), [query.data, query.isError]);
   return { ...query, connection };
 }
@@ -99,7 +112,7 @@ export function useHarnessConnections(harnesses: readonly ProviderId[], enabled 
   const qc = useQueryClient();
   const visible = usePageVisible();
   const results = useQueries({ queries: harnesses.map(harness => authOptions(qc, harness, enabled && visible, refetchInterval)) });
-  useAuthReturn(qc, harnesses, enabled && visible);
+  useAuthReturn(qc, harnesses, enabled);
   return harnesses.map((harness, index) => ({ harness, connection: deriveConnection(results[index]?.data, results[index]?.isError) }));
 }
 
@@ -107,9 +120,13 @@ export function useHarnessConnections(harnesses: readonly ProviderId[], enabled 
 export async function refreshHarnessAuthentication(qc: QueryClient, harness: ProviderId) {
   await qc.cancelQueries({ queryKey: harnessAuthKey(harness), exact: true });
   const data = await trpcClient.harness.authPost.mutate({ body: { harness, fresh: true } });
-  setHarnessAuthentication(qc, harness, data);
+  return publishHarnessRecovery(qc, harness, data);
+}
+
+export function publishHarnessRecovery(qc: QueryClient, harness: ProviderId, data: HarnessAuthResponse) {
+  const report = setHarnessAuthentication(qc, harness, data);
   void qc.invalidateQueries({ queryKey: trpc.homeExecutionChoices.queryKey() });
-  return data;
+  return report;
 }
 export function useRecheckHarnessConnection() {
   const qc = useQueryClient();

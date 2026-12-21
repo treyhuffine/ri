@@ -29,7 +29,7 @@ Each step shows only when it applies to this home (`stepApplies`).
 | Step | Shown when | It asks | What the answer writes |
 |---|---|---|---|
 | Name and look | Always | "What should I go by?" Name, a look (emoji, a picture, art made in the app, a color), ideas to start from. For a new home, a note about `ri connect` for people who meant to connect another computer. | `coordinatorName`, `coordinatorEmoji`, `coordinatorColor`, `coordinatorImage` |
-| Harness | A home that was never set up, and the background check couldn't set one up | "I need a way to think." The harness picker (sign-in check, a real test request, model, billing consent for a key-only setup) | The active harness and its default model, user state's default tuple |
+| Harness | A home that was never set up, and the background check couldn't set one up | "I need a way to think." The harness picker (sign-in check, billing choice for API keys, a real test request, model) | The active harness and its default model, user state's default tuple |
 | You | Always | "What should I call you?" | `user_state.name` |
 | Import | History from Claude Code, Codex or OpenCode in a folder still on disk (shown while the search runs, and finished silently if it finds nothing) | "I found 1,604 chats across 685 projects. Want to bring in the ones you're working on now?" The eight most recent projects, the latest three worked in within two weeks already ticked. Bringing them in starts the import in the background and moves straight on | Agents (one per project) and their chats |
 | What you're working on | There's history to draft from and no description yet | A one or two sentence draft written from the recent projects and their chat titles, to confirm ("That's right"), fix or skip. Never a blank box: with no history it isn't asked | `user_state.description` |
@@ -50,7 +50,10 @@ Three things start in the background so the steps that need them rarely wait:
 - **The harness check** (`use-harness-check.ts`), from the first message, for a home that was never
   set up: every harness's sign-in at once (fast), then one real request to the one it can set up
   without asking (`autoHarness`: Codex on a subscription, then Claude Code on a subscription or
-  Bedrock, in registry order). A key-only setup bills per call and needs consent, and Cursor,
+  Bedrock, in registry order). An unknown status or a local credential file cannot prove a subscription.
+  The picker waits for API billing consent before testing a key, including a key that overrides
+  a Claude subscription. The server checks again before execution. The final authentication
+  result must still qualify before setup can finish automatically. Cursor,
   OpenCode and Antigravity need a model picked, so those go to the person. The picker also suggests
   the first installed harness in enabled registry order. Existing homes skip this setup and keep
   their saved choices. When the check passes, the step saves the setup and

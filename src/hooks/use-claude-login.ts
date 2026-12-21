@@ -1,7 +1,7 @@
 'use client';
 
 import type { ClaudeAuthStatus } from '@/lib/auth/claude';
-import { useHarnessConnection, setHarnessAuthentication, refreshHarnessAuthentication } from './use-harness-connection';
+import { useHarnessConnection, publishHarnessRecovery, refreshHarnessAuthentication } from './use-harness-connection';
 import { trpcClient } from '@/lib/trpc/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 
@@ -10,8 +10,8 @@ interface ClaudeLoginResponse {
   status: ClaudeAuthStatus;
 }
 
-export function useClaudeAuthStatus() {
-  const query = useHarnessConnection('claude');
+export function useClaudeAuthStatus(recovery = false) {
+  const query = useHarnessConnection('claude', true, recovery);
   return { ...query, data: query.data ? {
     ...query.data.identity,
     loggedIn: query.connection.status === 'unknown' ? undefined : query.connection.connected,
@@ -34,7 +34,7 @@ export function useClaudeLogin() {
   return useMutation<ClaudeLoginResponse, Error>({
     mutationFn: () => trpcClient.claudeAuth.loginPost.mutate({}),
     onSuccess: async (data) => {
-      if (data.status.authentication) setHarnessAuthentication(qc, 'claude', data.status.authentication);
+      if (data.status.authentication) publishHarnessRecovery(qc, 'claude', data.status.authentication);
       else await refreshHarnessAuthentication(qc, 'claude');
     },
   });

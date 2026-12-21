@@ -133,13 +133,16 @@ export function ConnectionPanel({
   showSignedIn?: boolean;
 }) {
   const provider = findProvider(harness)!;
-  const { connection, isLoading } = useHarnessConnection(harness);
-  const recheck = useRecheckHarnessConnection();
   const { canConfigureModels } = useExecutionRuntimeScope();
+  const { connection, isLoading } = useHarnessConnection(harness, true, canConfigureModels);
+  const recheck = useRecheckHarnessConnection();
 
   if (isLoading) return null;
+  if (!canConfigureModels && connection.status === 'unknown') {
+    return <p className="px-0.5 text-[11px] text-muted-foreground">Ri could not check the team server’s sign-in.</p>;
+  }
   if (!canConfigureModels) return connection.connected
-    ? <p className="px-0.5 text-[11px] text-muted-foreground">{connection.metered ? 'The team uses an API account selected by its owner.' : 'The team uses a subscription selected by its owner.'}</p>
+    ? <p className="px-0.5 text-[11px] text-muted-foreground">The team uses an account selected by its owner.</p>
     : <p className="px-0.5 text-[11px] text-muted-foreground">{connection.binaryError ?? 'The owner needs to install and sign in to this harness on the team server.'}</p>;
 
   if (connection.status === 'unknown') return <Callout padding="md" tone="neutral" className="space-y-2">

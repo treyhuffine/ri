@@ -54,7 +54,7 @@ describe('native evidence before response flags are computed', () => {
   it.each(['cursor', 'antigravity'] as const)('does not turn an offline %s exit into a logout, cold or after success', async harness => {
     const fake = cli(harness, 'Network is offline', 1);
     expect(await readHarnessAuthentication(harness)).toMatchObject({ authState: 'unknown', needsSignIn: false });
-    fake.set(harness === 'cursor' ? 'Logged in as test@example.invalid' : 'Gemini model ready');
+    fake.set(harness === 'cursor' ? 'Logged in as test@example.invalid' : 'gemini-test    Gemini Test');
     expect(await readHarnessAuthentication(harness, { fresh: true })).toMatchObject({ authState: 'connected' });
     fake.set('Network is offline', 1);
     expect(await readHarnessAuthentication(harness, { fresh: true })).toMatchObject({ authState: 'unknown', needsSignIn: false, lastKnown: { state: 'connected' } });
@@ -71,8 +71,39 @@ describe('native evidence before response flags are computed', () => {
   it('honors a CLI-managed Codex key without mistaking its auth file for a subscription', async () => {
     fs.mkdirSync(path.join(root, 'codex-home'));
     fs.writeFileSync(path.join(root, 'codex-home/auth.json'), JSON.stringify({ OPENAI_API_KEY: 'fake-key' }));
-    cli('codex', 'Logged in using an API key');
-    expect(await readHarnessAuthentication('codex')).toMatchObject({ authState: 'connected', hasApiKey: true, hasSubscription: false });
+    const fake = cli('codex', 'status unavailable', 1);
+    expect(await readHarnessAuthentication('codex')).toMatchObject({ authState: 'unknown', hasApiKey: false, hasSubscription: false });
+    // Keep the key file in place while the CLI hangs. Advance only the process timeout.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fake.set('Logged in using ChatGPT', 0, path.join(root, 'never-ready'));
+    const pending = readHarnessAuthentication('codex', { fresh: true });
+    await vi.waitFor(() => expect(fake.count()).toBe(2), { timeout: 5000 });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(pending).resolves.toMatchObject({ authState: 'unknown', hasApiKey: false, hasSubscription: false });
+    vi.useRealTimers();
+    fake.set('new status wording');
+    expect(await readHarnessAuthentication('codex', { fresh: true })).toMatchObject({ authState: 'unknown', hasSubscription: false });
+    fake.set('Logged in using an API key');
+    expect(await readHarnessAuthentication('codex', { fresh: true })).toMatchObject({ authState: 'connected', hasApiKey: true, hasSubscription: false });
+    fake.set('Logged in using ChatGPT');
+    expect(await readHarnessAuthentication('codex', { fresh: true })).toMatchObject({ authState: 'connected', hasApiKey: false, hasSubscription: true });
+  });
+  it.each([
+    ['cursor', 'Not authenticated'], ['antigravity', 'Not logged in'], ['codex', 'Not logged in using ChatGPT'],
+    ['codex', 'Not signed in with ChatGPT'],
+  ] as const)('recognizes a negative %s status (%s) before positive wording at either exit code', async (harness, message) => {
+    fixture.relevant.add(harness);
+    const fake = cli(harness, message);
+    for (const code of [0, 1]) {
+      fake.set(message, code);
+      expect(await readHarnessAuthentication(harness, { fresh: true })).toMatchObject({
+        authState: 'disconnected', needsSignIn: true, hasSubscription: false,
+      });
+    }
+  });
+  it.each(['', 'Unable to load available models'])('does not treat an inconclusive model listing as a subscription (%s)', async output => {
+    cli('antigravity', output);
+    expect(await readHarnessAuthentication('antigravity')).toMatchObject({ authState: 'unknown', hasSubscription: false });
   });
   it('honors a stored Cursor key even when its network check is unavailable', async () => {
     fixture.cursorKey = 'fake-cursor-key'; cli('cursor', 'Network is offline', 1);
@@ -202,4 +233,39 @@ describe('sharing, ordering and relevant warnings', () => {
     expect(await readHarnessAuthentication('claude', { fresh: true })).toMatchObject({ needsSignIn: true });
     expect(JSON.parse(fs.readFileSync(path.join(root, '.config/harness-auth-history.json'), 'utf8'))).toContain('claude');
   });
+});
+
+// Exercise the installed adapter. A mock of list() cannot catch a partial
+// response being mistaken for an empty, successfully read account.
+it('requires complete OpenCode v2 evidence to infer a disconnect', async () => {
+  cli('opencode', '');
+  fs.writeFileSync(path.join(root, 'opencode'), `#!${process.execPath}
+const http = require('node:http');
+const fs = require('node:fs');
+if (!process.argv.includes('serve')) process.exit(0);
+const server = http.createServer((req, res) => {
+  const { fail, connected } = JSON.parse(fs.readFileSync('mode.json', 'utf8'));
+  const route = req.url.split('?')[0];
+  const payload = {
+    '/api/info': { version: '2.0.0' },
+    '/api/provider': [{ id: 'example', integrationID: 'example' }],
+    '/api/integration': [{ id: 'example', methods: [{ type: 'oauth' }], connections: [] }],
+    '/api/credential': connected ? [{ integrationID: 'example' }] : [],
+  };
+  const unavailable = fail.includes(route);
+  res.writeHead(unavailable ? 503 : 200, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(unavailable ? { error: 'unavailable' } : payload[route]));
+});
+server.listen(0, '127.0.0.1', () => console.log('listening on http://127.0.0.1:' + server.address().port));
+setTimeout(() => process.exit(), 15000);`);
+  const read = async (connected: boolean, ...fail: string[]) => {
+    fs.writeFileSync(path.join(root, 'mode.json'), JSON.stringify({ fail, connected }));
+    return readHarnessAuthentication('opencode', { fresh: true, cwd: root });
+  };
+  expect(await read(true)).toMatchObject({ authState: 'connected', hasConfiguredUpstream: true });
+  expect(await read(true, '/api/integration')).toMatchObject({ authState: 'connected' });
+  for (const failures of [['/api/credential'], ['/api/integration'], ['/api/credential', '/api/integration']]) {
+    expect(await read(false, ...failures)).toMatchObject({ authState: 'unknown', needsSignIn: false, lastKnown: { state: 'connected' } });
+  }
+  expect(await read(false)).toMatchObject({ authState: 'disconnected', needsSignIn: true });
 });

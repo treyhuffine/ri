@@ -4,7 +4,6 @@ import { setHarnessAuthentication } from '@/hooks/use-harness-connection';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChoiceRow } from '@/components/system/choice-row';
 import { Card } from '@/components/system/card';
-import { Callout } from '@/components/system/callout';
 
 import { Checkbox } from '@/components/ui/checkbox';
 
@@ -15,7 +14,8 @@ import { HarnessPicker } from '@/components/settings/harness-picker';
 import { OpenCodeProviderPanel } from '@/components/settings/opencode-provider-panel';
 import { Button } from '@/components/system/button';
 import { useHarnessModels } from '@/hooks/use-harness-models';
-import { apiErrorBody, apiErrorStatus, apiErrorText } from '@/lib/api/client';
+import { apiErrorText } from '@/lib/api/client';
+import { canVerifyHarness, hasSetupMethod, needsApiKeyConsent } from '@/lib/harness/setup-auth';
 import { defaultModelFor } from '@/lib/harness/options';
 import { DEFAULT_HARNESS, HARNESS_IDS, KNOWN_HARNESS_IDS, harnessDefinition, type HarnessId } from '@/lib/harness/registry';
 import type { HarnessAuthResponse } from '@/lib/server/operations/harness/auth';
@@ -29,12 +29,12 @@ import {
 	Package,
 	RefreshCw,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef } from 'react';
 
 /**
  * Setting up the harness Ri thinks with: pick a coding CLI, check its
- * sign-in, run one real request to prove it answers, pick a default model,
- * and (when only an API key is there) agree to metered billing. It was the
+ * sign-in, agree to API billing when needed, run one real request to prove
+ * it answers, and pick a default model. It was the
  * `/welcome` wizard's harness step. It now appears in the main chat's first
  * run, only when the background check (`use-harness-check.ts`) couldn't set
  * a harness up on its own (docs/main-chat-onboarding.md).
@@ -55,7 +55,7 @@ export interface HarnessAuthState {
   error?: string;
   /** The real round trip that follows the fast auth check. */
   verify: HarnessVerifyState;
-  /** Agreement to metered API-key billing, needed when there's no subscription. */
+  /** Covers the test request and subsequent API-key billing. */
   acceptsApiKeyBilling: boolean;
 }
 
@@ -78,20 +78,12 @@ export function initialHarnessSetup(harness: HarnessId = DEFAULT_HARNESS): Harne
   };
 }
 
-/**
- * Whether this setup can be saved: the CLI is installed, one real request
- * answered (the truth, whatever detection said), a model is picked, and a
- * key-only setup has agreed to metered billing.
- */
+/** Saving requires a model, a successful test and consent for the current billing method. */
 export function harnessSetupReady(state: HarnessSetupState): boolean {
   if (!state.harness || !state.model) return false;
   const a = state.harnessAuth;
   if (a.phase !== 'ready' || !a.report) return false;
-  if (!a.report.binary.installed) return false;
-  if (a.verify.phase !== 'ok') return false;
-  const { hasSubscription, hasApiKey, hasBedrock } = a.report;
-  if (!hasSubscription && !hasBedrock && hasApiKey && !a.acceptsApiKeyBilling) return false;
-  return true;
+  return a.verify.phase === 'ok' && canVerifyHarness(state.harness, a.report, a.acceptsApiKeyBilling);
 }
 
 /**
@@ -145,114 +137,65 @@ export function HarnessSetup({
 }) {
   const queryClient = useQueryClient();
   const harness = HARNESS_BY_ID[state.harness];
-  // Track the harness each in-flight request is for so a fast switch can't
-  // let a stale response overwrite fresh state.
-  const authInFlight = useRef<HarnessId | null>(null);
-  const verifyInFlight = useRef<HarnessId | null>(null);
-
-  // Auth and verify fire in parallel — verify is the slow one (real LLM
-  // round-trip, ~2-10s) and auth is fast (CLI status subcommand). Running
-  // serial meant auth's latency stacked on top of verify's. Each writes only
-  // its own slice of harnessAuth via functional updates so the results compose.
-  const runAuthOnly = useCallback(
-    async (target: HarnessId, options: { fresh?: boolean } = {}) => {
-      try {
-        const report = await trpcClient.harness.authPost.mutate({body: {
-          harness: target,
-          fresh: options.fresh === true,
-        }});
-        if (authInFlight.current !== target) return;
-        setHarnessAuthentication(queryClient, target, report);
-        update((s) => ({ harnessAuth: { ...s.harnessAuth, phase: 'ready', report } }));
-      } catch (err) {
-        if (authInFlight.current !== target) return;
-        const message =
-          apiErrorStatus(err) !== undefined
-            ? (apiErrorBody(err) as { error?: string } | null)?.error ?? `Check failed (${apiErrorStatus(err)})`
-            : err instanceof Error
-            ? apiErrorText(err)
-            : 'Check failed';
-        update((s) => ({
-          harnessAuth: { ...s.harnessAuth, phase: 'error', error: message },
-        }));
-      }
-    },
-    [update, queryClient],
-  );
-
-  const runVerifyOnly = useCallback(
-    async (target: HarnessId) => {
-      try {
-        const result = await trpcClient.harness.verifyPost.mutate({body: {
-          harness: target,
-        }});
-        if (verifyInFlight.current !== target) return;
-        if (result.authentication) setHarnessAuthentication(queryClient, target, result.authentication);
-        update((s) => ({
-          harnessAuth: {
-            ...s.harnessAuth,
-            verify: {
-              phase: result.ok ? 'ok' : 'failed',
-              result,
-              error: result.ok ? undefined : result.errorMessage ?? 'Harness did not respond',
-            },
-          },
-        }));
-      } catch (err) {
-        if (verifyInFlight.current !== target) return;
-        const message =
-          apiErrorStatus(err) !== undefined
-            ? (apiErrorBody(err) as { error?: string } | null)?.error ?? `Verify failed (${apiErrorStatus(err)})`
-            : err instanceof Error
-            ? apiErrorText(err)
-            : 'Verify failed';
-        update((s) => ({
-          harnessAuth: {
-            ...s.harnessAuth,
-            verify: { phase: 'failed', error: message },
-          },
-        }));
-      }
-    },
-    [update, queryClient],
-  );
-
-  const runCheck = useCallback(
-    (target: HarnessId, options: { fresh?: boolean } = {}) => {
-      authInFlight.current = target;
-      verifyInFlight.current = target;
-      // Reset both slices together so the UI shows a clean "checking + verifying"
-      // state without a stale report bleeding through from the previous harness.
-      update({
+  const request = useRef(0);
+  const cancelCheck = useCallback(() => { request.current++; }, []);
+  // The picker can open automatically. Wait for evidence and consent before
+  // sending anything billable, and ignore late replies even after A -> B -> A.
+  const verify = useCallback(async (target: HarnessId, generation: number, acceptsApiKeyBilling: boolean) => {
+    update(s => ({ harnessAuth: { ...s.harnessAuth, verify: { phase: 'running' } } }));
+    try {
+      const result = await trpcClient.harness.verifyPost.mutate({ body: { harness: target, acceptsApiKeyBilling } });
+      if (request.current !== generation) return;
+      const report = result.authentication && setHarnessAuthentication(queryClient, target, result.authentication);
+      const ok = result.ok && report && canVerifyHarness(target, report, acceptsApiKeyBilling);
+      update(s => ({
         harnessAuth: {
-          phase: 'checking',
-          acceptsApiKeyBilling: false,
-          verify: { phase: 'running' },
+          ...s.harnessAuth,
+          report: report ?? s.harnessAuth.report,
+          verify: { phase: ok ? 'ok' : 'failed', result, error: ok ? undefined : result.errorMessage ?? 'Check the sign-in again.' },
         },
-      });
-      void runAuthOnly(target, options);
-      void runVerifyOnly(target);
-    },
-    [update, runAuthOnly, runVerifyOnly],
-  );
+      }));
+    } catch (error) {
+      if (request.current !== generation) return;
+      update(s => ({ harnessAuth: { ...s.harnessAuth, verify: { phase: 'failed', error: apiErrorText(error) } } }));
+    }
+  }, [queryClient, update]);
 
-  // Auto-check when the selected harness changes (including first mount).
+  const runCheck = useCallback(async (target: HarnessId, options: { fresh?: boolean } = {}) => {
+    const generation = ++request.current;
+    update({ harnessAuth: { phase: 'checking', acceptsApiKeyBilling: false, verify: { phase: 'idle' } } });
+    try {
+      const data = await trpcClient.harness.authPost.mutate({ body: { harness: target, fresh: options.fresh === true } });
+      if (request.current !== generation) return;
+      const report = setHarnessAuthentication(queryClient, target, data);
+      update({ harnessAuth: { phase: 'ready', report, acceptsApiKeyBilling: false, verify: { phase: 'idle' } } });
+      if (canVerifyHarness(target, report, false)) await verify(target, generation, false);
+    } catch (error) {
+      if (request.current !== generation) return;
+      update({ harnessAuth: { phase: 'error', error: apiErrorText(error), acceptsApiKeyBilling: false, verify: { phase: 'idle' } } });
+    }
+  }, [queryClient, update, verify]);
+
+  // The parent supplies an inline updater. Recheck only on a harness change.
+  const checkSelection = useEffectEvent((id: HarnessId) => { void runCheck(id); });
   useEffect(() => {
-    runCheck(state.harness);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.harness]);
+    checkSelection(state.harness);
+    return cancelCheck;
+  }, [state.harness, cancelCheck]);
 
   const selectHarness = (id: HarnessId) => {
     if (id === state.harness) return;
     // Pick an explicit model from the destination catalog. The prior pick
     // belongs to a different provider and must never cross the boundary.
-    update({ harness: id, model: defaultModelFor(id) });
+    cancelCheck();
+    update(initialHarnessSetup(id));
   };
 
   const acceptApiKey = (checked: boolean) => {
-    update((s) => ({
-      harnessAuth: { ...s.harnessAuth, acceptsApiKeyBilling: checked },
-    }));
+    update(s => ({ harnessAuth: { ...s.harnessAuth, acceptsApiKeyBilling: checked } }));
+    if (checked && !['ok', 'running'].includes(state.harnessAuth.verify.phase)) {
+      void verify(state.harness, request.current, true);
+    }
   };
 
   return (
@@ -426,15 +369,21 @@ function ReadyState({
 
   const { hasSubscription, hasApiKey, hasBedrock, apiKeyVar, identity } = report;
 
-  // State: subscription present (with or without API key).
-  if (hasSubscription) {
+  if (report.authState === 'unknown') {
+    return <p className="mt-3 text-sm text-muted-foreground">Ri could not confirm your sign-in. Select Recheck to try again.</p>;
+  }
+  if (report.authState === 'connected' && !hasSetupMethod(report)) {
+    return <p className="mt-3 text-sm text-muted-foreground">You’re signed in, but Ri could not confirm how this account is billed. Select Recheck to try again.</p>;
+  }
+  const needsConsent = needsApiKeyConsent(harness.id, report);
+  if (hasSubscription && !needsConsent) {
     return (
       <>
         <div className="mt-3 flex items-start gap-2 text-sm text-emerald-400">
           <Check className="mt-0.5 size-4" />
           <span>{subscriptionReadyLine(identity)}</span>
         </div>
-        {hasApiKey && <SubPlusKeyNote harness={harness.id} apiKeyVar={apiKeyVar} />}
+        {hasApiKey && <SubPlusKeyNote apiKeyVar={apiKeyVar} />}
         <VerifyLine verify={auth.verify} harnessName={harness.name} />
       </>
     );
@@ -442,7 +391,7 @@ function ReadyState({
 
   // State: Bedrock configured (no subscription). Bedrock is metered but
   // implicitly opted into via AWS — no acknowledgement needed.
-  if (hasBedrock) {
+  if (hasBedrock && !needsConsent) {
     return (
       <>
         <div className="mt-3 flex items-start gap-2 text-sm text-emerald-400">
@@ -454,62 +403,39 @@ function ReadyState({
     );
   }
 
-  // State: no subscription, but API key present — explicit opt-in to proceed.
-  if (hasApiKey) {
+  // The key can take precedence even on a machine with a subscription.
+  if (needsConsent) {
     return (
       <>
         <div className="mt-3 flex items-start gap-2 text-sm text-amber-400">
           <AlertTriangle className="mt-0.5 size-4" />
           <span>
-            No active subscription. An API key ({apiKeyVar}) is configured. Continuing will bill
-            your {harness.name} API account directly (metered).
+            {harness.name} will use an API key{apiKeyVar ? ` (${apiKeyVar})` : ''}. The test request and later chats bill your API account.
           </span>
         </div>
         <VerifyLine verify={auth.verify} harnessName={harness.name} />
         <label className="mt-3 flex items-start gap-2 text-sm">
           <Checkbox
+            disabled={auth.verify.phase === 'running'}
             checked={auth.acceptsApiKeyBilling}
             onCheckedChange={(checked) => onAccept((checked === true))}
             className="mt-0.5"
           />
-          <span>Continue with API key billing (I don&apos;t have a subscription)</span>
+          <span>Use API key billing and send a test request</span>
         </label>
       </>
     );
   }
 
-  // State: nothing detected — still run verify to see if it works anyway.
-  // If the real round-trip succeeds we trust that over the detection miss.
-  const verifyOk = auth.verify.phase === 'ok';
+  if (report.authState === 'connected') {
+    return <VerifyLine verify={auth.verify} harnessName={harness.name} />;
+  }
+
   return (
-    <div className="mt-3 space-y-2 text-sm">
-      <div
-        className={`flex items-start gap-2 ${verifyOk ? 'text-muted-foreground' : 'text-amber-400'}`}
-      >
-        <AlertCircle className="mt-0.5 size-4" />
-        <span>
-          {verifyOk
-            ? "Didn't detect a known auth path, but a test request succeeded."
-            : "Didn't detect an auth path, running a test request to confirm."}
-        </span>
-      </div>
-      <VerifyLine verify={auth.verify} harnessName={harness.name} />
-      {!verifyOk && (
-        <div className="text-muted-foreground">
-          If the test fails, sign in with{' '}
-          <code className="rounded bg-muted px-1 py-0.5 text-xs">{harness.loginCmd}</code>
-          {harness.envHint ? (
-            <>
-              {' '}or set{' '}
-              <code className="rounded bg-muted px-1 py-0.5 text-xs">{harness.envHint}</code> in your
-              environment.
-            </>
-          ) : (
-            '.'
-          )}
-        </div>
-      )}
-    </div>
+    <p className="mt-3 text-sm text-muted-foreground">
+      {harness.id === 'opencode' ? 'Connect a provider below, then select Recheck.'
+        : <>Sign in with <code className="font-mono">{harness.loginCmd}</code>{harness.envHint && <> or set <code className="font-mono">{harness.envHint}</code></>}, then select Recheck.</>}
+    </p>
   );
 }
 
@@ -556,30 +482,8 @@ function subscriptionReadyLine(identity: HarnessAuthReport['identity']): string 
   return parts.join(', ');
 }
 
-// When both a subscription and an API key are configured, CLI behavior
-// differs by harness:
-//   - Claude CLI: API key silently wins, billing at API rates (footgun).
-//   - Codex CLI: prefers subscription when ~/.codex/auth.json exists
-//     (openai/codex#2733, #3286), API key is ignored.
-// We warn loudly for Claude and just note it for Codex.
-function SubPlusKeyNote({
-  harness,
-  apiKeyVar,
-}: {
-  harness: HarnessId;
-  apiKeyVar: string | null;
-}) {
-  if (harness === 'claude') {
-    return (
-      <Callout padding="md" tone={"warning"} className="mt-2 flex items-start gap-2">
-        <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-        <span>
-          Heads up: {apiKeyVar} will override your subscription for Claude Code. Continuing as-is
-          bills at API rates. Unset {apiKeyVar} to use your subscription.
-        </span>
-      </Callout>
-    );
-  }
+// Codex prefers its active subscription when an environment key is also available.
+function SubPlusKeyNote({ apiKeyVar }: { apiKeyVar: string | null }) {
   return (
     <div className="mt-2 text-xs text-muted-foreground">
       Your subscription will be used. {apiKeyVar} is also set but Codex prefers subscription when
