@@ -538,6 +538,9 @@ describe('in any order', () => {
     const informed = new Set<string>();
     /** The commit Ri saw when it last looked. */
     let seen = -1;
+    const failing = () => [world.test === 'failed' && `t${world.ids.test}`, world.lint === 'failed' && `l${world.ids.lint}`].filter(Boolean).join();
+    /** The failures it showed then, and the ones there when a person pressed Stop, sent to the agent or not. */
+    let shown = '', stoppedOn = '';
     let messages = 0, sent = 0, halted: string | null = null;
     /** Readings the agent asked the person about. */
     const asks = new Set<string>();
@@ -546,12 +549,15 @@ describe('in any order', () => {
     const look = () => {
       if (ended) return;
       seen = head;
+      shown = failing();
       const decision = decide({ goal, fix }, state, { pull: see(), chat: chat === 'asked_person' && !(state?.wake && askedAt >= Date.parse(state.wake.at)) ? 'idle' : chat, wake: mail ? 'queued' : 'taken', now, id: `m${++sent}` });
       // A restart keeps only what was written down.
       state = JSON.parse(JSON.stringify(decision.state)) as WatchState;
       if (decision.drop) mail = null;
       if (state.owed) expect(chat === 'busy' || !!state.idleAt).toBe(true);
       const key = state.reading.key;
+      // They've heard. A check that runs again after that is something new.
+      if (decision.act?.do === 'tell' && decision.act.why === 'stopped') stoppedOn = '';
       if (decision.act?.do === 'end') {
         ended = decision.act.outcome;
         if (ended === 'ready') expect(green() && !world.recheck).toBe(true);
@@ -569,7 +575,7 @@ describe('in any order', () => {
         else expect(fix).toBe(true);
         // Nobody is started again on what a person stopped.
         expect(key).not.toBe(halted);
-        expect(state.failedAt ?? '').not.toBe(halted);
+        if (state.reading.stage === 'failed') expect(`${head} ${failing()}`).not.toBe(stoppedOn);
         mail = { head, key, at: now };
       }
     };
@@ -587,7 +593,7 @@ describe('in any order', () => {
       if (chat !== 'busy') { chat = 'busy'; return; }
       if (working && roll(3) === 0) { if (working.key.startsWith('ready')) { if (green()) world.state = 'MERGED'; } else push(); }
       // A message still on its way isn't the watch's any more, so the delivery takes it back.
-      if (state && !roll(6)) { state = stopped(state); halted = state.stopped ?? halted; if (!state.wake) mail = null; }
+      if (state && !roll(6)) { if (shown) stoppedOn = `${seen} ${shown}`; state = stopped(state); halted = state.stopped ?? halted; if (!state.wake) mail = null; }
       chat = working && !roll(6) ? 'asked_person' : roll(6) ? 'idle' : 'left_running';
       if (working && chat === 'asked_person') { asks.add(working.key); askedAt = now; }
       working = null;
