@@ -82,6 +82,7 @@ import { NOTIFICATION_MAX_PENDING, NOTIFICATION_CLEANUP_BATCH, NOTIFICATION_EXPI
 import { deviceDesktopNotificationChannelId } from '@/lib/notifications/desktop-contract';
 export * from '@/lib/work-results/queries';
 export * from '@/lib/github/review/queries';
+export * from '@/lib/github/watch/queries';
 import { recordCreatedPull } from '@/lib/github/review/queries';
 export * from '@/lib/work-results/completion-queries';
 export * from './work-result-runtime-queries';

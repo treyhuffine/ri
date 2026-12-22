@@ -46,3 +46,5 @@ Ri compares committed code without switching branches or touching your edits. Wi
 ## Review and merge
 
 **Review** opens a form for a review comment or a request for changes. You can also **Approve** someone else's work. On a phone, choose **Approve** under **Review**. **Mark ready** takes a draft out of draft, and **Convert to draft**, in the menu beside **Add to chat**, puts it back. **Merge** lets you choose a method the repository allows. Each action asks you to confirm. If the code changed while you were reviewing it, refresh and check the changes again.
+
+To leave the waiting to Ri, ask a chat to [watch the pull request](/docs/concepts/chats#have-a-chat-watch-a-pull-request). It can fix failing checks, merge once they pass or just tell you when it's ready.

@@ -386,6 +386,13 @@
       "when": 1797892348155,
       "tag": "0054_model-favorites",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "6",
+      "when": 1797902355377,
+      "tag": "0055_pull-request-watches",
+      "breakpoints": true
     }
   ]
 }

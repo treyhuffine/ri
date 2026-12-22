@@ -29,6 +29,8 @@ To send one message to a chat at a set time, use [Send later](/docs/concepts/cha
 
 To have a chat come back on a schedule, write the message in that chat and choose **Send later**, then **Repeat**. A message like "Check on progress and keep going. When the work is done, pause this schedule." works well. The schedule shows in the chat's Up next, where you can pause it or change how often it goes, and here in Schedules with the rest. For a fresh chat on every run instead, create the schedule here. Your agents can set these up themselves too, when you ask them to check back later.
 
+For a pull request you don't need a schedule. Ask the chat to [watch it](/docs/concepts/chats#have-a-chat-watch-a-pull-request).
+
 ### When the computer sleeps
 
 Schedules run on your Home's computer, so they need it awake. On a laptop, a time missed while it slept runs once when it wakes. A run that starts more than a few minutes late is told how late it is, so it can skip work that no longer makes sense, and say why. The list shows runs that are late. For schedules you can count on, run Ri on [a computer that stays on](/docs/guides/always-on).

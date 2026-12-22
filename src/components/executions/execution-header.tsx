@@ -43,6 +43,7 @@ import { toast } from 'sonner';
 import { PrSuggestionRows } from './pr-suggestion';
 import { usePrSuggestions } from '@/hooks/use-pr-suggestions';
 import { ExecutionActionBar } from './action-bar/execution-action-bar';
+import { PullWatchChip } from './action-bar/pull-watch-chip';
 import { ChatStatusText, useChatStatus } from './chat-status';
 import { ChatTitleInput, useChatRename } from './chat-title-rename';
 import { ExecutionTaskChips } from './execution-task-chips';
@@ -493,7 +494,7 @@ export function ExecutionHeader({
         >
           {liveBadge}
           {locationChip}
-          {showGit && workspace && <ExecutionActionBar session={session} workspace={workspace} fit />}
+          {workspace && (showGit ? <ExecutionActionBar session={session} workspace={workspace} fit /> : <PullWatchChip sessionId={session.id} />)}
         </div>
       </div>
       {/* What this workstream is working — one task or several. On phones this lives on the status pill shelf. */}

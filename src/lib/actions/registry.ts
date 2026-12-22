@@ -23,6 +23,7 @@ import { HUMAN_LINES_PER_HOUR } from '@/lib/work/lines';
 import { resultActions } from './result-actions';
 import { emailActions } from './email-actions';
 import { codeReviewActions } from './code-review-actions';
+import { pullWatchActions } from './pull-watch-actions';
 import { docsActions } from './docs-actions';
 import { backupActions } from './backup-actions';
 import { agentConnectionActions } from './agent-connection-actions';
@@ -3573,6 +3574,7 @@ export const typedActions = [
   describe_schema,
   ...docsActions,
   ...codeReviewActions,
+  ...pullWatchActions,
   ...backupActions,
   list_tasks_action,
   list_deadlines_action,

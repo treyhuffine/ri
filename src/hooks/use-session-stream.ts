@@ -140,6 +140,10 @@ export function useSessionStream(sessionId: string | null): void {
       if (event.source === 'result' || event.source === 'background_task') {
         invalidateRail();
       }
+      // A turn that started or stopped a pull request watch, or word from one.
+      if (event.source === 'result' || (event.raw as { agentCoordination?: { pullWatch?: unknown } } | null)?.agentCoordination?.pullWatch) {
+        void queryClient.invalidateQueries(trpc.codeReview.watches.queryFilter({ sessionId }));
+      }
       if (event.source === 'work_result' || (event.source === 'tool_result' && event.content?.includes('/pull/'))) {
         void queryClient.invalidateQueries(trpc.codeReview.attached.queryFilter({ sessionId }));
       }

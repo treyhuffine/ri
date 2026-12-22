@@ -18,6 +18,7 @@ import { MergeButton } from './merge-button';
 import { narrativePr } from './narrative-pr';
 import { OpenPrButton } from './open-pr-button';
 import { checksSummary } from './pr-checks';
+import { PullWatchChip } from './pull-watch-chip';
 import { Tip } from '@/components/ui/tip';
 
 interface ExecutionActionBarProps {
@@ -97,9 +98,10 @@ export function ExecutionActionBar({ session, workspace, fit = false }: Executio
     state.kind === 'cleanNoBranch' ||
     state.kind === 'moving'
   ) {
-    return openablePr ? (
-      <PrChip sessionId={session.id} prNumber={openablePr.number} prUrl={openablePr.url} closed={openablePr.closed} />
-    ) : null;
+    return <>
+      {openablePr && <PrChip sessionId={session.id} prNumber={openablePr.number} prUrl={openablePr.url} closed={openablePr.closed} />}
+      <PullWatchChip sessionId={session.id} />
+    </>;
   }
 
   const handlePush = () => {
@@ -322,7 +324,7 @@ function PrRef({ sessionId, pr }: { sessionId: string; pr: OpenablePr }) {
         aria-label={ariaLabel}>
         {checks && <CheckStatusIcon checks={checks} />}
         #{pr.number}
-        <ArrowUpRight size={12} className="opacity-60" />
+        <ArrowUpRight size={12} data-pr-arrow className="opacity-60" />
       </a></Button>
     </Tip>
   );
@@ -474,6 +476,7 @@ function Narrative({ state, base, openablePr, fit, sessionId, push, pullBase, pu
   return (
     <div className={`inline-flex ${fit ? 'w-auto' : 'w-full'} max-w-full min-w-0 items-center gap-2`}>
       {pr && <PrRef sessionId={sessionId} pr={pr} />}
+      <PullWatchChip sessionId={sessionId} />
       <div
         data-slot="status-strip"
         className={`inline-flex ${fit ? '' : 'flex-1'} min-w-0 items-center justify-between gap-3 rounded-lg border pl-1 pr-1 py-1 text-[11px] overflow-hidden`}

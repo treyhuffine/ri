@@ -15,6 +15,8 @@ export const COORDINATION_TOOLS = [
   'set_chat_status',
   // Ri's user guide, for questions about how Ri works (src/lib/guide/).
   'read_docs', 'list_pull_requests', 'get_pull_request',
+  // Waiting on a pull request (docs/pull-request-watch.md).
+  'watch_pull_request', 'stop_watching_pull_request', 'list_pull_request_watches',
 ] as const;
 
 export function coordinationMcpServer(sessionId: string): McpServerConfig | null {

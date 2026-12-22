@@ -23,6 +23,8 @@ export interface ChatTurnStatus {
   unblocks: string | null;
   /** When the agent set it. */
   at: string;
+  /** A pull request watch wrote this one, not the agent (src/lib/github/watch/service.ts). */
+  watchId?: string;
 }
 
 /**
