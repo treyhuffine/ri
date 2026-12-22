@@ -907,6 +907,7 @@ async function sendAdmitted(
         ok: false,
         errorCode: 'agent_error',
         errorMessage: err instanceof Error ? err.message : String(err),
+        undelivered: true,
       });
     }
     throw err;

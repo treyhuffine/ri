@@ -28,8 +28,8 @@ Every five seconds the timer picks the watches that are due and reads each pull 
 - Nothing unread or unfinished counts as a pass. A commit with no checks after 15 minutes is something the person hears about, never "ready".
 - "Ready" also needs GitHub to say it can merge. Drafts, missing reviews, requested changes and workflows held for approval are reported as waiting on a person.
 - A failure waits up to five minutes for the other checks, so the agent gets them together.
-- Each time the base branch moves, GitHub works out again whether the pull request merges, and answers `UNKNOWN` meanwhile. What it last said about that commit stands until it has: an open question still waits for its answer, a Stop still counts, and the chat still says it needs a review. The agent isn't messaged about it again until GitHub has answered or 15 minutes have gone by. `UNKNOWN` never counts as a pass.
-- After two hours with the same checks running, the person hears once which ones. A long pipeline that moves from one check to the next is fine. It may be a check that never finishes, and nothing else would say so. The watch goes on.
+- Each time the base branch moves, GitHub works out again whether the pull request merges, and answers `UNKNOWN` meanwhile. What it last said about that commit stands until it has: an open question still waits for its answer, a Stop still counts, and the chat still says it needs a review. The agent isn't messaged about it again until GitHub has answered. `UNKNOWN` never counts as a pass.
+- When one check has run for two hours, the person hears once which one. Each run is timed on its own, so a long pipeline that moves from one check to the next is fine. The same goes for GitHub not saying where the pull request stands at all. It may be a check that never finishes, and nothing else would say so. The watch goes on.
 
 ### Limits
 

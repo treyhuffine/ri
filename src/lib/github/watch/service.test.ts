@@ -428,6 +428,17 @@ describe('a message the chat can’t take after all', () => {
   });
 });
 
+it('pings each time a check hangs, not only the first', async () => {
+  await watch('ready');
+  const { SLOW_MS } = await import('./decide');
+  for (let run = 1; run <= 2; run++) {
+    set(pull({ checks: [check('e2e', 'pending', `e2e-${run}`)] }));
+    await pass(10 * MINUTE); await pass(SLOW_MS);
+  }
+  expect(notes()).toEqual(Array(2).fill('acme/site#7: Checks are still running after more than two hours: “e2e”. Something may be stuck. Ri keeps watching.'));
+  expect(await pings()).toEqual(['execution.needs_input', 'execution.needs_input']);
+});
+
 describe('tell me when it’s ready', () => {
   it('tells the person without starting the agent', async () => {
     await watch('ready');
@@ -771,8 +782,8 @@ describe('a chat on another computer', () => {
     set(pull({ checks: [check('test', 'pending', 'test-2')] }, { headSha: 'c'.repeat(40) }));
     vi.setSystemTime(now += MINUTE);
     await (await import('./service')).sweepPullWatches();
-    expect(q.getAgentDelivery(q.agentDeliveryForEvent(messages()[0].id)!.id)?.status).toBe('cancelled');
-    getRawDb().prepare(`UPDATE worker_commands SET state = 'delivered' WHERE id = ?`).run(id);
+    expect(q.agentDeliveryForEvent(messages()[0].id)?.status).toBe('cancelled');
+    // Its result can come in before word that it started.
     const { finishRun } = await import('@/lib/runs/finish');
     finishRun(chatRuns()[0].id, { ok: false, errorCode: 'agent_error', errorMessage: 'It crashed.' });
     expect(chatRuns().map(run => run.status)).toEqual(['failed']);
@@ -788,6 +799,21 @@ describe('starting and stopping', () => {
     expect(await act('stop_watching_pull_request', {})).toMatchObject({ ok: true, result: { stopped: [{ outcome: 'stopped' }] } });
     expect(await act('stop_watching_pull_request', {})).toMatchObject({ ok: true, result: { stopped: [] } });
     expect(await act('list_pull_request_watches', {})).toMatchObject({ ok: true, result: { watches: [{ outcome: 'stopped', goal: 'merged' }, { outcome: 'replaced' }] } });
+  });
+  it('takes new words after a Stop, and always says whose words it quotes', async () => {
+    set(FAILED);
+    await watch('ready', true);
+    say('Thanks!');
+    // Nothing new to watch, and the words behind it are still the first ones.
+    expect(await watch('ready', true)).toMatchObject({ watching: true, asked: 'Watch it and merge it once it’s green.' });
+    await (await import('@/lib/executor/adapter')).abort(chat, { source: 'human', sessionId: null, apiKeyId: null });
+    // It fails again, so it's the watch's again.
+    set(pull({ checks: [check('test', 'failed', 'test-2')], mergeState: 'UNSTABLE' }));
+    await pass(MINUTE);
+    expect(turns).toHaveLength(1);
+    say('Carry on, but leave the migrations alone.');
+    expect(await watch('ready', true)).toMatchObject({ asked: 'Carry on, but leave the migrations alone.' });
+    expect(q.personMessage(current().askedEventId)?.text).toBe('Carry on, but leave the migrations alone.');
   });
   it('gives the same request no fresh count of messages', async () => {
     await watch('merged');

@@ -18,7 +18,7 @@ function plain(name: string) {
   return line.length > 80 ? `${line.slice(0, 79)}…` : line;
 }
 
-function names(reading: Reading) {
+function names(reading: Pick<Reading, 'names'>) {
   const shown = reading.names.slice(0, 5).map(name => `“${plain(name)}”`).join(', ');
   return reading.names.length > 5 ? `${shown} and ${reading.names.length - 5} more` : shown;
 }
@@ -49,7 +49,7 @@ export function tellPerson(watch: Pick<PullRequestWatchRecord, 'goal' | 'fix'>, 
   const line = `${pullName(pull)}: ${standing(reading, pull)}`;
   if (act.do === 'end') return line;
   const fixable = ['failed', 'conflict', 'behind'].includes(reading.stage);
-  if (act.why === 'slow') return `${pullName(pull)}: ${reading.names.length ? `Checks are still running after more than two hours: ${names(reading)}.` : 'It has been waiting on GitHub for more than two hours.'} Something may be stuck. Ri keeps watching.`;
+  if (act.why === 'slow') return `${pullName(pull)}: ${act.names.length ? `Checks are still running after more than two hours: ${names(act)}.` : 'It has been waiting on GitHub for more than two hours.'} Something may be stuck. Ri keeps watching.`;
   if (act.why === 'stopped') return `${line} You stopped the agent, so Ri won’t start it on this again by itself. Reply here when you want it to carry on.`;
   if (act.why === 'stuck') return `${line} The agent was asked twice and it’s still like this. Open the chat to see where it got to.`;
   if (act.why === 'limit') return `${line} Ri has started the agent on this pull request several times already, so it won’t again on its own.`;

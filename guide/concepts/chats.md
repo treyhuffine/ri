@@ -191,7 +191,7 @@ Checks take a while, and the last step is easy to forget. Tell the chat what you
 - "Watch this PR, fix failing checks and tell me when it's ready."
 - "Merge it once it's green."
 
-Ri checks GitHub from then on, through new commits and restarts. It tells you when the pull request is ready, when it's merged or closed, and when it's waiting on a person, like for a review. If checks are still running after two hours, it tells you which ones, since something may be stuck. The agent only starts again when there's something to do that you asked for. If it doesn't get there after two tries, Ri tells you so instead of going quiet. If you press Stop, Ri doesn't start the agent on the same thing again. It says where the pull request stands, and you reply when you want the agent to carry on.
+Ri checks GitHub from then on, through new commits and restarts. It tells you when the pull request is ready, when it's merged or closed, and when it's waiting on a person, like for a review. If a check is still running after two hours, it tells you which one, since something may be stuck. The agent only starts again when there's something to do that you asked for. If it doesn't get there after two tries, Ri tells you so instead of going quiet. If you press Stop, Ri doesn't start the agent on the same thing again. It says where the pull request stands, and you reply when you want the agent to carry on.
 
 Ready means GitHub says it can merge. Checks that haven't run or finished never count as passed. If the repository marks some checks as required, those decide. Otherwise all of them do.
 

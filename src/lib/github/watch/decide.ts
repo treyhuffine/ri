@@ -30,7 +30,7 @@ export interface Reading {
   stage: Stage;
   /** The stage on this commit. For failures, also which runs failed, so a check that runs again and fails again is news. */
   key: string;
-  /** The failed checks, the workflows waiting for approval, or while waiting the checks still running. */
+  /** The failed checks, or the workflows waiting for approval. */
   names: string[];
   /** Only the repository's required checks decided this. */
   required: boolean;
@@ -45,7 +45,9 @@ export interface WatchState {
   reading: Reading;
   /** When `reading` last changed, which sets how often to look. */
   readingAt: string;
-  /** Readings of this commit the person already knows about. */
+  /** Since when GitHub has been at each thing it hasn't finished. By run, so a check that runs again starts over. */
+  since: Record<string, string>;
+  /** Readings of this commit the person already knows about, and the checks they know are slow. */
   told: string[];
   /** Readings of this commit the agent was given, and how many times. */
   asked: Record<string, number>;
@@ -80,8 +82,10 @@ export interface Facts {
 
 export type Act =
   | { do: 'wake'; again: boolean }
-  /** `person`: theirs to settle. `stopped`: they pressed Stop. `stuck`: the agent had it twice. `limit`: the agent has had enough messages. `slow`: GitHub still isn't done. */
-  | { do: 'tell'; why: 'person' | 'stopped' | 'stuck' | 'limit' | 'slow' }
+  /** `person`: theirs to settle. `stopped`: they pressed Stop. `stuck`: the agent had it twice. `limit`: the agent has had enough messages. */
+  | { do: 'tell'; why: 'person' | 'stopped' | 'stuck' | 'limit' }
+  /** GitHub still isn't done with these checks, or with no names, still hasn't said where it stands. */
+  | { do: 'tell'; why: 'slow'; names: string[] }
   | { do: 'end'; outcome: 'ready' | 'merged' | 'closed' };
 
 export interface Decision {
@@ -96,11 +100,11 @@ const MINUTE = 60_000;
 export const FAILURE_WAIT_MS = 5 * MINUTE;
 /** How long a commit can miss its checks before the person hears that. */
 export const OVERDUE_MS = 15 * MINUTE;
-/** How long the same checks can run before the person hears that. */
+/** How long one check can run before the person hears that. */
 export const SLOW_MS = 120 * MINUTE;
 /** After the agent's turn ends, how long GitHub gets to show what it did. */
 export const SETTLE_MS = 30_000;
-/** The same, while a command the agent started still runs, or until GitHub says again whether it merges. */
+/** The same, while a command the agent started still runs. */
 export const LEFT_RUNNING_MS = 15 * MINUTE;
 /** A message goes to the agent this soon after the read behind it, or not at all. */
 export const FRESH_MS = MINUTE;
@@ -114,6 +118,13 @@ const iso = (ms: number) => new Date(ms).toISOString();
 /** GitHub is working out again whether this merges, as it does each time the base branch moves. */
 const rechecking = (pull: Pull) => pull.gate?.mergeState === 'UNKNOWN';
 
+/** The checks that decide: the required ones if there are any, otherwise all of them. */
+function deciding(pull: Pull) {
+  const checks = pull.gate?.checks ?? [];
+  const required = checks.filter(check => check.required);
+  return required.length ? required : checks;
+}
+
 /**
  * Where a pull request stands. Anything unread or unfinished is `waiting`,
  * never a pass. `last` is the reading before this one of the same commit: it
@@ -122,12 +133,10 @@ const rechecking = (pull: Pull) => pull.gate?.mergeState === 'UNKNOWN';
 export function readStage(pull: Pull, state: Pick<WatchState, 'headAt' | 'failedAt'>, last: Reading | null, now: number): Reading & { failedAt: string | null } {
   const gate = pull.gate;
   const stood = rechecking(pull) ? last?.stage : undefined;
-  const needed = gate?.checks.filter(check => check.required) ?? [];
-  const required = needed.length > 0;
-  const deciding = required ? needed : gate?.checks ?? [];
-  const failed = deciding.filter(check => check.state === 'failed');
-  const running = deciding.filter(check => check.state === 'pending').map(check => check.name);
-  const pending = running.length > 0;
+  const checks = deciding(pull);
+  const required = checks.some(check => check.required);
+  const failed = checks.filter(check => check.state === 'failed');
+  const pending = checks.some(check => check.state === 'pending');
   const failedAt = failed.length ? state.failedAt ?? iso(now) : null;
   const as = (stage: Stage, names: string[] = [], id = '') => ({ stage, key: `${stage}:${pull.headSha}${id}`, names, required, failedAt });
 
@@ -143,11 +152,11 @@ export function readStage(pull: Pull, state: Pick<WatchState, 'headAt' | 'failed
   // Workflows outside the required checks only matter while GitHub still blocks the merge.
   const blocked = gate.mergeState === 'BLOCKED';
   if (gate.holds.length && (!required || blocked || stood === 'approval')) return as('approval', gate.holds);
-  if (pending || gate.unlisted) return as('waiting', running);
+  if (pending || gate.unlisted) return as('waiting');
   if (gate.running && (!required || (blocked && pull.decision !== 'review_required'))) return as('waiting');
   // A check can take a while to report at all, so its absence is only news after that.
   const overdue = now - Date.parse(state.headAt) >= OVERDUE_MS;
-  if (!deciding.length) return as(stood === 'no_checks' || overdue && !rechecking(pull) ? 'no_checks' : 'waiting');
+  if (!checks.length) return as(stood === 'no_checks' || overdue && !rechecking(pull) ? 'no_checks' : 'waiting');
 
   // Checks passed. That alone doesn't make it approved or mergeable.
   if (pull.draft) return as('draft');
@@ -165,7 +174,7 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   const same = before?.head === pull.headSha;
   // A push starts over: what was said and asked was about the commit before it.
   const state: WatchState = {
-    head: pull.headSha, headAt: iso(now), failedAt: null, told: [], asked: {}, stopped: null, readingAt: iso(now),
+    head: pull.headSha, headAt: iso(now), failedAt: null, told: [], asked: {}, stopped: null, readingAt: iso(now), since: {},
     ...(same ? { headAt: before.headAt, failedAt: before.failedAt, told: [...before.told], asked: { ...before.asked }, stopped: before.stopped } : {}),
     wakes: before?.wakes ?? 0, wake: before?.wake ?? null, owed: false, idleAt: null, missed: null,
     reading: { stage: 'waiting', key: '', names: [], required: false },
@@ -174,11 +183,12 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   state.failedAt = failedAt;
   state.reading = reading;
   const { key, stage } = reading;
-  const unchanged = before?.reading.key === key;
-  if (unchanged) state.idleAt = before.idleAt;
-  // While it waits, a different set of checks running means it's moving along, so a long wait only counts from there.
-  if (unchanged && (stage !== 'waiting' || [...before.reading.names].sort().join() === [...reading.names].sort().join())) state.readingAt = before.readingAt;
-  else state.told = state.told.filter(told => !told.startsWith('waiting:'));
+  if (before?.reading.key === key) { state.readingAt = before.readingAt; state.idleAt = before.idleAt; }
+  // Whether it merges is GitHub's to say. Until it has, nothing is done about it.
+  const unsure = rechecking(pull) && stage !== 'failed';
+  const running = deciding(pull).filter(check => check.state === 'pending');
+  const open = running.length || !(unsure || stage === 'waiting') ? running : [{ id: `github:${pull.headSha}`, name: '' }];
+  for (const { id } of open) state.since[id] = before?.since[id] ?? iso(now);
 
   let drop: string | null = null;
   if (state.wake && state.wake.key !== key) {
@@ -187,11 +197,15 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
     if (facts.wake === 'queued' || !same || stage !== 'waiting') state.wake = null;
   }
   const answer = (act: Act | null): Decision => ({ state, drop, act });
-  const tell = (why: Extract<Act, { do: 'tell' }>['why']) => { state.told.push(key); state.idleAt = null; return answer({ do: 'tell', why }); };
+  const tell = (why: Exclude<Extract<Act, { do: 'tell' }>['why'], 'slow'>) => { state.told.push(key); state.idleAt = null; return answer({ do: 'tell', why }); };
 
   if (stage === 'merged' || stage === 'closed') return answer({ do: 'end', outcome: stage });
   if (state.told.includes(key)) return answer(null);
-  if (stage === 'waiting') return now - Date.parse(state.readingAt) >= SLOW_MS ? tell('slow') : answer(null);
+  if (stage === 'waiting' || unsure) {
+    const slow = open.filter(({ id }) => now - Date.parse(state.since[id]) >= SLOW_MS && !state.told.includes(id));
+    if (slow.length) { state.told.push(...slow.map(({ id }) => id)); return answer({ do: 'tell', why: 'slow', names: slow.map(({ name }) => name).filter(Boolean) }); }
+    if (stage === 'waiting') return answer(null);
+  }
   if (stage === 'ready' && watch.goal === 'ready') return answer({ do: 'end', outcome: 'ready' });
   const agents = stage === 'ready' || (watch.fix && (stage === 'failed' || stage === 'conflict' || stage === 'behind'));
   if (!agents) return tell('person');
@@ -203,8 +217,7 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   // A turn just ended, and it may have dealt with this.
   if (has || before?.owed && facts.chat !== 'busy') {
     state.idleAt ??= iso(now);
-    const long = has && facts.chat === 'left_running' || rechecking(pull) && stage !== 'failed';
-    if (now - Date.parse(state.idleAt) < (long ? LEFT_RUNNING_MS : SETTLE_MS)) { state.owed = !has; return answer(null); }
+    if (unsure || now - Date.parse(state.idleAt) < (has && facts.chat === 'left_running' ? LEFT_RUNNING_MS : SETTLE_MS)) { state.owed = !has; return answer(null); }
     state.wake = null;
   }
   // Never left waiting in a busy chat, where it could go stale: the next read

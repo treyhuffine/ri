@@ -129,11 +129,12 @@ describe('while GitHub works out again whether it merges', () => {
     for (let i = 0; i < 3; i++) expect(watch.later(SETTLE_MS).see(recheck(pull())).act).toBeNull();
     expect(watch.see(pull()).act).toEqual({ do: 'wake', again: true });
   });
-  it('but never waits on that answer forever', () => {
+  it('says so when that answer never comes, and still has the agent do it when it does', () => {
     const watch = play('merged', false);
     watch.see(pull());
-    const acts = Array.from({ length: 200 }, () => watch.later(SETTLE_MS).see(recheck(pull())).act).filter(Boolean);
-    expect(acts).toEqual([{ do: 'wake', again: true }, { do: 'tell', why: 'stuck' }]);
+    const acts = Array.from({ length: 600 }, () => watch.later(SETTLE_MS).see(recheck(pull())).act).filter(Boolean);
+    expect(acts).toEqual([{ do: 'tell', why: 'slow', names: [] }]);
+    expect(watch.see(pull()).act).toEqual({ do: 'wake', again: true });
   });
 });
 
@@ -142,13 +143,29 @@ it('says once that checks are still unfinished after a long time, and keeps watc
   const slow = pull({ checks: [check('test', 'passed'), check('e2e', 'pending')] });
   watch.see(slow);
   expect(watch.later(SLOW_MS - 1).see(slow).act).toBeNull();
-  expect(watch.later(1).see(slow)).toMatchObject({ act: { do: 'tell', why: 'slow' }, state: { reading: { stage: 'waiting', names: ['e2e'] } } });
+  expect(watch.later(1).see(slow)).toMatchObject({ act: { do: 'tell', why: 'slow', names: ['e2e'] }, state: { reading: { stage: 'waiting' } } });
   expect(watch.later(86_400_000).see(slow).act).toBeNull();
   // It runs again on the same commit, and hangs again.
   expect(watch.see(pull({ checks: [check('test', 'passed'), check('e2e', 'failed')] })).act).toEqual({ do: 'wake', again: false });
-  expect(watch.see(slow).act).toBeNull();
-  expect(watch.later(SLOW_MS).see(slow).act).toEqual({ do: 'tell', why: 'slow' });
+  const rerun = pull({ checks: [check('test', 'passed'), check('e2e', 'pending', { id: 'e2e-2' })] });
+  expect(watch.see(rerun).act).toBeNull();
+  expect(watch.later(SLOW_MS).see(rerun).act).toEqual({ do: 'tell', why: 'slow', names: ['e2e'] });
   expect(watch.see(pull()).act).toEqual({ do: 'end', outcome: 'ready' });
+});
+it('times each check on its own', () => {
+  const watch = play('ready', false);
+  const running = (...checks: [string, string][]) => pull({ checks: checks.map(([name, id]) => check(name, 'pending', { id })) });
+  watch.see(running(['e2e', 'e2e-1'], ['lint', 'lint-1']));
+  // Others coming and going don't hide the one that hangs.
+  expect(watch.later(SLOW_MS / 2).see(running(['e2e', 'e2e-1'], ['labels', 'labels-1'])).act).toBeNull();
+  expect(watch.later(SLOW_MS / 2).see(running(['e2e', 'e2e-1'], ['labels', 'labels-2'])).act).toEqual({ do: 'tell', why: 'slow', names: ['e2e'] });
+  // And they don't make it news again.
+  expect(watch.later(SLOW_MS / 2).see(running(['e2e', 'e2e-1'], ['labels', 'labels-3'])).act).toBeNull();
+  expect(watch.later(SLOW_MS / 2).see(running(['e2e', 'e2e-1'])).act).toBeNull();
+  // Started again between two reads, it's a new run.
+  expect(watch.see(running(['e2e', 'e2e-2'])).act).toBeNull();
+  expect(watch.later(SLOW_MS - 1).see(running(['e2e', 'e2e-2'])).act).toBeNull();
+  expect(watch.later(1).see(running(['e2e', 'e2e-2'])).act).toEqual({ do: 'tell', why: 'slow', names: ['e2e'] });
 });
 it('says nothing about a long pipeline that keeps moving', () => {
   const watch = play('ready', false);
@@ -380,7 +397,7 @@ describe('when the turn ends and it is still not done', () => {
     const watch = unmerged();
     expect(watch.later(SETTLE_MS).see(pull({ autoMerge: true })).act).toBeNull();
     // It normally merges within moments. When it doesn't, that's for the person to look at.
-    expect(watch.later(86_400_000).see(pull({ autoMerge: true })).act).toEqual({ do: 'tell', why: 'slow' });
+    expect(watch.later(86_400_000).see(pull({ autoMerge: true })).act).toEqual({ do: 'tell', why: 'slow', names: [] });
     expect(watch.later(86_400_000).see(pull({ autoMerge: true })).act).toBeNull();
   });
 });
@@ -504,7 +521,7 @@ describe('in any order', () => {
         informed.add(key);
       } else if (decision.act?.do === 'wake') {
         expect(mail).toBeNull();
-        if (state.reading.stage === 'ready') { expect(green()).toBe(true); expect(goal).toBe('merged'); }
+        if (state.reading.stage === 'ready') { expect(green() && !world.recheck).toBe(true); expect(goal).toBe('merged'); }
         else expect(fix).toBe(true);
         // Nobody is started again on what a person stopped.
         expect(key).not.toBe(halted);
