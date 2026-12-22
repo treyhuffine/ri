@@ -13,6 +13,7 @@
 
 import type { McpServerConfig, RateLimitUpdate, RuntimeCommandInventory, UserInputResponse } from '@agentex/agent';
 import type { ChatSessionRecord, CreateChatEventInput, EffortLevel, PermissionMode, WorkerCommandActor } from '@/db/types';
+import type { BackgroundTaskFacts } from '@/lib/executor/background-task-event';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExecutionEnvironment, ExpectedAgentFolders } from './environment';
 import type { PendingInput } from './pending';
@@ -173,7 +174,9 @@ export type RunnerSignal =
   | { type: 'native_title'; title: string }
   | { type: 'title_suggestion'; title: string | null; source: Exclude<NonNullable<ChatSessionRecord['labelSource']>, 'manual'> | null; expectedRevision: number; syncNative?: boolean }
   | { type: 'running'; running: boolean }
-  | { type: 'background_tasks'; active: boolean; taskIds: string[] }
+  /** A live provider turn opened without a message to clear the last status. */
+  | { type: 'own_turn_started' }
+  | { type: 'background_tasks'; active: boolean; taskIds: string[]; facts?: Record<string, BackgroundTaskFacts> }
   | { type: 'inventory'; inventory: RuntimeCommandInventory }
   | { type: 'native_session'; nativeSessionId: string }
   | { type: 'pending_input'; pending: PendingInput }

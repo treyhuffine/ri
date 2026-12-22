@@ -35,8 +35,8 @@ beforeAll(async () => {
       'hooks/use-tasks': `export const useDeadlines=()=>({data:[{id:'overdue',daysUntil:-1,overdue:true},{id:'today',daysUntil:0,overdue:false}]});`,
       'hooks/use-workspaces': `
         import {useSyncExternalStore} from 'react';
-        const row=(id,label,taskCount,workspaceName='Build Ri',location=null)=>({id,label,taskCount,workspaceName,workspaceEmoji:null,workspaceAttachments:[],workspaceAreaId:null,executionId:id,executionLabel:null,location});
-        let data={backgroundChats:[row('sibling','Long test run',2),row('main',null,1,null),row('remote','Research',1,'Research',{name:'MacBook',isHome:false})]};
+        const row=(id,label,subagents,commands,workspaceName='Build Ri',location=null)=>({id,label,subagents,commands,taskCount:subagents+commands,workspaceName,workspaceEmoji:null,workspaceAttachments:[],workspaceAreaId:null,executionId:id,executionLabel:null,location});
+        let data={backgroundChats:[row('sibling','Long test run',1,1),row('main',null,0,1,null),row('remote','Research',1,0,'Research',{name:'MacBook',isHome:false})]};
         const listeners=new Set();
         window.setBackgroundChats=chats=>{data={backgroundChats:chats};listeners.forEach(fn=>fn());};
         export const useRailSessions=()=>({data:useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>data)});
@@ -82,6 +82,7 @@ it.skipIf(!enabled).each(['dark', 'light'])('shows just an icon and task count, 
     expect(await card.getByRole('button').count()).toBe(3);
     expect(await card.innerText()).toContain('Main chat');
     expect(await card.innerText()).toContain('MacBook');
+    for (const work of ['1 subagent, 1 command', '1 command', '1 subagent']) expect(await card.getByText(work, { exact: true }).count()).toBe(1);
     expect(await card.innerText()).toContain('Restarting Ri interrupts background tasks running on this server.');
     const output = process.env.RI_ARTIFACT_SCREENSHOTS ?? path.join(os.tmpdir(), 'ri-background-tasks');
     await fs.mkdir(output, { recursive: true });
@@ -99,29 +100,24 @@ it.skipIf(!enabled).each(['dark', 'light'])('shows just an icon and task count, 
   } finally { await page.close(); }
 });
 
-it.skipIf(!enabled).each(['dark', 'light'])('keeps its place as the same dim, empty icon as the other status pills after completion (%s)', async theme => {
+it.skipIf(!enabled).each(['dark', 'light'])('is gone with nothing in the background, and comes back closed (%s)', async theme => {
   const page = await fixture!.browser.newPage();
   testTimeouts(page, 5_000);
   try {
     await page.goto(`${fixture!.url}/?theme=${theme}`);
     const active = page.getByRole('button', { name: 'Background tasks: 4' });
     await active.waitFor();
-    const position = await active.boundingBox();
+    const working = await page.locator('[aria-label="Working: 0"]').boundingBox();
     await active.click();
     await page.evaluate('window.setBackgroundChats([])');
-    await page.getByRole('button', { name: /^Background tasks:/ }).waitFor({ state: 'hidden' });
+    await page.locator('[aria-label^="Background tasks:"]').waitFor({ state: 'detached' });
     await page.locator('[data-slot="popover-content"]').waitFor({ state: 'hidden' });
-    const empty = page.locator('[aria-label="Background tasks: 0"]');
-    await empty.waitFor();
-    expect(await empty.innerText()).toBe('');
-    expect(await empty.evaluate(node => node.tagName)).toBe('SPAN');
-    expect(await empty.getAttribute('class')).toBe(await page.locator('[aria-label="Working: 0"]').getAttribute('class'));
-    expect((await empty.boundingBox())?.x).toBe(position?.x);
-    expect(await empty.evaluate(node => getComputedStyle(node).opacity)).toBe('0.5');
+    // The activity counts keep their places, and their dim zeros.
+    expect(await page.locator('[aria-label="Working: 0"]').boundingBox()).toEqual(working);
     const output = process.env.RI_ARTIFACT_SCREENSHOTS ?? path.join(os.tmpdir(), 'ri-background-tasks');
     await fs.mkdir(output, { recursive: true });
     await page.locator('[data-desktop-titlebar]').screenshot({ path: path.join(output, `background-tasks-zero-${theme}.png`), animations: 'disabled' });
-    await page.evaluate(`window.setBackgroundChats([{id:'next',label:'Next test',taskCount:1,workspaceName:'Build Ri',workspaceEmoji:null,workspaceAttachments:[],workspaceAreaId:null,location:null}])`);
+    await page.evaluate(`window.setBackgroundChats([{id:'next',label:'Next test',subagents:0,commands:1,taskCount:1,workspaceName:'Build Ri',workspaceEmoji:null,workspaceAttachments:[],workspaceAreaId:null,location:null}])`);
     const trigger = page.getByRole('button', { name: 'Background tasks: 1' });
     await trigger.waitFor();
     expect(await trigger.getAttribute('aria-expanded')).toBe('false');

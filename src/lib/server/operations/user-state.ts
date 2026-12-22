@@ -27,7 +27,7 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, _request: Oper
     if (isTeamAuthority() && row) {
       const member = requireTeamCapability(getRequestKey(_request.headers), 'read');
       const preferences = getMemberPreferences(member.id);
-      return reply({ ...row, voiceAutoSend: preferences?.voiceAutoSend ?? null, voiceModel: preferences?.voiceModel?.startsWith('web/') ? preferences.voiceModel : 'web/speech-recognition' });
+      return reply({ ...row, modelFavorites: preferences?.modelFavorites ?? null, voiceAutoSend: preferences?.voiceAutoSend ?? null, voiceModel: preferences?.voiceModel?.startsWith('web/') ? preferences.voiceModel : 'web/speech-recognition' });
     }
     return reply(row);
   } catch (err) {
@@ -56,7 +56,7 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
     }
     const preferences = getMemberPreferences(member.id);
     const row = getUserState() ?? updateUserState({});
-    return reply(row ? { ...row, voiceAutoSend: preferences?.voiceAutoSend ?? null, voiceModel: preferences?.voiceModel?.startsWith('web/') ? preferences.voiceModel : 'web/speech-recognition' } : row);
+    return reply(row ? { ...row, modelFavorites: preferences?.modelFavorites ?? null, voiceAutoSend: preferences?.voiceAutoSend ?? null, voiceModel: preferences?.voiceModel?.startsWith('web/') ? preferences.voiceModel : 'web/speech-recognition' } : row);
   }
   try {
     const { workResultGuidance, ...settings } = rpcInput.body;

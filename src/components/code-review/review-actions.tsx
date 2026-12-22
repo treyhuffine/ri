@@ -11,9 +11,9 @@ import { Callout } from '@/components/system/callout';
 import { revision, useSubmitReview, type ReviewDetail } from '@/hooks/use-code-review';
 import type { ReviewAction } from '@/lib/github/review/types';
 
-type Decision = Exclude<ReviewAction, 'DISCUSS' | 'LINE' | 'REPLY'>;
+export type Decision = Exclude<ReviewAction, 'DISCUSS' | 'LINE' | 'REPLY'>;
 const labels = {
-  READY: 'Mark ready', MERGE: 'Merge', APPROVE: 'Approve', COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes',
+  READY: 'Mark ready', DRAFT: 'Convert to draft', MERGE: 'Merge', APPROVE: 'Approve', COMMENT: 'Comment', REQUEST_CHANGES: 'Request changes',
 };
 const methods = { squash: 'Squash and merge', merge: 'Create a merge commit', rebase: 'Rebase and merge' };
 
@@ -39,13 +39,13 @@ export function ReviewActions({ detail, disabled, phone }: { detail: ReviewDetai
 
 // Pin the revision when the person begins. Background checks may replace
 // the displayed PR while this form is open, never what they're approving.
-function SubmitDialog({ initial, detail, close }: { initial: Decision; detail: ReviewDetail; close: () => void }) {
+export function SubmitDialog({ initial, detail, close }: { initial: Decision; detail: ReviewDetail; close: () => void }) {
   const { pull, viewer } = detail;
   const [action, setAction] = useState(initial);
   const [body, setBody] = useState('');
   const [method, setMethod] = useState(pull.mergeMethods[0]);
   const submit = useSubmitReview();
-  const review = initial !== 'READY' && initial !== 'MERGE';
+  const review = initial !== 'READY' && initial !== 'DRAFT' && initial !== 'MERGE';
   const valid = !review || action === 'APPROVE' || !!body.trim();
   const other = pull.author.toLowerCase() !== viewer;
   return <Dialog open onOpenChange={open => { if (!open && !submit.isPending) close(); }}>
@@ -60,7 +60,7 @@ function SubmitDialog({ initial, detail, close }: { initial: Decision; detail: R
         if (submit.isPending || !valid) return;
         submit.mutate({ ...revision(detail), action, ...(review ? { body } : action === 'MERGE' ? { method } : {}) }, {
           onSuccess: () => {
-            toast.success(review ? 'Review submitted' : action === 'READY' ? 'Ready for review' : 'Pull request merged');
+            toast.success(review ? 'Review submitted' : action === 'READY' ? 'Ready for review' : action === 'DRAFT' ? 'Converted to a draft' : 'Pull request merged');
             close();
           },
         });
@@ -76,6 +76,7 @@ function SubmitDialog({ initial, detail, close }: { initial: Decision; detail: R
             maxLength={65536} onChange={e => setBody(e.target.value)} disabled={submit.isPending} />
         </>}
         {action === 'READY' && <p className="text-sm">GitHub will notify the requested reviewers.</p>}
+        {action === 'DRAFT' && <p className="text-sm">It stays open, and it can’t be merged until it’s marked ready again.</p>}
         {action === 'MERGE' && <>
           <NativeSelect label="Merge method" value={method} onChange={e => setMethod(e.target.value as typeof method)} disabled={submit.isPending}>
             {pull.mergeMethods.map(m => <option key={m} value={m}>{methods[m]}</option>)}

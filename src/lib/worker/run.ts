@@ -159,6 +159,7 @@ export function liveSnapshot(): WorkerLive {
     producingRuns: Object.fromEntries([...runnerState.runningSessions].map(chatId => [chatId, producingRun(chatId)])),
     pending: listSessionsWithPending().flatMap((id) => listForSession(id)),
     backgroundTasks: Object.fromEntries([...runnerState.backgroundTasks].map(([chat, ids]) => [chat, [...ids]])),
+    backgroundTaskFacts: Object.fromEntries([...runnerState.backgroundTaskFacts].map(([chat, facts]) => [chat, Object.fromEntries(facts)])),
   };
 }
 

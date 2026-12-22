@@ -78,6 +78,7 @@ import * as operation67 from "@/lib/server/operations/harness/harnesses";
 import * as operation262 from "@/lib/server/operations/harness/rate-limits";
 import * as operation68 from "@/lib/server/operations/harness/models";
 import * as operation69 from "@/lib/server/operations/harness/models/custom";
+import * as modelFavorites from "@/lib/server/operations/harness/models/favorites";
 import * as operation70 from "@/lib/server/operations/harness/models/enabled";
 import * as operation71 from "@/lib/server/operations/harness/opencode/oauth";
 import * as operation72 from "@/lib/server/operations/harness/opencode/operations/[id]/retry";
@@ -399,6 +400,8 @@ export const internalRouters = {
     statusGet: sp.input(operation64.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation64.GET(input, operationContext(ctx.request, input, "/gh/status")))),
   }),
   harness: router({
+    modelFavoritesGet: sp.input(modelFavorites.GETInput).query(async ({ input, ctx }) => unwrapOperation(await modelFavorites.GET(input, operationContext(ctx.request, input, "/harness/models/favorites")))),
+    modelFavoritesPut: sp.input(modelFavorites.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await modelFavorites.PUT(input, operationContext(ctx.request, input, "/harness/models/favorites")))),
     authPost: sp.input(operation65.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation65.POST(input, operationContext(ctx.request, input, "/harness/auth")))),
     authGet: sp.input(operation65.POSTInput).query(async ({ input, ctx }) => unwrapOperation(await operation65.POST(input, operationContext(ctx.request, input, "/harness/auth")))),
     cursorKeyGet: sp.input(operation66.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation66.GET(input, operationContext(ctx.request, input, "/harness/cursor/key")))),

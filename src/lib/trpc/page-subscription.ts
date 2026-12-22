@@ -69,7 +69,7 @@ export async function* pageFrames(input: z.infer<typeof pageSubscriptionInput>, 
     unsubscribe = inViewer(() => openPageFeed(input, emit, {
       signal: stop.signal, sessionAllowed,
       projectSessionEvent: (chatId, event) => projectors.get(chatId)!(event),
-      globalAllowed: message => !team || (message.kind === 'session_updated' ? sessionAllowed(message.sessionId) : message.kind === 'device_updated' && message.deviceId === q.getHome()?.hostDeviceId),
+      globalAllowed: message => !team || message.kind === 'harness_models_updated' || message.kind === 'model_favorites_updated' || (message.kind === 'session_updated' ? sessionAllowed(message.sessionId) : message.kind === 'device_updated' && message.deviceId === q.getHome()?.hostDeviceId),
     }));
     if (stop.signal.aborted) unsubscribe();
     while (!signal?.aborted) {

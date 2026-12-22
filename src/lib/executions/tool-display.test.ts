@@ -99,7 +99,7 @@ describe('describeToolCall', () => {
       message: 'gAAAAABqX8eKimif7x6en6knzV7tLfE2fv8lly...',
     });
     expect(d.verb).toBe('Subagent');
-    expect(d.target).toBe('git_history');
+    expect(d.target).toBe('Git history');
   });
 
   it('recognizes the subagent tool names providers actually emit', () => {

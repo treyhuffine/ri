@@ -11,6 +11,7 @@ import { readHarnessAuthProbe, type AuthProbeOptions } from './auth-probe';
 import { HARNESS_REGISTRY, harnessCapabilityReason, type HarnessCapabilities, type HarnessId } from './registry';
 import { openCursorApiKey } from './credentials';
 import { registerHarnessRuntimeSecret } from './redaction';
+import { processState } from '@/lib/process-state';
 
 const CACHE_TTL_MS = 60_000;
 
@@ -32,7 +33,7 @@ interface CachedRuntime {
   value: Promise<HarnessRuntimeView>;
 }
 
-const cache = new Map<string, CachedRuntime>();
+const cache = processState('harness.runtime', () => new Map<string, CachedRuntime>());
 
 const CAPABILITY_KEYS: Partial<Record<keyof HarnessCapabilities, keyof ProviderCapabilities>> = {
   sessions: 'sessions',

@@ -21,6 +21,10 @@ import {
   type HarnessId,
 } from '@/lib/harness/registry';
 
+/** Shared timing for the server's catalog freshness and visible-page reads. */
+export const MODEL_CATALOG_REFRESH_MS = 5 * 60_000;
+export const MODEL_CATALOG_RETRY_MS = 30_000;
+
 export interface ModelOption {
   /** Provider id passed to agentex via `config.model`. */
   id: string;

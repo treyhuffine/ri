@@ -51,7 +51,15 @@ Why: the first instructions asked for "a short plain-English final message" and 
 
 **One current handoff per chat.** A handoff saved with `supersedes_id` records it on its chat event (`raw.supersedesId`), so the transcript folds the replaced one to a line before any card loads. Older events without that field fold once their saved successor is known.
 
-**What agents are told** lives in `src/lib/work-results/instructions.ts`. Every turn carries a short rule. `get_handoff_context` returns the method: spend agent effort to make the check cheap, run the work and give both an **Open locally** and an **Open remotely** link, crop screenshots to what changed, name the real judgment calls, keep person checks to what only the person can do, fold the rest, and ask a decision as buttons instead of in the final message.
+**What agents are told** lives in `src/lib/work-results/instructions.ts`. Every turn carries a short rule. `get_handoff_context` returns the method: spend agent effort to make the check cheap, check the work and offer a preview that can reopen after the chat finishes, crop screenshots to what changed, name the real judgment calls, keep person checks to what only the person can do, fold the rest, and ask a decision as buttons instead of in the final message.
+
+### Opening a preview after the chat finishes
+
+For a live app, `get_handoff_context` offers a preview when the producing chat has an active execution here and its agent has a start command. The agent copies that object into `try_it` with an optional root-relative page, query and fragment. The save transaction binds `current` to the execution's default preview target after checking for retries. Saving reserves no port and starts no process. A signed producer can only link its own preview targets.
+
+The person's click goes through the normal Preview permission checks and supervisor. The viewer chooses local or remote. A remote viewer needs a configured provider or a manual URL. Ri verifies the local listener before asking Beamd for a tunnel. An open card keeps the app warm through status reads. Idle eviction can stop the app and close its matching tunnel. Reopening the handoff resolves both again. A raw URL has no such lifecycle. The live app follows the current files and requires the original execution and folder.
+
+For a standalone HTML demo, save the file as an attachment. The handoff opens that copy through the sandboxed HTML viewer after checking membership on the result. Normal downloads and plain text reads stay unchanged. Forwarded team files keep the team relay's script restrictions.
 
 **On by default.** `handoffsEnabled` and `aiReviewEnabled` are on unless set to `false` (`src/lib/work-results/capabilities.ts`). The switches in Settings, General remain as the way to turn them off.
 

@@ -18,7 +18,7 @@ interface ExecutionTranscriptProps {
   /** Event ids that this client sent via voice — drives the badge under user messages. */
   voiceSentIds?: ReadonlySet<string>;
   /**
-   * Classes for the element that scrolls. Padding here keeps content clear
+   * Shared by the scroller and Progress. Padding here keeps content clear
    * of something floating over the transcript (the tools box) while the
    * scrollbar stays at the column's far right edge.
    */
@@ -36,5 +36,27 @@ export function ExecutionTranscript({ session, workspace, isRunning, voiceSentId
   const newSince = useNewMessagesSince(session);
   const home = useOptionalHomeContext();
   const readerMemberId = home?.home.kind === 'team' ? home.viewer.id : null;
-  return <><ChatAudience createdByMemberId={session.createdByMemberId}/><ChatTranscript session={session} events={events} launchEvents={launchEvents} isLoading={isLoading} clientStatus={clientStatus} loadOlder={loadOlder} isLoadingOlder={isLoadingOlder} hasOlder={hasOlder} isRunning={isRunning} voiceSentIds={voiceSentIds} scrollClassName={scrollClassName} eventHeader={eventHeader} newSince={newSince} readerMemberId={readerMemberId} before={<SetupCard session={session} workspace={workspace} />} after={<PlanBox sessionId={session.id} isRunning={isRunning} />} /></>;
+  return (
+    <>
+      <ChatAudience createdByMemberId={session.createdByMemberId} />
+      <ChatTranscript
+        session={session}
+        events={events}
+        launchEvents={launchEvents}
+        isLoading={isLoading}
+        clientStatus={clientStatus}
+        loadOlder={loadOlder}
+        isLoadingOlder={isLoadingOlder}
+        hasOlder={hasOlder}
+        isRunning={isRunning}
+        voiceSentIds={voiceSentIds}
+        scrollClassName={scrollClassName}
+        eventHeader={eventHeader}
+        newSince={newSince}
+        readerMemberId={readerMemberId}
+        before={<SetupCard session={session} workspace={workspace} />}
+      />
+      <PlanBox key={session.id} sessionId={session.id} isRunning={isRunning} className={scrollClassName} />
+    </>
+  );
 }

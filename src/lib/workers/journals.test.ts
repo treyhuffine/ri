@@ -504,7 +504,9 @@ describe('placements in the heartbeat', () => {
 
     const { sendHeartbeat } = await import('@/lib/worker/run');
     const reply = await sendHeartbeat(target, 'test', 'awake', async () => [], {
-      live: { running: [kept.session.id], pending: [], backgroundTasks: {}, generations: { [kept.session.id]: 1 } },
+      live: { running: [kept.session.id], pending: [], backgroundTasks: { [kept.session.id]: ['child'] },
+        backgroundTaskFacts: { [kept.session.id]: { child: { taskType: 'subagent', parentTaskId: null, backgrounded: true } } },
+        generations: { [kept.session.id]: 1 } },
       placements: [
         { executionId: kept.execution.id, generation: 1, chatSessionIds: [kept.session.id] },
         { executionId: moved.execution.id, generation: 1, chatSessionIds: [moved.session.id] },
@@ -514,6 +516,7 @@ describe('placements in the heartbeat', () => {
     // And what's live there is mirrored at home.
     const live = await import('@/lib/executor/live-state');
     expect(live.isRunning(kept.session.id)).toBe(true);
+    expect(live.backgroundTaskFacts(kept.session.id).get('child')?.taskType).toBe('subagent');
     const { _resetRemoteLive } = await import('@/lib/executor/remote-live');
     _resetRemoteLive();
   });

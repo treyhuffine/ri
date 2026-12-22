@@ -50,7 +50,7 @@ import {
 import { renderEnvironment, resolveAgentFolders, resolveEnvironment, type EnvironmentReference } from './environment';
 import { buildReferenceFolderSessionConfig, referenceFolderProviderWiring } from '@/lib/reference-folders/session-config';
 import { resolveSkillDirsForSession } from '@/lib/executor/skills';
-import { decodeBackgroundTaskEvent, isActiveBackgroundTaskEvent } from '@/lib/executor/background-task-event';
+import { decodeBackgroundTaskEvent, isActiveBackgroundTaskEvent, mergeTaskFacts } from '@/lib/executor/background-task-event';
 import { removeOwnedProjectSkillLinks } from '@/lib/agent-skills/shipped';
 import { getHarnessRuntime, runtimeContextForHarness } from '@/lib/harness/runtime';
 import { redactHarnessRuntimeValue } from '@/lib/harness/redaction';
@@ -157,11 +157,12 @@ function refreshRunning(chatSessionId: string): void {
  * refuses) and session teardown — so this cannot leak a permanently-working
  * session the way a `result`-only close would.
  */
-function trackTurnBoundary(chatSessionId: string, event: StreamEvent): void {
+function trackTurnBoundary(chatSessionId: string, event: StreamEvent, live: boolean): void {
   const type = (event as { type?: string }).type;
   if (type === 'turn_start') {
     state.openStreamTurns.add(chatSessionId);
     const { trigger, raw } = event as { trigger?: string; raw?: { command_uuid?: unknown } };
+    if (live && trigger === 'resume') report(chatSessionId, { type: 'own_turn_started' });
     const commandUuid = typeof raw?.command_uuid === 'string' ? raw.command_uuid : null;
     const sends = state.sendRuns.get(chatSessionId);
     state.openTurnOpeners.set(chatSessionId, {
@@ -238,7 +239,7 @@ function forgetSend(chatSessionId: string, commandUuid: string): void {
 
 /**
  * Fold one provider-neutral or legacy Claude lifecycle event into the active
- * background-task snapshot. Returns true when task-id membership changed.
+ * background-task snapshot. Returns true when membership or classification changed.
  *
  * Exported as a test seam. The chat-event row remains the durable record while
  * this in-memory index keeps rail snapshots cheap.
@@ -248,7 +249,7 @@ export function _recordBackgroundTaskEvent(chatSessionId: string, event: unknown
   if (!task) return false;
 
   let ids = state.backgroundTasks.get(chatSessionId);
-  let membershipChanged = false;
+  let changed = false;
   if (isActiveBackgroundTaskEvent(task)) {
     if (!ids) {
       ids = new Set();
@@ -256,24 +257,38 @@ export function _recordBackgroundTaskEvent(chatSessionId: string, event: unknown
     }
     if (!ids.has(task.taskId)) {
       ids.add(task.taskId);
-      membershipChanged = true;
+      changed = true;
     }
+    const facts = state.backgroundTaskFacts.get(chatSessionId) ?? new Map<string, ReturnType<typeof mergeTaskFacts>>();
+    const previous = facts.get(task.taskId);
+    const next = mergeTaskFacts(previous, task);
+    // Report a command moving to the background, but skip ordinary progress.
+    changed ||= !previous || previous.taskType !== next.taskType ||
+      previous.parentTaskId !== next.parentTaskId || previous.backgrounded !== next.backgrounded;
+    facts.set(task.taskId, next);
+    state.backgroundTaskFacts.set(chatSessionId, facts);
   } else if (ids) {
-    membershipChanged = ids.delete(task.taskId);
-    if (ids.size === 0) state.backgroundTasks.delete(chatSessionId);
+    changed = ids.delete(task.taskId);
+    state.backgroundTaskFacts.get(chatSessionId)?.delete(task.taskId);
+    if (ids.size === 0) {
+      state.backgroundTasks.delete(chatSessionId);
+      state.backgroundTaskFacts.delete(chatSessionId);
+    }
   }
 
-  if (!membershipChanged) return false;
+  if (!changed) return false;
   report(chatSessionId, {
     type: 'background_tasks',
     active: state.backgroundTasks.has(chatSessionId),
     taskIds: Array.from(state.backgroundTasks.get(chatSessionId) ?? []),
+    facts: Object.fromEntries(state.backgroundTaskFacts.get(chatSessionId) ?? []),
   });
   if (!state.backgroundTasks.has(chatSessionId) && state.pendingRecycles.has(chatSessionId)) setImmediate(() => drainPendingRecycle(chatSessionId));
   return true;
 }
 
 function clearBackgroundTasks(chatSessionId: string): void {
+  state.backgroundTaskFacts.delete(chatSessionId);
   if (!state.backgroundTasks.delete(chatSessionId)) return;
   report(chatSessionId, { type: 'background_tasks', active: false, taskIds: [] });
 }
@@ -332,6 +347,7 @@ export function _resetExecutorState(): void {
   state.dispatchGenerations.clear();
   state.interruptGenerations.clear();
   state.backgroundTasks.clear();
+  state.backgroundTaskFacts.clear();
   state.openStreamTurns.clear();
   state.sessionInventories.clear();
   state.pendingRecycles.clear();
@@ -775,7 +791,7 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
     ...runtimeContext.config,
     unattendedPermissionPolicy: 'deny',
     // The agent's own to-do list, which each harness ships switched off: it
-    // is the plan box at the end of the chat (lib/executions/plan.ts).
+    // is Progress above the message box (lib/executions/plan.ts).
     planTools: true,
     ...(perm.skipPermissions ? { skipPermissions: true } : {}),
     ...(perm.planMode ? { planMode: true } : {}),
@@ -1092,7 +1108,7 @@ async function persist(
   // Runtime signal, not transcript content — and it has to be applied even
   // though the event persists nothing, which is why it runs before the
   // early return below.
-  trackTurnBoundary(chatSessionId, safeEvent);
+  trackTurnBoundary(chatSessionId, safeEvent, !!options.trackBackgroundTaskRuntime);
   const row: CreateChatEventInput | null = parseStreamEvent(chatSessionId, safeEvent);
   if (!row) return;
   // A limit stop whose words give no reset ("Try again later."): the live

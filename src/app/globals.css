@@ -1,3 +1,4 @@
+@import "../components/chat-ui/model-menu/model-menu.css";
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';

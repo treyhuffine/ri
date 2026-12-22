@@ -57,12 +57,19 @@ beforeAll(async () => {
     // Each change commits inside a frame, after that frame's sample, so a
     // sample always shows the frame painted before it: what the person saw.
     // Resolves with when it committed, to tell the frames before it from after.
+    // Playwright's clock advances animation frames but not ResizeObserver.
+    // Give the browser a layout and paint between the commit and the next
+    // simulated frame so samples never include an unpainted layout.
+    const paint = window.requestAnimationFrame.bind(window);
+    window.__paint = () => new Promise(done => paint(() => paint(done)));
     window.__render = (scene) => new Promise((done) => requestAnimationFrame(() => {
       flushSync(() => draw(scene));
       done(performance.now());
     }));
     const draw = ({ session, loading = false, top = 0, bottom = 0, bar = 0, extra = 0 }) => {
-      const events = loading ? undefined : [...chats[session], ...chat(session + '-new', extra)];
+      // Sending a user message explicitly scrolls to the end. Only append
+      // agent replies here so a lost scroll lock cannot go unnoticed.
+      const events = loading ? undefined : [...chats[session], ...chat(session + '-new', extra).filter(e => e.source === 'agent')];
       const last = events?.at(-1)?.id;
       root.render(
         <QueryClientProvider client={client}><TipProvider>
@@ -127,8 +134,10 @@ async function pauseOpeningClock(page: Page) {
 /** Advance a paused browser clock through the frame that commits the scene. */
 async function renderWithClock(page: Page, scene: Scene) {
   const committed = render(page, scene);
-  await page.clock.runFor(32);
-  return committed;
+  await page.clock.runFor(16);
+  const at = await committed;
+  await page.evaluate('window.__paint()');
+  return at;
 }
 
 /** A card above fills in, a bar appears, then a card below loads during opening. */
@@ -170,6 +179,7 @@ it('opens the next chat at its latest message too, even after scrolling up in th
     await page.clock.runFor(SETTLE_MS + 200);
     await page.mouse.move(450, 300);
     await page.mouse.wheel(0, -1_500);
+    await page.evaluate('window.__paint()');
     await page.clock.runFor(300);
     // Straight to the next chat, its transcript already loaded.
     await mark(page);
@@ -192,6 +202,7 @@ it('leaves you where you scrolled to while the chat settles', async () => {
     await page.clock.runFor(100);
     await page.mouse.move(450, 300);
     await page.mouse.wheel(0, -800);
+    await page.evaluate('window.__paint()');
     await page.clock.runFor(200);
     const before = (await frames(page)).at(-1)!;
     expect(before.gap).toBeGreaterThan(400);
@@ -209,11 +220,57 @@ it('leaves you where you scrolled to while the chat settles', async () => {
   }
 });
 
-it('still follows new messages smoothly once the chat has settled', async () => {
+it('keeps the latest message visible when Progress opens after the chat has settled', async () => {
   const page = await openPage();
   try {
-    await render(page, { session: 'a' });
+    await pauseOpeningClock(page);
+    await renderWithClock(page, { session: 'a' });
+    await page.clock.runFor(SETTLE_MS + 200);
+    await mark(page);
+    for (const bar of [145, 35, 145]) {
+      await renderWithClock(page, { session: 'a', bar });
+      await page.clock.runFor(100);
+    }
+    const painted = await frames(page);
+    expect(painted.length).toBeGreaterThan(10);
+    expect(worstGap(painted)).toBeLessThanOrEqual(1);
+  } finally {
+    await page.close();
+  }
+});
+
+it('keeps a reader who scrolled up in place as Progress closes and the next reply arrives', async () => {
+  const page = await openPage();
+  try {
+    await pauseOpeningClock(page);
+    await renderWithClock(page, { session: 'a', bar: 145 });
+    await page.clock.runFor(SETTLE_MS + 200);
+    await page.mouse.move(450, 300);
+    await page.mouse.wheel(0, -800);
+    await page.evaluate('window.__paint()');
+    await page.clock.runFor(300);
+    const before = (await frames(page)).at(-1)!;
+    expect(before.gap).toBeGreaterThan(400);
+    await renderWithClock(page, { session: 'a' });
+    await page.clock.runFor(100);
+    await renderWithClock(page, { session: 'a', extra: 2 });
+    await page.clock.runFor(1_200);
+    expect((await frames(page)).at(-1)!.top).toBe(before.top);
+  } finally { await page.close(); }
+});
+
+it('still follows the next reply smoothly after Progress collapses and closes', async () => {
+  const page = await openPage();
+  try {
+    await render(page, { session: 'a', bar: 145 });
     await page.waitForTimeout(SETTLE_MS + 300);
+    for (const bar of [35, 0]) {
+      await render(page, { session: 'a', bar });
+      await page.evaluate('window.__paint()');
+      await page.waitForTimeout(80);
+    }
+    // Resizing can release the scroll lock even though the last message
+    // is still in view. Only appending a reply reveals that we lost it.
     await mark(page);
     await render(page, { session: 'a', extra: 2 });
     await page.waitForTimeout(1_200);

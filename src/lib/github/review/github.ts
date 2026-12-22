@@ -5,7 +5,7 @@ import { untraced } from '@/lib/utils/untraced';
 import { githubPullUrl } from '../remote';
 import { classifyRollupItem, mapReviewDecision } from '../pr-mergeable';
 import type { PullRequestRecord } from '@/db/types';
-import type { PullSummary, PullDetails, Section, ReviewAction, LineAnchor, DiscussionThread } from './types';
+import type { PullSummary, PullDetails, Section, ReviewAction, LineAnchor, DiscussionThread, PullEdit, PullOptions } from './types';
 
 const execute = promisify(execFile);
 export type Address = { repo: string; number: number };
@@ -82,7 +82,7 @@ const searchQuery = `query($q:String!, $cursor:String) {
   search(query:$q, type:ISSUE, first:100, after:$cursor) {
     pageInfo { endCursor hasNextPage }
     nodes { ... on PullRequest {
-      repository { nameWithOwner } number title author { login } updatedAt state isDraft
+      repository { nameWithOwner } number title author { login avatarUrl(size: 64) } updatedAt state isDraft
       headRefName baseRefName headRefOid baseRefOid additions deletions reviewDecision
     } }
   }
@@ -91,7 +91,7 @@ const searchQuery = `query($q:String!, $cursor:String) {
 type Check = { name?: string; context?: string; detailsUrl?: string; targetUrl?: string; state?: string; status?: string; conclusion?: string };
 type Commits = { nodes: { commit: { statusCheckRollup: { state: string; contexts: { nodes: Check[] } } | null } }[] };
 type SearchRow = {
-  repository: { nameWithOwner: string }; number: number; title: string; author: { login: string } | null;
+  repository: { nameWithOwner: string }; number: number; title: string; author: { login: string; avatarUrl?: string } | null;
   updatedAt: string; state: PullSummary['state']; isDraft: boolean; headRefName: string; baseRefName: string;
   headRefOid: string; baseRefOid: string; additions: number; deletions: number; reviewDecision?: string;
 };
@@ -108,7 +108,7 @@ export async function search(viewer: string, section: Section) {
       const repo = pr.repository.nameWithOwner;
       rows.push({
         repo, number: pr.number, url: githubPullUrl(repo, pr.number), title: pr.title, author: pr.author?.login ?? 'ghost',
-        updatedAt: pr.updatedAt, state: pr.state, draft: pr.isDraft, head: pr.headRefName, base: pr.baseRefName,
+        avatar: githubAvatar(pr.author?.avatarUrl), updatedAt: pr.updatedAt, state: pr.state, draft: pr.isDraft, head: pr.headRefName, base: pr.baseRefName,
         headSha: pr.headRefOid, baseSha: pr.baseRefOid, additions: pr.additions, deletions: pr.deletions,
         decision: mapReviewDecision(pr.reviewDecision), checks: null,
       });
@@ -119,6 +119,19 @@ export async function search(viewer: string, section: Section) {
 }
 
 export const endpoint = (ref: Address) => `repos/${ref.repo}/pulls/${ref.number}`;
+
+/**
+ * A picture URL only from GitHub's own avatar host, which already sees every
+ * request Ri makes through gh. Anything else would let a third party watch
+ * when the person opens their reviews.
+ */
+export function githubAvatar(url: string | null | undefined) {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' && parsed.hostname === 'avatars.githubusercontent.com' ? parsed.href : null;
+  } catch { return null; }
+}
 
 async function readPull(ref: Address, previous?: PullRequestRecord) {
   const headers = previous?.etag && previous.details ? ['-H', 'If-None-Match: ' + previous.etag] : [];
@@ -135,15 +148,15 @@ async function readPull(ref: Address, previous?: PullRequestRecord) {
   }
   const summary: PullSummary = {
     repo, number: pr.number, url: githubPullUrl(repo, pr.number), title: pr.title, author: pr.user?.login ?? 'ghost',
-    updatedAt: pr.updated_at, state: pr.merged ? 'MERGED' : pr.state.toUpperCase(), draft: !!pr.draft,
+    avatar: githubAvatar(pr.user?.avatar_url), updatedAt: pr.updated_at, state: pr.merged ? 'MERGED' : pr.state.toUpperCase(), draft: !!pr.draft,
     head: pr.head.ref, base: pr.base.ref, headSha: pr.head.sha, baseSha: pr.base.sha,
     additions: pr.additions, deletions: pr.deletions, decision: null, checks: null,
   };
   const details: PullDetails = {
     nodeId: pr.node_id, body: pr.body ?? '', createdAt: pr.created_at, changedFiles: pr.changed_files,
     labels: pr.labels.map((l: { name: string }) => l.name),
-    reviewers: [...pr.requested_reviewers.map((r: { login: string }) => r.login),
-      ...pr.requested_teams.map((t: { slug: string }) => t.slug)].map(name => ({ name, state: 'REQUESTED' })),
+    reviewers: [...pr.requested_reviewers.map((r: { login: string }) => ({ name: r.login, state: 'REQUESTED' })),
+      ...pr.requested_teams.map((t: { slug: string }) => ({ name: t.slug, state: 'REQUESTED', team: true }))],
     runs: [], mergeable: 'UNKNOWN', mergeMethods: [], canUpdate: false,
   };
   return { summary, details, etag: meta.match(/^etag:\s*(.+)$/im)?.[1].trim() ?? null };
@@ -242,6 +255,9 @@ export async function submitReview(input: ReviewInput) {
   if (action === 'READY') {
     if (!summary.draft || !details.canUpdate) throw new Error('This draft cannot be marked ready.');
     await gh(['api', 'graphql', '-f', 'query=mutation($id:ID!){ markPullRequestReadyForReview(input:{pullRequestId:$id}){pullRequest{id}} }', '-f', 'id=' + details.nodeId]);
+  } else if (action === 'DRAFT') {
+    if (summary.draft || !details.canUpdate) throw new Error('This pull request cannot be converted to a draft.');
+    await gh(['api', 'graphql', '-f', 'query=mutation($id:ID!){ convertPullRequestToDraft(input:{pullRequestId:$id}){pullRequest{id}} }', '-f', 'id=' + details.nodeId]);
   } else if (action === 'MERGE') {
     if (summary.draft || !method || !details.mergeMethods.includes(method) || details.mergeable === 'CONFLICTING') {
       throw new Error('This pull request cannot be merged with that method.');
@@ -301,4 +317,53 @@ export async function discussion(ref: Address) {
     else threads.push({ ...post(row), kind: 'comment', replies: [] });
   }
   return threads.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+const optionsQuery = `query($o:String!, $r:String!, $n:Int!) {
+  viewer { login }
+  repository(owner:$o,name:$r) {
+    assignableUsers(first:100) { nodes { login } }
+    pullRequest(number:$n) { suggestedReviewers { reviewer { login } } }
+  }
+}`;
+type Options = { repository: {
+  assignableUsers: { nodes: { login: string }[] };
+  pullRequest: { suggestedReviewers: { reviewer: { login: string } | null }[] } | null;
+} | null };
+
+/** GitHub's suggested reviewers first, then everyone who can be assigned, and the repository's labels. */
+export async function pullOptions(viewer: string, ref: Address): Promise<PullOptions> {
+  const [owner, name] = ref.repo.split('/');
+  const [{ repository }, pages] = await Promise.all([
+    graphql<Options>(viewer, optionsQuery, ['-f', 'o=' + owner, '-f', 'r=' + name, '-F', 'n=' + ref.number]),
+    gh(['api', `repos/${ref.repo}/labels?per_page=100`, '--paginate', '--slurp']),
+  ]);
+  const suggested = repository?.pullRequest?.suggestedReviewers.flatMap(s => s.reviewer ? [s.reviewer.login] : []) ?? [];
+  const assignable = repository?.assignableUsers.nodes.map(u => u.login) ?? [];
+  // Every label, however many pages: the picker shows the first matches and searches them all.
+  const labels = (JSON.parse(pages) as { name: string; color?: string }[][]).flat()
+    .map(label => ({ name: label.name, color: label.color && /^[0-9a-f]{6}$/i.test(label.color) ? '#' + label.color : null }));
+  return { reviewers: [...new Set([...suggested, ...assignable])], labels };
+}
+
+/**
+ * Request or remove a reviewer or team, or add or remove a label. Checked
+ * against the live pull request first: it must be open and the person must be
+ * able to change it. GitHub refuses a reviewer who can't be asked.
+ */
+export async function editPull(input: Address & PullEdit & { viewer: string }) {
+  const { summary, details } = await fetchPull(input.viewer, input);
+  if (summary.state !== 'OPEN') throw new Error('This pull request is no longer open.');
+  if (!details.canUpdate) throw new Error('You can’t change this pull request.');
+  if (input.kind === 'label') {
+    const route = `repos/${input.repo}/issues/${input.number}/labels`;
+    if (input.op === 'add') await gh(['api', '-X', 'POST', route, '-f', 'labels[]=' + input.name]);
+    else await gh(['api', '-X', 'DELETE', route + '/' + encodeURIComponent(input.name)]);
+    return;
+  }
+  if (input.kind === 'reviewer' && input.name.toLowerCase() === summary.author.toLowerCase()) {
+    throw new Error('The author can’t review their own pull request.');
+  }
+  await gh(['api', '-X', input.op === 'add' ? 'POST' : 'DELETE', endpoint(input) + '/requested_reviewers',
+    '-f', (input.kind === 'team' ? 'team_reviewers[]=' : 'reviewers[]=') + input.name]);
 }

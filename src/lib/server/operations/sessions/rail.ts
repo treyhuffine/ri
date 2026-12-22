@@ -1,6 +1,6 @@
 import { conversationViews } from '@/lib/sessions/view-state';
 import { currentPrivateMainChat, listAgentMainChats, listBackgroundTaskChats, listWorkResultReviewAttentionSessions, runningTeamChatIds, isTeamError } from '@/lib/db/queries';
-import { listContinuingSessions } from '@/lib/sessions/continuing';
+import { continuesOnItsOwn } from '@/lib/sessions/continuing';
 import { listRailChats } from '@/lib/sessions/rail-chats';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
@@ -9,7 +9,8 @@ import { z as rpcZ } from 'zod/v4';
 // pending-input.ts drags in the full executor + @agentex/agent graph, which
 // Turbopack dev is extremely slow to compile — it made this route hang on
 // cold compile. The snapshot reads the same live state with no heavy imports.
-import { listBackgroundTaskIds, listForSession } from '@/lib/executor/live-state';
+import { listForSession } from '@/lib/executor/live-state';
+import { backgroundWork } from '@/lib/sessions/background-work';
 import {
   listBackgroundTaskSessions,
   listRunningSessions,
@@ -62,13 +63,16 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
     const teamRunning = authority ? runningTeamChatIds().filter(id => ids.has(id)) : [];
     const runningSessionIds = [...new Set([...listRunningSessions().filter(visible), ...teamRunning])];
     const backgroundSessionIds = listBackgroundTaskSessions().filter(visible);
-    // Working with no turn running: a subagent is still going and the agent
-    // didn't say it needs you, so it reports back by itself (sessions/continuing.ts).
-    const continuingSessionIds = listContinuingSessions(new Set(runningSessionIds), backgroundSessionIds);
-    const backgroundChats = listBackgroundTaskChats(backgroundSessionIds).map(chat => ({
-      ...chat,
-      taskCount: listBackgroundTaskIds(chat.id).length,
-    }));
+    // The counts and Working list share one read, including for remote tasks.
+    const running = new Set(runningSessionIds);
+    const continuingSessionIds: string[] = [];
+    const backgroundChats = listBackgroundTaskChats(backgroundSessionIds).map(({ turnStatus, ...chat }) => {
+      const work = backgroundWork(chat.id);
+      if (!running.has(chat.id) && continuesOnItsOwn({ id: chat.id, turnStatus }, work.subagents > 0)) {
+        continuingSessionIds.push(chat.id);
+      }
+      return { ...chat, ...work, taskCount: work.subagents + work.commands };
+    }).filter(chat => chat.taskCount > 0);
     const pending = new Set(pendingSessionIds);
     // Board context uses live requests after the owning Home's visibility checks.
     // A question in any of the chat's tabs is what the chat waits on.

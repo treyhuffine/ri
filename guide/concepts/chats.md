@@ -71,8 +71,8 @@ Phones have less room, so a chat keeps the conversation in focus with one top ba
 
 - **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
 - **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and **Results** in a sheet.
-- **One row for status.** Git changes, **Up next**, active collaboration with other chats and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Work still going shows at the end of the chat instead. Questions, permission prompts and send approvals still open right above the box so you never miss one.
-- **More room while typing.** While the keyboard is up, the status pills and the bottom bar step aside, so you can still read the conversation you're answering. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
+- **One row for status.** Git changes, **Up next**, active collaboration with other chats and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. The agent’s checklist stays above that row. Questions, permission prompts and send approvals still open right above the box so you never miss one.
+- **More room while typing.** While the keyboard is up, Progress, the status pills and the bottom bar step aside so you can read the conversation you're answering. When you close the keyboard, Progress returns as you left it, expanded or folded. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
 
 ## Knowing where it stands
 
@@ -100,14 +100,17 @@ To change a chat's read state, keep it in the rail or rename it, open the three-
 
 ## Work still going
 
-You should be able to tell at a glance whether a chat needs you or is still working. So the chat itself shows what its agent says and does, and a box at the end of the chat shows where the work stands:
+When the agent shares a checklist, **Progress** shows where it is, even while you read earlier messages. It opens above the message box with the steps expanded. A check marks a finished step, a dot marks the current step and an empty circle marks one still to come. Select **Progress** to hide the steps or show them again.
 
-- **The plan.** For work with several steps, the agent keeps a to-do list, and the box shows it: what's done, what's under way, and what's still to come. Steps still to come tell you the agent isn't finished.
-- **Subagents** show under the step they're working for, with what each is doing now and how long it has run. Click one to read its steps beside the chat. Without a plan, they're listed under **Waiting on 2 subagents**, or **2 subagents working** while the agent is still busy.
-- **No reply needed.** When the agent has replied, said it needs nothing from you, and its subagents are still working, the box says so. It never says it while a question or approval is waiting. The agent continues when they finish, and you get a ping if it needs you. So you can leave and come back. The chat's status says **Waiting on 2 subagents** too.
-- **Commands it left running**, like a dev server for a preview, sit at the bottom of the box with **Stop**. A command can run for hours, so the chat doesn't wait on it.
+The checklist lasts as long as the work does. It stays while the agent works, while it waits for your answer or approval, and while subagents it started are running. Answering, approving or sending directions keeps the same checklist, folded if you folded it. When the agent finishes and needs nothing from you, the checklist clears. Your next request then shows only its own steps.
 
-When there's no box, nothing the chat started is still going. Each subagent's own steps also stay under the row that started it, and a command the agent left running says how it ended on that row: **in background**, **finished**, **failed** or **stopped**. In Claude Code chats you can stop a task from its details.
+The dot can stay on the same step during a long wait. Check the chat’s status to see if it needs you. For a check-in scheduled in Ri, look in [Up next](/docs/concepts/chats#up-next) for the time and the message.
+
+Subagents and commands the agent left running have their own rows. Those stay visible when you collapse Progress. Select one to see its details beside the chat. In Claude Code chats you can also stop a running command with **Stop**.
+
+The blue cubes in the top bar count the subagents and background commands running across your chats. Select them to see which chats. The cubes disappear when the last one finishes.
+
+Each subagent's steps also stay under the row that started it. A command the agent left running shows **in background**, **finished**, **failed** or **stopped** on its row.
 
 A handoff stays the last thing in the chat, so a finished command never sits between you and it.
 
@@ -116,6 +119,8 @@ A handoff stays the last thing in the chat, so a finished command never sits bet
 A chat that finishes something you'll check, use or decide on hands it off to you. The chat's last message tells you everything that matters: what it did or found, what that means, and what it needs from you. The handoff under it adds ways to open the work, check it and act on it in a minute, without reading back through the chat. If that last message only points at the handoff, the handoff shows its own summary too:
 
 - **Open it.** Buttons for the work itself. **Open locally** shows on the computer running it, and a link that opens on any device shows everywhere. The pull request shows its live checks, and a published package or document has its own button.
+- **Open preview** starts the app when you open it, even after the chat has finished or Ri has stopped an idle preview. You see the current app in the chat's folder. To open it on another device, set up remote previews first.
+- **Open** beside an HTML file shows the copy saved with the handoff. A self-contained demo works without a running app or a public link. The download button saves the original file.
 - Open **Agent checks** at the top to see what the agent checked, what it couldn't test and details like the branch and commits. On a narrow screen, look for the check count. If the agent listed no checks, the button says **Details**.
 - **Screenshots** you can open and page through with the arrow keys, and any files the chat made.
 - **What the agent chose** lists decisions the agent made without asking and what they mean for you. Press **Change this** to start a reply about one.
