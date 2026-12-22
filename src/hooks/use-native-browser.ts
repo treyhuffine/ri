@@ -59,7 +59,7 @@ export function useNativeBrowser({ onAddress, onError }: { onAddress: () => void
     const view: BrowserViewState | null = state && {
       profile: HERE, name: 'Your browser', tabs: state.tabs, activeTabId: state.activeTabId, canGoBack: state.canGoBack, canGoForward: state.canGoForward,
       loading: state.loading, page: state.page, downloads: state.downloads, playing: state.playing, dialog: null, chooser: null,
-      control: { state: 'free', name: null, reason: null, waiting: false },
+      control: { state: 'free', name: null, reason: null, requestId: null, waiting: false }, lent: false,
     };
     return { connection: state ? 'live' : 'connecting', state: view, error, run, muted: state?.muted ?? false, mute, open, failure: state?.failure ?? null, ask: state?.ask ?? null, zoom: state?.zoom ?? 1, allowed: state?.allowed ?? [], act };
   }, [state, error, run, mute, open, act]);

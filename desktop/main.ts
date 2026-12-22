@@ -1,5 +1,6 @@
 import { historyMenuItems } from './history-menu';
 import { createBrowserPane } from './browser-pane';
+import { createBrowserSignIns } from './browser-sign-ins';
 import { helpMenu } from './help-menu';
 import { app, BrowserWindow, dialog, type BaseWindow, ipcMain, Menu, nativeImage, nativeTheme, Notification, session, shell, screen, clipboard, globalShortcut, webContents } from 'electron';
 import { fork, execFile, type ChildProcess } from 'node:child_process';
@@ -225,8 +226,10 @@ const browserPane = createBrowserPane({
   tell: event => { viewerContents()?.send('desktop:browser', event); },
   find: () => { if (window) void findBars.open(window); },
   moved: () => { if (window) findBars.close(window, 'clearSelection'); },
-  visited: () => {},
+  visited: (url, title, from) => browserSignIns.visited(url, title, from),
 });
+/** Signed in here, signed in on the Home, and the other way around (desktop/browser-sign-ins.ts). */
+const browserSignIns = createBrowserSignIns({ directory: path.join(profile, 'browser'), front: () => browserPane.front() });
 // Find in page searches the app, or a team's page in its own window, never the
 // local settings or startup page covering the app.
 const findBars = createFindBars({
@@ -899,6 +902,7 @@ async function quit(skipGuard = false) {
   oauthAbort.abort();
   notifications?.stop(); notificationAbort.abort();
   clearStartupLimit();
+  await browserSignIns.close();
   if (backend && backend.exitCode === null && backend.signalCode === null) {
     const child = backend;
     const stopping = Date.now();
@@ -1166,7 +1170,11 @@ function activateViewerMonitors(ready: BackendReady, revealViewer: boolean) {
     void navigateSafely(resultLocation(ready.origin, result));
   }, cursor);
   // This installation's own Home, or the one it's paired with.
-  browserPane.connect(ready.homeId ?? 'local');
+  const browsing = browserPane.connect(ready.homeId ?? 'local');
+  browserSignIns.start({
+    ...browsing, origin: ready.origin,
+    request: (endpoint, init) => ses.fetch(`${ready.origin}${endpoint}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${ready.token}` } }),
+  });
   for (const raw of pendingLinks.splice(0)) void handleDeepLink(raw);
   if (!localViewer) updateActivity({ connection: 'connected' });
   // A login launch stays in the menu bar. A visible setup/recovery window

@@ -70,7 +70,7 @@ export function connectionResponse(outcome: string) {
 }
 
 export const browserRequest = () => event('system', { id: 'browser-request-example', role: 'system', content: BROWSER_REQUEST_EVENT, raw: { profile: 'gallery', workspaceId: RECORD_ID, reason: 'Sign in to Northwind', site: 'northwind.example', tabId: null } satisfies BrowserRequestView });
-export const browserHandedBack = () => event('system', { id: 'browser-handed-back', role: 'system', content: BROWSER_HANDED_BACK_EVENT, raw: { requestId: 'browser-request-example', how: 'done' } satisfies BrowserHandedBackView });
+export const browserHandedBack = (how: BrowserHandedBackView['how'] = 'done') => event('system', { id: 'browser-handed-back', role: 'system', content: BROWSER_HANDED_BACK_EVENT, raw: { requestId: 'browser-request-example', how } satisfies BrowserHandedBackView });
 
 const HANDOFF_BASE = {
   createdAt: NOW, updatedAt: NOW, userId: 'local', actorSource: 'ai', actorUserId: 'local', actorMemberId: null, actorSessionId: CHAT_ID, sourceChatSessionId: CHAT_ID, sourceExecutionId: null, sourceEventId: null, requestHash: 'gallery', attention: null, codeRevision: null, supersedesId: null,

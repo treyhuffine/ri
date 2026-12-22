@@ -31,6 +31,7 @@ import {
   getActivePage,
   baselineFor,
   rememberBaseline,
+  openPages,
   type BrowserSession,
   type DialogRecord,
 } from './runtime';
@@ -393,7 +394,7 @@ function snapshotBefore(session: BrowserSession, page: Page): Before {
     urlBefore: page.url(),
     startedBefore: session.downloadsStarted,
     dialogsBefore: session.dialogsSeen,
-    pagesBefore: session.agent.context.pages().length,
+    pagesBefore: openPages(session).length,
   };
 }
 
@@ -404,12 +405,11 @@ async function observe(
   ref: string | undefined,
   spillName: string,
 ): Promise<Pick<ActResult, 'navigated' | 'pageState' | 'downloads' | 'dialog' | 'newTab' | 'blocked'>> {
-  const context = session.agent.context;
   const active0 = await getActivePage(session);
   await active0.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
 
   let newTab: ActResult['newTab'];
-  const pagesNow = context.pages();
+  const pagesNow = openPages(session);
   if (pagesNow.length > before.pagesBefore) {
     const opened = pagesNow[pagesNow.length - 1];
     await opened.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
@@ -546,7 +546,7 @@ export async function performBatch(
       const step = steps[i];
       const page = await getActivePage(session);
       const stepUrlBefore = page.url();
-      const stepPagesBefore = context.pages().length;
+      const stepPagesBefore = openPages(session).length;
       await armMutationClock(page);
 
       session.dialogPolicy = step.acceptDialog ? 'accept' : 'dismiss';
@@ -571,7 +571,7 @@ export async function performBatch(
       }
 
       await page.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
-      const pagesNow = context.pages();
+      const pagesNow = openPages(session);
       if (pagesNow.length > stepPagesBefore) session.activePage = pagesNow[pagesNow.length - 1];
       const activeNow = await getActivePage(session);
       if (activeNow.url() !== stepUrlBefore) {

@@ -1,0 +1,75 @@
+/**
+ * How the desktop app reaches the Home's record of sign-ins. The app's main
+ * process calls this with the person's own key. No page does, Ri's included:
+ * these are the cookies pages aren't allowed to read.
+ */
+import { z } from 'zod';
+import { SESSION_CREDENTIAL_HEADER } from '@/lib/actions/session-credential';
+import { readLimitedJson, RequestBodyTooLargeError } from '@/lib/api/limited-body';
+import { getRequestKey } from '@/lib/auth/request-key';
+import { isTeamAuthority } from '@/lib/home/authority';
+import { getDefaultProfile, isBrowserEnabled } from '../config';
+import { recordBrowserVisit } from '../history';
+import { listenToSignIns } from './home';
+import { ensureRecord } from './record';
+import { exchangeSignIns, signInStore } from './store';
+
+const MAX_BODY_BYTES = 8 * 1024 * 1024;
+const PING_MS = 25_000;
+
+const requestSchema = z.object({
+  store: z.string().max(100).nullable(),
+  seen: z.number().int().min(0),
+  from: z.number().int().min(0).nullable(),
+  changes: z.array(z.object({ key: z.string().min(1).max(16 * 1024), value: z.string().max(64 * 1024).nullable(), age: z.number().min(0).nullable() })).max(500),
+  /** Pages they went to, so Recent is one list wherever they browse. */
+  visits: z.array(z.object({ url: z.string().max(8 * 1024), title: z.string().max(2 * 1024) })).max(200).optional(),
+});
+
+const PRIVATE = { 'Cache-Control': 'no-store' };
+const refuse = (status: number, error: string) => Response.json({ error }, { status, headers: PRIVATE });
+
+/** A personal Ri, the person's own key sent on purpose, and never an agent's chat. */
+function refusal(request: Request): Response | null {
+  const key = getRequestKey(request.headers);
+  if (isTeamAuthority() || key?.scope !== 'viewer' || !request.headers.get('authorization')?.startsWith('Bearer ') || request.headers.has(SESSION_CREDENTIAL_HEADER)) {
+    return refuse(403, 'Only your own Ri app can share sign-ins.');
+  }
+  return isBrowserEnabled() ? null : refuse(409, 'The browser is turned off on this Ri.');
+}
+
+export async function answerSignIns(request: Request): Promise<Response> {
+  const refused = refusal(request);
+  if (refused) return refused;
+  let body: unknown;
+  try { body = await readLimitedJson(request, MAX_BODY_BYTES); }
+  catch (error) { return refuse(error instanceof RequestBodyTooLargeError ? 413 : 400, 'That could not be read.'); }
+  const parsed = requestSchema.safeParse(body);
+  if (!parsed.success) return refuse(400, 'That is not a set of sign-ins.');
+  const { visits = [], ...exchange } = parsed.data;
+  const profile = getDefaultProfile();
+  for (const { url, title } of visits) recordBrowserVisit(profile, url, title);
+  return Response.json(exchangeSignIns(signInStore(profile), exchange), { headers: PRIVATE });
+}
+
+/** Says when there's something new. What it is has to be asked for. */
+export function followSignIns(request: Request): Response {
+  const refused = refusal(request);
+  if (refused) return refused;
+  void ensureRecord();
+  const encoder = new TextEncoder();
+  let stop = () => {};
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const send = (text: string) => { try { controller.enqueue(encoder.encode(text)); } catch { stop(); } };
+      const unlisten = listenToSignIns(state => send(`data: ${JSON.stringify(state)}\n\n`));
+      const ping = setInterval(() => send(': ping\n\n'), PING_MS);
+      ping.unref();
+      stop = () => { unlisten(); clearInterval(ping); };
+      request.signal.addEventListener('abort', () => { stop(); try { controller.close(); } catch { /* already closed */ } }, { once: true });
+      if (request.signal.aborted) stop();
+    },
+    cancel: () => stop(),
+  });
+  return new Response(stream, { headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store, no-transform', 'X-Accel-Buffering': 'no' } });
+}

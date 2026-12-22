@@ -65,11 +65,14 @@ export interface BrowserControl {
   name: string | null;
   /** What the agent asked for, while that's open. */
   reason: string | null;
+  /** That request, for answering it without going to the page. */
+  requestId: string | null;
   /** An agent carries on once the page is handed back. */
   waiting: boolean;
 }
 
-export type HandBack = 'done' | 'idle';
+/** `lent`: they let the agent use their own sign-in instead of going to the page. */
+export type HandBack = 'done' | 'idle' | 'lent';
 type HandBackListener = (chat: string, how: HandBack, request: BrowserRequest | null) => void;
 
 export interface AgentTurn {
@@ -163,7 +166,7 @@ function release(slot: Slot, how: HandBack, except?: string | null): void {
   const told = new Set(slot.waiting.keys());
   slot.waiting.clear();
   // Stopping isn't finishing. What the agent asked for stays open until it's handed back.
-  const request = how === 'done' ? slot.request : null;
+  const request = how === 'idle' ? null : slot.request;
   if (request) {
     slot.request = null;
     told.add(request.chat);
@@ -376,6 +379,14 @@ export function handBackBrowser(name: string): void {
   release(slot, 'done');
 }
 
+/** What the agent asked for is done, and nobody had to come to the page for it. */
+export function answerBrowserRequest(name: string, request: BrowserRequest): void {
+  const slot = slotFor(resolveProfile(name));
+  // Asked again, since a restart forgets what was open.
+  slot.request = request;
+  release(slot, 'lent');
+}
+
 /** An agent needs the person here. One request at a time: the newest is what's being waited on. */
 export function askPerson(name: string, request: BrowserRequest): void {
   const slot = slotFor(resolveProfile(name));
@@ -396,11 +407,11 @@ export function browserControl(name: string): BrowserControl {
   const now = Date.now();
   if (slot.held) {
     const waiting = [...slot.waiting.values()][0] ?? slot.request?.name ?? null;
-    return { state: slot.running ? 'taking' : 'person', name: waiting ?? slot.agent?.name ?? null, reason: slot.request?.reason ?? null, waiting: waiting !== null };
+    return { state: slot.running ? 'taking' : 'person', name: waiting ?? slot.agent?.name ?? null, reason: slot.request?.reason ?? null, requestId: slot.request?.id ?? null, waiting: waiting !== null };
   }
-  if (slot.request && !slot.running) return { state: 'asked', name: slot.request.name, reason: slot.request.reason, waiting: true };
-  if (slot.running || (agentActive(slot, now) && !personActive(slot, now))) return { state: 'agent', name: slot.agent?.name ?? null, reason: null, waiting: false };
-  return { state: 'free', name: null, reason: null, waiting: false };
+  if (slot.request && !slot.running) return { state: 'asked', name: slot.request.name, reason: slot.request.reason, requestId: slot.request.id, waiting: true };
+  if (slot.running || (agentActive(slot, now) && !personActive(slot, now))) return { state: 'agent', name: slot.agent?.name ?? null, reason: null, requestId: null, waiting: false };
+  return { state: 'free', name: null, reason: null, requestId: null, waiting: false };
 }
 
 // ── Listening ───────────────────────────────────────────────────────────────

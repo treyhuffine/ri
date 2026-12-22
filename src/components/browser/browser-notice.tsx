@@ -6,6 +6,7 @@ import { IconButton } from '@/components/system/icon-button';
 import type { BrowserViewCommand, BrowserViewState } from '@/lib/browser/viewer-contract';
 import { needsYou } from '@/lib/browser/request-events';
 import { cn } from '@/lib/utils';
+import { useMySignIn } from './use-my-sign-in';
 
 /**
  * The one thing worth saying over the page, or nothing. Who has it and what
@@ -19,6 +20,7 @@ export function BrowserNotice({ state, lost, nudge, run }: {
   nudge: number;
   run: (command: BrowserViewCommand) => void;
 }) {
+  const mine = useMySignIn(!lost && state?.control.state === 'asked' ? state.control.requestId : null);
   if (lost) return <Notice icon={<WifiOff size={14} />}>Reconnecting to the browser</Notice>;
   if (!state) return null;
   const { control } = state;
@@ -29,7 +31,8 @@ export function BrowserNotice({ state, lost, nudge, run }: {
     case 'asked':
       return (
         <Notice icon={<KeyRound size={14} />} action={<>
-          <Button variant="primary" onClick={() => run({ kind: 'take-over' })}>Take over</Button>
+          {mine}
+          <Button variant={mine ? 'secondary' : 'primary'} onClick={() => run({ kind: 'take-over' })}>Take over</Button>
           <IconButton label="Not now" onClick={() => run({ kind: 'dismiss-request' })}><X /></IconButton>
         </>}><Who name={name} /> {needsYou(control.reason ?? 'Take a look')}</Notice>
       );

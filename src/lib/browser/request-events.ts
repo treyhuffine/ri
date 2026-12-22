@@ -19,7 +19,7 @@ export interface BrowserRequestView {
 
 export interface BrowserHandedBackView {
   requestId: string | null;
-  how: 'done' | 'idle';
+  how: 'done' | 'idle' | 'lent';
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
@@ -33,7 +33,7 @@ export function browserRequestView(raw: unknown): BrowserRequestView | null {
 
 export function browserHandedBackView(raw: unknown): BrowserHandedBackView {
   const value = raw as Partial<BrowserHandedBackView> | null;
-  return { requestId: text(value?.requestId), how: value?.how === 'idle' ? 'idle' : 'done' };
+  return { requestId: text(value?.requestId), how: value?.how === 'idle' || value?.how === 'lent' ? value.how : 'done' };
 }
 
 /** "Planning needs you to sign in to Northwind", from a reason that starts with a verb as asked, or the reason as it is. */

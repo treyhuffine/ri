@@ -47,6 +47,7 @@ import { isBrowserOpen, isRunningHidden, closeBrowser } from '@/lib/browser/sess
 import { assertAgentMayRead, askPerson, endAgentTurns, untilTaken, withAgentTurn, type AgentTurn, type BrowserCaller } from '@/lib/browser/control';
 import { browserIdentity, chatBrowserProfile } from '@/lib/browser/profiles';
 import { flushBrowserHistory } from '@/lib/browser/history';
+import { settleSignIns } from '@/lib/browser/sign-ins/home';
 import { agentName, showBrowserRequest } from '@/lib/browser/hand-back';
 import { lastPersonMessageAt } from '@/lib/db/queries';
 import { readPage, type ReadResult } from '@/lib/browser/read';
@@ -430,7 +431,7 @@ function siteOf(url: string): string | null {
 
 /** Everything in the profile, stopped cleanly enough that its tabs come back next time. */
 async function stopBrowser(profile: string): Promise<{ closed: boolean }> {
-  await flushBrowserHistory(profile);
+  await Promise.all([flushBrowserHistory(profile), settleSignIns(profile)]);
   const result = await closeBrowser(profile);
   forgetSession(profile);
   return result;

@@ -22,6 +22,7 @@ import { ActionError } from '@/lib/actions/types';
 import { resolveChromium } from './chromium';
 import { getConfiguredChromiumPath } from './config';
 import { findProfileBrowserPids, isProfileBrowserPid } from './profile-processes';
+import { HIDDEN_PAGE } from './sign-ins/jar';
 import { SOUND_ARGS } from './sound';
 import { untraced } from '@/lib/utils/untraced';
 
@@ -211,8 +212,8 @@ export async function isRunningHidden(profile?: string): Promise<boolean | null>
 /** The tab last in front, by DevTools id, so reconnecting lands on the page someone was using. */
 export async function frontTabId(profile?: string): Promise<string | null> {
   // DevTools lists the most recently used first.
-  const targets = await devtools<Array<{ id: string; type: string }>>(profile, 'list');
-  return targets?.find(target => target.type === 'page')?.id ?? null;
+  const targets = await devtools<Array<{ id: string; type: string; url: string }>>(profile, 'list');
+  return targets?.find(target => target.type === 'page' && target.url !== HIDDEN_PAGE)?.id ?? null;
 }
 
 async function devtools<T>(profile: string | undefined, path: 'version' | 'list'): Promise<T | null> {
@@ -372,7 +373,7 @@ export async function openOrConnect(opts: OpenOptions = {}): Promise<AgentBrowse
     }
   }
   const context = browser.contexts()[0] ?? (await browser.newContext());
-  const page = context.pages()[0] ?? (await context.newPage());
+  const page = context.pages().find((open) => open.url() !== HIDDEN_PAGE) ?? (await context.newPage());
   return { browser, context, page, launched };
 }
 

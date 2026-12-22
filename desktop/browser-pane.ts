@@ -66,7 +66,8 @@ export interface BrowserPaneOptions {
   find: () => void;
   /** Another page is in front, or none. A search of the last one is over. */
   moved: () => void;
-  visited: (url: string, title: string) => void;
+  /** A page was reached, or named itself. `from` is the one it left, when it went somewhere. */
+  visited: (url: string, title: string, from: string | null) => void;
 }
 
 export type BrowserPane = ReturnType<typeof createBrowserPane>;
@@ -252,13 +253,16 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     if (place) ensureHolder();
     holder?.addChildView(view);
     contents.setAudioMuted(muted);
+    let last: string | null = null;
     const here = (event: 'url' | 'title') => {
       const url = contents.getURL();
+      const from = event === 'url' ? last : null;
+      if (event === 'url') last = webPage(url);
       if (event === 'url') tab.url = webPage(url) ?? (tab.failure ? tab.url : '');
       const title = contents.getTitle();
       // Chromium gives an untitled page its address as a title.
       tab.title = title && !url.endsWith(title) ? title : '';
-      if (webPage(url) && !tab.failure) options.visited(url, tab.title);
+      if (webPage(url) && !tab.failure) options.visited(url, tab.title, from);
       changed();
     };
     contents.on('did-start-loading', () => { tab.loading = true; changed(); });
@@ -561,9 +565,9 @@ export function createBrowserPane(options: BrowserPaneOptions) {
 
   return {
     /** Start on a Home's own set of tabs and sign-ins. The same Home again changes nothing. */
-    connect(homeId: string): Session {
+    connect(homeId: string): { id: string; session: Session } {
       const next = createHash('sha256').update(homeId).digest('hex').slice(0, 24);
-      if (next === home) return ses!;
+      if (next === home) return { id: home, session: ses! };
       this.close();
       home = next;
       const first = !session.fromPartition(`persist:ri-browser-${home}`).listenerCount('will-download');
@@ -571,7 +575,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       if (first) configure(ses);
       restore();
       changed();
-      return ses;
+      return { id: home, session: ses };
     },
     /** What Ri's page asked for, already known to come from Ri's page. */
     async handle(raw: unknown): Promise<unknown> {
@@ -610,7 +614,8 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       if (empty) { load(empty, url); show(empty); } else if (!open(url)) return false;
       return true;
     },
-    session: () => ses,
+    /** The page in front, while someone can see it. */
+    front: () => (showing() ? active?.url || null : null),
     /** The page Find and the menus act on, while the person is in the browser. */
     page: () => (showing() && (place!.engaged || contentsOf(active)?.isFocused()) ? contentsOf(active) : null),
     /** Where that page is in the window, for the find bar. */

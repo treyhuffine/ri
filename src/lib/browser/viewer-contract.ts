@@ -71,6 +71,8 @@ export interface BrowserViewState {
   /** Something here can be heard, or could be if it weren't muted. */
   playing: boolean;
   control: BrowserControl;
+  /** This agent uses the person's own sign-in on the page in front. */
+  lent: boolean;
 }
 
 export interface BrowserViewFrame {
@@ -159,7 +161,7 @@ export const browserViewCommandSchema = z.discriminatedUnion('kind', [
   /** Let go of files over the page. */
   z.object({ kind: z.literal('drop-files'), batch: z.uuid(), x: coordinate, y: coordinate }).strict(),
   z.object({ kind: z.literal('cancel-download'), id }).strict(),
-  z.object({ kind: z.enum(['take-over', 'hand-back', 'dismiss-request', 'clear-history', 'clear-downloads']) }).strict(),
+  z.object({ kind: z.enum(['take-over', 'hand-back', 'dismiss-request', 'take-back-sign-in', 'clear-history', 'clear-downloads']) }).strict(),
 ]);
 export type BrowserViewCommand = z.infer<typeof browserViewCommandSchema>;
 

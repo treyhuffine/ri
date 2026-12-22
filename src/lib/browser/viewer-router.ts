@@ -7,7 +7,7 @@ import {
   browserViewerInputSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema, browserViewTargetSchema,
 } from './viewer-contract';
 import {
-  acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, clearBrowserViewHistory, copyFromBrowser, muteBrowserView, openBrowserList, openBrowserRequest,
+  acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, clearBrowserViewHistory, copyFromBrowser, lendableSite, lendToRequest, muteBrowserView, openBrowserList, openBrowserRequest,
   readBrowserSpots, resizeBrowserView, runBrowserCommand, sendBrowserInput, streamBrowserView, uploadToBrowser,
 } from './viewer-service';
 
@@ -50,5 +50,7 @@ export const browserViewRouter = router({
   browsers: personal.query(() => run(browserViewBrowsers)),
   history: personal.input(browserViewHistorySchema).query(({ input }) => run(() => browserViewHistory(input, input.query, input.limit))),
   clearHistory: personal.input(browserViewTargetSchema).mutation(({ input }) => run(() => clearBrowserViewHistory(input))),
+  lendable: personal.input(browserViewRequestSchema).query(({ input }) => run(async () => ({ site: await lendableSite(input.eventId) }))),
+  lend: personal.input(browserViewRequestSchema).mutation(({ input }) => run(() => lendToRequest(input.eventId))),
   openRequest: personal.input(browserViewRequestSchema).mutation(({ input }) => run(() => openBrowserRequest(input.eventId))),
 });

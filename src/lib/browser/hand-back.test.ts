@@ -54,6 +54,9 @@ describe('asking the person into the browser', () => {
     const rows = queries.listRecentChatEvents(chat);
     expect(events.browserHandedBackView(rows[0].raw)).toEqual({ requestId: id, how: 'done' });
     expect(wakeChat).toHaveBeenCalledExactlyOnceWith(chat, expect.stringContaining('after you asked: "Sign in to Northwind"'));
+    handBack.browserIsBack(chat, 'lent', { id, chat, name: 'Planning', reason: view.reason });
+    expect(events.browserHandedBackView(queries.listRecentChatEvents(chat).find(row => (row.raw as { how?: string }).how === 'lent')!.raw)).toEqual({ requestId: id, how: 'lent' });
+    expect(wakeChat).toHaveBeenLastCalledWith(chat, expect.stringContaining('let you use their own sign-in'));
     handBack.browserIsBack(chat, 'idle', null);
     expect(wakeChat).toHaveBeenLastCalledWith(chat, expect.stringContaining('may not be finished'));
   });

@@ -25,6 +25,8 @@ import { processState } from '@/lib/process-state';
 import { agentIsRunning, personWasLast } from './control';
 import { watchDownloads, type BrowserDownloads } from './downloads';
 import { flushBrowserHistory, recordBrowserVisit } from './history';
+import { pageMoved, settleSignIns, shareSignIns } from './sign-ins/home';
+import { HIDDEN_PAGE, type HiddenPage } from './sign-ins/jar';
 
 export interface DialogRecord {
   type: string;
@@ -78,6 +80,10 @@ export interface BrowserSession {
   pendingDialog?: Dialog;
   /** Files a page asked the person for. A phone can leave Ri while they're picked, and the page still waits. */
   chooser?: { page: Page; asked: FileChooser; shown: BrowserViewChooser };
+  /** Where sites are visited unseen, to read or place a sign-in (`sign-ins/home.ts`). Never a tab. */
+  hiddenPage?: HiddenPage;
+  /** That page, in browsers where Playwright sees it. */
+  untabbed: WeakSet<Page>;
   /** The live view showing this browser, if one is open. */
   view?: SessionView;
   dialogs: DialogRecord[];
@@ -135,7 +141,9 @@ function attachPageHandlers(session: BrowserSession, page: Page): void {
     if (title && page.url() === url) recordBrowserVisit(session.id, url, title);
   };
   page.on('framenavigated', (frame) => {
-    if (frame === page.mainFrame()) recordBrowserVisit(session.id, page.url(), '');
+    if (frame !== page.mainFrame()) return;
+    recordBrowserVisit(session.id, page.url(), '');
+    pageMoved(session, page);
   });
   page.on('domcontentloaded', () => void visit());
 
@@ -198,7 +206,7 @@ export async function respondsWithin(probe: Promise<unknown>, ms: number): Promi
 async function isLive(session: BrowserSession): Promise<boolean> {
   if (!session.agent.browser.isConnected()) return false;
   const hasOpenTab =
-    !session.activePage.isClosed() || session.agent.context.pages().some((p) => !p.isClosed());
+    !session.activePage.isClosed() || openPages(session).some((p) => !p.isClosed());
   if (!hasOpenTab) return false;
   // isConnected() only reflects what the transport object believes; it lags a
   // browser that has died or wedged. Confirm the CDP channel actually answers
@@ -277,6 +285,7 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
       dialogs: [],
       dialogsSeen: 0,
       attached: new WeakSet<Page>(),
+      untabbed: new WeakSet<Page>(),
       baselines: new WeakMap<Page, SnapshotBaseline>(),
     } satisfies BrowserSession);
 
@@ -285,26 +294,35 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
   session.attached = new WeakSet<Page>();
   session.pendingDialog = undefined;
   session.chooser = undefined;
+  session.hiddenPage = undefined;
   session.agentPages.clear();
   sessions.set(key, session);
   session.downloads = await followDownloads(session);
   session.hidden = (await isRunningHidden(key)) ?? false;
   if (session.hidden) await closeCaptureToPages(agent.context);
   if (agent.launched) {
-    const old = agent.context.pages().slice(0, -REOPENED_TABS);
+    const old = openPages(session).slice(0, -REOPENED_TABS);
     await Promise.all(old.map((page) => page.close().catch(() => {})));
   }
-  session.activePage = (await frontPage(session)) ?? agent.context.pages()[0] ?? agent.page;
+  session.activePage = (await frontPage(session)) ?? openPages(session)[0] ?? agent.page;
 
-  for (const p of agent.context.pages()) attachPageHandlers(session, p);
+  for (const p of openPages(session)) attachPageHandlers(session, p);
   agent.context.on('page', (p) => {
     if (session.agent !== agent) return;
+    if (p.url() === HIDDEN_PAGE) { session.untabbed.add(p); return; }
     attachPageHandlers(session, p);
     void opened(session, p).finally(() => session.view?.changed());
   });
 
   touchSession(session);
+  // Before anyone uses it, so a page they signed in to elsewhere opens signed in.
+  await shareSignIns(session).catch((error) => console.warn('[browser] Sign-ins could not be shared:', error instanceof Error ? error.message : error));
   return session;
+}
+
+/** Every tab, in the order the browser has them. */
+export function openPages(session: BrowserSession): Page[] {
+  return session.agent.context.pages().filter((page) => !session.untabbed.has(page) && page.url() !== HIDDEN_PAGE);
 }
 
 /** A tab a page opened. When that's what the person just did, such as a sign-in popup, it's what they want to see. */
@@ -331,7 +349,7 @@ export function openerOf(session: BrowserSession, page: Page): Page | undefined 
 async function frontPage(session: BrowserSession): Promise<Page | undefined> {
   const front = await frontTabId(session.id);
   if (!front) return undefined;
-  const pages = session.agent.context.pages();
+  const pages = openPages(session);
   const ids = await Promise.all(pages.map((page) => targetIdOf(session, page).catch(() => null)));
   return pages[ids.indexOf(front)];
 }
@@ -339,7 +357,7 @@ async function frontPage(session: BrowserSession): Promise<Page | undefined> {
 /** The live active tab, opening one if every tab was closed. */
 export async function getActivePage(session: BrowserSession): Promise<Page> {
   if (!session.activePage.isClosed()) return session.activePage;
-  const live = openerOf(session, session.activePage) ?? session.agent.context.pages().find((p) => !p.isClosed());
+  const live = openerOf(session, session.activePage) ?? openPages(session).find((p) => !p.isClosed());
   session.activePage = live ?? (await session.agent.context.newPage());
   return session.activePage;
 }
@@ -388,7 +406,7 @@ async function closeIdle(session: BrowserSession): Promise<void> {
   if (agentIsRunning(session.id)) return touchSession(session);
   sessions.delete(session.id);
   try {
-    await flushBrowserHistory(session.id);
+    await Promise.all([flushBrowserHistory(session.id), settleSignIns(session.id)]);
     await closeBrowser(session.profile);
   } catch {
     // best-effort
@@ -398,7 +416,7 @@ async function closeIdle(session: BrowserSession): Promise<void> {
 // ─── Tabs ───────────────────────────────────────────────────────────────────
 
 export async function listTabs(session: BrowserSession): Promise<TabInfo[]> {
-  const pages = session.agent.context.pages();
+  const pages = openPages(session);
   return Promise.all(
     pages.map(async (p, index) => ({
       index,
@@ -411,7 +429,7 @@ export async function listTabs(session: BrowserSession): Promise<TabInfo[]> {
 }
 
 export function selectTab(session: BrowserSession, index: number): void {
-  const page = session.agent.context.pages()[index];
+  const page = openPages(session)[index];
   if (!page || page.isClosed()) {
     throw new ActionError('invalid_params', `No open tab at index ${index}.`);
   }
@@ -419,7 +437,7 @@ export function selectTab(session: BrowserSession, index: number): void {
 }
 
 export async function closeTab(session: BrowserSession, index: number): Promise<void> {
-  const pages = session.agent.context.pages();
+  const pages = openPages(session);
   const page = pages[index];
   if (!page) throw new ActionError('invalid_params', `No open tab at index ${index}.`);
   const wasActive = page === session.activePage;

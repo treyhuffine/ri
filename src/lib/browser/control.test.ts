@@ -33,7 +33,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 describe('sharing a page', () => {
   it('lets the person click and type while no agent is using it', () => {
-    expect(browserControl(profile)).toEqual({ state: 'free', name: null, reason: null, waiting: false });
+    expect(browserControl(profile)).toEqual({ state: 'free', name: null, reason: null, requestId: null, waiting: false });
     expect(personInput(profile)).toBe(true);
     expect(browserControl(profile).state).toBe('free');
   });
@@ -173,7 +173,7 @@ describe('asking the person in', () => {
 
   it('waits for them, keeps what they do private, and tells the chat when they hand it back', async () => {
     askPerson(profile, request);
-    expect(browserControl(profile)).toEqual({ state: 'asked', name: 'Planning', reason: 'Sign in to Northwind', waiting: true });
+    expect(browserControl(profile)).toEqual({ state: 'asked', name: 'Planning', reason: 'Sign in to Northwind', requestId: 'event-1', waiting: true });
     expect(personInput(profile)).toBe(true);
     expect(browserControl(profile)).toMatchObject({ state: 'person', name: 'Planning', waiting: true });
     expect(() => assertAgentMayRead(profile, research)).toThrow();

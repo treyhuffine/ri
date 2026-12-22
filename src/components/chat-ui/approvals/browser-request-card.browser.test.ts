@@ -17,7 +17,7 @@ beforeAll(async () => {
     const params=new URLSearchParams(location.search);
     const workspaceId=params.get('agent'),asked=params.get('asked');
     const request={id:'ask',source:'system',role:'system',content:BROWSER_REQUEST_EVENT,raw:{profile:asked?'ws-'+asked:'agent',workspaceId:asked,reason:'Sign in to Northwind',site:'northwind.example'}};
-    window.asked=[];window.opened=[];
+    window.asked=[];window.opened=[];window.lent=[];
     const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
     client.setQueryData(['session','chat'],{id:'chat',workspaceId});
     let events=[request];
@@ -38,7 +38,8 @@ beforeAll(async () => {
       ? 'export const BrowserView=({profile})=><p>Showing {profile}</p>;'
       : `const any=new Proxy(()=>any,{get:()=>any});
          export const trpcClient=any,terminalTRPCClient=any,browserTRPCClient=any;
-         export const trpc=new Proxy({browserView:{openRequest:{mutationOptions:()=>({mutationFn:async input=>{window.asked.push(input);if(window.fail)throw new Error(window.fail);return{}}})}}},{get:(target,key)=>target[key]??any});` }));
+         export const trpc=new Proxy({browserView:{lendable:{queryOptions:(input,options)=>({queryKey:['lendable',input.eventId],queryFn:async()=>({site:new URLSearchParams(location.search).get('mine')?'northwind.example':null}),...options})},
+           lend:{mutationOptions:options=>({mutationFn:async input=>{window.lent.push(input);if(window.fail)throw new Error(window.fail);window.handBack('ask','lent');return{}},...options})},openRequest:{mutationOptions:()=>({mutationFn:async input=>{window.asked.push(input);if(window.fail)throw new Error(window.fail);return{}}})}}},{get:(target,key)=>target[key]??any});` }));
   } }], { css: true });
 }, 60_000);
 afterAll(async () => { await fixture?.close(); });
@@ -128,5 +129,31 @@ it('says why the page could not open, and opens nothing', async () => {
     await page.getByText('The browser is off in Settings.').waitFor();
     expect((await seen(page)).opened).toEqual([]);
     expect(await button(page).isEnabled()).toBe(true);
+  } finally { await page.close(); }
+}, 60_000);
+
+it('offers the sign-in they already have, and is done with one press', async () => {
+  const page = await open('agent=a1&asked=a1&tools=chat&mine=1');
+  const lent = () => page.evaluate(() => (window as unknown as { lent: unknown[] }).lent);
+  const mine = page.getByRole('button', { name: 'Use my sign-in' });
+  try {
+    await page.evaluate(() => { (window as unknown as { fail?: string }).fail = 'You aren\'t signed in there any more.'; });
+    await mine.click();
+    await page.getByText('You aren\'t signed in there any more.').waitFor();
+    expect(await mine.isEnabled()).toBe(true);
+    await page.evaluate(() => { delete (window as unknown as { fail?: string }).fail; });
+    await mine.click();
+    await page.getByText('You let it use your sign-in').waitFor();
+    expect(await mine.count()).toBe(0);
+    expect(await lent()).toEqual([{ eventId: 'ask' }, { eventId: 'ask' }]);
+    expect((await seen(page)).opened).toEqual([]);
+  } finally { await page.close(); }
+}, 60_000);
+
+it('keeps to its one button where they aren\'t signed in themselves', async () => {
+  const page = await open('agent=a1&asked=a1&tools=chat');
+  try {
+    await page.waitForTimeout(200);
+    expect(await page.getByRole('button').allTextContents()).toEqual(['Open browser']);
   } finally { await page.close(); }
 }, 60_000);

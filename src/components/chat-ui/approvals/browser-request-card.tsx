@@ -6,6 +6,7 @@ import { Check, KeyRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { BrowserView } from '@/components/browser/browser-view';
 import { showBrowser } from '@/components/browser/show-browser';
+import { useMySignIn } from '@/components/browser/use-my-sign-in';
 import { requestWorkbenchView, takeWorkbenchView } from '@/components/executions/workbench/view-request';
 import { Button } from '@/components/system/button';
 import { Card } from '@/components/system/card';
@@ -17,7 +18,7 @@ import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT, browserHandedBackView
 import { trpc } from '@/lib/trpc/client';
 
 /** How a request ended: they handed the browser back, or they wrote to the agent instead, or it asked again. Null while it's open. */
-export function browserRequestEnd(events: ChatEventRecord[] | undefined, eventId: string): 'done' | 'idle' | 'moved-on' | null {
+export function browserRequestEnd(events: ChatEventRecord[] | undefined, eventId: string): 'done' | 'idle' | 'lent' | 'moved-on' | null {
   const at = (events ?? []).findIndex(event => event.id === eventId);
   if (at < 0) return null;
   let movedOn = false;
@@ -33,7 +34,7 @@ export function browserRequestEnd(events: ChatEventRecord[] | undefined, eventId
   return movedOn ? 'moved-on' : null;
 }
 
-const ENDS = { done: 'You handed it back', idle: 'Handed back after a few minutes', 'moved-on': 'No longer waiting' } as const;
+const ENDS = { done: 'You handed it back', lent: 'You let it use your sign-in', idle: 'Handed back after a few minutes', 'moved-on': 'No longer waiting' } as const;
 
 /**
  * An agent needs the person in its browser, usually to sign in. Opening it
@@ -46,6 +47,7 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
   const end = useMemo(() => browserRequestEnd(events, event.id), [events, event.id]);
   const [over, setOver] = useState(false);
   const ask = useMutation(trpc.browserView.openRequest.mutationOptions());
+  const mine = useMySignIn(view?.site && !end ? event.id : null, 'md');
   if (!view) return null;
 
   const show = () => {
@@ -63,12 +65,13 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
   return (
     <>
       <Card padding="sm" dimmed={!!end} className="flex items-center gap-3">
-        <span className="shrink-0 text-muted-foreground">{end === 'done' ? <Check size={16} aria-hidden /> : <KeyRound size={16} aria-hidden />}</span>
+        <span className="shrink-0 text-muted-foreground">{end === 'done' || end === 'lent' ? <Check size={16} aria-hidden /> : <KeyRound size={16} aria-hidden />}</span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-balance">{view.reason}</p>
           <p className="text-xs text-pretty break-words text-muted-foreground">{end ? ENDS[end] : view.site ? `On ${view.site}. Hand it back when you're done.` : 'Hand the browser back when you\'re done.'}</p>
         </div>
-        <Button variant={end ? 'ghost' : 'primary'} size="md" disabled={ask.isPending} onClick={open}>Open browser</Button>
+        {mine}
+        <Button variant={end ? 'ghost' : mine ? 'secondary' : 'primary'} size="md" disabled={ask.isPending} onClick={open}>Open browser</Button>
       </Card>
       <Sheet open={over} onOpenChange={setOver}>
         <SheetContent side="bottom" safeArea aria-describedby={undefined} onOpenAutoFocus={event => event.preventDefault()}>

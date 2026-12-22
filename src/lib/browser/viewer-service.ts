@@ -14,12 +14,14 @@ import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
 import { browserAddress, isBlankPage } from './address';
 import { getHeadlessDefault, isBrowserEnabled, requireBrowser } from './config';
-import { agentIsRunning, askPerson, browserControl, dismissBrowserRequest, handBackBrowser, personInput, personWasLast, takeBrowser, watchBrowserControl } from './control';
+import { agentIsRunning, answerBrowserRequest, askPerson, browserControl, dismissBrowserRequest, handBackBrowser, personInput, personWasLast, takeBrowser, watchBrowserControl } from './control';
 import { agentName, readBrowserRequest } from './hand-back';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
 import { browserFor, browserIdentity, listBrowserIdentities, type BrowserIdentity } from './profiles';
-import { answerDialog, getActivePage, getSession, openerOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
+import { answerDialog, getActivePage, getSession, openerOf, openPages, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
+import { hasSignIn, isLent, lendSignIn, takeBackSignIn } from './sign-ins/home';
+import { ensureRecord } from './sign-ins/record';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
 import { addUpload, discardUpload, uploadedFiles } from './uploads';
 import { readPageIcon } from './viewer-icon';
@@ -222,7 +224,7 @@ async function update(room: Room): Promise<void> {
   const { session } = room;
   if (!session.agent.browser.isConnected()) return;
   const active = await getActivePage(session);
-  const open = session.agent.context.pages().filter(page => !page.isClosed());
+  const open = openPages(session).filter(page => !page.isClosed());
   const ids = await Promise.all(open.map(page => within(targetIdOf(session, page), 2_000).catch(() => null)));
   room.tabs = open.flatMap((page, index) => (ids[index] ? [{ id: ids[index], page }] : []));
   const front = room.tabs.find(tab => tab.page === active);
@@ -429,6 +431,7 @@ function publish(room: Room): void {
     downloads: session.downloads.list.map(({ file, ...download }) => ({ ...download, fileName: file?.fileName ?? null, mimeType: file?.mimeType ?? null })),
     playing: isPlaying(room),
     control: browserControl(room.identity.profile),
+    lent: !!front && isLent(room.identity.profile, front.page.url()),
   };
   const key = JSON.stringify(state);
   if (key === room.published) return;
@@ -680,6 +683,7 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
     case 'take-over': takeBrowser(profile); drive(viewer); return { accepted: true };
     case 'hand-back': handBackBrowser(profile); return { accepted: true };
     case 'dismiss-request': dismissBrowserRequest(profile); return { accepted: true };
+    case 'take-back-sign-in': await stopLending(room); return { accepted: true };
     case 'clear-history': await clearBrowserHistory(profile); session.downloads.clear(); publish(room); return { accepted: true };
     case 'cancel-download': await session.downloads.cancel(command.id); return { accepted: true };
     case 'clear-downloads': session.downloads.clear(); publish(room); return { accepted: true };
@@ -935,10 +939,44 @@ export async function openBrowserRequest(eventId: string): Promise<BrowserIdenti
 async function showRequestedTab({ profile, tabId, site }: BrowserRequestView): Promise<void> {
   if (agentIsRunning(profile) || !(await isBrowserOpen(profile))) return;
   const session = await getSession({ profile, headless: getHeadlessDefault() });
-  const open = session.agent.context.pages().filter(page => !page.isClosed());
+  const open = openPages(session).filter(page => !page.isClosed());
   const ids = await Promise.all(open.map(page => within(targetIdOf(session, page), 2_000).catch(() => null)));
   const page = (tabId && open[ids.indexOf(tabId)]) || (site ? open.findLast(page => siteName(page.url()) === site) : undefined);
   if (!page || agentIsRunning(profile)) return;
   session.activePage = page;
   session.view?.changed();
+}
+
+// ── Their own sign-in, for an agent ─────────────────────────────────────────
+
+/** The site an agent could be signed in to with what the person has, or null. Their own browser is already theirs. */
+export async function lendableSite(eventId: string): Promise<string | null> {
+  const view = readBrowserRequest(eventId)?.view;
+  if (!view?.site || browserIdentity(view.profile).workspaceId === null) return null;
+  await ensureRecord();
+  return hasSignIn(view.site) ? view.site : null;
+}
+
+/** One press instead of typing a password into a picture of a page: the agent gets the site's sign-in and goes on. */
+export async function lendToRequest(eventId: string): Promise<BrowserIdentity> {
+  const request = readBrowserRequest(eventId);
+  if (!request) throw new ActionError('not_found', 'That request is gone.');
+  const { chat, view } = request;
+  if (!(await lendableSite(eventId))) throw new ActionError('conflict', `You aren't signed in to ${view.site ?? 'that site'} in your own browser.`);
+  const session = await getSession({ profile: view.profile, headless: getHeadlessDefault() });
+  if (agentIsRunning(view.profile)) throw new ActionError('conflict', 'The agent is using its browser right now. Try again in a moment.');
+  await lendSignIn(session, view.site!);
+  await showRequestedTab(view).catch(() => {});
+  const page = await getActivePage(session);
+  if (siteName(page.url()) === view.site) await page.reload({ waitUntil: 'commit', timeout: 10_000 }).catch(() => {});
+  answerBrowserRequest(view.profile, { id: eventId, chat, name: agentName(chat), reason: view.reason });
+  return browserIdentity(view.profile);
+}
+
+async function stopLending(room: Room): Promise<void> {
+  const { front, session } = room;
+  if (!front) return;
+  await takeBackSignIn(session, front.page.url());
+  tell(front, 'Page.reload');
+  publish(room);
 }
