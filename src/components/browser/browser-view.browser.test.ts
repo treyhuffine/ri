@@ -155,6 +155,15 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await expect.poll(async () => (await remote('ui-list')).title()).toBe('Chose Research');
   });
 
+  it('clicks where they clicked, when a dropdown was there a moment ago', async () => {
+    const page = await open('ui-rows', '/rows');
+    await expect.poll(async () => { await surface(page).hover({ position: { x: 100, y: 44 } }); return surface(page).evaluate(element => element.style.cursor); }).toBe('pointer');
+    await page.mouse.wheel(0, 240);
+    await expect.poll(async () => (await remote('ui-rows')).evaluate(() => scrollY), { interval: 20 }).toBe(240);
+    await click(page, 100, 44);
+    await expect.poll(async () => (await remote('ui-rows')).title()).toMatch(/^Open \d+$/);
+  });
+
   it('still opens a dropdown on a page that never stops moving', async () => {
     const page = await open('ui-moving', '/moving');
     await (await remote('ui-moving')).locator('#team').waitFor();

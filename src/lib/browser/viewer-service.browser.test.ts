@@ -8,7 +8,7 @@ import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { browserControl, setBrowserHandBack, withAgentTurn } from './control';
 import { getActivePage, getSession } from './runtime';
-import { captureBrowserView, chooseBrowserOption, copyFromBrowser, openBrowserList, resizeBrowserView, runBrowserCommand } from './viewer-service';
+import { captureBrowserView, chooseBrowserOption, copyFromBrowser, openBrowserList, readBrowserSpots, resizeBrowserView, runBrowserCommand } from './viewer-service';
 import type { BrowserViewCommand } from './viewer-contract';
 
 const chromium = testChromiumPath();
@@ -220,6 +220,14 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
       await shot;
       await screen.until(`click ${click}`, view => view.tab?.title === String(click));
     }
+    // And when the picture is asked for right behind it.
+    resizeBrowserView(screen.id, screen.key, { width: 1600, height: 1100, scale: 3 });
+    await captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
+    for (let click = 6; click <= 12; click++) {
+      screen.click(100, 44);
+      await captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
+      await screen.until(`click ${click}`, view => view.tab?.title === String(click));
+    }
   });
 
   it('types where it was clicked, even all at once on a page that just loaded', async () => {
@@ -263,6 +271,25 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
       await close();
       await screen.until('where it came from', view => view.state!.tabs.length === 3 && view.state!.activeTabId === from);
     }
+  });
+
+  it('brings a tab forward only for a click, not for a page that opens one by itself', async () => {
+    const screen = await open('nag', '/nag');
+    // Nothing Ri does on its own counts as a click, so the browser stops it.
+    for (let i = 0; i < 3; i++) expect(await readBrowserSpots(screen.id, screen.key, screen.state!.activeTabId!)).toEqual([expect.objectContaining({ kind: 'link' })]);
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+    expect(screen.state!.tabs.map(tab => tab.title)).toEqual(['Nag']);
+    // An agent's step does count, and then it opens behind.
+    await (await page('nag')).evaluate(() => { window.open('/still'); });
+    await screen.until('the one nobody asked for', view => view.state!.tabs.some(tab => tab.title === 'Still'));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(screen.tab?.title).toBe('Touched');
+    // Nothing says which page a link like this came from, and it's still what they clicked.
+    const from = screen.state!.activeTabId;
+    screen.click(60, 44);
+    await screen.until('the link\'s page', view => view.tab?.title === 'Sign in');
+    await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
+    await screen.until('where the link was', view => view.state!.activeTabId === from);
   });
 
   it('keeps someone where they are when they open a link behind', async () => {

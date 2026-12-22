@@ -37,7 +37,7 @@ Act kinds: `click`, `type`, `press`, `hover`, `select`, `scroll`, `wait`, `uploa
 
 ## Running JS in the page
 
-`evaluate` runs a JS expression in the current tab (a promise is awaited), signed in as the profile. Prefer clicking and typing, which leaves a readable trail and works the way the site expects. Reach for evaluate when the site's own UI can't do the job, or when one request does what would take hundreds of clicks. Everything it runs is recorded in the browser audit trail.
+`evaluate` runs a JS expression in the current tab (a promise is awaited), signed in as the profile. Prefer clicking and typing, which leaves a readable trail and works the way the site expects. Reach for evaluate when the site's own UI can't do the job, or when one request does what would take hundreds of clicks. Everything it runs is recorded in the browser audit trail. The call ends when the person takes over, or after ten minutes, and the script may go on running on the page. Split a long job into calls that each do a part and return how far they got.
 
 A site may need a cookie that page JS can't read, such as an HttpOnly `xsrf` token sent back as a header. Never try to read it. Write `{{cookie:<name>}}` where the value goes, in a request header or body:
 

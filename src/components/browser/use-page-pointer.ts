@@ -18,7 +18,8 @@ interface Page {
   touch: boolean;
   /** Put the keyboard at this point of the space, or take it away. */
   onKeyboard: (at: { x: number; y: number } | null) => void;
-  onList: (spot: BrowserViewSpot) => void;
+  /** They clicked a dropdown, at this point of the page. */
+  onList: (spot: BrowserViewSpot, at: { x: number; y: number }) => void;
 }
 
 /** A mouse, a trackpad or a finger on the picture, as the same thing on the page. */
@@ -66,7 +67,7 @@ export function usePagePointer(surfaceRef: RefObject<HTMLElement | null>, page: 
       const { send, onKeyboard, onList } = latest.current;
       onKeyboard(space(event));
       const spot = spotAt(at.x, at.y);
-      if (button === 'left' && spot?.kind === 'list') return onList(spot);
+      if (button === 'left' && spot?.kind === 'list') return onList(spot, at);
       element.setPointerCapture(event.pointerId);
       const count = clicks.press(event.timeStamp, at.x, at.y, button);
       pressed.set(button, { ...at, clicks: count });
@@ -122,7 +123,7 @@ export function usePagePointer(surfaceRef: RefObject<HTMLElement | null>, page: 
       const at = point(event);
       const spot = spotAt(at.x, at.y);
       const { send, onKeyboard, onList } = latest.current;
-      if (spot?.kind === 'list') { onKeyboard(null); return onList(spot); }
+      if (spot?.kind === 'list') { onKeyboard(null); return onList(spot, at); }
       onKeyboard(spot?.kind === 'field' ? space(event) : null);
       const count = clicks.press(event.timeStamp, at.x, at.y, 'left');
       const mouse = { kind: 'mouse' as const, ...at, modifiers: 0 };

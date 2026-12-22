@@ -29,8 +29,8 @@ export const AGENT_ACTIVE_MS = 45_000;
 export const TURN_WAIT_MS = 25_000;
 /** An action that's under way gets this long to end once the person takes over. Then it's left behind. */
 export const TAKE_OVER_MS = 12_000;
-/** A step that never ends, like one on a frozen page, doesn't keep the browser from everyone. */
-export const STEP_LIMIT_MS = 3 * 60_000;
+/** Long enough for a script that does a big job. A step that never ends doesn't keep the browser from everyone. */
+export const STEP_LIMIT_MS = 10 * 60_000;
 
 export interface BrowserCaller {
   /** The chat calling, when the transport knew it. */
@@ -73,6 +73,8 @@ type HandBackListener = (chat: string, how: HandBack, request: BrowserRequest | 
 export interface AgentTurn {
   /** Aborted when the person takes over. Check it between steps, and race waits against it. */
   signal: AbortSignal;
+  /** Aborted once nobody waits for this step any more. Whatever is left of it must not reach the page. */
+  over: AbortSignal;
   /**
    * The error for a turn that ends because the person took over. The chat is
    * told when they hand the page back. `done` says what had already happened.
@@ -86,6 +88,8 @@ interface Slot {
   running: AbortController | null;
   agent: { chat: string | null; name: string; at: number } | null;
   lastInputAt: number;
+  /** When an agent last did something on the page. */
+  lastStepAt: number;
   held: boolean;
   /** Chats refused while the person had the page, by the name to show. */
   waiting: Map<string, string>;
@@ -111,7 +115,7 @@ function slotFor(profile: string): Slot {
   let slot = slots.get(profile);
   if (!slot) {
     slot = {
-      tail: Promise.resolve(), queued: 0, running: null, agent: null, lastInputAt: 0, held: false,
+      tail: Promise.resolve(), queued: 0, running: null, agent: null, lastInputAt: 0, lastStepAt: 0, held: false,
       waiting: new Map(), request: null, timer: null, listeners: new Set(), prepare: null,
     };
     slots.set(profile, slot);
@@ -247,21 +251,22 @@ export async function withAgentTurn<T>(name: string, caller: BrowserCaller, work
     slot.running = running;
     slot.agent = { chat: caller.chat, name: caller.name, at: Date.now() };
     changed(slot);
-    let over = false;
+    const over = new AbortController();
     const turn: AgentTurn = {
-      signal: running.signal,
+      signal: running.signal, over: over.signal,
       // A step left behind can still find out later. By then its chat has been answered, so it isn't waiting.
-      stopped: (done, details) => over || running.signal.reason === CLOSED
+      stopped: (done, details) => over.signal.aborted || running.signal.reason === CLOSED
         ? new ActionError('conflict', `The browser was closed. ${done ?? ''}`.trim(), 'Read a page to open it again.', details)
         : refusal(slot, caller, done, details),
     };
     try {
       return await beforeItDrags(turn, (async () => { await slot.prepare?.(); return work(turn); })());
     } finally {
-      over = true;
-      // One left behind stops at its next safe point, rather than acting under whoever is next.
+      // One left behind stops here, rather than typing or clicking under whoever is next.
+      over.abort();
       running.abort(CLOSED);
       if (slot.running === running) slot.running = null;
+      slot.lastStepAt = Date.now();
       if (slot.agent?.chat === caller.chat) slot.agent = { ...slot.agent, at: Date.now() };
     }
   } finally {
@@ -276,7 +281,7 @@ async function beforeItDrags<T>(turn: AgentTurn, work: Promise<T>): Promise<T> {
   let give!: (error: ActionError) => void;
   const givenUp = new Promise<never>((_, reject) => { give = reject; });
   work.catch(() => {});
-  const timers = [setTimeout(() => give(new ActionError('conflict', 'The page stopped answering, so this step was left behind.', 'It may still take effect. Read the page, and open the address again if it stays stuck.')), STEP_LIMIT_MS)];
+  const timers = [setTimeout(() => give(new ActionError('conflict', `This step didn't finish in ${STEP_LIMIT_MS / 60_000} minutes, so it was left behind.`, 'Part of it may have happened. Read the page, and open the address again if it\'s stuck. Split a long script into calls that each do a part.')), STEP_LIMIT_MS)];
   const stopping = () => {
     if (turn.signal.reason === CLOSED) return give(turn.stopped());
     timers.push(setTimeout(() => give(turn.stopped('A step was still running, so check whether it happened.')), TAKE_OVER_MS));
@@ -304,10 +309,10 @@ export function agentIsRunning(name: string): boolean {
   return !!slots.get(resolveProfile(name))?.running;
 }
 
-/** Whether the person was just clicking or typing, so what the page opens now is theirs. */
-export function personIsHere(name: string): boolean {
+/** Whether the person used the page after any agent did, so what it does now is their doing. */
+export function personWasLast(name: string): boolean {
   const slot = slots.get(resolveProfile(name));
-  return !!slot && !slot.running && personActive(slot, Date.now());
+  return !!slot && !slot.running && slot.lastInputAt > slot.lastStepAt;
 }
 
 /** The kill switch drops whatever was queued or stuck, so the next call starts clean. */

@@ -21,7 +21,7 @@ import { openOrConnect, closeBrowser, frontTabId } from './session';
 import type { Mark } from './read';
 import type { SnapshotBaseline } from './snapshot';
 import { processState } from '@/lib/process-state';
-import { agentIsRunning, personIsHere } from './control';
+import { agentIsRunning, personWasLast } from './control';
 import { flushBrowserHistory, recordBrowserVisit } from './history';
 
 export interface DialogRecord {
@@ -40,8 +40,8 @@ export interface TabInfo {
 export interface SessionView {
   /** A page opened a box, a tab opened or closed, or a page changed. */
   changed: () => void;
-  /** The person's last click was one that opens a link in the background. */
-  opensBehind: boolean;
+  /** Whether the person just clicked on the page, and not to open a link behind it. */
+  clicked: () => boolean;
 }
 
 export interface BrowserSession {
@@ -113,7 +113,7 @@ function attachPageHandlers(session: BrowserSession, page: Page): void {
   const visit = async () => {
     const url = page.url();
     recordBrowserVisit(session.id, url, '');
-    const title = await page.title().catch(() => '');
+    const title = await titleOf(session, page).catch(() => '');
     if (title && page.url() === url) recordBrowserVisit(session.id, url, title);
   };
   page.on('framenavigated', (frame) => {
@@ -125,7 +125,7 @@ function attachPageHandlers(session: BrowserSession, page: Page): void {
 
   page.on('download', async (download) => {
     // One the person started is theirs. The next agent call has nothing to say about it.
-    if (personIsHere(session.id)) {
+    if (personWasLast(session.id)) {
       const name = download.suggestedFilename() || 'download';
       await keepDownload(download, name).catch((error) => console.warn(`[browser] ${name} could not be kept:`, error instanceof Error ? error.message : error));
       return;
@@ -213,6 +213,13 @@ export async function answerDialog(session: BrowserSession, accept: boolean, tex
   if (dialog) await (accept ? dialog.accept(text) : dialog.dismiss()).catch(() => { /* the page went away with it */ });
 }
 
+/** Read without Playwright, which counts as a click to the page: it could open a tab every time one loads. */
+async function titleOf(session: BrowserSession, page: Page): Promise<string> {
+  const cdp = await session.agent.context.newCDPSession(page);
+  try { return String((await cdp.send('Runtime.evaluate', { expression: 'document.title', returnByValue: true })).result.value ?? ''); }
+  finally { await cdp.detach().catch(() => {}); }
+}
+
 /** DevTools' id for a tab. It names the tab for as long as it's open, across reconnects. */
 export function targetIdOf(session: BrowserSession, page: Page): Promise<string> {
   let id = targetIds.get(page);
@@ -296,7 +303,7 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
 /** A tab a page opened. When that's what the person just did, such as a sign-in popup, it's what they want to see. */
 async function opened(session: BrowserSession, page: Page): Promise<void> {
   const from = session.activePage;
-  const mine = !!session.view && personIsHere(session.id) && !session.view.opensBehind;
+  const mine = !!session.view?.clicked() && personWasLast(session.id);
   // A link that hides where it came from has no opener.
   const opener = (await page.opener().catch(() => null)) ?? (mine ? from : null);
   if (!opener || opener === page) return;

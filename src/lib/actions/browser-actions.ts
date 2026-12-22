@@ -387,10 +387,9 @@ export const browser_open_action = defineAction({
       if (input.headless === false && (await isRunningHidden(profile))) await stopBrowser(profile);
       const session = await getSession({ profile, headless });
       await answerDialog(session, false);
-      if (target) {
-        await returnToTab(session, chatOf(ctx) ?? null, false);
-        await goto(target, session, turn);
-      }
+      // Asking the person in is about the page this chat is on, not whichever one is in front.
+      if (target || reason) await returnToTab(session, chatOf(ctx) ?? null, false);
+      if (target) await goto(target, session, turn);
       await flushBrowserHistory(profile);
       const page = await getActivePage(session);
       sawTab(session, chatOf(ctx) ?? null);

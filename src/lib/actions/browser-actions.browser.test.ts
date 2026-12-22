@@ -5,7 +5,7 @@ import { startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { browserControl, setBrowserHandBack } from '@/lib/browser/control';
-import { getSession } from '@/lib/browser/runtime';
+import { getActivePage, getSession } from '@/lib/browser/runtime';
 import { isBrowserOpen } from '@/lib/browser/session';
 import { openBrowserRequest, runBrowserCommand } from '@/lib/browser/viewer-service';
 import { getAttachmentsDir } from '@/lib/config/paths';
@@ -116,6 +116,43 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     expect(browserControl(profile).state).not.toBe('asked');
   });
 
+  it('leaves nothing of its step behind on the page once the person has it', async () => {
+    const screen = await open('/document');
+    later(11_000);
+    const { content } = await result<{ content: string }>('browser_read');
+    const typing = call('browser_act', { kind: 'type', ref: /"Body" .*\[ref=(\w+)\]/.exec(content)![1], text: 'lorem ipsum '.repeat(75), typing: 'keys' });
+    await screen.until('the agent', view => view.state!.control.state === 'agent');
+    await runBrowserCommand(screen.id, screen.key, { kind: 'take-over' });
+    expect(await typing).toMatchObject({ ok: false, error: { message: expect.stringContaining('A step was still running') } });
+    await screen.until('control', view => view.state!.control.state === 'person');
+    const search = await (await getActivePage(await getSession({ profile }))).locator('#search').boundingBox();
+    screen.click(Math.round(search!.x + 20), Math.round(search!.y + 20));
+    screen.type('mine');
+    await new Promise(resolve => setTimeout(resolve, 2_000));
+    expect(await (await getActivePage(await getSession({ profile }))).locator('#search').inputValue()).toBe('mine');
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back' });
+  }, 60_000);
+
+  it('doesn\'t click late on a page that was stuck when the person took over', async () => {
+    const screen = await open('/freeze?ms=16000');
+    later(11_000);
+    const { content } = await result<{ content: string }>('browser_read');
+    later(60_000);
+    screen.click(100, 44);
+    await screen.until('it working', view => view.tab?.title === 'Working');
+    await new Promise(resolve => setTimeout(resolve, 200));
+    later(60_000);
+    const click = call('browser_act', { kind: 'click', ref: /"Work" .*?\[ref=(\w+)\]/.exec(content)![1] });
+    await screen.until('the agent', view => view.state!.control.state === 'agent');
+    await runBrowserCommand(screen.id, screen.key, { kind: 'take-over' });
+    expect(await click).toMatchObject({ ok: false });
+    await screen.until('the page back', view => view.tab?.title === 'Back', 15_000);
+    // A click now would start it all again.
+    await new Promise(resolve => setTimeout(resolve, 1_500));
+    expect(screen.tab?.title).toBe('Back');
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back' });
+  }, 60_000);
+
   it('takes the page from a script that never ends', async () => {
     const screen = await open('/still');
     later(11_000);
@@ -165,6 +202,20 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     await expect(openBrowserRequest('gone')).rejects.toThrow('That request is gone.');
   });
 
+  it('asks about the page it was on, not the one the person looked at since', async () => {
+    const screen = await open('/login');
+    later(11_000);
+    await result('browser_read');
+    const mine = screen.state!.activeTabId;
+    later(60_000);
+    await runBrowserCommand(screen.id, screen.key, { kind: 'new-tab', address: `${site.origin}/still` });
+    await screen.until('their tab', view => view.tab?.title === 'Still');
+    later(60_000);
+    expect(await result('browser_open', { reason: 'Sign in to Northwind' })).toMatchObject({ asked: true, url: `${site.origin}/login` });
+    expect(browserRequestView(listRecentChatEvents(chat)[0].raw)?.tabId).toBe(mine);
+    await runBrowserCommand(screen.id, screen.key, { kind: 'dismiss-request' });
+  });
+
   it('keeps what a person downloads, without telling the agent it did it', async () => {
     const screen = await open('/files');
     screen.click(60, 44);
@@ -172,6 +223,21 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     await expect.poll(saved).toHaveLength(1);
     later(60_000);
     expect(await result('browser_act', { kind: 'evaluate', fn: 'document.title' })).toMatchObject({ downloads: [] });
+    // However long the site takes to send it.
+    later(60_000);
+    await runBrowserCommand(screen.id, screen.key, { kind: 'go', address: `${site.origin}/report` });
+    await screen.until('the report\'s page', view => view.tab?.title === 'Report' && !view.state!.loading);
+    screen.click(60, 44);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    later(30_000);
+    site.release();
+    await expect.poll(saved).toHaveLength(2);
+    later(60_000);
+    expect(await result('browser_act', { kind: 'evaluate', fn: 'document.title' })).toMatchObject({ downloads: [] });
+    later(60_000);
+    await runBrowserCommand(screen.id, screen.key, { kind: 'go', address: `${site.origin}/files` });
+    await screen.until('the files', view => view.tab?.title === 'Files' && !view.state!.loading);
+    later(60_000);
     // Its own are its to report.
     await expect(result('browser_act', { kind: 'evaluate', fn: 'document.querySelector("a").click()' })).resolves.toMatchObject({ downloads: [{ originalName: 'plan.txt' }] });
   });

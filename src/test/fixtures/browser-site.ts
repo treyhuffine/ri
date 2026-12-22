@@ -28,6 +28,14 @@ const PAGES: Record<string, string> = {
   '/moving': page('Moving', `<select id="team" aria-label="Team" style="display:none;width:260px;height:40px" onchange="document.title='Chose '+this.value"><option>Design</option><option>Research</option></select>
     <div id="film" style="width:400px;height:300px"></div><script>(function draw(){film.style.background='hsl('+performance.now()/5%360+' 80% 50%)';requestAnimationFrame(draw)})();setTimeout(()=>{team.style.display='block'},3000)</script>`),
   '/files': page('Files', `<a href="data:text/plain,The%20plan" download="plan.txt" style="display:block;height:40px">Save the plan</a>`),
+  // The dropdown scrolls away, and buttons that matter come where it was.
+  '/rows': page('Rows', `<select id="team" aria-label="Team" style="width:800px;height:40px"><option>Design</option><option>Research</option></select><div style="height:176px"></div>
+    ${Array.from({ length: 60 }, (_, row) => `<div style="display:flex;justify-content:space-between;width:800px;height:40px"><button style="width:300px" onclick="document.title='Open ${row}'">Open ${row}</button><button style="width:400px" onclick="document.title='Delete ${row}'">Delete ${row}</button></div>`).join('')}`),
+  // Each letter costs it something, as in a big document.
+  '/document': page('Document', `<textarea id="body" aria-label="Body" onkeydown="const end=performance.now()+30;while(performance.now()<end);"></textarea><input id="search" aria-label="Search">`),
+  // Opens something nobody asked for, and has a link that opens a tab the usual way.
+  '/nag': page('Nag', `<a href="/login" target="_blank" rel="noopener" style="display:block;height:40px">Sign in</a><script>setTimeout(()=>window.open('/still'),600);setInterval(()=>{if(navigator.userActivation.hasBeenActive)document.title='Touched'},50)</script>`),
+  '/report': page('Report', `<a href="/report.txt" style="display:block;height:40px">Get the report</a>`),
   '/popup': page('Popup', `<button id="open" onclick="window.open('/still')">Open</button>`),
 };
 
@@ -39,15 +47,21 @@ export interface TestSite {
 }
 
 export async function startTestSite(): Promise<TestSite> {
-  const held = new Set<http.ServerResponse>();
-  const release = () => { for (const res of held) res.end(page('Slow', '<p>Here at last</p>')); held.clear(); };
+  const held = new Map<http.ServerResponse, string>();
+  const release = () => {
+    for (const [res, pathname] of held) {
+      if (pathname === '/report.txt') res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"' }).end('All good');
+      else res.end(page('Slow', '<p>Here at last</p>'));
+    }
+    held.clear();
+  };
   const server = http.createServer((req, res) => {
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
     if (pathname === '/icon.svg') return void res.writeHead(200, { 'content-type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#2457d6"/></svg>');
     const body = PAGES[pathname];
-    if (pathname === '/slow') {
+    if (pathname === '/slow' || pathname === '/report.txt') {
       // The address answers and the page never comes, until it's let go.
-      held.add(res);
+      held.set(res, pathname);
       res.on('close', () => held.delete(res));
       return;
     }

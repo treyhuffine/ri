@@ -36,6 +36,8 @@ const BUSY_MS = 4_000;
 const FIRST_PICTURE_MS = 350;
 /** How long anything waits for the page to take the input before it. */
 const TAKEN_MS = 500;
+/** A page may open a tab this long after a click on it, as browsers have it. */
+const CLICKED_MS = 5_000;
 /** A sharp picture waits this long for an agent's step to end. */
 const AGENT_STEP_MS = 30_000;
 /** Wide enough that sites lay out for a desktop, so an agent can work at the person's size. */
@@ -104,6 +106,8 @@ interface Room {
   state: BrowserViewState | null;
   frameId: number;
   buttons: number;
+  /** When the person last clicked on the page in front, or pressed Enter. Zero once it goes somewhere else. */
+  clickedAt: number;
   keys: Map<string, Extract<BrowserViewInput, { kind: 'key' }> & { mac: boolean }>;
   timer: ReturnType<typeof setInterval> | null;
   stopWatching: () => void;
@@ -133,8 +137,8 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
   const session = await getSession({ profile: identity.profile, headless: getHeadlessDefault() });
   const { browser } = session.agent;
   const room: Room = {
-    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), opensBehind: false }, viewers: new Set(), driver: null, front: null, tabs: [],
-    titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, keys: new Map(),
+    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), clicked: () => Date.now() - room.clickedAt < CLICKED_MS }, viewers: new Set(), driver: null, front: null, tabs: [],
+    titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, clickedAt: 0, keys: new Map(),
     timer: null, stopWatching: () => {}, syncing: null, stale: false, closed: false,
   };
   session.view = room.view;
@@ -221,7 +225,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   });
   cdp.on('Page.frameStartedLoading', ({ frameId }) => { if (mine(frameId)) loading(true); });
   cdp.on('Page.frameStoppedLoading', ({ frameId }) => { if (mine(frameId)) loading(false); });
-  cdp.on('Page.frameNavigated', ({ frame }) => { if (mine(frame.id)) { front.crashed = false; readTrail(room, front); publish(room); } });
+  cdp.on('Page.frameNavigated', ({ frame }) => { if (mine(frame.id)) { front.crashed = false; room.clickedAt = 0; readTrail(room, front); publish(room); } });
   cdp.on('Page.navigatedWithinDocument', ({ frameId }) => { if (mine(frameId)) { readTrail(room, front); publish(room); } });
   cdp.on('Page.javascriptDialogClosed', () => { if (mine()) { front.asked = null; room.session.pendingDialog = undefined; publish(room); } });
   cdp.on('Inspector.targetCrashed', () => { if (mine()) { front.crashed = true; publish(room); } });
@@ -543,7 +547,8 @@ async function caughtUp(room: Room): Promise<void> {
 
 function dispatch(room: Room, front: Front, event: BrowserViewInput, mac: boolean): Promise<unknown> {
   if (event.kind === 'text') return tell(front, 'Input.insertText', { text: event.text });
-  if (event.kind !== 'wheel' && event.action === 'down') room.view.opensBehind = opensBehind(event, mac, HOME_IS_MAC);
+  const clicks = event.kind === 'mouse' || (event.kind === 'key' && (event.key === 'Enter' || event.key === ' '));
+  if (clicks && event.action === 'down') room.clickedAt = opensBehind(event, mac, HOME_IS_MAC) ? 0 : Date.now();
   if (event.kind === 'key') {
     const held = event.code || event.key;
     if (event.action === 'down') room.keys.set(held, { ...event, mac });
@@ -671,7 +676,11 @@ async function closeTab(room: Room, page: Page): Promise<void> {
  * brings one of how the page is now.
  */
 function picture(room: Room, front: Front): Promise<Shot | null> {
-  return front.shot ??= takePicture(front).finally(() => {
+  return front.shot ??= (async () => {
+    // One already on its way would arrive while the page is enlarged.
+    while (front.click) await front.click;
+    return takePicture(front);
+  })().finally(() => {
     front.shot = null;
     keepSize(front);
     record(front);
@@ -728,8 +737,9 @@ export async function copyFromBrowser(viewerId: string, keyId: string, tabId: st
   return { text };
 }
 
-async function ask(front: Front, expression: string): Promise<unknown> {
-  return (await within(front.cdp.send('Runtime.evaluate', { expression, returnByValue: true, userGesture: true }), 2_000)).result.value;
+/** `asClick`: the page may do what it does for a click, such as open a tab. Only for what the person did. */
+async function ask(front: Front, expression: string, asClick = false): Promise<unknown> {
+  return (await within(front.cdp.send('Runtime.evaluate', { expression, returnByValue: true, userGesture: asClick }), 2_000)).result.value;
 }
 
 /** Open the dropdown at a point: the person sees its choices in the view. */
@@ -747,7 +757,7 @@ export async function chooseBrowserOption(viewerId: string, keyId: string, tabId
   if (room.front?.tabId !== tabId || room.session.pendingDialog) return { accepted: true };
   if (!personInput(room.identity.profile)) return { accepted: false };
   // Not waited for: the page may answer the change with a box of its own.
-  void ask(room.front, chooseFromList(x, y, index)).catch(() => {});
+  void ask(room.front, chooseFromList(x, y, index), true).catch(() => {});
   return { accepted: true };
 }
 

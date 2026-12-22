@@ -145,8 +145,11 @@ describe('taking over', () => {
     takeBrowser(profile);
     await vi.advanceTimersByTimeAsync(TAKE_OVER_MS - 100);
     expect(browserControl(profile).state).toBe('taking');
+    expect(stuck.turn().over.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(200);
     await refused;
+    // The page is theirs now, so what's left of the step can't type into it.
+    expect(stuck.turn().over.aborted).toBe(true);
     expect(browserControl(profile)).toMatchObject({ state: 'person', waiting: true });
     handBackBrowser(profile);
     expect(told.mock.calls).toEqual([['chat-1', 'done', null]]);
@@ -231,11 +234,11 @@ describe('keeping it moving', () => {
 
   it('leaves a step on a frozen page behind, so everyone else can go on', async () => {
     const frozen = longStep();
-    const left = expect(frozen.result).rejects.toMatchObject({ message: expect.stringContaining('stopped answering') });
+    const left = expect(frozen.result).rejects.toMatchObject({ message: expect.stringContaining('didn\'t finish in 10 minutes') });
     await vi.advanceTimersByTimeAsync(STEP_LIMIT_MS + 10);
     await left;
     // If it ever comes back to life, it stops there.
-    expect(frozen.turn().signal.aborted).toBe(true);
+    expect(frozen.turn().over.aborted).toBe(true);
     await expect(withAgentTurn(profile, research, async () => 'yes')).resolves.toBe('yes');
   });
 

@@ -153,10 +153,12 @@ export function resolveTyping(text: string, typing?: Typing): Typing {
 }
 
 /** Longer than any page needs to settle, and short enough that taking over never drags. */
-const ACT_TIMEOUT = { timeout: 10_000 };
+const acting = (turn: AgentTurn | undefined) => ({ timeout: 10_000, signal: turn?.over });
 
-/** A script waiting for something that never comes. Harnesses give up on the call at 60 seconds. */
-const SCRIPT_LIMIT_MS = 45_000;
+/** By the time a page answers, the person may have it. */
+function stopIfOver(turn: AgentTurn | undefined): void {
+  if (turn?.over.aborted) throw turn.stopped();
+}
 
 function isMark(ref: string): boolean {
   return /^m\d+$/.test(ref);
@@ -196,47 +198,47 @@ async function withStaleRefGuard<T>(ref: string, fn: () => Promise<T>): Promise<
  * keys, the field is cleared first (when it is a field), then each character
  * goes in as keydown, keypress/input, keyup, the way a person types.
  */
-async function typeInto(loc: Locator, text: string, typing?: Typing): Promise<void> {
+async function typeInto(loc: Locator, text: string, typing: Typing | undefined, turn: AgentTurn | undefined): Promise<void> {
   if (resolveTyping(text, typing) === 'fill') {
-    await loc.fill(text);
+    await loc.fill(text, { signal: turn?.over });
     return;
   }
   const isField = await loc.evaluate(
     (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable,
   );
   // Something that takes keys without being a field (a custom widget) has nothing to clear.
-  if (isField) await loc.clear(ACT_TIMEOUT);
-  await loc.pressSequentially(text, { delay: keyDelay(text.length) });
+  if (isField) await loc.clear(acting(turn));
+  await loc.pressSequentially(text, { delay: keyDelay(text.length), signal: turn?.over });
 }
 
-async function performRefAction(page: Page, input: ActInput): Promise<void> {
+async function performRefAction(page: Page, input: ActInput, turn: AgentTurn | undefined): Promise<void> {
   const ref = requireRef(input);
   const loc = locatorForRef(page, ref);
   await withStaleRefGuard(ref, async () => {
     switch (input.kind) {
       case 'click':
-        await loc.click(ACT_TIMEOUT);
+        await loc.click(acting(turn));
         return;
       case 'type':
-        await typeInto(loc, input.text ?? '', input.typing);
-        if (input.submit) await loc.press('Enter');
+        await typeInto(loc, input.text ?? '', input.typing, turn);
+        if (input.submit) await loc.press('Enter', { signal: turn?.over });
         return;
       case 'press':
         if (!input.key) throw new ActionError('invalid_params', "The 'press' action needs a key.");
-        await loc.press(input.key, ACT_TIMEOUT);
+        await loc.press(input.key, acting(turn));
         return;
       case 'hover':
-        await loc.hover(ACT_TIMEOUT);
+        await loc.hover(acting(turn));
         return;
       case 'select':
-        await loc.selectOption(input.values ?? [], ACT_TIMEOUT);
+        await loc.selectOption(input.values ?? [], acting(turn));
         return;
       case 'scroll':
-        await loc.scrollIntoViewIfNeeded(ACT_TIMEOUT);
+        await loc.scrollIntoViewIfNeeded(acting(turn));
         return;
       case 'upload': {
         if (!input.attachmentFile) throw new ActionError('invalid_params', "The 'upload' action needs an attachment.");
-        await loc.setInputFiles(attachmentPath(input.attachmentFile));
+        await loc.setInputFiles(attachmentPath(input.attachmentFile), { signal: turn?.over });
         return;
       }
       default:
@@ -245,7 +247,7 @@ async function performRefAction(page: Page, input: ActInput): Promise<void> {
   });
 }
 
-async function performMarkAction(page: Page, session: BrowserSession, input: ActInput): Promise<void> {
+async function performMarkAction(page: Page, session: BrowserSession, input: ActInput, turn: AgentTurn | undefined): Promise<void> {
   const ref = requireRef(input);
   const mark = session.marks.get(ref);
   if (!mark) {
@@ -264,8 +266,13 @@ async function performMarkAction(page: Page, session: BrowserSession, input: Act
     case 'type': {
       const text = input.text ?? '';
       await page.mouse.click(mark.x, mark.y);
-      if (resolveTyping(text, input.typing) === 'fill') await page.keyboard.insertText(text);
-      else await page.keyboard.type(text, { delay: keyDelay(text.length) });
+      const letters = resolveTyping(text, input.typing) === 'fill' ? null : [...text];
+      stopIfOver(turn);
+      if (!letters) await page.keyboard.insertText(text);
+      for (const letter of letters ?? []) {
+        await page.keyboard.type(letter, { delay: keyDelay(text.length) });
+        stopIfOver(turn);
+      }
       if (input.submit) await page.keyboard.press('Enter');
       return;
     }
@@ -276,6 +283,7 @@ async function performMarkAction(page: Page, session: BrowserSession, input: Act
 
 /** Every kind but evaluate (which runs inside its request guard, see runEvaluateStep). */
 async function applyAction(page: Page, session: BrowserSession, input: ActInput, turn?: AgentTurn): Promise<void> {
+  stopIfOver(turn);
   switch (input.kind) {
     case 'wait': {
       const wait = input.selector ? page.waitForSelector(input.selector, { timeout: input.ms ?? 15_000 })
@@ -285,17 +293,17 @@ async function applyAction(page: Page, session: BrowserSession, input: ActInput,
       return;
     }
     case 'back':
-      await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      await page.goBack({ waitUntil: 'domcontentloaded', signal: turn?.over }).catch(() => {});
       return;
     case 'forward':
-      await page.goForward({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      await page.goForward({ waitUntil: 'domcontentloaded', signal: turn?.over }).catch(() => {});
       return;
     case 'reload':
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.reload({ waitUntil: 'domcontentloaded', signal: turn?.over });
       return;
     case 'scroll':
       if (input.ref) {
-        await performRefAction(page, input);
+        await performRefAction(page, input, turn);
       } else {
         await page.mouse.wheel(0, input.ms ?? 600);
       }
@@ -304,9 +312,9 @@ async function applyAction(page: Page, session: BrowserSession, input: ActInput,
       throw new ActionError('invalid_params', 'evaluate runs through runEvaluateStep.');
     default:
       if (input.ref && isMark(input.ref)) {
-        await performMarkAction(page, session, input);
+        await performMarkAction(page, session, input, turn);
       } else {
-        await performRefAction(page, input);
+        await performRefAction(page, input, turn);
       }
   }
 }
@@ -326,12 +334,9 @@ async function runEvaluateStep(
   const origin = originOf(page.url());
   const guard = new EvaluateGuard(session.agent.context, page, origin);
   await guard.arm();
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const limit = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new ActionError('unsupported', `The evaluate script didn't finish in ${SCRIPT_LIMIT_MS / 1000} seconds.`, 'It may still be running on the page. Return sooner, and look again with another call instead of waiting inside the script.')), SCRIPT_LIMIT_MS);
-    });
-    return { guard, value: await untilTaken(opts.turn, Promise.race([limit, runScript(page, input.fn)]), 'The script had started, and may have run.') };
+    stopIfOver(opts.turn);
+    return { guard, value: await untilTaken(opts.turn, runScript(page, input.fn), 'The script had started, and may have run.') };
   } catch (err) {
     await guard.disarm();
     opts.onEvaluate?.({
@@ -341,7 +346,7 @@ async function runEvaluateStep(
       error: err instanceof Error ? err.message : String(err),
     });
     throw err;
-  } finally { clearTimeout(timer); }
+  }
 }
 
 /** Finish an evaluate after the settle: disarm, scrub and cap the value, record it. */

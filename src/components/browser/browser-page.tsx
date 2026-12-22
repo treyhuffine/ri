@@ -43,7 +43,7 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
   const looking = useRef(false);
   const reread = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [page, setPage] = useState<{ tabId: string; width: number; height: number } | null>(null);
-  const [list, setList] = useState<{ spot: BrowserViewSpot; choices: BrowserViewList } | null>(null);
+  const [list, setList] = useState<{ spot: BrowserViewSpot; at: { x: number; y: number }; choices: BrowserViewList } | null>(null);
   const { state, capture, spots: readSpots, send } = view;
   const { scale, left } = space && page ? fit(space, page, zoom) : { scale: 1, left: 0 };
   const watching = state?.control.state === 'agent' || state?.control.state === 'taking';
@@ -103,11 +103,10 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
     element.style.top = `${Math.max(0, at.y - 11)}px`;
     element.focus({ preventScroll: true });
   }, []);
-  const openList = (spot: BrowserViewSpot) => {
-    const at = { x: Math.round(spot.x + spot.width / 2), y: Math.round(spot.y + spot.height / 2) };
+  const openList = (spot: BrowserViewSpot, at: { x: number; y: number }) => {
     void view.list(at.x, at.y).then(choices => {
-      if (choices?.options.length) setList({ spot, choices });
-      // It moved, or an agent has the page. An ordinary click is what they meant, or gets them told.
+      if (choices?.options.length) setList({ spot, at, choices });
+      // The page moved on, or an agent has it. An ordinary click is what they meant, or gets them told.
       else if (!choices) act({ kind: 'mouse', action: 'down', ...at, button: 'left', clicks: 1, modifiers: 0 }, { kind: 'mouse', action: 'up', ...at, button: 'left', clicks: 1, modifiers: 0 });
     });
   };
@@ -124,7 +123,7 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
       {list && (
         <PageList key={`${list.spot.x},${list.spot.y}`} choices={list.choices}
           at={{ left: left + list.spot.x * scale, top: list.spot.y * scale, width: list.spot.width * scale, height: list.spot.height * scale }}
-          onChoose={index => { painter.current?.settling.acted(); view.choose(list.spot.x + list.spot.width / 2, list.spot.y + list.spot.height / 2, index); }}
+          onChoose={index => { painter.current?.settling.acted(); view.choose(list.at.x, list.at.y, index); }}
           onClose={() => { setList(null); if (!touch) keys.current?.focus({ preventScroll: true }); }} />
       )}
       {children}
