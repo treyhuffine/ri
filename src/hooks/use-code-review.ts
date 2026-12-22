@@ -1,6 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { trpc } from '@/lib/trpc/client';
 import type { RouterOutputs } from '@/lib/trpc/router';
 import type { PrRef } from '@/lib/executions/pr-link';
@@ -17,6 +18,29 @@ export function useAttachedChanges(sessionId: string | null | undefined) {
     ...refresh,
     staleTime: 15000,
   });
+}
+
+/** What a chat is watching for the person. Asked as often as the PR status beside it. */
+export function usePullWatches(sessionId: string) {
+  return useQuery({ ...api.watches.queryOptions({ sessionId }), staleTime: 5_000, refetchInterval: 20_000, retry: false });
+}
+
+export function useStopWatching(sessionId: string) {
+  const qc = useQueryClient();
+  const { queryKey } = api.watches.queryOptions({ sessionId });
+  return useMutation(api.stopWatching.mutationOptions({
+    onMutate: async ({ repo, number }) => {
+      await qc.cancelQueries({ queryKey });
+      const before = qc.getQueryData(queryKey);
+      qc.setQueryData(queryKey, watches => watches?.filter(watch => watch.repo !== repo || watch.number !== number));
+      return { before };
+    },
+    onError: (_error, _input, context) => {
+      qc.setQueryData(queryKey, context?.before);
+      toast.error('Couldn’t stop watching. Try again.');
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey }),
+  }));
 }
 
 export function usePullInbox(enabled: boolean) {

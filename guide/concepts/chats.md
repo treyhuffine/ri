@@ -183,6 +183,24 @@ On a repeat's row you can change how often it goes, pause it, open it in Schedul
 
 To see what already went by time, choose **History** at the bottom of Send later. It lists messages sent later, after a usage limit or by a schedule, newest first. Pick one to jump to it in the chat.
 
+## Have a chat watch a pull request
+
+Checks take a while, and the last step is easy to forget. Tell the chat what you want and leave:
+
+- "Watch this PR and tell me when it's ready."
+- "Watch this PR, fix failing checks and tell me when it's ready."
+- "Merge it once it's green."
+
+Ri checks GitHub from then on, through new commits and restarts. It tells you when the pull request is ready, when it's merged or closed, and when it's waiting on a person, like for a review. The agent only starts again when there's something to do that you asked for. If it doesn't get there after two tries, Ri tells you so instead of going quiet.
+
+Ready means GitHub says it can merge. Checks that haven't run or finished never count as passed. If the repository marks some checks as required, those decide. Otherwise all of them do.
+
+You stay in charge of what happens to the code. Ri shows the agent your own words each time, and watching alone never lets it change or merge anything.
+
+While a chat is watching, an eye shows beside its pull request in the top bar, with **Watching** next to it when there's room. Click it to see where the pull request stands or choose **Stop watching**. On a phone, tap the pill with the eye above the message box, then **Watching**. You can also just tell the chat to stop. Archiving the chat stops it too.
+
+This works with pull requests on GitHub, using the account signed in on your Home computer. [Code review](/docs/guides/code-review) says how to sign in.
+
 ## When a usage limit stops a chat
 
 Your engine's plan has limits, like Claude's 5-hour and weekly limits. When one stops a chat, the chat says which limit and when it resets, and by default it carries on by itself: Ri queues "Continue where you left off." for a minute after the reset. You see it waiting in the queue with its time.

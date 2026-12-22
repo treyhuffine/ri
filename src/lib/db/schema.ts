@@ -3061,6 +3061,8 @@ export interface AgentCoordinationPayload {
   contextOnly?: boolean;
   /** A heartbeat check-in's note for the main agent: it gets its own turn, and the reply is pushed. */
   checkIn?: { runId: string; at: string };
+  /** Word from a pull request watch (docs/pull-request-watch.md). It goes to the agent right away or not at all. */
+  pullWatch?: { watchId: string };
   launch?: { workspaceId: string; executionId?: string; provider?: HarnessId; model?: string; modelVariant?: string | null; effort?: typeof chatSessions.$inferSelect.effort; serviceTier?: string | null; permissionMode?: (typeof PERMISSION_MODES)[number]; taskId?: string; deviceId?: string; label?: string };
 }
 
@@ -3678,4 +3680,27 @@ export const pullRequestChats = sqliteTable('pull_request_chats', {
   index('idx_pull_request_chats_pr').on(t.repo, t.number),
   index('idx_pull_request_chats_session').on(t.sessionId),
   index('idx_pull_request_chats_result').on(t.resultId),
+]);
+
+/** A chat watching a pull request for the person (docs/pull-request-watch.md). */
+export const pullRequestWatches = sqliteTable('pull_request_watches', {
+  id: text().primaryKey(),
+  ...timestamps,
+  sessionId: text().notNull().references(() => chatSessions.id, { onDelete: 'cascade' }),
+  repo: text().notNull(),
+  number: integer().notNull(),
+  goal: text({ enum: ['ready', 'merged'] }).notNull(),
+  /** The person asked for failures to be fixed too. */
+  fix: integer({ mode: 'boolean' }).notNull(),
+  /** The person's own message that asked for this. Always quoted from there, so an agent can't word its own permission. */
+  askedEventId: text().notNull(),
+  state: text({ mode: 'json' }).$type<import('@/lib/github/watch/decide').WatchState>().notNull(),
+  nextReadAt: text().notNull(),
+  /** The last time GitHub answered. */
+  checkedAt: text().notNull(),
+  /** How it ended. Empty while it's watching. */
+  outcome: text({ enum: ['ready', 'merged', 'closed', 'stopped', 'replaced', 'chat_closed', 'lost'] }),
+}, (t) => [
+  uniqueIndex('uniq_pull_request_watches_active').on(t.sessionId, t.repo, t.number).where(sql`outcome IS NULL`),
+  index('idx_pull_request_watches_session').on(t.sessionId, t.createdAt),
 ]);

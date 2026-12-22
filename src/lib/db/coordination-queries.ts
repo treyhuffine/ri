@@ -125,7 +125,8 @@ export function humanCoordinationContext(sessionId: string, producingRunId: stri
   const assignmentPending = !producingRunId && openAgentRequestsForTarget(sessionId).some(request => request.runId && ['queued', 'running'].includes(getRun(request.runId)?.status ?? ''));
   // A check-in's note is never context for what a person just typed: it tells
   // the agent it may stay silent, and it gets a reply of its own afterwards.
-  return pendingAgentDeliveries(sessionId).filter(input => !input.payload.checkIn && !reserved.has(input.id) && !inputIsPreparing(input.id) && (input.payload.contextOnly || !assignmentPending && (!assigned || input.kind === 'message' && input.payload.relatedRequestId === assigned.id || !!input.requestId && getAgentRequest(input.requestId)?.parentRequestId === assigned.id && input.kind !== 'request')));
+  // A pull request watch's message gives way too, and looks again after.
+  return pendingAgentDeliveries(sessionId).filter(input => !input.payload.checkIn && !(input.payload.pullWatch && !input.payload.contextOnly) && !reserved.has(input.id) && !inputIsPreparing(input.id) && (input.payload.contextOnly || !assignmentPending && (!assigned || input.kind === 'message' && input.payload.relatedRequestId === assigned.id || !!input.requestId && getAgentRequest(input.requestId)?.parentRequestId === assigned.id && input.kind !== 'request')));
 }
 export function pendingAgentApprovals(sessionId: string): AgentDeliveryRecord[] {
   return getDb().select().from(deliveries).where(and(eq(deliveries.sourceSessionId, sessionId), eq(deliveries.status, 'awaiting_approval'))).orderBy(deliveries.createdAt, deliveries.id).limit(100).all();
@@ -211,7 +212,7 @@ export function persistAgentDelivery(id: string): AgentDeliveryRecord {
     const saved = getChatEventById(delivery.eventId);
     if (saved && (saved.sessionId !== delivery.targetSessionId || saved.content !== delivery.payload.prompt || (saved.senderSessionId ?? null) !== (delivery.senderKind === 'agent' ? delivery.sourceSessionId : null) || saved.role !== (delivery.senderKind === 'system' ? 'system' : 'user'))) throw new Error('The delivery event belongs to different intent.');
     insertChatEvent({ id: delivery.eventId, sessionId: delivery.targetSessionId, role: delivery.senderKind === 'system' ? 'system' : 'user', source: delivery.senderKind === 'system' ? 'error' : 'user', senderSessionId: delivery.senderKind === 'agent' ? delivery.sourceSessionId : null, content: delivery.payload.prompt, attachments: delivery.payload.attachments,
-      raw: { agentCoordination: { deliveryId: delivery.id, kind: delivery.kind, senderKind: delivery.senderKind, sourceSessionId: delivery.sourceSessionId, sourceEventId: delivery.sourceEventId, requestId: delivery.requestId, content: delivery.payload.content, directions: delivery.payload.directions, originalRequest: delivery.payload.originalRequest, relatedRequestId: delivery.payload.relatedRequestId, checkIn: delivery.payload.checkIn, lateFollowup: !!delivery.payload.relatedRequestId && !isOpenAgentRequest(getAgentRequest(delivery.payload.relatedRequestId) ?? {status: 'completed'} as AgentRequestRecord) } } }, broadcasts);
+      raw: { agentCoordination: { deliveryId: delivery.id, kind: delivery.kind, senderKind: delivery.senderKind, sourceSessionId: delivery.sourceSessionId, sourceEventId: delivery.sourceEventId, requestId: delivery.requestId, content: delivery.payload.content, directions: delivery.payload.directions, originalRequest: delivery.payload.originalRequest, relatedRequestId: delivery.payload.relatedRequestId, checkIn: delivery.payload.checkIn, pullWatch: delivery.payload.pullWatch, lateFollowup: !!delivery.payload.relatedRequestId && !isOpenAgentRequest(getAgentRequest(delivery.payload.relatedRequestId) ?? {status: 'completed'} as AgentRequestRecord) } } }, broadcasts);
     if (delivery.sourceSessionId && delivery.senderKind !== 'agent') insertChatEvent({ id: stableCoordinationId('sent', delivery.eventId), sessionId: delivery.sourceSessionId, role: 'system', source: 'system', content: CHAT_MESSAGE_SENT,
       raw: { chatMessageSent: { version: 1, targetSessionId: delivery.targetSessionId, targetEventId: delivery.eventId, preview: delivery.payload.content.slice(0, 240) } } }, broadcasts);
     updateAgentDelivery(id, { status: 'delivered', error: null, nextAttemptAt: now() });
@@ -466,8 +467,9 @@ export function unhandledAgentContinuationUpdates(requestId: string): AgentDeliv
 export function deferAgentDeliveries(sessionId: string): void {
   getDb().update(deliveries).set({ nextAttemptAt: new Date(Date.now() + 5000).toISOString() }).where(and(eq(deliveries.targetSessionId, sessionId), eq(deliveries.status, 'delivered'))).run();
 }
+/** Messages waiting for a turn. What a pull request watch told the person isn't one: it only goes along with their next message. */
 export function pendingAgentDeliveryCount(sessionId: string): number {
-  return getDb().select({ count: sql<number>`count(*)` }).from(deliveries).where(and(eq(deliveries.targetSessionId, sessionId), eq(deliveries.status, 'delivered'))).get()!.count;
+  return getDb().select({ count: sql<number>`count(*)` }).from(deliveries).where(and(eq(deliveries.targetSessionId, sessionId), eq(deliveries.status, 'delivered'), sql`json_extract(${deliveries.payload}, '$.pullWatch') IS NULL`)).get()!.count;
 }
 export function stopCoordinationRunsForChat(sessionId: string, producingRunId = coordinationProducer(sessionId)): void {
   getDb().transaction(() => {
@@ -486,6 +488,17 @@ export function isUnacceptedCoordinationRun(runId: string): boolean {
   if (assigned?.status === 'queued') return true;
   const inputs = coordinationDeliveriesForRun(runId);
   return inputs.length > 0 && inputs.every(input => input.status === 'delivered');
+}
+
+/** Everything the run was to bring was taken back before a harness had it. */
+export function isWithdrawnRun(runId: string): boolean {
+  const inputs = coordinationDeliveriesForRun(runId);
+  return inputs.length > 0 && inputs.every(input => input.status === 'cancelled' && input.payload.pullWatch);
+}
+
+/** The run is the agent's turn on a pull request watch's message. */
+export function runFromPullWatch(runId: string): boolean {
+  return getDb().select({ payload: deliveries.payload }).from(deliveries).where(eq(deliveries.acceptedByRunId, runId)).all().some(row => row.payload.pullWatch && !row.payload.contextOnly);
 }
 
 /** A sleeping device's durable input queue is busy even without a live mirror. */

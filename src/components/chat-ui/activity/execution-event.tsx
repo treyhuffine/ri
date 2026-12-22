@@ -194,7 +194,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
   const [expanded, setExpanded] = useState(false);
   const capabilities = useChatCapabilities();
   const backgroundTask = useBackgroundTaskForCall(event.source === 'tool_call' ? event.externalToolCallId : null);
-  const coordinationMessage = (event.raw as {agentCoordination?: {checkIn?: {at?: string}; deliveryId?: string; content?: string; senderKind?: string; sourceSessionId?: string; sourceEventId?: string; kind?: string; directions?: string; originalRequest?: string; relatedRequestId?: string; lateFollowup?: boolean}} | null)?.agentCoordination;
+  const coordinationMessage = (event.raw as {agentCoordination?: {checkIn?: {at?: string}; pullWatch?: {note?: boolean}; deliveryId?: string; content?: string; senderKind?: string; sourceSessionId?: string; sourceEventId?: string; kind?: string; directions?: string; originalRequest?: string; relatedRequestId?: string; lateFollowup?: boolean}} | null)?.agentCoordination;
   // A system-authored outcome retains its saved role and error source, with
   // the same provenance and full-message presentation as other received sends.
   const presentationSource = event.source === 'error' && coordinationMessage ? 'user' : event.source;
@@ -214,7 +214,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       // A check-in's note is for the main agent. What the person reads is its
       // reply, and this says why it spoke and opens what prompted it.
       if (metadata?.checkIn && sourceId) return <CheckInOrigin sessionId={sourceId} at={metadata.checkIn.at ?? event.createdAt} />;
-      const origin = metadata ? { body: metadata.content ?? event.content ?? '', originalRequest: metadata.originalRequest ?? null, label: metadata.senderKind === 'human' ? 'Shared by you' : metadata.senderKind === 'system' ? 'Ri coordination update' : metadata.kind === 'request' ? 'Request from' : metadata.kind === 'answer' ? 'Answer from' : 'Message from' }
+      const origin = metadata ? { body: metadata.content ?? event.content ?? '', originalRequest: metadata.originalRequest ?? null, label: metadata.senderKind === 'human' ? 'Shared by you' : metadata.pullWatch ? 'Pull request watch' : metadata.senderKind === 'system' ? 'Ri coordination update' : metadata.kind === 'request' ? 'Request from' : metadata.kind === 'answer' ? 'Answer from' : 'Message from' }
         : event.senderSessionId ? agentMessagePresentation(event.content ?? '', event.senderSessionId) : null;
       // A schedule's message reads as the message, with the schedule named under it.
       const content = displaySkillReferences(origin?.body ?? (event.fromSchedule ? withoutScheduleHeader(event.content ?? '') : event.content ?? ''));
@@ -250,7 +250,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
             <summary className="w-fit cursor-pointer rounded py-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Original request</summary>
             <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-5">{origin.originalRequest}</p>
           </details>}
-          {metadata?.deliveryId && sessionId && <IncomingDeliveryStatus sessionId={sessionId} deliveryId={metadata.deliveryId} />}
+          {metadata?.deliveryId && !metadata.pullWatch?.note && sessionId && <IncomingDeliveryStatus sessionId={sessionId} deliveryId={metadata.deliveryId} />}
           {voiceSent && <VoiceSentBadge />}
           {event.sentLaterAt && <SentLaterLine sendAt={event.sentLaterAt} sentAt={event.createdAt} afterLimit={event.sentAfterLimit === true} />}
           {event.fromSchedule && !origin && (

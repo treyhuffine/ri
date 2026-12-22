@@ -7,3 +7,13 @@ html:root [data-slot="status-strip"] { border: 1px solid var(--line); border-rad
 html:root .ri-button svg[data-pr-checks="passing"] { color: var(--success); }
 html:root .ri-button svg[data-pr-checks="pending"] { color: var(--warning-ink); }
 html:root .ri-button svg[data-pr-checks="failing"] { color: var(--danger); }
+
+/* Down to its icon on a narrow chat bar, the Watching button gives up padding too. */
+@container exec (max-width: 860px) {
+  html:root .ri-button[data-pull-watch] { padding-inline: 6px; }
+}
+/* At the narrowest, the PR beside it does without its arrow. */
+@container exec (max-width: 700px) {
+  html:root .ri-button:has(+ [data-pull-watch]) svg[data-pr-arrow] { display: none; }
+  html:root .ri-button[data-pull-watch] { padding-inline: 4px; }
+}

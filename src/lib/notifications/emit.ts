@@ -187,6 +187,21 @@ export async function notifyNeedsInput(args: NeedsInputArgs): Promise<void> {
   if (event) await notify(event);
 }
 
+/** What a pull request watch tells the person (src/lib/github/watch/service.ts), to send after commit. */
+export function queuePullWatchNote(args: { sessionId: string; key: string; text: string; done: boolean }): QueuedNotification | null {
+  const session = getChatSession(args.sessionId);
+  if (!session) return null;
+  const label = session.label ?? (session.executionId ? getExecution(session.executionId)?.label : null) ?? 'Pull request';
+  return queueNotification({
+    type: args.done ? 'execution.finished' : 'execution.needs_input',
+    userId: session.userId,
+    dedupeKey: `pull-watch:${args.key}`,
+    title: turnPingTitle(args.done ? 'done' : 'needs_you', label),
+    body: args.text,
+    url: `/?session=${args.sessionId}`,
+  });
+}
+
 /** The needs-input notification recorded inside a transaction, to send after commit. */
 export function queueNeedsInput(args: NeedsInputArgs): QueuedNotification | null {
   const event = needsInputNotification(args);

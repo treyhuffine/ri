@@ -24,6 +24,7 @@ interface Case {
   started?: boolean;
   prs?: boolean;
   git?: 'behind' | 'dirty' | 'pr' | 'clean';
+  watching?: boolean;
   /** What the agent's icon is made of (an emoji by default). */
   picture?: 'image' | 'emoji' | 'none';
 }
@@ -72,6 +73,12 @@ beforeAll(async () => {
         '@/hooks/use-live-background-tasks': `export const useLiveBackgroundTasks = () => ({ tasks: [], subagents: [], commands: [] });`,
         '@/hooks/use-pr-suggestions': `${read} export const usePrSuggestions = () => ({ prs: C.prs ? [{ number: 214, title: 'Retry archive reads', url: 'https://github.com/o/r/pull/214' }] : [], link(pr) { window.__events.push(['link', pr.number]); }, dismiss() {}, pending: false, error: null });`,
         '@/hooks/use-devices': `export const useRunsOnSeveralDevices = () => false; export const useDevice = () => null; export const useDevices = () => ({ data: [] }); export const useThisDevice = () => null;`,
+        '@/hooks/use-code-review': `${read}
+          import { useState } from 'react';
+          const watch = { id: 'w', repo: 'o/r', number: 402, goal: 'merged', fix: true, stage: 'waiting', names: [], outcome: null, unreadable: null, checkedAt: new Date(Date.now() - 120_000).toISOString() };
+          let stopped = false; const listeners = new Set();
+          export const usePullWatches = () => { const [, draw] = useState(0); listeners.add(() => draw(n => n + 1)); return { data: C.watching && !stopped ? [watch] : [] }; };
+          export const useStopWatching = () => ({ mutate(input) { window.__events.push(['stop', input]); stopped = true; for (const draw of listeners) draw(); } });`,
         '@/hooks/use-execution-actions': `${read}
           const STATES = { behind: { kind: 'behindBase', behind: 57 }, dirty: { kind: 'dirty', staged: 1, unstaged: 2, untracked: 0 }, clean: { kind: 'cleanNoBranch' }, pr: { kind: 'prOpenInSync', prNumber: 402, prUrl: '#', signal: 'changesRequested' } };
           const pr = C.git === 'pr' ? { number: 402, url: '#', closed: false } : null;
@@ -123,7 +130,22 @@ async function measure(page: Page) {
   }, TITLE);
 }
 
-const BUSIEST = { live: true, background: true, started: true, prs: true, git: 'pr' } as const;
+const BUSIEST = { live: true, background: true, started: true, prs: true, git: 'pr', watching: true } as const;
+
+describe('a pull request being watched', () => {
+  it.each([{ width: 1512, git: 'pr' }, { width: 900, git: 'pr' }, { width: 1512, git: 'clean' }] as Case[])('says so beside its PR, and can be stopped there (%o)', async (c) => {
+    const page = await open({ ...c, watching: true });
+    try {
+      const chip = page.getByRole('button', { name: 'Watching #402' });
+      await chip.click();
+      const menu = page.getByRole('menu');
+      expect(await menu.innerText()).toMatch(/o\/r#402\s+Until it’s merged, fixing what fails\s+Waiting on GitHub · Checked 2m ago\s+Stop watching/);
+      await page.getByRole('menuitem', { name: 'Stop watching' }).click();
+      await chip.waitFor({ state: 'detached' });
+      expect(await page.evaluate(() => (window as unknown as { __events: unknown[] }).__events)).toEqual([['stop', { sessionId: 'chat-1', repo: 'o/r', number: 402 }]]);
+    } finally { await page.close(); }
+  });
+});
 
 describe('the chat bar on a desktop', () => {
   it.each([1512, 1256, 1120, 1000, 900, 860, 760, 700, 640])('fits everything a chat can have, side by side, in a %i px pane', async (width) => {

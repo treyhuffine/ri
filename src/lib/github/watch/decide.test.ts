@@ -1,0 +1,390 @@
+import { describe, expect, it } from 'vitest';
+import type { Pull, PullGate } from '../review/types';
+import { decide, missRead, nextRead, stopped, withdraw, FAILURE_WAIT_MS, FRESH_MS, LEFT_RUNNING_MS, MAX_ASKS, MAX_WAKES, OVERDUE_MS, SETTLE_MS, type Decision, type Facts, type WatchGoal, type WatchState } from './decide';
+
+type CheckState = PullGate['checks'][number]['state'];
+const T0 = Date.parse('2026-01-05T09:00:00Z');
+const check = (name: string, state: CheckState, extra: Partial<PullGate['checks'][number]> = {}) => ({ id: `${name}-1`, name, state, required: false, url: null, ...extra });
+
+function pull(gate: Partial<PullGate> | null = {}, extra: Partial<Pull> = {}): Pull {
+  return {
+    url: 'https://github.com/acme/site/pull/7', repo: 'acme/site', number: 7, title: 'Add search', author: 'sam', updatedAt: '', state: 'OPEN', draft: false,
+    head: 'search', base: 'main', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), additions: 1, deletions: 1, decision: null, checks: null,
+    nodeId: 'n', body: '', createdAt: '', labels: [], reviewers: [], runs: [], mergeable: 'MERGEABLE', mergeMethods: ['squash'], canUpdate: true, changedFiles: 1,
+    ...(gate ? { gate: { checks: [check('test', 'passed')], holds: [], running: false, unlisted: false, mergeState: 'CLEAN', autoMerge: false, ...gate } } : {}),
+    ...extra,
+  };
+}
+
+/** Plays a watch forward, one read at a time. */
+function play(goal: WatchGoal, fix: boolean) {
+  let state: WatchState | null = null;
+  let now = T0, sent = 0;
+  return {
+    get state() { return state!; },
+    set state(next) { state = next; },
+    later(ms: number) { now += ms; return this; },
+    see(p: Pull, facts: Partial<Facts> = {}): Decision {
+      const decision = decide({ goal, fix }, state, { pull: p, chat: 'idle', wake: 'taken', now, id: `message-${++sent}`, ...facts });
+      state = decision.state;
+      return decision;
+    },
+  };
+}
+const PUSHED = { headSha: 'c'.repeat(40) };
+const FAILING = pull({ checks: [check('test', 'failed'), check('lint', 'passed')], mergeState: 'UNSTABLE' });
+
+describe('where a pull request stands', () => {
+  const stage = (p: Pull, wait = 0) => {
+    const watch = play('ready', false);
+    watch.see(p);
+    return watch.later(wait).see(p).state.reading.stage;
+  };
+  it.each<[string, Pull, string]>([
+    ['everything passed', pull(), 'ready'],
+    ['a check still running', pull({ checks: [check('test', 'passed'), check('lint', 'pending')] }), 'waiting'],
+    ['a workflow that has not made its next job yet', pull({ running: true }), 'waiting'],
+    ['no checks yet', pull({ checks: [] }), 'waiting'],
+    ['checks that belong to another commit', pull(null), 'waiting'],
+    ['more checks than were read', pull({ unlisted: true }), 'waiting'],
+    ['mergeability still being worked out', pull({ mergeState: 'UNKNOWN' }), 'waiting'],
+    ['auto-merge on', pull({ autoMerge: true }), 'waiting'],
+    ['a merge conflict, which stops workflows from running at all', pull({ checks: [], mergeState: 'DIRTY' }), 'conflict'],
+    ['a workflow waiting for approval beside a passed check', pull({ holds: ['CI'] }), 'approval'],
+    ['a draft', pull({}, { draft: true }), 'draft'],
+    ['a review still needed', pull({ mergeState: 'BLOCKED' }, { decision: 'review_required' }), 'review'],
+    ['changes requested, even where GitHub would merge it', pull({}, { decision: 'changes_requested' }), 'changes'],
+    ['a branch that must be updated first', pull({ mergeState: 'BEHIND' }), 'behind'],
+    ['merged', pull({}, { state: 'MERGED' }), 'merged'],
+    ['closed', pull({}, { state: 'CLOSED' }), 'closed'],
+  ])('%s', (_name, p, expected) => { expect(stage(p)).toBe(expected); });
+
+  it('lets required checks decide, whatever the others do', () => {
+    const required = check('test', 'passed', { required: true });
+    expect(stage(pull({ checks: [required, check('preview', 'failed')], mergeState: 'UNSTABLE' }))).toBe('ready');
+    expect(stage(pull({ checks: [required, check('preview', 'pending')], running: true, mergeState: 'UNSTABLE' }))).toBe('ready');
+    expect(stage(pull({ checks: [required], holds: ['Docs'], mergeState: 'CLEAN' }))).toBe('ready');
+    expect(stage(pull({ checks: [check('preview', 'passed'), { ...required, state: 'failed' }], mergeState: 'BLOCKED' }))).toBe('failed');
+  });
+  it('waits for a required check that has not reported, then says GitHub blocks it', () => {
+    const p = pull({ checks: [check('test', 'passed', { required: true })], mergeState: 'BLOCKED' });
+    expect(stage(p)).toBe('waiting');
+    expect(stage(p, OVERDUE_MS)).toBe('blocked');
+    expect(stage(pull({ ...p.gate, running: true }), OVERDUE_MS)).toBe('waiting');
+  });
+  it('says no checks ran only after a while, and never counts it as a pass', () => {
+    expect(stage(pull({ checks: [] }), OVERDUE_MS - 1)).toBe('waiting');
+    expect(stage(pull({ checks: [] }), OVERDUE_MS)).toBe('no_checks');
+  });
+});
+
+it('gives a new commit its own time to report checks', () => {
+  const watch = play('ready', false);
+  watch.see(pull({ checks: [] }));
+  const pushed = pull({ checks: [] }, PUSHED);
+  expect(watch.later(OVERDUE_MS).see(pushed).act).toBeNull();
+  expect(watch.later(OVERDUE_MS).see(pushed).act).toEqual({ do: 'tell', why: 'person' });
+});
+
+describe('telling the person when it is ready', () => {
+  it('tells them once it is, without waking the agent', () => {
+    const watch = play('ready', false);
+    expect(watch.see(pull({ checks: [check('test', 'pending')] })).act).toBeNull();
+    expect(watch.see(pull()).act).toEqual({ do: 'end', outcome: 'ready' });
+  });
+  it('says once that a review is needed, then that it is ready', () => {
+    const watch = play('ready', true);
+    const waiting = pull({ mergeState: 'BLOCKED' }, { decision: 'review_required' });
+    expect(watch.see(waiting).act).toEqual({ do: 'tell', why: 'person' });
+    expect(watch.later(3600_000).see(waiting).act).toBeNull();
+    expect(watch.see(pull({}, { decision: 'approved' })).act).toEqual({ do: 'end', outcome: 'ready' });
+  });
+  it('tells them about a failure they did not ask to have fixed', () => {
+    expect(play('ready', false).see(FAILING).act).toEqual({ do: 'tell', why: 'person' });
+    // Asking for a merge isn't asking for fixes.
+    expect(play('merged', false).see(FAILING).act).toEqual({ do: 'tell', why: 'person' });
+  });
+  it('never asks the agent to approve a held workflow', () => {
+    const watch = play('merged', true);
+    expect(watch.see(pull({ holds: ['CI'] })).act).toEqual({ do: 'tell', why: 'person' });
+    expect(watch.see(pull({ holds: ['CI', 'Docs'] })).act).toBeNull();
+  });
+});
+
+describe('giving the agent work', () => {
+  it('gives it the failures together', () => {
+    const watch = play('ready', true);
+    const partly = pull({ checks: [check('lint', 'failed'), check('test', 'pending')] });
+    expect(watch.see(partly).act).toBeNull();
+    expect(watch.later(60_000).see(pull({ checks: [check('lint', 'failed'), check('test', 'failed')] })).act).toEqual({ do: 'wake', again: false });
+    expect(watch.state.reading.names).toEqual(['lint', 'test']);
+  });
+  it('does not wait forever for a check that never finishes', () => {
+    const watch = play('ready', true);
+    const partly = pull({ checks: [check('lint', 'failed'), check('slow', 'pending')] });
+    watch.see(partly);
+    expect(watch.later(FAILURE_WAIT_MS).see(partly).act).toEqual({ do: 'wake', again: false });
+  });
+  it('drops a queued message once a push makes it old', () => {
+    const watch = play('ready', true);
+    watch.see(FAILING);
+    const after = watch.see(pull({ checks: [check('test', 'pending', { id: 'test-2' })] }, PUSHED), { wake: 'queued' });
+    expect(after).toMatchObject({ drop: 'message-1', act: null, state: { wake: null, wakes: 0, head: PUSHED.headSha, told: [], asked: {} } });
+  });
+  it('replaces a queued message when more checks fail', () => {
+    const watch = play('ready', true);
+    watch.see(FAILING);
+    const after = watch.see(pull({ checks: [check('test', 'failed'), check('lint', 'failed')] }), { wake: 'queued' });
+    expect(after).toMatchObject({ drop: 'message-1', act: { do: 'wake', again: false }, state: { wakes: 1, wake: { deliveryId: 'message-2' } } });
+  });
+  it('does not count a message the agent never got', () => {
+    const watch = play('merged', true);
+    expect(watch.see(pull()).act).toEqual({ do: 'wake', again: false });
+    watch.see(pull({ checks: [check('test', 'pending', { id: 'test-2' })] }), { wake: 'queued' });
+    expect(watch.see(pull()).act).toEqual({ do: 'wake', again: false });
+    expect(watch.state.wakes).toBe(1);
+  });
+  it('holds a message until the chat is free, then looks again', () => {
+    const watch = play('ready', true);
+    expect(watch.see(FAILING, { chat: 'busy' })).toMatchObject({ act: null, state: { owed: true, wake: null, wakes: 0 } });
+    // The agent fixed it in the turn it was already in, so there's nothing left to say.
+    expect(watch.see(pull({ checks: [check('test', 'pending')] }, PUSHED))).toMatchObject({ act: null, state: { owed: false } });
+    watch.see(FAILING, { chat: 'busy' });
+    expect(watch.see(FAILING)).toMatchObject({ act: { do: 'wake', again: false }, state: { owed: false } });
+  });
+  it('tells the person at once, even while the chat is busy', () => {
+    expect(play('ready', false).see(FAILING, { chat: 'busy' }).act).toEqual({ do: 'tell', why: 'person' });
+    expect(play('ready', false).see(pull(), { chat: 'busy' }).act).toEqual({ do: 'end', outcome: 'ready' });
+  });
+  it('takes back a message the chat could not take, and never forever', () => {
+    const watch = play('ready', true);
+    watch.see(FAILING);
+    watch.state = withdraw(watch.state, false);
+    expect(watch.state).toMatchObject({ owed: true, wake: null, wakes: 0 });
+    // From here each one was already in the chat when it couldn't be taken.
+    const acts = Array.from({ length: MAX_ASKS + 2 }, () => {
+      const { act } = watch.see(FAILING);
+      if (act?.do === 'wake') watch.state = withdraw(watch.state, true);
+      return act;
+    });
+    expect(acts).toEqual([{ do: 'wake', again: false }, { do: 'wake', again: true }, { do: 'tell', why: 'stuck' }, null]);
+  });
+  it('leaves it alone when a person stops the turn, until something changes', () => {
+    const watch = play('ready', true);
+    watch.see(FAILING);
+    watch.state = stopped(watch.state);
+    expect(watch.later(86_400_000).see(FAILING).act).toBeNull();
+    expect(watch.see(pull(FAILING.gate, PUSHED)).act).toEqual({ do: 'wake', again: false });
+    // Stopping a turn the watch has no part in changes nothing.
+    const quiet = play('ready', true).see(pull({ checks: [check('test', 'pending')] })).state;
+    expect(stopped(quiet)).toBe(quiet);
+  });
+  it('counts a check that ran again and failed again as news', () => {
+    const watch = play('ready', true);
+    watch.see(FAILING);
+    const rerun = pull({ checks: [check('test', 'failed', { id: 'test-2' }), check('lint', 'passed')] });
+    expect(watch.see(rerun).act).toEqual({ do: 'wake', again: false });
+  });
+});
+
+describe('when the turn ends and it is still not done', () => {
+  /** Checks pass, the agent is told to merge, and its turn ends with the pull request open. */
+  function unmerged() {
+    const watch = play('merged', false);
+    watch.see(pull({ checks: [check('test', 'pending')] }));
+    expect(watch.see(pull()).act).toEqual({ do: 'wake', again: false });
+    // Still on its way, however quiet the chat is.
+    for (let i = 0; i < 3; i++) expect(watch.later(SETTLE_MS).see(pull(), { wake: 'queued' }).act).toBeNull();
+    // However long its turn takes, it's the agent's until the turn ends.
+    for (let i = 0; i < 3; i++) expect(watch.later(600_000).see(pull(), { chat: 'busy' }).act).toBeNull();
+    return watch;
+  }
+  it('asks once more, then tells the person, then stays quiet', () => {
+    const watch = unmerged();
+    for (const act of [{ do: 'wake', again: true }, { do: 'tell', why: 'stuck' }, null]) {
+      expect(watch.see(pull()).act).toBeNull();
+      expect(watch.later(SETTLE_MS - 1).see(pull()).act).toBeNull();
+      expect(watch.later(1).see(pull()).act).toEqual(act);
+    }
+    expect(watch.later(86_400_000).see(pull()).act).toBeNull();
+    expect(watch.see(pull({}, { state: 'MERGED' })).act).toEqual({ do: 'end', outcome: 'merged' });
+  });
+  it('leaves it with the person when the agent asked them', () => {
+    const watch = unmerged();
+    expect(watch.see(pull(), { chat: 'asked_person' }).act).toBeNull();
+    expect(watch.later(86_400_000).see(pull()).act).toBeNull();
+  });
+  it('lets work in progress finish first', () => {
+    const watch = unmerged();
+    watch.see(pull());
+    expect(watch.later(SETTLE_MS).see(pull({ checks: [check('test', 'pending', { id: 'test-2' })] })).act).toBeNull();
+    // It ran the checks again instead of merging. That was its first go at it.
+    expect(watch.later(SETTLE_MS).see(pull()).act).toEqual({ do: 'wake', again: true });
+  });
+  it('gives a command it left running time to finish, but not forever', () => {
+    const watch = unmerged();
+    watch.see(pull(), { chat: 'left_running' });
+    expect(watch.later(LEFT_RUNNING_MS - 1).see(pull(), { chat: 'left_running' }).act).toBeNull();
+    expect(watch.later(1).see(pull(), { chat: 'left_running' }).act).toEqual({ do: 'wake', again: true });
+  });
+  it('treats auto-merge as under way', () => {
+    const watch = unmerged();
+    expect(watch.later(SETTLE_MS).see(pull({ autoMerge: true })).act).toBeNull();
+    expect(watch.later(86_400_000).see(pull({ autoMerge: true })).act).toBeNull();
+  });
+});
+
+it('stops asking after enough messages and tells the person', () => {
+  const watch = play('ready', true);
+  const acts = Array.from({ length: MAX_WAKES + 2 }, (_, push) => watch.later(60_000).see(pull(FAILING.gate, { headSha: String(push).repeat(40) })).act);
+  expect(acts.slice(0, MAX_WAKES)).toEqual(Array(MAX_WAKES).fill({ do: 'wake', again: false }));
+  expect(acts.slice(MAX_WAKES)).toEqual(Array(2).fill({ do: 'tell', why: 'limit' }));
+  // It still watches, so the person hears when it's ready.
+  expect(watch.see(pull({}, PUSHED)).act).toEqual({ do: 'end', outcome: 'ready' });
+});
+
+describe('reads that fail', () => {
+  const start = () => play('ready', true).see(FAILING).state;
+  const fail = (state: WatchState, kind: 'signed_out' | 'missing' | 'rate_limit' | 'other', times: number, every: number) =>
+    Array.from({ length: times }, (_, i) => { const result = missRead(state, kind, T0 + i * every); state = result.state; return result.act; });
+  it('changes nothing it knew', () => {
+    const before = start();
+    const { state } = missRead(before, 'other', T0);
+    expect({ ...state, missed: null }).toEqual(before);
+  });
+  it('waits out a passing failure for an hour before saying so, once', () => {
+    expect(fail(start(), 'other', 5, 20 * 60_000)).toEqual([null, null, null, 'tell', null]);
+  });
+  it('asks for a sign-in at once and keeps trying', () => {
+    expect(fail(start(), 'signed_out', 4, 60_000)).toEqual([null, 'tell', null, null]);
+  });
+  it('gives up on a pull request it can no longer find, but not over one bad answer', () => {
+    expect(fail(start(), 'missing', 3, 60_000)).toEqual([null, null, 'lost']);
+    const { state } = missRead(missRead(start(), 'other', T0).state, 'other', T0);
+    expect(fail(state, 'missing', 2, 60_000)).toEqual([null, null]);
+  });
+  it('backs off, and further for a rate limit', () => {
+    const waits = (kind: 'other' | 'rate_limit') => {
+      let state = start();
+      return Array.from({ length: 7 }, () => { state = missRead(state, kind, T0).state; return (Date.parse(nextRead(state, T0)) - T0) / 60_000; });
+    };
+    expect(waits('other')).toEqual([1, 2, 4, 8, 15, 15, 15]);
+    expect(waits('rate_limit')).toEqual([10, 10, 10, 10, 15, 15, 15]);
+  });
+});
+
+it('looks less often the longer nothing changes', () => {
+  const watch = play('ready', false);
+  const wait = (after: number) => (Date.parse(nextRead(watch.later(after).see(pull({ checks: [check('test', 'pending')] })).state, T0 + after)) - T0 - after) / 1000;
+  expect(wait(0)).toBe(30);
+  const late = play('ready', false);
+  late.see(pull({ checks: [check('test', 'pending')] }));
+  const day = 86_400_000;
+  expect((Date.parse(nextRead(late.later(day).see(pull({ checks: [check('test', 'pending')] })).state, T0 + day)) - T0 - day) / 60_000).toBe(10);
+});
+it('looks again right after a turn, however long nothing changed before it', () => {
+  const watch = play('merged', false);
+  watch.see(pull());
+  const turn = 5 * 3_600_000;
+  const { state } = watch.later(turn).see(pull());
+  expect(Date.parse(nextRead(state, T0 + turn)) - T0 - turn).toBe(SETTLE_MS);
+});
+
+/**
+ * Random orders of pushes, check results, approvals, busy chats and agents
+ * that do the work, half of it or none of it. Whatever happens, what is said
+ * is true when it's said, nothing loops, and nobody is left waiting.
+ */
+describe('in any order', () => {
+  function random(seed: number) {
+    let x = seed * 2654435761 >>> 0;
+    return (below: number) => { x = (Math.imul(x ^ (x >>> 15), 2246822519) + 0x9e3779b9) >>> 0; return ((x ^ (x >>> 13)) >>> 0) % below; };
+  }
+  it.each(Array.from({ length: 400 }, (_, seed) => seed))('seed %i', seed => {
+    const roll = random(seed + 1);
+    const goal: WatchGoal = roll(2) ? 'merged' : 'ready';
+    const fix = !!roll(2);
+    let head = 0, run = 0, now = T0;
+    let world = { test: 'pending' as CheckState, lint: 'pending' as CheckState, ids: { test: 0, lint: 0 }, state: 'OPEN' as Pull['state'], held: false, review: !!roll(3) };
+    const push = () => { head++; world = { ...world, test: 'pending', lint: 'pending', ids: { test: ++run, lint: ++run }, held: !roll(6) }; };
+    const see = (): Pull => {
+      const red = world.test === 'failed' || world.lint === 'failed';
+      return pull({ checks: [check('test', world.test, { id: `t${world.ids.test}` }), check('lint', world.lint, { id: `l${world.ids.lint}` })], holds: world.held ? ['CI'] : [],
+        mergeState: world.review ? 'BLOCKED' : red ? 'UNSTABLE' : 'CLEAN' }, { headSha: String(head).padStart(40, '0'), state: world.state, decision: world.review ? 'review_required' : null });
+    };
+    const green = () => world.test === 'passed' && world.lint === 'passed' && !world.held && !world.review && world.state === 'OPEN';
+    let state: WatchState | null = null;
+    let ended: string | null = null;
+    interface Mail { head: number; key: string; at: number }
+    let mail = null as Mail | null;
+    let working = null as Mail | null;
+    let chat = 'idle' as Facts['chat'];
+    const heard = new Map<string, number>();
+    const informed = new Set<string>();
+    let messages = 0, sent = 0;
+
+    const look = () => {
+      if (ended) return;
+      const decision = decide({ goal, fix }, state, { pull: see(), chat, wake: mail ? 'queued' : 'taken', now, id: `m${++sent}` });
+      // A restart keeps only what was written down.
+      state = JSON.parse(JSON.stringify(decision.state)) as WatchState;
+      if (decision.drop) mail = null;
+      if (state.owed) expect(chat).toBe('busy');
+      const key = state.reading.key;
+      if (decision.act?.do === 'end') {
+        ended = decision.act.outcome;
+        if (ended === 'ready') expect(green()).toBe(true);
+        if (ended === 'merged') expect(world.state).toBe('MERGED');
+        mail = null;
+      } else if (decision.act?.do === 'tell') {
+        expect(informed.has(key)).toBe(false);
+        informed.add(key);
+      } else if (decision.act?.do === 'wake') {
+        expect(mail).toBeNull();
+        if (state.reading.stage === 'ready') { expect(green()).toBe(true); expect(goal).toBe('merged'); }
+        else expect(fix).toBe(true);
+        mail = { head, key, at: now };
+      }
+    };
+    const deliver = () => {
+      if (!mail) return;
+      // It goes now or not at all, so what it says was read moments ago.
+      if (chat === 'busy' || now - mail.at > FRESH_MS) { state = withdraw(state!, false); mail = null; return; }
+      if (now === mail.at) expect(mail.head).toBe(head);
+      expect(mail.key).toBe(state!.reading.key);
+      heard.set(mail.key, (heard.get(mail.key) ?? 0) + 1);
+      messages++;
+      working = mail; mail = null; chat = 'busy';
+    };
+    const finishTurn = () => {
+      if (chat !== 'busy') { chat = 'busy'; return; }
+      if (working && roll(3) === 0) { if (working.key.startsWith('ready')) { if (green()) world.state = 'MERGED'; } else push(); }
+      if (working && !roll(6)) state = stopped(state!);
+      chat = working && !roll(6) ? 'asked_person' : roll(6) ? 'idle' : 'left_running';
+      working = null;
+    };
+    const steps = [
+      () => push(),
+      () => { if (world.test === 'pending' && !world.held) world.test = roll(3) ? 'passed' : 'failed'; },
+      () => { if (world.lint === 'pending' && !world.held) world.lint = roll(3) ? 'passed' : 'failed'; },
+      () => { world.test = 'pending'; world.ids.test = ++run; },
+      () => { world.held = false; },
+      () => { world.review = !roll(4); },
+      look, look, deliver, deliver, finishTurn, finishTurn,
+    ];
+    for (let i = 0; i < 80 && !ended; i++) { now += roll(4) * 45_000; steps[roll(steps.length)](); }
+
+    // Then the world stands still, and the watch has to come to rest.
+    if (world.test === 'pending') world.test = 'passed';
+    if (world.lint === 'pending') world.lint = roll(2) ? 'passed' : 'failed';
+    for (let i = 0; i < 12 * MAX_WAKES && !ended; i++) { now += SETTLE_MS; look(); deliver(); if (chat === 'busy') { chat = 'idle'; working = null; } }
+    const settled = state as WatchState | null;
+    if (!ended) {
+      expect(mail).toBeNull();
+      // Nobody is left waiting: the person knows where it stands.
+      expect(settled!.told).toContain(settled!.reading.key);
+    }
+    expect(Math.max(0, ...heard.values())).toBeLessThanOrEqual(MAX_ASKS);
+    expect(messages).toBeLessThanOrEqual(MAX_WAKES);
+  });
+});
