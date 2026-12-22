@@ -13,7 +13,7 @@
  */
 
 import type { RunRecord } from '@/db/types';
-import { bumpSessionOutcome, getRun, markRunCompleted, markRunFailed, setTriggerLastRun, settleAgentRequestsForRun, hasAgentApprovalForRun } from '@/lib/db/queries';
+import { bumpSessionOutcome, getRun, isWithdrawnRun, markRunCancelled, markRunCompleted, markRunFailed, setTriggerLastRun, settleAgentRequestsForRun, hasAgentApprovalForRun } from '@/lib/db/queries';
 import { queueRunTerminal, queueNeedsInput } from '@/lib/notifications/emit';
 import { RESERVED_TRIGGER_IDS } from '@/lib/triggers/reserved';
 import { settleHeartbeatRun } from '@/lib/heartbeat/settle';
@@ -34,6 +34,8 @@ export function finishRunInTransaction(runId: string, outcome: RunOutcome, after
   // The run's telemetry window closes with its turn.
   if (chatSessionId) endRun(runId, chatSessionId);
   if (before.status !== 'queued' && before.status !== 'running') return before;
+  // Ri took its message back before the agent had it, so nothing ran and nothing failed.
+  if (!outcome.ok && isWithdrawnRun(runId)) return markRunCancelled(runId, outcome.errorMessage);
 
   if (outcome.ok && !outcome.stopped && before.triggerId && hasAgentApprovalForRun(runId)) {
     outcome = { ok: false, errorCode: 'coordination_approval_required', errorMessage: 'This scheduled job could not complete because a message is waiting for your approval. Open its chat to approve or decline the send.' };

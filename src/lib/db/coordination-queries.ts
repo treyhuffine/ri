@@ -13,7 +13,7 @@ import { coordinationProducer } from '@/lib/coordination/run-context';
 import { stableCoordinationId } from '@/lib/coordination/ids';
 import { AGENT_RESPONSE_INSTRUCTIONS, AGENT_BLOCKED_INSTRUCTIONS, CHAT_MESSAGE_SENT } from '@/lib/sessions/chat-message';
 import { isProgressNote } from '@/lib/executions/progress-note';
-import { createRun, getChatSession, getChatEventById, getRun, getRunForSourceEvent, getSendForEvent, insertChatEvent, updateRun, WAITING_FOR_COORDINATION } from './queries';
+import { createRun, getChatSession, getChatEventById, getPullWatch, getRun, getRunForSourceEvent, getSendForEvent, insertChatEvent, updateRun, WAITING_FOR_COORDINATION } from './queries';
 
 const OPEN = ['queued', 'working', 'waiting'] as const;
 const TERMINAL = ['completed', 'failed', 'cancelled'];
@@ -496,9 +496,10 @@ export function isWithdrawnRun(runId: string): boolean {
   return inputs.length > 0 && inputs.every(input => input.status === 'cancelled' && input.payload.pullWatch);
 }
 
-/** The run is the agent's turn on a pull request watch's message. */
+/** The run is the agent's turn on a message from a pull request watch, and that watch tells the person how it turns out. One that was called off doesn't. */
 export function runFromPullWatch(runId: string): boolean {
-  return getDb().select({ payload: deliveries.payload }).from(deliveries).where(eq(deliveries.acceptedByRunId, runId)).all().some(row => row.payload.pullWatch && !row.payload.contextOnly);
+  return getDb().select({ payload: deliveries.payload }).from(deliveries).where(eq(deliveries.acceptedByRunId, runId)).all()
+    .some(({ payload }) => payload.pullWatch && !payload.contextOnly && !['stopped', 'replaced'].includes(getPullWatch(payload.pullWatch.watchId)?.outcome ?? ''));
 }
 
 /** A sleeping device's durable input queue is busy even without a live mirror. */

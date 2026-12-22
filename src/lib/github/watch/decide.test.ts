@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Pull, PullGate } from '../review/types';
-import { decide, given, missRead, nextRead, stopped, withdraw, FAILURE_WAIT_MS, FRESH_MS, LEFT_RUNNING_MS, MAX_ASKS, MAX_WAKES, OVERDUE_MS, SETTLE_MS, type Decision, type Facts, type WatchGoal, type WatchState } from './decide';
+import { decide, given, leftWithPerson, missRead, nextRead, stopped, withdraw, FAILURE_WAIT_MS, FRESH_MS, LEFT_RUNNING_MS, MAX_ASKS, MAX_WAKES, OVERDUE_MS, SETTLE_MS, SLOW_MS, type Decision, type Facts, type WatchGoal, type WatchState } from './decide';
 
 type CheckState = PullGate['checks'][number]['state'];
 const T0 = Date.parse('2026-01-05T09:00:00Z');
@@ -76,6 +76,69 @@ describe('where a pull request stands', () => {
     expect(stage(pull({ checks: [] }), OVERDUE_MS - 1)).toBe('waiting');
     expect(stage(pull({ checks: [] }), OVERDUE_MS)).toBe('no_checks');
   });
+});
+
+describe('while GitHub works out again whether it merges', () => {
+  const recheck = (p: Pull) => ({ ...p, mergeable: 'UNKNOWN', gate: { ...p.gate!, mergeState: 'UNKNOWN' } }) as Pull;
+  const REVIEW = pull({ mergeState: 'BLOCKED' }, { decision: 'review_required' });
+  it.each<[string, Pull]>([
+    ['ready', pull()], ['behind', pull({ mergeState: 'BEHIND' })], ['review', REVIEW], ['conflict', pull({ mergeState: 'DIRTY' })],
+    ['conflict', pull({ checks: [], mergeState: 'DIRTY' })],
+    ['approval', pull({ checks: [check('test', 'passed', { required: true })], holds: ['Docs'], mergeState: 'BLOCKED' })],
+  ])('what it last said stands: %s', (stage, p) => {
+    const watch = play('merged', true);
+    const { state } = watch.see(p);
+    expect(watch.later(OVERDUE_MS).see(recheck(p))).toMatchObject({ act: null, drop: null, state: { reading: state.reading, wake: state.wake } });
+    expect(state.reading.stage).toBe(stage);
+  });
+  it('so does that no checks have run, which needs a real answer the first time', () => {
+    const none = pull({ checks: [] });
+    const watch = play('ready', false);
+    watch.see(none);
+    expect(watch.later(OVERDUE_MS).see(recheck(none)).act).toBeNull();
+    expect(watch.see(none).act).toEqual({ do: 'tell', why: 'person' });
+    expect(watch.see(recheck(none)).state.reading.stage).toBe('no_checks');
+  });
+  it('never takes that for a pass on its own, or once something else changed', () => {
+    const stage = (first: Pull | null, then: Pull) => { const watch = play('merged', false); if (first) watch.see(first); return watch.later(OVERDUE_MS).see(recheck(then)).state.reading.stage; };
+    expect(stage(null, pull())).toBe('waiting');
+    expect(stage(FAILING, pull())).toBe('waiting');
+    expect(stage(pull(), pull({}, PUSHED))).toBe('waiting');
+    expect(stage(pull(), pull({ checks: [check('test', 'pending')] }))).toBe('waiting');
+    expect(stage(REVIEW, pull({}, { decision: 'approved' }))).toBe('waiting');
+    expect(stage(pull(), FAILING)).toBe('failed');
+  });
+  it('the agent’s question still waits for its answer', () => {
+    const watch = play('merged', false);
+    expect(watch.see(pull()).act).toEqual({ do: 'wake', again: false });
+    watch.later(SETTLE_MS).see(pull(), { chat: 'asked_person' });
+    watch.later(SETTLE_MS).see(recheck(pull()), { chat: 'asked_person' });
+    for (let i = 0; i < 3; i++) expect(watch.later(SETTLE_MS).see(pull(), { chat: 'asked_person' }).act).toBeNull();
+  });
+  it('a Stop still counts', () => {
+    const watch = play('merged', false);
+    watch.see(pull());
+    watch.later(SETTLE_MS).see(recheck(pull()), { chat: 'busy' });
+    watch.state = stopped(watch.state);
+    expect(watch.later(SETTLE_MS).see(pull()).act).toEqual({ do: 'tell', why: 'stopped' });
+  });
+  it('the agent isn’t started until GitHub has answered, and the wait before that counts', () => {
+    const watch = play('merged', false);
+    watch.see(pull());
+    watch.later(SETTLE_MS).see(recheck(pull()));
+    for (let i = 0; i < 3; i++) expect(watch.later(SETTLE_MS).see(recheck(pull())).act).toBeNull();
+    expect(watch.see(pull()).act).toEqual({ do: 'wake', again: true });
+  });
+});
+
+it('says once that checks are still unfinished after a long time, and keeps watching', () => {
+  const watch = play('ready', true);
+  const slow = pull({ checks: [check('test', 'passed'), check('e2e', 'pending')] });
+  watch.see(slow);
+  expect(watch.later(SLOW_MS - 1).see(slow).act).toBeNull();
+  expect(watch.later(1).see(slow)).toMatchObject({ act: { do: 'tell', why: 'slow' }, state: { reading: { stage: 'waiting', names: ['e2e'] } } });
+  expect(watch.later(86_400_000).see(slow).act).toBeNull();
+  expect(watch.see(pull()).act).toEqual({ do: 'end', outcome: 'ready' });
 });
 
 it('gives a new commit its own time to report checks', () => {
@@ -251,9 +314,34 @@ describe('when the turn ends and it is still not done', () => {
   it('lets work in progress finish first', () => {
     const watch = unmerged();
     watch.see(pull());
-    expect(watch.later(SETTLE_MS).see(pull({ checks: [check('test', 'pending', { id: 'test-2' })] })).act).toBeNull();
+    const again = pull({ checks: [check('test', 'pending', { id: 'test-2' })] });
+    expect(watch.later(SETTLE_MS).see(again).act).toBeNull();
     // It ran the checks again instead of merging. That was its first go at it.
+    expect(watch.later(SETTLE_MS).see(pull()).act).toBeNull();
     expect(watch.later(SETTLE_MS).see(pull()).act).toEqual({ do: 'wake', again: true });
+  });
+  it('still has it when a check starts late on the same commit', () => {
+    const late = pull({ checks: [check('test', 'passed'), check('labels', 'pending')] });
+    // The person still owes it an answer.
+    const asked = unmerged();
+    asked.see(pull(), { chat: 'asked_person' });
+    expect(asked.later(SETTLE_MS).see(late, { chat: 'asked_person' }).act).toBeNull();
+    for (let i = 0; i < 3; i++) expect(asked.later(SETTLE_MS).see(pull(), { chat: 'asked_person' }).act).toBeNull();
+    // They pressed Stop meanwhile.
+    const halted = unmerged();
+    halted.see(late, { chat: 'busy' });
+    halted.state = stopped(halted.state);
+    expect(leftWithPerson(halted.state)).toBe(true);
+    expect(halted.later(SETTLE_MS).see(pull()).act).toEqual({ do: 'tell', why: 'stopped' });
+  });
+  it('never says the agent is stuck, or has had enough, while it’s still at it', () => {
+    const watch = unmerged();
+    watch.see(pull());
+    expect(watch.later(SETTLE_MS).see(pull()).act).toEqual({ do: 'wake', again: true });
+    watch.state = { ...watch.state, wake: null, wakes: MAX_WAKES };
+    expect(watch.see(pull(), { chat: 'busy' })).toMatchObject({ act: null, state: { owed: true } });
+    watch.see(pull());
+    expect(watch.later(SETTLE_MS).see(pull()).act).toEqual({ do: 'tell', why: 'stuck' });
   });
   it('gives a command it left running time to finish, but not forever', () => {
     const watch = unmerged();
@@ -264,6 +352,8 @@ describe('when the turn ends and it is still not done', () => {
   it('treats auto-merge as under way', () => {
     const watch = unmerged();
     expect(watch.later(SETTLE_MS).see(pull({ autoMerge: true })).act).toBeNull();
+    // It normally merges within moments. When it doesn't, that's for the person to look at.
+    expect(watch.later(86_400_000).see(pull({ autoMerge: true })).act).toEqual({ do: 'tell', why: 'slow' });
     expect(watch.later(86_400_000).see(pull({ autoMerge: true })).act).toBeNull();
   });
 });
@@ -345,14 +435,14 @@ describe('in any order', () => {
     const goal: WatchGoal = roll(2) ? 'merged' : 'ready';
     const fix = !!roll(2);
     let head = 0, run = 0, now = T0;
-    let world = { test: 'pending' as CheckState, lint: 'pending' as CheckState, ids: { test: 0, lint: 0 }, state: 'OPEN' as Pull['state'], held: false, review: !!roll(3) };
+    let world = { test: 'pending' as CheckState, lint: 'pending' as CheckState, ids: { test: 0, lint: 0 }, state: 'OPEN' as Pull['state'], held: false, review: !!roll(3), recheck: false };
     const push = () => { head++; world = { ...world, test: 'pending', lint: 'pending', ids: { test: ++run, lint: ++run }, held: !roll(6) }; };
     const see = (): Pull => {
       const red = world.test === 'failed' || world.lint === 'failed';
       return pull({ checks: [check('test', world.test, { id: `t${world.ids.test}` }), check('lint', world.lint, { id: `l${world.ids.lint}` })], holds: world.held ? ['CI'] : [],
-        mergeState: world.review ? 'BLOCKED' : red ? 'UNSTABLE' : 'CLEAN' }, { headSha: String(head).padStart(40, '0'), state: world.state, decision: world.review ? 'review_required' : null });
+        mergeState: world.recheck ? 'UNKNOWN' : world.review ? 'BLOCKED' : red ? 'UNSTABLE' : 'CLEAN' }, { headSha: String(head).padStart(40, '0'), state: world.state, decision: world.review ? 'review_required' : null });
     };
-    const green = () => world.test === 'passed' && world.lint === 'passed' && !world.held && !world.review && world.state === 'OPEN';
+    const green = () => world.test === 'passed' && world.lint === 'passed' && !world.held && !world.review && !world.recheck && world.state === 'OPEN';
     let state: WatchState | null = null;
     let ended: string | null = null;
     interface Mail { head: number; key: string; at: number }
@@ -420,11 +510,14 @@ describe('in any order', () => {
       () => { world.test = 'pending'; world.ids.test = ++run; },
       () => { world.held = false; },
       () => { world.review = !roll(4); },
+      // The base branch moves, and GitHub takes a moment to say whether this still merges.
+      () => { world.recheck = !world.recheck; },
       look, look, deliver, deliver, finishTurn, finishTurn,
     ];
     for (let i = 0; i < 80 && !ended; i++) { now += roll(4) * 45_000; steps[roll(steps.length)](); }
 
     // Then the world stands still, and the watch has to come to rest.
+    world.recheck = false;
     if (world.test === 'pending') world.test = 'passed';
     if (world.lint === 'pending') world.lint = roll(2) ? 'passed' : 'failed';
     for (let i = 0; i < 12 * MAX_WAKES && !ended; i++) { now += SETTLE_MS; look(); deliver(); if (chat === 'busy') { chat = 'idle'; working = null; } }

@@ -6,7 +6,6 @@ import { agentRequestForRun, getAgentRequest, getChatEventById, getRunForSourceE
 import { scheduleOrigin } from '@/lib/sessions/schedule-message';
 import type { PrRef } from '@/lib/executions/pr-link';
 import { timestampEpoch } from '@/lib/utils/timestamps';
-import { SETTLE_MS, stopped } from './decide';
 
 type Key = Pick<PrRef, 'repo' | 'number'>;
 
@@ -38,14 +37,6 @@ export function createPullWatch(input: CreatePullRequestWatchInput): PullRequest
 
 export function updatePullWatch(id: string, patch: Partial<Pick<PullRequestWatchRecord, 'state' | 'nextReadAt' | 'checkedAt' | 'outcome'>>): void {
   getDb().update(watches).set(patch).where(eq(watches.id, id)).run();
-}
-
-/** A person pressed Stop. The read that tells them where it stands comes soon after. */
-export function pullWatchesStoppedBy(sessionId: string): void {
-  for (const watch of chatPullWatches(sessionId)) {
-    const next = stopped(watch.state);
-    if (next !== watch.state) updatePullWatch(watch.id, { state: next, nextReadAt: new Date(Date.now() + SETTLE_MS).toISOString() });
-  }
 }
 
 export interface PersonMessage { id: string; sessionId: string; text: string; at: string }

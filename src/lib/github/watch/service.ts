@@ -20,11 +20,11 @@ import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
 import { publishChatEvent, publishSessionLifecycle } from '@/lib/realtime/bus';
 import { backgroundWork } from '@/lib/sessions/background-work';
-import { limitWaitUntil } from '@/lib/sessions/chat-limit';
+import { limitResumeAt } from '@/lib/sessions/queue-view';
 import { isDeviceConnected } from '@/lib/workers/hub';
 import { GithubError } from '../review/github';
 import type { Pull } from '../review/types';
-import { decide, FRESH_MS, given, leftWithPerson, missRead, nextRead, withdraw, type Facts, type WatchGoal } from './decide';
+import { decide, FRESH_MS, given, leftWithPerson, missRead, nextRead, SETTLE_MS, stopped, withdraw, type Facts, type WatchGoal } from './decide';
 import { askingMessage, personMessage } from './queries';
 import { lostTouch, pullName, standing, tellPerson, wakeAgent } from './words';
 
@@ -41,8 +41,9 @@ const state = processState('github.pull-watches', () => ({ timer: null as Return
 function busy(sessionId: string): boolean {
   if (isRunning(sessionId) || backgroundWork(sessionId).subagents > 0 || q.hasPendingCoordinationSend(sessionId)) return true;
   if (q.getChatSession(sessionId)?.coordinationHeldAt) return true;
-  const limited = limitWaitUntil(sessionId);
-  if (limited && Date.parse(limited) > Date.now()) return true;
+  const limit = q.getChatLimitState(sessionId);
+  const resumes = limit && limitResumeAt(limit);
+  if (resumes && Date.parse(resumes) > Date.now()) return true;
   const placement = q.chatPlacement(sessionId);
   return !!placement && !placement.isHome && !isDeviceConnected(placement.deviceId);
 }
@@ -66,12 +67,18 @@ function kickDelivery(after: AfterCommit) {
 }
 
 /** Take back a message the agent hasn't got. Its status is checked again right before it's sent, so this holds however far it went. */
-function cancelMessage(id: string, reason: string) {
+function cancelMessage(id: string, reason: string, after: AfterCommit) {
   const delivery = q.getAgentDelivery(id);
   if (!waiting(delivery)) return;
   q.updateAgentDelivery(id, { status: 'cancelled', error: reason, nextAttemptAt: null });
+  // For a chat on another computer it can still be here, waiting for that computer to take it.
+  const send = q.getSendForEvent(delivery!.eventId);
+  const withdrawn = send && q.cancelWorkerCommand(send.id, reason);
+  if (withdrawn) {
+    after.tasks.push(() => { void import('@/lib/workers/undelivered').then(({ settleUndelivered }) => inTransaction(settled => settleUndelivered(withdrawn, settled))); });
+  }
   const run = q.getRunForSourceEvent(delivery!.eventId);
-  if (run?.status === 'queued') q.markRunCancelled(run.id, reason);
+  if (run && (withdrawn || run.status === 'queued')) q.markRunCancelled(run.id, reason);
 }
 
 /** What this watch put on the chat's line no longer holds. */
@@ -79,6 +86,13 @@ function takeBackLine(watch: PullRequestWatchRecord, after: AfterCommit) {
   if (q.getChatSession(watch.sessionId)?.turnStatus?.watchId !== watch.id) return;
   q.clearChatTurnStatus(watch.sessionId);
   after.tasks.push(() => publishSessionLifecycle(watch.sessionId));
+}
+
+/** Say it on the chat's line. A turn under way ends with its own, and one that asks the person something stays until they answer. */
+function setLine({ id, sessionId }: PullRequestWatchRecord, text: string, needsYou: boolean) {
+  const now = q.getChatSession(sessionId)?.turnStatus;
+  if (!q.chatStatusLinesEnabled() || isRunning(sessionId) || now?.needsYou && !now.watchId) return;
+  q.setChatTurnStatus(sessionId, { line: text.length > 160 ? `${text.slice(0, 159)}…` : text, needsYou, effort: null, unblocks: null, at: new Date().toISOString(), watchId: id });
 }
 
 /**
@@ -103,11 +117,7 @@ function tell(watch: PullRequestWatchRecord, note: { text: string; key: string; 
     raw: { agentCoordination: { deliveryId: id, kind: 'message', senderKind: 'system', content: note.text, pullWatch: { watchId: watch.id, note: true } } } }, events);
   after.tasks.push(() => { for (const event of events) publishChatEvent(event); publishSessionLifecycle(sessionId); });
   q.markSessionUnread(sessionId);
-  // A turn under way ends with its own line, and one that asks the person something stays until they answer.
-  const line = q.getChatSession(sessionId)?.turnStatus;
-  if (q.chatStatusLinesEnabled() && !isRunning(sessionId) && !(line?.needsYou && !line.watchId)) {
-    q.setChatTurnStatus(sessionId, { line: note.text.length > 160 ? `${note.text.slice(0, 159)}…` : note.text, needsYou: !note.done, effort: null, unblocks: null, at: new Date().toISOString(), watchId: watch.id });
-  }
+  setLine(watch, note.text, !note.done);
   if (note.quiet) return;
   const queued = queuePullWatchNote({ sessionId, key: `${watch.id}:${note.key}`, text: note.text, done: !!note.done });
   if (queued) after.notifications.push(queued);
@@ -122,15 +132,22 @@ function apply(id: string, result: Pull | Miss): void {
     if (typeof result === 'string') {
       const { state: next, act } = missRead(watch.state, result, now);
       const lost = act === 'lost';
-      if (lost && next.wake?.deliveryId) cancelMessage(next.wake.deliveryId, 'The pull request can’t be read any more.');
+      if (lost && next.wake?.deliveryId) cancelMessage(next.wake.deliveryId, 'The pull request can’t be read any more.', after);
       q.updatePullWatch(id, { state: next, nextReadAt: nextRead(next, now), ...(lost ? { outcome: 'lost' } : {}) });
-      if (act) tell(watch, { text: lostTouch(watch, next, lost), key: `${act}:${next.missed!.since}` }, after);
+      if (act) tell(watch, { text: lostTouch(watch, next, lost), key: `${act}:${next.missed!.kind}:${next.missed!.since}` }, after);
       return;
     }
     const messageId = uuidv7();
     const { state: next, drop, act } = decide(watch, watch.state, { pull: result, now, id: messageId, ...facts(watch) });
-    if (drop) cancelMessage(drop, 'The pull request moved on before this was sent.');
-    if (next.reading.key !== watch.state.reading.key || watch.state.missed?.told.length) takeBackLine(watch, after);
+    if (drop) cancelMessage(drop, 'The pull request moved on before this was sent.', after);
+    if (next.reading.key !== watch.state.reading.key || watch.state.missed?.told.length) {
+      takeBackLine(watch, after);
+      // They know this one already, and it's with them again.
+      if (!act && next.reading.stage !== 'waiting' && next.told.includes(next.reading.key)) {
+        setLine(watch, `${pullName(watch)}: ${standing(next.reading, result)}`, true);
+        after.tasks.push(() => publishSessionLifecycle(watch.sessionId));
+      }
+    }
     q.updatePullWatch(id, { state: next, nextReadAt: nextRead(next, now), checkedAt: new Date(now).toISOString(), ...(act?.do === 'end' ? { outcome: act.outcome } : {}) });
     if (act?.do === 'wake') {
       q.createAgentDelivery({
@@ -158,11 +175,11 @@ function apply(id: string, result: Pull | Miss): void {
 export function pullWatchMessageGoes(delivery: AgentDeliveryRecord): boolean {
   // Already on its way to the harness, which asks for its status once more.
   if (inputIsPreparing(delivery.id) || q.getSendForEvent(delivery.eventId)) return true;
-  return inTransaction(() => {
+  return inTransaction(after => {
     const watch = q.getPullWatch(delivery.payload.pullWatch!.watchId);
     const current = !!watch && !watch.outcome && watch.state.wake?.deliveryId === delivery.id;
     if (current && Date.now() - Date.parse(watch.checkedAt) <= FRESH_MS && !busy(watch.sessionId)) return true;
-    cancelMessage(delivery.id, 'The chat was busy. Ri checks the pull request again when it’s free.');
+    cancelMessage(delivery.id, 'The chat was busy. Ri checks the pull request again when it’s free.', after);
     if (current) q.updatePullWatch(watch.id, { state: withdraw(watch.state, delivery.status === 'delivered'), nextReadAt: new Date().toISOString() });
     return false;
   });
@@ -196,8 +213,8 @@ export function sweepPullWatches(): Promise<void> {
 
 /** The agent's turn is over, or the chat it was waiting for is free. Worth a look before the next one is due. */
 function freeAgain(watch: PullRequestWatchRecord): boolean {
-  const { wake, owed, idleAt, missed } = watch.state;
-  if (missed || idleAt || !(owed || wake)) return false;
+  const { reading, wake, owed, idleAt, missed } = watch.state;
+  if (missed || idleAt || !(owed || wake) || reading.stage === 'waiting') return false;
   const now = facts(watch);
   return now.chat !== 'busy' && now.chat !== 'asked_person' && now.wake === 'taken';
 }
@@ -212,7 +229,7 @@ async function look(ref: Ref): Promise<Pull | Miss> {
 }
 
 function end(watch: PullRequestWatchRecord, outcome: 'stopped' | 'replaced' | 'chat_closed', after: AfterCommit) {
-  if (watch.state.wake?.deliveryId) cancelMessage(watch.state.wake.deliveryId, 'Ri stopped watching this pull request.');
+  if (watch.state.wake?.deliveryId) cancelMessage(watch.state.wake.deliveryId, 'Ri stopped watching this pull request.', after);
   takeBackLine(watch, after);
   q.updatePullWatch(watch.id, { outcome });
 }
@@ -261,6 +278,18 @@ export function stopPullWatches(sessionId: string, ref?: Ref) {
     const watches = q.chatPullWatches(sessionId).filter(watch => !ref || watch.repo === ref.repo.toLowerCase() && watch.number === ref.number);
     for (const watch of watches) end(watch, 'stopped', after);
     return watches.map(watch => describe(q.getPullWatch(watch.id)!));
+  });
+}
+
+/** A person pressed Stop. A message on its way doesn't start the agent again, and the read that tells them where it stands comes soon after. */
+export function pullWatchesStoppedBy(sessionId: string): void {
+  inTransaction(after => {
+    for (const watch of q.chatPullWatches(sessionId)) {
+      const next = stopped(watch.state);
+      if (next === watch.state) continue;
+      if (watch.state.wake?.deliveryId) cancelMessage(watch.state.wake.deliveryId, 'You stopped the agent.', after);
+      q.updatePullWatch(watch.id, { state: next, nextReadAt: new Date(Date.now() + SETTLE_MS).toISOString() });
+    }
   });
 }
 

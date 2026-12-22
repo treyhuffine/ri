@@ -52,7 +52,7 @@ import { beginRun } from '@/lib/runs/artifact-bucket';
 import { finishRun } from '@/lib/runs/finish';
 import { bindConversationRun } from '@/lib/db/queries';
 import { claimPreparingInputs } from '@/lib/coordination/input-reservations';
-import { isUnacceptedCoordinationRun, humanCoordinationContext, noteCoordinationHumanDirection, agentRequestMessageRefusal, agentMessageAdmission, isWithdrawnRun, markRunCancelled } from '@/lib/db/queries';
+import { isUnacceptedCoordinationRun, humanCoordinationContext, noteCoordinationHumanDirection, agentRequestMessageRefusal, agentMessageAdmission } from '@/lib/db/queries';
 import { explicitHarnessSelection, resolveLegacyAntigravityModel, type ProviderId } from '@/lib/harness/options';
 import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
 import { isHarnessEnabled } from '@/lib/harness/registry';
@@ -902,8 +902,6 @@ async function sendAdmitted(
     // scheduled run is failed by its wrapper, which sees this throw.
     if (!options.internalCall && runId && (err instanceof (await import('@/lib/coordination/hold')).CoordinationHeldError || options.coordinationDeliveryIds?.length && (await import('@/lib/coordination/retry')).retryableCoordinationDispatch(err))) {
       (await import('@/lib/db/queries')).markRunWaitingForCoordination(runId);
-    } else if (!options.internalCall && runId && isWithdrawnRun(runId)) {
-      markRunCancelled(runId, err instanceof Error ? err.message : String(err));
     } else if (!options.internalCall && runId) {
       finishRun(runId, {
         ok: false,
@@ -924,7 +922,7 @@ async function sendAdmitted(
  */
 export async function abort(chatSessionId: string, actor?: WorkerCommandActor, { forMessage = false } = {}): Promise<void> {
   if (actor?.source === 'human') {
-    if (!forMessage) (await import('@/lib/db/queries')).pullWatchesStoppedBy(chatSessionId);
+    if (!forMessage) (await import('@/lib/github/watch/service')).pullWatchesStoppedBy(chatSessionId);
     const remote = chatPlacement(chatSessionId)?.isHome === false;
     const producer = remote ? (await import('@/lib/coordination/run-context')).coordinationProducer(chatSessionId) : (await import('@/lib/runner/local-runner')).producingRun(chatSessionId);
     (await import('@/lib/db/queries')).stopCoordinationRunsForChat(chatSessionId, producer);

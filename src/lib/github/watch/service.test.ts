@@ -223,6 +223,21 @@ describe('merge it once it’s green', () => {
     await idle();
     expect(runTerminalNotification(chatRuns().find(other => other.id !== run.id)!.id)).not.toBeNull();
   });
+  it('still pings when the agent merges and then ends the watch itself', async () => {
+    const { runTerminalNotification } = await import('@/lib/notifications/emit');
+    agent(async turn => {
+      set(pull({}, { state: 'MERGED' }));
+      await act('stop_watching_pull_request', {});
+      await act('set_chat_status', { line: 'Merged it', needs_you: false });
+      await turn.say('Merged.');
+    });
+    set(pull());
+    await pass(MINUTE);
+    await pass(MINUTE);
+    // The watch is gone, so it says nothing. The turn has to.
+    expect([current().outcome, notes()]).toEqual(['stopped', []]);
+    expect(runTerminalNotification(chatRuns()[0].id)).not.toBeNull();
+  });
   it('leaves it with the person once the agent asks them for something', async () => {
     agent(async turn => { await act('set_chat_status', { line: 'Approve the deploy', needs_you: true }); await turn.say('I need you to approve the deploy.'); });
     set(pull());
@@ -492,6 +507,16 @@ describe('GitHub out of reach', () => {
     expect(notes()).toEqual([expect.any(String), expect.stringContaining('Ri stopped watching it.')]);
     expect(current().outcome).toBe('lost');
   });
+  it('pings about the sign-in too, after it said it couldn’t check', async () => {
+    const { GithubError } = await import('../review/github');
+    await watch('ready');
+    github.fail = new Error('connection reset');
+    for (let i = 0; i < 6; i++) await pass(15 * MINUTE);
+    github.fail = new GithubError('signed_out', 'Run gh auth login');
+    for (let i = 0; i < 3; i++) await pass(20 * MINUTE);
+    expect(notes()).toEqual([expect.stringContaining('for an hour'), expect.stringContaining('Run gh auth login there')]);
+    expect(await pings()).toEqual(['execution.needs_input', 'execution.needs_input']);
+  });
 });
 
 describe('sharing the chat with the agent and the person', () => {
@@ -611,6 +636,41 @@ describe('sharing the chat with the agent and the person', () => {
     await act('stop_watching_pull_request', {});
     expect(status()).toBeNull();
   });
+  it('keeps saying what it needs while GitHub works out again whether it merges', async () => {
+    await watch('merged');
+    const review = pull({ mergeState: 'BLOCKED' }, { decision: 'review_required' });
+    set(review);
+    await pass(MINUTE);
+    const line = status();
+    expect(line).toMatchObject({ needsYou: true, line: expect.stringContaining('approving review') });
+    // Something else merged, so GitHub starts over on this one.
+    for (const mergeState of ['UNKNOWN', 'BLOCKED']) { set(pull({ mergeState }, { decision: 'review_required' })); await pass(10 * MINUTE); }
+    expect([status(), notes()]).toEqual([line, [line!.line]]);
+    // A check that starts late, or a sign-in to fix, takes its place for a while. Then it's back.
+    set(pull({ checks: [check('test', 'passed'), check('labels', 'pending')], mergeState: 'BLOCKED' }, { decision: 'review_required' }));
+    await pass(10 * MINUTE);
+    expect(status()).toBeNull();
+    set(review);
+    await pass(10 * MINUTE);
+    expect(status()).toMatchObject({ needsYou: true, line: line!.line });
+    github.fail = await signedOut();
+    await pass(10 * MINUTE); await pass(10 * MINUTE);
+    expect(status()).toMatchObject({ line: expect.stringContaining('signed out') });
+    github.fail = null;
+    await pass(10 * MINUTE);
+    expect(status()).toMatchObject({ needsYou: true, line: line!.line });
+    expect(notes()).toHaveLength(2);
+  });
+  it('doesn’t ask GitHub over and over once the agent has started the checks again', async () => {
+    await watch('merged');
+    set(pull());
+    await pass(MINUTE);
+    set(pull({ checks: [check('test', 'pending', 'test-2')] }));
+    await pass(SETTLE_MS);
+    const reads = github.reads.length;
+    for (let i = 0; i < 12; i++) await pass(5_000);
+    expect(github.reads.length - reads).toBeLessThanOrEqual(2);
+  });
   it('waits out a usage limit instead of spending its messages on it', async () => {
     await watch('merged');
     const failure = say('You’ve hit your limit');
@@ -618,6 +678,8 @@ describe('sharing the chat with the agent and the person', () => {
     set(pull());
     for (let i = 0; i < 5; i++) await pass(20 * MINUTE);
     expect([turns, notes()]).toEqual([[], []]);
+    // Moving the message that waits for the reset to Monday moves that message, not the watch.
+    q.addQueuedMessage({ id: '01a29b39-0000-7000-8000-000000000002', chatSessionId: chat, content: 'Then update the changelog', automatic: false, limitEventId: failure.id, sendAt: new Date(now + 3 * 1440 * MINUTE).toISOString() });
     await pass(30 * MINUTE); await pass(SETTLE_MS);
     expect(turns).toHaveLength(1);
   });
@@ -641,6 +703,56 @@ describe('sharing the chat with the agent and the person', () => {
     expect(notes()).toEqual([]);
     expect(turns).toHaveLength(3);
     expect(turns[2]).toContain('It isn’t merged yet.');
+  });
+});
+
+describe('a chat on another computer', () => {
+  let leave: () => void;
+  beforeEach(async () => {
+    const { registerConnection } = await import('@/lib/workers/hub');
+    const { key } = q.pairDevice({ name: 'Laptop', kind: 'computer' });
+    const { device } = q.registerDeviceForApiKey({ apiKeyId: key.id, name: 'Laptop', platform: 'darwin' });
+    q.recordWorkerHeartbeat(device.id, { protocol: 4, version: 'test', state: 'awake', harnesses: [{ harness: 'claude', binary: { status: 'supported' }, capabilities: { sessions: { supported: true }, concurrentSend: { supported: true } } }] });
+    q.createPlacement({ executionId: q.getChatSession(chat)!.executionId!, deviceId: device.id, startReason: 'created', worktreePath: '/laptop/site' });
+    // Connected, and it takes nothing until the test says so.
+    leave = registerConnection({ id: 'laptop', deviceId: device.id, openedAt: Date.now(), send() {}, wake() {}, close() {} });
+    await watch('merged');
+    set(pull());
+    vi.setSystemTime(now += MINUTE);
+    await (await import('./service')).sweepPullWatches();
+    await (await import('@/lib/coordination/service')).drainAgentCoordination();
+    expect(command()).toMatchObject({ state: 'queued' });
+  });
+  afterEach(async () => { leave(); (await import('@/lib/workers/hub'))._resetWorkerHub(); });
+  const command = () => q.getSendForEvent(messages()[0].id);
+
+  it('takes back a message still waiting for that computer once it’s old, and nothing failed', async () => {
+    set(pull({ checks: [check('test', 'pending', 'test-2')] }, { headSha: 'c'.repeat(40) }));
+    await pass(MINUTE);
+    await vi.waitFor(() => expect(command()).toMatchObject({ state: 'cancelled' }));
+    expect(chatRuns().map(run => run.status)).toEqual(['cancelled']);
+    expect(await pings()).toEqual([]);
+  });
+  it('takes it back when the person presses Stop, and says where it stands', async () => {
+    await (await import('@/lib/executor/adapter')).abort(chat, { source: 'human', sessionId: null, apiKeyId: null });
+    expect(command()).toMatchObject({ state: 'cancelled' });
+    expect(chatRuns().map(run => run.status)).toEqual(['cancelled']);
+    expect(await pings()).toEqual([]);
+    await pass(SETTLE_MS);
+    expect(notes()).toEqual([expect.stringContaining('You stopped the agent')]);
+  });
+  it('one that computer already has is refused there, and nothing failed', async () => {
+    const { id, deviceId } = command()!;
+    const { getRawDb } = await import('@/lib/db');
+    getRawDb().prepare(`UPDATE worker_commands SET state = 'sent' WHERE id = ?`).run(id);
+    await (await import('@/lib/executor/adapter')).abort(chat, { source: 'human', sessionId: null, apiKeyId: null });
+    expect(q.agentMessageAdmission(messages()[0].id)).toMatchObject({ refusal: expect.any(String) });
+    // What the computer reports once Ri refuses it.
+    const { inTransaction } = await import('@/lib/effects/after-commit');
+    const { settleUndelivered } = await import('@/lib/workers/undelivered');
+    inTransaction(after => settleUndelivered(q.ackWorkerCommand(deviceId, id, { state: 'failed', error: 'refused' })!, after));
+    expect(chatRuns().map(run => run.status)).toEqual(['cancelled']);
+    expect(await pings()).toEqual([]);
   });
 });
 
@@ -742,9 +854,9 @@ it('holds in any order', async () => {
     const roll = (below: number) => { x = (Math.imul(x ^ (x >>> 15), 2246822519) + 0x9e3779b9) >>> 0; return ((x ^ (x >>> 13)) >>> 0) % below; };
     chat = newChat();
     say('Fix what fails and merge it.');
-    let head = 0, run = 0, test: 'pending' | 'passed' | 'failed' = 'pending', merged = false, stopped = false;
+    let head = 0, run = 0, test: 'pending' | 'passed' | 'failed' = 'pending', merged = false, stopped = false, recheck = false;
     const sha = () => (seed * 1000 + head).toString(16).padStart(40, '0');
-    const show = () => set(pull({ checks: [check('test', test, `run-${seed}-${run}`)], mergeState: test === 'failed' ? 'UNSTABLE' : 'CLEAN' }, { headSha: sha(), state: merged ? 'MERGED' : 'OPEN' }));
+    const show = () => set(pull({ checks: [check('test', test, `run-${seed}-${run}`)], mergeState: recheck ? 'UNKNOWN' : test === 'failed' ? 'UNSTABLE' : 'CLEAN' }, { headSha: sha(), state: merged ? 'MERGED' : 'OPEN' }));
     const push = () => { head++; run++; test = 'pending'; show(); };
     let watched = 0, release: (() => void) | null = null;
     agent(async turn => {
@@ -761,7 +873,7 @@ it('holds in any order', async () => {
     const look = async () => { await sweepPullWatches(); await drainAgentCoordination(); if (!release) await idle(); };
     const steps = [
       push, () => { if (test === 'pending') { test = roll(2) ? 'passed' : 'failed'; show(); } }, () => { if (test === 'pending') { test = roll(2) ? 'passed' : 'failed'; show(); } },
-      () => { run++; test = 'pending'; show(); }, look, look, look,
+      () => { run++; test = 'pending'; show(); }, () => { recheck = !recheck; show(); }, look, look, look,
       async () => { if (release || executor.isRunning(chat)) return; void executor.dispatch(chat, 'Something else', {}).catch(() => {}); await vi.waitFor(() => expect(release).toBeTruthy()); },
       async () => { if (release) { release(); release = null; await idle(); } },
       async () => { if (!release) executor._resetExecutorState(); },
@@ -769,6 +881,7 @@ it('holds in any order', async () => {
     ];
     for (let i = 0; i < 24; i++) { vi.setSystemTime(now += roll(3) * 40_000); await steps[roll(steps.length)](); }
     if (release) { (release as () => void)(); release = null; await idle(); }
+    recheck = false; show();
     for (let i = 0; i < 14 && !current().outcome; i++) {
       // Checks that are running finish. The agent can still push a fix here, which starts them again.
       if (test === 'pending') { test = 'passed'; show(); }
