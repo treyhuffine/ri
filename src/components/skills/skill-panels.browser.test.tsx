@@ -34,7 +34,7 @@ beforeAll(async () => {
             'harness-chat': `import React from 'react';export const HarnessChatSession=({sessionId})=><div className="p-4"><textarea aria-label={sessionId+' draft'} defaultValue=""/></div>;`,
             'skill-navigation': `export const useSkillNavigation=()=>({goHome(){},openSkill(){},canManage:false,showSetupHelp:false});`,
             'use-skills': `export const SKILLS_KEY=['skills'];export const useArchiveSkill=()=>({mutateAsync:async()=>({})});export const useCommitSkill=()=>({mutate(){},isPending:false});`,
-            'home-context': `export const useHomeStorageScope=()=>({homeId:'personal',viewerId:'owner'});`,
+            'home-context': `export const useHomeStorageScope=()=>({homeId:'personal',viewerId:'owner'});export const useHomeDocumentScope=()=>null;`,
             'confirm-dialog': `export const useConfirm=()=>async()=>false;`,
             'setup-help-button': `export const PluginSetupHelpButton=()=>null;`,
             'skill-location-control': `export const SkillLocationControl=()=>null;`,
