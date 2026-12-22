@@ -111,7 +111,7 @@ export function AgentTools({
           <SegmentedList
             ariaLabel="Agent tools"
             size={tier === 'phone' ? 'touch' : 'compact'}
-            iconOnly={tier !== 'phone' && (width ?? 0) < 560}
+            iconOnly={tier !== 'phone' && (width ?? 0) < 650}
             options={tabs.map((t) => ({
               value: t.id,
               label: t.label,

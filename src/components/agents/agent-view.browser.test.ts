@@ -180,7 +180,7 @@ it('toggles the tools with ⌃. and the header button, with the box and its Term
   try {
     expect(await pressed(page, 'Tools')).toBe(true);
     await toolTabs(page).waitFor();
-    expect(await toolTabs(page).getByRole('tab').allTextContents()).toEqual(['Chats', 'Files', 'Preview', 'Code review', 'Setup']);
+    expect(await toolTabs(page).getByRole('tab').allTextContents()).toEqual(['Chats', 'Files', 'Preview', 'Browser', 'Code review', 'Setup']);
     expect(await box(page).count()).toBe(0);
 
     await page.getByLabel('Message Field Notes').focus();
@@ -190,7 +190,7 @@ it('toggles the tools with ⌃. and the header button, with the box and its Term
     await box(page).waitFor();
     // The execution box's rows, with the terminal after Files.
     expect(await box(page).getByRole('button').allTextContents()).toEqual([
-      'Chats', `Files${'⌘P'}`, `Terminal${'⌃`'}`, 'Preview', 'Code review', 'Setup',
+      'Chats', `Files${'⌘P'}`, `Terminal${'⌃`'}`, 'Preview', 'Browser', 'Code review', 'Setup',
     ]);
 
     // Its Terminal row opens the drawer below and says so, without opening the tools.
@@ -289,8 +289,8 @@ it('puts the agent, its chats and each tool in one row of tabs on a phone', asyn
   const page = await open(390, 'agent-1', undefined, undefined, '&needs=2&working=1&started=3');
   try {
     // No "Tools" to look inside. Chats says what wants you. Started chats is a filter in it.
-    expect(await paneTabs(page).allTextContents()).toEqual(['Agent', 'Chats2', 'Files', 'Preview', 'PRs', 'Setup']);
-    expect(await page.getByRole('tab').count()).toBe(6);
+    expect(await paneTabs(page).allTextContents()).toEqual(['Agent', 'Chats2', 'Files', 'Preview', 'Web', 'PRs', 'Setup']);
+    expect(await page.getByRole('tab').count()).toBe(7);
     expect(await pickedPane(page)).toBe('Agent');
     // Nothing a tool loads starts behind the main chat.
     expect(await page.getByRole('tabpanel', { includeHidden: true }).count()).toBe(1);

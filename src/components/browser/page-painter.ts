@@ -39,6 +39,32 @@ export function changedTiles(before: Pixels | null, after: Pixels): number[] | n
   return changed;
 }
 
+interface Box { left: number; top: number; width: number; height: number }
+
+/** How far apart a pixel's channels add up to before anyone would see it. */
+const VISIBLE = 90;
+
+/**
+ * The part of a tile anyone would see change. JPEG smudges the whole block
+ * around a caret, and copying that over a sharp picture blurs the words beside
+ * it. A change too faint to find this way, like a hover, is the whole tile.
+ */
+export function visibleChange(before: Pixels, after: Pixels, { left, top, width, height }: Box): Box {
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  for (let y = top; y < top + height; y++) {
+    for (let x = left; x < left + width; x++) {
+      const i = (y * after.width + x) * 4;
+      const by = Math.abs(before.data[i] - after.data[i]) + Math.abs(before.data[i + 1] - after.data[i + 1]) + Math.abs(before.data[i + 2] - after.data[i + 2]);
+      if (by <= VISIBLE) continue;
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    }
+  }
+  if (x1 < 0) return { left, top, width, height };
+  // One more pixel all round, for the soft edge of what changed.
+  x0 = Math.max(left, x0 - 1); y0 = Math.max(top, y0 - 1); x1 = Math.min(left + width - 1, x1 + 1); y1 = Math.min(top + height - 1, y1 + 1);
+  return { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+}
+
 /** Decides when the page has stopped moving enough to look closer. */
 export class Settling {
   /** Small areas that changed on their own before, so changing again means nothing. */
@@ -108,7 +134,8 @@ export class PagePainter {
     if (plain.width !== image.width || plain.height !== image.height) { plain.width = image.width; plain.height = image.height; this.before = null; }
     plainContext.drawImage(image, 0, 0);
     const after = plainContext.getImageData(0, 0, image.width, image.height);
-    const tiles = same ? changedTiles(this.before, after) : null;
+    const before = this.before;
+    const tiles = same ? changedTiles(before, after) : null;
     this.before = after;
     this.shown = { tabId: picture.tabId, width: picture.width, height: picture.height };
     if (tiles && !tiles.length) return;
@@ -119,8 +146,8 @@ export class PagePainter {
       const x = canvas.width / image.width, y = canvas.height / image.height;
       for (const tile of tiles) {
         const left = (tile % columns) * TILE, top = Math.floor(tile / columns) * TILE;
-        const width = Math.min(TILE, image.width - left), height = Math.min(TILE, image.height - top);
-        context.drawImage(plain, left, top, width, height, left * x, top * y, width * x, height * y);
+        const part = visibleChange(before!, after, { left, top, width: Math.min(TILE, image.width - left), height: Math.min(TILE, image.height - top) });
+        context.drawImage(plain, part.left, part.top, part.width, part.height, part.left * x, part.top * y, part.width * x, part.height * y);
       }
     }
     if (this.settling.changed(tiles, performance.now())) this.moved = picture.id;

@@ -170,7 +170,7 @@ ri agent browser_batch [--param value]
 
 ## browser_close
 
-Stop the agent browser and every tab in the profile. The kill switch, not routine cleanup after browsing. Connecting to an open browser or opening another tab does not require this tool. Idempotent: closing when nothing is open is a no-op. profile selects which one to close (default "agent").
+Stop the agent browser and every tab in the profile. The kill switch, not routine cleanup after browsing. Connecting to an open browser or opening another tab does not require this tool. Idempotent: closing when nothing is open is a no-op. profile selects which one to close (default: this chat's own, or "agent" from a terminal).
 
 Changes data.
 
@@ -184,7 +184,7 @@ ri agent browser_close [--param value]
 
 ## browser_import_cookies
 
-macOS only, trusted local callers only. Copy a domain's cookies from your everyday Chrome or Brave into an agent profile, so it is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the target agent profile) to "agent".
+macOS only, trusted local callers only. Copy a domain's cookies from your everyday Chrome or Brave into an agent profile, so it is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the browser to copy into) to this chat's own, or "agent" from a terminal.
 
 Changes data.
 
@@ -201,7 +201,7 @@ ri agent browser_import_cookies [--param value]
 
 ## browser_open
 
-Bring the person into the browser. Pass reason when you need them to do something there themselves, such as signing in with credentials you don't have, entering a code, or passing a check you couldn't: say it in a few plain words that start with a verb ("Sign in to Northwind"). They get a card in this chat that opens the same page you are on, from any of their devices. Then end your turn. You get a message when they hand the page back, and the sign-in is saved in this profile. If credentials for that site and account are available, sign in with browser_act instead, without asking for separate login permission. Login-form testing also uses browser_act. Without a reason this only connects to the browser, or opens it in a window on this computer (headless=false reopens a hidden one in a window, with its tabs). For ordinary browsing use browser_read or browser_tabs directly, which also connect automatically. profile selects which identity to open (default "agent").
+Bring the person into the browser. Pass reason when you need them to do something there themselves, such as signing in with credentials you don't have, entering a code, or passing a check you couldn't: say it in a few plain words that start with a verb ("Sign in to Northwind"). They get a card in this chat that opens the same page you are on, from any of their devices. Then end your turn. You get a message when they hand the page back, and the sign-in is saved in this profile. If credentials for that site and account are available, sign in with browser_act instead, without asking for separate login permission. Login-form testing also uses browser_act. Without a reason this only connects to the browser, or opens it in a window on this computer (headless=false reopens a hidden one in a window, with its tabs). For ordinary browsing use browser_read or browser_tabs directly, which also connect automatically. profile selects which identity to open (default: this chat's own, or "agent" from a terminal).
 
 Changes data.
 
@@ -218,7 +218,7 @@ ri agent browser_open <url> [--param value]
 
 ## browser_profiles
 
-List the agent browser profiles. Each profile is a separate logged-in identity with its own cookie jar. The default is "agent". Pass `profile=<name>` to any browser action to use a different one, and open a new one with browser_open `profile=<name>` to log into it.
+List the agent browser profiles. Each profile is a separate logged-in identity with its own cookie jar. The default is this chat's own, or "agent" from a terminal. Pass `profile=<name>` to any browser action to use a different one, and open a new one with browser_open `profile=<name>` to log into it.
 
 Reads only.
 
@@ -228,7 +228,7 @@ ri agent browser_profiles
 
 ## browser_read
 
-Read a web page through the agent browser. Reuses an already-open profile automatically, launching only when needed. Do not ask the user to close the browser to take it over. Navigates when a url is given, then returns the page. mode "snapshot" (default) is the accessibility tree of the whole page with [ref=..] ids to act on (selector narrows it to one element's subtree, the way to look at part of a big page), "text" is the readable article body, "screenshot" is a set-of-marks image for canvas or shadow-DOM pages, "pdf" files the page as a Ri attachment. Reads are ungated within the login scope you curate. A "blocked" field describes a detected login or challenge wall, not an automatic stop. Working in an account includes signing in with credentials available for that site and account from the user or a credential source they have given you access to, such as a 1Password vault. Do not ask for separate login permission. Login-form testing can proceed without credentials when the test does not need them. If needed credentials are unavailable or verification requires the user, call browser_open with a reason so they can sign in, then reuse the saved session. Try CAPTCHA and verification challenges through the normal browser controls. Hand back if you cannot complete them, they require the user, or the site reports a hard block. Do not loop on failed attempts. profile selects which logged-in identity to use (default "agent").
+Read a web page through the agent browser. Reuses an already-open profile automatically, launching only when needed. Do not ask the user to close the browser to take it over. Navigates when a url is given, then returns the page. mode "snapshot" (default) is the accessibility tree of the whole page with [ref=..] ids to act on (selector narrows it to one element's subtree, the way to look at part of a big page), "text" is the readable article body, "screenshot" is a set-of-marks image for canvas or shadow-DOM pages, "pdf" files the page as a Ri attachment. Reads are ungated within the login scope you curate. A "blocked" field describes a detected login or challenge wall, not an automatic stop. Working in an account includes signing in with credentials available for that site and account from the user or a credential source they have given you access to, such as a 1Password vault. Do not ask for separate login permission. Login-form testing can proceed without credentials when the test does not need them. If needed credentials are unavailable or verification requires the user, call browser_open with a reason so they can sign in, then reuse the saved session. Try CAPTCHA and verification challenges through the normal browser controls. Hand back if you cannot complete them, they require the user, or the site reports a hard block. Do not loop on failed attempts. profile selects which logged-in identity to use (default: this chat's own, or "agent" from a terminal).
 
 Reads only.
 

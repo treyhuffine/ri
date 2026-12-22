@@ -66,10 +66,11 @@ An "already in use" error from another browser driver means use Ri's tools,
 not ask the user to close the browser. `browser_close` is the kill switch, not
 routine cleanup of a shared browser.
 
-A chat's browser MCP connection can be bound to its agent's own profile. In
-that case a `profile` argument cannot switch identities. When the user asks for
-the shared `agent` profile, use the signed CLI with an explicit profile, for
-example `ri agent browser_tabs --input '{"profile":"agent","action":"list"}'`.
+Each agent has its own profile, the browser the user sees beside its chats. The
+browser tools and the signed CLI both use it unless you name another. A chat's
+browser MCP connection is bound to it, so there a `profile` argument cannot
+switch identities. When the user asks for the shared `agent` profile, use the
+signed CLI with an explicit profile, for example `ri agent browser_tabs --input '{"profile":"agent","action":"list"}'`.
 This still connects through Ri, rather than launching another browser.
 
 ## Profiles and logging in

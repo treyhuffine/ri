@@ -58,6 +58,18 @@ describe('asking the person into the browser', () => {
     expect(wakeChat).toHaveBeenLastCalledWith(chat, expect.stringContaining('may not be finished'));
   });
 
+  it('gives each chat its own agent\'s browser, and only the Home\'s main chat the person\'s', async () => {
+    const { queries, chat } = await load();
+    const { chatBrowserProfile } = await import('./profiles');
+    const { getDefaultProfile } = await import('./config');
+    const agent = queries.createWorkspace({ name: 'Planning', cwd: path.join(root, 'planning'), isGit: false, filesToCopy: [], status: 'active' }).id;
+    const start = (type: 'execution' | 'coordinator', workspaceId: string | null) => queries.createChatSession({ harness: 'claude', type, workspaceId, userId: 'local' }).id;
+    expect(chatBrowserProfile(start('execution', agent))).toBe(`ws-${agent}`);
+    expect(chatBrowserProfile(start('coordinator', agent))).toBe(`ws-${agent}`);
+    expect(chatBrowserProfile(chat)).toBe('execution');
+    expect(chatBrowserProfile(start('coordinator', null))).toBe(getDefaultProfile());
+  });
+
   it('knows when the person last wrote themselves, from an index', async () => {
     const { queries, chat } = await load();
     const { getRawDb } = await import('@/lib/db');

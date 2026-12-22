@@ -1,5 +1,5 @@
 /** Whose browser is whose, by the names the person knows them by. */
-import { listWorkspaces, getWorkspace } from '@/lib/db/queries';
+import { getChatSession, getWorkspace, listWorkspaces } from '@/lib/db/queries';
 import { getDefaultProfile, listBrowserProfiles, resolveProfile } from './config';
 import { AGENT_PREFIX, agentBrowserProfile, UNASSIGNED_PROFILE } from './agent-profile';
 
@@ -23,6 +23,12 @@ export function browserIdentity(profile: string): BrowserIdentity {
 /** The browser a view opens: an agent's own beside that agent, otherwise the person's. */
 export function browserFor(target: { workspaceId?: string; profile?: string }): BrowserIdentity {
   return browserIdentity(resolveProfile(target.workspaceId ? agentBrowserProfile(target.workspaceId) : target.profile));
+}
+
+/** The browser a chat's agent uses unless it names another: its agent's own, or the person's from the Home's main chat. */
+export function chatBrowserProfile(chat: string): string {
+  const session = getChatSession(chat);
+  return session?.workspaceId || session?.type === 'execution' ? agentBrowserProfile(session.workspaceId) : getDefaultProfile();
 }
 
 /** The person's browser first, then each agent that has browsed, by name. */

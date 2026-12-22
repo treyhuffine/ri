@@ -20,7 +20,7 @@ The desktop app shows the same pictures as everything else. It has no webview (`
 
 ## Whose browser
 
-An agent's chats and its main chat share one profile, `ws-<workspace id>`. The Home's main chat uses the default profile, which is the person's. `agentBrowserProfile` is the only place that name is made, so the view beside an agent always opens the browser that agent uses. The person can switch between them, and an agent can't.
+An agent's chats and its main chat share one profile, `ws-<workspace id>`. The Home's main chat uses the default profile, which is the person's. `agentBrowserProfile` is the only place that name is made, so the view beside an agent always opens the browser that agent uses. The MCP route binds a chat to it, and `ri agent browser_*` from a chat's shell defaults to it (`chatBrowserProfile`). A chat can still name another profile there when the person asks for it, and its card then opens that browser over the chat, not the chat's own beside it. The person can switch between them in the view.
 
 A team has no Browser. A browser holds one person's sign-ins.
 

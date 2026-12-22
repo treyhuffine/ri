@@ -9,13 +9,13 @@ import { requestWorkbenchView, takeWorkbenchView } from '@/components/executions
 import { Button } from '@/components/system/button';
 import { Card } from '@/components/system/card';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/system/sheet';
-import { useSessionEvents } from '@/hooks/use-execution';
+import { useSession, useSessionEvents } from '@/hooks/use-execution';
 import { apiErrorText } from '@/lib/api/client';
 import type { ChatEventRecord } from '@/lib/api/dto/records';
-import { BROWSER_HANDED_BACK_EVENT, browserHandedBackView, browserRequestView } from '@/lib/browser/request-events';
+import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT, browserHandedBackView, browserRequestView } from '@/lib/browser/request-events';
 import { trpc } from '@/lib/trpc/client';
 
-/** How a request ended: they handed the browser back, or they wrote to the agent instead. Null while it's open. */
+/** How a request ended: they handed the browser back, or they wrote to the agent instead, or it asked again. Null while it's open. */
 export function browserRequestEnd(events: ChatEventRecord[] | undefined, eventId: string): 'done' | 'idle' | 'moved-on' | null {
   const at = (events ?? []).findIndex(event => event.id === eventId);
   if (at < 0) return null;
@@ -25,7 +25,9 @@ export function browserRequestEnd(events: ChatEventRecord[] | undefined, eventId
       const { requestId, how } = browserHandedBackView(event.raw);
       if (requestId === eventId) return how;
     }
-    if (event.source === 'user') movedOn = true;
+    const askedAgain = event.source === 'system' && event.content === BROWSER_REQUEST_EVENT
+      && browserRequestView(event.raw)?.profile === browserRequestView(events![at].raw)?.profile;
+    if (event.source === 'user' || askedAgain) movedOn = true;
   }
   return movedOn ? 'moved-on' : null;
 }
@@ -39,6 +41,7 @@ const ENDS = { done: 'You handed it back', idle: 'Handed back after a few minute
 export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecord; sessionId?: string }) {
   const view = browserRequestView(event.raw);
   const { data: events } = useSessionEvents(sessionId ?? null);
+  const { data: session } = useSession(sessionId ?? null);
   const end = useMemo(() => browserRequestEnd(events, event.id), [events, event.id]);
   const [over, setOver] = useState(false);
   const ask = useMutation(trpc.browserView.openRequest.mutationOptions());
@@ -46,7 +49,9 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
 
   const show = () => {
     // Whichever view has tools here opens its Browser right away. One that doesn't leaves the ask behind.
-    const places = [sessionId, view.workspaceId ? `agent:${view.workspaceId}` : 'home'].filter((place): place is string => !!place);
+    // A chat's tools show its own agent's browser, so a page in another one opens over the chat.
+    const own = !!session && (session.workspaceId ?? null) === view.workspaceId;
+    const places = own && sessionId ? [sessionId, view.workspaceId ? `agent:${view.workspaceId}` : 'home'] : [];
     const taken = places.some(place => { requestWorkbenchView(place, 'browser'); return !takeWorkbenchView(place); });
     if (!taken) setOver(true);
   };
@@ -60,7 +65,7 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
         <span className="shrink-0 text-muted-foreground">{end === 'done' ? <Check size={16} aria-hidden /> : <KeyRound size={16} aria-hidden />}</span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium text-balance">{view.reason}</p>
-          <p className="truncate text-xs text-muted-foreground">{end ? ENDS[end] : view.site ? `On ${view.site}. Hand it back when you're done.` : 'Hand the browser back when you\'re done.'}</p>
+          <p className="text-xs text-pretty break-words text-muted-foreground">{end ? ENDS[end] : view.site ? `On ${view.site}. Hand it back when you're done.` : 'Hand the browser back when you\'re done.'}</p>
         </div>
         <Button variant={end ? 'ghost' : 'primary'} size="md" disabled={ask.isPending} onClick={open}>Open browser</Button>
       </Card>

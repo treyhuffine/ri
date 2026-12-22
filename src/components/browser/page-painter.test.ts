@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedTiles, Settling, SETTLED_AFTER_MS, SHARP_AFTER_MS, type Pixels } from './page-painter';
+import { changedTiles, Settling, SETTLED_AFTER_MS, SHARP_AFTER_MS, visibleChange, type Pixels } from './page-painter';
 
 const blank = (width = 96, height = 64): Pixels => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) });
 const dot = (page: Pixels, x: number, y: number): Pixels => {
@@ -20,6 +20,18 @@ describe('which parts of the page changed', () => {
   it('compares a page whose size isn\'t a whole number of tiles', () => {
     const page = blank(70, 40);
     expect(changedTiles(page, dot(page, 69, 39))).toEqual([5]);
+  });
+
+  it('copies a caret without the smudge around it, and the whole tile for a change too faint to find', () => {
+    const page = blank();
+    const tile = { left: 32, top: 0, width: 32, height: 32 };
+    const shade = (from: Pixels, by: number) => ({ ...from, data: from.data.map((value, i) => i % 4 === 3 ? value : value - by) });
+    const smudged = shade(page, 8);
+    const caret = Array.from({ length: 16 }, (_, y) => y + 8).reduce((at, y) => dot(at, 40, y), smudged);
+    expect(visibleChange(page, caret, tile)).toEqual({ left: 39, top: 7, width: 3, height: 18 });
+    // Never past the edge of its own tile.
+    expect(visibleChange(page, dot(page, 32, 31), tile)).toEqual({ left: 32, top: 30, width: 2, height: 2 });
+    expect(visibleChange(page, smudged, tile)).toEqual(tile);
   });
 });
 
