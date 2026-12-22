@@ -30,7 +30,17 @@ export function coverOf(page: HTMLElement): Cover {
     below = Math.max(below, Math.min(box.height, box.bottom - toast.getBoundingClientRect().top + 8));
   }
   for (const layer of layers(page)) if (over(layer)) return { covered: true, below };
-  return { covered: false, below };
+  return { covered: underSheet(page), below };
+}
+
+/** Something in the app itself drawn over it, such as a sheet over half the window or all of it. A button that only touches a corner isn't worth stopping the page for. */
+function underSheet(page: HTMLElement): boolean {
+  const box = page.getBoundingClientRect();
+  const hidden = (x: number, y: number) => {
+    const top = document.elementFromPoint(box.left + box.width * x, box.top + box.height * y);
+    return !!top && !page.contains(top) && !top.contains(page) && !top.closest('[data-sonner-toaster], [data-slot="tooltip-content"], [data-radix-popper-content-wrapper]');
+  };
+  return hidden(0.5, 0.5) || [[0.02, 0.02], [0.98, 0.02], [0.02, 0.98], [0.98, 0.98]].filter(([x, y]) => hidden(x, y)).length > 1;
 }
 
 /** Everything drawn above the app: what opens at the end of the document, and the address bar's own list. */
@@ -45,12 +55,6 @@ function* layers(page: HTMLElement): Generator<Element> {
     }
   }
   for (const list of page.closest('.ri-browser')?.querySelectorAll('.ri-overlay') ?? []) if (!page.contains(list)) yield list;
-  // Something in the app itself drawn over it, such as a full-window sheet.
-  const box = page.getBoundingClientRect();
-  for (const [x, y] of [[0.5, 0.5], [0.02, 0.02], [0.98, 0.02], [0.02, 0.98], [0.98, 0.98]]) {
-    const top = document.elementFromPoint(box.left + box.width * x, box.top + box.height * y);
-    if (top && !page.contains(top) && !top.contains(page) && !top.closest('[data-sonner-toaster], [data-slot="tooltip-content"], [data-radix-popper-content-wrapper]')) yield top;
-  }
 }
 
 /** Where the page is and what's over it, looked at while anything could be moving and never in between. */

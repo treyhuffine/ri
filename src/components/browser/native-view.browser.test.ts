@@ -78,6 +78,19 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await expect.poll(async () => (await placed(page)).engaged).toBe(true);
   });
 
+  it('waits for the connection when Ri\'s page is up before it', async () => {
+    const page = await view.open({ before: async page => {
+      await page.addInitScript(pretendApp);
+      await page.addInitScript(() => { const browser = window.riDesktop!.browser!; const { act } = browser; browser.act = async action => (action.type === 'open' ? null : act(action)); });
+    } });
+    pages.push(page);
+    // Where the page goes is said at once, and only once.
+    await expect.poll(async () => (await log(page, 'place')).length).toBeGreaterThan(0);
+    await set(page, {});
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    expect((await placed(page)).covered).toBe(false);
+  });
+
   it('swaps the page for a picture while a menu is over it', async () => {
     const page = await open();
     await expect.poll(async () => (await placed(page)).covered).toBe(false);
@@ -95,6 +108,24 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await placed(page)).covered).toBe(false);
     expect((await log(page, 'run')).at(-1)).toEqual({ type: 'run', command: { kind: 'go', address: 'north' } });
+  });
+
+  it('keeps the page live under a button at its corner, and not under a sheet', async () => {
+    const page = await open();
+    // Drawn by the app itself, not at the end of the document, as the dashboard's own Reset layout button is.
+    const draw = (id: string, left: number, top: number, width: number, height: number) => page.evaluate(([id, ...at]) => {
+      const box = document.querySelector('.ri-browser-page')!.getBoundingClientRect();
+      const [x, y, width, height] = at as number[];
+      const element = Object.assign(document.createElement('div'), { id });
+      Object.assign(element.style, { position: 'fixed', zIndex: '40', left: `${box.left + x * box.width}px`, top: `${box.top + y * box.height}px`, width: `${width}px`, height: `${height}px` });
+      document.querySelector('.ri-browser')!.parentElement!.append(element);
+      document.dispatchEvent(new Event('keyup'));
+    }, [id, left, top, width, height] as const);
+    await draw('corner', 0, 0.95, 28, 28);
+    await page.waitForTimeout(500);
+    expect((await placed(page)).covered).toBe(false);
+    await draw('sheet', 0.5, 0, 2000, 2000);
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
   });
 
   it('leaves the page be for a tooltip, and makes room for a passing message', async () => {

@@ -481,7 +481,8 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     for (const tab of tabs) if (tab.view) holder.addChildView(tab.view);
     window.on('resize', layout);
     window.webContents.on('before-input-event', (event, input) => { if (place?.engaged) press(event, input, false); });
-    window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => { if (isMainFrame && !isSameDocument) { place = null; layout(); } });
+    // Once the new page is there. Until then the old one is still up, and can still say where this goes.
+    window.webContents.on('did-navigate', () => { place = null; layout(); });
   }
 
   function layout(): void {
@@ -617,7 +618,9 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     /** What Ri's page asked for, already known to come from Ri's page. */
     async handle(raw: unknown): Promise<unknown> {
       const action = desktopBrowserActionSchema.parse(raw);
-      if (!home) throw new Error('The browser opens once Ri is connected.');
+      // Ri's page can be up before the connection is. What it says about its own layout holds, and `connect` tells it the rest.
+      if (!home && action.type === 'open') return null;
+      if (!home && action.type !== 'place' && action.type !== 'take-link') throw new Error('The browser opens once Ri is connected.');
       switch (action.type) {
         case 'open': if (active) wake(active); layout(); return state();
         case 'place':

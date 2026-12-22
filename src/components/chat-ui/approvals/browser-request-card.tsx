@@ -16,6 +16,7 @@ import { apiErrorText } from '@/lib/api/client';
 import type { ChatEventRecord } from '@/lib/api/dto/records';
 import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT, browserHandedBackView, browserRequestView } from '@/lib/browser/request-events';
 import { trpc } from '@/lib/trpc/client';
+import { cn } from '@/lib/utils';
 
 /** How a request ended: they handed the browser back, or they wrote to the agent instead, or it asked again. Null while it's open. */
 export function browserRequestEnd(events: ChatEventRecord[] | undefined, eventId: string): 'done' | 'idle' | 'lent' | 'moved-on' | null {
@@ -64,14 +65,17 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
   };
   return (
     <>
-      <Card padding="sm" dimmed={!!end} className="flex items-center gap-3">
+      <Card padding="sm" dimmed={!!end} className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
         <span className="shrink-0 text-muted-foreground">{end === 'done' || end === 'lent' ? <Check size={16} aria-hidden /> : <KeyRound size={16} aria-hidden />}</span>
-        <div className="min-w-0 flex-1">
+        <div className={cn('flex-1', mine ? 'min-w-56' : 'min-w-36')}>
           <p className="text-sm font-medium text-balance">{view.reason}</p>
           <p className="text-xs text-pretty break-words text-muted-foreground">{end ? ENDS[end] : view.site ? `On ${view.site}. Hand it back when you're done.` : 'Hand the browser back when you\'re done.'}</p>
         </div>
-        {mine}
-        <Button variant={end ? 'ghost' : mine ? 'secondary' : 'primary'} size="md" disabled={ask.isPending} onClick={open}>Open browser</Button>
+        {/* On a row of their own where both don't fit beside the words. */}
+        <div className="ml-auto flex min-w-0 flex-wrap justify-end gap-2">
+          {mine}
+          <Button variant={end ? 'ghost' : mine ? 'secondary' : 'primary'} size="md" disabled={ask.isPending} onClick={open}>Open browser</Button>
+        </div>
       </Card>
       <Sheet open={over} onOpenChange={setOver}>
         <SheetContent side="bottom" safeArea aria-describedby={undefined} onOpenAutoFocus={event => event.preventDefault()}>

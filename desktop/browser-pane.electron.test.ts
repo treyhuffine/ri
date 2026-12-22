@@ -68,6 +68,8 @@ it.skipIf(!enabled)('browses in real pages: tabs, sign-in popups, downloads, ask
         "CHECK opens an address",
         "CHECK puts the page where Ri has room for it",
         "CHECK steps aside for something of Ri's",
+        "CHECK goes away with the page of Ri's that had it",
+        "CHECK and is back when the next one has room",
         "CHECK follows a link",
         "CHECK goes back",
         "CHECK opens a link that wants a new tab in one",
@@ -168,6 +170,12 @@ app.whenReady().then(async () => {
   await place({ covered: true });
   await until('steps aside for something of Ri\\'s', () => !holder().getVisible());
   await place();
+  // The page of Ri's that's leaving has the last word, and then it's gone.
+  window.webContents.once('did-start-navigation', () => void place());
+  await window.loadURL('data:text/html,<title>Ri again</title>');
+  await until('goes away with the page of Ri\\'s that had it', () => !holder().getVisible());
+  await place();
+  await until('and is back when the next one has room', () => holder().getVisible());
   await click(50, 50);
   await until('follows a link', () => front().title === 'Next page' && state.canGoBack);
   await run({ kind: 'back' });
@@ -300,9 +308,13 @@ app.whenReady().then(async () => {
   await until('starts empty for another Home', () => state && state.tabs.length === 1 && !front().url);
   pane.close();
   pane = make();
-  pane.connect('home-one');
+  state = undefined;
+  // Ri's page asks as soon as it's up, which can be before there's a connection.
+  if (await pane.handle({ type: 'open' }) !== null || await pane.handle({ type: 'take-link' }) !== false) throw new Error('Answered for nobody');
   await place();
-  await until('comes back to the same tab, with its history', () => front().title === 'Next page' && state.canGoBack);
+  pane.connect('home-one');
+  pane.holdPages(pause(200));
+  await until('comes back to the same tab, with its history', () => state && front().title === 'Next page' && state.canGoBack && holder().getVisible());
   pane.close();
   window.destroy();
   app.exit(0);

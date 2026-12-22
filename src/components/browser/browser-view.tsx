@@ -175,11 +175,11 @@ function BrowserFrame({ view, target, pick, touch, zoom, setZoom, nudge, spaceRe
         {children({ blank, edit: () => setEditing(true), children: <>
           {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={name} />}
           <PageCover view={view} />
-          {!phone && <div data-over-page className="pointer-events-none absolute inset-x-3 bottom-4 z-10 flex justify-center">{notice}</div>}
+          {!phone && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
         </> })}
       </div>
       {/* On a phone it could cover the page's own button, which often sits right there. */}
-      {phone && <div className="flex shrink-0 justify-center px-3 not-empty:py-2">{notice}</div>}
+      {phone && <div className="ri-browser-notice-space shrink-0 px-3 not-empty:py-2">{notice}</div>}
       {phone && <PhoneBar {...browser} />}
     </section>
   );

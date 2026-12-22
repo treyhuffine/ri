@@ -30,10 +30,12 @@ export function BrowserNotice({ state, lost, nudge, run }: {
       return <Notice key={`agent-${nudge}`} nudge={nudge > 0} icon={<Bot size={15} />} action={<Button onClick={() => run({ kind: 'take-over' })}>Take over</Button>}><Who name={name} /> is using this page</Notice>;
     case 'asked':
       return (
-        <Notice icon={<KeyRound size={14} />} action={<>
+        <Notice icon={<KeyRound size={14} />} roomy={!!mine} action={<>
           {mine}
-          <Button variant={mine ? 'secondary' : 'primary'} onClick={() => run({ kind: 'take-over' })}>Take over</Button>
-          <IconButton label="Not now" onClick={() => run({ kind: 'dismiss-request' })}><X /></IconButton>
+          <span className="flex items-center gap-0.5">
+            <Button variant={mine ? 'secondary' : 'primary'} onClick={() => run({ kind: 'take-over' })}>Take over</Button>
+            <IconButton label="Not now" onClick={() => run({ kind: 'dismiss-request' })}><X /></IconButton>
+          </span>
         </>}><Who name={name} /> {needsYou(control.reason ?? 'Take a look')}</Notice>
       );
     case 'taking':
@@ -53,12 +55,16 @@ export function BrowserNotice({ state, lost, nudge, run }: {
 
 const Who = ({ name }: { name: string }) => <span className="font-medium">{name}</span>;
 
-function Notice({ icon, children, action, nudge }: { icon: React.ReactNode; children: React.ReactNode; action?: React.ReactNode; nudge?: boolean }) {
+function Notice({ icon, children, action, nudge, roomy }: {
+  icon: React.ReactNode; children: React.ReactNode; action?: React.ReactNode; nudge?: boolean;
+  /** Its buttons are too much for one line in a narrow panel, so they get their own there. */
+  roomy?: boolean;
+}) {
   return (
-    <div role="status" className={cn('ri-browser-notice', nudge && 'ri-browser-notice--nudge')}>
+    <div role="status" className={cn('ri-browser-notice', nudge && 'ri-browser-notice--nudge', roomy && 'ri-browser-notice--roomy')}>
       <span className="flex shrink-0 items-center text-muted-foreground">{icon}</span>
       <span className={cn('line-clamp-2 min-w-0', !action && 'mr-2')}>{children}</span>
-      {action && <span className="flex shrink-0 items-center gap-0.5">{action}</span>}
+      {action && <span className="ri-browser-notice__action">{action}</span>}
     </div>
   );
 }

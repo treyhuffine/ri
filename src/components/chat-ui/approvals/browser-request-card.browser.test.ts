@@ -12,6 +12,7 @@ beforeAll(async () => {
     import {TipProvider} from './src/components/ui/tip';
     import {usePickedBrowser} from './src/components/browser/show-browser';
     import {useWorkbenchViewRequests} from './src/components/executions/workbench/view-request';
+    import {BrowserNotice} from './src/components/browser/browser-notice';
     import {BrowserHandedBack,BrowserRequestCard} from './src/components/chat-ui/approvals/browser-request-card';
     import {BROWSER_HANDED_BACK_EVENT,BROWSER_REQUEST_EVENT} from './src/lib/browser/request-events';
     const params=new URLSearchParams(location.search);
@@ -29,8 +30,9 @@ beforeAll(async () => {
       return <main style={{maxWidth:620,padding:16}}><BrowserRequestCard event={request} sessionId="chat"/>
         <BrowserHandedBack raw={{requestId:null,how:'done'}}/><BrowserHandedBack raw={{requestId:'ask',how:'done'}}/></main>;
     }
+    const asking={page:'ready',dialog:null,control:{state:'asked',name:'Planning',reason:'Sign in to Northwind',requestId:'ask',waiting:true}};
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TipProvider>
-      {params.get('tools')&&<Tools place={params.get('tools')}/>}<Chat/><Toaster/></TipProvider></QueryClientProvider>);
+      {params.get('tools')&&<Tools place={params.get('tools')}/>}<Chat/>{params.get('notice')&&<div className="ri-browser-notice-space px-3"><BrowserNotice state={asking} lost={false} nudge={0} run={()=>{}}/></div>}<Toaster/></TipProvider></QueryClientProvider>);
   `, [{ name: 'home', setup(build) {
     // The page itself has its own test, against a real browser. Here it says which browser it shows.
     build.onResolve({ filter: /^@\/(components\/browser\/browser-view|lib\/trpc\/client)$/ }, args => ({ path: args.path, namespace: 'home' }));
@@ -38,7 +40,7 @@ beforeAll(async () => {
       ? 'export const BrowserView=({profile})=><p>Showing {profile}</p>;'
       : `const any=new Proxy(()=>any,{get:()=>any});
          export const trpcClient=any,terminalTRPCClient=any,browserTRPCClient=any;
-         export const trpc=new Proxy({browserView:{lendable:{queryOptions:(input,options)=>({queryKey:['lendable',input.eventId],queryFn:async()=>({site:new URLSearchParams(location.search).get('mine')?'northwind.example':null}),...options})},
+         export const trpc=new Proxy({browserView:{lendable:{queryOptions:(input,options)=>({queryKey:['lendable',input.eventId],queryFn:async()=>({site:new URLSearchParams(location.search).get('mine')==='1'?'northwind.example':new URLSearchParams(location.search).get('mine')}),...options})},
            lend:{mutationOptions:options=>({mutationFn:async input=>{window.lent.push(input);if(window.fail)throw new Error(window.fail);window.handBack('ask','lent');return{}},...options})},openRequest:{mutationOptions:()=>({mutationFn:async input=>{window.asked.push(input);if(window.fail)throw new Error(window.fail);return{}}})}}},{get:(target,key)=>target[key]??any});` }));
   } }], { css: true });
 }, 60_000);
@@ -48,7 +50,7 @@ async function open(query: string, width = 900): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width, height: 800 } });
   page.setDefaultTimeout(10_000);
   await page.goto(`${fixture.url}/?${query}`);
-  await page.getByText('Sign in to Northwind').waitFor();
+  await page.getByText('Sign in to Northwind', { exact: true }).waitFor();
   return page;
 }
 const seen = (page: Page) => page.evaluate(() => { const { asked, opened } = window as unknown as { asked: unknown[]; opened: string[] }; return { asked, opened }; });
@@ -156,4 +158,24 @@ it('keeps to its one button where they aren\'t signed in themselves', async () =
     await page.waitForTimeout(200);
     expect(await page.getByRole('button').allTextContents()).toEqual(['Open browser']);
   } finally { await page.close(); }
+}, 60_000);
+
+it('keeps its words and both buttons whole on a phone, in the chat and over the page', async () => {
+  for (const [width, mine] of [[375, '1'], [320, '1'], [375, 'a-long-company-name.example'], [900, '1']] as const) {
+    const page = await open(`agent=a1&asked=a1&notice=1&mine=${mine}`, width);
+    try {
+      expect(await page.getByRole('button', { name: /^Use my / }).count()).toBe(2);
+      const [reason, needs, whole, wide] = await page.evaluate(() => {
+        const width = (selector: string, words: string) => [...document.querySelectorAll(selector)].find(element => element.textContent!.includes(words))!.getBoundingClientRect().width;
+        const labels = [...document.querySelectorAll('button span')].filter(span => span.textContent!.startsWith('Use my'));
+        return [width('p', 'Sign in to Northwind'), width('.ri-browser-notice > .line-clamp-2', 'Planning needs you'), labels.every(label => {
+          const [button, box] = [label.closest('button')!, label.closest('.ri-browser-notice, main > div')!].map(element => element.getBoundingClientRect());
+          return label.scrollWidth <= label.clientWidth && button.left >= box.left && button.right <= box.right;
+        }), document.documentElement.scrollWidth];
+      });
+      expect(Math.min(reason, needs)).toBeGreaterThan(200);
+      expect(whole).toBe(true);
+      expect(wide).toBeLessThanOrEqual(width);
+    } finally { await page.close(); }
+  }
 }, 60_000);

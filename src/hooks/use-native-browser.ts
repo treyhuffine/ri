@@ -35,7 +35,7 @@ export function useNativeBrowser({ onAddress, onError }: { onAddress: () => void
     return wrong ? null : answer;
   }, []);
   const open = useCallback(() => {
-    void act({ type: 'open' }).then(state => { setState(state as DesktopBrowserState); setError(null); }, cause => setError(apiErrorText(cause)));
+    void act({ type: 'open' }).then(state => { if (state) setState(state as DesktopBrowserState); setError(null); }, cause => setError(apiErrorText(cause)));
   }, [act]);
   useEffect(() => {
     const stop = window.riDesktop!.browser!.onEvent(event => {
