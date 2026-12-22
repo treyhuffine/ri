@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { patchRows } from './patch';
+import { rowFor } from './reading-place';
 
 it('uses GitHub line numbers and sides across hunks, context, blank lines and no-newline markers', () => {
   const rows = patchRows('a.ts', [
@@ -10,4 +11,15 @@ it('uses GitHub line numbers and sides across hunks, context, blank lines and no
   ]);
   expect(patchRows('b', '@@ -0,0 +1 @@\n+first')[1].anchor).toEqual({ path: 'b', side: 'RIGHT', line: 1 });
   expect(patchRows('c', '@@ -1 +0,0 @@\n-last')[1].anchor).toEqual({ path: 'c', side: 'LEFT', line: 1 });
+});
+
+it('finds the row for a line, or the nearest one when split showed code outside the patch', () => {
+  const rows = patchRows('a.ts', '@@ -10,2 +10,2 @@\n-old ten\n+new ten\n same\n@@ -40 +40 @@\n-old forty\n+new forty');
+  const at = (side: 'LEFT' | 'RIGHT', line: number) => rows[rowFor(rows, { side, line })]?.text;
+  expect(at('RIGHT', 10)).toBe('+new ten');
+  expect(at('LEFT', 10)).toBe('-old ten');
+  expect(at('RIGHT', 14)).toBe(' same');
+  expect(at('RIGHT', 35)).toBe('+new forty');
+  expect(at('RIGHT', 900)).toBe('+new forty');
+  expect(rowFor(patchRows('b', '@@ -0,0 +1 @@\n+first'), { side: 'LEFT', line: 1 })).toBe(-1);
 });

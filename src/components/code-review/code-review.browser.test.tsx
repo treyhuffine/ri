@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
 
@@ -86,12 +90,22 @@ const pr = (number: number) => ({
   body: 'The calendar keeps the date you selected when you switch between **Day** and **Week**.\n\n## What changed\n\n- Remember the selected date when you change views.\n- Keep today visible when you first open the calendar.\n\n## How to check\n\nSelect Friday, switch to Week, then switch back to Day. Friday should still be selected.',
 });
 
+type ChangedFile = { path: string; status: string; additions: number; deletions: number };
+// Sixty changed lines, so each file is taller than the screen in either view.
+const tallLines = Array.from({ length: 60 }, (_, i) => i);
+const tallFile = {
+  kind: 'split', base: tallLines.map(i => `const before${i} = ${i};`).join('\n'), current: tallLines.map(i => `const after${i} = ${i};`).join('\n'),
+  patch: '@@ -1,60 +1,60 @@\n' + tallLines.map(i => `-const before${i} = ${i};`).join('\n') + '\n' + tallLines.map(i => `+const after${i} = ${i};`).join('\n'),
+};
+const twoFiles: ChangedFile[] = ['calendar.ts', 'dates.ts'].map(path => ({ path, status: 'modified', additions: 1, deletions: 1 }));
+
 let manyLabels = false;
 
-async function screen(width: number, theme: string) {
+async function screen(width: number, theme: string, changed: ChangedFile[] = twoFiles, tall: boolean | typeof tallFile = false) {
   const page = await fixture.browser.newPage({ viewport: { width, height: 820 }, hasTouch: width < 768 });
   page.setDefaultTimeout(4000);
   const submitted: unknown[] = [];
+  const loaded: string[] = [];
   const edits: unknown[] = [];
   const errors: string[] = [];
   let pushed = false;
@@ -102,6 +116,7 @@ async function screen(width: number, theme: string) {
     const input = JSON.parse(url.searchParams.get('input') ?? '{}');
     const viewer = 'sam';
     if (op === 'submit') submitted.push(route.request().postDataJSON());
+    if (op === 'file') loaded.push(input.path);
     if (op === 'edit') edits.push(route.request().postDataJSON());
     const data = op === 'inbox' ? { viewer, authored: [3,4,5,6,7,8].map(pr), requested: [pr(1),pr(2)] } :
       op === 'pull' ? { viewer, pull: pushed ?
@@ -109,11 +124,12 @@ async function screen(width: number, theme: string) {
         sessionId: 'chat', type: 'execution', status: 'active', source: 'created', label: 'Keep the selected day',
         resultId: 'r1', resultTitle: 'Calendar handoff',
       }] : [] } :
-      op === 'files' ? { local: true, files: ['calendar.ts', 'dates.ts'].map(path => ({ path, status: 'modified', additions: 1, deletions: 1 })) } :
+      op === 'files' ? { local: true, files: changed } :
       op === 'comments' ? [{
         kind: 'line', id: 14, author: 'riley', createdAt: pr(1).createdAt, body: 'Can we also test Friday?',
         anchor: { path: 'calendar.ts', side: 'RIGHT', line: 1 }, url: pr(1).url, replies: [],
       }] :
+      op === 'file' && tall ? (tall === true ? tallFile : tall) :
       op === 'options' ? { reviewers: ['riley', 'jordan', 'sam'], labels: manyLabels
         ? Array.from({ length: 650 }, (_, i) => ({ name: `area-${String(i + 1).padStart(3, '0')}`, color: null }))
         : [{ name: 'Bug', color: '#d73a4a' }, { name: 'Calendar', color: null }, { name: 'Needs design', color: '#0e8a16' }] } :
@@ -126,7 +142,7 @@ async function screen(width: number, theme: string) {
     body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }));
   await page.route('**/api/attachments/123.patch', route => route.fulfill({body:'diff --git a/task b/task\n+Saved local change'}));
   await page.goto(fixture.url + '/?' + theme);
-  return { page, submitted, edits, errors, push: async () => {
+  return { page, submitted, edits, errors, loaded, push: async () => {
     pushed = true;
     await page.evaluate(() => window.dispatchEvent(new Event('push')));
   } };
@@ -143,18 +159,25 @@ for (const [width, theme] of [[1360, 'light'], [850, 'dark'], [375, 'dark']] as 
       const panel = page.locator('[data-code-review]');
       expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
       await page.getByRole('tab', { name: 'Changes' }).click();
-      if (width >= 720) await page.locator('.cm-mergeView').waitFor();
-      else await page.getByRole('button', { name: 'Comment on new line 1' }).waitFor();
+      const first = page.getByRole('region', { name: 'calendar.ts' });
+      if (width >= 720) await first.locator('.cm-mergeView').waitFor();
+      else await first.getByRole('button', { name: 'Comment on new line 1' }).waitFor();
+      // Every file in one scroll, each under its own header.
+      await page.getByRole('region', { name: 'dates.ts' }).getByRole('button', { name: 'Comment on new line 1' }).waitFor();
       if (process.env.REVIEW_SCREENSHOTS && width === 1360) {
         await page.screenshot({ path: process.env.REVIEW_SCREENSHOTS + '/comparison.png' });
       }
       if (width >= 720) {
-        await page.getByRole('button', { name: 'Comment on new line 1' }).click();
+        await first.getByRole('button', { name: 'Comment on new line 1' }).click();
         await page.getByRole('textbox', { name: 'Line comment' }).waitFor();
         await page.getByRole('button', { name: 'Cancel' }).click();
       }
       await page.getByRole('button', { name: 'Next file' }).click();
-      expect(await page.getByRole('combobox', { name: 'Changed file' }).inputValue()).toBe('1');
+      // A wide panel lists the files beside the diffs, a narrow one in a picker.
+      if (width >= 1000) {
+        await expect.poll(() => page.getByRole('navigation', { name: 'Changed files' })
+          .locator('[aria-current="true"]').textContent()).toContain('dates.ts');
+      } else expect(await page.getByRole('combobox', { name: 'Changed file' }).inputValue()).toBe('dates.ts');
       if (width < 768) {
         await page.getByRole('button', { name: 'Review', exact: true }).click();
         await page.getByRole('combobox', { name: 'Review decision' }).selectOption('APPROVE');
@@ -228,7 +251,7 @@ it('posts general comments, replies to existing threads and targets the deleted 
     await post.first().click();
     await expect.poll(() => submitted.length).toBe(2);
     await page.getByRole('tab', { name: 'Changes' }).click();
-    await page.getByRole('button', { name: 'Comment on old line 1' }).click();
+    await page.getByRole('region', { name: 'calendar.ts' }).getByRole('button', { name: 'Comment on old line 1' }).click();
     await page.getByRole('textbox', { name: 'Line comment' }).fill('What about today?');
     await post.click();
     await expect.poll(() => submitted).toMatchObject([
@@ -299,6 +322,186 @@ for (const width of [375, 1180]) {
   });
 }
 
+it('folds a large file, hides any file, and loads diffs only as they come near', async () => {
+  const many: ChangedFile[] = Array.from({ length: 40 }, (_, i) => ({
+    path: `src/feature/file-${String(i + 1).padStart(2, '0')}.ts`, status: 'modified', additions: 20, deletions: 5,
+  }));
+  many.splice(1, 0, { path: 'pnpm-lock.yaml', status: 'modified', additions: 1400, deletions: 300 });
+  const { page, loaded, errors } = await screen(1360, 'dark', many);
+  // Forty-one files build a dozen editors as they come near. On a busy test
+  // machine that can hold a click for seconds, which says nothing about order.
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    const lockfile = page.getByRole('region', { name: 'pnpm-lock.yaml' });
+    await lockfile.getByRole('button', { name: 'Show 1,700 changed lines' }).waitFor();
+    await expect.poll(() => loaded.includes('src/feature/file-01.ts')).toBe(true);
+    expect(loaded).not.toContain('pnpm-lock.yaml');
+    expect(loaded).not.toContain('src/feature/file-40.ts');
+    if (process.env.REVIEW_SCREENSHOTS) await page.screenshot({ path: process.env.REVIEW_SCREENSHOTS + '/changes-many.png' });
+    await lockfile.getByRole('button', { name: 'Show 1,700 changed lines' }).click();
+    await expect.poll(() => loaded.includes('pnpm-lock.yaml')).toBe(true);
+    const first = page.getByRole('region', { name: 'src/feature/file-01.ts' });
+    await first.getByRole('button', { name: 'Hide changes' }).click();
+    expect(await first.locator('.cm-mergeView').count()).toBe(0);
+    await first.getByRole('button', { name: 'Show changes' }).click();
+    await first.locator('.cm-mergeView').waitFor();
+    // Picking a file from the list scrolls to it and loads its diff.
+    await page.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /file-40\.ts/ }).click();
+    await expect.poll(() => loaded.includes('src/feature/file-40.ts')).toBe(true);
+    await page.getByRole('region', { name: 'src/feature/file-40.ts' }).locator('.cm-mergeView').waitFor();
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 60_000);
+
+it('keeps only nearby diffs built, so switching views after reading many files stays light', async () => {
+  const many: ChangedFile[] = Array.from({ length: 30 }, (_, i) => ({
+    path: `src/feature/file-${String(i + 1).padStart(2, '0')}.ts`, status: 'modified', additions: 60, deletions: 60,
+  }));
+  const { page, errors } = await screen(1360, 'dark', many, true);
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    await page.getByRole('button', { name: 'Show unified diff' }).click();
+    const scroll = page.locator('[data-changes-scroll]');
+    const line = { name: 'Comment on new line 1', exact: true };
+    const first = page.getByRole('region', { name: 'src/feature/file-01.ts' });
+    await first.getByRole('button', line).waitFor();
+    // Read down through twenty files, a screen at a time.
+    const twentieth = await page.getByRole('region', { name: 'src/feature/file-20.ts' }).elementHandle();
+    for (let step = 0; step < 200; step++) {
+      if (await scroll.evaluate((el, target) => (target as HTMLElement).offsetTop <= el.scrollTop + 1, twentieth)) break;
+      await scroll.evaluate(el => el.scrollBy(0, 700));
+      await page.waitForTimeout(30);
+    }
+    // The file at the top of the view is the one being read.
+    const reading = await scroll.evaluate(el => [...el.querySelectorAll('section')]
+      .filter(section => section.offsetTop <= el.scrollTop + 8).at(-1)!.getAttribute('aria-label')!);
+    const read = page.getByRole('region', { name: reading, exact: true });
+    await read.getByRole('button', line).waitFor();
+    // Files well behind are dropped.
+    await expect.poll(() => first.getByRole('button', line).count()).toBe(0);
+    const built = () => page.locator('[data-changes-scroll] section:has(button[aria-label="Comment on new line 1"])').count();
+    expect(await built()).toBeLessThanOrEqual(6);
+    // The first line showing under the file's header, named the same way in both views.
+    const seen = await read.evaluate(section => {
+      const under = section.querySelector('header')!.getBoundingClientRect().bottom;
+      const row = [...section.querySelectorAll<HTMLElement>('[data-line]')].find(el => el.getBoundingClientRect().bottom > under)!;
+      return row.querySelector('button')!.getAttribute('aria-label')!;
+    });
+    const seenLine = read.getByRole('button', { name: seen, exact: true });
+    const place = async () => (await seenLine.boundingBox())!.y - (await scroll.boundingBox())!.y;
+    const before = await place();
+    // Switch to split: the files near you rebuild, one per frame, and no others.
+    await page.getByRole('button', { name: 'Show split diff' }).click();
+    let most = 0;
+    for (let sample = 0; sample < 20; sample++) {
+      most = Math.max(most, await page.locator('.cm-mergeView').count());
+      await page.waitForTimeout(50);
+    }
+    await read.locator('.cm-mergeView').waitFor();
+    expect(most).toBeLessThanOrEqual(6);
+    // Everything around it changed height, but the line you're reading stays where it was on screen.
+    await expect.poll(async () => Math.abs(await place() - before)).toBeLessThan(12);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 60_000);
+
+for (const width of [1360, 850]) {
+  it(`keeps the line you're reading in place when you switch views halfway through a file at ${width}px`, async () => {
+    const many: ChangedFile[] = Array.from({ length: 12 }, (_, i) => ({
+      path: `src/feature/file-${String(i + 1).padStart(2, '0')}.ts`, status: 'modified', additions: 60, deletions: 60,
+    }));
+    const { page, errors } = await screen(width, 'dark', many, true);
+    page.setDefaultTimeout(15_000);
+    try {
+      await page.getByRole('button', { name: titles[0] }).click();
+      await page.getByRole('tab', { name: 'Changes' }).click();
+      await page.getByRole('button', { name: 'Show unified diff' }).click();
+      const scroll = page.locator('[data-changes-scroll]');
+      const file = page.getByRole('region', { name: 'src/feature/file-05.ts', exact: true });
+      // Both views name a line the same way, so its button marks its place in either.
+      const line = file.getByRole('button', { name: 'Comment on new line 30', exact: true });
+      const place = async () => (await line.boundingBox())!.y - (await scroll.boundingBox())!.y;
+      const settled = async () => {
+        let last = NaN;
+        await expect.poll(async () => {
+          const now = await line.count() ? await place() : NaN;
+          const still = Math.abs(now - last) < 1;
+          last = now;
+          return still;
+        }, { timeout: 15_000, interval: 250 }).toBe(true);
+        return last;
+      };
+      // Go to the file straight after the switch, which must not pull you back,
+      // then bring line 30 up under the file's header, three quarters of the way through it.
+      if (width >= 1000) await page.getByRole('navigation', { name: 'Changed files' }).getByRole('button', { name: /file-05\.ts/ }).click();
+      else await page.getByRole('combobox', { name: 'Changed file' }).selectOption('src/feature/file-05.ts');
+      await line.waitFor();
+      await expect.poll(async () => {
+        const off = await place() - 44;
+        if (Math.abs(off) > 1) await scroll.evaluate((el, by) => { el.scrollTop += by; }, off);
+        return Math.abs(off);
+      }, { timeout: 15_000, interval: 250 }).toBeLessThan(2);
+      const before = await place();
+      const reading = () => width >= 1000
+        ? page.getByRole('navigation', { name: 'Changed files' }).locator('[aria-current="true"]').textContent()
+        : page.getByRole('combobox', { name: 'Changed file' }).inputValue();
+      for (const view of ['split', 'unified']) {
+        await page.getByRole('button', { name: `Show ${view} diff` }).click();
+        await (view === 'split' ? file.locator('.cm-mergeView') : file.locator('[data-line="RIGHT30"]')).waitFor();
+        expect(Math.abs(await settled() - before)).toBeLessThan(12);
+        expect(await reading()).toContain('file-05.ts');
+      }
+      // Scrolling while files rebuild is yours: nothing pulls you back.
+      await page.getByRole('button', { name: 'Show split diff' }).click();
+      const mine = await scroll.evaluate(el => { el.scrollTop = 0; return el.scrollTop; });
+      await page.getByRole('region', { name: 'src/feature/file-01.ts', exact: true }).locator('.cm-mergeView').waitFor();
+      expect(await scroll.evaluate(el => el.scrollTop)).toBe(mine);
+      expect(errors).toEqual([]);
+    } finally { await page.close(); }
+  }, 60_000);
+}
+
+it('shows a file you left and came back to before the browser reported either', async () => {
+  const many: ChangedFile[] = Array.from({ length: 12 }, (_, i) => ({
+    path: `src/feature/file-${String(i + 1).padStart(2, '0')}.ts`, status: 'modified', additions: 60, deletions: 60,
+  }));
+  const { page, errors } = await screen(1360, 'dark', many, true);
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    // A busy page reports several crossings of one file together, oldest first.
+    await page.evaluate(() => {
+      const Native = window.IntersectionObserver;
+      window.IntersectionObserver = class extends Native {
+        constructor(report: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+          let held: IntersectionObserverEntry[] = [];
+          super((entries, self) => {
+            if (!held.length) setTimeout(() => { const all = held; held = []; report(all, self); }, 400);
+            held.push(...entries);
+          }, options);
+        }
+      };
+    });
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    const first = page.getByRole('region', { name: 'src/feature/file-01.ts', exact: true });
+    await first.locator('.cm-mergeView').waitFor();
+    await page.locator('[data-changes-scroll]').evaluate(async el => {
+      const frames = async () => { for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame); };
+      el.scrollTop = 4000;
+      await frames();
+      el.scrollTop = 0;
+      await frames();
+    });
+    await page.waitForTimeout(600);
+    await first.locator('.cm-mergeView').waitFor();
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 60_000);
+
 it('shows avatars, requests reviewers, changes labels and converts to a draft', async () => {
   const { page, submitted, edits, errors } = await screen(1360, 'light');
   try {
@@ -365,3 +568,235 @@ it('searches every label, showing the first hundred matches with a count', async
     expect(errors).toEqual([]);
   } finally { manyLabels = false; await page.close(); }
 });
+
+function longChange(kind: 'replacement' | 'deletion' | 'removed file') {
+  const lines = (name: string, count: number) =>
+    Array.from({ length: count }, (_, i) => 'const ' + name + (i + 1) + ' = ' + (i + 1) + ';');
+  const before = lines('before', 200);
+  const after = lines('after', kind === 'replacement' ? 200 : 0);
+  const kept = lines('kept', kind === 'deletion' ? 3 : 0);
+  const start = kind === 'removed file' ? 0 : 1;
+  const patch = [
+    '@@ -1,' + (before.length + kept.length) + ' +' + start + ',' + (after.length + kept.length) + ' @@',
+    ...before.map(x => '-' + x), ...after.map(x => '+' + x), ...kept.map(x => ' ' + x),
+  ].join('\n');
+  const files = Array.from({ length: 6 }, (_, i) => ({
+    path: 'src/long-' + i + '.ts', status: start ? 'modified' : 'removed', additions: after.length, deletions: before.length,
+  }));
+  return { files, diff: { kind: 'split', base: before.concat(kept).join('\n'), current: after.concat(kept).join('\n'), patch } };
+}
+
+for (const kind of ['replacement', 'deletion', 'removed file'] as const) {
+  it('keeps line 150 visible when switching to unified in a long ' + kind, async () => {
+    const { files, diff } = longChange(kind);
+    const { page, errors } = await screen(1360, 'light', files, diff);
+    page.setDefaultTimeout(15_000);
+    try {
+      await page.getByRole('button', { name: titles[0] }).click();
+      await page.getByRole('tab', { name: 'Changes' }).click();
+      const box = page.locator('[data-changes-scroll]');
+      const file = page.getByRole('region', { name: files[0].path, exact: true });
+      const side = kind === 'replacement' ? 'new' : 'old';
+      const line = file.getByRole('button', { name: 'Comment on ' + side + ' line 150', exact: true });
+      await file.locator('.cm-mergeView').waitFor();
+      const offset = async () => {
+        if (!await line.count()) return Infinity;
+        const bounds = await line.boundingBox();
+        return bounds ? bounds.y - (await box.boundingBox())!.y - 43 : Infinity;
+      };
+      // Bring the line into the editor's visible range, then up under the sticky header.
+      await box.evaluate(el => { el.scrollTop = el.querySelector('section')!.offsetHeight * 0.73; });
+      await expect.poll(async () => {
+        const by = await offset();
+        if (Number.isFinite(by) && Math.abs(by) > 1) await box.evaluate((el, n) => { el.scrollTop += n; }, by);
+        return Math.abs(by);
+      }, { timeout: 10_000, interval: 200 }).toBeLessThan(2);
+      await page.getByRole('button', { name: 'Show unified diff' }).click();
+      await file.locator('[data-line]').first().waitFor();
+      await expect.poll(async () => Math.abs(await offset()), { timeout: 5000, interval: 200 }).toBeLessThan(12);
+      expect(errors).toEqual([]);
+    } finally { await page.close(); }
+  }, 45_000);
+}
+
+it('shows every line of a long file, in the same place when you leave and come back', async () => {
+  const { files, diff } = longChange('replacement');
+  const { page, errors } = await screen(610, 'light', files, diff);
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    const box = page.locator('[data-changes-scroll]');
+    const file = page.getByRole('region', { name: files[0].path, exact: true });
+    const line = file.locator('[data-line="RIGHT150"]');
+    // Row 350 of 401: reached by scrolling, with nothing to click first.
+    await file.locator('[data-line]').first().waitFor();
+    expect(await page.getByRole('button', { name: 'Show more lines' }).count()).toBe(0);
+    await box.evaluate(el => { el.scrollTop = 350 * 24; });
+    await line.waitFor();
+    const place = async () => { const bounds = await line.boundingBox(); return bounds ? bounds.y : Infinity; };
+    const [before, top] = [await place(), await box.evaluate(el => el.scrollTop)];
+    await box.evaluate(el => { el.scrollTop = el.querySelector('section')!.offsetHeight + 1200; });
+    await file.locator('[data-line]').first().waitFor({ state: 'detached' });
+    await box.evaluate((el, n) => { el.scrollTop = n; }, top);
+    await expect.poll(async () => Math.abs(await line.count() ? await place() - before : Infinity)).toBeLessThan(2);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 45_000);
+
+it('holds a line just below deleted code, where split leaves a gap above it', async () => {
+  const { files, diff } = longChange('deletion');
+  const { page, errors } = await screen(1360, 'light', files, diff);
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    await page.getByRole('button', { name: 'Show unified diff' }).click();
+    const box = page.locator('[data-changes-scroll]');
+    const file = page.getByRole('region', { name: files[0].path, exact: true });
+    const line = file.getByRole('button', { name: 'Comment on new line 2', exact: true });
+    const offset = async () => {
+      if (!await line.count()) return Infinity;
+      const bounds = await line.boundingBox();
+      return bounds ? bounds.y - (await box.boundingBox())!.y - 43 : Infinity;
+    };
+    await file.locator('[data-line]').first().waitFor();
+    await box.evaluate(el => { el.scrollTop = 200 * 24; });
+    await expect.poll(async () => {
+      const by = await offset();
+      if (Number.isFinite(by) && Math.abs(by) > 1) await box.evaluate((el, n) => { el.scrollTop += n; }, by);
+      return Math.abs(by);
+    }, { interval: 200, timeout: 10_000 }).toBeLessThan(2);
+    for (const view of ['split', 'unified']) {
+      await page.getByRole('button', { name: `Show ${view} diff` }).click();
+      await file.locator(view === 'split' ? '.cm-mergeView' : '[data-line]').first().waitFor();
+      await expect.poll(async () => Math.abs(await offset()), { interval: 200, timeout: 5000 }).toBeLessThan(12);
+    }
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 45_000);
+
+it('draws only the rows near you in a 12,000-row file, and holds a line deep inside it', async () => {
+  const before = Array.from({ length: 6000 }, (_, i) => `const before${i + 1} = ${i + 1};`);
+  const after = before.map(text => text.replace('before', 'after'));
+  const diff = { kind: 'split', base: before.join('\n'), current: after.join('\n'),
+    patch: ['@@ -1,6000 +1,6000 @@', ...before.map(x => '-' + x), ...after.map(x => '+' + x)].join('\n') };
+  const { page, errors } = await screen(1360, 'light', [{ path: 'src/huge.ts', status: 'modified', additions: 100, deletions: 100 }], diff);
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    const box = page.locator('[data-changes-scroll]');
+    const line = page.getByRole('button', { name: 'Comment on new line 4000', exact: true });
+    await page.locator('.cm-mergeView').waitFor();
+    const offset = async () => {
+      if (!await line.count()) return Infinity;
+      const bounds = await line.boundingBox();
+      return bounds ? bounds.y - (await box.boundingBox())!.y - 43 : Infinity;
+    };
+    await box.evaluate(el => { el.scrollTop = el.querySelector('section')!.offsetHeight * (3999 / 6000); });
+    await expect.poll(async () => {
+      const by = await offset();
+      if (Number.isFinite(by) && Math.abs(by) > 1) await box.evaluate((el, n) => { el.scrollTop += n; }, by);
+      return Math.abs(by);
+    }, { interval: 200, timeout: 10_000 }).toBeLessThan(2);
+    await page.getByRole('button', { name: 'Show unified diff' }).click();
+    await page.locator('[data-line]').first().waitFor();
+    await expect.poll(async () => Math.abs(await offset()), { interval: 200, timeout: 5000 }).toBeLessThan(12);
+    expect(await page.locator('[data-line]').count()).toBeLessThanOrEqual(500);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 60_000);
+
+/** A long file with edits, insertions, deletions and wrapped lines scattered through it, the same every run. */
+function messyDiff(random: () => number) {
+  const text = (name: string, i: number) => `const ${name}${i} = ${random() < 0.12 ? "'" + 'long words that wrap '.repeat(3 + Math.floor(random() * 12)) + "'" : i};`;
+  const base = Array.from({ length: 700 }, (_, i) => text('keep', i));
+  const current: string[] = [];
+  for (let i = 0; i < base.length;) {
+    const kind = random();
+    const size = 1 + Math.floor(random() * (random() < 0.2 ? 90 : 12));
+    if (kind < 0.1) i += size;
+    else if (kind < 0.2) {
+      for (let k = 0; k < size; k++) current.push(text('add', i * 100 + k));
+      current.push(base[i++]);
+    } else if (kind < 0.32) {
+      for (let k = 0; k < Math.ceil(size * (0.3 + random())); k++) current.push(text('new', i * 100 + k));
+      i += size;
+    } else for (let k = 0; k < size + 4 && i < base.length; k++) current.push(base[i++]);
+  }
+  const folder = mkdtempSync(join(tmpdir(), 'ri-messy-diff-'));
+  let out = '';
+  try {
+    writeFileSync(join(folder, 'a'), base.join('\n'));
+    writeFileSync(join(folder, 'b'), current.join('\n'));
+    execFileSync('git', ['diff', '--no-index', '-U3', 'a', 'b'], { cwd: folder, encoding: 'utf8' });
+  } catch (error) {
+    // Git exits 1 when the files differ.
+    out = (error as { stdout: string }).stdout;
+  } finally { rmSync(folder, { recursive: true, force: true }); }
+  return { kind: 'split', base: base.join('\n'), current: current.join('\n'), patch: out.slice(out.indexOf('\n@@ ') + 1) };
+}
+
+it('keeps your place wherever you switch views in a messy diff', async () => {
+  let seed = 11;
+  const random = () => (seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296;
+  const diff = messyDiff(random);
+  const inPatch = new Set(diff.patch.split('\n').map(line => line.slice(1)));
+  const files = Array.from({ length: 4 }, (_, i) => ({ path: `src/messy-${i}.ts`, status: 'modified', additions: 300, deletions: 300 }));
+  const { page, errors } = await screen(1360, 'light', files, diff);
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    await page.locator('.cm-mergeView').first().waitFor();
+    // The line covering the pixel just under the header, by its own text.
+    const probe = (want?: string) => page.evaluate(want => {
+      const box = document.querySelector('[data-changes-scroll]')!, boxTop = box.getBoundingClientRect().top;
+      const sections = [...box.querySelectorAll('section')];
+      const section = sections.filter(x => x.getBoundingClientRect().top <= boxTop + 8).at(-1) ?? sections[0];
+      const y = section.querySelector('header')!.getBoundingClientRect().height + boxTop + 1;
+      const editors = [...section.querySelectorAll('.cm-mergeView .cm-editor')], split = editors.length === 2;
+      const lines = (root: Element, unified: boolean) => [...root.querySelectorAll<HTMLElement>(unified ? '[data-line]' : '.cm-line')].map(el => {
+        const rect = el.getBoundingClientRect();
+        return { text: unified ? el.querySelector('code')!.textContent!.slice(1) : el.textContent!, sign: unified ? el.querySelector('code')!.textContent![0] : '', top: rect.top - boxTop, covers: rect.top <= y && rect.bottom > y };
+      });
+      const groups = split ? [lines(editors[1], false), lines(editors[0], false)] : [lines(section, true)];
+      const file = section.getAttribute('aria-label')!;
+      if (want) return { file, split, hit: groups.flat().filter(l => l.text === want) as { text: string; top: number }[] };
+      const hit = groups.map(g => g.find(l => l.covers)).find(Boolean);
+      return { file, split, hit: hit ? [hit] : [] };
+    }, want);
+    const still = async () => {
+      let last = await probe();
+      for (let same = 0; same < 2;) {
+        await page.waitForTimeout(120);
+        const now = await probe();
+        same = JSON.stringify(now) === JSON.stringify(last) ? same + 1 : 0;
+        last = now;
+      }
+      return last;
+    };
+    let switches = 0;
+    // Stay clear of the very end, where the page can't scroll far enough to keep a line up.
+    for (let i = 0; i < 24 && switches < 10; i++) {
+      await page.evaluate(part => {
+        const box = document.querySelector('[data-changes-scroll]')!;
+        box.scrollTop = part * (box.scrollHeight - box.clientHeight);
+      }, 0.05 + random() * 0.7);
+      const before = await still();
+      const line = before.hit[0];
+      // Split also shows a few unchanged lines the patch leaves out, which unified has no row for.
+      if (!line?.text || !inPatch.has(line.text)) continue;
+      switches++;
+      await page.getByRole('button', { name: before.split ? 'Show unified diff' : 'Show split diff' }).click();
+      await expect.poll(async () => {
+        const after = await probe(line.text);
+        if (after.split === before.split || after.file !== before.file) return Infinity;
+        return Math.min(Infinity, ...after.hit.map(hit => Math.abs(hit.top - line.top)));
+      }, { timeout: 8000, interval: 150, message: `${before.file}: ${line.text}` }).toBeLessThan(12);
+    }
+    expect(switches).toBe(10);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 90_000);

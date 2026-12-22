@@ -10,6 +10,7 @@ import type { FolderSource } from '@/lib/folders/source';
 import { useDocumentTheme } from '@/lib/client/theme';
 import type { TreeEntryStatus } from '@/lib/api/sessions';
 import { FileSkeleton } from '../skeletons';
+import { DIFF_CONFIG } from './diff-config';
 import { languageFor } from './language-for';
 import { cmTheme } from './cm-theme';
 
@@ -101,10 +102,15 @@ export function DiffView({ source, path, status }: DiffViewProps) {
   return <DiffContents path={path} baseContent={baseContent} currentContent={currentContent} />;
 }
 
-/** The worktree and Code review share the same read-only comparison. */
-export function DiffContents({ path, baseContent, currentContent, gutters }: {
+/**
+ * The worktree and Code review share the same read-only comparison. It fills
+ * its box and scrolls itself, or with `fit` grows to its content (unchanged
+ * stretches folded) so several files can sit in one scroll.
+ */
+export function DiffContents({ path, baseContent, currentContent, gutters, fit }: {
   path: string; baseContent: string; currentContent: string;
   gutters?: { left: Extension; right: Extension };
+  fit?: boolean;
 }) {
   const theme = useDocumentTheme();
   const isDark = theme === 'dark';
@@ -145,6 +151,7 @@ export function DiffContents({ path, baseContent, currentContent, gutters }: {
       highlightChanges: true,
       gutter: true,
       collapseUnchanged: { margin: 3, minSize: 6 },
+      diffConfig: DIFF_CONFIG,
     });
     // CodeMirror treats line numbers as decoration. Review gutters also
     // contain buttons, which need to be reachable by assistive technology.
@@ -154,8 +161,9 @@ export function DiffContents({ path, baseContent, currentContent, gutters }: {
     mergeViewRef.current = view;
 
     // Scroll the first changed chunk into view (left side; the views
-    // are synchronized so scrolling one moves the other).
-    const firstChunk = view.chunks[0];
+    // are synchronized so scrolling one moves the other). A fitted view
+    // has no scroll of its own, and moving the page around it would jump.
+    const firstChunk = fit ? undefined : view.chunks[0];
     if (firstChunk) {
       const line = view.b.state.doc.lineAt(Math.min(firstChunk.fromB, view.b.state.doc.length));
       view.b.dispatch({
@@ -167,12 +175,12 @@ export function DiffContents({ path, baseContent, currentContent, gutters }: {
       view.destroy();
       if (mergeViewRef.current === view) mergeViewRef.current = null;
     };
-  }, [baseContent, currentContent, extensions, gutters]);
+  }, [baseContent, currentContent, extensions, gutters, fit]);
 
   return (
     <div
       ref={hostRef}
-      className="diff-view-host h-full w-full overflow-hidden"
+      className={fit ? 'diff-view-host diff-view-fit w-full' : 'diff-view-host h-full w-full overflow-hidden'}
     />
   );
 }
