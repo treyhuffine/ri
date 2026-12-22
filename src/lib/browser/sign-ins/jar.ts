@@ -6,7 +6,7 @@
  * from a page at its address, so a hidden page goes there and is given an
  * empty one, without the site ever being asked.
  */
-import { cookieKey, cookieValue, isOver, readCookie, readSiteKey, sharedCookie, sharedOrigin, signInsOf, type JarCookie, type SignInKey, type SiteData } from './model';
+import { cookieKey, cookieValue, isOver, readCookie, readSiteKey, sharedCookie, sharedOrigin, signInsOf, siteKey, type JarCookie, type SignInKey, type SiteData } from './model';
 import type { Jar } from './replica';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- DevTools answers with whatever the command does.
@@ -89,7 +89,7 @@ export function createSignInJar({ cookies, page, skip }: {
       return { entries, covers: key => { const site = readSiteKey(key); return site ? sites.has(site.origin) : true; } };
     },
     async write(changes) {
-      const made = new Map<SignInKey, string>();
+      const made = new Map<SignInKey, string | null>();
       const sets: object[] = [];
       const bySite = new Map<string, SiteWrite[]>();
       const had = await readCookies();
@@ -98,20 +98,22 @@ export function createSignInJar({ cookies, page, skip }: {
         if (site) { bySite.set(site.origin, [...bySite.get(site.origin) ?? [], { ...site, value }]); continue; }
         // One that ended in the past is how a browser is told to drop it, with everything else about it the same.
         const cookie = value === null ? had.get(key) : readCookie(key, value);
-        if (cookie && !skip?.(cookie.domain.replace(/^\./, ''))) sets.push(toRaw(value === null ? { ...cookie, expires: 1 } : cookie));
+        if (cookie && skip?.(cookie.domain.replace(/^\./, ''))) continue;
+        made.set(key, null);
+        if (cookie) sets.push(toRaw(value === null ? { ...cookie, expires: 1 } : cookie));
       }
       if (sets.length) {
         // One it won't take makes it refuse them all, so then each goes alone.
         await cookies.write(sets).catch(async () => { for (const cookie of sets) await cookies.write([cookie]).catch(() => {}); });
-        for (const [key, cookie] of await readCookies()) if (changes.has(key)) made.set(key, cookieValue(cookie));
+        for (const [key, cookie] of await readCookies()) if (made.has(key)) made.set(key, cookieValue(cookie));
       }
       const hidden = bySite.size ? await reach() : null;
       for (const [origin, writes] of bySite) {
-        if (!hidden || skip?.(new URL(origin).hostname)) break;
+        if (!hidden || skip?.(new URL(origin).hostname)) continue;
         try {
           const kept = signInsOf(origin, await visit(hidden, origin, writes));
           sites.set(origin, kept);
-          for (const [key, value] of kept) if (changes.has(key)) made.set(key, value);
+          for (const { kind, name } of writes) { const key = siteKey(kind, origin, name); made.set(key, kept.get(key) ?? null); }
         } catch { /* told again the next time this browser starts */ }
       }
       return made;

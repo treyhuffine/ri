@@ -11,7 +11,8 @@ const LOOK_AGAIN_MS = 10_000;
 
 /**
  * An agent asked for a sign-in the person already has. One press gives it
- * that, and the agent carries on. Null where they aren't signed in themselves.
+ * that, and the agent carries on. It names the site, since that can be more
+ * than the page it asked about. Null where they aren't signed in themselves.
  */
 export function useMySignIn(eventId: string | null, size?: ButtonSize): React.ReactNode {
   const { data } = useQuery(trpc.browserView.lendable.queryOptions({ eventId: eventId ?? '' }, {
@@ -19,5 +20,5 @@ export function useMySignIn(eventId: string | null, size?: ButtonSize): React.Re
   }));
   const lend = useMutation(trpc.browserView.lend.mutationOptions({ onError: error => { toast.error(apiErrorText(error)); } }));
   if (!eventId || !data?.site) return null;
-  return <Button variant="primary" size={size} disabled={lend.isPending || lend.isSuccess} onClick={() => lend.mutate({ eventId })}>Use my sign-in</Button>;
+  return <Button variant="primary" size={size} className="min-w-0" disabled={lend.isPending || lend.isSuccess} onClick={() => lend.mutate({ eventId })}><span className="truncate">Use my {data.site} sign-in</span></Button>;
 }

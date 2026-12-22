@@ -23,6 +23,11 @@ const MAX_WAIT_MS = 60_000;
 const SILENCE_MS = 70_000;
 const LEAVING_MS = 1_500;
 const MAX_VISITS = 200;
+/** What the Home takes (`serve.ts`). A diagram or a query can be an address of any length. */
+const MAX_URL_CHARS = 8 * 1024;
+const MAX_TITLE_CHARS = 1024;
+/** Pages wait for the first exchange, but not on a Home that's slow to answer. */
+const FIRST_MS = 5_000;
 
 export interface BrowserSignInsOptions {
   /** Where this computer keeps its marks, one file per Home. */
@@ -45,10 +50,16 @@ export type BrowserSignIns = ReturnType<typeof createBrowserSignIns>;
 export function createBrowserSignIns(options: BrowserSignInsOptions) {
   let current: ReturnType<typeof begin> | null = null;
 
+  /** A cookie that ends with the browser is gone once the app has quit, but not when it only connects again. */
+  const started = new Set<string>();
+
   function begin(home: SignInsHome) {
+    let reach = home.request;
     const file = path.join(options.directory, `${home.id}-sign-ins.json`);
     const state = readState(file);
     const over = new AbortController();
+    /** The app connected again, so there's no reason to wait any longer. */
+    let again = new AbortController();
     let saving: ReturnType<typeof setTimeout> | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let due = Infinity;
@@ -101,11 +112,11 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
       skip: host => host === homeHost,
     });
     const replica: Replica = createReplica({
-      jar, state, save: () => { saving ??= setTimeout(save, 1_000); },
+      jar, state, save: () => { saving ??= setTimeout(save, 1_000); }, dropped: !started.has(home.id),
       upToDate: () => !visits.size && heard?.store === state.store && heard.rev === state.rev,
       exchange: async request => {
         const seen = [...visits].slice(0, MAX_VISITS).map(([url, title]) => ({ url, title }));
-        const response = await home.request(ENDPOINT, {
+        const response = await reach(ENDPOINT, {
           method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...request, visits: seen }),
           signal: AbortSignal.any([over.signal, AbortSignal.timeout(ANSWER_MS)]),
         });
@@ -146,7 +157,7 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
         const listening = () => { clearTimeout(alarm); alarm = setTimeout(() => silent.abort(), SILENCE_MS); };
         try {
           listening();
-          const response = await home.request(ENDPOINT, { signal: AbortSignal.any([over.signal, silent.signal]) });
+          const response = await reach(ENDPOINT, { signal: AbortSignal.any([over.signal, silent.signal]) });
           if (!response.ok || !response.body) throw new Error(`The Home answered ${response.status}`);
           const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
           for (let buffer = ''; ;) {
@@ -165,18 +176,30 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
         } catch { /* it's tried again */ }
         clearTimeout(alarm);
         heard = null;
-        await pause(wait, over.signal);
+        await pause(wait, AbortSignal.any([over.signal, again.signal]));
       }
     }
 
     home.session.cookies.on('changed', changed);
     const front = setInterval(() => { const url = options.front(); if (url && jar.touch(url)) changed(); }, FRONT_MS);
+    started.add(home.id);
     void follow();
-    void sync();
+    const first = sync();
 
     return {
+      home,
+      /** Once this browser has the sign-ins it should, or the Home has had long enough to say. */
+      ready: Promise.race([first, new Promise<void>(resolve => setTimeout(resolve, FIRST_MS))]),
+      /** The same Home, after a while without it. What happened here meanwhile is still remembered. */
+      carryOn(next: SignInsHome): void {
+        reach = next.request;
+        again.abort();
+        again = new AbortController();
+        failures = 0;
+        soon(0);
+      },
       visited(url: string, title: string, from: string | null) {
-        if (title || !visits.has(url)) { visits.delete(url); visits.set(url, title); }
+        if (url.length <= MAX_URL_CHARS && (title || !visits.has(url))) { visits.delete(url); visits.set(url, title.slice(0, MAX_TITLE_CHARS)); }
         if (visits.size > MAX_VISITS) visits.delete(visits.keys().next().value!);
         // The page it left may have signed them in on the way out.
         if (from) jar.touch(from);
@@ -198,10 +221,14 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
   }
 
   return {
-    /** Start with a Home, or carry on with it after a reconnect. */
-    start(home: SignInsHome): void {
-      current?.stop();
-      current = begin(home);
+    /** Start with a Home, or carry on with it after a reconnect. Pages opened before it's done would be signed out of too much. */
+    start(home: SignInsHome): Promise<void> {
+      if (current && current.home.id === home.id && current.home.session === home.session && current.home.origin === home.origin) current.carryOn(home);
+      else {
+        current?.stop();
+        current = begin(home);
+      }
+      return current.ready;
     },
     visited(url: string, title: string, from: string | null): void { current?.visited(url, title, from); },
     /** Tell the Home what happened just now, then stop. A Home that can't be reached hears it next time. */

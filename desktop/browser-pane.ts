@@ -92,6 +92,8 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   let arrived = false;
   /** Once the page for it can be seen, the keyboard goes there. */
   let focusNext = false;
+  /** No page is made yet, because this browser may not have its sign-ins (`holdPages`). */
+  let held = false;
   let telling: ReturnType<typeof setTimeout> | null = null;
   let saving: ReturnType<typeof setTimeout> | null = null;
 
@@ -112,7 +114,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       activeTabId: active?.id ?? null,
       canGoBack: contents?.navigationHistory.canGoBack() ?? false,
       canGoForward: contents?.navigationHistory.canGoForward() ?? false,
-      loading: active?.loading ?? false,
+      loading: active ? active.loading || (held && !!active.saved) : false,
       page: active?.page ?? 'ready',
       failure: active?.failure ?? null,
       ask: asks.find(({ tab }) => tab === active)?.ask ?? null,
@@ -191,7 +193,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
 
   /** Make a tab's page, when it has one to show. */
   function wake(tab: Tab): WebContents | null {
-    if (tab.view || !tab.saved) return contentsOf(tab);
+    if (held || tab.view || !tab.saved) return contentsOf(tab);
     const { saved } = tab;
     tab.saved = null;
     const contents = attach(tab, new WebContentsView({ webPreferences: preferences() }));
@@ -205,6 +207,10 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   }
 
   function load(tab: Tab, url: string): void {
+    if (held) {
+      Object.assign(tab, { url, title: '', icon: null, saved: { url, title: '', icon: null, entries: [], index: 0 } });
+      return changed();
+    }
     const contents = contentsOf(tab) ?? attach(tab, new WebContentsView({ webPreferences: preferences() }));
     tab.url = url;
     tab.failure = null;
@@ -587,6 +593,19 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       changed();
       return { id: home, session: ses };
     },
+    /** Make no page until this is over. A site would answer one without its sign-in by starting a new one. */
+    holdPages(until: Promise<void>): void {
+      const holding = home;
+      if (!holding || held || tabs.some(({ view }) => view)) return;
+      held = true;
+      void until.catch(() => {}).then(() => {
+        if (home !== holding) return;
+        held = false;
+        if (active && (place || arrived)) wake(active);
+        layout();
+        changed();
+      });
+    },
     /** What Ri's page asked for, already known to come from Ri's page. */
     async handle(raw: unknown): Promise<unknown> {
       const action = desktopBrowserActionSchema.parse(raw);
@@ -655,7 +674,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
         holder?.removeChildView(view);
         alive(view)?.close();
       }
-      home = null; ses = null; place = null;
+      home = null; ses = null; place = null; held = false;
       layout();
     },
   };

@@ -316,7 +316,7 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
 
   touchSession(session);
   // Before anyone uses it, so a page they signed in to elsewhere opens signed in.
-  await shareSignIns(session).catch((error) => console.warn('[browser] Sign-ins could not be shared:', error instanceof Error ? error.message : error));
+  await shareSignIns(session, agent.launched).catch((error) => console.warn('[browser] Sign-ins could not be shared:', error instanceof Error ? error.message : error));
   return session;
 }
 

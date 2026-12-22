@@ -218,7 +218,7 @@ ri agent browser_open <url> [--param value]
 
 ## browser_profiles
 
-List the agent browser profiles. Each profile is a separate logged-in identity with its own cookie jar. The default is this chat's own, or "agent" from a terminal. Pass `profile=<name>` to any browser action to use a different one, and open a new one with browser_open `profile=<name>` to log into it.
+List the agent browser profiles. Each profile is a separate logged-in identity with its own cookie jar. The default is this chat's own, or "agent" from a terminal. Pass `profile=<name>` to any browser action to use a different one, and open a new one with browser_open `profile=<name>` to log into it. "agent" is the person's own browser, signed in as them everywhere they are, so use it from an agent's chat only when they ask you to. For one of their sign-ins, call browser_open with a reason: they can sign in there, or let your browser use theirs.
 
 Reads only.
 

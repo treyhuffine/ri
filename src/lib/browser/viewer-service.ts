@@ -20,7 +20,7 @@ import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } fro
 import { browserFor, browserIdentity, listBrowserIdentities, type BrowserIdentity } from './profiles';
 import { answerDialog, getActivePage, getSession, openerOf, openPages, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
-import { hasSignIn, isLent, lendSignIn, takeBackSignIn } from './sign-ins/home';
+import { signedInSite, isLent, lendSignIn, takeBackSignIn } from './sign-ins/home';
 import { ensureRecord } from './sign-ins/record';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
 import { addUpload, discardUpload, uploadedFiles } from './uploads';
@@ -949,12 +949,12 @@ async function showRequestedTab({ profile, tabId, site }: BrowserRequestView): P
 
 // ── Their own sign-in, for an agent ─────────────────────────────────────────
 
-/** The site an agent could be signed in to with what the person has, or null. Their own browser is already theirs. */
+/** The site an agent could be signed in to with what the person has, or null. All of it: one sign-in covers mail and documents alike. Their own browser is already theirs. */
 export async function lendableSite(eventId: string): Promise<string | null> {
   const view = readBrowserRequest(eventId)?.view;
   if (!view?.site || browserIdentity(view.profile).workspaceId === null) return null;
   await ensureRecord();
-  return hasSignIn(view.site) ? view.site : null;
+  return signedInSite(view.site);
 }
 
 /** One press instead of typing a password into a picture of a page: the agent gets the site's sign-in and goes on. */

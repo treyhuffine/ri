@@ -57,6 +57,16 @@ it('refuses what it can\'t read, and keeps where they have been', async () => {
   expect(listBrowserHistory('agent').map(({ title }) => title)).toEqual(['Plans']);
 });
 
+it('has a change on disk by the time it says so', async () => {
+  const { signInStore } = await import('./store');
+  const { cookieKey, cookieValue } = await import('./model');
+  const { getBrowserProfileDir } = await import('@/lib/config/paths');
+  const cookie = { name: 'sid', value: 'x', domain: 'northwind.example', path: '/', expires: null, httpOnly: true, secure: true, sameSite: null, partition: null };
+  const { id } = signInStore('agent');
+  expect((await ask(own, { store: id, seen: 0, from: null, changes: [{ key: cookieKey(cookie), value: cookieValue(cookie), age: 0 }] })).status).toBe(200);
+  expect(JSON.parse(fs.readFileSync(path.join(getBrowserProfileDir('agent'), 'ri-sign-ins.json'), 'utf8')).entries).toHaveLength(1);
+});
+
 it('says when there is something new, and stops when nobody listens', async () => {
   const { followSignIns } = await import('./serve');
   const { signInStore, exchangeSignIns } = await import('./store');

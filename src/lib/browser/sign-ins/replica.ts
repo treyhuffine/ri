@@ -7,7 +7,7 @@
  * changed here from what changed elsewhere, however long it was away.
  * The newer change wins when both did.
  */
-import { differs, isOver, markOf as makeMark, type SignInKey, type SignInMark } from './model';
+import { differs, isCookieKey, isOver, markOf as makeMark, type SignInKey, type SignInMark } from './model';
 
 export interface SignInChange {
   key: SignInKey;
@@ -15,6 +15,8 @@ export interface SignInChange {
   value: string | null;
   /** How long ago it changed, in milliseconds. Null when nobody was watching. */
   age: number | null;
+  /** This browser had none. Sites give one to every stranger, so it doesn't stand against one the Home got meanwhile. */
+  fresh?: boolean;
 }
 
 export interface SignInRequest {
@@ -39,8 +41,8 @@ export interface SignInAnswer {
 export interface Jar {
   /** Everything here now. `covers` says whether a key would have been found, so a missing one is known to be gone. */
   read(): Promise<{ entries: Map<SignInKey, string>; covers: (key: SignInKey) => boolean }>;
-  /** Put these in place, and answer with what the browser made of them. It can shorten one, or refuse it. */
-  write(changes: Map<SignInKey, string | null>): Promise<Map<SignInKey, string>>;
+  /** Put these in place, and answer with what the browser made of them. It can shorten one, or refuse it (null). One it couldn't get to is left out. */
+  write(changes: Map<SignInKey, string | null>): Promise<Map<SignInKey, string | null>>;
 }
 
 export interface ReplicaState {
@@ -68,6 +70,11 @@ export function createReplica(options: {
   save: () => void;
   /** Whether the Home is known to have nothing new, so there's no need to ask. */
   upToDate?: () => boolean;
+  /**
+   * This browser just started, and dropped the cookies that end with it. One
+   * that's here on the first look is a site's answer to a stranger, not them.
+   */
+  dropped?: boolean;
   now?: () => number;
 }): Replica {
   const { jar, exchange, state, save } = options;
@@ -83,6 +90,8 @@ export function createReplica(options: {
     made.set(key, { value, mark });
     return mark;
   };
+  /** What each untold change was, to see it change again. Null for one that's gone. */
+  const noted = new Map<SignInKey, string | null>();
   /** Nobody was watching before the first look. */
   let watching = false;
   /** Cookies that end with the browser are gone after a restart, so the first time it reads everything again. */
@@ -117,6 +126,7 @@ export function createReplica(options: {
       for (const { key, value } of batch) {
         if (value === null) { delete state.marks[key]; present.delete(key); } else state.marks[key] = markOf(key, value);
         delete state.untold[key];
+        noted.delete(key);
       }
       if (batch.length) save();
       if (!changes.length) break;
@@ -136,13 +146,18 @@ export function createReplica(options: {
     const at = now();
     const changes: SignInChange[] = [];
     const notice = (key: SignInKey, value: string | null) => {
+      const hash = value === null ? null : markOf(key, value)[0];
+      // It changed again while the Home was away, and the last time is what counts.
+      if (noted.has(key) && noted.get(key) !== hash) delete state.untold[key];
+      noted.set(key, hash);
       const since = (state.untold[key] ??= watching ? at : 0);
-      changes.push({ key, value, age: since ? at - since : null });
+      // A clock can be set back.
+      changes.push({ key, value, age: since ? Math.max(0, at - since) : null, ...(state.marks[key] ? {} : { fresh: true }) });
     };
     for (const [key, value] of here.entries) {
       present.add(key);
-      if (differs(state.marks[key], markOf(key, value), at)) notice(key, value);
-      else delete state.untold[key];
+      if (!differs(state.marks[key], markOf(key, value), at)) delete state.untold[key];
+      else if (watching || !options.dropped || !endedWithBrowser(key)) notice(key, value);
     }
     for (const key of new Set([...Object.keys(state.marks), ...Object.keys(state.untold)])) {
       if (here.entries.has(key) || !here.covers(key)) continue;
@@ -154,6 +169,8 @@ export function createReplica(options: {
     return changes;
   }
 
+  const endedWithBrowser = (key: SignInKey) => isCookieKey(key) && state.marks[key]?.[1] === null && !(key in state.untold);
+
   async function apply(before: Awaited<ReturnType<Jar['read']>>, news: Map<SignInKey, string | null>): Promise<boolean> {
     if (!news.size) return false;
     const at = now();
@@ -163,7 +180,8 @@ export function createReplica(options: {
     const writes = new Map<SignInKey, string | null>();
     for (const [key, value] of news) {
       const local = mark(here.entries, key);
-      if (differs(mark(before.entries, key), local, at)) continue;
+      const stranger = value !== null && !before.entries.has(key) && !state.marks[key];
+      if (!stranger && differs(mark(before.entries, key), local, at)) continue;
       if (value === null) {
         if (local || (!here.covers(key) && state.marks[key])) writes.set(key, null);
         else { delete state.marks[key]; present.delete(key); }
@@ -179,11 +197,13 @@ export function createReplica(options: {
     const placed = await jar.write(writes);
     for (const [key, value] of writes) {
       const got = placed.get(key);
+      // Tried again when this browser next starts.
+      if (got === undefined) continue;
       delete state.untold[key];
       if (value === null) { delete state.marks[key]; present.delete(key); continue; }
       state.marks[key] = markOf(key, got ?? value);
       // One the browser refused was never here, so it can't be missed later.
-      if (got === undefined) present.delete(key); else present.add(key);
+      if (got === null) present.delete(key); else present.add(key);
     }
     return true;
   }

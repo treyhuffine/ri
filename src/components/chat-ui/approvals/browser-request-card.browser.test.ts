@@ -135,7 +135,7 @@ it('says why the page could not open, and opens nothing', async () => {
 it('offers the sign-in they already have, and is done with one press', async () => {
   const page = await open('agent=a1&asked=a1&tools=chat&mine=1');
   const lent = () => page.evaluate(() => (window as unknown as { lent: unknown[] }).lent);
-  const mine = page.getByRole('button', { name: 'Use my sign-in' });
+  const mine = page.getByRole('button', { name: 'Use my northwind.example sign-in' });
   try {
     await page.evaluate(() => { (window as unknown as { fail?: string }).fail = 'You aren\'t signed in there any more.'; });
     await mine.click();

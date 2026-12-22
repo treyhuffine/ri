@@ -26,13 +26,13 @@ If an agent reaches something only you can do, a card appears in its chat: "Sign
 
 If you leave without handing back, nothing is lost. The agent waits, and the card opens the same page again. If you change your mind, choose **Not now**.
 
-If you're already signed in to that site yourself, the card also offers **Use my sign-in**. Choose it and there's nothing to type: the agent's browser is signed in as you, for that one site, and it carries on. To take it back, open that agent's browser and choose **Stop using my sign-in here** in the three-dot menu. You stay signed in.
+If you're already signed in to that site yourself, the card also offers a button like **Use my northwind.com sign-in**. Choose it and there's nothing to type: the agent's browser is signed in as you, for that whole site and no other, and it carries on. To take it back, open that agent's browser and choose **Stop using my sign-in here** in the three-dot menu. You stay signed in.
 
 ## Sign in once
 
 Sign in to a site in your own browser and you're signed in everywhere you use it: the desktop app on each of your computers, your phone, and your main chat's browser on your Home. The sites you've been to are shared the same way. Tabs stay with the computer you opened them on.
 
-It works like one browser, so signing out signs you out everywhere too, including for an agent using your sign-in. An agent only ever gets a sign-in of yours when you choose **Use my sign-in**.
+It works like one browser, so signing out signs you out everywhere too, including for an agent using your sign-in. Your main chat browses signed in as you. An agent's own browser only gets a sign-in of yours when you choose that button, and it uses your browser only if you ask it to.
 
 Your sign-ins go between your own computers and your Home, and nowhere else. They aren't in your [backups](/docs/guides/backups). Some sites remember the device as well, such as a bank, and ask you to sign in on each one.
 

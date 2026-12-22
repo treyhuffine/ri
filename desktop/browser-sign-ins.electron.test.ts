@@ -76,6 +76,8 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
       const cookies = Object.fromEntries((request.headers.cookie ?? '').split('; ').map(pair => pair.split('=')));
       if (who) response.setHeader('set-cookie', [`sid=${who}; Path=/; HttpOnly; SameSite=Lax`, `remember=${who}; Path=/; HttpOnly; Max-Age=8640000; Domain=${url.hostname.split('.').slice(-2).join('.')}`]);
       if (url.pathname === '/out') response.setHeader('set-cookie', ['sid=; Path=/; Max-Age=0', `remember=; Path=/; Max-Age=0; Domain=${url.hostname.split('.').slice(-2).join('.')}`]);
+      // A stranger gets a session too, under the same name, as they do nearly everywhere.
+      if (!who && !cookies.sid && url.pathname !== '/out') response.setHeader('set-cookie', ['sid=guest; Path=/; HttpOnly; SameSite=Lax']);
       const now = who ?? (url.pathname === '/out' ? undefined : cookies.sid && cookies.sid === cookies.remember ? cookies.sid : undefined);
       response.setHeader('content-type', 'text/html').end(PAGE(now ?? 'none'));
     });
@@ -107,8 +109,9 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     if (root) fs.rmSync(root, { recursive: true, force: true });
   });
 
-  async function openApp() {
-    const env: NodeJS.ProcessEnv = { ...process.env, ROOT: root, HOME_ORIGIN: homeOrigin, SITE_PORT: String(site.port) };
+  /** With `link`, another app opened that one, and Ri with it. */
+  async function openApp(link = '') {
+    const env: NodeJS.ProcessEnv = { ...process.env, LINK: link, ROOT: root, HOME_ORIGIN: homeOrigin, SITE_PORT: String(site.port) };
     delete env.ELECTRON_RUN_AS_NODE;
     app = spawn(createRequire(import.meta.url)('electron') as string, [path.join(root, 'main.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
     for (const output of [app.stdout!, app.stderr!]) output.on('data', data => { if (process.env.RI_BROWSER_ELECTRON_LOG) fs.appendFileSync(process.env.RI_BROWSER_ELECTRON_LOG, data); });
@@ -130,6 +133,7 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
 
   it('is signed in here wherever the Home was already signed in', async () => {
     expect(await atHome('app.northwind.example/?in=Robin')).toBe(as('Robin'));
+    await settleSignIns('agent');
     await sooner(() => inApp('app.northwind.example/'), as('Robin'));
   }, 60_000);
 
@@ -174,10 +178,16 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     await settleSignIns('agent');
     await closeBrowser();
     await openApp();
-    // Its cookie for this one ended with the app.
-    await sooner(() => inApp('www.contoso.example/'), as('Sam'));
+    // Its cookie for this one ended with the app, and still the first page it opens is signed in.
+    await quitApp();
+    visits.length = 0;
+    await openApp('http://www.contoso.example/from-mail');
+    await vi.waitFor(async () => expect(await tell('front')).toEqual({ title: as('Sam'), url: 'http://www.contoso.example/from-mail' }), { timeout: 15_000 });
+    expect(visits.filter(visit => visit.startsWith('www.contoso.example'))).toEqual(['www.contoso.example/from-mail']);
     await sooner(() => inApp('app.fabrikam.example/'), as('Alex'));
     expect(await atHome('app.fabrikam.example/')).toBe(as('Alex'));
+    // Only what the app has seen there since it opened can be known to have left. That takes it a moment.
+    await new Promise(resolve => setTimeout(resolve, 2_500));
   }, 60_000);
 
   it('carries on after the Home was away', async () => {
@@ -187,7 +197,10 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     await new Promise(resolve => setTimeout(resolve, 2_500));
     expect(await atHome('www.contoso.example/')).toBe(as('Sam'));
     mayCall = true;
+    // The app connecting again doesn't forget what happened.
+    await tell('again');
     await sooner(() => atHome('www.contoso.example/'), nobody);
+    expect(await inApp('www.contoso.example/')).toBe(nobody);
   }, 60_000);
 });
 
@@ -210,7 +223,9 @@ app.whenReady().then(async () => {
     tell: event => { if (event.type === 'state') state = event.state; }, visited: (url, title, from) => signIns.visited(url, title, from) });
   const browsing = pane.connect('home');
   const ses = window.webContents.session;
-  signIns.start({ ...browsing, origin: HOME_ORIGIN, request: (endpoint, init) => ses.fetch(HOME_ORIGIN + endpoint, { ...init, headers: { ...init.headers, authorization: 'Bearer the-key' } }) });
+  const start = () => signIns.start({ ...browsing, origin: HOME_ORIGIN, request: (endpoint, init) => ses.fetch(HOME_ORIGIN + endpoint, { ...init, headers: { ...init.headers, authorization: 'Bearer the-key' } }) });
+  pane.holdPages(start());
+  if (process.env.LINK) pane.openLink(process.env.LINK);
   await pane.handle({ type: 'place', view: 'v', rect: { x: 0, y: 80, width: 600, height: 500 }, covered: false, engaged: false });
   let probe;
   const cookies = async () => {
@@ -220,8 +235,9 @@ app.whenReady().then(async () => {
   process.on('message', async ({ id, command, value }) => {
     const say = value => process.send({ id, value });
     if (command === 'go') say(await pane.handle({ type: 'run', command: { kind: 'go', address: value } }));
-    if (command === 'front') { const tab = state.tabs.find(tab => tab.id === state.activeTabId); say({ title: state.loading ? '' : tab.title, url: tab.url }); }
+    if (command === 'front') { const tab = state?.tabs.find(tab => tab.id === state.activeTabId); say({ title: !tab || state.loading ? '' : tab.title, url: tab?.url ?? '' }); }
     if (command === 'cookies') say(await cookies());
+    if (command === 'again') say(await start());
     if (command === 'quit') { await signIns.close(); pane.close(); app.exit(0); }
   });
   process.send('ready');

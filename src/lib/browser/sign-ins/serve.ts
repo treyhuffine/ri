@@ -21,7 +21,7 @@ const requestSchema = z.object({
   store: z.string().max(100).nullable(),
   seen: z.number().int().min(0),
   from: z.number().int().min(0).nullable(),
-  changes: z.array(z.object({ key: z.string().min(1).max(16 * 1024), value: z.string().max(64 * 1024).nullable(), age: z.number().min(0).nullable() })).max(500),
+  changes: z.array(z.object({ key: z.string().min(1).max(16 * 1024), value: z.string().max(64 * 1024).nullable(), age: z.number().min(0).nullable(), fresh: z.boolean().optional() })).max(500),
   /** Pages they went to, so Recent is one list wherever they browse. */
   visits: z.array(z.object({ url: z.string().max(8 * 1024), title: z.string().max(2 * 1024) })).max(200).optional(),
 });
@@ -49,7 +49,11 @@ export async function answerSignIns(request: Request): Promise<Response> {
   const { visits = [], ...exchange } = parsed.data;
   const profile = getDefaultProfile();
   for (const { url, title } of visits) recordBrowserVisit(profile, url, title);
-  return Response.json(exchangeSignIns(signInStore(profile), exchange), { headers: PRIVATE });
+  const store = signInStore(profile);
+  const answer = exchangeSignIns(store, exchange);
+  // That browser forgets a change once it's told, so it has to be on disk by then.
+  if (exchange.changes.length) await store.flush();
+  return Response.json(answer, { headers: PRIVATE });
 }
 
 /** Says when there's something new. What it is has to be asked for. */

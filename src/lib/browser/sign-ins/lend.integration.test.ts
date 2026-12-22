@@ -27,6 +27,7 @@ describe.skipIf(!RUN)('letting an agent use their sign-in', () => {
   let agent: string;
   let chat: string;
   const told: unknown[][] = [];
+  const visits: string[] = [];
 
   beforeAll(async () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ri-lend-')));
@@ -37,6 +38,15 @@ describe.skipIf(!RUN)('letting an agent use their sign-in', () => {
       const url = new URL(request.url!, `http://${request.headers.host}`);
       const who = url.searchParams.get('in');
       const base = url.hostname.split('.').slice(-2).join('.');
+      visits.push(url.hostname);
+      // Answers late, and gives whoever comes a session: the one they had again, or a guest's.
+      if (base === 'slow.example') {
+        const had = /sid=(\w+)/.exec(request.headers.cookie ?? '')?.[1];
+        return void setTimeout(() => {
+          response.setHeader('set-cookie', [`sid=${who ?? had ?? 'guest'}; Path=/; HttpOnly`]);
+          response.setHeader('content-type', 'text/html').end(`<title>${who ?? had ?? 'nobody'}</title>`);
+        }, who ? 0 : 1_200);
+      }
       if (who) response.setHeader('set-cookie', [`sid=${who}; Path=/; HttpOnly; Domain=${base}`]);
       else if (url.pathname === '/out') response.setHeader('set-cookie', [`sid=; Path=/; Max-Age=0; Domain=${base}`]);
       else if (!request.headers.cookie?.includes('sid=')) response.setHeader('set-cookie', [`sid=guest; Path=/; HttpOnly; Domain=${base}`]);
@@ -75,7 +85,7 @@ describe.skipIf(!RUN)('letting an agent use their sign-in', () => {
     expect(await at('agent', 'www.northwind.example/?in=Robin')).toBe('Robin');
     expect(await at('agent', 'www.contoso.example/?in=Robin')).toBe('Robin');
     await settleSignIns('agent');
-    expect(await lendableSite(request)).toBe('app.northwind.example');
+    expect(await lendableSite(request)).toBe('northwind.example');
     await lendToRequest(request);
     const page = await getActivePage(theirs);
     // On the page it asked about, without going there again.
@@ -98,6 +108,31 @@ describe.skipIf(!RUN)('letting an agent use their sign-in', () => {
     await settleSignIns(agent);
     await settleSignIns('agent');
     expect(await at('agent', 'www.northwind.example/')).toBe('Renewed');
-    expect(await lendableSite(ask('app.contoso.example', null))).toBe('app.contoso.example');
+    expect(await lendableSite(ask('app.contoso.example', null))).toBe('contoso.example');
   }, 90_000);
+
+  it.each([['signed out', null, 'nobody'], ['signed in as someone new', 'Sam', 'Sam']])('isn\'t undone by a tab it reopens, when they %s elsewhere meanwhile', async (_what, sid, shown) => {
+    const { settleSignIns } = await import('./home');
+    const { exchangeSignIns, signInStore } = await import('./store');
+    const { hostOfKey, readCookie, cookieValue } = await import('./model');
+    expect(await at('agent', 'app.slow.example/?in=Robin')).toBe('Robin');
+    expect(await at('agent', 'app.slow.example/')).toBe('Robin');
+    await settleSignIns('agent');
+    await closeBrowser('agent');
+
+    const store = signInStore('agent');
+    const [key, { value }] = [...store.entries].find(([key]) => hostOfKey(key) === 'app.slow.example')!;
+    exchangeSignIns(store, { store: store.id, seen: store.rev, from: null, changes: [{ key, value: sid && cookieValue({ ...readCookie(key, value!)!, value: sid }), age: 0 }] });
+    visits.length = 0;
+    const session = await getSession({ profile: 'agent', headless: true });
+    const page = session.agent.context.pages().find(page => page.url().includes('slow.example'))!;
+    await vi.waitFor(async () => expect(await page.title()).toBe(shown), { timeout: 10_000 });
+    // Longer than the site takes to answer anything it was asked at the start.
+    await new Promise(resolve => setTimeout(resolve, 1_500));
+    await settleSignIns('agent');
+    const now = store.entries.get(key)!.value;
+    expect([now && readCookie(key, now)!.value, await page.title()]).toEqual([sid ?? 'guest', shown]);
+    // It can still go back to where it was.
+    expect(await page.evaluate(() => history.length)).toBeGreaterThan(1);
+  }, 45_000);
 });

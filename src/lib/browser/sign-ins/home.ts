@@ -87,12 +87,43 @@ const within = async (work: Promise<unknown>, ms: number): Promise<void> => {
 };
 const inSite = (host: string, site: string) => host === site || host.endsWith(`.${site}`);
 
+/** Fetching a page like this again would sign them out of what they just signed in to. */
+const SIGNS_OUT = /(log|sign)[-_]?(out|off)/i;
+
+/**
+ * Tabs a browser reopened on a site where they signed in or out elsewhere
+ * since. Those go out with last time's sign-in, and the site's answer to it
+ * would count as the newest there is. So they're stopped, and fetched again
+ * once it's right. The address only, never a form that was sent.
+ */
+async function holdTabs(session: BrowserSession, store: SignInStore): Promise<() => Promise<unknown>> {
+  const known = store.replicas[session.id]?.rev ?? 0;
+  const moved = new Set([...store.entries].flatMap(([key, { rev }]) => (rev > known ? [hostOfKey(key)] : [])));
+  if (!moved.size) return async () => {};
+  const pages = session.agent.context.pages().filter(page => page.url() !== HIDDEN_PAGE);
+  const held = await Promise.all(pages.map(async page => {
+    const cdp = await session.agent.context.newCDPSession(page);
+    const { currentIndex, entries } = await cdp.send('Page.getNavigationHistory');
+    const url = entries[currentIndex]?.url ?? '';
+    const site = /^https?:/.test(url) && siteOf(store, new URL(url).hostname);
+    if (!site || ![...moved].some(host => inSite(host, site))) return void await cdp.detach();
+    await cdp.send('Page.stopLoading');
+    return { cdp, url };
+  }).map(work => work.catch(() => undefined)));
+  return () => Promise.all(held.map(async tab => {
+    if (!tab) return;
+    if (!SIGNS_OUT.test(tab.url)) await tab.cdp.send('Page.navigate', { url: tab.url }).catch(() => {});
+    await tab.cdp.detach().catch(() => {});
+  }));
+}
+
 /** Call once a browser is open. Agents have sign-ins of their own, except where the person lent theirs. */
-export async function shareSignIns(session: BrowserSession): Promise<void> {
+export async function shareSignIns(session: BrowserSession, started = false): Promise<void> {
   shared.get(session.id)?.stop();
   const store = signInStore(getDefaultProfile());
   const mine = session.id === getDefaultProfile();
   if (!mine && !store.lent[session.id]?.length) return;
+  const release = started ? await holdTabs(session, store) : null;
   const allowed = (host: string) => mine || !!store.lent[session.id]?.some(site => inSite(host, site));
 
   const cdp: CDPSession = await session.agent.browser.newBrowserCDPSession();
@@ -142,6 +173,7 @@ export async function shareSignIns(session: BrowserSession): Promise<void> {
   session.agent.browser.once('disconnected', stop);
   shared.set(session.id, { session, jar, replica, touchOpenSites, soon, stop });
   await within(run(), OPENING_MS);
+  await release?.();
   after(SHARED_MS);
 }
 
@@ -155,6 +187,8 @@ export function pageMoved(session: BrowserSession, page: Page): void {
   if (!jar) return;
   if (left) jar.touch(left);
   jar.touch(page.url());
+  // It may have signed them in, and they may be on their way to the same site somewhere else.
+  if (listening.count || shared.size > 1) shared.get(session.id)?.soon();
 }
 
 /** Before a browser closes: whatever happened in it since the last look, a sign-out most of all. */
@@ -196,15 +230,16 @@ export function siteOf(store: Pick<SignInStore, 'entries'>, host: string): strin
   return parts.join('.');
 }
 
-/** Whether the person looks signed in there. Every site leaves cookies. A session is one that scripts can't read. */
-export function hasSignIn(host: string, now = Date.now()): boolean {
+/** The site the person looks signed in to at this address, or null. Every site leaves cookies. A session is one that scripts can't read. */
+export function signedInSite(host: string, now = Date.now()): string | null {
   const store = signInStore(getDefaultProfile());
   const site = siteOf(store, host);
-  return [...store.entries].some(([key, { value }]) => {
+  const signedIn = [...store.entries].some(([key, { value }]) => {
     if (value === null || !inSite(hostOfKey(key), site)) return false;
     const cookie = readCookie(key, value);
     return cookie ? cookie.httpOnly && !!cookie.value && !isOver(cookie.expires, now) : true;
   });
+  return signedIn ? site : null;
 }
 
 /** Whether an agent's browser is using the person's sign-in on this page. */

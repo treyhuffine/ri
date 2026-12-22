@@ -104,13 +104,13 @@ function prune(store: Pick<SignInStore, 'entries'>, now = Date.now()): void {
 export function exchangeSignIns(store: SignInStore, request: SignInRequest, now = Date.now()): SignInAnswer {
   if (request.store !== store.id) return { store: store.id, rev: 0, more: false, changes: [] };
   const before = store.rev;
-  for (const { key, value, age } of request.changes) {
+  for (const { key, value, age, fresh } of request.changes) {
     if (!acceptable(key, value)) continue;
     const at = age === null ? null : now - Math.max(0, age);
     const known = store.entries.get(key);
     if (known ? known.value === value : value === null) continue;
-    // Changed elsewhere since this browser last looked. The later one stands, and a change nobody saw happen isn't later.
-    if (known && known.rev > request.seen && (at === null || known.at >= at)) continue;
+    // Changed elsewhere since this browser last looked. The later one stands. One nobody saw happen isn't later, and nor is the first one here.
+    if (known && known.rev > request.seen && (at === null || known.at >= at || (fresh && known.value !== null))) continue;
     store.entries.set(key, { value, rev: ++store.rev, at: at ?? now });
   }
   if (store.rev !== before) {

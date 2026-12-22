@@ -1202,10 +1202,11 @@ function activateViewerMonitors(ready: BackendReady, revealViewer: boolean) {
   }, cursor);
   // This installation's own Home, or the one it's paired with.
   const browsing = browserPane.connect(ready.homeId ?? 'local');
-  browserSignIns.start({
+  const signedIn = browserSignIns.start({
     ...browsing, origin: ready.origin,
     request: (endpoint, init) => ses.fetch(`${ready.origin}${endpoint}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${ready.token}` } }),
   });
+  browserPane.holdPages(signedIn);
   for (const raw of pendingLinks.splice(0)) void handleDeepLink(raw);
   outsideLinks.flush();
   if (!localViewer) updateActivity({ connection: 'connected' });

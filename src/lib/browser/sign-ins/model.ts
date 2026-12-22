@@ -35,10 +35,13 @@ const SEPARATOR = '\n';
 const MAX_COOKIE_CHARS = 8 * 1024;
 const MAX_ITEM_CHARS = 32 * 1024;
 const MAX_SITE_CHARS = 256 * 1024;
+const MAX_NAME_CHARS = 1024;
 
 export function cookieKey(cookie: JarCookie): SignInKey {
   return ['c', cookie.domain, cookie.path, cookie.name, cookie.partition?.topLevelSite ?? '', cookie.partition?.hasCrossSiteAncestor ? '1' : ''].join(SEPARATOR);
 }
+
+export const isCookieKey = (key: SignInKey) => key.startsWith(`c${SEPARATOR}`);
 
 export function cookieValue(cookie: JarCookie): string {
   return JSON.stringify([cookie.value, cookie.expires, cookie.httpOnly, cookie.secure, cookie.sameSite]);
@@ -78,7 +81,7 @@ export function hostOfKey(key: SignInKey): string {
 
 export function markOf(key: SignInKey, value: string): SignInMark {
   const hash = (text: string) => createHash('sha256').update(text).digest('base64url').slice(0, 22);
-  if (!key.startsWith('c')) return [hash(value), null];
+  if (!isCookieKey(key)) return [hash(value), null];
   const cookie = readCookie(key, value);
   return cookie ? [hash(cookieValue({ ...cookie, expires: null })), cookie.expires] : [hash(value), null];
 }
@@ -100,13 +103,19 @@ export const isOver = (expires: number | null, now: number) => expires !== null 
  * is signed in. In another browser it fails, and can get both sent back to
  * the check. The rest only counts visits.
  */
-const NOT_A_SIGN_IN = /^(cf_clearance|__cf_bm|_cfuvid|__cflb|datadome|_abck|bm_sz|bm_sv|bm_mi|ak_bmsc|aws-waf-token|_px\w*|pxcts|reese84|incap_ses_.*|visid_incap_.*|nlbi_.*|_ga.*|_gid|_gat.*|_gcl_.*|__utm.*|_fbp|_fbc|_hj.*|_clck|_clsk|_uet.*|OptanonConsent|amp_.*|mp_.*_mixpanel|ajs_.*)$/i;
+const NOT_A_SIGN_IN = /^(cf_clearance|__cf_bm|_cfuvid|__cflb|datadome|_abck|bm_sz|bm_sv|bm_mi|ak_bmsc|aws-waf-token|_px\w*|pxcts|reese84|incap_ses_.*|visid_incap_.*|nlbi_.*|_ga.*|_gid|_gat.*|_gcl_.*|__utm.*|_fbp|_fbc|_hj.*|_clck|_clsk|_uet.*|OptanonConsent|amp_.*|mp_.*_mixpanel|ajs_.*|_dd_s|ph_.*_posthog|_sp_(id|ses)\..*)$/i;
 /** This Ri's own sign-in, and any other's. An agent must never find itself signed in as the person here. */
 const RI_COOKIE = new RegExp(`^${APP_SHORT_ID}_(session$|team_)`);
 const RI_ITEM = `${APP_SHORT_ID}.token`;
 
+/** `nas`, `printer.local`, and the addresses a private network hands out (100.64 to 100.127). */
+const NEARBY = /^[^.:]+$|\.(local|localdomain|lan|internal|home|home\.arpa)$|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/i;
+
 /** A name on this computer or this network means something else on another one. */
-export const sharedHost = (host: string) => !!host && !isBlockedHost(host.replace(/^\./, ''));
+export function sharedHost(domain: string): boolean {
+  const host = domain.replace(/^\./, '').replace(/\.$/, '');
+  return !!host && !isBlockedHost(host) && !NEARBY.test(host);
+}
 
 export function sharedCookie(cookie: JarCookie): boolean {
   return sharedHost(cookie.domain) && !NOT_A_SIGN_IN.test(cookie.name) && !RI_COOKIE.test(cookie.name)
@@ -122,7 +131,7 @@ export function sharedOrigin(url: string): string | null {
 
 /** Sites keep drafts, layouts and caches here too, which each browser should have to itself. */
 const SIGN_IN_NAME = /auth|token|session|\bsess|\bsid\b|login|logged|signed|user|account|identity|credential|jwt|oidc|msal|okta|cognito|amplify|supabase|^sb-|clerk|persist:/i;
-const TOKEN = /eyJ[\w-]{10,}\.[\w-]{10,}\./;
+const TOKEN = /(?<![\w-])eyJ[\w-]{10,}\.[\w-]{10,}\./;
 
 export interface SiteData { items: Record<string, string>; firebase: Record<string, string> }
 
@@ -132,7 +141,7 @@ export function signInsOf(origin: string, data: SiteData): Map<SignInKey, string
   if (RI_ITEM in data.items) return kept;
   let room = MAX_SITE_CHARS;
   const keep = (key: SignInKey, value: string) => {
-    if (value.length > MAX_ITEM_CHARS || (room -= value.length) < 0) return;
+    if (value.length > MAX_ITEM_CHARS || key.length > MAX_NAME_CHARS || (room -= value.length) < 0) return;
     kept.set(key, value);
   };
   for (const [name, value] of Object.entries(data.firebase)) keep(siteKey('firebase', origin, name), value);
