@@ -29,7 +29,7 @@ A team has no Browser. A browser holds one person's sign-ins.
 One record per profile, in the Home's memory. The Home owns every agent browser while it runs, and the CLI goes through it (`src/cli/lib/browser-dispatch.ts`), so there are no leases to renew and nothing on disk to clean up after a crash.
 
 - Nobody using it: the person's clicks and keys just work. There's no mode to turn on first.
-- An agent using it, or thinking between two steps (45 seconds): the person watches. **Take over** ends the running step at its next safe point, never in the middle of an action. A batch stops between its steps and says which ones ran. A step that doesn't end within 12 seconds, like one on a frozen page, is left behind: its chat is told, and whatever is left of it can't type or click on the page any more. A step nobody takes over from gets ten minutes, since a script may do a big job.
+- An agent using it, or thinking between two steps (45 seconds): the person watches. **Take over** ends the running step at its next safe point, never in the middle of an action. A batch stops between its steps and says which ones ran. A step that doesn't end within 12 seconds, like one on a frozen page, is left behind: its chat is told, and whatever is left of it can't type or click on the page any more. A step nobody takes over from gets ten minutes, since a script may do a big job, and ends at once when its chat is stopped.
 - The person took over: agents can't act, and can't read either, since a sign-in is on the page. The refusal says not to retry and that a message will come. It ends when they hand it back, write to that agent, or stop for three minutes. A message that was already waiting in the queue doesn't count, since they wrote it before they took over.
 - An agent asked for them (`browser_open` with a `reason`): a card in its chat opens the page. Doing what it asked counts as taking over. Stopping for three minutes isn't finishing, so the request stays open.
 
@@ -43,7 +43,7 @@ Closing the browser isn't taking it over. A step that was running is told it was
 
 The person and an agent share the tab in front, but not where they are. Each chat has the tab it last saw. Its next action goes back there, since refs are numbered per page and the same ref on another page is something else. If that tab was closed, the action is refused and the agent reads again. A plain read shows whatever is in front, which is where someone who just handed it back left it.
 
-A tab the person's own click opened (within five seconds, on the page in front) comes to the front, as a sign-in popup should, unless they asked for it behind. Any other tab a page opens stays behind. Playwright marks everything it runs on a page as a click, which lets that page open tabs, so what Ri reads on its own (a title for the history, where the links are) goes through DevTools instead. Closing a tab goes back to the one it was opened from.
+A tab the person's own click opened (within five seconds, on the page in front) comes to the front, as a sign-in popup should, unless they asked for it behind. That's settled the moment the tab is made, since a slow site's tab is ready much later. Any other tab a page opens stays behind. Playwright marks everything it runs on a page as a click, which lets that page open tabs, so what Ri reads on its own (a title for the history, where the links are) goes through DevTools instead. Closing a tab goes back to the one it was opened from.
 
 What the person downloads is kept, and isn't reported to the agent as its own.
 

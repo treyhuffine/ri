@@ -33,8 +33,12 @@ const PAGES: Record<string, string> = {
     ${Array.from({ length: 60 }, (_, row) => `<div style="display:flex;justify-content:space-between;width:800px;height:40px"><button style="width:300px" onclick="document.title='Open ${row}'">Open ${row}</button><button style="width:400px" onclick="document.title='Delete ${row}'">Delete ${row}</button></div>`).join('')}`),
   // Each letter costs it something, as in a big document.
   '/document': page('Document', `<textarea id="body" aria-label="Body" onkeydown="const end=performance.now()+30;while(performance.now()<end);"></textarea><input id="search" aria-label="Search">`),
+  // Too busy to answer for a while once the pointer reaches the button.
+  '/heavy': page('Heavy', `<button onmousemove="if(!window.hit){hit=1;const end=Date.now()+14000;while(Date.now()<end);setTimeout(()=>{document.title=window.paid?'Paid':'Ready'},1000)}" onclick="paid=1">Pay</button>`),
   // Opens something nobody asked for, and has a link that opens a tab the usual way.
-  '/nag': page('Nag', `<a href="/login" target="_blank" rel="noopener" style="display:block;height:40px">Sign in</a><script>setTimeout(()=>window.open('/still'),600);setInterval(()=>{if(navigator.userActivation.hasBeenActive)document.title='Touched'},50)</script>`),
+  '/nag': page('Nag', `<a href="/login" target="_blank" rel="noopener" style="display:block;height:40px">Sign in</a>
+    <a href="/slow" target="_blank" rel="noopener" onclick="setTimeout(()=>{location.href='/still?after'},300)" style="display:block;height:40px">Get the statement</a>
+    <select aria-label="Open" onchange="window.open('/still')" style="display:block;width:260px;height:40px"><option>Pick one</option><option>Help</option></select><script>setTimeout(()=>window.open('/still'),600);setInterval(()=>{if(navigator.userActivation.hasBeenActive)document.title='Touched'},50)</script>`),
   '/report': page('Report', `<a href="/report.txt" style="display:block;height:40px">Get the report</a>`),
   '/popup': page('Popup', `<button id="open" onclick="window.open('/still')">Open</button>`),
 };

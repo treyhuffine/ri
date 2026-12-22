@@ -40,8 +40,8 @@ export interface TabInfo {
 export interface SessionView {
   /** A page opened a box, a tab opened or closed, or a page changed. */
   changed: () => void;
-  /** Whether the person just clicked on the page, and not to open a link behind it. */
-  clicked: () => boolean;
+  /** The page whose click by the person opened this tab, unless they asked for it behind. */
+  clickedFrom: (tabId: string) => Page | null;
 }
 
 export interface BrowserSession {
@@ -302,13 +302,13 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
 
 /** A tab a page opened. When that's what the person just did, such as a sign-in popup, it's what they want to see. */
 async function opened(session: BrowserSession, page: Page): Promise<void> {
-  const from = session.activePage;
-  const mine = !!session.view?.clicked() && personWasLast(session.id);
+  const tabId = await targetIdOf(session, page).catch(() => null);
+  const from = (tabId && session.view?.clickedFrom(tabId)) || null;
   // A link that hides where it came from has no opener.
-  const opener = (await page.opener().catch(() => null)) ?? (mine ? from : null);
+  const opener = (await page.opener().catch(() => null)) ?? from;
   if (!opener || opener === page) return;
   session.openers.set(page, opener);
-  if (mine && opener === from && session.activePage === from && !page.isClosed() && !agentIsRunning(session.id)) session.activePage = page;
+  if (opener === from && session.activePage === from && !page.isClosed() && !agentIsRunning(session.id)) session.activePage = page;
 }
 
 /** Where closing a tab leads: the one it was opened from, when that's still open. */

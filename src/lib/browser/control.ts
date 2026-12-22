@@ -39,6 +39,8 @@ export interface BrowserCaller {
   name: string;
   /** When the person last wrote to that chat. Writing to an agent hands it the page. */
   lastMessageAt?: () => number | null;
+  /** Aborted when whoever called stops waiting, such as a chat that was stopped. */
+  signal?: AbortSignal;
 }
 
 /** An agent asking the person to do something in the browser themselves. */
@@ -247,6 +249,7 @@ export async function withAgentTurn<T>(name: string, caller: BrowserCaller, work
     // The asking chat is back at work, so what it asked for is settled.
     if (slot.request && slot.request.chat === caller.chat) slot.request = null;
     requireEnabled();
+    if (caller.signal?.aborted) throw cancelled();
     const running = new AbortController();
     slot.running = running;
     slot.agent = { chat: caller.chat, name: caller.name, at: Date.now() };
@@ -260,7 +263,7 @@ export async function withAgentTurn<T>(name: string, caller: BrowserCaller, work
         : refusal(slot, caller, done, details),
     };
     try {
-      return await beforeItDrags(turn, (async () => { await slot.prepare?.(); return work(turn); })());
+      return await beforeItDrags(turn, caller.signal, (async () => { await slot.prepare?.(); return work(turn); })());
     } finally {
       // One left behind stops here, rather than typing or clicking under whoever is next.
       over.abort();
@@ -276,8 +279,15 @@ export async function withAgentTurn<T>(name: string, caller: BrowserCaller, work
   }
 }
 
-/** Wait for a step, unless it can't end: a frozen page answers nothing, and the person is waiting. */
-async function beforeItDrags<T>(turn: AgentTurn, work: Promise<T>): Promise<T> {
+function cancelled(): ActionError {
+  return new ActionError('conflict', 'The call was cancelled.', 'Part of it may have happened. Read the page before going on.');
+}
+
+/**
+ * Wait for a step, unless it can't end: a frozen page answers nothing, and the
+ * person is waiting. Nor for one nobody wants any more.
+ */
+async function beforeItDrags<T>(turn: AgentTurn, call: AbortSignal | undefined, work: Promise<T>): Promise<T> {
   let give!: (error: ActionError) => void;
   const givenUp = new Promise<never>((_, reject) => { give = reject; });
   work.catch(() => {});
@@ -286,11 +296,14 @@ async function beforeItDrags<T>(turn: AgentTurn, work: Promise<T>): Promise<T> {
     if (turn.signal.reason === CLOSED) return give(turn.stopped());
     timers.push(setTimeout(() => give(turn.stopped('A step was still running, so check whether it happened.')), TAKE_OVER_MS));
   };
+  const cancel = () => give(cancelled());
   turn.signal.addEventListener('abort', stopping, { once: true });
+  call?.addEventListener('abort', cancel, { once: true });
   try { return await Promise.race([givenUp, work]); }
   finally {
     for (const timer of timers) clearTimeout(timer);
     turn.signal.removeEventListener('abort', stopping);
+    call?.removeEventListener('abort', cancel);
   }
 }
 

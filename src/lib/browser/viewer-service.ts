@@ -14,7 +14,7 @@ import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
 import { browserAddress, isBlankPage } from './address';
 import { getHeadlessDefault, isBrowserEnabled, requireBrowser } from './config';
-import { agentIsRunning, askPerson, browserControl, dismissBrowserRequest, handBackBrowser, personInput, takeBrowser, watchBrowserControl } from './control';
+import { agentIsRunning, askPerson, browserControl, dismissBrowserRequest, handBackBrowser, personInput, personWasLast, takeBrowser, watchBrowserControl } from './control';
 import { agentName, readBrowserRequest } from './hand-back';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
 import { browserFor, browserIdentity, listBrowserIdentities, type BrowserIdentity } from './profiles';
@@ -106,8 +106,10 @@ interface Room {
   state: BrowserViewState | null;
   frameId: number;
   buttons: number;
-  /** When the person last clicked on the page in front, or pressed Enter. Zero once it goes somewhere else. */
+  /** When the person last clicked or pressed a key on the page in front. Zero once it goes somewhere else. */
   clickedAt: number;
+  /** Tabs that click opened, and the page it was on. Noted at once: a slow site's tab is ready much later. */
+  opened: Map<string, Page>;
   keys: Map<string, Extract<BrowserViewInput, { kind: 'key' }> & { mac: boolean }>;
   timer: ReturnType<typeof setInterval> | null;
   stopWatching: () => void;
@@ -137,14 +139,19 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
   const session = await getSession({ profile: identity.profile, headless: getHeadlessDefault() });
   const { browser } = session.agent;
   const room: Room = {
-    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), clicked: () => Date.now() - room.clickedAt < CLICKED_MS }, viewers: new Set(), driver: null, front: null, tabs: [],
-    titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, clickedAt: 0, keys: new Map(),
+    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), clickedFrom: tabId => room.opened.get(tabId) ?? null }, viewers: new Set(), driver: null, front: null, tabs: [],
+    titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, clickedAt: 0, opened: new Map(), keys: new Map(),
     timer: null, stopWatching: () => {}, syncing: null, stale: false, closed: false,
   };
   session.view = room.view;
   touchSession(session);
   room.stopWatching = watchBrowserControl(identity.profile, { changed: room.view.changed, prepare: () => letAgentUse(room) });
   browser.once('disconnected', () => void lost(room));
+  room.browserCdp.on('Target.targetCreated', ({ targetInfo: { targetId, type } }) => {
+    if (type === 'page' && room.front && Date.now() - room.clickedAt < CLICKED_MS && personWasLast(identity.profile)) room.opened.set(targetId, room.front.page);
+  });
+  room.browserCdp.on('Target.targetDestroyed', ({ targetId }) => { room.opened.delete(targetId); });
+  await room.browserCdp.send('Target.setDiscoverTargets', { discover: true });
   room.timer = setInterval(() => perfScope('timer:browser-view', () => tick(room)), TICK_MS);
   room.timer.unref?.();
   await sync(room);
@@ -547,8 +554,7 @@ async function caughtUp(room: Room): Promise<void> {
 
 function dispatch(room: Room, front: Front, event: BrowserViewInput, mac: boolean): Promise<unknown> {
   if (event.kind === 'text') return tell(front, 'Input.insertText', { text: event.text });
-  const clicks = event.kind === 'mouse' || (event.kind === 'key' && (event.key === 'Enter' || event.key === ' '));
-  if (clicks && event.action === 'down') room.clickedAt = opensBehind(event, mac, HOME_IS_MAC) ? 0 : Date.now();
+  if (event.kind !== 'wheel' && event.action === 'down' && !(event.kind === 'key' && event.key === 'Escape')) room.clickedAt = opensBehind(event, mac, HOME_IS_MAC) ? 0 : Date.now();
   if (event.kind === 'key') {
     const held = event.code || event.key;
     if (event.action === 'down') room.keys.set(held, { ...event, mac });
@@ -756,6 +762,7 @@ export async function chooseBrowserOption(viewerId: string, keyId: string, tabId
   const { room } = viewerOf(viewerId, keyId);
   if (room.front?.tabId !== tabId || room.session.pendingDialog) return { accepted: true };
   if (!personInput(room.identity.profile)) return { accepted: false };
+  room.clickedAt = Date.now();
   // Not waited for: the page may answer the change with a box of its own.
   void ask(room.front, chooseFromList(x, y, index), true).catch(() => {});
   return { accepted: true };

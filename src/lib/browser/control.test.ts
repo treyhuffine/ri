@@ -242,6 +242,21 @@ describe('keeping it moving', () => {
     await expect(withAgentTurn(profile, research, async () => 'yes')).resolves.toBe('yes');
   });
 
+  it('lets go of a step whose call was cancelled, and never starts one cancelled while it waited', async () => {
+    const [stopped, waiting] = [new AbortController(), new AbortController()];
+    const step = longStep({ ...planning, signal: stopped.signal });
+    const work = vi.fn(async () => 'no');
+    const queued = expect(withAgentTurn(profile, { ...research, signal: waiting.signal }, work)).rejects.toMatchObject({ message: 'The call was cancelled.' });
+    const left = expect(step.result).rejects.toMatchObject({ message: 'The call was cancelled.' });
+    await settle();
+    waiting.abort();
+    stopped.abort();
+    await Promise.all([left, queued]);
+    expect(step.turn().over.aborted).toBe(true);
+    expect(work).not.toHaveBeenCalled();
+    await expect(withAgentTurn(profile, research, async () => 'yes')).resolves.toBe('yes');
+  });
+
   it('gets the page ready before a step, and says when anything changes', async () => {
     const order: string[] = [];
     const changed = vi.fn();

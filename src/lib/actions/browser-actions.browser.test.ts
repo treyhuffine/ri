@@ -153,6 +153,34 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back' });
   }, 60_000);
 
+  it('doesn\'t click a mark late either, on a page that got stuck under the pointer', async () => {
+    const screen = await open('/heavy');
+    later(11_000);
+    const { marks } = await result<{ marks: Array<{ mark: string; name: string }> }>('browser_read', { mode: 'screenshot' });
+    later(60_000);
+    const click = call('browser_act', { kind: 'click', ref: marks.find(mark => mark.name === 'Pay')!.mark });
+    await screen.until('the agent', view => view.state!.control.state === 'agent');
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await runBrowserCommand(screen.id, screen.key, { kind: 'take-over' });
+    expect(await click).toMatchObject({ ok: false, error: { message: expect.stringContaining('A step was still running') } });
+    await screen.until('the page back', view => ['Ready', 'Paid'].includes(view.tab?.title ?? ''), 15_000);
+    expect(screen.tab?.title).toBe('Ready');
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back' });
+  }, 60_000);
+
+  it('gives the page up when the chat that wanted it is stopped', async () => {
+    await open('/still');
+    later(11_000);
+    const stopped = new AbortController();
+    const waiting = runAction('browser_act', { kind: 'evaluate', fn: 'new Promise(() => {})' }, { remote: false, signal: stopped.signal, actor: { sessionId: chat } });
+    await expect.poll(() => browserControl(profile).state).toBe('agent');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    const next = call('browser_act', { kind: 'evaluate', fn: '"mine"' });
+    stopped.abort();
+    expect(await waiting).toMatchObject({ ok: false, error: { message: 'The call was cancelled.' } });
+    expect(await next).toMatchObject({ ok: true });
+  });
+
   it('takes the page from a script that never ends', async () => {
     const screen = await open('/still');
     later(11_000);

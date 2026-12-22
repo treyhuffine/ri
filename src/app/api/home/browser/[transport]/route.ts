@@ -35,11 +35,11 @@ function buildHandler(forcedProfile: string | null) {
       for (const action of browserActions as unknown as Action[]) {
         registerActionTool(
           server, action,
-          async (input, { headers }) => {
+          async (input, { headers, signal }) => {
             // Lock the browsing identity so an execution cannot switch profiles.
             const scoped = forcedProfile ? { ...input, profile: forcedProfile } : input;
             // The calling chat (from the session credential), for the audit trail.
-            const envelope = await runAction(action.name, scoped, mcpCallContext(headers));
+            const envelope = await runAction(action.name, scoped, { ...mcpCallContext(headers), signal });
             return {
               content: [{ type: 'text' as const, text: JSON.stringify(envelope, null, 2) }],
               isError: !envelope.ok,

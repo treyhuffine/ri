@@ -24,7 +24,7 @@ import { attachmentPath } from '@/lib/attachments/save';
 import type { Attachment } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
 import { untilTaken, type AgentTurn } from './control';
-import { detectBlocked, settleInterstitial, type BlockedSignal } from './read';
+import { detectBlocked, settleInterstitial, type BlockedSignal, type Mark } from './read';
 import {
   drainNewDownloads,
   settleDownloads,
@@ -247,6 +247,14 @@ async function performRefAction(page: Page, input: ActInput, turn: AgentTurn | u
   });
 }
 
+/** The page has to answer the move first, so a click never lands on a stuck one after the person has it. */
+async function clickMark(page: Page, { x, y }: Mark, turn: AgentTurn | undefined): Promise<void> {
+  await page.mouse.move(x, y);
+  stopIfOver(turn);
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
 async function performMarkAction(page: Page, session: BrowserSession, input: ActInput, turn: AgentTurn | undefined): Promise<void> {
   const ref = requireRef(input);
   const mark = session.marks.get(ref);
@@ -258,14 +266,14 @@ async function performMarkAction(page: Page, session: BrowserSession, input: Act
   }
   switch (input.kind) {
     case 'click':
-      await page.mouse.click(mark.x, mark.y);
+      await clickMark(page, mark, turn);
       return;
     case 'hover':
       await page.mouse.move(mark.x, mark.y);
       return;
     case 'type': {
       const text = input.text ?? '';
-      await page.mouse.click(mark.x, mark.y);
+      await clickMark(page, mark, turn);
       const letters = resolveTyping(text, input.typing) === 'fill' ? null : [...text];
       stopIfOver(turn);
       if (!letters) await page.keyboard.insertText(text);

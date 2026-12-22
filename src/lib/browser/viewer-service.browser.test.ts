@@ -276,7 +276,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
   it('brings a tab forward only for a click, not for a page that opens one by itself', async () => {
     const screen = await open('nag', '/nag');
     // Nothing Ri does on its own counts as a click, so the browser stops it.
-    for (let i = 0; i < 3; i++) expect(await readBrowserSpots(screen.id, screen.key, screen.state!.activeTabId!)).toEqual([expect.objectContaining({ kind: 'link' })]);
+    for (let i = 0; i < 3; i++) expect(await readBrowserSpots(screen.id, screen.key, screen.state!.activeTabId!)).toContainEqual(expect.objectContaining({ kind: 'link' }));
     await new Promise(resolve => setTimeout(resolve, 1_000));
     expect(screen.state!.tabs.map(tab => tab.title)).toEqual(['Nag']);
     // An agent's step does count, and then it opens behind.
@@ -284,13 +284,24 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await screen.until('the one nobody asked for', view => view.state!.tabs.some(tab => tab.title === 'Still'));
     await new Promise(resolve => setTimeout(resolve, 300));
     expect(screen.tab?.title).toBe('Touched');
-    // Nothing says which page a link like this came from, and it's still what they clicked.
     const from = screen.state!.activeTabId;
+    // What the person picks from a dropdown does count.
+    await chooseBrowserOption(screen.id, screen.key, from!, 100, 140, 1);
+    await screen.until('what they picked', view => view.tab?.title === 'Still' && view.state!.activeTabId !== from);
+    await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
+    await screen.until('where the dropdown was', view => view.state!.activeTabId === from);
+    // Nothing says which page a link like this came from, and it's still what they clicked.
     screen.click(60, 44);
     await screen.until('the link\'s page', view => view.tab?.title === 'Sign in');
     await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
     await screen.until('where the link was', view => view.state!.activeTabId === from);
-  });
+    // However long the site takes, and wherever the page they were on goes meanwhile.
+    screen.click(60, 84);
+    await new Promise(resolve => setTimeout(resolve, 5_500));
+    expect(screen.tab?.url).toBe(`${site.origin}/still?after`);
+    site.release();
+    await screen.until('the slow page', view => view.tab?.title === 'Slow');
+  }, 40_000);
 
   it('keeps someone where they are when they open a link behind', async () => {
     const screen = await open('behind', '/');

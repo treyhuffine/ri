@@ -135,6 +135,7 @@ function callerOf(ctx: ActionContext): BrowserCaller {
       const at = chat ? lastPersonMessageAt(chat) : null;
       return at ? Date.parse(at) : null;
     },
+    signal: ctx.signal,
   };
 }
 
