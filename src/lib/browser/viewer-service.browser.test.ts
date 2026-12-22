@@ -2,13 +2,16 @@
  * The live view against a real Chromium and the pages that break a remote
  * browser: boxes, pages that never finish, pages that stop answering.
  */
+import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { attachmentPath } from '@/lib/attachments/save';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { browserControl, setBrowserHandBack, withAgentTurn } from './control';
 import { getActivePage, getSession } from './runtime';
-import { captureBrowserView, chooseBrowserOption, copyFromBrowser, openBrowserList, readBrowserSpots, resizeBrowserView, runBrowserCommand } from './viewer-service';
+import { captureBrowserView, chooseBrowserOption, copyFromBrowser, openBrowserList, readBrowserSpots, resizeBrowserView, runBrowserCommand, uploadToBrowser } from './viewer-service';
 import type { BrowserViewCommand } from './viewer-contract';
 
 const chromium = testChromiumPath();
@@ -311,6 +314,64 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await screen.until('the tab behind', view => view.state!.tabs.length === 2 && view.state!.tabs.some(tab => tab.title === 'Sign in'));
     await new Promise(resolve => setTimeout(resolve, 300));
     expect(screen.tab?.title).toBe('Northwind');
+  });
+
+  /** Send files the way a screen does, in pieces. */
+  async function send(screen: TestScreen, ...files: Array<[name: string, body: string]>): Promise<string> {
+    const batch = randomUUID();
+    for (const [index, [name, body]] of files.entries()) {
+      for (let offset = 0; offset < body.length; offset += 4) {
+        await uploadToBrowser(screen.id, screen.key, { batch, index, name, offset, data: Buffer.from(body.slice(offset, offset + 4)).toString('base64') });
+      }
+    }
+    return batch;
+  }
+
+  it('gives the page files from the person\'s own device', async () => {
+    const screen = await open('files', '/attach');
+    screen.click(100, 44);
+    await screen.until('the page to ask', view => view.state?.chooser != null);
+    expect(screen.state!.chooser).toMatchObject({ multiple: false, accept: '.pdf,text/plain', folder: false, site: new URL(site.origin).host });
+    await run(screen, { kind: 'choose-files', chooser: screen.state!.chooser!.id, batch: await send(screen, ['Ada\'s plan.txt', 'Review by Thursday']) });
+    await screen.until('the file', view => view.tab?.title === 'Got Ada\'s plan.txt 18 Review by Thursday' && view.state!.chooser === null);
+    screen.click(100, 100);
+    await screen.until('several', view => view.state?.chooser?.multiple === true);
+    await run(screen, { kind: 'choose-files', chooser: screen.state!.chooser!.id, batch: await send(screen, ['a.png', 'one'], ['a.png', 'two']) });
+    await screen.until('both, under one name', view => view.tab?.title === 'Got a.png 3 one|a.png 3 two');
+    // Someone who changes their mind can ask again.
+    screen.click(100, 44);
+    await screen.until('the page to ask again', view => view.state?.chooser != null);
+    const { id } = screen.state!.chooser!;
+    await run(screen, { kind: 'choose-files', chooser: id, batch: null });
+    await screen.until('nothing asked', view => view.state!.chooser === null);
+    await expect(run(screen, { kind: 'choose-files', chooser: id, batch: await send(screen, ['late.txt', 'late']) })).rejects.toThrow('isn\'t asking');
+    screen.click(100, 156);
+    await screen.until('a folder', view => view.state?.chooser?.folder === true);
+    await go(screen, '/still');
+    expect(screen.state!.chooser).toBeNull();
+  });
+
+  it('drops files where they were let go', async () => {
+    const screen = await open('dropped', '/attach');
+    await run(screen, { kind: 'drop-files', batch: await send(screen, ['notes.txt', 'All good']), x: 200, y: 280 });
+    await screen.until('the file', view => view.tab?.title === 'Got notes.txt 8 All good');
+  });
+
+  it('shows how far a download is, and stops one', async () => {
+    const screen = await open('downloads', '/export');
+    const file = () => screen.state!.downloads[0];
+    screen.click(60, 44);
+    await screen.until('half of it', () => file()?.received >= 200_000);
+    expect(file()).toMatchObject({ name: 'export.bin', state: 'running', total: 400_000, mine: true, fileName: null, site: new URL(site.origin).host });
+    site.release();
+    await screen.until('all of it', () => file().state === 'done');
+    expect(fs.statSync(attachmentPath(file().fileName!)).size).toBe(400_000);
+    screen.click(60, 44);
+    await screen.until('another', view => view.state!.downloads.length === 2 && file().received > 0);
+    await run(screen, { kind: 'cancel-download', id: file().id });
+    await screen.until('it to stop', () => file().state === 'canceled');
+    await run(screen, { kind: 'clear-downloads' });
+    await screen.until('an empty list', view => view.state!.downloads.length === 0);
   });
 
   it('goes back and forward, never to a blank start', async () => {

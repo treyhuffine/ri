@@ -11,17 +11,18 @@
  * connection, track tabs, and transparently reconnect if it drops.
  */
 
-import type { Dialog, Download, Page } from 'playwright-core';
+import type { Dialog, FileChooser, Page } from 'playwright-core';
 import type { Attachment } from '@/db/types';
-import { saveAttachment } from '@/lib/attachments/save';
 import { ActionError } from '@/lib/actions/types';
 import { getIdleCloseMs } from './config';
 import type { AgentBrowser, OpenOptions } from './session';
 import { openOrConnect, closeBrowser, frontTabId } from './session';
 import type { Mark } from './read';
 import type { SnapshotBaseline } from './snapshot';
+import type { BrowserViewChooser } from './viewer-contract';
 import { processState } from '@/lib/process-state';
 import { agentIsRunning, personWasLast } from './control';
+import { watchDownloads, type BrowserDownloads } from './downloads';
 import { flushBrowserHistory, recordBrowserVisit } from './history';
 
 export interface DialogRecord {
@@ -42,6 +43,8 @@ export interface SessionView {
   changed: () => void;
   /** The page whose click by the person opened this tab, unless they asked for it behind. */
   clickedFrom: (tabId: string) => Page | null;
+  /** A download got further. */
+  downloading: () => void;
 }
 
 export interface BrowserSession {
@@ -58,7 +61,9 @@ export interface BrowserSession {
   appliedKeys: Map<string, unknown>;
   /** The last screenshot read's set-of-marks, for mark-based acting. */
   marks: Map<string, Mark>;
-  /** Downloads captured into Ri attachments, in order. */
+  /** Everything downloaded here since it was opened. */
+  downloads: BrowserDownloads;
+  /** The ones an agent's step started, kept in Ri attachments, in order. */
   capturedDownloads: Attachment[];
   reportedDownloads: number;
   downloadsStarted: number;
@@ -68,6 +73,8 @@ export interface BrowserSession {
   dialogPromptText?: string;
   /** A page's own box (an alert, a confirm) the person has open in the Browser view. */
   pendingDialog?: Dialog;
+  /** Files a page asked the person for. A phone can leave Ri while they're picked, and the page still waits. */
+  chooser?: { page: Page; asked: FileChooser; shown: BrowserViewChooser };
   /** The live view showing this browser, if one is open. */
   view?: SessionView;
   dialogs: DialogRecord[];
@@ -95,16 +102,24 @@ function sessionKey(opts: OpenOptions & { session?: string }): string {
   return opts.profile ?? opts.session ?? 'agent';
 }
 
-async function keepDownload(download: Download, originalName: string): Promise<Attachment> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of await download.createReadStream()) chunks.push(chunk as Buffer);
-  return saveAttachment({ data: Buffer.concat(chunks), originalName });
+/** Downloads belong to the browser, whichever tab they came from. */
+function followDownloads(session: BrowserSession): Promise<BrowserDownloads> {
+  return watchDownloads(session.agent.browser, session.id, {
+    mine: () => personWasLast(session.id),
+    // One the person started is theirs. The next agent call has nothing to say about it.
+    started: ({ mine }) => { if (!mine) session.downloadsStarted++; session.view?.downloading(); },
+    ended: ({ mine, file }) => {
+      if (!mine) { if (file) session.capturedDownloads.push(file); session.downloadsSettled++; }
+      session.view?.downloading();
+    },
+    progress: () => session.view?.downloading(),
+  }, session.downloads.list);
 }
 
 /**
- * Wire download + dialog handlers onto a page. Attached to every tab (current
- * and future via the context 'page' event) so capture works no matter which
- * tab is active. Idempotent per page.
+ * Wire dialog handlers onto a page. Attached to every tab (current and future
+ * via the context 'page' event) so they work no matter which tab is active.
+ * Idempotent per page.
  */
 function attachPageHandlers(session: BrowserSession, page: Page): void {
   if (session.attached.has(page)) return;
@@ -122,23 +137,6 @@ function attachPageHandlers(session: BrowserSession, page: Page): void {
   page.on('domcontentloaded', () => void visit());
 
   page.on('close', () => session.view?.changed());
-
-  page.on('download', async (download) => {
-    // One the person started is theirs. The next agent call has nothing to say about it.
-    if (personWasLast(session.id)) {
-      const name = download.suggestedFilename() || 'download';
-      await keepDownload(download, name).catch((error) => console.warn(`[browser] ${name} could not be kept:`, error instanceof Error ? error.message : error));
-      return;
-    }
-    session.downloadsStarted++;
-    try {
-      session.capturedDownloads.push(await keepDownload(download, download.suggestedFilename() || 'download'));
-    } catch {
-      // A failed capture must not break the run.
-    } finally {
-      session.downloadsSettled++;
-    }
-  });
 
   page.on('dialog', async (dialog) => {
     const type = dialog.type();
@@ -266,6 +264,7 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
       openers: new WeakMap<Page, Page>(),
       appliedKeys: new Map(),
       marks: new Map(),
+      downloads: { list: [], cancel: async () => {}, clear: () => {} },
       capturedDownloads: [],
       reportedDownloads: 0,
       downloadsStarted: 0,
@@ -281,8 +280,10 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
   session.agent = agent;
   session.attached = new WeakSet<Page>();
   session.pendingDialog = undefined;
+  session.chooser = undefined;
   session.agentPages.clear();
   sessions.set(key, session);
+  session.downloads = await followDownloads(session);
   if (agent.launched) {
     const old = agent.context.pages().slice(0, -REOPENED_TABS);
     await Promise.all(old.map((page) => page.close().catch(() => {})));

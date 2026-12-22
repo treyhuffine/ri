@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, ClipboardPaste, EllipsisVertical, Ellipsis, Globe, Keyboard, Layers, Loader2, Minus, Plus, RotateCw, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Keyboard, Layers, Loader2, Minus, Plus, RotateCw, Trash2, X } from 'lucide-react';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { ActionPrimitive } from '@/components/ui/button';
 import { Button } from '@/components/system/button';
@@ -17,6 +17,7 @@ import { useTouchFirst } from '@/hooks/use-touch-first';
 import type { BrowserViewCommand, BrowserViewSize, BrowserViewTarget } from '@/lib/browser/viewer-contract';
 import { trpc } from '@/lib/trpc/client';
 import { BrowserAddress, shortUrl } from './browser-address';
+import { DownloadList, DownloadsButton, useDownloadNews } from './browser-downloads';
 import { BrowserNotice } from './browser-notice';
 import { BrowserPage, type BrowserPageHandle } from './browser-page';
 import { usePickedBrowser } from './show-browser';
@@ -69,6 +70,8 @@ function Browser({ target, pick }: { target: BrowserViewTarget; pick: (profile: 
     onError: useCallback((message: string) => { toast.error(message); }, []),
   });
   const { state, connection } = view;
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  useDownloadNews(state?.downloads, downloadsOpen);
   const lost = useLasting(connection === 'lost', 1_200);
   const watching = state?.control.state === 'agent';
   const [wasWatching, setWasWatching] = useState(watching);
@@ -83,7 +86,7 @@ function Browser({ target, pick }: { target: BrowserViewTarget; pick: (profile: 
     if (!touch) page.current?.focus();
   };
   const newTab = () => { void view.run({ kind: 'new-tab' }).then(opened => { if (opened && !phone) setEditing(true); }); };
-  const browser: BrowserControls = { view, run, go, newTab, target, browsers, pick, zoom, setZoom, editing, setEditing, url: tab?.url ?? '', focusPage: () => page.current?.focus() };
+  const browser: BrowserControls = { view, run, go, newTab, target, browsers, pick, zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage: () => page.current?.focus() };
 
   const notice = connection === 'closed' ? null : <BrowserNotice state={state} lost={lost} nudge={nudge} run={run} />;
   return (
@@ -115,6 +118,8 @@ interface BrowserControls {
   setZoom: (zoom: number) => void;
   editing: boolean;
   setEditing: (editing: boolean) => void;
+  downloadsOpen: boolean;
+  setDownloadsOpen: (open: boolean) => void;
   url: string;
   focusPage: () => void;
 }
@@ -139,6 +144,7 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
         <div className="flex min-w-0 flex-1 justify-center">
           <BrowserAddress key={state?.activeTabId} url={url} target={target} touch={touch} editing={editing} onEditing={setEditing} onGo={go} />
         </div>
+        <DownloadsButton downloads={state?.downloads ?? []} run={run} open={browser.downloadsOpen} setOpen={browser.setDownloadsOpen} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton label="More"><Ellipsis /></IconButton></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={event => event.preventDefault()}>
@@ -178,8 +184,9 @@ function MoreItems({ view, run, zoom, setZoom, focusPage, touch }: BrowserContro
 // ── A phone: the page, then one bar under the thumb ─────────────────────────
 
 function PhoneBar(browser: BrowserControls) {
-  const { view: { state }, run, go, newTab, target, browsers, pick, editing, setEditing, url, focusPage } = browser;
+  const { view: { state }, run, go, newTab, target, browsers, pick, editing, setEditing, url, focusPage, downloadsOpen, setDownloadsOpen } = browser;
   const [tabsOpen, setTabsOpen] = useState(false);
+  const downloads = state?.downloads ?? [];
   const count = state?.tabs.length ?? 0;
   return (
     <>
@@ -195,6 +202,7 @@ function PhoneBar(browser: BrowserControls) {
             {state?.loading
               ? <MenuAction kind="menu" size="touch" leading={<X size={16} />} label="Stop loading" onSelect={() => run({ kind: 'stop' })} />
               : <MenuAction kind="menu" size="touch" leading={<RotateCw size={16} />} label="Reload" disabled={!url} onSelect={() => run({ kind: 'reload' })} />}
+            {downloads.length > 0 && <MenuAction kind="menu" size="touch" leading={<Download size={16} />} label="Downloads" onSelect={() => setDownloadsOpen(true)} />}
             <DropdownMenuSeparator />
             <MoreItems {...browser} touch />
           </DropdownMenuContent>
@@ -207,6 +215,12 @@ function PhoneBar(browser: BrowserControls) {
           <IconButton size="touch" label="Cancel" onClick={() => setEditing(false)}><X /></IconButton>
         </div>
       )}
+      <Sheet open={downloadsOpen} onOpenChange={setDownloadsOpen}>
+        <SheetContent side="bottom" safeArea className="max-h-[80dvh]" aria-describedby={undefined}>
+          <SheetHeader><SheetTitle>Downloads</SheetTitle></SheetHeader>
+          <div className="min-h-0 overflow-y-auto px-2 pb-3"><DownloadList downloads={downloads} run={run} touch /></div>
+        </SheetContent>
+      </Sheet>
       <Sheet open={tabsOpen} onOpenChange={setTabsOpen}>
         <SheetContent side="bottom" safeArea className="max-h-[80dvh]" aria-describedby={undefined}>
           <SheetHeader><SheetTitle>Tabs</SheetTitle></SheetHeader>

@@ -321,4 +321,66 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await page.getByRole('dialog', { name: 'Tabs' }).getByRole('button', { name: 'Close Still' }).tap();
     await expect.poll(async () => page.getByRole('dialog', { name: 'Tabs' }).getByRole('button', { name: /^Close / }).count()).toBe(1);
   });
+
+  it('hands the page a file from this device, through this device\'s own picker', async () => {
+    const page = await open('ui-files', '/attach');
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), click(page, 100, 44)]);
+    expect(picker.isMultiple()).toBe(false);
+    expect(await picker.element().getAttribute('accept')).toBe('.pdf,text/plain');
+    // More than one piece of it.
+    await picker.setFiles({ name: 'Plan for Ada.txt', mimeType: 'text/plain', buffer: Buffer.alloc(2_000_000, 'a') });
+    await page.getByText('Sending Plan for Ada.txt').waitFor();
+    await expect.poll(async () => (await remote('ui-files')).title()).toBe('Got Plan for Ada.txt 2000000');
+    await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+
+    // Closing the picker is an answer too, and they can ask again.
+    const [second] = await Promise.all([page.waitForEvent('filechooser'), click(page, 100, 100)]);
+    expect(second.isMultiple()).toBe(true);
+    await second.element().dispatchEvent('cancel');
+    await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+    await click(page, 100, 156);
+    await page.getByRole('alertdialog', { name: /wants a folder/ }).getByRole('button', { name: 'OK' }).click();
+    await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+
+    const dropped = await page.evaluateHandle(() => { const data = new DataTransfer(); data.items.add(new File(['All good'], 'notes.txt')); return data; });
+    const box = (await surface(page).boundingBox())!;
+    const at = { clientX: box.x + 200, clientY: box.y + 280, dataTransfer: dropped };
+    await surface(page).dispatchEvent('dragover', at);
+    await page.locator('.ri-browser-drop').waitFor();
+    await surface(page).dispatchEvent('drop', at);
+    await expect.poll(async () => (await remote('ui-files')).title()).toBe('Got notes.txt 8 All good');
+    expect(await page.locator('.ri-browser-drop').count()).toBe(0);
+  });
+
+  it('keeps waiting for a file through a lost connection', async () => {
+    const page = await open('ui-files-away', '/attach', IPHONE);
+    const [picker] = await Promise.all([page.waitForEvent('filechooser'), tap(page, 100, 44)]);
+    view.drop();
+    await picker.setFiles({ name: 'photo.txt', mimeType: 'text/plain', buffer: Buffer.from('From the phone') });
+    await expect.poll(async () => (await remote('ui-files-away')).title(), { timeout: 15_000 }).toBe('Got photo.txt 14 From the phone');
+    view.complaints.splice(0);
+  });
+
+  it('lists what was downloaded, with how far each one is', async () => {
+    const page = await open('ui-downloads', '/export');
+    const button = page.getByRole('button', { name: /^Downloads/ });
+    expect(await button.count()).toBe(0);
+    await click(page, 60, 44);
+    await page.getByRole('button', { name: 'Downloads, 1 in progress' }).click();
+    await page.getByText('195.3 KiB of 390.6 KiB').waitFor();
+    site.release();
+    await page.getByText(/^390\.6 KiB from 127\.0\.0\.1/).waitFor();
+    const saved = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Save export.bin to this device' }).click();
+    expect((await saved).url()).toMatch(/\.bin\?download=1&name=export\.bin$/);
+    await page.getByRole('button', { name: 'Clear the list' }).click();
+    await page.getByText('Nothing downloaded').waitFor();
+    await page.keyboard.press('Escape');
+    await button.waitFor({ state: 'detached' });
+    await click(page, 60, 44);
+    await page.getByRole('button', { name: 'Downloads, 1 in progress' }).waitFor();
+    site.release();
+    await page.getByText('export.bin downloaded').waitFor();
+    view.complaints.splice(0);
+  });
 });

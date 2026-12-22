@@ -7,6 +7,8 @@ import { Field } from '@/components/system/field';
 import type { BrowserViewHandle } from '@/hooks/use-browser-view';
 import type { BrowserViewDialog, BrowserViewFrame, BrowserViewList, BrowserViewSpot } from '@/lib/browser/viewer-contract';
 import { cn } from '@/lib/utils';
+import { FileRequest, SendingFiles, useSendFiles } from './browser-files';
+import { PageBox } from './page-box';
 import { fit } from './page-input';
 import { PagePainter } from './page-painter';
 import { usePageKeyboard } from './use-page-keyboard';
@@ -46,6 +48,8 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
   const [list, setList] = useState<{ spot: BrowserViewSpot; at: { x: number; y: number }; choices: BrowserViewList } | null>(null);
   const { state, capture, spots: readSpots, send } = view;
   const { scale, left } = space && page ? fit(space, page, zoom) : { scale: 1, left: 0 };
+  const files = useSendFiles(view);
+  const [over, setOver] = useState(false);
   const watching = state?.control.state === 'agent' || state?.control.state === 'taking';
 
   /** Once the page settles, look again at full resolution, and at where things are on it. */
@@ -115,7 +119,17 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
 
   const name = state?.tabs.find(tab => tab.id === tabId)?.title;
   return (
-    <div ref={surface} className={cn('ri-browser-page touch-none select-none', watching && 'ri-browser-page--watching')} data-browser-page={state?.page}>
+    <div ref={surface} className={cn('ri-browser-page touch-none select-none', watching && 'ri-browser-page--watching')} data-browser-page={state?.page}
+      onDragOver={event => { if (blank || !event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; setOver(true); }}
+      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(false); }}
+      onDrop={event => {
+        setOver(false);
+        const dropped = [...event.dataTransfer.files];
+        if (blank || !dropped.length) return;
+        event.preventDefault(); event.stopPropagation();
+        const box = event.currentTarget.getBoundingClientRect();
+        files.drop(dropped, { x: Math.round((event.clientX - box.left - left) / scale), y: Math.round((event.clientY - box.top) / scale) });
+      }}>
       <canvas ref={canvas} role="img" aria-label={name ? `The page: ${name}` : 'The page'} className={cn((!page || blank) && 'invisible')}
         style={page ? { width: page.width, height: page.height, left, transform: scale === 1 ? undefined : `scale(${scale})` } : undefined} />
       <textarea ref={keys} className="ri-browser-keys" aria-label="Type on the page" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} tabIndex={blank ? -1 : 0}
@@ -127,6 +141,9 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
           onClose={() => { setList(null); if (!touch) keys.current?.focus({ preventScroll: true }); }} />
       )}
       {children}
+      {over && <div className="ri-browser-drop" aria-hidden />}
+      {files.sending ? <SendingFiles sending={files.sending} />
+        : state?.chooser && state.chooser.id !== files.answered && <FileRequest key={state.chooser.id} chooser={state.chooser} onFiles={picked => files.give(state.chooser!.id, picked)} onCancel={() => files.refuse(state.chooser!.id)} />}
       {state?.dialog && <PageDialog key={state.dialog.message} dialog={state.dialog} onAnswer={(accept, text) => { void view.run({ kind: 'answer', accept, text }); if (!touch) keys.current?.focus({ preventScroll: true }); }} />}
     </div>
   );
@@ -161,18 +178,13 @@ function PageDialog({ dialog, onAnswer }: { dialog: BrowserViewDialog; onAnswer:
   const [text, setText] = useState(dialog.defaultValue);
   const accept = () => onAnswer(true, dialog.type === 'prompt' ? text : undefined);
   return (
-    <div data-over-page className="absolute inset-0 z-20 flex items-start justify-center bg-black/20 p-4 pt-10">
-      <form role="alertdialog" aria-modal="true" aria-label={`${dialog.site || 'This page'} says`} className="ri-overlay ri-overlay--dialog flex w-full max-w-sm select-text flex-col gap-3 p-4"
-        onSubmit={event => { event.preventDefault(); accept(); }}
-        onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape') { event.preventDefault(); onAnswer(false); } }}>
-        <p className="text-xs text-muted-foreground">{dialog.site || 'This page'} says</p>
-        <p className="max-h-48 overflow-y-auto text-sm whitespace-pre-wrap break-words">{dialog.message}</p>
-        {dialog.type === 'prompt' && <Field autoFocus aria-label={dialog.message} value={text} onChange={event => setText(event.target.value)} />}
-        <div className="flex justify-end gap-2">
-          {dialog.type !== 'alert' && <Button type="button" size="md" onClick={() => onAnswer(false)}>Cancel</Button>}
-          <Button type="submit" size="md" variant="primary" autoFocus={dialog.type !== 'prompt'}>OK</Button>
-        </div>
-      </form>
-    </div>
+    <PageBox label={`${dialog.site || 'This page'} says`} onAccept={accept} onCancel={() => onAnswer(false)} actions={<>
+      {dialog.type !== 'alert' && <Button type="button" size="md" onClick={() => onAnswer(false)}>Cancel</Button>}
+      <Button type="submit" size="md" variant="primary" autoFocus={dialog.type !== 'prompt'}>OK</Button>
+    </>}>
+      <p className="text-xs text-muted-foreground">{dialog.site || 'This page'} says</p>
+      <p className="max-h-48 overflow-y-auto text-sm whitespace-pre-wrap break-words">{dialog.message}</p>
+      {dialog.type === 'prompt' && <Field autoFocus aria-label={dialog.message} value={text} onChange={event => setText(event.target.value)} />}
+    </PageBox>
   );
 }

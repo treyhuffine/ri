@@ -4,11 +4,11 @@ import { isTeamAuthority } from '@/lib/home/authority';
 import { router, viewerProcedure } from '@/lib/trpc/init';
 import {
   browserViewerAckSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema,
-  browserViewerInputSchema, browserViewerListSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema,
+  browserViewerInputSchema, browserViewerListSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema,
 } from './viewer-contract';
 import {
   acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, copyFromBrowser, openBrowserList, openBrowserRequest,
-  readBrowserSpots, resizeBrowserView, runBrowserCommand, sendBrowserInput, streamBrowserView,
+  readBrowserSpots, resizeBrowserView, runBrowserCommand, sendBrowserInput, streamBrowserView, uploadToBrowser,
 } from './viewer-service';
 
 const CODES = { not_found: 'NOT_FOUND', conflict: 'CONFLICT', unsupported: 'PRECONDITION_FAILED', invalid_params: 'BAD_REQUEST' } as const;
@@ -45,6 +45,7 @@ export const browserViewRouter = router({
   copy: personal.input(browserViewerCopySchema).mutation(({ input, ctx }) => run(() => copyFromBrowser(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.cut ?? false))),
   list: personal.input(browserViewerListSchema).mutation(({ input, ctx }) => run(() => openBrowserList(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.x, input.y))),
   choose: personal.input(browserViewerChooseSchema).mutation(({ input, ctx }) => run(() => chooseBrowserOption(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.x, input.y, input.index))),
+  upload: personal.input(browserViewerUploadSchema).mutation(({ input, ctx }) => run(() => uploadToBrowser(input.viewerId, ctx.key!.apiKeyId, input))),
   browsers: personal.query(() => run(browserViewBrowsers)),
   history: personal.input(browserViewHistorySchema).query(({ input }) => run(() => browserViewHistory(input, input.query, input.limit))),
   openRequest: personal.input(browserViewRequestSchema).mutation(({ input }) => run(() => openBrowserRequest(input.eventId))),

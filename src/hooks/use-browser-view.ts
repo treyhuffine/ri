@@ -8,11 +8,13 @@ import type {
   BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewSize,
   BrowserViewSpot, BrowserViewState, BrowserViewTarget,
 } from '@/lib/browser/viewer-contract';
+import { MAX_UPLOAD_BYTES, UPLOAD_PIECE_BYTES } from '@/lib/browser/viewer-contract';
 import { browserTRPCClient } from '@/lib/trpc/client';
 
 /** `closed`: the browser was closed, and only the person starts it again. */
 export type BrowserConnection = 'connecting' | 'live' | 'lost' | 'closed';
 
+const RECONNECT_MS = 15_000;
 const RETRY_MS = [500, 1_000, 2_000, 5_000];
 
 export interface BrowserViewHandle {
@@ -29,6 +31,8 @@ export interface BrowserViewHandle {
   copy: (cut?: boolean) => Promise<string>;
   list: (x: number, y: number) => Promise<BrowserViewList | null>;
   choose: (x: number, y: number, index: number) => void;
+  /** Send files to the Home for the page, as a batch a command then gives it. */
+  upload: (files: File[], progress: (done: number) => void, signal: AbortSignal) => Promise<string>;
   open: () => void;
 }
 
@@ -182,8 +186,45 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
       .then(({ accepted }) => { if (!accepted) latest.current.onRefused(); }, () => {});
   }, []);
 
+  const upload = useCallback(async (files: File[], progress: (done: number) => void, signal: AbortSignal) => {
+    const big = files.find(file => file.size > MAX_UPLOAD_BYTES);
+    if (big) throw new Error(`${big.name} is larger than 2 GB.`);
+    const batch = crypto.randomUUID();
+    const total = files.reduce((sum, file) => sum + file.size, 0) || 1;
+    let sent = 0;
+    for (const [index, file] of files.entries()) {
+      let offset = 0;
+      do {
+        const piece = file.slice(offset, offset + UPLOAD_PIECE_BYTES);
+        const data = await base64(piece);
+        for (let tries = 1; ; tries++) {
+          signal.throwIfAborted();
+          // Picking a file can take someone away from Ri long enough to lose the connection. It comes back.
+          for (const until = Date.now() + RECONNECT_MS; !viewer.current && Date.now() < until;) await new Promise(resolve => setTimeout(resolve, 100));
+          if (!viewer.current) throw new Error('The browser is out of reach. Try again in a moment.');
+          try { await browserTRPCClient.browserView.upload.mutate({ viewerId: viewer.current, batch, index, name: file.name.slice(0, 1024) || 'file', offset, data }); break; }
+          catch (cause) { if (tries === 3) throw cause; await new Promise(resolve => setTimeout(resolve, 500)); }
+        }
+        offset += piece.size;
+        sent += piece.size;
+        progress(sent / total);
+      } while (offset < file.size);
+    }
+    signal.throwIfAborted();
+    return batch;
+  }, []);
+
   const open = useCallback(() => setAttempt(count => count + 1), []);
 
-  return useMemo(() => ({ connection, state, error, send, run, capture, spots, copy, list, choose, open }),
-    [connection, state, error, send, run, capture, spots, copy, list, choose, open]);
+  return useMemo(() => ({ connection, state, error, send, run, capture, spots, copy, list, choose, upload, open }),
+    [connection, state, error, send, run, capture, spots, copy, list, choose, upload, open]);
+}
+
+function base64(piece: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+    reader.onerror = () => reject(new Error('That file could not be read.'));
+    reader.readAsDataURL(piece);
+  });
 }

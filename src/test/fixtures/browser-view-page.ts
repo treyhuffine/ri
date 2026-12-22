@@ -28,12 +28,13 @@ const APP = `
   import {getQueryClient} from './src/lib/query/client';
   import {TipProvider} from './src/components/ui/tip';
   import {Toaster} from './src/components/ui/sonner';
+  import {ArtifactPreviewProvider} from './src/components/chat-ui/artifacts/artifact-preview-provider';
   import {BrowserView} from './src/components/browser/browser-view';
   const params = new URLSearchParams(location.search);
   document.documentElement.classList.toggle('dark', params.has('dark'));
-  createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={getQueryClient()}><TipProvider>
+  createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={getQueryClient()}><TipProvider><ArtifactPreviewProvider>
     <main style={{height:'100dvh'}}><BrowserView profile={params.get('profile') ?? undefined} workspaceId={params.get('agent') ?? undefined} /></main><Toaster />
-  </TipProvider></QueryClientProvider></React.StrictMode>);
+  </ArtifactPreviewProvider></TipProvider></QueryClientProvider></React.StrictMode>);
 `;
 
 export interface BrowserViewPage {

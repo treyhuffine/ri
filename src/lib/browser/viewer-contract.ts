@@ -26,6 +26,32 @@ export interface BrowserViewDialog {
   site: string;
 }
 
+/** The page asked the person for files. */
+export interface BrowserViewChooser {
+  id: string;
+  multiple: boolean;
+  /** What the page says it takes, as an `accept` attribute has it. */
+  accept: string;
+  /** It wants a folder, which can't be sent from another device. */
+  folder: boolean;
+  site: string;
+}
+
+export interface BrowserViewDownload {
+  id: string;
+  name: string;
+  site: string;
+  state: 'running' | 'done' | 'failed' | 'canceled';
+  received: number;
+  /** Zero when the site didn't say. */
+  total: number;
+  /** The attachment it became, once it's all here. */
+  fileName: string | null;
+  mimeType: string | null;
+  /** The person started it, not an agent. */
+  mine: boolean;
+}
+
 export interface BrowserViewState {
   profile: string;
   /** "Your browser", or the agent's name. */
@@ -38,6 +64,9 @@ export interface BrowserViewState {
   /** `busy`: the page has stopped answering. `crashed`: it's gone until it's reloaded. */
   page: 'ready' | 'busy' | 'crashed';
   dialog: BrowserViewDialog | null;
+  chooser: BrowserViewChooser | null;
+  /** Newest first. */
+  downloads: BrowserViewDownload[];
   control: BrowserControl;
 }
 
@@ -85,6 +114,9 @@ export interface BrowserViewList {
 
 export interface BrowserViewSize { width: number; height: number; scale: number }
 
+export const MAX_UPLOAD_BYTES = 2 * 1024 ** 3;
+export const UPLOAD_PIECE_BYTES = 768 * 1024;
+
 const id = z.string().min(1).max(128);
 const coordinate = z.number().finite().min(-10_000).max(10_000);
 /** DevTools' bits: Alt 1, Control 2, Meta 4, Shift 8. */
@@ -118,7 +150,12 @@ export const browserViewCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('new-tab'), address: address.optional() }).strict(),
   z.object({ kind: z.enum(['select-tab', 'close-tab']), tabId: id }).strict(),
   z.object({ kind: z.literal('answer'), accept: z.boolean(), text: z.string().max(2000).optional() }).strict(),
-  z.object({ kind: z.enum(['take-over', 'hand-back', 'dismiss-request', 'clear-history']) }).strict(),
+  /** Give the page the files it asked for, or none. */
+  z.object({ kind: z.literal('choose-files'), chooser: id, batch: z.uuid().nullable() }).strict(),
+  /** Let go of files over the page. */
+  z.object({ kind: z.literal('drop-files'), batch: z.uuid(), x: coordinate, y: coordinate }).strict(),
+  z.object({ kind: z.literal('cancel-download'), id }).strict(),
+  z.object({ kind: z.enum(['take-over', 'hand-back', 'dismiss-request', 'clear-history', 'clear-downloads']) }).strict(),
 ]);
 export type BrowserViewCommand = z.infer<typeof browserViewCommandSchema>;
 
@@ -144,6 +181,11 @@ export const browserViewerTabSchema = viewer.extend({ tabId: id }).strict();
 export const browserViewerCopySchema = viewer.extend({ tabId: id, cut: z.boolean().optional() }).strict();
 export const browserViewerListSchema = viewer.extend({ tabId: id, x: coordinate, y: coordinate }).strict();
 export const browserViewerChooseSchema = browserViewerListSchema.extend({ index: z.number().int().min(0).max(100_000) }).strict();
+/** A piece of a file for the page. Together they make a batch, which a command then gives to the page. */
+export const browserViewerUploadSchema = viewer.extend({
+  batch: z.uuid(), index: z.number().int().min(0).max(99), name: z.string().min(1).max(1024),
+  offset: z.number().int().min(0).max(MAX_UPLOAD_BYTES), data: z.base64().max(Math.ceil(UPLOAD_PIECE_BYTES / 3) * 4),
+}).strict();
 export const browserViewerCommandSchema = viewer.extend({ command: browserViewCommandSchema }).strict();
 export const browserViewHistorySchema = browserViewTargetSchema.extend({
   query: z.string().max(200).optional(),

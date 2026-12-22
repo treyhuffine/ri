@@ -8,7 +8,7 @@
  */
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
-import type { CDPSession, Page } from 'playwright-core';
+import type { CDPSession, FileChooser, Page } from 'playwright-core';
 import { ActionError } from '@/lib/actions/types';
 import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
@@ -20,6 +20,7 @@ import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } fro
 import { browserFor, browserIdentity, listBrowserIdentities, type BrowserIdentity } from './profiles';
 import { answerDialog, getActivePage, getSession, openerOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
+import { addUpload, discardUpload, uploadedFiles } from './uploads';
 import { readPageIcon } from './viewer-icon';
 import { keyEvent, modifiersFor, opensBehind } from './viewer-keys';
 import type { BrowserRequestView } from './request-events';
@@ -82,6 +83,7 @@ interface Front {
   sent: Promise<unknown>;
   /** What the person did that has to wait for either, in order. */
   held: Held[];
+  stopChoosing: () => void;
 }
 
 interface Held { event: BrowserViewInput; mac: boolean }
@@ -139,7 +141,7 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
   const session = await getSession({ profile: identity.profile, headless: getHeadlessDefault() });
   const { browser } = session.agent;
   const room: Room = {
-    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), clickedFrom: tabId => room.opened.get(tabId) ?? null }, viewers: new Set(), driver: null, front: null, tabs: [],
+    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), clickedFrom: tabId => room.opened.get(tabId) ?? null, downloading: () => publish(room) }, viewers: new Set(), driver: null, front: null, tabs: [],
     titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, clickedAt: 0, opened: new Map(), keys: new Map(),
     timer: null, stopWatching: () => {}, syncing: null, stale: false, closed: false,
   };
@@ -217,6 +219,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   if (room.closed || page.isClosed()) { void cdp.detach().catch(() => {}); return; }
   const front: Front = {
     page, tabId, cdp, size: null, loading: false, crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, shot: null, click: null, sent: Promise.resolve(), held: [],
+    stopChoosing: () => {},
   };
   room.front = front;
   const mine = (frameId?: string) => room.front === front && (frameId === undefined || frameId === tabId);
@@ -232,11 +235,15 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   });
   cdp.on('Page.frameStartedLoading', ({ frameId }) => { if (mine(frameId)) loading(true); });
   cdp.on('Page.frameStoppedLoading', ({ frameId }) => { if (mine(frameId)) loading(false); });
-  cdp.on('Page.frameNavigated', ({ frame }) => { if (mine(frame.id)) { front.crashed = false; room.clickedAt = 0; readTrail(room, front); publish(room); } });
+  cdp.on('Page.frameNavigated', ({ frame }) => { if (mine(frame.id)) { front.crashed = false; room.session.chooser = undefined; room.clickedAt = 0; readTrail(room, front); publish(room); } });
   cdp.on('Page.navigatedWithinDocument', ({ frameId }) => { if (mine(frameId)) { readTrail(room, front); publish(room); } });
   cdp.on('Page.javascriptDialogClosed', () => { if (mine()) { front.asked = null; room.session.pendingDialog = undefined; publish(room); } });
   cdp.on('Inspector.targetCrashed', () => { if (mine()) { front.crashed = true; publish(room); } });
   cdp.on('Inspector.targetReloadedAfterCrash', () => { if (mine()) { front.crashed = false; publish(room); } });
+  // Only while someone has the page open here. On the Home's own screen the page opens the usual box.
+  const choosing = (asked: FileChooser) => void offerFiles(room, front, asked).catch(() => { /* the page went away */ });
+  page.on('filechooser', choosing);
+  front.stopChoosing = () => { page.off('filechooser', choosing); };
   tell(front, 'Page.enable');
   tell(front, 'Inspector.enable');
   tell(front, 'Page.bringToFront');
@@ -258,6 +265,7 @@ function leave(front: Front | null): void {
   if (!front) return;
   if (front.timer) clearTimeout(front.timer);
   front.held = [];
+  front.stopChoosing();
   if (front.size) tell(front, 'Emulation.clearDeviceMetricsOverride');
   tell(front, 'Page.stopScreencast');
   void front.cdp.detach().catch(() => {});
@@ -323,6 +331,7 @@ async function letAgentUse(room: Room): Promise<void> {
   await room.front?.shot;
   releaseInput(room);
   const front = room.front;
+  room.session.chooser = undefined;
   if (!front || roomy(front.size)) return;
   setSize(front, null);
   // One round trip, so the page has its size before the step. A stuck page has bigger problems.
@@ -354,6 +363,8 @@ function publish(room: Room): void {
       type: dialog.type() as 'alert' | 'confirm' | 'prompt', message: dialog.message(), defaultValue: dialog.defaultValue(),
       site: siteName(dialog.page()?.url() ?? ''),
     } : null,
+    chooser: front && session.chooser?.page === front.page ? session.chooser.shown : null,
+    downloads: session.downloads.list.map(({ file, ...download }) => ({ ...download, fileName: file?.fileName ?? null, mimeType: file?.mimeType ?? null })),
     control: browserControl(room.identity.profile),
   };
   const key = JSON.stringify(state);
@@ -598,12 +609,16 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
     case 'take-over': takeBrowser(profile); drive(viewer); return { accepted: true };
     case 'hand-back': handBackBrowser(profile); return { accepted: true };
     case 'dismiss-request': dismissBrowserRequest(profile); return { accepted: true };
-    case 'clear-history': await clearBrowserHistory(profile); return { accepted: true };
+    case 'clear-history': await clearBrowserHistory(profile); session.downloads.clear(); publish(room); return { accepted: true };
+    case 'cancel-download': await session.downloads.cancel(command.id); return { accepted: true };
+    case 'clear-downloads': session.downloads.clear(); publish(room); return { accepted: true };
   }
   // Checked before anything moves, so a mistyped address changes nothing.
   const address = 'address' in command && command.address ? browserAddress(command.address) : null;
   if (!personInput(profile)) return { accepted: false };
   drive(viewer);
+  if (command.kind === 'choose-files') { await giveFiles(room, command.chooser, command.batch); return { accepted: true }; }
+  if (command.kind === 'drop-files') { await dropFiles(room, command.batch, command.x, command.y); return { accepted: true }; }
   if (command.kind === 'answer') {
     await answerDialog(session, command.accept, command.text);
     if (room.front) room.front.asked = null;
@@ -671,6 +686,47 @@ async function closeTab(room: Room, page: Page): Promise<void> {
   if (!next) await openTab(room, null);
   else if (session.activePage === page) session.activePage = next;
   await within(page.close(), 5_000).catch(() => {});
+}
+
+// ── Files ───────────────────────────────────────────────────────────────────
+
+/** The page wants files, which are wherever the person is. An agent gives it files its own way. */
+async function offerFiles(room: Room, front: Front, asked: FileChooser): Promise<void> {
+  if (!personWasLast(room.identity.profile)) return;
+  const { accept, folder } = await within(asked.element().evaluate(input => ({ accept: (input as HTMLInputElement).accept ?? '', folder: (input as HTMLInputElement).webkitdirectory })), 2_000);
+  if (room.front !== front) return;
+  room.session.chooser = { page: front.page, asked, shown: { id: randomUUID(), multiple: asked.isMultiple(), accept: accept.slice(0, 2_000), folder, site: siteName(front.page.url()) } };
+  publish(room);
+}
+
+export async function uploadToBrowser(viewerId: string, keyId: string, piece: { batch: string; index: number; name: string; offset: number; data: string }): Promise<void> {
+  viewerOf(viewerId, keyId);
+  await addUpload(piece.batch, piece.index, piece.name, piece.offset, Buffer.from(piece.data, 'base64'));
+}
+
+/** Set on the very field that asked, whatever has happened on the page since. */
+async function giveFiles(room: Room, id: string, batch: string | null): Promise<void> {
+  const { session } = room;
+  const chooser = session.chooser?.shown.id === id ? session.chooser : null;
+  if (chooser) { session.chooser = undefined; publish(room); }
+  if (!batch) return;
+  const files = await uploadedFiles(batch);
+  try {
+    if (!chooser) throw new ActionError('not_found', 'The page isn\'t asking for a file any more. Try its button again.');
+    if (files.length) await chooser.asked.setFiles(files, { timeout: 10_000 });
+  } catch (error) {
+    await discardUpload(batch).catch(() => {});
+    throw error instanceof ActionError ? error : new ActionError('conflict', 'The page didn\'t take the file. Try its button again.');
+  }
+}
+
+async function dropFiles(room: Room, batch: string, x: number, y: number): Promise<void> {
+  const { front } = room;
+  const files = await uploadedFiles(batch);
+  if (!front || !files.length) return;
+  await caughtUp(room);
+  const data = { items: [], files, dragOperationsMask: 1 };
+  for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await within(front.cdp.send('Input.dispatchDragEvent', { type, x, y, data }), 5_000);
 }
 
 // ── Looking closer ──────────────────────────────────────────────────────────

@@ -40,6 +40,14 @@ const PAGES: Record<string, string> = {
     <a href="/slow" target="_blank" rel="noopener" onclick="setTimeout(()=>{location.href='/still?after'},300)" style="display:block;height:40px">Get the statement</a>
     <select aria-label="Open" onchange="window.open('/still')" style="display:block;width:260px;height:40px"><option>Pick one</option><option>Help</option></select><script>setTimeout(()=>window.open('/still'),600);setInterval(()=>{if(navigator.userActivation.hasBeenActive)document.title='Touched'},50)</script>`),
   '/report': page('Report', `<a href="/report.txt" style="display:block;height:40px">Get the report</a>`),
+  // Asks for files the way most sites do, from a button of its own. It says what it got.
+  '/attach': page('Attach', `<button onclick="one.click()">Attach a file</button><button onclick="many.click()">Attach photos</button><button onclick="folder.click()">Attach a folder</button>
+    <div id="zone" style="width:400px;height:200px;background:#eee">Drop files here</div>
+    <input id="one" type="file" accept=".pdf,text/plain" hidden><input id="many" type="file" accept="image/*" multiple hidden><input id="folder" type="file" webkitdirectory hidden>
+    <script>async function got(files){document.title='Got '+(await Promise.all([...files].map(async f=>f.name+' '+f.size+' '+(f.size<99?await f.text():'')))).join('|')}
+    for(const input of document.querySelectorAll('input'))input.onchange=()=>got(input.files);
+    zone.ondragover=e=>e.preventDefault();zone.ondrop=e=>{e.preventDefault();got(e.dataTransfer.files)}</script>`),
+  '/export': page('Export', `<a href="/export.bin" style="display:block;height:40px">Export everything</a>`),
   '/popup': page('Popup', `<button id="open" onclick="window.open('/still')">Open</button>`),
 };
 
@@ -55,6 +63,7 @@ export async function startTestSite(): Promise<TestSite> {
   const release = () => {
     for (const [res, pathname] of held) {
       if (pathname === '/report.txt') res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"' }).end('All good');
+      else if (pathname === '/export.bin') res.end(Buffer.alloc(200_000, 2));
       else res.end(page('Slow', '<p>Here at last</p>'));
     }
     held.clear();
@@ -65,6 +74,14 @@ export async function startTestSite(): Promise<TestSite> {
     const body = PAGES[pathname];
     if (pathname === '/slow' || pathname === '/report.txt') {
       // The address answers and the page never comes, until it's let go.
+      held.set(res, pathname);
+      res.on('close', () => held.delete(res));
+      return;
+    }
+    if (pathname === '/export.bin') {
+      // Half of it now, and the rest once it's let go.
+      res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="export.bin"', 'content-length': 400_000 });
+      res.write(Buffer.alloc(200_000, 1));
       held.set(res, pathname);
       res.on('close', () => held.delete(res));
       return;
