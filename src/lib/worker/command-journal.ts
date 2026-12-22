@@ -57,6 +57,13 @@ export function commandJournalPath(homeId: string): string {
   return path.join(getWorkDir(), 'commands', `${homeId}.jsonl`);
 }
 
+/** The folder a prepare made or used, once it noted or reported one. */
+function preparedBy(entry: JournaledCommand): { path: string; isolated: boolean } | null {
+  if (entry.command.kind !== 'prepare') return null;
+  const made = { ...(entry.ack?.result as object | undefined), ...entry.notes } as { worktreePath?: unknown; isolated?: unknown };
+  return typeof made.worktreePath === 'string' ? { path: made.worktreePath, isolated: made.isolated === true } : null;
+}
+
 export class CommandJournal {
   private readonly file: string;
   private readonly entries = new Map<string, JournaledCommand>();
@@ -121,6 +128,18 @@ export class CommandJournal {
     }
     for (const entry of newestRecycle.values()) keep.add(entry);
     for (const entry of newestNative.values()) keep.add(entry);
+    // Where each execution runs here, and whether this device made that
+    // folder: the only thing that says archiving may remove it. Not always
+    // the first command kept above: one that was here before this worker is
+    // prepared only when it's reopened or comes back.
+    const newestPrepare = new Map<string, JournaledCommand>();
+    for (const entry of this.entries.values()) {
+      const { executionId } = entry.command.target;
+      if (!executionId || !preparedBy(entry)) continue;
+      const current = newestPrepare.get(executionId);
+      if (!current || entry.command.seq > current.command.seq) newestPrepare.set(executionId, entry);
+    }
+    for (const entry of newestPrepare.values()) keep.add(entry);
     const open = new Set(this.openTurns().map((t) => t.commandId));
     for (const entry of this.entries.values()) if (open.has(entry.command.id)) keep.add(entry);
     const lines: string[] = [];
@@ -348,11 +367,9 @@ export class CommandJournal {
     let found: { seq: number; path: string; isolated: boolean } | null = null;
     for (const entry of this.entries.values()) {
       const { command } = entry;
-      if (command.kind !== 'prepare' || command.target.executionId !== executionId) continue;
-      const made = { ...(entry.ack?.result as object | undefined), ...entry.notes } as { worktreePath?: unknown; isolated?: unknown };
-      if (typeof made.worktreePath === 'string' && (!found || command.seq > found.seq)) {
-        found = { seq: command.seq, path: made.worktreePath, isolated: made.isolated === true };
-      }
+      if (command.target.executionId !== executionId || (found && command.seq < found.seq)) continue;
+      const prepared = preparedBy(entry);
+      if (prepared) found = { seq: command.seq, ...prepared };
     }
     return found;
   }

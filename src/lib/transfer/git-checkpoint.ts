@@ -27,6 +27,7 @@ export class CheckpointError extends Error {
   constructor(
     readonly code:
       | 'not_on_branch'
+      | 'on_base_branch'
       | 'no_remote'
       | 'push_rejected'
       | 'push_failed'
@@ -227,12 +228,24 @@ export async function saveCheckpoint(args: {
   message: string;
   includeUntracked: readonly string[];
   filesToCopy?: readonly string[];
+  /** The agent's base branch. Work on it isn't saved: that would publish it to everyone who starts from there. */
+  baseBranch?: string | null;
 }): Promise<SavedCheckpoint> {
   const { worktree, message } = args;
   const filesToCopy = args.filesToCopy ?? [];
   const state = await workingState(worktree, filesToCopy);
   if (!state.branch) throw new CheckpointError('not_on_branch', "The worktree isn't on a branch, so there's nothing to push and continue from.");
   const branch = state.branch;
+  const remote = (await git(worktree, ['config', `branch.${branch}.remote`], { allowFail: true })).stdout || (await firstRemote(worktree));
+  // A chat in the agent's own folder is often on its base branch. Saving would
+  // commit and push unfinished work there, and the move would then stop
+  // anyway, since the other device has that branch checked out itself.
+  if (args.baseBranch && [branch, `${remote}/${branch}`].includes(args.baseBranch.trim())) {
+    throw new CheckpointError(
+      'on_base_branch',
+      `Its work is on ${branch}, in ${worktree}, and moving it would push unfinished work to ${branch}. Nothing was committed or pushed: put it on a branch of its own there (git switch -c a-name), then continue again.`,
+    );
+  }
   const unfinished = await unfinishedOperation(worktree);
   if (unfinished) {
     throw new CheckpointError('unfinished_operation', `${unfinished} in the worktree. Nothing was changed: finish or abort it there, then continue again.`);
@@ -307,7 +320,6 @@ export async function saveCheckpoint(args: {
   }
   const sha = (await git(worktree, ['rev-parse', 'HEAD'])).stdout;
 
-  const remote = (await git(worktree, ['config', `branch.${branch}.remote`], { allowFail: true })).stdout || (await firstRemote(worktree));
   if (!remote) throw new CheckpointError('no_remote', 'The repository has no remote to publish the work to.');
   const pushed = await git(worktree, ['push', remote, `HEAD:refs/heads/${branch}`], { allowFail: true });
   if (!pushed.ok) {

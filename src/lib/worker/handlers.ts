@@ -74,9 +74,13 @@ export interface PreparePayload {
   resume?: {
     branch: string;
     baseSha: string | null;
-    /** Where the home records it ran on this device, for a chat this device's journal doesn't know. */
-    folder?: string | null;
   };
+  /**
+   * For either: where the home records the execution last ran on this
+   * device, for one this device's journal doesn't know. Used only once it's
+   * checked to be in the agent's project (`projectFolderHere`).
+   */
+  folder?: string | null;
 }
 
 /**
@@ -86,7 +90,7 @@ export interface PreparePayload {
  * execution is archived.
  */
 export type GitPayload =
-  | { op: 'checkpoint'; message: string; includeUntracked: string[]; filesToCopy: string[]; transferId?: string }
+  | { op: 'checkpoint'; message: string; includeUntracked: string[]; filesToCopy: string[]; baseBranch?: string | null; transferId?: string }
   | { op: 'push'; workspaceId?: string }
   | { op: 'pull_base'; strategy: 'merge' | 'rebase'; workspaceId: string; baseBranch?: string | null }
   | { op: 'pull_upstream'; strategy: 'merge' | 'rebase'; workspaceId: string }
@@ -104,10 +108,12 @@ export interface PrepareResult {
   baseSha: string | null;
   warning: string | null;
   /**
-   * A new worktree was made. False for live mode or a folder that isn't a
-   * repository, where the work happens in the agent's folder itself, and
-   * nothing meant for a fresh worktree (the setup script, copied files)
-   * belongs there.
+   * The folder is a worktree this device made for the execution, now or on an
+   * earlier prepare, so it's this device's to fill and, on archive, to
+   * remove. False for a folder that was already there: the agent's own (live
+   * mode, or one that isn't a repository), or one the work was in before this
+   * device's journal knew it. Nothing meant for a fresh worktree (the setup
+   * script, copied files) belongs there, and it's never deleted.
    */
   isolated: boolean;
 }
@@ -554,30 +560,33 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
       try {
         const noted = journal.get(command.id)?.notes as Partial<PrepareResult> | undefined;
         let result: PrepareResult;
-        // Where a chat being reopened ran here before.
-        const reopened = payload.resume && command.target.executionId
-          ? journal.preparedWorktree(command.target.executionId)
-            ?? (payload.resume.folder ? projectFolderHere(ctx.target.homeId, payload.workspace.id, payload.resume.folder) : null)
+        const { executionId } = command.target;
+        // Where work coming back here ran before: reopened, or moved away and back.
+        const before = executionId && (payload.transfer || payload.resume)
+          ? journal.preparedWorktree(executionId)
+            ?? (payload.folder ? projectFolderHere(ctx.target.homeId, payload.workspace.id, payload.folder) : null)
           : null;
+        // Its worktree: that one, or a new one. One that's already there is
+        // this device's only if it made it.
+        const worktreeForReturn = async () => {
+          const target = noted?.worktreePath
+            ?? (before && before !== source ? before : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId)));
+          const there = fs.existsSync(target);
+          return { target, there, isolated: !there || (!!executionId && journal.madeWorktree(executionId) === target) };
+        };
         if (payload.transfer) {
           // Continue here: the checkpoint's branch at its exact commit, in the
           // worktree this device already had for the execution when it ran
           // it before, or a new one.
-          const earlier = command.target.executionId ? journal.preparedWorktree(command.target.executionId) : null;
-          const target =
-            noted?.worktreePath ??
-            (earlier && earlier !== source ? earlier : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId)));
+          const { target, isolated } = await worktreeForReturn();
           const made = await worktreeAtCheckpoint({ repo: source, path: target, checkpoint: payload.transfer.checkpoint });
-          result = { worktreePath: made.path, branchName: made.branch, baseSha: made.sha, warning: null, isolated: true };
-        } else if (payload.resume && !noted?.worktreePath && reopened !== source) {
-          const target = reopened ?? path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId));
-          const there = fs.existsSync(target);
+          result = { worktreePath: made.path, branchName: made.branch, baseSha: made.sha, warning: null, isolated };
+        } else if (payload.resume && !noted?.worktreePath && before !== source) {
+          const { target, there, isolated } = await worktreeForReturn();
           const resumed = there
             ? { path: target, branch: payload.resume.branch, baseSha: payload.resume.baseSha ?? '', warning: null }
             : await resumeWorktreeForSession({ ws, worktreePath: target, branch: payload.resume.branch, sessionId: payload.chatSessionId });
           const made = resumed ?? (await createWorktreeForSession({ ws, sessionId: payload.chatSessionId, sessionLabel: payload.label, baseBranchOverride: payload.baseBranch }));
-          // One that was already there is this device's to remove only if it made it.
-          const isolated = !there || journal.madeWorktree(command.target.executionId!) === target;
           result = { worktreePath: made.path, branchName: made.branch, baseSha: made.baseSha || null, warning: made.warning, isolated };
         } else if (noted?.worktreePath && fs.existsSync(noted.worktreePath)) {
           result = {
@@ -702,7 +711,7 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           case 'checkpoint':
             return {
               state: 'delivered',
-              result: await saveCheckpoint({ worktree, message: payload.message, includeUntracked: payload.includeUntracked, filesToCopy: payload.filesToCopy }),
+              result: await saveCheckpoint({ worktree, message: payload.message, includeUntracked: payload.includeUntracked, filesToCopy: payload.filesToCopy, baseBranch: payload.baseBranch }),
             };
           case 'push': {
             const source = (payload.workspaceId && agentFolderHere(ctx.target.homeId, payload.workspaceId)) || worktree;

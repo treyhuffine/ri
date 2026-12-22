@@ -241,6 +241,42 @@ describe('Continue here', () => {
     expect(fs.readFileSync(path.join(homeWorktree, 'login.ts'), 'utf8')).toBe('export const login = 2;\n');
     expect(events().filter((e) => e.source === 'continuation').map((e) => e.content)).toEqual(['Continued on Laptop', 'Continued on Mini']);
   }, 240_000);
+
+  it("comes back to a folder the laptop had before its worker, after a restart there, and archiving never removes it", async () => {
+    const q = await import('@/lib/db/queries');
+    const { startTransfer } = await import('./continue');
+    const { announceFolders } = await import('@/lib/setups/folders');
+    // A chat from the laptop's earlier Ri: this worker has no record of making its worktree.
+    const theirs = path.join(laptopRoot, 'earlier', 'fix-login');
+    git(laptopClone, 'worktree', 'add', '-q', '-b', 'fix-login', theirs);
+    fs.writeFileSync(path.join(theirs, '.env.local'), 'SECRET=only here\n');
+    const { session, execution } = q.createExecutionWithChat({ workspaceId, harness: 'claude', label: 'Fix login', branchName: 'fix-login' });
+    q.createPlacement({ executionId: execution.id, deviceId: laptopId, startReason: 'adopted', worktreePath: theirs });
+    announceFolders(laptopId);
+    const move = async (toDeviceId: string) => {
+      startTransfer({ chatSessionId: session.id, toDeviceId, includeUntracked: [], requestedByApiKeyId: null });
+      const transfer = await finished(execution.id);
+      expect(transfer, `${transfer.failedStage}: ${transfer.error}`).toMatchObject({ state: 'succeeded' });
+    };
+
+    await move(hostId);
+    // The laptop restarts while the work is elsewhere, so it's told only what runs there now.
+    await worker!.stop();
+    const { isDeviceConnected } = await import('@/lib/workers/hub');
+    await until(() => !isDeviceConnected(laptopId), 'the laptop leaving');
+    worker = await startWorkerProcess({ homeUrl: server.url, homeId, workerKey, root: laptopRoot });
+    await until(() => isDeviceConnected(laptopId), 'the laptop back');
+    await move(laptopId);
+    expect(q.getOpenPlacement(execution.id)).toMatchObject({ deviceId: laptopId, worktreePath: theirs });
+
+    // Nothing Git would report is in the way, only a file it ignores.
+    fs.rmSync(path.join(theirs, 'SETUP_RAN'), { force: true });
+    expect(git(theirs, 'status', '--porcelain')).toBe('');
+    const { archiveExecutionSession } = await import('@/lib/sessions/dispatch');
+    await archiveExecutionSession({ sessionId: session.id });
+    expect(q.getExecution(execution.id)!.status).toBe('archived');
+    expect(fs.readFileSync(path.join(theirs, '.env.local'), 'utf8')).toBe('SECRET=only here\n');
+  }, 240_000);
 });
 
 describe('Open code here', () => {
@@ -320,6 +356,30 @@ describe('Open code here', () => {
 });
 
 describe('when a move stops', () => {
+  it("stops before committing or pushing work that's on the base branch, in the agent's own folder on either side", async () => {
+    const q = await import('@/lib/db/queries');
+    const { startTransfer } = await import('./continue');
+    const { announceFolders } = await import('@/lib/setups/folders');
+    const main = git(remote, 'rev-parse', 'main');
+    // One from the laptop's earlier Ri, and a Live one here.
+    for (const [folder, from, to] of [[laptopClone, laptopId, hostId], [homeClone, hostId, laptopId]] as const) {
+      fs.writeFileSync(path.join(folder, 'README.md'), '# not ready to share\n');
+      const { session, execution } = q.createExecutionWithChat({
+        workspaceId, harness: 'claude', label: 'On main', branchName: 'main', worktreePath: from === hostId ? folder : null,
+      });
+      q.createPlacement({ executionId: execution.id, deviceId: from, startReason: 'adopted', worktreePath: folder });
+      announceFolders(laptopId);
+      startTransfer({ chatSessionId: session.id, toDeviceId: to, includeUntracked: [], requestedByApiKeyId: null });
+      const transfer = await finished(execution.id);
+      expect(transfer).toMatchObject({ state: 'failed', failedStage: 'saving' });
+      expect(transfer.error).toMatch(/would push unfinished work to main\. Nothing was committed or pushed/);
+      expect(git(remote, 'rev-parse', 'main')).toBe(main);
+      expect(git(folder, 'rev-parse', 'HEAD')).toBe(main);
+      expect(git(folder, 'status', '--porcelain')).toContain('README.md');
+      expect(q.getOpenPlacement(execution.id)).toMatchObject({ deviceId: from, worktreePath: folder });
+    }
+  }, 180_000);
+
   /**
    * Only ever one owner: never more than one open placement, and where it
    * runs (an execution begun at home has no row until it first moves).

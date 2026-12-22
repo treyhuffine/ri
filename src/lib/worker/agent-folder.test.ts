@@ -70,6 +70,34 @@ describe('a folder the home records for a chat', () => {
     }
   });
 
+  it('is looked at every time: a folder is refused once something else is where it was', () => {
+    expect(opens(worktree)).toBe(worktree);
+    git(project, 'worktree', 'move', worktree, path.join(dir, 'moved'));
+    fs.mkdirSync(worktree);
+    expect(chatFolderHere('home-1', 'chat')).toBeNull();
+    fs.rmdirSync(worktree);
+    repository('worktree');
+    expect(chatFolderHere('home-1', 'chat')).toBeNull();
+    expect(opens(path.join(dir, 'moved'))).toBe(path.join(dir, 'moved'));
+  });
+
+  it('goes by the repository Git would name, however its files are laid out', () => {
+    // Kept away from the checkout, and a worktree that names it by a relative path.
+    const apart = path.join(dir, 'apart');
+    git(dir, 'init', '-q', '-b', 'main', '--separate-git-dir', path.join(dir, 'apart-data'), apart);
+    git(apart, 'commit', '-q', '--allow-empty', '-m', 'first');
+    const relative = path.join(dir, 'relative');
+    git(apart, 'worktree', 'add', '-q', '-b', 'fix', relative);
+    const marker = path.join(relative, '.git');
+    fs.writeFileSync(marker, `gitdir: ${path.relative(relative, fs.readFileSync(marker, 'utf8').trim().slice('gitdir: '.length))}\n`);
+    expect(git(relative, 'branch', '--show-current')).toBe('fix');
+    expect(opens(relative, apart)).toBe(relative);
+    expect(opens(relative, project)).toBeNull();
+    // A submodule is a repository of its own.
+    git(project, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', repository('library'), 'library');
+    expect(opens(path.join(project, 'library'))).toBeNull();
+  });
+
   it("is only the agent's own for an agent without Git", () => {
     const notes = path.join(dir, 'notes');
     fs.mkdirSync(path.join(notes, 'drafts'), { recursive: true });
@@ -139,5 +167,41 @@ describe('archiving a chat on this device', () => {
     setAgentFolders('home-1', [{ agentId: 'agent', sourcePath: project }]);
     expect(await archive({ worktreePath: worktree, isolated: true })).toEqual({ state: 'delivered', result: { removed: true } });
     expect(fs.existsSync(worktree)).toBe(false);
+  });
+
+  it.each([
+    { was: 'made here', isolated: true },
+    { was: 'already there', isolated: false },
+  ])('keeps whose worktree it is when the work comes back to it: $was', async ({ isolated }) => {
+    const { executionHandlers } = await import('./handlers');
+    const upstream = path.join(dir, 'upstream.git');
+    git(project, 'clone', '-q', '--bare', project, upstream);
+    git(project, 'remote', 'add', 'origin', upstream);
+    git(worktree, 'push', '-qu', 'origin', 'fix');
+    const sha = git(worktree, 'rev-parse', 'HEAD');
+    const journal = new CommandJournal('home-1', path.join(dir, 'commands.jsonl'));
+    if (isolated) {
+      const made = command(1, 'prepare', {});
+      journal.received(made);
+      journal.note(made.id, { worktreePath: worktree, branchName: 'fix', baseSha: sha, warning: null, isolated: true });
+    }
+    setAgentFolders('home-1', [{ agentId: 'agent', sourcePath: project }]);
+    const workspace = { id: 'agent', name: 'Demo', slug: 'demo', isGit: true, baseBranch: 'main', cwd: '/elsewhere', filesToCopy: [] };
+    const back = { workspace, chatSessionId: 'chat-1', label: null, baseBranch: 'main', prNumber: null, live: false, folder: worktree };
+    const handlers = executionHandlers({ journal });
+    // Moved away and back, then archived and reopened: each prepares where it was.
+    for (const [seq, how] of [
+      [2, { transfer: { id: 'return', checkpoint: { remote: 'origin', branch: 'fix', sha } } }],
+      [3, { resume: { branch: 'fix', baseSha: sha } }],
+    ] as const) {
+      const prepare = command(seq, 'prepare', { ...back, ...how });
+      journal.received(prepare);
+      const ack = await handlers.prepare!.run(prepare, { target, markStarted: () => journal.started(prepare.id) });
+      expect(ack).toMatchObject({ state: 'delivered', result: { worktreePath: worktree, isolated } });
+    }
+    const remove = command(4, 'git', { op: 'archive_worktree', force: false, teardownCommand: null, workspaceId: 'agent' });
+    journal.received(remove);
+    expect(await handlers.git!.run(remove, { target, markStarted: () => journal.started(remove.id) })).toEqual({ state: 'delivered', result: { removed: isolated } });
+    expect(fs.existsSync(worktree)).toBe(!isolated);
   });
 });

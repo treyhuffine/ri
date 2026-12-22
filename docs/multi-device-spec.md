@@ -82,15 +82,16 @@ The computer's own files, keys and journals are untouched: its identity doesn't 
 
 **The chats it gets back have to work, not only move.** The live worker's journal has never seen them, and it finds a chat's folder there. So with each agent's folder the home also sends the folders of that agent's chats placed on the computer (`WorkerFolderSetup.chats`), from the records it already keeps. The worker asks its own journal first and uses the home's record only for a chat it didn't prepare. Every way into a chat's files goes through that one lookup: files, changes, terminals, opening in an app, Git, and reopening. Three rules keep it safe:
 
-- **Only the agent's project.** The worker opens a folder the home names only when it's the agent's own folder there or in the same Git repository, compared by real path. Anything else is refused as if it had never been sent.
-- **Open, never delete.** Archiving a chat removes only a worktree this worker made. Any other folder stays where it is, whatever the home records: it may be the agent's own, or one the person made.
-- **Reopen where it ran.** Reopening an archived chat names the folder it was in. One that ran in the agent's own folder reopens there, and never in a new worktree.
+- **Only the agent's project.** The worker opens a folder the home names only when it's the agent's own folder there or in the same Git repository, compared by real path. It looks every time and remembers nothing, because a worktree can be moved and something else put where it was. Anything else is refused as if it had never been sent.
+- **Open, never delete.** Archiving a chat removes only a worktree this worker made. Any other folder stays where it is, whatever the home records: it may be the agent's own, or one the person made. Using a folder again, when a chat is reopened or moves away and back, never makes it this worker's. The journal keeps what it made through trimming.
+- **Come back to where it ran.** Reopening an archived chat, or moving one back, names the folder it last ran in on that computer. One that ran in the agent's own folder reopens there, and never in a new worktree.
+- **Never publish the base branch by moving.** Many recovered chats work in the agent's own folder, on `main`. Moving one would commit unfinished work there and push it, and then stop, since the other computer has that branch checked out. The move stops before it commits anything and says to put the work on a branch of its own first. The same holds for any chat in an agent's own folder, on any computer.
 
 An older worker ignores the added records, so its recovered chats take messages but their files and terminals open only once Ri is updated there.
 
 - [ ] Prevention: moving a key off an entry with folders, placements or defaults leaves it active. Moving it off an empty entry still retires it.
 - [ ] Recovery: records move, the old queue is cancelled (never sent), conflicts keep the live computer's rows, a chat that was open on the old entry sends to the live computer, and repeating the fold is harmless. Refused when the old entry still has keys, either side is the computer running Ri, or the target doesn't run agents.
-- [ ] Recovered chats, end to end with a real worker that never prepared them: in the agent's own folder and in a worktree, their files, changes, terminals, messages and Git work, archiving leaves both folders, and reopening after the computer was away returns to the same folder. A folder outside the agent's project is refused.
+- [ ] Recovered chats, end to end with a real worker that never prepared them: in the agent's own folder and in a worktree, their files, changes, terminals, messages and Git work, archiving leaves both folders, and reopening after the computer was away returns to the same folder. Moving one to another computer and back, with a restart between, returns to its folder, and archiving it then still leaves the folder and the files Git ignores in it. A folder outside the agent's project is refused, including one that took the place of a worktree since.
 
 ### 3. Set a computer up once
 

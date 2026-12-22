@@ -306,6 +306,7 @@ async function saveOnSource(transfer: ExecutionTransferRecord, actor?: WorkerCom
       message,
       includeUntracked: transfer.includeUntracked,
       filesToCopy: workspace.filesToCopy ?? [],
+      baseBranch: workspace.baseBranch,
       transferId: transfer.id,
     };
     const command = queueOn(transfer.fromDeviceId, 'git', payload, transfer, transfer.fromGeneration, null, actor);
@@ -319,7 +320,7 @@ async function saveOnSource(transfer: ExecutionTransferRecord, actor?: WorkerCom
   const worktree = placementOf(execution.id)?.worktreePath ?? execution.worktreePath;
   if (!worktree || !fs.existsSync(worktree)) throw new StepFailed(`Its worktree isn't on ${from}.`);
   try {
-    return await saveCheckpoint({ worktree, message, includeUntracked: transfer.includeUntracked, filesToCopy: workspace.filesToCopy ?? [] });
+    return await saveCheckpoint({ worktree, message, includeUntracked: transfer.includeUntracked, filesToCopy: workspace.filesToCopy ?? [], baseBranch: workspace.baseBranch });
   } catch (err) {
     throw (err instanceof CheckpointError ? rejected(err.code) : null) ?? err;
   }
@@ -354,6 +355,7 @@ async function prepareDestination(
       prNumber: null,
       live: false,
       transfer: { id: transfer.id, checkpoint: { remote: checkpoint.remote, branch: checkpoint.branch, sha: checkpoint.sha } },
+      folder: previousWorktreeOn(execution.id, transfer.toDeviceId),
     };
     const command = queueOn(transfer.toDeviceId, 'prepare', payload, transfer, generation, chatSessionId, actor);
     const prepared = (await awaitCommand(command.id, STEP_TIMEOUTS_MS.prepare, `Setting up ${to}`)) as PrepareResult;
