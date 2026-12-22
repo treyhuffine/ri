@@ -593,7 +593,7 @@ async function runBackgroundProvisioning(
     setExecutionSetupScript(
       executionId,
       res.ok ? 'done' : 'failed',
-      res.ok ? null : tailLines(res.output),
+      res.ok ? null : res.stopped ? 'Setup was stopped because this chat was being archived. Retry to run it again.' : tailLines(res.output),
     );
   } catch (err) {
     setExecutionSetupScript(executionId, 'failed', err instanceof Error ? err.message : String(err));

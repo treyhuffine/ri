@@ -404,3 +404,39 @@ describe('reopening an archived chat', () => {
     expect(fs.existsSync(path.join(chat.wt, 'done.txt'))).toBe(false);
   });
 });
+
+describe('archiving a chat whose setup script is still running', () => {
+  // A chat reopened and archived seconds later, while `yarn install` ran, kept
+  // its folder, lost its git record, and refused every archive after that.
+  it('stops the script, removes the worktree and archives', async () => {
+    const { archiveExecutionSession, provisionWorktreeForSession, continueExecutionSession } = await import('./dispatch');
+    const { repo, ws: made } = await makeGitWorkspace('mid-setup');
+    fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'node_modules\n');
+    const install = 'i=0; while true; do mkdir -p node_modules/p$((i % 40)) && echo x > node_modules/p$((i % 40))/$i; i=$((i + 1)); done';
+    const ws = q.updateWorkspace(made.id, { setupCommand: install })!;
+    const chat = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Fix it', setupStartedAt: new Date().toISOString() });
+    const provision = () => provisionWorktreeForSession({ ws, executionId: chat.execution.id, sessionId: chat.session.id, label: 'Fix it', baseBranchOverride: null, prNumber: null });
+    const installing = async () => {
+      const { worktreePath } = q.getExecution(chat.execution.id)!;
+      await vi.waitFor(() => expect(fs.existsSync(path.join(worktreePath!, 'node_modules', 'p39'))).toBe(true), { timeout: 5_000 });
+      return worktreePath!;
+    };
+
+    await provision();
+    const first = await installing();
+    expect((await archiveExecutionSession({ sessionId: chat.session.id }))?.status).toBe('archived');
+    expect(fs.existsSync(first)).toBe(false);
+    expect(worktrees(repo)).toEqual([]);
+
+    // Reopened and archived again before setup is done: the order it happened in.
+    await continueExecutionSession({ sessionId: chat.session.id });
+    await provision();
+    const again = await installing();
+    expect(again).toBe(first);
+    expect((await archiveExecutionSession({ sessionId: chat.session.id }))?.status).toBe('archived');
+    await vi.waitFor(() => expect(q.getExecution(chat.execution.id)?.setupScriptError).toMatch(/^Setup was stopped because this chat was being archived/));
+    expect(fs.existsSync(first)).toBe(false);
+    expect(worktrees(repo)).toEqual([]);
+    expect(branches(repo)).toEqual([q.getExecution(chat.execution.id)!.branchName]);
+  });
+});
