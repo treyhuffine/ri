@@ -17,7 +17,9 @@ export type TurnStarter =
   /** Another chat's question, message or delegation to this chat. Its answer goes back to that chat. */
   | 'another_chat'
   /** A schedule's message into this chat. */
-  | 'schedule';
+  | 'schedule'
+  /** Word from a pull request watch. The watch tells the person how it turned out. */
+  | 'pull_watch';
 
 export interface TurnEndFacts {
   failed: boolean;
@@ -44,8 +46,8 @@ export function turnEndPing(facts: TurnEndFacts): TurnEndPing | null {
   if (facts.status?.needsYou) return 'needs_you';
   // The turn that reports on the running work pings instead.
   if (facts.subagentsRunning) return null;
-  // Nothing needed on another chat's request or a schedule's run: the answer
-  // went where it was asked for.
+  // Nothing needed on another chat's request, a schedule's run or a pull
+  // request watch: the answer went where it was asked for.
   if (facts.status && facts.starter !== 'you') return null;
   return 'done';
 }

@@ -21,9 +21,12 @@ interface Case {
   running?: boolean;
   background?: boolean;
   needsInput?: boolean;
+  /** The worktree couldn't be made: true of the whole chat, every tab. */
+  setupFailed?: boolean;
   started?: boolean;
   prs?: boolean;
   git?: 'behind' | 'dirty' | 'pr' | 'clean';
+  watching?: boolean;
   /** What the agent's icon is made of (an emoji by default). */
   picture?: 'image' | 'emoji' | 'none';
 }
@@ -47,6 +50,7 @@ beforeAll(async () => {
       worktreePath: C.live ? '/repo' : '/worktree', branchName: C.live ? 'main' : 'exporter', prNumber: null,
       startedAt: at(-60), lastActivityAt: at(-4), lastOutcomeEventAt: at(-4), lastViewedAt: at(-1),
       execution: { label: ${JSON.stringify(TITLE)}, pinnedAt: null },
+      setupError: C.setupFailed ? 'Could not create the worktree' : null,
       startedBy: C.started ? { requestId: 'r', sessionId: 'parent', address: 'session:parent', kind: 'chat', label: 'Release checks', workspaceId: 'ws-2', workspaceName: 'App', requestStatus: 'completed' } : null,
     };
     const image = { fileName: 'agent-icon.png', originalName: 'icon.png', mimeType: 'image/png', size: 68, uploadedAt: at(-600) };
@@ -72,6 +76,12 @@ beforeAll(async () => {
         '@/hooks/use-live-background-tasks': `export const useLiveBackgroundTasks = () => ({ tasks: [], subagents: [], commands: [] });`,
         '@/hooks/use-pr-suggestions': `${read} export const usePrSuggestions = () => ({ prs: C.prs ? [{ number: 214, title: 'Retry archive reads', url: 'https://github.com/o/r/pull/214' }] : [], link(pr) { window.__events.push(['link', pr.number]); }, dismiss() {}, pending: false, error: null });`,
         '@/hooks/use-devices': `export const useRunsOnSeveralDevices = () => false; export const useDevice = () => null; export const useDevices = () => ({ data: [] }); export const useThisDevice = () => null;`,
+        '@/hooks/use-code-review': `${read}
+          import { useState } from 'react';
+          const watch = { id: 'w', repo: 'o/r', number: 402, goal: 'merged', fix: true, stage: 'waiting', names: [], outcome: null, unreadable: null, checkedAt: new Date(Date.now() - 120_000).toISOString() };
+          let stopped = false; const listeners = new Set();
+          export const usePullWatches = () => { const [, draw] = useState(0); listeners.add(() => draw(n => n + 1)); return { data: C.watching && !stopped ? [watch] : [] }; };
+          export const useStopWatching = () => ({ mutate(input) { window.__events.push(['stop', input]); stopped = true; for (const draw of listeners) draw(); } });`,
         '@/hooks/use-execution-actions': `${read}
           const STATES = { behind: { kind: 'behindBase', behind: 57 }, dirty: { kind: 'dirty', staged: 1, unstaged: 2, untracked: 0 }, clean: { kind: 'cleanNoBranch' }, pr: { kind: 'prOpenInSync', prNumber: 402, prUrl: '#', signal: 'changesRequested' } };
           const pr = C.git === 'pr' ? { number: 402, url: '#', closed: false } : null;
@@ -123,7 +133,22 @@ async function measure(page: Page) {
   }, TITLE);
 }
 
-const BUSIEST = { live: true, background: true, started: true, prs: true, git: 'pr' } as const;
+const BUSIEST = { live: true, background: true, started: true, prs: true, git: 'pr', watching: true } as const;
+
+describe('a pull request being watched', () => {
+  it.each([{ width: 1512, git: 'pr' }, { width: 900, git: 'pr' }, { width: 1512, git: 'clean' }] as Case[])('says so beside its PR, and can be stopped there (%o)', async (c) => {
+    const page = await open({ ...c, watching: true });
+    try {
+      const chip = page.getByRole('button', { name: 'Watching #402' });
+      await chip.click();
+      const menu = page.getByRole('menu');
+      expect(await menu.innerText()).toMatch(/o\/r#402\s+Until it’s merged, fixing what fails\s+Waiting on GitHub · Checked 2m ago\s+Stop watching/);
+      await page.getByRole('menuitem', { name: 'Stop watching' }).click();
+      await chip.waitFor({ state: 'detached' });
+      expect(await page.evaluate(() => (window as unknown as { __events: unknown[] }).__events)).toEqual([['stop', { sessionId: 'chat-1', repo: 'o/r', number: 402 }]]);
+    } finally { await page.close(); }
+  });
+});
 
 describe('the chat bar on a desktop', () => {
   it.each([1512, 1256, 1120, 1000, 900, 860, 760, 700, 640])('fits everything a chat can have, side by side, in a %i px pane', async (width) => {
@@ -152,7 +177,7 @@ describe('the chat bar on a desktop', () => {
     } finally { await page.close(); }
   });
 
-  it('says what is happening, and nothing once the turn is over', async () => {
+  it('speaks for the whole chat, and leaves what one tab is doing to its tab', async () => {
     const status = async (c: Partial<Case>) => {
       const page = await open({ width: 1256, ...c });
       try {
@@ -161,17 +186,19 @@ describe('the chat bar on a desktop', () => {
       } finally { await page.close(); }
     };
     expect(await status({})).toBeNull();
-    expect(await status({ running: true })).toBe('Working');
-    expect(await status({ needsInput: true })).toBe('Needs input');
-    expect(await status({ background: true })).toBe('Background task running');
+    // The tab strip below says these, for the tab they belong to.
+    expect(await status({ running: true })).toBeNull();
+    expect(await status({ needsInput: true })).toBeNull();
+    expect(await status({ background: true })).toBeNull();
+    expect(await status({ setupFailed: true })).toBe('Setup failed');
   });
 
   it('folds the status to its dot rather than cutting its words', async () => {
-    for (const [c, whole] of [[{ width: 1256, background: true }, true], [{ width: 1000, ...BUSIEST }, false]] as [Case, boolean][]) {
+    for (const [c, whole] of [[{ width: 1256, setupFailed: true }, true], [{ width: 640, ...BUSIEST, setupFailed: true }, false]] as [Case, boolean][]) {
       const page = await open(c);
       try {
         const { words, box } = await page.locator('[data-slot="chat-bar"] [aria-label^="Status:"]').evaluate((el) => {
-          const range = document.createRange(); range.selectNodeContents([...el.querySelectorAll('span')].find((s) => s.textContent === 'Background task running')!);
+          const range = document.createRange(); range.selectNodeContents([...el.querySelectorAll('span')].find((s) => s.textContent === 'Setup failed')!);
           const w = range.getBoundingClientRect(); const b = el.getBoundingClientRect();
           return { words: { top: w.top, right: w.right }, box: { bottom: b.bottom, right: b.right } };
         });
@@ -234,6 +261,27 @@ describe('the chat bar on a desktop', () => {
 });
 
 describe('the chat bar on a phone or tablet', () => {
+  it('keeps what the chat is doing under the title on a phone, which has no tab strip', async () => {
+    const status = async (c: Partial<Case>) => {
+      const page = await open({ tier: 'phone', width: 393, ...c });
+      try {
+        const el = page.locator('[aria-label^="Status:"]').filter({ visible: true });
+        return await el.count() ? await el.innerText() : null;
+      } finally { await page.close(); }
+    };
+    expect(await status({})).toBeNull();
+    expect(await status({ running: true })).toBe('Working');
+    expect(await status({ needsInput: true })).toBe('Needs input');
+    expect(await status({ background: true })).toBe('Background task running');
+  });
+
+  it('leaves what one tab is doing to the tab strip on a tablet', async () => {
+    const page = await open({ tier: 'tablet', width: 768, running: true });
+    try {
+      expect(await page.locator('[aria-label^="Status:"]').filter({ visible: true }).count()).toBe(0);
+    } finally { await page.close(); }
+  });
+
   it.each([['phone', 393], ['tablet', 768]] as const)("shows the agent's image before the title (%s)", async (tier, width) => {
     const page = await open({ tier, width, picture: 'image' });
     try {

@@ -233,13 +233,62 @@ describe('Continue here', () => {
 
     // And back to the home, into the worktree it had.
     fs.writeFileSync(path.join(there, 'login.ts'), 'export const login = 2;\n');
+    fs.rmSync(path.join(homeWorktree, 'SETUP_RAN'));
     startTransfer({ chatSessionId: chatId, toDeviceId: hostId, includeUntracked: [], requestedByApiKeyId: null });
     const back = await finished(executionId);
     expect(back, `${back.failedStage}: ${back.error}`).toMatchObject({ state: 'succeeded', fromGeneration: 2, toGeneration: 3 });
     expect(q.getOpenPlacement(executionId)).toMatchObject({ deviceId: hostId, generation: 3, worktreePath: homeWorktree });
     expect(q.getExecution(executionId)!.worktreePath).toBe(homeWorktree);
     expect(fs.readFileSync(path.join(homeWorktree, 'login.ts'), 'utf8')).toBe('export const login = 2;\n');
-    expect(events().filter((e) => e.source === 'continuation').map((e) => e.content)).toEqual(['Continued on Laptop', 'Continued on Mini']);
+    // As it was left: its own local settings, and no second setup over them.
+    expect(fs.readFileSync(path.join(homeWorktree, '.env.local'), 'utf8')).toBe('SECRET=mini-worktree\n');
+    expect(fs.existsSync(path.join(homeWorktree, 'SETUP_RAN'))).toBe(false);
+
+    // The same on the laptop, in the worktree its worker made.
+    fs.writeFileSync(path.join(there, '.env.local'), 'SECRET=laptop-worktree\n');
+    fs.rmSync(path.join(there, 'SETUP_RAN'));
+    startTransfer({ chatSessionId: chatId, toDeviceId: laptopId, includeUntracked: [], requestedByApiKeyId: null });
+    const again = await finished(executionId);
+    expect(again, `${again.failedStage}: ${again.error}`).toMatchObject({ state: 'succeeded' });
+    expect(q.getOpenPlacement(executionId)).toMatchObject({ deviceId: laptopId, worktreePath: there });
+    expect(fs.readFileSync(path.join(there, '.env.local'), 'utf8')).toBe('SECRET=laptop-worktree\n');
+    expect(fs.existsSync(path.join(there, 'SETUP_RAN'))).toBe(false);
+    expect(events().filter((e) => e.source === 'continuation').map((e) => e.content)).toEqual(['Continued on Laptop', 'Continued on Mini', 'Continued on Laptop']);
+  }, 240_000);
+
+  it("comes back to a folder the laptop had before its worker, after a restart there, and archiving never removes it", async () => {
+    const q = await import('@/lib/db/queries');
+    const { startTransfer } = await import('./continue');
+    const { announceFolders } = await import('@/lib/setups/folders');
+    // A chat from the laptop's earlier Ri: this worker has no record of making its worktree.
+    const theirs = path.join(laptopRoot, 'earlier', 'fix-login');
+    git(laptopClone, 'worktree', 'add', '-q', '-b', 'fix-login', theirs);
+    fs.writeFileSync(path.join(theirs, '.env.local'), 'SECRET=only here\n');
+    const { session, execution } = q.createExecutionWithChat({ workspaceId, harness: 'claude', label: 'Fix login', branchName: 'fix-login' });
+    q.createPlacement({ executionId: execution.id, deviceId: laptopId, startReason: 'adopted', worktreePath: theirs });
+    announceFolders(laptopId);
+    const move = async (toDeviceId: string) => {
+      startTransfer({ chatSessionId: session.id, toDeviceId, includeUntracked: [], requestedByApiKeyId: null });
+      const transfer = await finished(execution.id);
+      expect(transfer, `${transfer.failedStage}: ${transfer.error}`).toMatchObject({ state: 'succeeded' });
+    };
+
+    await move(hostId);
+    // The laptop restarts while the work is elsewhere, so it's told only what runs there now.
+    await worker!.stop();
+    const { isDeviceConnected } = await import('@/lib/workers/hub');
+    await until(() => !isDeviceConnected(laptopId), 'the laptop leaving');
+    worker = await startWorkerProcess({ homeUrl: server.url, homeId, workerKey, root: laptopRoot });
+    await until(() => isDeviceConnected(laptopId), 'the laptop back');
+    await move(laptopId);
+    expect(q.getOpenPlacement(execution.id)).toMatchObject({ deviceId: laptopId, worktreePath: theirs });
+
+    // Nothing Git would report is in the way, only a file it ignores: its setup didn't run there again.
+    expect(git(theirs, 'status', '--porcelain')).toBe('');
+    const { archiveExecutionSession } = await import('@/lib/sessions/dispatch');
+    await archiveExecutionSession({ sessionId: session.id });
+    expect(q.getExecution(execution.id)!.status).toBe('archived');
+    expect(fs.readFileSync(path.join(theirs, '.env.local'), 'utf8')).toBe('SECRET=only here\n');
   }, 240_000);
 });
 
@@ -317,6 +366,58 @@ describe('Open code here', () => {
     // Not the branch the agent works on: detached, so nothing publishes to it by accident.
     expect(git(reviewPath, 'branch', '--show-current')).toBe('');
   }, 120_000);
+});
+
+describe("work in the agent's own folder", () => {
+  it('moves on a branch of its own, and comes back to that folder while it is still on it', async () => {
+    const q = await import('@/lib/db/queries');
+    const { startTransfer } = await import('./continue');
+    const { announceFolders } = await import('@/lib/setups/folders');
+    for (const [folder, from, to, branch] of [[laptopClone, laptopId, hostId, 'from-laptop'], [homeClone, hostId, laptopId, 'from-home']] as const) {
+      git(folder, 'switch', '-q', '-c', branch);
+      const { session, execution } = q.createExecutionWithChat({
+        workspaceId, harness: 'claude', label: branch, branchName: branch, worktreePath: from === hostId ? folder : null,
+      });
+      q.createPlacement({ executionId: execution.id, deviceId: from, startReason: 'adopted', worktreePath: folder });
+      announceFolders(laptopId);
+      for (const toDeviceId of [to, from]) {
+        startTransfer({ chatSessionId: session.id, toDeviceId, includeUntracked: [], requestedByApiKeyId: null });
+        const transfer = await finished(execution.id);
+        expect(transfer, `${transfer.failedStage}: ${transfer.error}`).toMatchObject({ state: 'succeeded' });
+        if (toDeviceId === to) fs.writeFileSync(path.join(transfer.targetWorktreePath!, 'README.md'), `# ${branch}, done elsewhere\n`);
+      }
+      expect(q.getOpenPlacement(execution.id)).toMatchObject({ deviceId: from, worktreePath: folder });
+      expect(fs.readFileSync(path.join(folder, 'README.md'), 'utf8')).toBe(`# ${branch}, done elsewhere\n`);
+      // The person's own folder: their local files stay, and no setup runs in it.
+      expect(fs.readFileSync(path.join(folder, '.env.local'), 'utf8')).toBe(folder === homeClone ? 'SECRET=mini\n' : 'SECRET=laptop\n');
+      expect(fs.existsSync(path.join(folder, 'SETUP_RAN'))).toBe(false);
+    }
+  }, 240_000);
+
+  it.each([{ base: 'main' }, { base: null }, { base: 'develop' }])("won't move from main, committing and pushing nothing, with base branch $base", async ({ base }) => {
+    const q = await import('@/lib/db/queries');
+    const { startTransfer } = await import('./continue');
+    const { announceFolders } = await import('@/lib/setups/folders');
+    q.updateWorkspace(workspaceId, { baseBranch: base });
+    const main = git(remote, 'rev-parse', 'main');
+    // One from the laptop's earlier Ri, and a Live one here.
+    for (const [folder, from, to] of [[laptopClone, laptopId, hostId], [homeClone, hostId, laptopId]] as const) {
+      fs.writeFileSync(path.join(folder, 'README.md'), '# not ready to share\n');
+      const { session, execution } = q.createExecutionWithChat({
+        workspaceId, harness: 'claude', label: 'On main', branchName: 'main', worktreePath: from === hostId ? folder : null,
+      });
+      q.createPlacement({ executionId: execution.id, deviceId: from, startReason: 'adopted', worktreePath: folder });
+      announceFolders(laptopId);
+      startTransfer({ chatSessionId: session.id, toDeviceId: to, includeUntracked: [], requestedByApiKeyId: null });
+      const transfer = await finished(execution.id);
+      expect(transfer).toMatchObject({ state: 'failed', failedStage: 'saving' });
+      expect(transfer.error).toMatch(/would push unfinished work to main\. Nothing was committed or pushed/);
+      expect(git(remote, 'rev-parse', 'main')).toBe(main);
+      expect(git(folder, 'rev-parse', 'HEAD')).toBe(main);
+      expect(git(folder, 'status', '--porcelain')).toContain('README.md');
+      expect(q.getOpenPlacement(execution.id)).toMatchObject({ deviceId: from, worktreePath: folder });
+    }
+  }, 180_000);
 });
 
 describe('when a move stops', () => {
@@ -510,7 +611,44 @@ describe('when a move stops', () => {
     expect(fs.existsSync(transfer.targetWorktreePath!)).toBe(true);
     expect(q.getExecution(executionId)!.setupError).toBeNull();
     expect(await owner(executionId)).toBe(hostId);
+
+    // It never ran there, so trying again still sets it up.
+    q.updateWorkspace(workspaceId, { setupCommand: 'hostname > SETUP_RAN' });
+    startTransfer({ chatSessionId: chatId, toDeviceId: laptopId, includeUntracked: [], requestedByApiKeyId: null });
+    const again = await finished(executionId);
+    expect(again, `${again.failedStage}: ${again.error}`).toMatchObject({ state: 'succeeded', targetWorktreePath: transfer.targetWorktreePath });
+    expect(fs.existsSync(path.join(transfer.targetWorktreePath!, 'SETUP_RAN'))).toBe(true);
   }, 180_000);
+
+  it.each([{ on: 'the home' }, { on: 'the laptop' }])('sets up a folder that was made again on $on until its setup finishes, and leaves its local files alone after', async ({ on }) => {
+    const q = await import('@/lib/db/queries');
+    const { startTransfer } = await import('./continue');
+    const { chatId, executionId, homeWorktree } = await startedAtHome();
+    const move = async (toDeviceId: string) => {
+      startTransfer({ chatSessionId: chatId, toDeviceId, includeUntracked: [], requestedByApiKeyId: null });
+      return finished(executionId);
+    };
+    expect(await move(laptopId)).toMatchObject({ state: 'succeeded' });
+    const there = q.getOpenPlacement(executionId)!.worktreePath!;
+    const [device, elsewhere, clone, folder] = on === 'the home' ? [hostId, laptopId, homeClone, homeWorktree] : [laptopId, hostId, laptopClone, there];
+    if (on === 'the laptop') expect(await move(elsewhere)).toMatchObject({ state: 'succeeded' });
+
+    // The folder it ran in is removed. Moving back makes it again, and its setup fails.
+    git(clone, 'worktree', 'remove', '--force', folder);
+    q.updateWorkspace(workspaceId, { setupCommand: 'exit 3' });
+    expect(await move(device)).toMatchObject({ state: 'failed', failedStage: 'setting_up', targetWorktreePath: folder });
+    q.updateWorkspace(workspaceId, { setupCommand: 'hostname > SETUP_RAN' });
+    expect(await move(device)).toMatchObject({ state: 'succeeded', targetWorktreePath: folder });
+    expect(fs.existsSync(path.join(folder, 'SETUP_RAN'))).toBe(true);
+
+    // It has run there now, so coming back again finds it as it was left.
+    fs.rmSync(path.join(folder, 'SETUP_RAN'));
+    fs.writeFileSync(path.join(folder, '.env.local'), 'SECRET=changed here\n');
+    expect(await move(elsewhere)).toMatchObject({ state: 'succeeded' });
+    expect(await move(device)).toMatchObject({ state: 'succeeded' });
+    expect(fs.existsSync(path.join(folder, 'SETUP_RAN'))).toBe(false);
+    expect(fs.readFileSync(path.join(folder, '.env.local'), 'utf8')).toBe('SECRET=changed here\n');
+  }, 240_000);
 
   it('stops when the destination drops while it sets up, and can be tried again', async () => {
     const q = await import('@/lib/db/queries');

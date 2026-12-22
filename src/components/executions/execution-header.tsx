@@ -43,6 +43,7 @@ import { toast } from 'sonner';
 import { PrSuggestionRows } from './pr-suggestion';
 import { usePrSuggestions } from '@/hooks/use-pr-suggestions';
 import { ExecutionActionBar } from './action-bar/execution-action-bar';
+import { PullWatchChip } from './action-bar/pull-watch-chip';
 import { ChatStatusText, useChatStatus } from './chat-status';
 import { ChatTitleInput, useChatRename } from './chat-title-rename';
 import { ExecutionTaskChips } from './execution-task-chips';
@@ -136,11 +137,17 @@ export function ExecutionHeader({
   // The chip opens the moves this screen can make (P4.2).
   const locationChip = where ? <LocationMenu session={session} workspace={workspace} name={where} /> : null;
 
-  // The selected chat's status in words, while there's something to say. When
-  // it finished is under its last message.
+  // The chat's status in words, while there's something to say. When it
+  // finished is under its last message. The bar is the whole chat's, beside
+  // its title, so where the tab strip shows it says only what's true for every
+  // tab (setting up, its computer away). Working, waiting on you and
+  // background tasks belong to one tab, and that tab says them
+  // (execution-chat-tabs.tsx). A phone has no tab strip and keeps them here.
+  const tabsShow = !isPhone && !!session.executionId;
   const { subagents: runningSubagents } = useLiveBackgroundTasks(session.id);
   const chatStatus = useChatStatus({ session, workspace, isRunning, hasBackgroundTasks, waitingOnSubagents: runningSubagents.length });
-  const statusEl = chatStatus.quiet ? null : <ChatStatusText status={chatStatus} fold={tier === 'desktop'} className={isPhone ? 'text-[11px]' : undefined} />;
+  const statusEl = chatStatus.quiet || (tabsShow && chatStatus.tabOnly) ? null
+    : <ChatStatusText status={chatStatus} fold={tier === 'desktop'} className={isPhone ? 'text-[11px]' : undefined} />;
 
   const handleArchive = () => {
     void archive({
@@ -493,7 +500,7 @@ export function ExecutionHeader({
         >
           {liveBadge}
           {locationChip}
-          {showGit && workspace && <ExecutionActionBar session={session} workspace={workspace} fit />}
+          {workspace && (showGit ? <ExecutionActionBar session={session} workspace={workspace} fit /> : <PullWatchChip sessionId={session.id} />)}
         </div>
       </div>
       {/* What this workstream is working — one task or several. On phones this lives on the status pill shelf. */}

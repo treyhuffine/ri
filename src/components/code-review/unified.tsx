@@ -55,7 +55,7 @@ function RowBlock({ rows, index, kept, heights, scroller, select, conversations 
   return <div ref={node} data-drawn="">{rows.map(({ text, old, next, anchor }, i) => {
     if (!anchor) return <div key={i} className="bg-muted px-3 py-1 text-muted-foreground [overflow-wrap:anywhere]">{text}</div>;
     const hasThread = conversations.has(anchor.side + anchor.line);
-    return <div key={i} data-line={anchor.side + anchor.line} className={cn('flex min-h-6 items-start gap-2 pr-2',
+    return <div key={i} data-line={anchor.side + anchor.line} data-old={old} data-next={next} className={cn('flex min-h-6 items-start gap-2 pr-2',
       text.startsWith('+') && 'bg-[var(--success-fill)]', text.startsWith('-') && 'bg-[var(--danger-fill)]')}>
       <Button variant="ghost" size="xs" aria-label={lineLabel(anchor)} onClick={() => select(anchor)} className="shrink-0 gap-1">
         {hasThread ? <MessageSquare aria-label="Has comments" /> : <Plus />}

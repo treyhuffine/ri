@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/system/button';
 import { Switch } from '@/components/ui/switch';
@@ -8,12 +8,18 @@ import type { RiDesktop } from '@/lib/client/desktop';
 import type { DesktopDeviceSettingsAction } from '@/lib/client/desktop-device-settings';
 import { DesktopPreferenceControls } from './desktop-settings';
 import { openSettings } from '../settings-store';
+import { useThisDevice } from '@/hooks/use-devices';
+
+// Loaded when opened: it plans through the Home, which this section otherwise never calls.
+const SetUpAgentsDialog = lazy(() => import('@/components/settings/set-up-agents-dialog').then((m) => ({ default: m.SetUpAgentsDialog })));
 
 /** Talks to this window's local shell, never the Home's HTTP service. */
 export function DesktopDeviceSettings({ desktop }: { desktop: RiDesktop }) {
   const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [settingUp, setSettingUp] = useState(false);
+  const thisDevice = useThisDevice();
   const query = useQuery({ queryKey: ['desktop-device-settings'], queryFn: () => desktop.deviceSettings!({ type: 'status' }), refetchInterval: 5000, retry: false });
   const change = async (action: DesktopDeviceSettingsAction) => {
     setBusy(true); setError('');
@@ -62,6 +68,13 @@ export function DesktopDeviceSettings({ desktop }: { desktop: RiDesktop }) {
       >
         {state.role === 'viewer' ? 'Enable local execution' : worker?.enabled === false ? 'Resume local execution' : 'Stop local execution'}
       </Button>}
+      {/* Turning agents on here ends with them set up here (docs/multi-device-spec.md, item 3). */}
+      {state.role === 'worker' && worker?.state === 'connected' && thisDevice && <Button
+        onClick={() => setSettingUp(true)}
+        variant="secondary"
+        size="sm"
+      >Set up agents</Button>}
+      {settingUp && thisDevice && <Suspense fallback={null}><SetUpAgentsDialog device={thisDevice} open={settingUp} onOpenChange={setSettingUp} /></Suspense>}
     </section>
     {state.preferences && <DesktopPreferenceControls status={state.preferences} busy={blocked} save={value => change({ type: 'preferences', value })} />}
     {desktop.platform === 'win32' ? <p className="text-sm text-muted-foreground">This Windows preview runs while Ri is open. Start at login and running after the app closes are not available.</p> : <section aria-label="Background service" className="ri-desktop-device-settings-frame space-y-3 rounded-lg border border-border p-3">

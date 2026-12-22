@@ -94,11 +94,19 @@ export interface ChatStatusDescription {
    * already says when it finished.
    */
   quiet?: true;
+  /**
+   * About this tab alone, not the whole chat: waiting on you, working, a
+   * background task, subagents. Where the chat's tabs show, its tab says it
+   * (tab-activity.tsx) and the bar above, beside the chat's own title, leaves
+   * it out. A phone has no tab strip, so it keeps it under the title.
+   */
+  tabOnly?: true;
 }
 
 /**
  * Words for the selected chat's status. The execution's bar shows it while
- * something is happening or wrong, and leaves out a `quiet` one. Precise on
+ * something is happening or wrong, and leaves out a `quiet` one, and a
+ * `tabOnly` one where the tabs show. Precise on
  * purpose: a finished turn is not finished work, so the label says
  * "Finished 5m ago" rather than a vague "Ready". Work that outlives the turn
  * is named for what's still going.
@@ -135,9 +143,9 @@ export function describeChatStatus(
     case 'setting-up':
       return { label: 'Setting up', tone: 'blue', pulse: true, title: 'Creating the worktree for this execution.' };
     case 'pending':
-      return { label: 'Needs input', tone: 'amber', pulse: true, title: 'This chat is waiting on you. The question is above the message box.' };
+      return { label: 'Needs input', tone: 'amber', pulse: true, title: 'This chat is waiting on you. The question is above the message box.', tabOnly: true };
     case 'working':
-      return { label: 'Working', tone: 'green', pulse: true };
+      return { label: 'Working', tone: 'green', pulse: true, tabOnly: true };
     case 'waiting':
       return {
         label: `Waiting for ${name}`,
@@ -171,6 +179,7 @@ export function describeChatStatus(
           title: nothingNeeded
             ? 'No reply needed. The agent continues when they finish, and Ri lets you know if it needs you.'
             : 'The agent continues when they finish. Its last message says whether it needs anything from you.',
+          tabOnly: true,
         };
       }
       return {
@@ -179,6 +188,7 @@ export function describeChatStatus(
         tone: 'sky',
         pulse: false,
         title: 'This chat finished its turn, but work it started is still running.',
+        tabOnly: true,
       };
     case 'respond':
     case 'idle':

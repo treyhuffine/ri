@@ -50,6 +50,14 @@ export const WORKER_COMPATIBILITY_HEADER = `x-${APP_SHORT_ID}-worker-compatibili
 
 export const WORKER_HEARTBEAT_MS = 20_000;
 export const WORKER_STREAM_PING_MS = 15_000;
+/**
+ * How long the home goes without hearing from a worker before it stops
+ * counting it as able to take work: three missed heartbeats
+ * (docs/multi-device-spec.md, item 1). An open stream alone proves nothing,
+ * since a laptop that slept or left the network can leave it half-open for
+ * as long as the socket lives.
+ */
+export const WORKER_LIVENESS_MS = WORKER_HEARTBEAT_MS * 3;
 /** How long the home waits for a worker to answer a request. */
 export const WORKER_REQUEST_TIMEOUT_MS = 15_000;
 
@@ -74,6 +82,13 @@ export type WorkerRequestKind =
 export interface WorkerFolderSetup {
   agentId: string;
   sourcePath: string;
+  /**
+   * Where the agent's chats placed here have their folders, as the home
+   * records it. The worker's own journal knows the ones it prepared. This
+   * covers the ones it didn't: chats from the computer's earlier Ri, or from
+   * before its worker's records were replaced. An older worker ignores it.
+   */
+  chats?: Array<{ executionId: string; path: string }>;
 }
 
 /** Whether each folder is there, on the worker's device. */

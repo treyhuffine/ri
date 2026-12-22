@@ -1,0 +1,1 @@
+ALTER TABLE `user_state` ADD `default_device_id` text;

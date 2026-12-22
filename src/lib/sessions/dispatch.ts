@@ -938,6 +938,7 @@ export async function continueExecutionSession(
         prNumber: null,
         live: false,
         resume: { branch: session.branchName, baseSha: session.baseSha ?? null },
+        folder: elsewhere.worktreePath,
       } satisfies PreparePayload,
       actor: policy.actor,
       executionId: session.executionId,

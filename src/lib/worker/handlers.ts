@@ -32,10 +32,10 @@ import { writeExecution, writeFolder } from '@/lib/workspaces/execution-writes';
 import { readAgentFolder } from '@/lib/workspaces/agent-folder-reads';
 import type { CommandJournal } from './command-journal';
 import type { CommandContext, CommandHandlers, CommandKindHandler } from './commands';
-import { agentFolderHere } from './agent-folder';
+import { agentFolderHere, projectFolderHere } from './agent-folder';
 import type { WorkerTerminals } from './terminals';
 import type { EventJournal } from './event-journal';
-import { CheckpointError, saveCheckpoint, worktreeAtCheckpoint } from '@/lib/transfer/git-checkpoint';
+import { CheckpointError, folderToReturnTo, saveCheckpoint, worktreeAtCheckpoint } from '@/lib/transfer/git-checkpoint';
 import { hasBackgroundTasks, isRunning, runnerState, sessionSelectionKey } from '@/lib/runner/live-state';
 import { listForSession } from '@/lib/runner/pending';
 import { openHere } from './open-here';
@@ -71,7 +71,16 @@ export interface PreparePayload {
    * Reopened after it was archived (P4.5): its worktree again, on its own
    * branch, where it was, as the home does for its own.
    */
-  resume?: { branch: string; baseSha: string | null };
+  resume?: {
+    branch: string;
+    baseSha: string | null;
+  };
+  /**
+   * For either: where the home records the execution last ran on this
+   * device, for one this device's journal doesn't know. Used only once it's
+   * checked to be in the agent's project (`projectFolderHere`).
+   */
+  folder?: string | null;
 }
 
 /**
@@ -81,7 +90,7 @@ export interface PreparePayload {
  * execution is archived.
  */
 export type GitPayload =
-  | { op: 'checkpoint'; message: string; includeUntracked: string[]; filesToCopy: string[]; transferId?: string }
+  | { op: 'checkpoint'; message: string; includeUntracked: string[]; filesToCopy: string[]; baseBranch?: string | null; transferId?: string }
   | { op: 'push'; workspaceId?: string }
   | { op: 'pull_base'; strategy: 'merge' | 'rebase'; workspaceId: string; baseBranch?: string | null }
   | { op: 'pull_upstream'; strategy: 'merge' | 'rebase'; workspaceId: string }
@@ -99,12 +108,16 @@ export interface PrepareResult {
   baseSha: string | null;
   warning: string | null;
   /**
-   * A new worktree was made. False for live mode or a folder that isn't a
-   * repository, where the work happens in the agent's folder itself, and
-   * nothing meant for a fresh worktree (the setup script, copied files)
-   * belongs there.
+   * The folder is a worktree this device made for the execution, now or on an
+   * earlier prepare, so it's this device's to fill and, on archive, to
+   * remove. False for a folder that was already there: the agent's own (live
+   * mode, or one that isn't a repository), or one the work was in before this
+   * device's journal knew it. Nothing meant for a fresh worktree (the setup
+   * script, copied files) belongs there, and it's never deleted.
    */
   isolated: boolean;
+  /** Moved back to the folder it ran in here before, which already has its setup and local files (`folderToReturnTo`). */
+  returned?: boolean;
 }
 
 export interface SetupScriptPayload {
@@ -229,9 +242,9 @@ export async function findInClaudeHistory(spec: SessionSpec, message: string): P
 }
 
 /**
- * Answer the home's reads and changes of executions placed here: only an
- * execution this device prepared, in the worktree it prepared for it. A
- * change also has to be for the placement this device still holds: once
+ * Answer the home's reads and changes of executions placed here: only in the
+ * worktree this device prepared for it, or the folder of the agent's project
+ * it was already in. A change also has to be for the placement this device still holds: once
  * the home has moved the execution on, its files here are left alone.
  */
 export function executionRequests(options: { journal: CommandJournal; homeId: string }): RequestHandler {
@@ -320,7 +333,7 @@ export function executionRequests(options: { journal: CommandJournal; homeId: st
         return { status: 409, body: { error: 'wrong_home', message: 'This device runs agents for a different Ri.' } };
       }
       try {
-        if (request.op === 'plan') return { status: 200, body: planSetupHere(request) };
+        if (request.op === 'plan') return { status: 200, body: await planSetupHere(request) };
         return { status: 200, body: await applySetupHere(request) };
       } catch (err) {
         if (err instanceof SetupError) return { status: 400, body: { error: 'setup', message: err.message } };
@@ -549,24 +562,38 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
       try {
         const noted = journal.get(command.id)?.notes as Partial<PrepareResult> | undefined;
         let result: PrepareResult;
+        const { executionId } = command.target;
+        // Where work coming back here ran before: reopened, or moved away and back.
+        const before = executionId && (payload.transfer || payload.resume)
+          ? journal.preparedWorktree(executionId)
+            ?? (payload.folder ? projectFolderHere(ctx.target.homeId, payload.workspace.id, payload.folder) : null)
+          : null;
+        // Its worktree: that one, or a new one. One that's already there is
+        // this device's only if it made it.
+        const worktreeForReturn = async (returning: string | null = null) => {
+          const target = noted?.worktreePath
+            ?? returning
+            ?? (before && before !== source ? before : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId)));
+          const there = fs.existsSync(target);
+          return { target, there, isolated: !there || (!!executionId && journal.madeWorktree(executionId) === target) };
+        };
         if (payload.transfer) {
           // Continue here: the checkpoint's branch at its exact commit, in the
           // worktree this device already had for the execution when it ran
           // it before, or a new one.
-          const earlier = command.target.executionId ? journal.preparedWorktree(command.target.executionId) : null;
-          const target =
-            noted?.worktreePath ??
-            (earlier && earlier !== source ? earlier : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId)));
-          const made = await worktreeAtCheckpoint({ repo: source, path: target, checkpoint: payload.transfer.checkpoint });
-          result = { worktreePath: made.path, branchName: made.branch, baseSha: made.sha, warning: null, isolated: true };
-        } else if (payload.resume && !noted?.worktreePath) {
-          const earlier = command.target.executionId ? journal.preparedWorktree(command.target.executionId) : null;
-          const target = earlier && earlier !== source ? earlier : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId));
-          const resumed = fs.existsSync(target)
+          const { checkpoint } = payload.transfer;
+          const ranIn = payload.folder ? projectFolderHere(ctx.target.homeId, payload.workspace.id, payload.folder) : null;
+          const returning = await folderToReturnTo(ranIn, source, checkpoint.branch);
+          const { target, isolated } = await worktreeForReturn(returning);
+          const made = await worktreeAtCheckpoint({ repo: source, path: target, checkpoint });
+          result = { worktreePath: made.path, branchName: made.branch, baseSha: made.sha, warning: null, isolated, returned: target === returning };
+        } else if (payload.resume && !noted?.worktreePath && before !== source) {
+          const { target, there, isolated } = await worktreeForReturn();
+          const resumed = there
             ? { path: target, branch: payload.resume.branch, baseSha: payload.resume.baseSha ?? '', warning: null }
             : await resumeWorktreeForSession({ ws, worktreePath: target, branch: payload.resume.branch, sessionId: payload.chatSessionId });
           const made = resumed ?? (await createWorktreeForSession({ ws, sessionId: payload.chatSessionId, sessionLabel: payload.label, baseBranchOverride: payload.baseBranch }));
-          result = { worktreePath: made.path, branchName: made.branch, baseSha: made.baseSha || null, warning: made.warning, isolated: true };
+          result = { worktreePath: made.path, branchName: made.branch, baseSha: made.baseSha || null, warning: made.warning, isolated };
         } else if (noted?.worktreePath && fs.existsSync(noted.worktreePath)) {
           result = {
             worktreePath: noted.worktreePath,
@@ -575,11 +602,13 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
             warning: noted.warning ?? null,
             isolated: noted.isolated ?? noted.worktreePath !== source,
           };
-        } else if (!ws.isGit || payload.live) {
+        } else if (!ws.isGit || payload.live || payload.resume) {
+          // In the agent's own folder, which is where a chat that ran there
+          // reopens: archiving it removed nothing.
           result = {
             worktreePath: source,
             branchName: ws.isGit ? await gitOut(source, ['branch', '--show-current']) : null,
-            baseSha: ws.isGit ? await gitOut(source, ['rev-parse', 'HEAD']) : null,
+            baseSha: ws.isGit ? payload.resume?.baseSha ?? await gitOut(source, ['rev-parse', 'HEAD']) : null,
             warning: null,
             isolated: false,
           };
@@ -601,7 +630,7 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           };
         }
         journal.note(command.id, { ...result });
-        if (result.isolated) await copyFilesToWorktree(source, result.worktreePath, ws.filesToCopy);
+        if (result.isolated && !result.returned) await copyFilesToWorktree(source, result.worktreePath, ws.filesToCopy);
         return { state: 'delivered', result };
       } catch (err) {
         if (err instanceof CheckpointError) return { state: 'failed', error: err.message, result: { code: err.code } };
@@ -688,7 +717,7 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           case 'checkpoint':
             return {
               state: 'delivered',
-              result: await saveCheckpoint({ worktree, message: payload.message, includeUntracked: payload.includeUntracked, filesToCopy: payload.filesToCopy }),
+              result: await saveCheckpoint({ worktree, message: payload.message, includeUntracked: payload.includeUntracked, filesToCopy: payload.filesToCopy, baseBranch: payload.baseBranch }),
             };
           case 'push': {
             const source = (payload.workspaceId && agentFolderHere(ctx.target.homeId, payload.workspaceId)) || worktree;
@@ -713,7 +742,10 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           }
           case 'archive_worktree': {
             const source = agentFolderHere(ctx.target.homeId, payload.workspaceId) ?? worktree;
-            if (worktree === source) return { state: 'delivered', result: { removed: false } };
+            // Only a worktree this device made is torn down. Any other folder
+            // a chat works in is the person's: the agent's own, or one a chat
+            // from their terminal or their earlier Ri was already in.
+            if (worktree === source || journal.madeWorktree(executionId!) !== worktree) return { state: 'delivered', result: { removed: false } };
             await archiveSessionWorktree({
               session: { worktreePath: worktree },
               teardownCommand: payload.teardownCommand,

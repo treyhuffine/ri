@@ -34,6 +34,8 @@ export interface DeviceView {
   isThisDevice: boolean;
   /** Whether it runs agents: the home always does, another device while its worker key is active. */
   runsAgents: boolean;
+  /** The person chose it as the default computer for new chats (docs/multi-device-spec.md, item 4). */
+  newChatsDefault: boolean;
   /** When it was last heard from. */
   lastSeenAt: string | null;
   /** Its worker, for any device but the home's own. */
@@ -53,4 +55,12 @@ export interface DeviceView {
     };
   } | null;
   keys: DeviceKeyView[];
+  /**
+   * What it holds: agents with a folder there, chats that ran there and run
+   * there now, instructions waiting for it, and ones it was sent and never
+   * confirmed, which may have run. An entry nothing signs in
+   * with that still holds agents or chats can be folded into the computer
+   * it is (docs/multi-device-spec.md, item 2).
+   */
+  holdings: { agents: number; chats: number; openChats: number; waiting: number; unconfirmed: number };
 }

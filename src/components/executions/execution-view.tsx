@@ -2,6 +2,7 @@
 import { referencePull } from '@/lib/client/code-review';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { useOpenablePrLookup } from '@/hooks/use-execution-actions';
+import { usePullWatches } from '@/hooks/use-code-review';
 import { useStartedSummary } from '@/hooks/use-started-chats';
 
 import { Button } from '@/components/system/button';
@@ -191,6 +192,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   const tier = useViewportTier();
   const wide = tier === null ? null : tier === 'desktop';
   const isPhone = tier === 'phone';
+  const watching = !!usePullWatches(sessionId).data?.length;
   const desktopVisible = (desktopWidth ?? 0) > 0;
   const mobileVisible = (mobileWidth ?? 0) > 0;
   const desktopVisibleRef = useRef(desktopVisible);
@@ -397,6 +399,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   }
 
   const isGitWorktree = !!workspace?.isGit && !!folder;
+  const showGit = isGitWorktree || session.prNumber != null || watching;
   const reopenFailed = session.status === 'archived' && reopenFailedFor === sessionId;
   const chatLabel = session.label ?? 'this chat';
   const needsInput = pendingInputSessionIds.has(session.id);
@@ -472,7 +475,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
           newChatPending={newChat.isPending}
         />
       )}
-      mobileShelfStart={isPhone && (isGitWorktree || session.prNumber != null) && workspace ? (
+      mobileShelfStart={isPhone && showGit && workspace ? (
         <MobileGitPill
           session={session}
           workspace={workspace}
@@ -527,7 +530,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
             onNewChat={() => newChat.start()}
             newChatPending={newChat.isPending}
           />
-          {(isGitWorktree || session.prNumber != null) && workspace && (
+          {showGit && workspace && (
             // Tablet keeps the action bar row; phones show a compact git pill on the status shelf.
             <div className="hidden md:block flex-shrink-0 border-b border-border px-3 py-2 empty:hidden">
               <ExecutionActionBar session={session} workspace={workspace} />

@@ -13,10 +13,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Copy, KeyRound, Link2, Pencil, Plus, Trash2, Check, Loader2, ChevronDown } from 'lucide-react';
 import { computerLine, computersThatRunAgents, deviceStatus, lastActiveLabel } from '@/lib/devices/availability';
 import { AvailabilityDot } from '@/components/devices/availability-dot';
+import { FoldDeviceDialog, holdingsPhrase } from '@/components/settings/fold-device-dialog';
 import { cn } from '@/lib/utils';
 import { devicesApi, type DeviceKeyView, type DeviceView, type PairDeviceResponse, type UpdateDeviceBody } from '@/lib/api/devices';
 import { settingsApi } from '@/lib/api/settings';
 import { useDevices } from '@/hooks/use-devices';
+import { useUpdateUserState } from '@/hooks/use-user-state';
+import { useWorkspaces } from '@/hooks/use-workspaces';
+import { invalidateDevices } from '@/lib/query/invalidate-devices';
+import { SetUpAgentsDialog } from '@/components/settings/set-up-agents-dialog';
 import { PAIRING_TOKEN_FRAGMENT_KEY, APP_NAME, APP_SHORT_ID } from '@/constants/app';
 import type { DeviceKind } from '@/db/types';
 import { tokenDisplay } from '@/lib/auth/token-display';
@@ -66,6 +71,9 @@ function lastActive(device: DeviceView): string | null {
 export function DevicesSection() {
   const queryClient = useQueryClient();
   const { data: devices, isLoading } = useDevices();
+  // How many agents there are, for each computer's "12 of 20 agents set up".
+  const { data: agents } = useWorkspaces({ status: 'active' });
+  const agentCount = agents?.length ?? null;
   const { data: baseUrls } = useQuery({
     queryKey: ['settings', 'base-url'],
     queryFn: () => settingsApi.getBaseUrls(),
@@ -86,6 +94,8 @@ export function DevicesSection() {
     },
   });
 
+  // Where an entry nothing signs in with can fold into: a computer that runs agents, not the one running Ri.
+  const foldTargets = useMemo(() => computersThatRunAgents(devices ?? []).filter((d) => !d.isHome), [devices]);
   // Computers that run agents (the Home first), then every other device, each as they were added.
   const groups = useMemo(() => {
     const all = devices ?? [];
@@ -143,6 +153,8 @@ export function DevicesSection() {
                   key={d.id}
                   device={d}
                   computer={group.computers}
+                  foldTargets={foldTargets}
+                  agentCount={agentCount}
                   onChanged={refresh}
                   onPairAgain={() => addKeyMutation.mutate(d.id)}
                   pairingAgain={addKeyMutation.isPending && addKeyMutation.variables === d.id}
@@ -154,6 +166,7 @@ export function DevicesSection() {
                 />
               ))}
             </Card>
+            {group.computers && group.devices.length > 1 && <NewChatsComputer computers={group.devices} />}
           </section>
         ),
       )}
@@ -231,6 +244,44 @@ export function PairDeviceForm({
         <p className="text-[11px] text-destructive">Couldn&apos;t add the device. Try again.</p>
       )}
     </Card>
+  );
+}
+
+/**
+ * The default computer for new chats (docs/multi-device-spec.md, item 4):
+ * where an agent with no computer of its own starts a new chat, when it's set
+ * up there. The computer running Ri is the default until someone picks
+ * another, and choosing it again clears the preference.
+ */
+function NewChatsComputer({ computers }: { computers: DeviceView[] }) {
+  const queryClient = useQueryClient();
+  const update = useUpdateUserState();
+  const home = computers.find((c) => c.isHome) ?? null;
+  const current = computers.find((c) => c.newChatsDefault)?.id ?? home?.id ?? computers[0]!.id;
+  return (
+    <NativeSelect
+      value={current}
+      onChange={(e) => {
+        const id = e.target.value;
+        update.mutate(
+          { defaultDeviceId: id === home?.id ? null : id },
+          {
+            // Every list that marks it, and every agent's Run on, read it again.
+            onSettled: () => invalidateDevices(queryClient),
+          },
+        );
+      }}
+      label="New chats start on"
+      description="When the agent is set up there and doesn't have a computer of its own. Run on can still pick another."
+      controlClassName="mt-1 w-full sm:w-64"
+      data-new-chats-computer
+    >
+      {computers.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </NativeSelect>
   );
 }
 
@@ -391,8 +442,20 @@ function Marker({ children }: { children: React.ReactNode }) {
   return <StatusBadge tone="neutral">{children}</StatusBadge>;
 }
 
+/**
+ * An entry nothing signs in with that still holds agents or chats: an import
+ * of a computer's earlier Ri, or the old entry of a computer that paired
+ * again. It can be folded into the computer it is (docs/multi-device-spec.md, item 2).
+ */
+function holdsWorkWithoutKeys(device: DeviceView): boolean {
+  return !device.isHome && device.keys.length === 0 && (device.holdings.agents > 0 || device.holdings.openChats > 0);
+}
+
 /** The line under a phone's or browser's name: what it is, when it was last active, and whether it's this one. */
 function otherDeviceLine(device: DeviceView): string {
+  if (holdsWorkWithoutKeys(device)) {
+    return [kindLabel(device.kind), 'No longer signs in', holdingsPhrase(device.holdings)].filter(Boolean).join(' · ');
+  }
   return [kindLabel(device.kind), lastActiveLabel(lastActive(device)), device.isThisDevice ? 'This device' : null]
     .filter(Boolean)
     .join(' · ');
@@ -401,6 +464,8 @@ function otherDeviceLine(device: DeviceView): string {
 function DeviceRow({
   device,
   computer,
+  foldTargets,
+  agentCount,
   onChanged,
   onPairAgain,
   pairingAgain,
@@ -409,6 +474,10 @@ function DeviceRow({
   device: DeviceView;
   /** Listed under Computers: it runs agents, so it gets a dot. */
   computer: boolean;
+  /** Computers it could be the same as, for "Same computer as…". */
+  foldTargets: DeviceView[];
+  /** How many agents there are, or null while unknown. */
+  agentCount: number | null;
   onChanged: () => void;
   onPairAgain: () => void;
   pairingAgain: boolean;
@@ -417,6 +486,13 @@ function DeviceRow({
 }) {
   const confirm = useConfirm();
   const [open, setOpen] = useState(false);
+  const [folding, setFolding] = useState(false);
+  const [settingUp, setSettingUp] = useState(false);
+  // A computer that runs agents, other than the one running Ri: how many of
+  // the agents are set up there, and setting up the rest in one go
+  // (docs/multi-device-spec.md, item 3).
+  const setUpCount = computer && !device.isHome && agentCount !== null ? { done: Math.min(device.holdings.agents, agentCount), of: agentCount } : null;
+  const foldable = !computer && holdsWorkWithoutKeys(device) && foldTargets.length > 0;
   const [editing, setEditing] = useState(false);
   const [draftName, setDraftName] = useState(device.name);
   const [draftKind, setDraftKind] = useState<DeviceKind>(device.kind);
@@ -548,6 +624,21 @@ function DeviceRow({
                 <p className="text-xs text-muted-foreground">A laptop, so schedules run while it&apos;s awake.</p>
               )}
               <DeviceWaiting device={device} />
+              {setUpCount && setUpCount.of > 0 && (
+                <p className="text-xs text-muted-foreground" data-device-agents>
+                  {setUpCount.done} of {setUpCount.of} agents set up here
+                </p>
+              )}
+              {setUpCount && setUpCount.done < setUpCount.of && (
+                <Button type="button" variant="secondary" size="xs" className="mt-1.5" onClick={() => setSettingUp(true)}>
+                  Set up agents
+                </Button>
+              )}
+              {foldable && (
+                <Button type="button" variant="secondary" size="xs" className="mt-1.5" onClick={() => setFolding(true)}>
+                  Same computer as…
+                </Button>
+              )}
             </div>
           </div>
           <div className="flex flex-shrink-0 items-center gap-1">
@@ -601,6 +692,12 @@ function DeviceRow({
       )}
 
       {pairing}
+
+      {settingUp && <SetUpAgentsDialog device={device} open={settingUp} onOpenChange={setSettingUp} />}
+
+      {foldable && folding && (
+        <FoldDeviceDialog device={device} targets={foldTargets} open={folding} onOpenChange={setFolding} onDone={onChanged} />
+      )}
 
       {open && (
         <div className={cn('space-y-2 border-t border-border/60 pt-2', availability && 'pl-[18px]')} data-device-details>

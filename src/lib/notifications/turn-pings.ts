@@ -8,7 +8,7 @@
  * (`noteChatQuiet`).
  */
 import type { ChatSessionRecord, RunRecord } from '@/db/types';
-import { getChatSession, getExecution, latestRunForChat, markSessionUnread, runAnswersAnotherChat } from '@/lib/db/queries';
+import { getChatSession, getExecution, latestRunForChat, markSessionUnread, runAnswersAnotherChat, runFromPullWatch } from '@/lib/db/queries';
 import { hasBackgroundTasks, isRunning } from '@/lib/executor/live-state';
 import { processState } from '@/lib/process-state';
 import type { RunnerSignal } from '@/lib/runner/types';
@@ -41,6 +41,8 @@ export interface TurnEndDecision {
 /** Whose work a run is doing. */
 export function runStarter(run: Pick<RunRecord, 'id' | 'triggerId'>): TurnStarter {
   if (run.triggerId) return 'schedule';
+  // The watch itself says when what the person waits for is true, or that it isn't.
+  if (runFromPullWatch(run.id)) return 'pull_watch';
   if (runAnswersAnotherChat(run.id)) return 'another_chat';
   return 'you';
 }

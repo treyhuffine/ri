@@ -39,10 +39,12 @@ To start a separate chat, choose **New chat with this pull request** under the t
 
 **Changes** shows every changed file in one scroll, each under its own header with the lines it adds and removes. On a wide panel the files are listed beside the changes, so you can jump to one, and on a narrow one they're in a menu at the top. A file you've finished with can be hidden from its header. A very large file, like a lockfile, starts hidden, and its header says how many lines it changes.
 
-To comment on one line, find it in **Changes** and choose the plus beside it. Check the filename and line number before posting. Removed lines use the old file's numbers. Added lines use the new file's numbers.
+To comment on one line, find it in **Changes** and choose the plus beside it. Check the filename and line number before posting. If new code arrives after you pick the line, Ri asks you to check the new version first. Removed lines use the old file's numbers. Added lines use the new file's numbers.
 
 Ri compares committed code without switching branches or touching your edits. With a local copy you can switch between a unified diff and a side-by-side view. Otherwise Ri shows the patch from GitHub. GitHub can shorten large patches and omit binary files.
 
 ## Review and merge
 
-**Review** opens a form for a review comment or a request for changes. You can also **Approve** someone else's work. On a phone, choose **Approve** under **Review**. **Mark ready** takes a draft out of draft, and **Convert to draft**, in the menu beside **Add to chat**, puts it back. **Merge** lets you choose a method the repository allows. Each action asks you to confirm. If the code changed while you were reviewing it, refresh and check the changes again.
+**Review** opens a form for a review comment or a request for changes. You can also **Approve** someone else's work. On a phone, choose **Approve** under **Review**. **Mark ready** takes a draft out of draft, and **Convert to draft**, in the menu beside **Add to chat**, puts it back. **Merge** lets you choose a method the repository allows. Each action asks you to confirm. Before a merge, Ri tells you if checks failed or are still running, or if a reviewer asked for changes. If that happens after you open the form, Ri stops and tells you, and you decide whether to merge anyway. If the code changed while you were reviewing it, refresh and check the changes again.
+
+To leave the waiting to Ri, ask a chat to [watch the pull request](/docs/concepts/chats#have-a-chat-watch-a-pull-request). It can fix failing checks, merge once they pass or just tell you when it's ready.

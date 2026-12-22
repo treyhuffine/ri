@@ -1220,7 +1220,7 @@ ri agent list_email_accounts
 
 ## list_executions
 
-List active execution sessions across all workspaces with status flags: running (turn in flight), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what the rail's Unread section shows, minus currently-running sessions), inactive (no activity for longer than the user's inactive threshold, so the rail folds it away. Leave these out of "what needs my attention" unless the user asks about older work). The returned sessionId is the handle for get_session_messages, message_agent, and [[execution:SESSION_ID]] links. When available, resumeCommand is the provider CLI command for the external session id.
+List active execution sessions across all workspaces with status flags: running (turn in flight, or a subagent it waits on still working), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what the top bar's Unread shows, minus currently-running sessions), inactive (no activity for longer than the user's inactive threshold, so the rail folds it away. Leave these out of "what needs my attention" unless the user asks about older work). The returned sessionId is the handle for get_session_messages, message_agent, and [[execution:SESSION_ID]] links. An execution can have several open tabs. The flags cover all of them, and openSessionId is the tab behind them, so read that one to see what is waiting. When available, resumeCommand is the provider CLI command for the external session id.
 
 Reads only.
 
@@ -1353,6 +1353,16 @@ Reads only.
 
 ```sh
 ri agent list_published_results [--param value]
+```
+
+## list_pull_request_watches
+
+List the pull requests this chat is watching, where each stands and when it was last checked, and how its latest ones ended. Read from what Ri saved, without asking GitHub.
+
+Reads only. A tool in every chat.
+
+```sh
+ri agent list_pull_request_watches
 ```
 
 ## list_pull_requests
@@ -2108,6 +2118,20 @@ Changes data.
 ri agent set_workspace_folder <agent> <folder> [--param value]
 ```
 
+## stop_watching_pull_request
+
+Stop this chat's watch on a pull request, or all of its watches without a URL. A message still on its way is taken back. Safe to repeat.
+
+Changes data. A tool in every chat.
+
+| Parameter | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `url` | string | no | GitHub pull request URL |
+
+```sh
+ri agent stop_watching_pull_request [--param value]
+```
+
 ## transition_task
 
 Apply a semantic task lifecycle transition. Commands: move_to_todo (Consider->Todo, commit), move_to_consider (Todo->Consider, uncommit. Rejected while the task has a deadline/recurrence/blocker or a genuinely running workstream), start (Consider|Todo->In progress), return_to_todo (In progress->Todo), reopen (Done->Todo), archive (Consider|Todo|In progress->Archived), restore (Archived->Todo). Task lifecycle is independent of execution lifecycle: a change never stops or detaches a shared execution. Use complete_task to finish. Safe under retry with the same idempotency_key. Pass expected_status_changed_count for conflict detection. To work in a connected team, call list_homes then pass target_home_id. Connected writes require idempotency_key and use canonical team IDs. Each record in a connected result has a ref. Copy it to link that record, since a bare [[task:ID]] means this Home's record: a task's or note's works in chat or any body, an Area's only in chat.
@@ -2382,6 +2406,23 @@ Changes data.
 
 ```sh
 ri agent update_workspace <id> [--param value]
+```
+
+## watch_pull_request
+
+Watch a GitHub pull request for the person until what they asked for is true, then end your turn. Use it when they ask you to watch a pull request, tell them when it is ready, or merge it once it is green, instead of polling or a schedule. Ri tells the person itself when it is ready, merged, or needs someone. It messages this chat only when there is work the person asked for: failures to fix, or a merge. It survives restarts and new pushes. Asking again for the same thing is safe. The answer says where it stands now. Act on that in this turn if the person asked you to, and tell them if nothing is being watched.
+
+Changes data. A tool in every chat.
+
+| Parameter | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `url` | string | yes | GitHub pull request URL |
+| `until` | "ready" or "merged" | yes | ready: they want to hear when it can merge. merged: they asked you to merge it. |
+| `fix` | boolean | yes | True only when the person asked you to fix what fails. |
+| `message_id` | string | no | The person's message that asks for this, when it is not their newest one. Ri quotes it back to you. |
+
+```sh
+ri agent watch_pull_request [--param value]
 ```
 
 ## work_summary

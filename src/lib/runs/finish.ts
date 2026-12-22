@@ -13,7 +13,7 @@
  */
 
 import type { RunRecord } from '@/db/types';
-import { bumpSessionOutcome, getRun, markRunCompleted, markRunFailed, setTriggerLastRun, settleAgentRequestsForRun, hasAgentApprovalForRun } from '@/lib/db/queries';
+import { bumpSessionOutcome, getRun, isWithdrawnRun, markRunCancelled, markRunCompleted, markRunFailed, setTriggerLastRun, settleAgentRequestsForRun, hasAgentApprovalForRun } from '@/lib/db/queries';
 import { queueRunTerminal, queueNeedsInput } from '@/lib/notifications/emit';
 import { RESERVED_TRIGGER_IDS } from '@/lib/triggers/reserved';
 import { settleHeartbeatRun } from '@/lib/heartbeat/settle';
@@ -23,9 +23,11 @@ import { inTransaction, type AfterCommit } from '@/lib/effects/after-commit';
 import { endRun } from './artifact-bucket';
 import { settleConversationRun } from '@/lib/db/queries';
 
-/** `stopped`: a person stopped the run's turn. The run completes, while a
+/** `undelivered`: its message never reached a harness. When Ri took that
+ * message back itself, nothing ran and nothing failed, so the run is cancelled.
+ * `stopped`: a person stopped the run's turn. The run completes, while a
  * coordination request riding on it learns the work is unfinished. */
-export type RunOutcome = { ok: true; stopped?: boolean } | { ok: false; errorCode: string; errorMessage: string };
+export type RunOutcome = { ok: true; stopped?: boolean } | { ok: false; errorCode: string; errorMessage: string; undelivered?: boolean };
 
 export function finishRunInTransaction(runId: string, outcome: RunOutcome, after: AfterCommit): RunRecord | null {
   const before = getRun(runId);
@@ -34,6 +36,7 @@ export function finishRunInTransaction(runId: string, outcome: RunOutcome, after
   // The run's telemetry window closes with its turn.
   if (chatSessionId) endRun(runId, chatSessionId);
   if (before.status !== 'queued' && before.status !== 'running') return before;
+  if (!outcome.ok && outcome.undelivered && isWithdrawnRun(runId)) return markRunCancelled(runId, outcome.errorMessage);
 
   if (outcome.ok && !outcome.stopped && before.triggerId && hasAgentApprovalForRun(runId)) {
     outcome = { ok: false, errorCode: 'coordination_approval_required', errorMessage: 'This scheduled job could not complete because a message is waiting for your approval. Open its chat to approve or decline the send.' };

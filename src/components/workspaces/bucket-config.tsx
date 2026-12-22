@@ -1,7 +1,7 @@
 import { AlertCircle, Circle, Clock, Zap } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { BucketId } from '@/lib/sessions/classification';
-export { bucketSessions, classifySession, executionActivity, type BucketId } from '@/lib/sessions/classification';
+export { classifySession, executionActivity, type BucketId } from '@/lib/sessions/classification';
 
 // Shared identity for the HUD's status pills and Agent Activity in Board.
 // Both use the same classified sessions and agent main-chat attention.

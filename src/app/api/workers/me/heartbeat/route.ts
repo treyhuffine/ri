@@ -26,6 +26,7 @@ import { clearDeviceMirror, replaceDeviceMirror, type WorkerLiveSnapshot } from 
 import type { WorkerHeartbeatReply } from '@/lib/workers/protocol';
 import { readWorkerBody, requireWorker } from '@/lib/workers/route-auth';
 import { publishDeviceUpdated } from '@/lib/realtime/bus';
+import { isDeviceConnected, noteWorkerHeard } from '@/lib/workers/hub';
 import { serviceStatus } from '@/lib/service/client';
 
 const harness = z
@@ -105,11 +106,16 @@ export async function POST(request: NextRequest) {
   }
   const { live, placements, journal, ...report } = parsed.data;
   if (report.protocol !== worker.agreement.protocol) return Response.json({ error: 'worker_protocol', message: 'Heartbeat differs from the authenticated negotiated protocol.' }, { status: 426 });
+  const wasLive = isDeviceConnected(worker.device.id);
   const device = recordWorkerHeartbeat(worker.device.id, report);
   if (!device) return Response.json({ error: 'unauthorized' }, { status: 401 });
+  // Heard from: it counts as able to take work again while its stream is
+  // open (docs/multi-device-spec.md, item 1).
+  noteWorkerHeard(device.id);
   recordWorkerCompatibility(device.id, worker.apiKeyId, worker.peer, journal, report.state === 'stopped', report.protocol);
-  // Awake, asleep or stopping: what its work says about it changes (P3.2).
-  if (worker.device.reportedState !== report.state) publishDeviceUpdated(device.id);
+  // Awake, asleep or stopping, or live again after going quiet: what its work
+  // says about it changes (P3.2).
+  if (worker.device.reportedState !== report.state || wasLive !== isDeviceConnected(device.id)) publishDeviceUpdated(device.id);
   if (live) replaceDeviceMirror(device.id, ownLive(device.id, live), journal?.lastEvent);
   // A worker that's stopping closes its sessions, and their prompts with
   // them. One that just goes quiet keeps its mirror: unknown is not stopped.

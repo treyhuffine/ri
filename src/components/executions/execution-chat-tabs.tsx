@@ -41,8 +41,8 @@ import { isSessionUnread, latestActivityAt } from '@/lib/utils/session-sort';
 import { backfillSortKeys } from '@/lib/utils/bucket-placement';
 import { timestampEpoch } from '@/lib/utils/timestamps';
 import { cn } from '@/lib/utils';
-import { BACKGROUND_DOT, BACKGROUND_LABEL } from '@/components/workspaces/activity-style';
 import { Tip } from '@/components/ui/tip';
+import { TAB_ACTIVITY_LABEL, TabActivityDot, useTabActivity } from './tab-activity';
 
 type ChatHistoryData = { sessions: ExecutionChatHistoryEntry[] };
 
@@ -81,8 +81,11 @@ export function byTabOrder(a: ExecutionChatHistoryEntry, b: ExecutionChatHistory
  *   layout (those are execution-keyed, not chat-keyed). Drag to reorder —
  *   the manual order persists (`tabSortKey`, fractional index). By touch,
  *   press and hold a tab to pick it up; a plain swipe scrolls the strip.
- * - Emerald pulse = agent actively working that chat (executor turn
- *   state). Primary dot + semibold = unread activity since last view.
+ * - Each tab speaks for itself, the one you're on included: amber pulse =
+ *   waiting on your answer, emerald pulse = working, sky ring = a background
+ *   task (tab-activity.tsx). The bar above says only what's true for the
+ *   whole chat. Primary dot + semibold = unread activity since last view, on
+ *   tabs you aren't looking at.
  * - X closes: harness torn down, row archived. Closing the current tab
  *   lands on the most recent open sibling first. A lone tab has no X.
  * - Double-click a tab to rename the chat (`chat_sessions.label` — never
@@ -402,6 +405,7 @@ export function ExecutionChatsMenu({
   unreadElsewhere: boolean;
 }) {
   const [historyOpen, setHistoryOpen] = useState(false);
+  const activityOf = useTabActivity();
   return (
     <PopoverPrimitive.Root open={historyOpen} onOpenChange={setHistoryOpen}>
       <PopoverPrimitive.Trigger asChild>
@@ -476,16 +480,7 @@ export function ExecutionChatsMenu({
                     >
                       {s.label ?? 'Untitled chat'}
                     </span>
-                    {s.running ? (
-                      <span
-                        aria-hidden
-                        className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-emerald-500"
-                      />
-                    ) : s.background ? (
-                      <Tip label={BACKGROUND_LABEL}>
-                        <span aria-label={BACKGROUND_LABEL} className={cn('h-1.5 w-1.5 flex-shrink-0', BACKGROUND_DOT)} />
-                      </Tip>
-                    ) : null}
+                    <TabActivityDot activity={activityOf(s)} labelled className="h-1.5 w-1.5" />
                   </span>
                   <span className="text-[10.5px] text-muted-foreground/75">
                     {s.isCurrent ? (
@@ -559,10 +554,11 @@ function ChatTab({
   // The chat you're looking at needs no dot, even while it's still unread
   // (leaving it or engaging reads it), so trust `isCurrent` over `lastViewedAt`.
   const unread = !entry.isCurrent && isSessionUnread(entry);
+  const activity = useTabActivity()(entry);
   const label = entry.label ?? 'Untitled chat';
   const tooltip = [
     label,
-    entry.running ? 'Working' : entry.background ? BACKGROUND_LABEL : null,
+    activity && TAB_ACTIVITY_LABEL[activity],
     formatWhen(latestActivityAt(entry) ?? entry.startedAt),
   ]
     .filter(Boolean)
@@ -641,14 +637,7 @@ function ChatTab({
           >
             {unread && <span aria-hidden className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-primary" />}
             <span className={cn('max-w-[9rem] truncate', unread && 'font-semibold')}>{label}</span>
-            {entry.running ? (
-              <span
-                aria-hidden
-                className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-emerald-500"
-              />
-            ) : entry.background ? (
-              <span aria-hidden className={cn('h-1.5 w-1.5 flex-shrink-0', BACKGROUND_DOT)} />
-            ) : null}
+            <TabActivityDot activity={activity} className="h-1.5 w-1.5" />
           </button>
         </Tip>
       )}

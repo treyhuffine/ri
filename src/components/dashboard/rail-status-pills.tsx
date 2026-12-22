@@ -20,11 +20,13 @@ import { cn } from '@/lib/utils';
 import type { RailSession } from '@/lib/api/sessions';
 import { executionView } from '@/lib/client/active-view';
 import { AgentAttentionRow } from '@/components/workspaces/agent-attention-row';
+import { ChatAskSize, ChatStatusLine } from '@/components/workspaces/chat-status-line';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { Tip } from '@/components/ui/tip';
 import { ResultLink } from '@/components/results/result-link';
 import { ClipboardCheck, ShieldAlert, Maximize2 } from 'lucide-react';
 import type { RailResponse } from '@/lib/api/sessions';
+import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import { BackgroundTasksPill } from './background-tasks-pill';
 import { StatusPill } from './status-pill';
 import { StartedMark } from '@/components/workspaces/started-mark';
@@ -131,7 +133,7 @@ function ActivityStatusPill({ bucketId, recentItems, allItems, afterDays }: Acti
           ) : entry.item.kind === 'agent' ? (
             <AgentAttentionRow key={entry.item.id} item={entry.item.item} variant="pill" onPick={close} />
           ) : (
-            <PillSessionRow key={entry.item.id} session={entry.item.session} onPick={close} />
+            <PillSessionRow key={entry.item.id} session={entry.item.session} openTabId={entry.item.openTabId} turnStatus={entry.item.turnStatus} onPick={close} />
           ))}
         </>
       )}
@@ -141,14 +143,18 @@ function ActivityStatusPill({ bucketId, recentItems, allItems, afterDays }: Acti
 
 interface PillSessionRowProps {
   session: RailSession;
+  /** The tab behind this list: the question, the newest reply or the running turn. */
+  openTabId: string;
+  /** What that tab's agent said at the end of its turn. */
+  turnStatus: ChatTurnStatus | null;
   onPick: () => void;
   /** Off inside a stack, whose head already says who started them. */
   showMark?: boolean;
 }
 
-function PillSessionRow({ session, onPick, showMark = true }: PillSessionRowProps) {
-  const { activeSessionId, setActiveView } = useDashboard();
-  const isActive = activeSessionId === session.id;
+function PillSessionRow({ session, openTabId, turnStatus, onPick, showMark = true }: PillSessionRowProps) {
+  const { activeExecutionId, setActiveView } = useDashboard();
+  const isActive = !!session.executionId && activeExecutionId === session.executionId;
   // Rail rows are one-per-execution, so title by the stable execution label
   // (survives "new chat"); fall back to the chat label for legacy/orphaned rows.
   const label = session.execution?.label ?? session.label ?? 'Untitled';
@@ -156,7 +162,7 @@ function PillSessionRow({ session, onPick, showMark = true }: PillSessionRowProp
   const wsName = session.workspaceName ?? 'No agent';
 
   const handleOpen = () => {
-    setActiveView(executionView(session.id));
+    setActiveView(executionView(openTabId));
     onPick();
   };
 
@@ -177,8 +183,11 @@ function PillSessionRow({ session, onPick, showMark = true }: PillSessionRowProp
             {label}
           </span>
         </div>
-        <div className="text-[10px] truncate mt-0.5 text-muted-foreground/70">
-          {wsName}
+        {/* What its agent said at the end of its turn, and the size of your part (docs/chat-status-lines.md). */}
+        <ChatStatusLine status={turnStatus} className="mt-0.5" />
+        <div className="flex min-w-0 items-center gap-2 mt-0.5 text-[10px] text-muted-foreground/70">
+          <span className="min-w-0 truncate">{wsName}</span>
+          <ChatAskSize status={turnStatus} />
         </div>
       </div>
     </MenuAction>
@@ -191,14 +200,14 @@ function PillSessionRow({ session, onPick, showMark = true }: PillSessionRowProp
  */
 function PillStack({ startedBy, rows, onPick }: { startedBy: StartedBy; rows: ActivityItem[]; onPick: () => void }) {
   const [open, setOpen] = useState(false);
-  const sessions = rows.flatMap((row) => (row.kind === 'execution' ? [row.session] : []));
-  if (!sessions.length) return null;
+  const chats = rows.flatMap((row) => (row.kind === 'execution' ? [row] : []));
+  if (!chats.length) return null;
   return (
     <div className="flex flex-col" data-started-stack={startedBy.address}>
-      <StartedGroupHeading startedBy={startedBy} count={sessions.length} open={open} onToggle={() => setOpen((v) => !v)} onPick={onPick} />
+      <StartedGroupHeading startedBy={startedBy} count={chats.length} open={open} onToggle={() => setOpen((v) => !v)} onPick={onPick} />
       {open && (
         <div className="ml-[14px] border-l border-border pl-0.5">
-          {sessions.map((session) => <PillSessionRow key={session.id} session={session} onPick={onPick} showMark={false} />)}
+          {chats.map((chat) => <PillSessionRow key={chat.id} session={chat.session} openTabId={chat.openTabId} turnStatus={chat.turnStatus} onPick={onPick} showMark={false} />)}
         </div>
       )}
     </div>

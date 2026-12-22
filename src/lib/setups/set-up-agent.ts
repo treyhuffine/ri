@@ -12,6 +12,7 @@
  */
 
 import { execFile } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import {
@@ -204,7 +205,30 @@ async function requestFor(
     references,
     existingFolder: getWorkspaceSetup(ws.id, deviceId)?.sourcePath ?? null,
     answers: input.answers,
+    ...(op === 'plan' ? { candidates: copyCandidates(ws, deviceId, homeFolder) } : {}),
   };
+}
+
+/**
+ * Where a copy of the project might already be on that device
+ * (docs/multi-device-spec.md, item 3): its folder on the home, at the same
+ * place under that device's home folder, and a folder of its name beside
+ * the agents already set up there. Only hints: the device offers one only
+ * when its Git remote is the project's.
+ */
+function copyCandidates(ws: { id: string; slug: string }, deviceId: string, homeFolder: string | null): string[] {
+  const out: string[] = [];
+  if (homeFolder) {
+    const underHome = path.relative(os.homedir(), homeFolder);
+    if (underHome && !underHome.startsWith('..') && !path.isAbsolute(underHome)) out.push(`~/${underHome}`);
+  }
+  const names = [...new Set([homeFolder ? path.basename(homeFolder) : null, ws.slug].filter((n): n is string => !!n))];
+  for (const setup of listWorkspaceSetups({ deviceId })) {
+    if (setup.workspaceId === ws.id) continue;
+    const beside = path.dirname(setup.sourcePath);
+    for (const name of names) out.push(path.join(/* turbopackIgnore: true */ beside, name));
+  }
+  return [...new Set(out)];
 }
 
 async function remoteUrl(folder: string, name: string): Promise<string | null> {

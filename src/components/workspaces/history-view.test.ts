@@ -27,6 +27,7 @@ function s(id: string, iso: string): RailSession {
     executionId: null,
     deviceId: null,
     createdByRunId: null,
+    personContinued: false,
     execution: null,
     worktreePath: null,
     branchName: null,

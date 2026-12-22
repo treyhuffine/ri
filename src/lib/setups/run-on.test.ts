@@ -211,3 +211,86 @@ describe('a folder not checked yet', () => {
     expect(runOnFor(agentId)!.choices.find((c) => c.deviceId === laptopId)).toMatchObject({ ready: true, needsSetup: false });
   });
 });
+
+describe('the default computer for new chats', () => {
+  async function prefer(deviceId: string | null) {
+    (await import('@/lib/db/queries')).updateUserState({ defaultDeviceId: deviceId });
+  }
+
+  it('starts a new chat there when the agent is set up there and has no default of its own', async () => {
+    await setUpOn(hostId);
+    await setUpOn(laptopId);
+    await prefer(laptopId);
+    const { runOnFor } = await import('./run-on');
+    expect(runOnFor(agentId)).toMatchObject({ defaultId: laptopId, defaultReason: 'new_chats' });
+    const q = await import('@/lib/db/queries');
+    const { dispatchExecutionSession } = await import('@/lib/sessions/dispatch');
+    const started = await dispatchExecutionSession({ workspaceId: agentId });
+    expect(q.chatPlacement(started.id)).toMatchObject({ deviceId: laptopId, isHome: false });
+  });
+
+  it("gives way to the agent's own default and to a one-off choice", async () => {
+    await setUpOn(hostId);
+    await setUpOn(laptopId);
+    await prefer(laptopId);
+    const { runOnFor, setDefaultDevice } = await import('./run-on');
+    setDefaultDevice(agentId, hostId);
+    expect(runOnFor(agentId)).toMatchObject({ defaultId: hostId, defaultReason: 'agent' });
+    setDefaultDevice(agentId, null);
+    const q = await import('@/lib/db/queries');
+    const { dispatchExecutionSession } = await import('@/lib/sessions/dispatch');
+    const oneOff = await dispatchExecutionSession({ workspaceId: agentId, deviceId: hostId });
+    expect(q.chatPlacement(oneOff.id)).toMatchObject({ isHome: true });
+  });
+
+  it('leaves an agent where it was when it is not set up there, or its folder there can not take work', async () => {
+    await setUpOn(hostId);
+    await prefer(laptopId);
+    const { runOnFor } = await import('./run-on');
+    expect(runOnFor(agentId)).toMatchObject({ defaultId: hostId, defaultReason: 'usual' });
+    await setUpOn(laptopId, 'missing_folder');
+    expect(runOnFor(agentId)).toMatchObject({ defaultId: hostId, defaultReason: 'usual' });
+  });
+
+  it('is ignored once that computer no longer runs agents, and changes nothing while unset', async () => {
+    await setUpOn(hostId);
+    await setUpOn(laptopId);
+    const { runOnFor } = await import('./run-on');
+    expect(runOnFor(agentId)).toMatchObject({ defaultId: hostId, defaultReason: 'usual' });
+    await prefer(laptopId);
+    const q = await import('@/lib/db/queries');
+    q.revokeApiKey(q.getWorkerKeyId(laptopId)!, 'turned off');
+    expect(runOnFor(agentId)).toMatchObject({ defaultId: hostId, defaultReason: 'usual' });
+  });
+
+  it('can only be a computer that runs agents', async () => {
+    const q = await import('@/lib/db/queries');
+    const phone = q.pairDevice({ name: 'Phone', kind: 'phone' });
+    const { newChatsDeviceProblem } = await import('./run-on');
+    expect(newChatsDeviceProblem(laptopId)).toBeNull();
+    expect(newChatsDeviceProblem(hostId)).toBeNull();
+    expect(newChatsDeviceProblem(phone.device.id)).toMatch(/doesn't run agents/);
+    const { PATCH } = await import('@/lib/server/operations/user-state');
+    const refused = await PATCH({ body: { defaultDeviceId: phone.device.id } }, { headers: new Headers() } as never);
+    expect(refused.status).toBe(400);
+  });
+});
+
+describe('where an agent lives, with a default computer for new chats', () => {
+  it("doesn't follow the new-chats default: its files, terminal and main chat stay put", async () => {
+    const q = await import('@/lib/db/queries');
+    const grant = q.createDeviceGrant({ kind: 'enroll', deviceId: null, deviceName: 'Studio', createdByApiKeyId: null });
+    const studioId = q.redeemEnrollGrant({ secret: grant.secret, name: 'Studio' }).device.id;
+    // Set up on two computers, neither of them the one running Ri.
+    await setUpOn(laptopId);
+    await setUpAgentOn(agentId, studioId, '/Users/someone/ri', { found: true });
+    const { agentDeviceFor, runOnFor, setDefaultDevice } = await import('./run-on');
+    expect(agentDeviceFor(agentId)).toBe(laptopId);
+    q.updateUserState({ defaultDeviceId: studioId });
+    expect(runOnFor(agentId)).toMatchObject({ defaultId: studioId, defaultReason: 'new_chats', livesOn: { deviceId: laptopId } });
+    expect(agentDeviceFor(agentId)).toBe(laptopId);
+    // The agent's own default still moves it, as it always has.
+    setDefaultDevice(agentId, studioId);
+    expect(agentDeviceFor(agentId)).toBe(studioId);
+  });
+});

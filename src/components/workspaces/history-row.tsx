@@ -162,8 +162,8 @@ export function HistoryRow({
             {isPinned && (
               <Pin size={9} className="fill-current text-muted-foreground/50 flex-shrink-0 -rotate-45" aria-label="Pinned" />
             )}
-            {session.turnStatus ? (
-              <ChatStatusLine status={session.turnStatus} />
+            {status.turnStatus ? (
+              <ChatStatusLine status={status.turnStatus} />
             ) : (
               <>
                 <span className="truncate">{wsName}</span>

@@ -26,7 +26,8 @@ import type { AgentPreview } from '@/lib/api/agents';
 import type { WorkspaceRecord } from '@/db/types';
 import type { AgentTab } from '@/types/dashboard';
 import { cn } from '@/lib/utils';
-import { BACKGROUND_DOT, BACKGROUND_LABEL, UNREAD_WITH_BACKGROUND_DOT } from '@/components/workspaces/activity-style';
+import { BACKGROUND_DOT, BACKGROUND_LABEL, UNREAD_WHILE_WORKING_DOT, UNREAD_WITH_BACKGROUND_DOT } from '@/components/workspaces/activity-style';
+import { rollUpChat } from '@/lib/sessions/chat-rollup';
 import { Tip } from '@/components/ui/tip';
 
 type RowState = 'approve' | 'unread' | 'working' | 'idle';
@@ -101,14 +102,6 @@ export function AgentOverview({
     );
   }
 
-  // Each chat's dot in All: blocked, unread, working or quiet.
-  const states = new Map<string, RowState>();
-  for (const s of working) states.set(s.id, 'working');
-  for (const { session, bucket } of [...needsYou, ...needsYouInactive]) {
-    states.set(session.id, bucket === 'needsApproval' ? 'approve' : 'unread');
-  }
-  const state = (s: RailSession): RowState => states.get(s.id) ?? 'idle';
-
   return (
     <ChatLenses<AgentChatLens | 'started'> value={lens} onChange={pickLens} className="flex-1 min-h-0 flex flex-col">
       <div className="flex-shrink-0 px-3 pt-3 pb-2">
@@ -135,11 +128,11 @@ export function AgentOverview({
         {pinned.length + pinnedInactive.length > 0 && (
           <Section title="Pinned" icon={<Pin size={10} className="-rotate-45" />} count={pinned.length} showBody>
             {pinned.map((s) => (
-              <ExecutionRow key={s.id} session={s} state={state(s)} />
+              <ExecutionRow key={s.id} session={s} />
             ))}
             <InactiveFold sectionId={`overview:${workspace.id}:pinned`} count={pinnedInactive.length} className="pl-4">
               {pinnedInactive.map((s) => (
-                <ExecutionRow key={s.id} session={s} state={state(s)} inactive />
+                <ExecutionRow key={s.id} session={s} inactive />
               ))}
             </InactiveFold>
           </Section>
@@ -148,11 +141,11 @@ export function AgentOverview({
           // Titled only under the pins, to tell the two apart. Alone, the tab says it.
           <Section title={pinned.length + pinnedInactive.length > 0 ? 'Recent' : undefined} count={0} showBody>
             {unpinned.map((s) => (
-              <ExecutionRow key={s.id} session={s} state={state(s)} />
+              <ExecutionRow key={s.id} session={s} />
             ))}
             <InactiveFold sectionId={`overview:${workspace.id}:recent`} count={unpinnedInactive.length} className="pl-4">
               {unpinnedInactive.map((s) => (
-                <ExecutionRow key={s.id} session={s} state={state(s)} inactive />
+                <ExecutionRow key={s.id} session={s} inactive />
               ))}
             </InactiveFold>
           </Section>
@@ -163,18 +156,13 @@ export function AgentOverview({
       <ChatLensPanel value="unread" className="flex-1 min-h-0 overflow-y-auto px-3 pb-3">
         {needsYou.length + needsYouInactive.length === 0 && <LensEmpty text="Nothing waiting on you." />}
         <div className="space-y-px">
-          {needsYou.map(({ session, bucket }) => (
-            <ExecutionRow key={session.id} session={session} state={bucket === 'needsApproval' ? 'approve' : 'unread'} />
+          {needsYou.map(({ session }) => (
+            <ExecutionRow key={session.id} session={session} />
           ))}
         </div>
         <InactiveFold sectionId={`overview:${workspace.id}:needs`} count={needsYouInactive.length} className="pl-4">
-          {needsYouInactive.map(({ session, bucket }) => (
-            <ExecutionRow
-              key={session.id}
-              session={session}
-              state={bucket === 'needsApproval' ? 'approve' : 'unread'}
-              inactive
-            />
+          {needsYouInactive.map(({ session }) => (
+            <ExecutionRow key={session.id} session={session} inactive />
           ))}
         </InactiveFold>
       </ChatLensPanel>
@@ -182,7 +170,7 @@ export function AgentOverview({
         {working.length === 0 && <LensEmpty text="Nothing running right now." />}
         <div className="space-y-px">
           {working.map((s) => (
-            <ExecutionRow key={s.id} session={s} state="working" />
+            <ExecutionRow key={s.id} session={s} />
           ))}
         </div>
       </ChatLensPanel>
@@ -239,13 +227,18 @@ function Section({
   );
 }
 
-/** One execution: label, diff, harness and last activity. Opens the execution view. */
-function ExecutionRow({ session, state, inactive = false }: { session: RailSession; state: RowState; inactive?: boolean }) {
+/**
+ * One chat: label, diff, harness and last activity. It stands for all the
+ * chat's tabs (chat-rollup.ts): its dot sums them up, and it opens the tab
+ * that needs you.
+ */
+function ExecutionRow({ session, inactive = false }: { session: RailSession; inactive?: boolean }) {
   const { openExecution } = useWorkNavigation();
-  const { activeSessionId, backgroundSessionIds } = useWorkActivity();
+  const { activeSessionId, activeExecutionId, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds } = useWorkActivity();
+  const { bucket, openTabId, unreadTabIds, turnStatus, dot } = rollUpChat(session, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds);
+  const state: RowState = bucket === 'needsApproval' ? 'approve' : bucket === 'unread' ? 'unread' : bucket === 'working' ? 'working' : 'idle';
+  const isActive = activeSessionId === session.id || (!!session.executionId && activeExecutionId === session.executionId);
   const { data: diffStats } = useDiffStats(session.id, session.executionId ?? null);
-  // The turn is over but something it started is still running. Not working.
-  const background = state !== 'working' && backgroundSessionIds.has(session.id);
   const label = session.execution?.label ?? session.label ?? 'Untitled';
   const untitled = !(session.execution?.label ?? session.label);
   const timestamp = session.lastActivityAt ?? session.lastOutcomeEventAt ?? session.startedAt;
@@ -255,20 +248,20 @@ function ExecutionRow({ session, state, inactive = false }: { session: RailSessi
     <div
       role="button"
       tabIndex={0}
-      onClick={() => openExecution(session.id)}
+      onClick={() => openExecution(openTabId)}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          openExecution(session.id);
+          openExecution(openTabId);
         }
       }}
       className={cn(
         'group flex items-center gap-2 px-2 py-1.5 rounded-md cursor-pointer transition-[color,background-color,opacity]',
-        activeSessionId === session.id ? 'bg-secondary' : 'hover:bg-muted/50',
-        inactive && activeSessionId !== session.id && 'opacity-60 hover:opacity-100',
+        isActive ? 'bg-secondary' : 'hover:bg-muted/50',
+        inactive && !isActive && 'opacity-60 hover:opacity-100',
       )}
     >
-      <StateDot state={state} background={background} />
+      <StateDot state={state} background={dot.isBackground} alsoWorking={dot.isStreaming} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-1">
           {session.startedBy && <StartedMark startedBy={session.startedBy} />}
@@ -283,11 +276,11 @@ function ExecutionRow({ session, state, inactive = false }: { session: RailSessi
           </span>
         </div>
         {/* What its agent said it needs or did (docs/chat-status-lines.md). */}
-        <ChatStatusLine status={session.turnStatus} className="mt-0.5 text-[11px]" />
+        <ChatStatusLine status={turnStatus} className="mt-0.5 text-[11px]" />
         <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/70">
           <span>{harnessDefinition(session.harness).name}</span>
           <DiffStatsPair stats={diffStats} className="text-[9.5px]" />
-          <ChatAskSize status={session.turnStatus} />
+          <ChatAskSize status={turnStatus} />
         </div>
       </div>
       <div className="relative flex items-center flex-shrink-0 text-[10px] min-h-5">
@@ -309,6 +302,7 @@ function ExecutionRow({ session, state, inactive = false }: { session: RailSessi
           executionId={session.executionId ?? null}
           workspaceId={session.workspaceId ?? null}
           isUnread={state === 'unread'}
+          unreadTabIds={unreadTabIds}
           isPinned={isPinned}
           label={label}
           className="absolute right-0 top-1/2 -translate-y-1/2"
@@ -318,15 +312,17 @@ function ExecutionRow({ session, state, inactive = false }: { session: RailSessi
   );
 }
 
-function StateDot({ state, background = false }: { state: RowState; background?: boolean }) {
+/** `alsoWorking`: a new reply in one tab while another works (chat-rollup.ts). */
+function StateDot({ state, background = false, alsoWorking = false }: { state: RowState; background?: boolean; alsoWorking?: boolean }) {
+  const unreadWhileWorking = state === 'unread' && alsoWorking;
   return (
-    <Tip label={background ? BACKGROUND_LABEL : undefined}>
+    <Tip label={unreadWhileWorking ? 'Working, unread reply in another tab' : background ? BACKGROUND_LABEL : undefined}>
       <span
         aria-hidden
         className={cn(
           'w-1.5 h-1.5 rounded-full flex-shrink-0',
           state === 'approve' && 'bg-amber-500',
-          state === 'unread' && (background ? UNREAD_WITH_BACKGROUND_DOT : 'bg-amber-500'),
+          state === 'unread' && (unreadWhileWorking ? UNREAD_WHILE_WORKING_DOT : background ? UNREAD_WITH_BACKGROUND_DOT : 'bg-amber-500'),
           state === 'working' && 'bg-emerald-500 animate-pulse',
           state === 'idle' && (background ? BACKGROUND_DOT : 'bg-muted-foreground/25'),
         )}

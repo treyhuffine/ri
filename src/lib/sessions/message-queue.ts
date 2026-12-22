@@ -266,7 +266,7 @@ export async function sendQueuedNow(chatSessionId: string, id: string, actor: Wo
   sending.add(chatSessionId);
   try {
     if (executor.isRunning(chatSessionId) && !await takesMessagesMidTurn(chat)) {
-      await executor.abort(chatSessionId, actor);
+      await executor.abort(chatSessionId, actor, { forMessage: true });
       if (!await quiet(chatSessionId)) throw new ActionError('conflict', "The current turn hasn't stopped yet. Try Send now again in a moment.");
     }
     return await sendQueued(chat, message);

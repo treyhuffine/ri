@@ -21,6 +21,21 @@ export interface PullSummary extends PrRef {
   checks: string | null;
 }
 
+/** What decides whether a pull request can merge right now, read with its head commit. */
+export interface PullGate {
+  /** The newest run of each check. `id` changes when a check runs again. */
+  checks: { id: string; name: string; state: 'passed' | 'pending' | 'failed'; required: boolean; url: string | null }[];
+  /** Workflows and jobs waiting for a person to approve them. */
+  holds: string[];
+  /** A workflow is still going, so more checks can appear. */
+  running: boolean;
+  /** There are more checks than were read, and GitHub doesn't say they all passed. */
+  unlisted: boolean;
+  /** GitHub's `mergeStateStatus`: CLEAN, UNSTABLE, BLOCKED, BEHIND, DIRTY, UNKNOWN and so on. */
+  mergeState: string;
+  autoMerge: boolean;
+}
+
 export interface PullDetails {
   nodeId: string;
   body: string;
@@ -29,6 +44,8 @@ export interface PullDetails {
   /** A requested team is `team`, by its slug. */
   reviewers: { name: string; state: string; team?: boolean }[];
   runs: { name: string; state: 'passed' | 'pending' | 'failed'; url: string | null }[];
+  /** Missing on copies saved before it was read, and when GitHub's checks belong to another commit than the head. */
+  gate?: PullGate;
   mergeable: string;
   mergeMethods: ('squash' | 'merge' | 'rebase')[];
   canUpdate: boolean;
