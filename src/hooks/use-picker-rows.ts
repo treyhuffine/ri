@@ -11,7 +11,7 @@ import { useSaveHarnessModels } from '@/hooks/use-harnesses';
 import { useModelFavorites } from '@/hooks/use-model-favorites';
 import { useRecentModels } from '@/hooks/use-recent-models';
 import { apiErrorText } from '@/lib/api/client';
-import { PROVIDERS, type ModelOption, type ProviderId } from '@/lib/harness/options';
+import { modelsForProvider, PROVIDERS, type ModelOption, type ProviderId } from '@/lib/harness/options';
 
 const PROVIDER_IDS = PROVIDERS.map(provider => provider.id);
 
@@ -26,7 +26,8 @@ export function usePickerRows({ current, currentProviderOnly = false, disabled =
 }) {
   const connections = useHarnessConnections(PROVIDER_IDS);
   const { canConfigureModels } = useExecutionRuntimeScope();
-  const shown = connections.filter(({ harness, connection }) => harness === current.harness || (connection.connected && !currentProviderOnly));
+  const offered = connections.filter(({ harness }) => harness === current.harness || !currentProviderOnly);
+  const shown = offered.filter(({ harness, connection }) => harness === current.harness || connection.connected);
   const catalogs = useQueries({ queries: shown.map(({ harness }) => harnessModelsQueryOptions(harness, { catalog: true })) });
   const { favorites, isLoading: favoritesLoading, setFavorite } = useModelFavorites();
 
@@ -36,8 +37,8 @@ export function usePickerRows({ current, currentProviderOnly = false, disabled =
   if (!opened && recent.data) setOpened(recent.data);
   const usedAt = useMemo(() => new Map(opened?.models.map(item => [`${item.harness}:${item.model}`, item.usedAt])), [opened]);
 
-  const rows: PickerRow[] = shown.flatMap(({ harness, connection }, index) => {
-    const data = catalogs[index].data;
+  const rows: PickerRow[] = offered.flatMap(({ harness, connection, checking }) => {
+    const data = catalogs[shown.findIndex(item => item.harness === harness)]?.data;
     const models = [...new Map((data?.models ?? []).map(option => [option.id, option])).values()];
     const own = favorites.filter(item => item.harness === harness);
     const listed = models.flatMap((model): PickerRow[] => {
@@ -54,11 +55,12 @@ export function usePickerRows({ current, currentProviderOnly = false, disabled =
         usedAt: usedAt.get(`${harness}:${model.id}`) ?? (isCurrent ? Number.MAX_SAFE_INTEGER : null),
       }];
     });
-    // A favorite the provider dropped stays, and says why it can't be picked.
-    const gone = data ? own.filter(item => !models.some(model => model.id === item.modelId)) : [];
+    // A favorite stays when its provider dropped it or is signed out, and says why it can't be picked.
+    const known = data || (!connection.connected && !checking);
+    const gone = known ? own.filter(item => !models.some(model => model.id === item.modelId)) : [];
     return [...listed, ...gone.map((item): PickerRow => ({
       harness, listed: false, usedAt: null,
-      model: { id: item.modelId, label: item.modelId, availability: 'unavailable', availabilityReason: connection.connected
+      model: { id: item.modelId, label: modelsForProvider(harness).find(model => model.id === item.modelId)?.label ?? item.modelId, availability: 'unavailable', availabilityReason: connection.connected
         ? 'This model is no longer listed by this provider.' : 'Connect this provider to use this model.' },
     }))];
   });

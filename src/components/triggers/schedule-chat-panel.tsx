@@ -7,6 +7,7 @@ import type { MainChatIntro } from '@/components/chat/main-chat-intro';
 import { Tip } from '@/components/ui/tip';
 import { NEW_SCHEDULE_REF } from '@/lib/triggers/schedule-chat';
 import type { useScheduleChat } from './use-schedule-chat';
+import { replacementChat } from '@/hooks/use-replacement-chat';
 
 const NEW_INTRO: MainChatIntro = {
   title: 'Describe the schedule',
@@ -66,13 +67,7 @@ export function ScheduleChatPanel({ chat, scheduleRef }: { chat: ReturnType<type
             autoFocusComposer={isNew}
             composerPlaceholder={isNew ? 'What should run, and when?' : 'Ask for a change to this schedule'}
             intro={isNew ? NEW_INTRO : EDIT_INTRO}
-            onSwitchProvider={(next) => chat.newChat.mutate({
-              providerId: next.harness,
-              model: next.model,
-              variant: next.variant,
-              effort: next.effort,
-              serviceTier: next.serviceTier,
-            })}
+            onSwitchProvider={(next, draft) => chat.newChat.mutate(replacementChat(next, draft))}
             switchingProvider={chat.newChat.isPending}
           />
         ) : chat.error ? (

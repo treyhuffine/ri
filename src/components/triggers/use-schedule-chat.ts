@@ -4,18 +4,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { useRuntimeStatus, useSession } from '@/hooks/use-execution';
+import { useStartWithDraft, type ReplacementChat } from '@/hooks/use-replacement-chat';
 import { sessionKey as SESSION_KEY } from '@/lib/query/session-keys';
 import { apiErrorText } from '@/lib/api/client';
 import type { ChatSessionRecord } from '@/lib/api/dto/records';
 import { hasRuntimeActivity } from '@/lib/executor/runtime-status';
 import { SCHEDULE_CHAT_SURFACE } from '@/lib/triggers/schedule-chat';
-import type { EffortLevel } from '@/db/types';
-import type { ProviderId } from '@/lib/harness/options';
 import { trpcClient } from '@/lib/trpc/client';
 import { rpcQuery } from '@/lib/trpc/request-options';
-
-/** The composer's model menu choice a fresh chat starts on. */
-type NewChatOverride = { providerId?: ProviderId; model?: string; variant?: string; effort?: EffortLevel; serviceTier?: string };
 
 export function scheduleChatQueryKey(ref: string) {
   return ['document-chat', SCHEDULE_CHAT_SURFACE, ref] as const;
@@ -63,9 +59,12 @@ export function useScheduleChat(ref: string) {
 
   // No args starts a fresh chat on the default model. A choice from the
   // composer's model menu starts it on that provider and model instead.
+  const withDraft = useStartWithDraft();
   const newChat = useMutation({
-    mutationFn: (opts: NewChatOverride | void) =>
-      trpcClient.documentChat.create.mutate({ body: { entityType: SCHEDULE_CHAT_SURFACE, entityId: ref, ...(opts ?? {}) } }),
+    mutationFn: (opts: ReplacementChat | void) => {
+      const { draft, ...choice } = opts ?? {};
+      return withDraft(trpcClient.documentChat.create.mutate({ body: { entityType: SCHEDULE_CHAT_SURFACE, entityId: ref, ...choice } }), draft);
+    },
     onError: (error) => toast.error('Could not start a new chat', { description: apiErrorText(error) }),
     onSuccess: (data) => qc.setQueryData(queryKey, data.session),
   });

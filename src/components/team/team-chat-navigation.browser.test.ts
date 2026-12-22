@@ -27,7 +27,7 @@ beforeAll(async () => {
       '@/hooks/use-workspaces': `const workspace={id:'agent',name:'Shared agent',status:'active'};export const useWorkspaces=()=>({data:[workspace]});export const useWorkspace=()=>({data:workspace});`,
       '@/hooks/use-execution': `import {useQuery} from '@tanstack/react-query';export const useSession=id=>useQuery({queryKey:['fixture-session',id],enabled:!!id,queryFn:async()=>{if(id==='missing'&&!window.fixed)throw new Error('Chat not found');return{id,workspaceId:'agent',executionId:null,label:id,status:'active'};}});`,
       '@/hooks/use-devices': `export const useDevice=()=>null;`,
-      '@/components/home/home-context': `export const useHomeStorageScope=()=>'team:member';`,
+      '@/components/home/home-context': `export const useHomeStorageScope=()=>'team:member';export const useHomeDocumentScope=()=>null;`,
       '@/lib/trpc/client': `export const trpc={};export const trpcClient={workspaces:{chatGet:{query:async()=>({session:{id:window.current}})},chatNewPost:{mutate:async input=>{window.requests.push(input);window.current='created-'+window.requests.length;return{session:{id:window.current,workspaceId:'agent',executionId:null}};}}}};`,
       '@/components/chat/main-chat-history-menu': `export const MainChatHistoryMenu=()=>null;`,
       '@/components/chat-ui/chat-menu': `export const ChatMenu=()=>null;`,

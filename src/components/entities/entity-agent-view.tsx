@@ -1,6 +1,7 @@
 'use client';
 import { MetaItem } from '@/components/system/meta';
 
+import { replacementChat } from '@/hooks/use-replacement-chat';
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea';
 import { TextArea } from '@/components/system/text-area';
 
@@ -174,15 +175,7 @@ export function EntityAgentView({
                   ? `Describe this ${entityType}, or paste anything in. I'll write it up.`
                   : `Ask, add, change, or remove anything in this ${entityType}. Or just talk.`
             }
-            onSwitchProvider={(next) =>
-              chat.newChat.mutate({
-                providerId: next.harness,
-                model: next.model,
-                variant: next.variant,
-                effort: next.effort,
-                serviceTier: next.serviceTier,
-              })
-            }
+            onSwitchProvider={(next, draft) => chat.newChat.mutate(replacementChat(next, draft))}
             switchingProvider={chat.newChat.isPending}
           />
         )}
