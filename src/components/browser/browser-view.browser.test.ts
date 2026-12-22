@@ -383,4 +383,40 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await page.getByText('export.bin downloaded').waitFor();
     view.complaints.splice(0);
   });
+
+  it('plays what the page plays, until it is muted', async () => {
+    const page = await open('ui-sound');
+    // What the speakers would get.
+    await page.evaluate(() => {
+      const connect = AudioNode.prototype.connect as (this: AudioNode, to: AudioNode) => AudioNode;
+      AudioNode.prototype.connect = function (this: AudioNode, to: AudioNode) {
+        const context = this.context as AudioContext & { heard?: AnalyserNode };
+        if (to === context.destination && !(this instanceof AnalyserNode)) {
+          if (!context.heard) { context.heard = context.createAnalyser(); context.heard.fftSize = 8192; connect.call(context.heard, to); Object.assign(window, { heard: context.heard }); }
+          return connect.call(this, context.heard);
+        }
+        return connect.call(this, to);
+      } as typeof AudioNode.prototype.connect;
+    });
+    await go(page, 'ui-sound', '/tone');
+    expect(await page.getByRole('button', { name: 'Mute' }).count()).toBe(0);
+    await click(page, 100, 44);
+    /** The loudest pitch, and how long it went without a break, over a second. */
+    const pitch = () => page.evaluate(async () => {
+      const heard = (window as unknown as { heard?: AnalyserNode }).heard;
+      if (!heard) return { hertz: 0, gaps: -1 };
+      const bins = new Float32Array(heard.frequencyBinCount), wave = new Float32Array(1024);
+      let gaps = 0;
+      for (let i = 0; i < 50; i++) { await new Promise(resolve => setTimeout(resolve, 20)); heard.getFloatTimeDomainData(wave); if (Math.max(...wave) < 0.05) gaps++; }
+      heard.getFloatFrequencyData(bins);
+      return { hertz: bins.indexOf(Math.max(...bins)) * heard.context.sampleRate / heard.fftSize, gaps };
+    });
+    await expect.poll(async () => Math.round((await pitch()).hertz / 10) * 10, { timeout: 10_000 }).toBe(440);
+    expect((await pitch()).gaps).toBeLessThan(5);
+    await page.getByRole('button', { name: 'Mute' }).click();
+    await page.getByRole('button', { name: 'Unmute' }).click();
+    await expect.poll(async () => Math.round((await pitch()).hertz / 10) * 10, { timeout: 10_000 }).toBe(440);
+    await click(page, 100, 44);
+    await page.getByRole('button', { name: 'Mute' }).waitFor({ state: 'detached' });
+  });
 });

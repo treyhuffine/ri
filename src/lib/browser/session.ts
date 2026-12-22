@@ -22,6 +22,7 @@ import { ActionError } from '@/lib/actions/types';
 import { resolveChromium } from './chromium';
 import { getConfiguredChromiumPath } from './config';
 import { findProfileBrowserPids, isProfileBrowserPid } from './profile-processes';
+import { SOUND_ARGS } from './sound';
 import { untraced } from '@/lib/utils/untraced';
 
 /** Chromium writes the active DevTools port here inside the user-data-dir. */
@@ -307,7 +308,7 @@ async function launch(opts: OpenOptions): Promise<string> {
   // session, which would otherwise end each time an idle browser closes.
   args.push(opts.reopenTabs === false ? '--no-startup-window' : '--restore-last-session');
   // Hidden, Chromium's own window is 756 by 419, which sites lay out as a phone.
-  if (opts.headless) args.push('--headless=new', '--window-size=1280,960');
+  if (opts.headless) args.push('--headless=new', '--window-size=1280,960', ...SOUND_ARGS);
 
   const child = spawn(untraced(resolved.executablePath), args, {
     detached: true,

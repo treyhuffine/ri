@@ -16,7 +16,8 @@ import type { Attachment } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
 import { getIdleCloseMs } from './config';
 import type { AgentBrowser, OpenOptions } from './session';
-import { openOrConnect, closeBrowser, frontTabId } from './session';
+import { openOrConnect, closeBrowser, frontTabId, isRunningHidden } from './session';
+import { closeCaptureToPages } from './sound';
 import type { Mark } from './read';
 import type { SnapshotBaseline } from './snapshot';
 import type { BrowserViewChooser } from './viewer-contract';
@@ -51,6 +52,8 @@ export interface BrowserSession {
   id: string;
   profile?: string;
   agent: AgentBrowser;
+  /** It has no window on the Home. */
+  hidden: boolean;
   /** The tab reads and acts operate on. */
   activePage: Page;
   /** The tab each chat last saw. The person can look at another meanwhile, and its refs are still for this one. */
@@ -259,6 +262,7 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
       id: key,
       profile: key,
       agent,
+      hidden: false,
       activePage: agent.page,
       agentPages: new Map(),
       openers: new WeakMap<Page, Page>(),
@@ -284,6 +288,8 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
   session.agentPages.clear();
   sessions.set(key, session);
   session.downloads = await followDownloads(session);
+  session.hidden = (await isRunningHidden(key)) ?? false;
+  if (session.hidden) await closeCaptureToPages(agent.context);
   if (agent.launched) {
     const old = agent.context.pages().slice(0, -REOPENED_TABS);
     await Promise.all(old.map((page) => page.close().catch(() => {})));

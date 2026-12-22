@@ -20,6 +20,7 @@ import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } fro
 import { browserFor, browserIdentity, listBrowserIdentities, type BrowserIdentity } from './profiles';
 import { answerDialog, getActivePage, getSession, openerOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
+import { listenToPage, type PageSound, type SoundPackets } from './sound';
 import { addUpload, discardUpload, uploadedFiles } from './uploads';
 import { readPageIcon } from './viewer-icon';
 import { keyEvent, modifiersFor, opensBehind } from './viewer-keys';
@@ -31,6 +32,8 @@ import type {
 } from './viewer-contract';
 
 const TICK_MS = 1_000;
+/** Sends of 60 ms each, so three seconds. */
+const MOST_HEARD = 50;
 /** A page that hasn't answered for this long is stuck, not just working. */
 const BUSY_MS = 4_000;
 /** A page that isn't changing sends no picture of its own accord. */
@@ -55,6 +58,9 @@ interface Viewer {
   wake: () => void;
   state: BrowserViewState | null;
   frame: BrowserViewFrame | null;
+  /** What to play here, oldest first. `none`: this device can't. */
+  sound: 'on' | 'muted' | 'none';
+  heard: SoundPackets[];
   /** Pictures sent and not yet drawn, with when they left. */
   sent: Map<number, number>;
   roundTrip: number;
@@ -112,6 +118,8 @@ interface Room {
   clickedAt: number;
   /** Tabs that click opened, and the page it was on. Noted at once: a slow site's tab is ready much later. */
   opened: Map<string, Page>;
+  /** The pages being listened to. Null for one that can't be. */
+  sounds: Map<Page, PageSound | null>;
   keys: Map<string, Extract<BrowserViewInput, { kind: 'key' }> & { mac: boolean }>;
   timer: ReturnType<typeof setInterval> | null;
   stopWatching: () => void;
@@ -142,7 +150,7 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
   const { browser } = session.agent;
   const room: Room = {
     identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), clickedFrom: tabId => room.opened.get(tabId) ?? null, downloading: () => publish(room) }, viewers: new Set(), driver: null, front: null, tabs: [],
-    titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, clickedAt: 0, opened: new Map(), keys: new Map(),
+    titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, clickedAt: 0, opened: new Map(), sounds: new Map(), keys: new Map(),
     timer: null, stopWatching: () => {}, syncing: null, stale: false, closed: false,
   };
   session.view = room.view;
@@ -178,7 +186,7 @@ function tick(room: Room): void {
     if (front.asked === null) {
       front.asked = Date.now();
       const answered = () => { front.asked = null; };
-      void front.cdp.send('Runtime.evaluate', { expression: '1' }).then(answered, answered);
+      void front.cdp.send('Runtime.evaluate', { expression: 'navigator.userActivation?.hasBeenActive' }).then(({ result }) => { answered(); if (result.value === true) listen(room, front.page); }, answered);
     }
   } else if (front) front.asked = null;
   void sync(room);
@@ -235,7 +243,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   });
   cdp.on('Page.frameStartedLoading', ({ frameId }) => { if (mine(frameId)) loading(true); });
   cdp.on('Page.frameStoppedLoading', ({ frameId }) => { if (mine(frameId)) loading(false); });
-  cdp.on('Page.frameNavigated', ({ frame }) => { if (mine(frame.id)) { front.crashed = false; room.session.chooser = undefined; room.clickedAt = 0; readTrail(room, front); publish(room); } });
+  cdp.on('Page.frameNavigated', ({ frame }) => { if (mine(frame.id)) { front.crashed = false; room.session.chooser = undefined; if (room.sounds.get(page) === null) room.sounds.delete(page); room.clickedAt = 0; readTrail(room, front); publish(room); } });
   cdp.on('Page.navigatedWithinDocument', ({ frameId }) => { if (mine(frameId)) { readTrail(room, front); publish(room); } });
   cdp.on('Page.javascriptDialogClosed', () => { if (mine()) { front.asked = null; room.session.pendingDialog = undefined; publish(room); } });
   cdp.on('Inspector.targetCrashed', () => { if (mine()) { front.crashed = true; publish(room); } });
@@ -338,6 +346,33 @@ async function letAgentUse(room: Room): Promise<void> {
   await within(front.cdp.send('Page.getLayoutMetrics'), 1_000).catch(() => {});
 }
 
+// ── Sound ───────────────────────────────────────────────────────────────────
+
+const isPlaying = (room: Room) => [...room.sounds.values()].some(sound => sound?.playing());
+
+/** Hear a page from when it's first used. One that's left for another tab plays on, as it would in any browser. */
+function listen(room: Room, page: Page): void {
+  // One with a window plays out of the Home itself.
+  if (!room.session.hidden || room.sounds.has(page) || room.driver?.sound === 'none') return;
+  const pending: PageSound = { playing: () => false, stop: () => {} };
+  room.sounds.set(page, pending);
+  const heard = (sound: SoundPackets) => {
+    const { driver } = room;
+    // On the screen it's being used from. Two of them side by side would echo.
+    if (driver?.sound === 'on') {
+      driver.heard.push(sound);
+      // A connection this far behind plays what comes next instead.
+      if (driver.heard.length > MOST_HEARD) driver.heard.splice(0, driver.heard.length - 5);
+      driver.wake();
+    }
+    if (!room.state?.playing) publish(room);
+  };
+  void within(listenToPage(page, randomUUID(), heard, () => { room.sounds.delete(page); }), 8_000).then(sound => {
+    if (room.closed || room.sounds.get(page) !== pending) return sound.stop();
+    room.sounds.set(page, sound);
+  }, () => { if (room.sounds.get(page) === pending) room.sounds.set(page, null); });
+}
+
 // ── Telling the viewers ─────────────────────────────────────────────────────
 
 function publish(room: Room): void {
@@ -365,6 +400,7 @@ function publish(room: Room): void {
     } : null,
     chooser: front && session.chooser?.page === front.page ? session.chooser.shown : null,
     downloads: session.downloads.list.map(({ file, ...download }) => ({ ...download, fileName: file?.fileName ?? null, mimeType: file?.mimeType ?? null })),
+    playing: isPlaying(room),
     control: browserControl(room.identity.profile),
   };
   const key = JSON.stringify(state);
@@ -399,6 +435,8 @@ function closeRoom(room: Room): void {
   releaseInput(room);
   leave(room.front);
   room.front = null;
+  for (const sound of room.sounds.values()) sound?.stop();
+  room.sounds.clear();
   room.stopWatching();
   void room.browserCdp.detach().catch(() => {});
   if (room.session.view === room.view) room.session.view = undefined;
@@ -424,14 +462,14 @@ async function join(identity: BrowserIdentity): Promise<Room> {
 }
 
 export async function* streamBrowserView(
-  target: BrowserViewTarget & { size: BrowserViewSize; mac: boolean }, keyId: string, authorize: () => void, signal?: AbortSignal,
+  target: BrowserViewTarget & { size: BrowserViewSize; mac: boolean; sound: Viewer['sound'] }, keyId: string, authorize: () => void, signal?: AbortSignal,
 ): AsyncGenerator<BrowserViewEvent> {
   authorize();
   requireBrowser();
   const room = await join(browserFor(target));
   const viewer: Viewer = {
     id: randomUUID(), keyId, mac: target.mac, size: target.size, room, authorize, wake: () => {},
-    state: room.state, frame: room.front?.last ?? null, sent: new Map(), roundTrip: 0,
+    state: room.state, frame: room.front?.last ?? null, sound: target.sound, heard: [], sent: new Map(), roundTrip: 0,
   };
   viewers.set(viewer.id, viewer);
   room.viewers.add(viewer);
@@ -447,7 +485,8 @@ export async function* streamBrowserView(
         const state = viewer.state;
         viewer.state = null;
         yield { type: 'state', viewerId: viewer.id, state };
-      } else if (viewer.frame && viewer.sent.size < (viewer.roundTrip < 300 ? 3 : 1)) {
+      } else if (viewer.heard.length) yield { type: 'sound', sound: viewer.heard.shift()! };
+      else if (viewer.frame && viewer.sent.size < (viewer.roundTrip < 300 ? 3 : 1)) {
         // The newest picture only. A slow connection sees fewer of them, never old ones.
         const frame = viewer.frame;
         viewer.frame = null;
@@ -486,6 +525,11 @@ export function resizeBrowserView(viewerId: string, keyId: string, size: Browser
   const viewer = viewerOf(viewerId, keyId);
   viewer.size = size;
   if (viewer.room.driver === viewer) resize(viewer.room);
+}
+
+export function muteBrowserView(viewerId: string, keyId: string, muted: boolean): void {
+  const viewer = viewerOf(viewerId, keyId);
+  if (viewer.sound !== 'none') viewer.sound = muted ? 'muted' : 'on';
 }
 
 export function acknowledgeBrowserFrame(viewerId: string, keyId: string, frameId: number): void {

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Keyboard, Layers, Loader2, Minus, Plus, RotateCw, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Keyboard, Layers, Loader2, Minus, Plus, RotateCw, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { ActionPrimitive } from '@/components/ui/button';
 import { Button } from '@/components/system/button';
@@ -144,6 +144,7 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
         <div className="flex min-w-0 flex-1 justify-center">
           <BrowserAddress key={state?.activeTabId} url={url} target={target} touch={touch} editing={editing} onEditing={setEditing} onGo={go} />
         </div>
+        {state?.playing && <IconButton label={browser.view.muted ? 'Unmute' : 'Mute'} onClick={() => browser.view.mute(!browser.view.muted)}>{browser.view.muted ? <VolumeX /> : <Volume2 />}</IconButton>}
         <DownloadsButton downloads={state?.downloads ?? []} run={run} open={browser.downloadsOpen} setOpen={browser.setDownloadsOpen} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton label="More"><Ellipsis /></IconButton></DropdownMenuTrigger>
@@ -184,8 +185,9 @@ function MoreItems({ view, run, zoom, setZoom, focusPage, touch }: BrowserContro
 // ── A phone: the page, then one bar under the thumb ─────────────────────────
 
 function PhoneBar(browser: BrowserControls) {
-  const { view: { state }, run, go, newTab, target, browsers, pick, editing, setEditing, url, focusPage, downloadsOpen, setDownloadsOpen } = browser;
+  const { view, run, go, newTab, target, browsers, pick, editing, setEditing, url, focusPage, downloadsOpen, setDownloadsOpen } = browser;
   const [tabsOpen, setTabsOpen] = useState(false);
+  const { state } = view;
   const downloads = state?.downloads ?? [];
   const count = state?.tabs.length ?? 0;
   return (
@@ -202,6 +204,7 @@ function PhoneBar(browser: BrowserControls) {
             {state?.loading
               ? <MenuAction kind="menu" size="touch" leading={<X size={16} />} label="Stop loading" onSelect={() => run({ kind: 'stop' })} />
               : <MenuAction kind="menu" size="touch" leading={<RotateCw size={16} />} label="Reload" disabled={!url} onSelect={() => run({ kind: 'reload' })} />}
+            {state?.playing && <MenuAction kind="menu" size="touch" leading={view.muted ? <Volume2 size={16} /> : <VolumeX size={16} />} label={view.muted ? 'Unmute' : 'Mute'} onSelect={() => view.mute(!view.muted)} />}
             {downloads.length > 0 && <MenuAction kind="menu" size="touch" leading={<Download size={16} />} label="Downloads" onSelect={() => setDownloadsOpen(true)} />}
             <DropdownMenuSeparator />
             <MoreItems {...browser} touch />

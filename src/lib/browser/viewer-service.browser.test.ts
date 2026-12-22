@@ -11,7 +11,7 @@ import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { browserControl, setBrowserHandBack, withAgentTurn } from './control';
 import { getActivePage, getSession } from './runtime';
-import { captureBrowserView, chooseBrowserOption, copyFromBrowser, openBrowserList, readBrowserSpots, resizeBrowserView, runBrowserCommand, uploadToBrowser } from './viewer-service';
+import { captureBrowserView, chooseBrowserOption, copyFromBrowser, muteBrowserView, openBrowserList, readBrowserSpots, resizeBrowserView, runBrowserCommand, uploadToBrowser } from './viewer-service';
 import type { BrowserViewCommand } from './viewer-contract';
 
 const chromium = testChromiumPath();
@@ -373,6 +373,47 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await run(screen, { kind: 'clear-downloads' });
     await screen.until('an empty list', view => view.state!.downloads.length === 0);
   });
+
+  it('plays a page on the screen it is used from, and nowhere else', async () => {
+    const screen = await open('sound', '/tone', { sound: 'on' });
+    const other = await open('sound', undefined, { sound: 'on' });
+    screen.click(100, 44);
+    await screen.until('the tone', view => view.sounds.length > 3 && view.state!.playing);
+    const [first] = screen.sounds;
+    expect(first.channels).toBe(2);
+    expect(first.packets).toHaveLength(3);
+    // Opus says how long a packet is in its first byte. This is 20 ms of stereo.
+    expect(Buffer.from(first.packets[0], 'base64')[0] & 0b100).toBe(0b100);
+    expect(other.sounds).toEqual([]);
+    // The page can't listen in, since that would be to other sites it shows.
+    expect(await (await page('sound')).evaluate(() => (window as unknown as { canCapture: () => string[] }).canCapture())).toEqual(['undefined', 'undefined']);
+
+    muteBrowserView(screen.id, screen.key, true);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    const before = screen.sounds.length;
+    await new Promise(resolve => setTimeout(resolve, 600));
+    expect(screen.sounds.length).toBe(before);
+    expect(screen.state!.playing).toBe(true);
+    muteBrowserView(screen.id, screen.key, false);
+    // It plays on behind another tab.
+    await run(screen, { kind: 'new-tab', address: `${site.origin}/still` });
+    await screen.until('the other tab', view => view.tab?.title === 'Still');
+    screen.sounds = [];
+    await screen.until('more of it', view => view.sounds.length > 3);
+    await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
+    await screen.until('its own tab', view => view.tab?.title === 'Playing');
+    screen.click(100, 44);
+    await screen.until('silence', view => view.tab?.title === 'Paused' && !view.state!.playing);
+    // Playing again is heard again, and so is the next page.
+    screen.click(100, 44);
+    await screen.until('the tone again', view => view.state!.playing);
+    await run(screen, { kind: 'reload' });
+    await screen.until('it to end', view => !view.state!.playing && view.tab?.title === 'Tone' && !view.state!.loading);
+    screen.click(100, 44);
+    screen.sounds = [];
+    await screen.until('the new page', view => view.sounds.length > 3);
+    expect(screen.sounds[0].source).not.toBe(first.source);
+  }, 60_000);
 
   it('goes back and forward, never to a blank start', async () => {
     const screen = await open('trail', '/');

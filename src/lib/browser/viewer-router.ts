@@ -4,10 +4,10 @@ import { isTeamAuthority } from '@/lib/home/authority';
 import { router, viewerProcedure } from '@/lib/trpc/init';
 import {
   browserViewerAckSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema,
-  browserViewerInputSchema, browserViewerListSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema,
+  browserViewerInputSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema,
 } from './viewer-contract';
 import {
-  acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, copyFromBrowser, openBrowserList, openBrowserRequest,
+  acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, copyFromBrowser, muteBrowserView, openBrowserList, openBrowserRequest,
   readBrowserSpots, resizeBrowserView, runBrowserCommand, sendBrowserInput, streamBrowserView, uploadToBrowser,
 } from './viewer-service';
 
@@ -38,6 +38,7 @@ export const browserViewRouter = router({
   }),
   ack: personal.input(browserViewerAckSchema).mutation(({ input, ctx }) => run(() => acknowledgeBrowserFrame(input.viewerId, ctx.key!.apiKeyId, input.frameId))),
   resize: personal.input(browserViewerResizeSchema).mutation(({ input, ctx }) => run(() => resizeBrowserView(input.viewerId, ctx.key!.apiKeyId, input.size))),
+  mute: personal.input(browserViewerMuteSchema).mutation(({ input, ctx }) => run(() => muteBrowserView(input.viewerId, ctx.key!.apiKeyId, input.muted))),
   input: personal.input(browserViewerInputSchema).mutation(({ input, ctx }) => run(() => sendBrowserInput(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.events))),
   command: personal.input(browserViewerCommandSchema).mutation(({ input, ctx }) => run(() => runBrowserCommand(input.viewerId, ctx.key!.apiKeyId, input.command))),
   capture: personal.input(browserViewerTabSchema).query(({ input, ctx }) => run(() => captureBrowserView(input.viewerId, ctx.key!.apiKeyId, input.tabId))),

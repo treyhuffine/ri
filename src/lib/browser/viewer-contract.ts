@@ -8,6 +8,7 @@
  */
 import { z } from 'zod/v4';
 import type { BrowserControl } from './control';
+import type { SoundPackets } from './sound';
 
 export interface BrowserViewTab {
   /** DevTools' id for the tab, the same across reconnects. */
@@ -67,6 +68,8 @@ export interface BrowserViewState {
   chooser: BrowserViewChooser | null;
   /** Newest first. */
   downloads: BrowserViewDownload[];
+  /** Something here can be heard, or could be if it weren't muted. */
+  playing: boolean;
   control: BrowserControl;
 }
 
@@ -83,6 +86,7 @@ export interface BrowserViewFrame {
 export type BrowserViewEvent =
   | { type: 'state'; viewerId: string; state: BrowserViewState }
   | { type: 'frame'; frame: BrowserViewFrame }
+  | { type: 'sound'; sound: SoundPackets }
   /** The browser was closed. Nothing starts it again until the person asks. */
   | { type: 'closed' };
 
@@ -170,6 +174,8 @@ export const browserViewStreamSchema = browserViewTargetSchema.extend({
   size: browserViewSizeSchema,
   /** The viewer's keyboard is a Mac's, so its shortcuts use Command. */
   mac: z.boolean(),
+  /** `none`: this device can't play it. */
+  sound: z.enum(['on', 'muted', 'none']),
 }).strict();
 
 const viewer = z.object({ viewerId: id }).strict();
@@ -181,6 +187,7 @@ export const browserViewerTabSchema = viewer.extend({ tabId: id }).strict();
 export const browserViewerCopySchema = viewer.extend({ tabId: id, cut: z.boolean().optional() }).strict();
 export const browserViewerListSchema = viewer.extend({ tabId: id, x: coordinate, y: coordinate }).strict();
 export const browserViewerChooseSchema = browserViewerListSchema.extend({ index: z.number().int().min(0).max(100_000) }).strict();
+export const browserViewerMuteSchema = viewer.extend({ muted: z.boolean() }).strict();
 /** A piece of a file for the page. Together they make a batch, which a command then gives to the page. */
 export const browserViewerUploadSchema = viewer.extend({
   batch: z.uuid(), index: z.number().int().min(0).max(99), name: z.string().min(1).max(1024),

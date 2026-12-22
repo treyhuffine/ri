@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiErrorText } from '@/lib/api/client';
 import { canWait, queueInput } from '@/components/browser/page-input';
+import { SoundPlayer } from '@/components/browser/sound-player';
 import { isMacPlatform } from '@/constants/commands';
 import type {
   BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewSize,
@@ -14,6 +15,9 @@ import { browserTRPCClient } from '@/lib/trpc/client';
 /** `closed`: the browser was closed, and only the person starts it again. */
 export type BrowserConnection = 'connecting' | 'live' | 'lost' | 'closed';
 
+/** Per device: a phone in a meeting and a laptop with headphones want different things. */
+const MUTED_KEY = 'ri:browser-muted';
+const readMuted = () => { try { return localStorage.getItem(MUTED_KEY) === 'true'; } catch { return false; } };
 const RECONNECT_MS = 15_000;
 const RETRY_MS = [500, 1_000, 2_000, 5_000];
 
@@ -31,6 +35,9 @@ export interface BrowserViewHandle {
   copy: (cut?: boolean) => Promise<string>;
   list: (x: number, y: number) => Promise<BrowserViewList | null>;
   choose: (x: number, y: number, index: number) => void;
+  /** This device plays what the page plays, unless they'd rather it didn't. */
+  muted: boolean;
+  mute: (muted: boolean) => void;
   /** Send files to the Home for the page, as a batch a command then gives it. */
   upload: (files: File[], progress: (done: number) => void, signal: AbortSignal) => Promise<string>;
   open: () => void;
@@ -56,8 +63,10 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
   const tab = useRef<string | null>(null);
   const queue = useRef<BrowserViewInput[]>([]);
   const frame = useRef<number | null>(null);
-  const latest = useRef({ size, onFrame, onRefused, onError });
-  useEffect(() => { latest.current = { size, onFrame, onRefused, onError }; });
+  const player = useRef<SoundPlayer | null>(null);
+  const [muted, setMuted] = useState(readMuted);
+  const latest = useRef({ size, muted, onFrame, onRefused, onError });
+  useEffect(() => { latest.current = { size, muted, onFrame, onRefused, onError }; });
 
   const { workspaceId, profile } = target;
   const measured = size !== null;
@@ -75,6 +84,8 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
       queue.current = [];
       subscription?.unsubscribe();
       subscription = null;
+      player.current?.stop();
+      player.current = null;
       if (retry) clearTimeout(retry);
       retry = null;
     };
@@ -90,7 +101,7 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
       stop();
       const mine = current;
       const live = () => mine === current;
-      subscription = browserTRPCClient.browserView.stream.subscribe({ workspaceId, profile, size: latest.current.size!, mac: isMacPlatform() }, {
+      subscription = browserTRPCClient.browserView.stream.subscribe({ workspaceId, profile, size: latest.current.size!, mac: isMacPlatform(), sound: !SoundPlayer.supported() ? 'none' : latest.current.muted ? 'muted' : 'on' }, {
         onData(event: BrowserViewEvent) {
           if (!live()) return;
           if (event.type === 'state') {
@@ -104,6 +115,8 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
             void Promise.resolve(latest.current.onFrame(event.frame)).catch(() => {}).then(() => {
               if (live() && viewer.current) void browserTRPCClient.browserView.ack.mutate({ viewerId: viewer.current, frameId: id }).catch(() => {});
             });
+          } else if (event.type === 'sound') {
+            if (!latest.current.muted) (player.current ??= new SoundPlayer()).play(event.sound);
           } else { closed = true; stop(); setState(null); setConnection('closed'); }
         },
         onError(cause: unknown) { if (live()) lost(cause); },
@@ -214,10 +227,18 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
     return batch;
   }, []);
 
+  const mute = useCallback((muted: boolean) => {
+    setMuted(muted);
+    latest.current.muted = muted;
+    try { localStorage.setItem(MUTED_KEY, String(muted)); } catch { /* only for this visit then */ }
+    if (muted) { player.current?.stop(); player.current = null; }
+    if (viewer.current) void browserTRPCClient.browserView.mute.mutate({ viewerId: viewer.current, muted }).catch(() => {});
+  }, []);
+
   const open = useCallback(() => setAttempt(count => count + 1), []);
 
-  return useMemo(() => ({ connection, state, error, send, run, capture, spots, copy, list, choose, upload, open }),
-    [connection, state, error, send, run, capture, spots, copy, list, choose, upload, open]);
+  return useMemo(() => ({ connection, state, error, send, run, capture, spots, copy, list, choose, muted, mute, upload, open }),
+    [connection, state, error, send, run, capture, spots, copy, list, choose, muted, mute, upload, open]);
 }
 
 function base64(piece: Blob): Promise<string> {

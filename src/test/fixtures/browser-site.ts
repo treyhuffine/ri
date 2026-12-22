@@ -47,9 +47,23 @@ const PAGES: Record<string, string> = {
     <script>async function got(files){document.title='Got '+(await Promise.all([...files].map(async f=>f.name+' '+f.size+' '+(f.size<99?await f.text():'')))).join('|')}
     for(const input of document.querySelectorAll('input'))input.onchange=()=>got(input.files);
     zone.ondragover=e=>e.preventDefault();zone.ondrop=e=>{e.preventDefault();got(e.dataTransfer.files)}</script>`),
+  // Never on the page itself, as in many players. It asks what a page may do about its own sound, too.
+  '/tone': page('Tone', `<button onclick="tone.paused?tone.play():tone.pause()">Play</button><iframe style="display:none"></iframe>
+    <script>window.tone=new Audio('/tone.wav');tone.loop=true;tone.onplay=()=>document.title='Playing';tone.onpause=()=>document.title='Paused';
+    window.canCapture=()=>[window,frames[0]].map(world=>typeof world.navigator.mediaDevices.getDisplayMedia)</script>`),
   '/export': page('Export', `<a href="/export.bin" style="display:block;height:40px">Export everything</a>`),
   '/popup': page('Popup', `<button id="open" onclick="window.open('/still')">Open</button>`),
 };
+
+/** Two seconds of A, in stereo. */
+const TONE = (() => {
+  const rate = 48_000, frames = rate * 2;
+  const wav = Buffer.alloc(44 + frames * 4);
+  wav.write('RIFF', 0); wav.writeUInt32LE(36 + frames * 4, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(2, 22);
+  wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 4, 28); wav.writeUInt16LE(4, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(frames * 4, 40);
+  for (let at = 0; at < frames; at++) for (const channel of [0, 1]) wav.writeInt16LE(Math.round(Math.sin((at / rate) * 440 * 2 * Math.PI) * 12_000), 44 + at * 4 + channel * 2);
+  return wav;
+})();
 
 export interface TestSite {
   origin: string;
@@ -78,6 +92,7 @@ export async function startTestSite(): Promise<TestSite> {
       res.on('close', () => held.delete(res));
       return;
     }
+    if (pathname === '/tone.wav') return void res.writeHead(200, { 'content-type': 'audio/wav', 'content-length': TONE.length }).end(TONE);
     if (pathname === '/export.bin') {
       // Half of it now, and the rest once it's let go.
       res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-disposition': 'attachment; filename="export.bin"', 'content-length': 400_000 });

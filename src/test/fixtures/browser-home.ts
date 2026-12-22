@@ -7,6 +7,7 @@ import { APP_ROOT_ENV } from '@/lib/config/paths';
 import { forgetSession } from '@/lib/browser/runtime';
 import { closeBrowser } from '@/lib/browser/session';
 import { acknowledgeBrowserFrame, sendBrowserInput, streamBrowserView } from '@/lib/browser/viewer-service';
+import type { SoundPackets } from '@/lib/browser/sound';
 import type { BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewSize, BrowserViewState, BrowserViewTarget } from '@/lib/browser/viewer-contract';
 
 export function startBrowserHome(chromium: string): { root: string; stop: (...profiles: string[]) => Promise<void> } {
@@ -31,15 +32,16 @@ export class TestScreen {
   state: BrowserViewState | null = null;
   id = '';
   frames: BrowserViewFrame[] = [];
+  sounds: SoundPackets[] = [];
   ended: 'closed' | 'left' | Error | null = null;
   acknowledge = true;
   private readonly abort = new AbortController();
   private readonly listeners = new Set<() => void>();
   readonly done: Promise<void>;
 
-  constructor(target: BrowserViewTarget & { size?: BrowserViewSize; mac?: boolean } = {}, readonly key = 'screen') {
-    const { size = DESKTOP_SIZE, mac = os.platform() === 'darwin', ...rest } = target;
-    this.done = this.read(streamBrowserView({ ...rest, size, mac }, key, () => {}, this.abort.signal));
+  constructor(target: BrowserViewTarget & { size?: BrowserViewSize; mac?: boolean; sound?: 'on' | 'muted' | 'none' } = {}, readonly key = 'screen') {
+    const { size = DESKTOP_SIZE, mac = os.platform() === 'darwin', sound = 'none', ...rest } = target;
+    this.done = this.read(streamBrowserView({ ...rest, size, mac, sound }, key, () => {}, this.abort.signal));
   }
 
   private async read(stream: AsyncGenerator<BrowserViewEvent>): Promise<void> {
@@ -47,6 +49,7 @@ export class TestScreen {
       for await (const event of stream) {
         if (event.type === 'state') { this.state = event.state; this.id = event.viewerId; }
         else if (event.type === 'frame') { this.frames.push(event.frame); if (this.acknowledge) acknowledgeBrowserFrame(this.id, this.key, event.frame.id); }
+        else if (event.type === 'sound') this.sounds.push(event.sound);
         else this.ended = 'closed';
         for (const listener of this.listeners) listener();
       }

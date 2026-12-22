@@ -479,6 +479,20 @@ export const uiSystemAllowlist = [
     "reason": "File tree row keeps tree keyboard/selection and nested actions."
   },
   {
+    "id": "browser-files-FileRequest-input",
+    "file": "src/components/browser/browser-files.tsx",
+    "owner": "FileRequest",
+    "elements": [
+      "input"
+    ],
+    "attributes": {
+      "type": "file"
+    },
+    "maxMatches": 1,
+    "category": "transport",
+    "reason": "Native file picker for the page, not a product text field."
+  },
+  {
     "id": "feedback-panel-FeedbackPanel-input-38",
     "file": "src/components/feedback/feedback-panel.tsx",
     "owner": "FeedbackPanel",
