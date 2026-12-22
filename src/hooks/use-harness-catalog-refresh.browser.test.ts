@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { chromium, type Browser } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-const enabled = process.env.RI_MODEL_MENU_BROWSER_TEST === '1';
+const enabled = process.env.RI_MODEL_PICKER_BROWSER_TEST === '1';
 let browser: Browser;
 let server: http.Server;
 let url: string;

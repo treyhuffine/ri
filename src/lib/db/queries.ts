@@ -9809,20 +9809,28 @@ export function recordHarnessModelUse(harness: HarnessId, model: string, at: Dat
     }).run();
 }
 
-/** Two recent choices are shown by the menu. Bootstrap from small chat metadata,
- * never transcripts. Empty drafts and unattended schedule/review chats do not
- * count as use. Archived chats and native history imports still count. */
-export function listRecentHarnessModelIds(harness: HarnessId, options: { now?: Date; modelIds?: string[] } = {}): string[] {
-  const { now = new Date(), modelIds } = options;
-  if (modelIds?.length === 0) return [];
+const RECENT_MODEL_DAYS = 30;
+
+export interface RecentModel {
+  harness: HarnessId;
+  model: string;
+  /** When it last did work, in ms. */
+  usedAt: number;
+}
+
+/**
+ * Every model used in the last 30 days, newest first, for the model picker's
+ * Recent list. Reads small chat metadata, never transcripts. Empty drafts and
+ * unattended schedule or review chats do not count as use. Archived chats and
+ * native history imports still count.
+ */
+export function listRecentModels(now = new Date()): RecentModel[] {
   const db = getDb();
   const activity = sql`julianday(coalesce(${chatSessions.lastActivityAt}, ${chatSessions.startedAt}))`;
-  const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
-  const history = db.select({ model: chatSessions.model, lastUsed: sql<number>`max(${activity})` })
+  const since = new Date(now.getTime() - RECENT_MODEL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const history = db.select({ harness: chatSessions.harness, model: chatSessions.model, lastUsed: sql<number>`max(${activity})` })
     .from(chatSessions)
     .where(and(
-      eq(chatSessions.harness, harness),
-      modelIds ? inArray(chatSessions.model, modelIds) : undefined,
       isNotNull(chatSessions.model),
       isNull(chatSessions.createdByRunId),
       sql`(${chatSessions.surfaceKind} IS NULL OR ${chatSessions.surfaceKind} <> 'result_review')`,
@@ -9831,24 +9839,21 @@ export function listRecentHarnessModelIds(harness: HarnessId, options: { now?: D
       ))`,
       sql`${activity} >= julianday(${since})`,
     ))
-    .groupBy(chatSessions.model)
-    .orderBy(sql`max(${activity}) DESC`, asc(chatSessions.model))
-    .limit(32)
+    .groupBy(chatSessions.harness, chatSessions.model)
     .all();
-  const recorded = db.select({ model: harnessModelUsage.model, lastUsed: sql<number>`julianday(${harnessModelUsage.lastUsedAt})` })
+  const recorded = db.select({ harness: harnessModelUsage.harness, model: harnessModelUsage.model, lastUsed: sql<number>`julianday(${harnessModelUsage.lastUsedAt})` })
     .from(harnessModelUsage)
-    .where(and(
-      eq(harnessModelUsage.harness, harness),
-      modelIds ? inArray(harnessModelUsage.model, modelIds) : undefined,
-      gte(harnessModelUsage.lastUsedAt, since),
-    ))
-    .orderBy(desc(harnessModelUsage.lastUsedAt), asc(harnessModelUsage.model))
-    .limit(32).all();
-  const recent = new Map<string, number>();
-  for (const { model, lastUsed } of [...history, ...recorded]) {
-    if (model) recent.set(model, Math.max(lastUsed, recent.get(model) ?? 0));
+    .where(gte(harnessModelUsage.lastUsedAt, since))
+    .all();
+  const recent = new Map<string, RecentModel>();
+  for (const { harness, model, lastUsed } of [...history, ...recorded]) {
+    if (!model) continue;
+    const key = `${harness}:${model}`;
+    // A julian day is days since noon on 24 November 4714 BC. 2440587.5 is the Unix epoch.
+    const usedAt = Math.round((lastUsed - 2440587.5) * 86_400_000);
+    if (usedAt > (recent.get(key)?.usedAt ?? 0)) recent.set(key, { harness, model, usedAt });
   }
-  return [...recent].sort(([a, aTime], [b, bTime]) => bTime - aTime || a.localeCompare(b)).slice(0, 32).map(([model]) => model);
+  return [...recent.values()].sort((a, b) => b.usedAt - a.usedAt || a.model.localeCompare(b.model));
 }
 
 export function createChatSession(input: CreateChatSessionInput & { id?: string }): ChatSessionRecord {

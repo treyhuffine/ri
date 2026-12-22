@@ -42,9 +42,9 @@ import { ComposerAddMenu } from '@/components/chat-ui/add-menu/composer-add-menu
 import { ComposerMentionRows } from '@/components/chat-ui/add-menu/composer-mention-rows';
 import { ConfirmProvider } from '@/components/system/confirm-dialog';
 import { WorkContext, type WorkActivity, type WorkNavigation } from '@/contexts/work-context';
-import { focusModelMenuOnOpen, ModelMenuContent, ModelMenuLabel } from '@/components/chat-ui/model-menu/model-menu';
+import { focusModelPickerOnOpen, ModelChipLabel } from '@/components/chat-ui/model-picker/model-chip';
+import { ModelPicker } from '@/components/chat-ui/model-picker/model-picker';
 import { HarnessMark } from '@/components/settings/harness-connection-ui';
-import { ModelMenuRows } from '@/components/chat-ui/model-menu/model-menu-rows';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
 import { MessageQueueStrip, queuedMessagePreview, type QueueStripMessage, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
@@ -66,7 +66,7 @@ import { AppContextStrip, type AppContextGroupView } from '@/components/chat-ui/
 import { AppPromptDialog } from '@/components/chat-ui/app-prompts/app-prompt-dialog';
 import { appPromptCommand } from '@/hooks/use-app-prompts';
 import type { ChatAppPrompt } from '@/lib/integrations/app-prompts';
-import { ModelMenuPreview } from './model-menu-preview';
+import { ModelPickerPreview } from './model-picker-preview';
 import { galleryExample, type ChatUiExampleId } from './catalog';
 
 declare const __GALLERY_EXAMPLE__: ChatUiExampleId;
@@ -185,10 +185,15 @@ function SharedConversation() {
               variant="secondary"
               size="xs"
               className="inline-flex items-center gap-1.5"
-            ><HarnessMark id="claude" /><ModelMenuLabel model={models.find(option => option.id === model)!.label} /></Button></Tip></PopoverTrigger>
-            <PopoverContent padding="none" className="w-[min(680px,calc(100vw-1rem))]" align="start" onOpenAutoFocus={focusModelMenuOnOpen}><ModelMenuContent disabled={off} providers={['claude']} current={{harness:'claude',label:models.find(option=>option.id===model)!.label}} onClose={()=>setModelMenuOpen(false)}>
-              <ModelMenuRows rows={models.map(option=>({harness:'claude',model:option,selected:option.id===model,disabled:off}))} favorites={favoriteModels.map(modelId=>({harness:'claude',modelId}))} onFavorite={(row,favorite)=>setFavoriteModels(current=>favorite?[...current,row.model.id]:current.filter(id=>id!==row.model.id))} onSelect={row => { setModel(row.model.id); setModelMenuOpen(false); }} />
-            </ModelMenuContent></PopoverContent>
+            ><HarnessMark id="claude" /><ModelChipLabel model={models.find(option => option.id === model)!.label} /></Button></Tip></PopoverTrigger>
+            <PopoverContent padding="none" className="w-[min(640px,calc(100vw-1rem))] overflow-hidden" align="start" onOpenAutoFocus={focusModelPickerOnOpen}>
+              <ModelPicker providers={['claude']} onClose={() => setModelMenuOpen(false)}
+                rows={models.map(option => ({ harness: 'claude', model: option, listed: true, usedAt: null, current: option.id === model, disabled: off }))}
+                favorites={favoriteModels.map(modelId => ({ harness: 'claude', modelId }))}
+                onFavorite={(row, favorite) => setFavoriteModels(current => favorite ? [...current, row.model.id] : current.filter(id => id !== row.model.id))}
+                selection={{ harness: 'claude', label: models.find(option => option.id === model)!.label, efforts: [], effort: null }}
+                onPick={row => { setModel(row.model.id); setModelMenuOpen(false); return false; }} onEffort={() => false} />
+            </PopoverContent>
           </Popover>
           <Button
             type="button"
@@ -725,7 +730,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'coordination' && <div className="space-y-5"><div className="flex justify-end"><ChatMenu sessionId={CHAT_ID} /></div>{config.state === 'forward-failed' ? <ExecutionEvent sessionId={CHAT_ID} event={event('system', {role:'system',content:'coordination_send_failed',raw:{agentCoordination:{deliveryId:'gallery-coordination-send'}}})} /> : config.state === 'shared' ? <ExecutionEvent sessionId={CHAT_ID} event={event('user', {id:'gallery-shared',role:'user',content:'Full original review content.',raw:{agentCoordination:{senderKind:'human',kind:'message',sourceSessionId:CHAT_ID,sourceEventId:'gallery-original',content:'Full original review content.',directions:'Compare this with your implementation.'}}})} /> : config.state === 'unavailable' ? <ExecutionEvent sessionId={CHAT_ID} event={event('error', {role:'system',content:'[Ri routing text remains saved]',raw:{agentCoordination:{senderKind:'system',kind:'failed',content:'The destination agent is unavailable. The assigned work did not start.',originalRequest:'Review the date boundary handling before we ship.'}}})} /> : ['idle', 'manager', 'active', 'finished', 'held'].includes(config.state) ? <p className="text-sm text-muted-foreground">{config.state === 'manager' ? 'This main chat manages work across other chats.' : config.state === 'idle' ? 'An ordinary chat, ready for your next message.' : config.state === 'finished' ? 'The review is complete. Its linked messages remain in the transcript.' : config.state === 'held' ? 'Incoming messages are queued until you resume.' : 'The other chat is reviewing the date handling.'}</p> : <CoordinationApproval deliveryId="gallery-coordination-send" sessionId={CHAT_ID} />}<CoordinationComposer /></div>}
     {__GALLERY_EXAMPLE__ === 'app-context' && <AppContext />}
     {__GALLERY_EXAMPLE__ === 'app-prompts' && <AppPromptsExample />}
-    {__GALLERY_EXAMPLE__ === 'model-menu' && <ModelMenuPreview state={config.state} />}
+    {__GALLERY_EXAMPLE__ === 'model-menu' && <ModelPickerPreview key={config.state} state={config.state} />}
     {__GALLERY_EXAMPLE__ === 'add-menu' && <AddMenuExample />}
     {__GALLERY_EXAMPLE__ === 'message-queue' && <QueueExample />}
     {__GALLERY_EXAMPLE__ === 'started-chats' && <StartedChatsExample />}

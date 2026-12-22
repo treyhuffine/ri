@@ -56,10 +56,10 @@ Harnesses are drawn with their real logos everywhere (`HarnessIcon`, `ProviderIc
 It changes only when someone means it to:
 
 - **Settings, Models: "Default model"**.
-- **A model menu's "Make … default"**: the chat box's model menu and the new-execution window's.
-  When what's picked there isn't the default, one quiet line at the top of the menu says what the
-  default is and offers to make this the default (`MakeDefaultRow`). The default is also marked
-  "default" in the list. Nothing shows outside the menu, so it never asks.
+- **A model menu's "Make default"**: the chat box's model menu and the new-execution window's.
+  When what's picked there isn't the default, the menu offers to make it the default and says what
+  new chats start on now (`useMakeDefault`). The default is also marked "Default" in the list.
+  Nothing shows outside the menu, so it never asks.
 - **First-run setup**: the harness the main chat's first run sets up, its model and the usual
   effort. One line in the conversation says what that is, with Change (`DefaultModelLine`,
   docs/main-chat-onboarding.md).

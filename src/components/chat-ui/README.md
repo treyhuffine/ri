@@ -29,7 +29,7 @@ import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 | `handoffs/` | Saved handoff rendering, feedback, review and presentation helpers |
 | `activity/` | Transcript events, grouped activity and background task displays |
 | `messages/` | Agent response markup, copy controls, linked chat origins and sent receipts, voice indicators |
-| `model-menu/` | Searchable model rows, effort, variants and speed controls |
+| `model-picker/` | The model menu: favorites and recent models, every provider's catalog, effort, variants and speed (`docs/model-menu.md`) |
 | `queue/` | The message queue above the message box: messages written while a chat works, with Send now, Edit and Delete (`docs/message-queue.md`) |
 | `gallery/` | The catalog, gallery page and isolated preview fixtures |
 

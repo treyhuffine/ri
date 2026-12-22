@@ -49,29 +49,29 @@ beforeAll(async () => {
     export const useCheckInNow=()=>({isPending:false,mutate:()=>{}});
     export const useUserState=()=>({data:{timezone:'America/Denver'}});
     export const useCoordinatorName=()=>'Rye';
-    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const harnessModelsQueryOptions=(harness,options={})=>({queryKey:["fixture-models",harness,options.catalog],enabled:options.enabled,queryFn:async()=>{const result=useHarnessModels(harness,options);return {...result.data,models:result.models,enabledModelIds:result.data?.enabledModelIds??result.models.map(row=>row.id)}}}); export const useHarnessModels=()=>({models:query.has('opencode')?[{id:'anthropic/claude-sonnet-5-5',label:'Claude Sonnet 5.5',supportedEfforts:['none','low','medium','high','xhigh','max']}]:[{id:'opus',label:'Opus'}]});
+    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const useHarnessModels=()=>({models:query.has('opencode')?[{id:'anthropic/claude-sonnet-5-5',label:'Claude Sonnet 5.5',supportedEfforts:['none','low','medium','high','xhigh','max']}]:[{id:'opus',label:'Opus'}]});
     export const useDefaultSelection=()=>null;
     export const useSettingsLink=()=>null;
     export const useHomeStorageScope=()=>null;
     export const useLaptopHome=()=>null;
     export const closeSettings=()=>{};
     export const AwakeNote=()=>null;
-    export const MakeDefaultRow=()=>null;
+    export const useMakeDefault=()=>undefined;
+    export const useRecentModels=()=>({});
+    export const useShowModel=()=>async()=>{};
     export const ProviderIcon=()=>null;
     export const ConnectionBadge=()=>null; export const HarnessIcon=()=>null;
     export const HarnessMark=()=>null;
     export const useRouter=()=>({push:()=>{}});
     export default function Link({href,children,...rest}){return <a href={href} {...rest}>{children}</a>;}
-    export const useVisibleModelProviders=()=>[];
-    export function VisibleModelOptions(){
-      return <div data-testid="model-list">{Array.from({length:40},(_,i)=><div key={i} className="px-3 py-1.5 text-sm">Model {i+1}</div>)}</div>;
-    }
+    export const usePickerRows=()=>({favorites:[],onFavorite(){},providers:['claude'],ready:true,loading:false,
+      rows:Array.from({length:40},(_,i)=>({harness:'claude',model:{id:'model-'+i,label:'Model '+(i+1)},listed:true,usedAt:null}))});
   `;
   const stubbed = [
     '@/hooks/use-heartbeat', '@/hooks/use-user-state', '@/hooks/use-harness-models', '@/hooks/use-default-selection',
     '@/components/settings/settings-destination', '@/components/home/home-context', '@/components/settings/settings-store',
-    '@/components/triggers/awake-note', '@/components/settings/make-default-row', '@/components/settings/harness-connection-ui',
-    '@/components/settings/visible-model-options', 'next/link', 'next/navigation',
+    '@/components/triggers/awake-note', '@/hooks/use-make-default', '@/hooks/use-recent-models', '@/hooks/use-picker-rows', '@/components/settings/harness-connection-ui',
+    'next/link', 'next/navigation',
   ];
   const stubFilter = new RegExp(`^(?:fixture-data|${stubbed.join('|')})$`);
   const bundle = await build({
@@ -143,7 +143,7 @@ async function openModelMenu(page: Page) {
   await page.waitForTimeout(250);
   await page.getByRole('button', { name: /^Model and settings/ }).click();
   const menu = page.locator('[data-slot="popover-content"], .ri-launch-picker');
-  await menu.getByTestId('model-list').waitFor();
+  await menu.locator('[cmdk-list]').waitFor();
   await menu.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => {}))));
   return page.evaluate(() => {
     const el = document.querySelector('[data-slot="popover-content"], .ri-launch-picker') as HTMLElement;

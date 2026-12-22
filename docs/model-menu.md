@@ -10,34 +10,49 @@ and configuration file identities isolate accounts. Executable changes trigger
 a background refresh, and reported harness versions still participate in the
 validation cache key. Every actual discovery bypasses Agent Ex's separate TTL.
 
-Enabled choices and full catalogs keep separate browser projections because
-recency changes faster than model metadata. Queries remain in the browser cache
-for 30 minutes, with 30-second freshness for choices and fallback catalogs and
-five-minute freshness for live catalogs. Menus load connected harnesses and the
-current harness. A fixed Refresh models action stays available during search,
-refreshes the current provider filter, and updates other windows without closing the menu. Saved display catalogs
-never supply launch validation or repair defaults. See [the cache audit](cache-audit.md)
+Enabled choices and full catalogs keep separate browser projections. Queries
+remain in the browser cache for 30 minutes, with 30-second freshness for choices
+and fallback catalogs and five-minute freshness for live catalogs. Menus load
+connected harnesses and the current harness. Check for new models refreshes the
+provider being looked at, or all of them, and updates other windows without
+closing the menu. Saved display catalogs never supply launch validation or
+repair defaults. See [the cache audit](cache-audit.md)
 for the original measured baseline.
 
-## Browsing and favorites
+## What it lists
 
-The chat composer, new-chat launcher and scheduled-run pickers share one model menu. All shows the connected catalogs, grouped by harness, with Favorites first and no duplicate rows. Each model names its harness. Named provider filters are optional shortcuts. Search crosses filters and Favorites so an unfamiliar or newly released model remains discoverable.
+The chat composer, new-chat launcher, schedules, heartbeat and Send to chat share one menu. A real Home has well over a hundred runnable models and uses a handful, so the menu opens on that handful and keeps the rest one step away.
 
-Favorites are explicit personal preferences keyed by harness and model ID. They do not change model defaults, effort, visibility settings or recency. A nullable JSON column on user_state stores the personal Home collection. Team viewers use their own member_preferences row. The favorites operation admits ordinary team readers without allowing them to alter shared model settings. An explicit add/remove is idempotent and merges inside a transaction. Browser updates are optimistic. Disconnected or removed catalog entries remain removable favorites with an unavailable reason.
+| View | What it lists |
+| --- | --- |
+| Favorites and recent | Favorites in the order they were starred, then every other model used in the last 30 days, newest first. The current model is always there |
+| All | Each provider's Visible models from Settings, plus the current one and favorites, then how many more that provider has |
+| One provider | Its Visible models, then everything else it can run. OpenCode's are grouped by the company behind each model |
+| Search | Every model that can run, on every provider. Yours come first when two match equally well |
+
+Each list hides by its one rule and nothing else. There is no count that cuts a list short. With nothing starred and nothing used yet, the menu opens on All. A model that can't run is left out unless it's the current one or a favorite, which stay and say why. The rules live in `picker-sections.ts`.
+
+Search needs every word typed to appear in the name, provider, company or id, ignoring spaces and punctuation, so `gpt5` finds GPT-5.5 and stray letters find nothing.
+
+Recent comes from `harness.recentModelsGet`, one query over small chat metadata (`listRecentModels`). Scheduled runs, AI reviews and drafts that never ran don't count as use. The list keeps the order it opened with, so it never moves under the pointer.
+
+Favorites are explicit personal preferences keyed by harness and model ID. They do not change model defaults, effort, visibility settings or recency. A nullable JSON column on user_state stores the personal Home collection. Team viewers use their own member_preferences row. The favorites operation admits ordinary team readers without allowing them to alter shared model settings. An explicit add/remove is idempotent and merges inside a transaction. Browser updates are optimistic and save one at a time, so two quick taps on a star end where the second left it. Disconnected or removed catalog entries remain removable favorites with an unavailable reason.
 
 Migration 0054 adds only the two nullable preference columns. It scans no transcript data and adds no indexes or policy defaults.
 
 ## Layout and selection
 
-On a computer the list stays visible beside the selected model's effort and settings. On a phone the same sections stack with comfortable rows. Picking a model focuses its effort screen on a phone while retaining the list, filter, search and scroll for Back. A computer keeps the list alongside that screen. Search and actions stay fixed while model choices scroll. The phone keeps Speed above the action bar.
+On a computer the providers, the list and the picked model's effort sit side by side, with speed below. ⌘1 to ⌘9 pick from the list and close. On a phone there is one list, and a pick swaps it for that model's effort with the current level marked. Back returns to the list as it was. The current model's effort and speed stay at the bottom of the phone's list. A touch-first device keeps the keyboard down until search is tapped.
 
-A model pick is pending until an effort is chosen or Use accepts the remembered effort. Back, the visible close button, Escape and outside dismissal cancel an unfinished pick. Selecting an effort applies model and effort together and closes. A model without effort applies directly. Changing a favorite never selects its row. A touch-first device keeps the keyboard down until search is tapped.
+A pick stays however the menu closes: Done, ×, Escape, a click outside or a number. Choosing an effort sets it and closes, and a model with no effort levels closes at once. The close button is × until something changed and Done after that, so it never reads as cancel. To undo a pick, pick the old model again.
 
-The remembered effort is checked against the chosen model's capabilities. The same harness keeps the current chat's effort where supported, and another harness restores its remembered effort. Existing variant and speed validation remains in effect. An incompatible faster tier resets using the existing policy and is explained on the selection screen.
+Picks collect in `useModelDraft` and go out once, when the menu closes, so a chat never sits between two settings. The composer sends the model, effort, variant and speed that changed in a single update. A model outside Visible models is added to them first. If that fails, nothing changes and a message says so.
 
-A provider change, a model or effort change unsupported in a started chat, or a model change during a running turn still requires Start new chat. The screen explains why and preserves the old chat. An empty chat needs no confirmation. A pending confirmation never starts a chat on dismissal.
+Another model on the same harness keeps the chat's effort and speed where it supports them, and another harness brings back the ones last used there. An incompatible faster speed resets to Normal, which the speed control shows. Choosing an effort other than the one offered is remembered for that harness.
 
-Add provider opens the supported harness choices and names the Home's computer. Each choice links to its exact existing install and sign-in controls in Settings. Provider setup continues to use the existing connection and billing-consent flow. Manage models remains available for defaults, model visibility and exact model IDs. Team members without configuration permission do not get setup actions.
+A provider change, a model, effort or variant change unsupported in a started chat, or a model change during a running turn requires Start new chat. The menu explains why, marks those models in the list, and preserves the old chat. Leaving that question any other way starts nothing and keeps an earlier pick this chat could take. An empty chat is replaced without asking. While a turn runs, the current model's effort and speed are held and the menu says so.
+
+Add provider opens the supported harness choices and names the Home's computer. Each choice links to its exact existing install and sign-in controls in Settings. Choose which models show opens Visible models. Team members without configuration permission see neither, and only the models the owner enabled.
 
 ## Speed
 
@@ -121,36 +136,42 @@ Four nullable columns store these preferences in migration 0020. The migration
 only adds columns, with no policy defaults or table rebuilds. Existing chat and
 trigger rows retain their native behavior.
 
-The gallery's Model, effort and speed example uses the same presentation
-components. It has fictional capability sets for three speeds, Normal/Fast,
-no speed support and pending support. Its visibility controls and selections
-stay local to the example.
+The gallery's Models, favorites and effort example uses the same presentation
+components on fictional models. Its choices stay local to the example.
 
 ## Implementation and verification
 
-Shared presentation lives in `src/components/chat-ui/model-menu/`. The composer,
-new-chat launcher and scheduled-run controls supply their existing selection
-operations. `ModelMenuRows` groups All and Favorites. `use-model-favorites` owns
-optimistic personal preferences and the page stream invalidates them on a
-change or reconnect. The catalog stays cached independently.
+Everything lives in `src/components/chat-ui/model-picker/`:
 
-The gallery imports the same rows, settings and provider cards with fictional
-models and local state. Its selections connect no accounts and start no chats.
+- `model-picker.tsx` draws the menu from props, and the gallery uses it as is.
+- `picker-sections.ts` decides what each view and search lists.
+- `use-model-draft.ts` holds what's picked until the menu closes.
+- `harness-model-picker.tsx` joins them to this Home's providers, favorites and history through `use-picker-rows`.
+
+`ComposerProviderMenu` and `ModelControl` supply what a pick changes and which
+picks need a new chat. `use-model-favorites` owns the optimistic personal
+preferences, and the page stream invalidates them on a change or reconnect. The
+catalog stays cached independently.
 
 Browser verification:
 
 ```sh
-RI_MODEL_MENU_BROWSER_TEST=1 pnpm test src/components/chat-ui/model-menu/model-menu.browser.test.ts
+RI_MODEL_PICKER_BROWSER_TEST=1 pnpm test src/components/chat-ui/model-picker/model-picker.browser.test.ts
 ```
 
-The suite covers desktop and phone layouts, dark mode, short viewports,
-keyboard search, named filters, complete catalogs, favorite controls without
-selection, unavailable favorites, Back and explicit cancellation, remembered
-and explicit effort, provider-switch confirmation, running-chat guards, native
-speed IDs, unavailable speed choices, model-enable failures and read-only team
-settings. It also exercises the actual launcher. Set `RI_REVIEW_CHROMIUM` to
-choose Chromium and `RI_MODEL_MENU_SCREENSHOTS` to save review images and a
-standalone interactive example.
+It runs the real composer menu, launcher and schedule picker against made-up
+server answers, with catalogs as long as real ones. It covers what each view
+opens on, every way of closing, one update per visit, the phone's effort step,
+search, adding a hidden model, new-chat questions, running and fixed-model
+chats, favorites, defaults, provider setup, team members, short windows and
+dark mode. Set `RI_REVIEW_CHROMIUM` to choose Chromium and
+`RI_MODEL_PICKER_SCREENSHOTS` to save review images.
+
+What's listed and used:
+
+```sh
+pnpm test src/components/chat-ui/model-picker/picker-sections.test.ts src/hooks/use-picker-rows.test.tsx src/lib/db/queries.recent-models.test.ts src/lib/executor/recent-models.test.ts
+```
 
 Persistence and optimistic state:
 

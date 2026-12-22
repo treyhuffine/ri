@@ -12,6 +12,8 @@ export function useModelFavorites() {
   const query = useQuery({ queryKey: key, queryFn: () => trpcClient.harness.modelFavoritesGet.query({}), staleTime: Infinity, gcTime: 30 * 60_000 });
   const save = useMutation({
     mutationKey,
+    // One at a time and in order, so two quick taps on a star end where the second left it.
+    scope: { id: 'model-favorites' },
     mutationFn: (body: ModelFavorite & { favorite: boolean }) => trpcClient.harness.modelFavoritesPut.mutate({ body }),
     onMutate: async input => {
       await client.cancelQueries({ queryKey: key });
@@ -31,6 +33,5 @@ export function useModelFavorites() {
     },
     onSettled: () => { if (client.isMutating({ mutationKey }) === 1) void client.invalidateQueries({ queryKey: key }); },
   });
-  return { favorites: query.data?.favorites ?? [], isLoading: query.isLoading,
-    setFavorite: save.mutate, saving: save.isPending };
+  return { favorites: query.data?.favorites ?? [], isLoading: query.isLoading, setFavorite: save.mutate };
 }

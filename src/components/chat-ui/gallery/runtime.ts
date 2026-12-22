@@ -1,5 +1,5 @@
 import { backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
-import type { ChatEventRecord, EmailDraft, WorkResultDecisionRecord } from '@/db/types';
+import type { ChatEventRecord, EmailDraft, ModelFavorite, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
 import { ApiError } from '@/lib/api/client';
@@ -16,6 +16,7 @@ export class GalleryRuntime {
   private held: boolean;
   private coordinationPolicy: 'ask' | 'allow' = 'ask';
   private coordinationChatPolicy: 'ask' | 'allow' | null = null;
+  private modelFavorites: ModelFavorite[] = [];
   private listeners = new Set<() => void>();
   private decisions: WorkResultDecisionRecord[] = [];
   private versionRows = VERSIONS;
@@ -77,7 +78,18 @@ export class GalleryRuntime {
     if (path === 'coordination.targets') return [{id:'gallery-long-chat',label:'UnbrokenTitle'.repeat(24),workspaceId:'gallery-long-agent',agentName:'An unusually long agent name '.repeat(12),harness:'claude',lastActivityAt:NOW,updatedAt:NOW},{id:SENDER_CHAT_ID,label:'Review date handling',workspaceId:RECORD_ID,agentName:'Research',harness:'claude',lastActivityAt:NOW,updatedAt:NOW}].filter(chat => (!input.workspaceId || input.workspaceId === chat.workspaceId) && (!input.search || `${chat.label} ${chat.agentName}`.toLowerCase().includes(String(input.search).toLowerCase())));
     if (path === 'coordination.forward') { this.changed('Example message shared. No real chat was created'); return {...this.coordination,requestId:null,kind:'message',senderKind:'human',status:'queued'}; }
     if (path === 'workspaces.list') return [{id:RECORD_ID,name:'Research',status:'active'}, ...(this.example === 'coordination' ? [{id:'gallery-long-agent',name:'An unusually long agent name '.repeat(12),status:'active'}] : [])];
-    if (path === 'harness.modelsGet') { const provider = String((input.query as {provider?: string})?.provider ?? 'claude'); return {models:[{id:`example-${provider}`,label:`Example ${provider} model`,supportedEfforts:provider === 'claude' || provider === 'codex' ? ['low','medium','high'] : [],defaultEffort:'medium'}],source:'config'}; }
+    if (path === 'harness.modelsGet') {
+      const provider = String((input.query as { provider?: string })?.provider ?? 'claude');
+      const id = `example-${provider}`;
+      return { models: [{ id, label: `Example ${provider} model`, supportedEfforts: provider === 'claude' || provider === 'codex' ? ['low', 'medium', 'high'] : [], defaultEffort: 'medium' }], enabledModelIds: [id], source: 'config' };
+    }
+    if (path === 'harness.recentModelsGet') return { models: [{ harness: 'claude', model: 'example-claude', usedAt: Date.parse(NOW) }, { harness: 'codex', model: 'example-codex', usedAt: Date.parse(NOW) - 60_000 }] };
+    if (path === 'harness.modelFavoritesGet') return { favorites: this.modelFavorites };
+    if (path === 'harness.modelFavoritesPut') {
+      const { harness, modelId, favorite } = input.body as ModelFavorite & { favorite: boolean };
+      this.modelFavorites = [...this.modelFavorites.filter(item => item.harness !== harness || item.modelId !== modelId), ...(favorite ? [{ harness, modelId }] : [])];
+      return { favorites: this.modelFavorites };
+    }
     if (path === 'harness.authPost') return {binary:{installed:true},hasSubscription:true,identity:{email:'sam@example.com'}};
     if (path === 'email.accounts') return [{ id: 'gallery-gmail', provider: 'google', label: 'sam@example.com' }, { id: 'gallery-outlook', provider: 'microsoft', label: 'sam@work.example.com' }];
     if (path === 'email.get') return { id: DRAFT_ID, sessionId: CHAT_ID, draft: this.email };

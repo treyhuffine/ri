@@ -82,10 +82,29 @@ export function pickerSections(
   ].filter(section => section.rows.length > 0);
 }
 
-/** Search covers every model you can run, yours first when two match equally well. */
-export function searchRows(rows: readonly PickerRow[], favorites: readonly ModelFavorite[]): PickerRow[] {
+const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * Search covers every model you can run. Each word typed has to appear in the
+ * name, provider, company or id, with spaces and dashes left out, so "gpt5"
+ * finds GPT-5.5 and "sol codex" finds 6.1 Sol. Names that start with what was
+ * typed come first, and yours come before the rest when two match equally well.
+ */
+export function searchRows(rows: readonly PickerRow[], favorites: readonly ModelFavorite[], search: string): PickerRow[] {
   const quick = pickerSections(rows, favorites, 'quick').flatMap(section => section.rows);
   const seen = new Set(quick.map(rowKey));
   const rest = rows.filter(row => runnable(row) && !seen.has(rowKey(row)));
-  return [...quick, ...rest.filter(row => row.listed), ...rest.filter(row => !row.listed)];
+  const words = search.split(/\s+/).map(plain).filter(Boolean);
+  const typed = words.join('');
+  const score = ({ harness, model }: PickerRow) => {
+    const name = plain(model.label);
+    const all = [name, ...[findProvider(harness)?.name, model.providerName, model.id].map(text => plain(text ?? ''))];
+    if (!words.every(word => all.some(text => text.includes(word)))) return 0;
+    return name.startsWith(typed) ? 3 : words.every(word => name.includes(word)) ? 2 : 1;
+  };
+  return [...quick, ...rest.filter(row => row.listed), ...rest.filter(row => !row.listed)]
+    .map(row => ({ row, score: score(row) }))
+    .filter(match => match.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map(match => match.row);
 }
