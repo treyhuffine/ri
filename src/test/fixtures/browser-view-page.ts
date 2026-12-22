@@ -40,7 +40,7 @@ const APP = `
 export interface BrowserViewPage {
   home: TestHome;
   /** Open the view, on a computer or on a phone. */
-  open: (options?: { profile?: string; agent?: string; dark?: boolean; path?: string } & BrowserContextOptions) => Promise<Page>;
+  open: (options?: { profile?: string; agent?: string; dark?: boolean; path?: string; before?: (page: Page) => Promise<void> } & BrowserContextOptions) => Promise<Page>;
   /** The page the view is showing, in the browser it's really in. */
   remote: (profile: string) => Promise<Page>;
   /** What the view's own page complained about. */
@@ -106,11 +106,12 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
   const complaints: string[] = [];
   return {
     home, complaints, drop: network.drop,
-    async open({ profile, agent, dark, ...context } = {}) {
+    async open({ profile, agent, dark, before, ...context } = {}) {
       const page = testTimeouts(await (await browser.newContext({ viewport: { width: 960, height: 700 }, ...context })).newPage(), 12_000);
       await page.context().addCookies([{ name: SESSION_COOKIE_NAME, value: token, url: address }]);
       page.on('console', message => { if (message.type() === 'error') complaints.push(message.text()); });
       page.on('pageerror', error => complaints.push(String(error)));
+      await before?.(page);
       if (profile) profiles.add(profile);
       if (agent) profiles.add(`ws-${agent}`);
       await page.goto(`${address}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }) })}`);

@@ -874,6 +874,11 @@ export function browserViewHistory(target: BrowserViewTarget, query?: string, li
   return listBrowserHistory(browserFor(target).profile, query, limit);
 }
 
+export async function clearBrowserViewHistory(target: BrowserViewTarget): Promise<{ cleared: true }> {
+  await clearBrowserHistory(browserFor(target).profile);
+  return { cleared: true };
+}
+
 export function browserViewBrowsers(): Array<BrowserIdentity & { mine: boolean }> {
   return listBrowserIdentities().map((identity, index) => ({ ...identity, mine: index === 0 }));
 }

@@ -1,4 +1,5 @@
 import { historyMenuItems } from './history-menu';
+import { createBrowserPane } from './browser-pane';
 import { helpMenu } from './help-menu';
 import { app, BrowserWindow, dialog, type BaseWindow, ipcMain, Menu, nativeImage, nativeTheme, Notification, session, shell, screen, clipboard, globalShortcut, webContents } from 'electron';
 import { fork, execFile, type ChildProcess } from 'node:child_process';
@@ -216,13 +217,24 @@ const localSurface = createLocalWindow({
   onShow: () => { if (window) findBars.close(window); if (quitting) localSurface.close(); else sendLocalTheme(); },
   onError: error => { if (!quitting) dialog.showErrorBox('Desktop settings', error.message); },
 });
+/** The person's own browser: real pages in this window, on this computer (desktop/browser-pane.ts). */
+const browserPane = createBrowserPane({
+  window: () => window,
+  directory: path.join(profile, 'browser'),
+  downloads: () => app.getPath('downloads'),
+  tell: event => { viewerContents()?.send('desktop:browser', event); },
+  find: () => { if (window) void findBars.open(window); },
+  moved: () => { if (window) findBars.close(window, 'clearSelection'); },
+  visited: () => {},
+});
 // Find in page searches the app, or a team's page in its own window, never the
 // local settings or startup page covering the app.
 const findBars = createFindBars({
   target: win => {
     if (win !== window) return win.webContents;
-    return appOrigin && !localSurface.isPresented() ? win.webContents : undefined;
+    return appOrigin && !localSurface.isPresented() ? browserPane.page() ?? win.webContents : undefined;
   },
+  area: win => (win === window ? browserPane.bounds() ?? undefined : undefined),
   page: localStyleOptions,
 });
 function findWindow(focused: BaseWindow | undefined) {
@@ -908,6 +920,7 @@ async function quit(skipGuard = false) {
       // The page's last requests reach the session's hooks after the window is gone.
       // Chromium's defaults handle them from here.
       ['release the viewer session', () => configureViewerSession(undefined)],
+      ['close the browser', () => browserPane.close()],
       ['close the local page', () => localSurface.close()],
       // Keep the native window alive until the helper exits. On macOS, destroying
       // the last window during app.quit can suspend delivery of child exit events.
@@ -1152,6 +1165,8 @@ function activateViewerMonitors(ready: BackendReady, revealViewer: boolean) {
     showAppWindow();
     void navigateSafely(resultLocation(ready.origin, result));
   }, cursor);
+  // This installation's own Home, or the one it's paired with.
+  browserPane.connect(ready.homeId ?? 'local');
   for (const raw of pendingLinks.splice(0)) void handleDeepLink(raw);
   if (!localViewer) updateActivity({ connection: 'connected' });
   // A login launch stays in the menu bar. A visible setup/recovery window
@@ -1222,6 +1237,10 @@ async function start() {
   ipcMain.handle('desktop:device-settings', (event, raw: unknown) => {
     if (!trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id, mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin })) throw new Error('Untrusted window');
     return viewerDeviceSettings(raw);
+  });
+  ipcMain.handle('desktop:browser', (event, raw: unknown) => {
+    if (!trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id, mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin })) throw new Error('Untrusted window');
+    return browserPane.handle(raw);
   });
   ipcMain.handle('desktop:settings', (event, raw: unknown) => {
     if (!localViewer) throw new Error('Use Ri on this device in the application menu to change local settings.');
@@ -1328,12 +1347,18 @@ async function start() {
       next: focused => { const win = findWindow(focused); if (win) void findBars.step(win, true); },
       previous: focused => { const win = findWindow(focused); if (win) void findBars.step(win, false); },
     }),
-    { label: 'View', submenu: [...historyMenuItems(), { type: 'separator' }, { role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
+    { label: 'View', submenu: [...historyMenuItems((direction, focused) => { if (focused !== window || !browserPane.engaged()) return false; browserPane.act(direction); return true; }), { type: 'separator' }, { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: (_item, focused) => {
+      if (focused === window && browserPane.engaged()) browserPane.act('reload'); else (focused as BrowserWindow | undefined)?.webContents?.reload();
+    } }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Window', role: 'windowMenu', submenu: [
       { role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, commands.show,
       // Teams open in windows of their own (desktop/team-window.ts).
       ...teamMenuItems(),
-      { ...commands.hide, accelerator: 'CmdOrCtrl+W', click: (_item, focused) => (focused ?? BrowserWindow.getFocusedWindow() ?? window)?.close() },
+      { ...commands.hide, accelerator: 'CmdOrCtrl+W', click: (_item, focused) => {
+        const front = focused ?? BrowserWindow.getFocusedWindow() ?? window;
+        // While they're in the browser it closes the tab, as it does in any browser.
+        if (front === window && browserPane.engaged()) browserPane.act('close-tab'); else front?.close();
+      } },
       ...(process.platform === 'darwin' ? [{ type: 'separator' as const }, { role: 'front' as const }] : []),
     ] },
     { label: 'Tools', submenu: [

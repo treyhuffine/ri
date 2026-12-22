@@ -4,10 +4,10 @@ import { isTeamAuthority } from '@/lib/home/authority';
 import { router, viewerProcedure } from '@/lib/trpc/init';
 import {
   browserViewerAckSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema,
-  browserViewerInputSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema,
+  browserViewerInputSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema, browserViewTargetSchema,
 } from './viewer-contract';
 import {
-  acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, copyFromBrowser, muteBrowserView, openBrowserList, openBrowserRequest,
+  acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, clearBrowserViewHistory, copyFromBrowser, muteBrowserView, openBrowserList, openBrowserRequest,
   readBrowserSpots, resizeBrowserView, runBrowserCommand, sendBrowserInput, streamBrowserView, uploadToBrowser,
 } from './viewer-service';
 
@@ -49,5 +49,6 @@ export const browserViewRouter = router({
   upload: personal.input(browserViewerUploadSchema).mutation(({ input, ctx }) => run(() => uploadToBrowser(input.viewerId, ctx.key!.apiKeyId, input))),
   browsers: personal.query(() => run(browserViewBrowsers)),
   history: personal.input(browserViewHistorySchema).query(({ input }) => run(() => browserViewHistory(input, input.query, input.limit))),
+  clearHistory: personal.input(browserViewTargetSchema).mutation(({ input }) => run(() => clearBrowserViewHistory(input))),
   openRequest: personal.input(browserViewRequestSchema).mutation(({ input }) => run(() => openBrowserRequest(input.eventId))),
 });

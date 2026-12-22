@@ -1,0 +1,66 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiErrorText } from '@/lib/api/client';
+import type { BrowserViewCommand, BrowserViewState } from '@/lib/browser/viewer-contract';
+import type { DesktopBrowserAction, DesktopBrowserAsk, DesktopBrowserState } from '@/lib/client/desktop-browser';
+import { browserTRPCClient } from '@/lib/trpc/client';
+import type { BrowserHandle } from './use-browser-view';
+
+/** The person's own browser, made of real pages in the desktop app's window. Not a profile on the Home. */
+export const HERE = '@here';
+
+/** Only the desktop app has one, and only from the version that can. */
+export const hasNativeBrowser = () => typeof window !== 'undefined' && !!window.riDesktop?.browser;
+
+export interface NativeBrowserHandle extends BrowserHandle {
+  failure: DesktopBrowserState['failure'];
+  ask: DesktopBrowserAsk | null;
+  zoom: number;
+  /** What the site in front may use on this computer. */
+  allowed: string[];
+  act: (action: DesktopBrowserAction) => Promise<unknown>;
+}
+
+export function useNativeBrowser({ onAddress, onError }: { onAddress: () => void; onError: (message: string) => void }): NativeBrowserHandle {
+  const [state, setState] = useState<DesktopBrowserState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const latest = useRef({ onAddress, onError });
+  useEffect(() => { latest.current = { onAddress, onError }; });
+
+  const act = useCallback(async (action: DesktopBrowserAction) => {
+    const answer = await window.riDesktop!.browser!.act(action);
+    const wrong = answer && typeof answer === 'object' && 'error' in answer ? String(answer.error) : null;
+    if (wrong) latest.current.onError(wrong);
+    return wrong ? null : answer;
+  }, []);
+  const open = useCallback(() => {
+    void act({ type: 'open' }).then(state => { setState(state as DesktopBrowserState); setError(null); }, cause => setError(apiErrorText(cause)));
+  }, [act]);
+  useEffect(() => {
+    const stop = window.riDesktop!.browser!.onEvent(event => {
+      if (event.type === 'state') setState(event.state);
+      else if (event.type === 'address') latest.current.onAddress();
+    });
+    open();
+    return stop;
+  }, [open]);
+
+  const run = useCallback(async (command: BrowserViewCommand) => {
+    try {
+      // Where they've been is the same list on every device, so the Home keeps it.
+      if (command.kind === 'clear-history') { await browserTRPCClient.browserView.clearHistory.mutate({}); return await act({ type: 'run', command: { kind: 'clear-downloads' } }) === true; }
+      return await act({ type: 'run', command }) === true;
+    } catch (cause) { latest.current.onError(apiErrorText(cause)); return false; }
+  }, [act]);
+  const mute = useCallback((muted: boolean) => { void act({ type: 'mute', muted }); }, [act]);
+
+  return useMemo(() => {
+    const view: BrowserViewState | null = state && {
+      profile: HERE, name: 'Your browser', tabs: state.tabs, activeTabId: state.activeTabId, canGoBack: state.canGoBack, canGoForward: state.canGoForward,
+      loading: state.loading, page: state.page, downloads: state.downloads, playing: state.playing, dialog: null, chooser: null,
+      control: { state: 'free', name: null, reason: null, waiting: false },
+    };
+    return { connection: state ? 'live' : 'connecting', state: view, error, run, muted: state?.muted ?? false, mute, open, failure: state?.failure ?? null, ask: state?.ask ?? null, zoom: state?.zoom ?? 1, allowed: state?.allowed ?? [], act };
+  }, [state, error, run, mute, open, act]);
+}

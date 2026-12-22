@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Keyboard, Layers, Loader2, Minus, Plus, RotateCw, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Keyboard, Layers, Loader2, Minus, Plus, RotateCw, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { ActionPrimitive } from '@/components/ui/button';
 import { Button } from '@/components/system/button';
@@ -12,14 +12,16 @@ import { MenuAction } from '@/components/system/menu-action';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/system/sheet';
 import { toast } from 'sonner';
 import { HOTKEYS } from '@/constants/commands';
-import { useBrowserView, type BrowserViewHandle } from '@/hooks/use-browser-view';
+import { useBrowserView, type BrowserHandle } from '@/hooks/use-browser-view';
+import { HERE, hasNativeBrowser, useNativeBrowser } from '@/hooks/use-native-browser';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import type { BrowserViewCommand, BrowserViewSize, BrowserViewTarget } from '@/lib/browser/viewer-contract';
 import { trpc } from '@/lib/trpc/client';
 import { BrowserAddress, shortUrl } from './browser-address';
-import { DownloadList, DownloadsButton, useDownloadNews } from './browser-downloads';
+import { DownloadList, DownloadsButton, useDownloadNews, type LocalFile } from './browser-downloads';
 import { BrowserNotice } from './browser-notice';
 import { BrowserPage, type BrowserPageHandle } from './browser-page';
+import { NativePage } from './native-page';
 import { usePickedBrowser } from './show-browser';
 import { BrowserChoices, BrowserSwitcher, BrowserTabs, TabIcon, tabName, type BrowserChoice } from './browser-tabs';
 
@@ -30,9 +32,12 @@ const PHONE = 600;
 const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2];
 
 /**
- * A browser that runs on the Home, with its own sign-ins: the person's, or
- * the one an agent works in. The same view beside a chat, on an agent's page,
- * on Home and on a phone.
+ * A browser, the person's or the one an agent works in. The same view beside a
+ * chat, on an agent's page, on Home and on a phone.
+ *
+ * An agent's runs on the Home and is watched as a picture, and so is the
+ * person's own on a phone or the web. In the desktop app theirs is made of
+ * real pages in the window, signed in to the same sites.
  */
 export function BrowserView({ workspaceId, profile }: BrowserViewTarget) {
   const team = useOptionalHomeContext()?.home.kind === 'team';
@@ -51,17 +56,25 @@ function Beside({ workspaceId }: { workspaceId?: string }) {
   return <Browser key={picked ?? ''} target={picked ? { profile: picked } : { workspaceId }} pick={pick} />;
 }
 
-function Browser({ target, pick }: { target: BrowserViewTarget; pick: (profile: string) => void }) {
+interface BrowserProps { target: BrowserViewTarget; pick: (profile: string) => void }
+
+function Browser({ target, pick }: BrowserProps) {
+  const native = useSyncExternalStore(never, hasNativeBrowser, () => null);
+  // Until it's known, neither. The other one would start a browser nobody asked for.
+  if (native === null) return null;
+  const own = target.profile ? target.profile === HERE : !target.workspaceId;
+  return native && own ? <NativeBrowser pick={pick} /> : <StreamedBrowser target={target} pick={pick} />;
+}
+const never = () => () => {};
+
+/** Browsing on the Home, seen as pictures of its pages. */
+function StreamedBrowser({ target, pick }: BrowserProps) {
   const touch = useTouchFirst();
   const page = useRef<BrowserPageHandle>(null);
-  const [frameRef, frame] = useSpace();
   const [spaceRef, space] = useSpace();
   const [typing, setTyping] = useState(false);
   const [zoom, setZoom] = useState(1);
-  const [editing, setEditing] = useState(false);
   const [nudge, setNudge] = useState(0);
-  const phone = touch && frame !== null && frame.width < PHONE;
-
   const size = useSettledSize(space, zoom, touch && typing);
   const view = useBrowserView({
     target, size,
@@ -69,35 +82,101 @@ function Browser({ target, pick }: { target: BrowserViewTarget; pick: (profile: 
     onRefused: useCallback(() => setNudge(count => count + 1), []),
     onError: useCallback((message: string) => { toast.error(message); }, []),
   });
-  const { state, connection } = view;
-  const [downloadsOpen, setDownloadsOpen] = useState(false);
-  useDownloadNews(state?.downloads, downloadsOpen);
-  const lost = useLasting(connection === 'lost', 1_200);
-  const watching = state?.control.state === 'agent';
+  const watching = view.state?.control.state === 'agent';
   const [wasWatching, setWasWatching] = useState(watching);
   if (wasWatching !== watching) { setWasWatching(watching); setNudge(0); }
 
-  const { data: browsers = [] } = useQuery(trpc.browserView.browsers.queryOptions());
+  const focusPage = () => page.current?.focus();
+  const canPaste = typeof navigator !== 'undefined' && !!navigator.clipboard?.readText;
+  const paste = () => {
+    void navigator.clipboard.readText().then(text => { if (text) view.send({ kind: 'text', text: text.slice(0, 100_000) }); }, () => { toast.error('Ri isn\'t allowed to read the clipboard here.'); });
+    if (!touch) focusPage();
+  };
+  return (
+    <BrowserFrame view={view} target={target} pick={pick} touch={touch} zoom={zoom} setZoom={setZoom} nudge={nudge} spaceRef={spaceRef} focusPage={focusPage} paste={canPaste ? paste : undefined}>
+      {({ blank, edit, children }) => <BrowserPage ref={page} view={view} space={space} zoom={zoom} touch={touch} blank={blank} onAddress={edit} onTyping={setTyping}>{children}</BrowserPage>}
+    </BrowserFrame>
+  );
+}
+
+/** Browsing on this computer, in real pages the desktop app puts in the space. */
+function NativeBrowser({ pick }: { pick: (profile: string) => void }) {
+  const touch = useTouchFirst();
+  const editor = useRef<() => void>(() => {});
+  const view = useNativeBrowser({
+    onAddress: useCallback(() => editor.current(), []),
+    onError: useCallback((message: string) => { toast.error(message); }, []),
+  });
+  const { act, failure, allowed } = view;
+  const local = useCallback<LocalFile>((id, show) => { void act({ type: 'download', id, show }); }, [act]);
+  return (
+    <BrowserFrame view={view} target={OWN} pick={pick} touch={touch} zoom={view.zoom} setZoom={zoom => void act({ type: 'zoom', zoom })} nudge={0} focusPage={() => void act({ type: 'focus' })} local={local}
+      stopAllowing={allowed.length ? { what: allowed.join(' and '), run: () => void act({ type: 'forget-site' }) } : undefined}>
+      {({ blank, edit, children }) => {
+        editor.current = edit;
+        return (
+          <NativePage view={view} hidden={blank || !!failure || view.state?.page === 'crashed' || !view.state}>
+            {failure && <Cover title={failure.title} detail={failure.detail} action={<Button size="md" onClick={() => void view.run({ kind: 'reload' })}>Try again</Button>} />}
+            {children}
+          </NativePage>
+        );
+      }}
+    </BrowserFrame>
+  );
+}
+/** Whose history the address field offers. Everywhere they browse adds to the same one. */
+const OWN: BrowserViewTarget = {};
+
+interface FrameProps extends BrowserProps {
+  view: BrowserHandle;
+  touch: boolean;
+  zoom: number;
+  setZoom: (zoom: number) => void;
+  /** Changes each time they click a page an agent has. */
+  nudge: number;
+  spaceRef?: React.Ref<HTMLDivElement>;
+  focusPage: () => void;
+  /** Only for a page that can't be pasted into directly. */
+  paste?: () => void;
+  local?: LocalFile;
+  stopAllowing?: { what: string; run: () => void };
+  /** The page, with what's drawn over it. `edit` opens the address field. */
+  children: (page: { blank: boolean; edit: () => void; children: React.ReactNode }) => React.ReactNode;
+}
+
+/** Everything around a page: tabs, the address, downloads, and who has it. */
+function BrowserFrame({ view, target, pick, touch, zoom, setZoom, nudge, spaceRef, focusPage, paste, local, stopAllowing, children }: FrameProps) {
+  const [frameRef, frame] = useSpace();
+  const [editing, setEditing] = useState(false);
+  const phone = touch && frame !== null && frame.width < PHONE;
+  const { state, connection } = view;
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
+  useDownloadNews(state?.downloads, downloadsOpen, local);
+  const lost = useLasting(connection === 'lost', 1_200);
+
+  const { data: onHome = [] } = useQuery(trpc.browserView.browsers.queryOptions());
+  const browsers = useMemo(() => browserChoices(onHome), [onHome]);
+  const name = browsers.find(({ profile }) => profile === state?.profile)?.name ?? state?.name ?? '';
   const tab = state?.tabs.find(tab => tab.id === state.activeTabId);
   const blank = !!tab && !tab.url;
   const run = useCallback((command: BrowserViewCommand) => void view.run(command), [view]);
   const go = (address: string) => {
     run({ kind: 'go', address });
-    if (!touch) page.current?.focus();
+    if (!touch) focusPage();
   };
   const newTab = () => { void view.run({ kind: 'new-tab' }).then(opened => { if (opened && !phone) setEditing(true); }); };
-  const browser: BrowserControls = { view, run, go, newTab, target, browsers, pick, zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage: () => page.current?.focus() };
+  const browser: BrowserControls = { view, name, run, go, newTab, target, browsers, pick, zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing };
 
   const notice = connection === 'closed' ? null : <BrowserNotice state={state} lost={lost} nudge={nudge} run={run} />;
   return (
-    <section ref={frameRef} aria-label={state ? `Browser: ${state.name}` : 'Browser'} className="ri-browser relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
+    <section ref={frameRef} aria-label={state ? `Browser: ${name}` : 'Browser'} className="ri-browser relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
       {!phone && <Toolbar {...browser} wide={(frame?.width ?? 0) >= WIDE} touch={touch} />}
       <div ref={spaceRef} className="relative flex min-h-0 flex-1">
-        <BrowserPage ref={page} view={view} space={space} zoom={zoom} touch={touch} blank={blank} onAddress={() => setEditing(true)} onTyping={setTyping}>
-          {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={state!.name} />}
+        {children({ blank, edit: () => setEditing(true), children: <>
+          {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={name} />}
           <PageCover view={view} />
           {!phone && <div data-over-page className="pointer-events-none absolute inset-x-3 bottom-4 z-10 flex justify-center">{notice}</div>}
-        </BrowserPage>
+        </> })}
       </div>
       {/* On a phone it could cover the page's own button, which often sits right there. */}
       {phone && <div className="flex shrink-0 justify-center px-3 not-empty:py-2">{notice}</div>}
@@ -106,8 +185,15 @@ function Browser({ target, pick }: { target: BrowserViewTarget; pick: (profile: 
   );
 }
 
+/** In the desktop app theirs is on this computer. The one on the Home is where Ri's main chat browses, signed in as them. */
+function browserChoices(onHome: Array<BrowserChoice & { mine: boolean }>): BrowserChoice[] {
+  if (!hasNativeBrowser()) return onHome;
+  return [{ profile: HERE, name: 'Your browser' }, ...onHome.map(({ profile, name, mine }) => ({ profile, name: mine ? 'Main chat' : name }))];
+}
+
 interface BrowserControls {
-  view: BrowserViewHandle;
+  view: BrowserHandle;
+  name: string;
   run: (command: BrowserViewCommand) => void;
   go: (address: string) => void;
   newTab: () => void;
@@ -122,34 +208,37 @@ interface BrowserControls {
   setDownloadsOpen: (open: boolean) => void;
   url: string;
   focusPage: () => void;
+  paste?: () => void;
+  local?: LocalFile;
+  stopAllowing?: { what: string; run: () => void };
 }
 
 // ── A computer: tabs, then the address ──────────────────────────────────────
 
 function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean; touch: boolean }) {
-  const { view: { state }, run, go, newTab, target, browsers, pick, editing, setEditing, url } = browser;
+  const { view: { state }, name, run, go, newTab, target, browsers, pick, editing, setEditing, url } = browser;
   return (
     <header className="shrink-0">
       <BrowserTabs state={state} run={run} onNewTab={newTab}>
-        {wide && state && <BrowserSwitcher name={state.name} profile={state.profile} browsers={browsers} onPick={pick} />}
+        {wide && state && <BrowserSwitcher name={name} profile={state.profile} browsers={browsers} onPick={pick} />}
       </BrowserTabs>
       <div className="ri-browser-row relative border-b border-border pb-1">
         <div className="flex shrink-0 items-center gap-0.5">
-          <IconButton label="Back" shortcut={HOTKEYS.navigateBack.label} disabled={!state?.canGoBack} onClick={() => run({ kind: 'back' })}><ArrowLeft /></IconButton>
-          <IconButton label="Forward" shortcut={HOTKEYS.navigateForward.label} disabled={!state?.canGoForward} onClick={() => run({ kind: 'forward' })}><ArrowRight /></IconButton>
+          <IconButton label="Back" tipSide="top" shortcut={HOTKEYS.navigateBack.label} disabled={!state?.canGoBack} onClick={() => run({ kind: 'back' })}><ArrowLeft /></IconButton>
+          <IconButton label="Forward" tipSide="top" shortcut={HOTKEYS.navigateForward.label} disabled={!state?.canGoForward} onClick={() => run({ kind: 'forward' })}><ArrowRight /></IconButton>
           {state?.loading
-            ? <IconButton label="Stop loading" onClick={() => run({ kind: 'stop' })}><X /></IconButton>
-            : <IconButton label="Reload" shortcut={HOTKEYS.browserReload.label} disabled={!url} onClick={() => run({ kind: 'reload' })}><RotateCw /></IconButton>}
+            ? <IconButton label="Stop loading" tipSide="top" onClick={() => run({ kind: 'stop' })}><X /></IconButton>
+            : <IconButton label="Reload" tipSide="top" shortcut={HOTKEYS.browserReload.label} disabled={!url} onClick={() => run({ kind: 'reload' })}><RotateCw /></IconButton>}
         </div>
         <div className="flex min-w-0 flex-1 justify-center">
           <BrowserAddress key={state?.activeTabId} url={url} target={target} touch={touch} editing={editing} onEditing={setEditing} onGo={go} />
         </div>
-        {state?.playing && <IconButton label={browser.view.muted ? 'Unmute' : 'Mute'} onClick={() => browser.view.mute(!browser.view.muted)}>{browser.view.muted ? <VolumeX /> : <Volume2 />}</IconButton>}
-        <DownloadsButton downloads={state?.downloads ?? []} run={run} open={browser.downloadsOpen} setOpen={browser.setDownloadsOpen} />
+        {state?.playing && <IconButton label={browser.view.muted ? 'Unmute' : 'Mute'} tipSide="top" onClick={() => browser.view.mute(!browser.view.muted)}>{browser.view.muted ? <VolumeX /> : <Volume2 />}</IconButton>}
+        <DownloadsButton downloads={state?.downloads ?? []} run={run} open={browser.downloadsOpen} setOpen={browser.setDownloadsOpen} local={browser.local} />
         <DropdownMenu>
-          <DropdownMenuTrigger asChild><IconButton label="More"><Ellipsis /></IconButton></DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild><IconButton label="More" tipSide="top"><Ellipsis /></IconButton></DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={event => event.preventDefault()}>
-            <MoreItems {...browser} touch={touch} />
+            <MoreItems {...browser} />
             {!wide && browsers.length > 1 && <><DropdownMenuSeparator /><DropdownMenuLabel>Browser</DropdownMenuLabel><BrowserChoices profile={state?.profile ?? null} browsers={browsers} onPick={pick} /></>}
           </DropdownMenuContent>
         </DropdownMenu>
@@ -159,13 +248,8 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
   );
 }
 
-function MoreItems({ view, run, zoom, setZoom, focusPage, touch }: BrowserControls & { touch: boolean }) {
+function MoreItems({ view, run, zoom, setZoom, paste, stopAllowing }: BrowserControls) {
   const at = ZOOMS.indexOf(zoom);
-  const canPaste = typeof navigator !== 'undefined' && !!navigator.clipboard?.readText;
-  const paste = () => {
-    void navigator.clipboard.readText().then(text => { if (text) view.send({ kind: 'text', text: text.slice(0, 100_000) }); }, () => { toast.error('Ri isn\'t allowed to read the clipboard here.'); });
-    if (!touch) focusPage();
-  };
   return (
     <>
       <div className="flex items-center gap-1 py-1 pr-1 pl-2 text-[13px]" role="group" aria-label="Zoom">
@@ -175,7 +259,8 @@ function MoreItems({ view, run, zoom, setZoom, focusPage, touch }: BrowserContro
         <IconButton label="Bigger" disabled={at >= ZOOMS.length - 1} onClick={() => setZoom(ZOOMS[at + 1])}><Plus /></IconButton>
       </div>
       <DropdownMenuSeparator />
-      {canPaste && <MenuAction kind="menu" leading={<ClipboardPaste size={14} />} label="Paste into the page" disabled={!view.state} onSelect={paste} />}
+      {paste && <MenuAction kind="menu" leading={<ClipboardPaste size={14} />} label="Paste into the page" disabled={!view.state} onSelect={paste} />}
+      {stopAllowing && <MenuAction kind="menu" leading={<Ban size={14} />} label={`Stop allowing the ${stopAllowing.what}`} onSelect={stopAllowing.run} />}
       <MenuAction kind="menu" leading={<Trash2 size={14} />} label="Clear browsing history" disabled={!view.state}
         onSelect={() => { run({ kind: 'clear-history' }); toast.success('Browsing history cleared. Your sign-ins stay.'); }} />
     </>
@@ -207,7 +292,7 @@ function PhoneBar(browser: BrowserControls) {
             {state?.playing && <MenuAction kind="menu" size="touch" leading={view.muted ? <Volume2 size={16} /> : <VolumeX size={16} />} label={view.muted ? 'Unmute' : 'Mute'} onSelect={() => view.mute(!view.muted)} />}
             {downloads.length > 0 && <MenuAction kind="menu" size="touch" leading={<Download size={16} />} label="Downloads" onSelect={() => setDownloadsOpen(true)} />}
             <DropdownMenuSeparator />
-            <MoreItems {...browser} touch />
+            <MoreItems {...browser} />
           </DropdownMenuContent>
         </DropdownMenu>
         {state?.loading && <div className="ri-browser-progress top-0 bottom-auto" aria-hidden />}
@@ -279,7 +364,7 @@ function StartPage({ target, name, onGo }: { target: BrowserViewTarget; name: st
   );
 }
 
-function PageCover({ view: { connection, state, error, open, run } }: { view: BrowserViewHandle }) {
+function PageCover({ view: { connection, state, error, open, run } }: { view: BrowserHandle }) {
   const slow = useLasting(connection === 'connecting' && !state, 400);
   if (connection === 'closed') return <Cover title="The browser is closed" detail="Its tabs and sign-ins are kept." action={<Button variant="primary" size="md" onClick={open}>Open it again</Button>} />;
   if (!state) {

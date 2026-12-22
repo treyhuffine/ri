@@ -21,26 +21,30 @@ const readMuted = () => { try { return localStorage.getItem(MUTED_KEY) === 'true
 const RECONNECT_MS = 15_000;
 const RETRY_MS = [500, 1_000, 2_000, 5_000];
 
-export interface BrowserViewHandle {
+/** What every browser can do, whether it's a picture from the Home or real pages in the desktop app's window. */
+export interface BrowserHandle {
   connection: BrowserConnection;
   state: BrowserViewState | null;
   error: string | null;
-  /** Send input to the page in front. */
-  send: (...events: BrowserViewInput[]) => void;
   /** Run a toolbar command. False when an agent has the page. */
   run: (command: BrowserViewCommand) => Promise<boolean>;
+  /** This device plays what the page plays, unless they'd rather it didn't. */
+  muted: boolean;
+  mute: (muted: boolean) => void;
+  open: () => void;
+}
+
+export interface BrowserViewHandle extends BrowserHandle {
+  /** Send input to the page in front. */
+  send: (...events: BrowserViewInput[]) => void;
   capture: () => Promise<BrowserViewCapture | null>;
   /** Where things are on the page, without a picture of it. */
   spots: () => Promise<BrowserViewSpot[] | null>;
   copy: (cut?: boolean) => Promise<string>;
   list: (x: number, y: number) => Promise<BrowserViewList | null>;
   choose: (x: number, y: number, index: number) => void;
-  /** This device plays what the page plays, unless they'd rather it didn't. */
-  muted: boolean;
-  mute: (muted: boolean) => void;
   /** Send files to the Home for the page, as a batch a command then gives it. */
   upload: (files: File[], progress: (done: number) => void, signal: AbortSignal) => Promise<string>;
-  open: () => void;
 }
 
 interface Options {

@@ -7,7 +7,8 @@ export function isBlankPage(url: string): boolean {
   return url === '' || url.startsWith('about:blank') || /^(chrome|brave|edge|vivaldi):\/\/(newtab|new-tab-page)/.test(url);
 }
 
-const search = (words: string) => `https://www.google.com/search?q=${encodeURIComponent(words)}`;
+/** Look for these words, even when they'd pass for an address. */
+export const searchAddress = (words: string) => `https://www.google.com/search?q=${encodeURIComponent(words)}`;
 
 /**
  * A web address, or a search for anything else. A person may open what runs on
@@ -25,12 +26,12 @@ export function browserAddress(input: string): string {
     if (scheme[2] || ['javascript', 'data', 'file', 'about', 'blob', 'view-source'].includes(name)) {
       throw new ActionError('unsupported', 'Only web addresses open here.');
     }
-    return search(value);
+    return searchAddress(value);
   }
-  if (/\s/.test(value)) return search(value);
+  if (/\s/.test(value)) return searchAddress(value);
   const host = value.split(/[/?#]/)[0].replace(/:\d+$/, '');
   const local = isBlockedHost(host);
-  if (!local && !/^[^.]+(\.[^.]+)+\.?$/.test(host)) return search(value);
+  if (!local && !/^[^.]+(\.[^.]+)+\.?$/.test(host)) return searchAddress(value);
   const address = `${local ? 'http' : 'https'}://${value}`;
-  return URL.canParse(address) ? new URL(address).href : search(value);
+  return URL.canParse(address) ? new URL(address).href : searchAddress(value);
 }

@@ -53,7 +53,8 @@ export async function listenToPage(page: Page, source: string, heard: (sound: So
   const stop = () => {
     if (over) return;
     over = true;
-    void release(cdp).finally(() => cdp.detach().catch(() => {}));
+    // The page may be gone already, and its capture with it.
+    void release(cdp).catch(() => {}).finally(() => cdp.detach().catch(() => {}));
   };
   const end = () => { if (!over) { stop(); ended(); } };
   try {

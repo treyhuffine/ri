@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { observeDesktopTheme } from './appearance-observer';
+import type { DesktopBrowserAction, DesktopBrowserEvent } from '../src/lib/client/desktop-browser';
 import type { DesktopConnectionAction, DesktopConnectionState } from '../src/lib/connection/desktop-contract';
 
 // No Node, filesystem, arbitrary IPC, or credentials cross this bridge.
@@ -17,6 +18,15 @@ if (process.isMainFrame) {
     openNotificationSettings: (): Promise<void> => ipcRenderer.invoke('desktop:notification-settings'),
     connection: (action: DesktopConnectionAction): Promise<DesktopConnectionState> => ipcRenderer.invoke('desktop:connection', action),
     deviceSettings: (action: unknown) => ipcRenderer.invoke('desktop:device-settings', action),
+    // The person's own browser, whose pages the main process owns. Its cookies and passwords never cross this bridge.
+    browser: {
+      act: (action: DesktopBrowserAction): Promise<unknown> => ipcRenderer.invoke('desktop:browser', action),
+      onEvent: (callback: (event: DesktopBrowserEvent) => void) => {
+        const listener = (_event: Electron.IpcRendererEvent, event: DesktopBrowserEvent) => callback(event);
+        ipcRenderer.on('desktop:browser', listener);
+        return () => { ipcRenderer.removeListener('desktop:browser', listener); };
+      },
+    },
     onOpenSettings: (callback: () => void) => {
       const listener = () => callback();
       ipcRenderer.on('desktop:open-settings', listener);
