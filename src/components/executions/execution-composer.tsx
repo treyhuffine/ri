@@ -55,14 +55,11 @@ import {
 } from '@/db/types';
 import {
   effortForModel,
-  explicitEffortForModel,
   explicitModelForProvider,
   explicitVariantForModel,
   type ProviderId,
 } from '@/lib/harness/options';
-import { writeProviderEffort } from '@/lib/executions/provider-effort';
-import { writeProviderSpeed } from '@/lib/executions/provider-speed';
-import { ComposerProviderMenu } from './composer-provider-menu';
+import { ComposerProviderMenu, type ChatModelChange } from './composer-provider-menu';
 import {
   ChatInputEditor,
   type ChatInputEditorHandle,
@@ -575,11 +572,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       pinnedModelOption,
       effort,
     );
-    const explicitEffort = explicitEffortForModel(
-      providerId ?? DEFAULT_HARNESS,
-      pinnedModelOption,
-      effort,
-    );
 
     const setPermissionMode = useCallback(
       (next: PermissionMode) => {
@@ -599,86 +591,16 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       setPermissionMode(supportedPermissionModes[nextIndex]!);
     }, [permissionMode, setPermissionMode, supportedPermissionModes]);
 
-    // The session PATCH also stores this provider-bound tuple as the user's
-    // next-chat preference on the server.
-    // The model menu passes the effort chosen on its effort screen. Without
-    // one, the chat's effort carries over, checked against the new model.
-    const setModel = (id: string, chosenEffort?: EffortLevel) => {
-      setModelMenuOpen(false);
-      if (!sessionId || isRunning) return;
-      if (id === explicitModel) return;
-      const nextModel = explicitModelForProvider(
-        providerId ?? DEFAULT_HARNESS,
-        id,
-        harnessModels,
-      );
-      const nextEffort = effortForModel(
-        providerId ?? DEFAULT_HARNESS,
-        nextModel,
-        chosenEffort ?? explicitEffort,
-      );
-      // An explicit pick, remembered for this provider like setEffort's.
-      if (chosenEffort && nextEffort) writeProviderEffort(providerId, nextEffort, storageScope);
-      if (!canChangeModel && onSwitchProvider && providerId) {
-        onSwitchProvider({
-          harness: providerId,
-          model: nextModel.id,
-          ...(explicitVariantForModel(nextModel, null) ? { variant: explicitVariantForModel(nextModel, null)! } : {}),
-          ...(nextEffort ? { effort: nextEffort } : {}),
-        }, editorRef.current?.snapshot() ?? null);
-        return;
-      }
-      updateSession.mutate({
-        id: sessionId,
-        model: nextModel.id,
-        // Only carry an effort when the target model actually has a
-        // reasoning-effort axis (Cursor, Orchestrators and non-reasoning
-        // OpenCode models resolve effort to null on the server).
-        ...(nextEffort ? { effort: nextEffort } : {}),
-      });
-    };
-
-    const setVariant = (variant: string) => {
-      setModelMenuOpen(false);
-      if (!sessionId || isRunning) return;
-      if (variant === explicitVariant) return;
-      if (!canChangeVariant && onSwitchProvider && providerId) {
-        onSwitchProvider({
-          harness: providerId,
-          model: explicitModel,
-          variant,
-          ...(resolvedEffort ? { effort: resolvedEffort } : {}),
-        }, editorRef.current?.snapshot() ?? null);
-        return;
-      }
-      updateSession.mutate({ id: sessionId, modelVariant: variant });
-    };
-
-    const setEffort = (level: EffortLevel) => {
-      setModelMenuOpen(false);
-      if (!sessionId || isRunning) return;
-      if (level === explicitEffort) return;
-      // An explicit pick, so it's worth remembering for this provider — both
-      // for later chats here and for the launcher.
-      writeProviderEffort(providerId, level, storageScope);
-      if (!canChangeEffort && onSwitchProvider && providerId) {
-        onSwitchProvider({
-          harness: providerId,
-          model: explicitModel,
-          ...(explicitVariant ? { variant: explicitVariant } : {}),
-          effort: level,
-        }, editorRef.current?.snapshot() ?? null);
-        return;
-      }
-      updateSession.mutate({ id: sessionId, effort: level });
-    };
-
-    const setSpeed = (tier: string) => {
-      setModelMenuOpen(false);
-      if (isRunning || selectionControlsDisabled) return;
-      updateSession.mutate({ id: sessionId, serviceTier: tier }, {
-        onSuccess: () => { if (providerId) writeProviderSpeed(providerId, tier, storageScope); },
-      });
+    // Model, effort, variant and speed go out together, so a chat never sits
+    // between two of them. Set until the Home has them, and false when it refused.
+    const modelChange = useRef<Promise<boolean> | null>(null);
+    const changeModel = (change: ChatModelChange) => {
+      if (!sessionId || Object.keys(change).length === 0) return;
+      const saving = updateSession.mutateAsync({ id: sessionId, ...change }).then(() => true, error => {
+        toast.error('Could not change the model', { description: apiErrorText(error) });
+        return false;
+      }).finally(() => { if (modelChange.current === saving) modelChange.current = null; });
+      modelChange.current = saving;
     };
 
     const handleSend = useCallback(
@@ -686,6 +608,17 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         override?: { text: string; attachments: Attachment[] },
         opts?: { viaVoice?: boolean; mode?: 'auto' | 'queue' | 'now'; sendAt?: string; repeat?: RepeatChoice },
       ) => {
+        // A new chat is taking over with this draft in its box.
+        if (sending || disabled || (switchingProvider && !override)) return;
+        // Clicking Send closes the model menu and saves its pick. The message
+        // waits for that, or it would run on the model just left. If the save
+        // fails the words stay in the box. Spoken ones aren't in it, so they go.
+        if (modelChange.current) {
+          setSending(true);
+          const saved = await modelChange.current;
+          setSending(false);
+          if (!saved && !override) return;
+        }
         const editor = editorRef.current;
         const out = override ??
           editor?.getMarkerOutput() ?? { text: '', attachments: [] };
@@ -697,7 +630,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         // While the chat works, the message waits in its queue unless it's
         // sent now (docs/message-queue.md). Sent now, Claude takes it at its
         // next step and Codex steers the turn with it.
-        if (!text || sending || disabled) return;
+        if (!text) return;
         // Block while any attached file is still uploading. The button is
         // already disabled in this state, but Enter / Cmd+Enter can race
         // the upload round-trip — read the editor synchronously so we
@@ -858,7 +791,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -939,7 +872,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       }
     }, [onStop, stopping]);
 
-    const canSend = hasContent && !sending && !disabled && !hasPendingUploads;
+    const canSend = hasContent && !sending && !disabled && !switchingProvider && !hasPendingUploads;
     const showVoiceButton = voice.isSupported;
     // From the mic until the words arrive (or fail, or are canceled): the
     // editor steps aside for the waveform, then the Transcribing label.
@@ -1252,32 +1185,30 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
                   <div className="flex-1" />
 
-                  {/* Model, effort and variant share one searchable menu. */}
+                  {/* Model, effort, variant and speed share one menu. */}
                   <ComposerProviderMenu
+                    // A pick belongs to the chat it was made in.
+                    key={sessionId}
                     size={touchFirst ? "touch" : "compact"}
                     open={modelMenuOpen}
                     onOpenChange={setModelMenuOpen}
                     currentProvider={providerId ?? DEFAULT_HARNESS}
                     model={explicitModel}
                     fallbackLabel={displayModelLabel}
-                    onSelectModel={setModel}
-                    onSwitchProvider={onSwitchProvider ? (next) => {
-                      onSwitchProvider(next, editorRef.current?.snapshot() ?? null);
-                    } : undefined}
-                    currentProviderOnly={!onSwitchProvider}
-                    canChangeModel={canChangeModel && !isRunning}
-                    canChangeEffort={canChangeEffort}
-                    running={Boolean(isRunning)}
-                    isEmpty={sessionEvents?.length === 0 && !isRunning && !sending}
-                    switching={switchingProvider}
-                    disabled={updateSession.isPending}
-                    selectionDisabled={selectionControlsDisabled}
                     variant={explicitVariant}
                     effort={resolvedEffort}
                     serviceTier={serviceTier}
-                    onSelectSpeed={setSpeed}
-                    onSelectEffort={setEffort}
-                    onSelectVariant={setVariant}
+                    onChange={changeModel}
+                    onSwitchProvider={onSwitchProvider ? (next) => {
+                      onSwitchProvider(next, editorRef.current?.snapshot() ?? null);
+                    } : undefined}
+                    canChangeModel={canChangeModel}
+                    canChangeEffort={canChangeEffort}
+                    canChangeVariant={canChangeVariant}
+                    running={Boolean(isRunning)}
+                    isEmpty={sessionEvents?.length === 0 && !isRunning && !sending}
+                    switching={switchingProvider}
+                    disabled={!sessionId || updateSession.isPending}
                   />
 
                   {sessionMeta.contextUsedFraction != null && (

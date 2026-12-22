@@ -82,14 +82,14 @@ so on the first send.
 
 | Where | What it gets |
 | --- | --- |
-| Composer model menu | Recent models and the current selection, search, an expander per provider including pins, Manage models opens Settings |
-| Launcher model control | Same compact menu, with no provider-switch confirmation |
+| Composer model menu | Under All and its provider, with the id beside the name, and in Favorites and Recent like any model |
+| Launcher model control | Same menu, with no provider-switch confirmation |
 | Settings default picker | Same, via `ModelList` |
 | Settings → Models | Pin input under the model search, unpin control on pinned rows |
-| Trigger model pill | Same compact menu and provider expansion, including pins |
+| Trigger model pill | Same menu, including pins |
 | Onboarding | Pins appear in the catalog grid |
 
-The composer and launcher share `ModelMenuContent` and `VisibleModelOptions`
+The composer and launcher share `HarnessModelPicker`
 (see [the combined menu](model-menu.md)). Settings' default selector retains
 `ModelList` (`src/components/settings/model-list.tsx`). `PinModelInput`
 (`src/components/settings/pin-model-input.tsx`) is the shared input.

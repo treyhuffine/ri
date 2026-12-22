@@ -63,3 +63,17 @@ it('reuses unchanged favorites when the picker reopens and reloads after an upda
   await act(async () => { await client.invalidateQueries({ queryKey: key }); await vi.advanceTimersByTimeAsync(1); });
   expect(latest.favorites).toEqual([{ harness: 'opencode', modelId: 'fresh' }]);
 });
+
+it('takes a second tap on a star while the first is saving, and sends them in order', async () => {
+  let finish!: (value: unknown) => void;
+  fakes.put.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValue({ favorites: [] });
+  await mount();
+  const model: ModelFavorite = { harness: 'codex', modelId: 'quick' };
+  await act(async () => latest.setFavorite({ ...model, favorite: true }));
+  await act(async () => latest.setFavorite({ ...model, favorite: false }));
+  expect(client.getQueryData(key)?.favorites).toEqual([]);
+  expect(fakes.put).toHaveBeenCalledTimes(1);
+  await act(async () => { finish({ favorites: [model] }); await vi.advanceTimersByTimeAsync(1); });
+  expect(fakes.put.mock.calls.map(([input]) => input.body.favorite)).toEqual([true, false]);
+  expect(client.getQueryData(key)?.favorites).toEqual([]);
+});

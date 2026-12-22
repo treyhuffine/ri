@@ -1088,7 +1088,8 @@ export function useUpdateSession() {
       serviceTier?: string | null;
       prNumber?: number | null;
     }) => sessionsApi.update(id, input),
-    onSuccess: (data) => {
+    onSuccess: (data, input) => {
+      if (input.model) void qc.invalidateQueries({ queryKey: trpc.harness.recentModelsGet.queryKey({}) });
       // `exact` matters here. Without it this prefix-matches every
       // `['session', id, …]` key, so renaming a chat or nudging the model
       // refetched the transcript, the file tree, the diff, the terminal
