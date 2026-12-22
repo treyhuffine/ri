@@ -110,18 +110,24 @@ async function screen(width: number, theme: string, changed: ChangedFile[] = two
   const edits: unknown[] = [];
   const errors: string[] = [];
   let pushed = false;
+  // What GitHub says about the pull request besides its code, and how it answers a submission.
+  const github: { status: Record<string, unknown>; answer: Promise<string | void> | null } = { status: {}, answer: null };
   page.on('pageerror', e => errors.push(e.message));
   await page.route('**/api/trpc/**', async route => {
     const url = new URL(route.request().url());
     const op = url.pathname.split('.').at(-1);
     const input = JSON.parse(url.searchParams.get('input') ?? '{}');
     const viewer = 'sam';
-    if (op === 'submit') submitted.push(route.request().postDataJSON());
+    if (op === 'submit') {
+      submitted.push(route.request().postDataJSON());
+      const refused = await github.answer;
+      if (refused) return route.fulfill({ status: 500, json: { error: { message: refused, code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } } });
+    }
     if (op === 'file') loaded.push(input.path);
     if (op === 'edit') edits.push(route.request().postDataJSON());
     const data = op === 'inbox' ? { viewer, authored: [3,4,5,6,7,8].map(pr), requested: [pr(1),pr(2)] } :
       op === 'pull' ? { viewer, pull: pushed ?
-        { ...pr(input.number), headSha: 'c'.repeat(40), title: 'Updated title' } : pr(input.number), chats: input.number === 1 ? [{
+        { ...pr(input.number), headSha: 'c'.repeat(40), title: 'Updated title' } : { ...pr(input.number), ...github.status }, chats: input.number === 1 ? [{
         sessionId: 'chat', type: 'execution', status: 'active', source: 'created', label: 'Keep the selected day',
         resultId: 'r1', resultTitle: 'Calendar handoff',
       }] : [] } :
@@ -143,9 +149,10 @@ async function screen(width: number, theme: string, changed: ChangedFile[] = two
     body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') }));
   await page.route('**/api/attachments/123.patch', route => route.fulfill({body:'diff --git a/task b/task\n+Saved local change'}));
   await page.goto(fixture.url + '/?' + theme);
-  return { page, submitted, edits, errors, loaded, push: async () => {
+  const refresh = () => page.evaluate(() => window.dispatchEvent(new Event('push')));
+  return { page, submitted, edits, errors, loaded, github, refresh, push: async () => {
     pushed = true;
-    await page.evaluate(() => window.dispatchEvent(new Event('push')));
+    await refresh();
   } };
 }
 
@@ -233,6 +240,131 @@ it('keeps a pending review bound to the version the person saw before a push', a
     await page.getByText('Updated title', { exact: true }).waitFor();
     await submit.click();
     await expect.poll(() => submitted).toMatchObject([{ action: 'REQUEST_CHANGES', headSha: 'a'.repeat(40) }]);
+  } finally { await page.close(); }
+});
+
+it('warns in the merge confirmation when checks or reviews change while it is open', async () => {
+  const { page, submitted, github, refresh, errors } = await screen(1280, 'light');
+  try {
+    github.status = { checks: 'SUCCESS', runs: [{ name: 'Tests', state: 'passed' }] };
+    await page.getByRole('button', { name: titles[1] }).click();
+    await page.getByRole('heading', { name: titles[1] }).waitFor();
+    await page.getByLabel('Passed').waitFor();
+    await page.getByRole('button', { name: 'Merge', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Merge' });
+    const merge = dialog.getByRole('button', { name: 'Merge', exact: true });
+    await merge.waitFor();
+    expect(await dialog.getByRole('status').count()).toBe(0);
+    github.status = { checks: 'FAILURE', decision: 'changes_requested', runs: [{ name: 'Tests', state: 'failed' }] };
+    await refresh();
+    await dialog.getByText('Some checks failed. A reviewer asked for changes.').waitFor();
+    if (process.env.REVIEW_SCREENSHOTS) await page.screenshot({ path: process.env.REVIEW_SCREENSHOTS + '/merge-warning.png' });
+    // Merging anyway is still the person's choice, and says what they were shown.
+    await merge.click();
+    await expect.poll(() => submitted).toMatchObject([{ action: 'MERGE', seen: ['failed', 'changes'] }]);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('shows what changed when the Home refuses a merge the person confirmed on an old status', async () => {
+  const { page, submitted, github } = await screen(1280, 'light');
+  try {
+    github.status = { checks: 'SUCCESS' };
+    await page.getByRole('button', { name: titles[1] }).click();
+    await page.getByRole('heading', { name: titles[1] }).waitFor();
+    await page.getByRole('button', { name: 'Merge', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Merge' });
+    github.status = { checks: 'FAILURE' };
+    github.answer = Promise.resolve('Some checks failed. That’s new since you opened this. Merge again if you still want to.');
+    await dialog.getByRole('button', { name: 'Merge', exact: true }).click();
+    await dialog.getByRole('alert').getByText('since you opened this', { exact: false }).waitFor();
+    await dialog.getByRole('status').getByText('Some checks failed.', { exact: false }).waitFor();
+    github.answer = null;
+    await dialog.getByRole('button', { name: 'Merge', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    expect(submitted).toMatchObject([{ seen: [] }, { seen: ['failed'] }]);
+  } finally { await page.close(); }
+});
+
+it('keeps a line comment on the version you picked the line in, even before you type', async () => {
+  const { page, submitted, push } = await screen(1280, 'light');
+  try {
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    await page.getByRole('region', { name: 'calendar.ts' }).getByRole('button', { name: 'Comment on new line 1' }).click();
+    const box = page.getByRole('textbox', { name: 'Line comment' });
+    await box.waitFor();
+    await push();
+    const warning = page.getByText('This pull request changed.', { exact: false });
+    await warning.waitFor();
+    await box.fill('Should this be Friday?');
+    const post = page.locator('form').filter({ has: box }).getByRole('button', { name: 'Post on GitHub' });
+    expect(await post.isDisabled()).toBe(true);
+    await page.getByRole('button', { name: 'Use current version' }).click();
+    // Accepting it stands, even after the words are cleared.
+    await box.fill('');
+    expect(await warning.count()).toBe(0);
+    await box.fill('Should this be Friday?');
+    await post.click();
+    await expect.poll(() => submitted).toMatchObject([{ action: 'LINE', headSha: 'c'.repeat(40) }]);
+  } finally { await page.close(); }
+});
+
+it('never offers a comment again while it is being posted, or once it has been', async () => {
+  const { page, submitted, github, errors } = await screen(1280, 'light');
+  const box = page.getByRole('textbox', { name: 'Comment on GitHub' });
+  const post = page.getByRole('button', { name: 'Post on GitHub' });
+  const visit = async (n: number) => {
+    await page.getByRole('button', { name: titles[n] }).click();
+    await page.getByRole('heading', { name: titles[n] }).waitFor();
+    await page.getByRole('tab', { name: 'Comments' }).click();
+    await box.waitFor();
+  };
+  try {
+    await visit(0);
+    for (const refused of ['GitHub could not be reached.', undefined]) {
+      let answer: (refused?: string) => void = () => {};
+      github.answer = new Promise(resolve => { answer = resolve; });
+      await box.fill('Looks good.');
+      await post.click();
+      await visit(1);
+      expect(await box.inputValue()).toBe('');
+      await visit(0);
+      // Still on its way, so there's nothing to press.
+      expect(await box.inputValue()).toBe('Looks good.');
+      expect(await box.isDisabled()).toBe(true);
+      expect(await page.getByRole('button', { name: 'Posting…' }).isDisabled()).toBe(true);
+      answer(refused);
+      if (refused) {
+        // It didn't go, so the words and the reason are both here.
+        await page.getByRole('alert').getByText(refused).waitFor();
+        expect(await box.inputValue()).toBe('Looks good.');
+        expect(await post.isEnabled()).toBe(true);
+      } else await expect.poll(() => box.inputValue()).toBe('');
+    }
+    expect(submitted.length).toBe(2);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 20_000);
+
+it('leaves the next line comment open when the one before it finishes posting', async () => {
+  const { page, submitted, github } = await screen(1280, 'light');
+  try {
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    const file = page.getByRole('region', { name: 'calendar.ts' });
+    const box = page.getByRole('textbox', { name: 'Line comment' });
+    let answer = () => {};
+    github.answer = new Promise(resolve => { answer = resolve; });
+    await file.getByRole('button', { name: 'Comment on new line 1' }).click();
+    await box.fill('First');
+    await page.locator('form').filter({ has: box }).getByRole('button', { name: 'Post on GitHub' }).click();
+    await expect.poll(() => submitted.length).toBe(1);
+    await file.getByRole('button', { name: 'Comment on old line 1' }).click();
+    await box.fill('Second, half writ');
+    const settled = page.waitForResponse(response => response.url().includes('codeReview.comments'));
+    answer();
+    await settled;
+    await page.waitForTimeout(200);
+    expect(await box.inputValue()).toBe('Second, half writ');
   } finally { await page.close(); }
 });
 

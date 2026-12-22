@@ -5,6 +5,7 @@ import { untraced } from '@/lib/utils/untraced';
 import { githubPullUrl } from '../remote';
 import { classifyRollupItem, mapReviewDecision } from '../pr-mergeable';
 import type { PullRequestRecord } from '@/db/types';
+import { outstanding, outstandingText, unseen, type Outstanding } from './outstanding';
 import type { PullSummary, PullDetails, PullGate, Section, ReviewAction, LineAnchor, DiscussionThread, PullEdit, PullOptions } from './types';
 
 const execute = promisify(execFile);
@@ -292,6 +293,8 @@ export interface ReviewInput extends Address {
   action: ReviewAction;
   body?: string;
   method?: PullDetails['mergeMethods'][number];
+  /** For a merge: what the person was warned about when they confirmed it. */
+  seen?: Outstanding[];
   anchor?: LineAnchor;
   replyTo?: number;
 }
@@ -329,6 +332,10 @@ export async function submitReview(input: ReviewInput) {
     if (summary.draft || !method || !details.mergeMethods.includes(method) || details.mergeable === 'CONFLICTING') {
       throw new Error('This pull request cannot be merged with that method.');
     }
+    // The commit can't change unseen, but its checks and reviews can. This read
+    // is newer than any the person confirmed on, and a merge is hard to undo.
+    const news = unseen(outstanding(summary), input.seen ?? []);
+    if (news.length) throw new Error(outstandingText(news) + ' That’s new since you opened this. Merge again if you still want to.');
     const result = JSON.parse(await gh(['api', '-X', 'PUT', endpoint(input) + '/merge', '-f', 'sha=' + headSha, '-f', 'merge_method=' + method]));
     if (!result.merged) throw new Error(result.message || 'GitHub could not merge this pull request.');
   } else {
