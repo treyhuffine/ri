@@ -4,9 +4,12 @@ The person and an agent see the same page. The person watches, signs in or makes
 
 ## What runs where
 
-The Home runs Chromium with a persistent profile, headless unless asked otherwise. The view gets pictures of the page and sends clicks and keys back. A phone never holds a site's cookies, and the browser's debugging port never leaves the Home.
+Two kinds of browser, and one screen for both.
 
-The desktop app shows the same pictures as everything else. It has no webview (`webviewTag: false`). A native view would need the sign-ins in Electron's own session, apart from the ones agents use, and would only work on the Home's computer. It's worth another look only if browsing becomes a place of its own in Ri.
+- **On the Home:** Chromium with a persistent profile per agent and one for the person, headless unless asked otherwise. The view gets pictures of the page and sends clicks and keys back. A phone never holds a site's cookies, and the browser's debugging port never leaves the Home. An agent's browser is always this kind, on every device, because it has to go on when a laptop sleeps.
+- **In the desktop app:** the person's own browser is real pages in the window (see "Pages in the desktop app"). It has sound, video, files and typing at full speed because nothing travels. Its sign-ins are the same ones (see "One set of sign-ins").
+
+In the desktop app the switcher lists "Your browser" (this computer), "Main chat" (the Home's `agent` profile, where the main chat browses signed in as the person) and each agent. Everywhere else "Your browser" is that Home profile, since there's no other.
 
 | Part | File |
 | --- | --- |
@@ -15,7 +18,11 @@ The desktop app shows the same pictures as everything else. It has no webview (`
 | Asking the person in, and telling the agent it's back | `hand-back.ts`, `request-events.ts`, `src/lib/sessions/wake.ts` |
 | Pictures, input, tabs, sizes | `viewer-service.ts`, `viewer-page.ts`, `viewer-keys.ts`, `viewer-icon.ts` |
 | Wire format and procedures | `viewer-contract.ts`, `viewer-router.ts` |
-| The screen | `src/components/browser/`, `src/hooks/use-browser-view.ts` |
+| Files, downloads and sound over the wire | `uploads.ts`, `downloads.ts`, `sound.ts` |
+| Shared sign-ins | `sign-ins/`, `src/app/api/browser/sign-ins/route.ts`, `desktop/browser-sign-ins.ts` |
+| Pages in the desktop app | `desktop/browser-pane.ts`, `src/lib/client/desktop-browser.ts` |
+| Links from other apps | `desktop/outside-links.ts`, `desktop/default-browser.ts` |
+| The screen | `src/components/browser/`, `src/hooks/use-browser-view.ts`, `src/hooks/use-native-browser.ts` |
 | The card in a chat | `src/components/chat-ui/approvals/browser-request-card.tsx` |
 
 ## Whose browser
@@ -54,6 +61,7 @@ Two kinds. While things move, Chromium's screencast sends JPEGs at CSS resolutio
 - The screen acknowledges what it has drawn. One to three pictures are on their way at a time, by the round trip, and a newer one replaces one that's still waiting. A slow phone skips pictures and never holds anyone else up.
 - Only the parts that changed are replaced, so typing a letter doesn't blur the rest of the page. A blinking caret is remembered and doesn't keep asking for sharp pictures.
 - Chromium enlarges the page while it takes a sharp picture. Pictures from meanwhile are dropped, only one is taken at a time, and the size is set again afterwards. Two at once used to leave the page at the wrong size. A click would land somewhere else too, so clicks wait for the picture, a picture waits for a click already on its way and for an agent's step, and a step waits for a picture.
+- Chromium's own bars resize the window now and then, mostly just after it starts. A picture of the wrong size is dropped and another one asked for, or the view would keep showing an older page until something moved.
 - The page is laid out for the screen last used. An agent that needs a desktop's page gets it back before its next step, and a small screen then shows it scaled down.
 
 Pictures are never written anywhere: not the transcript, the database or the audit log.
@@ -69,7 +77,70 @@ Input is sent in order and not waited for. Waiting for each key was why typing f
 - A box the page opened (`confirm`, `prompt`) is answered in the view. Until it is, the page answers nothing else, so everything that would wait on the page checks for one first.
 - A frozen page can't be reloaded, only replaced. **Reload** opens the address in a new tab in its place.
 
+## Where they've been
+
+`ri-history.json` beside each profile holds its last 500 pages, never an address with a name and password in it. Tabs aren't there: Chromium reopens its own with their Back history (`--restore-last-session`), and the desktop app keeps its own. **Clear browsing history** forgets the pages and leaves sign-ins and open tabs. The desktop app adds to the person's list and reads it, so it's one list on every device.
+
+## Files, downloads and sound
+
+A page on the Home can't see the person's device, so these three are carried for it.
+
+- **Choosing a file.** The page's file chooser is caught and shown as a box in the view. The file goes to the Home in pieces, so a big one is never held in memory and a cut line can carry on, and is handed to that chooser under its own name. 2 GB each. They stay a day, because a page may read one long after it was chosen. The box is only for the person: an agent uploads an attachment, and while an agent has the page its own chooser is its own.
+- **Downloads.** Followed over DevTools, since Playwright says only that one started and ended. Chromium writes the file, and a finished one moves into Ri's attachments. The list says what's running and offers to save it to the device they're on. Its button joins the toolbar with the first one.
+- **Sound.** A hidden browser starts with its output off, so nobody near the Home hears it. The page's tab is captured from inside, in a world of its own the page can't reach, and sent as Opus. It listens only to a page someone has clicked, which is when browsers let one play. `getDisplayMedia` is taken away from pages, since the switch that lets Ri capture a tab without asking would let them too.
+
+## Pages in the desktop app
+
+`desktop/browser-pane.ts` puts `WebContentsView`s in the window, where the Browser's space is. Not a `<webview>` tag, which Electron advises against, and `webviewTag` stays off. Ri's page draws the tabs, the address and everything around a page, and says where the page goes. The pages have a session of their own per Home, a sandbox, no preload and no Ri bridge, and can't reach Ri's page or its sign-in.
+
+- **What's drawn over a page.** A native page is on top of everything Ri draws. While a menu or a dialog reaches over it, the page is swapped for a picture of itself. A passing message gets a strip kept free at the bottom instead (`native-cover.ts`).
+- **Tabs** are per computer and come back after a restart with their Back history. A restored tab is only made when it's shown.
+- **Keys.** A page gets its keys first, apart from the few that are the browser's in any browser (`browser-keys.ts`).
+- **Asking.** A site's request for the camera, microphone or clipboard, a server's password box and a link to another app are asked in Ri, over the page. A yes lasts until they take it back under More. A no lasts for that page. Location and site notifications are off.
+- **Downloads** go to the computer's Downloads folder, marked as coming from the web, so the system checks them like any browser's.
+- **Not in Electron:** passkeys and Touch ID, password managers and other extensions, and `window.prompt`.
+
+A Home older than the app, or an app older than the Home, has the pictures. `hasNativeBrowser` asks the bridge, never the version.
+
+## One set of sign-ins
+
+A person signs in to a site once, wherever they are. With a browser of their own on a laptop and one on the Home, that has to be made true.
+
+The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its owner only, under `.config`, which backups leave out). Every browser that shares it is a replica: the person's Chromium on the Home, each desktop app, and an agent's browser for the sites it was lent. They all run the same code (`sign-ins/replica.ts`): say what changed since last time, hear what others changed. A laptop keeps only hashes of what it already told the Home, not the values.
+
+**What's shared:** cookies, `localStorage` items that look like a sign-in, and Firebase's keys in IndexedDB. **What isn't:** cookies that belong to a bot check or to analytics, which are tied to one browser and would get the other one blocked; Ri's own, on any address; and sites on this computer or the local network.
+
+**Who wins.** The newer change. A change nobody saw happen, like one found after an app was closed for a week, loses to one that was seen. Signing out is a change like any other, so it signs them out everywhere, as it does with one browser. Cookies that end with the browser come back from the record after a restart, as they do in a browser that restores its tabs.
+
+**How they travel.** `GET /api/browser/sign-ins` is a stream that says only that something changed. `POST` is the exchange, and carries where they've been as well, so the address field offers the same pages everywhere. Only a person's own device key gets in: not a cookie, a chat's credential, another computer's key, an AI client's or anyone in a team. On the laptop only the app's main process calls it, so no page ever holds them, Ri's included.
+
+**Reading a site's storage** means being on that site. One hidden page per browser does it, with every request answered empty, so the site never sees a visit and none of its code runs.
+
+**How often.** The desktop app says so a second and a half after a change. The Home looks every 5 seconds while a desktop is listening or an agent shares, else once a minute.
+
+### Use my sign-in
+
+An agent that asks for a sign-in usually asks for one the person already has. If they do, the card and the notice over the page offer **Use my sign-in**: the agent's browser gets that one site, the page loads again and the chat carries on. It's lent, not copied: it stays current, and **Stop using my sign-in here** under More takes it back. While it's lent it's one sign-in, so the agent is told not to sign out there. An agent never gets a site this way without that press.
+
+### What can still ask again
+
+A few sites tie a session to a device, a browser or an address, and may want a sign-in on each. An old Chromium without hidden targets shares only cookies.
+
+## Links from other apps
+
+The desktop app can be the computer's default browser. **Settings**, **This computer** asks for it, and nothing else does.
+
+- `outside-links.ts` takes `http` and `https` addresses and saved web pages, from every way a system hands them over (`open-url`, `open-file`, arguments at the start and from a second start). A name and password in the address are taken out. Up to twenty wait until there's a Home to show them in, newest kept.
+- A link opens a new tab in the person's own browser and brings the window forward. What's showing stays where it is: the Browser opens beside a chat, and Settings closes, because it would cover it. If no page of Ri's takes the link within five seconds, the window goes to one that does.
+- A saved page can load and link to files beside it, as in any browser. A page from the web can't reach a file.
+- Once Ri is the default browser, signing in to a connector happens in it, and that ends at `ri://`. The browser hands those to the app itself instead of asking the system to open Ri.
+- **Being chosen.** Each system wants the person to say so. A Mac asks once, and the other half follows a yes. Windows opens its own Settings page, and Ri is on it because the installer registers it (`windows-installer.nsh`). Linux takes the app's word, so on Linux Ri asks when the Home is another computer. A copy that isn't installed can't be one and doesn't offer it.
+
+Not yet: links handed from an iPhone or another Mac (Handoff). While the Home can't be reached a link waits.
+
 ## Privacy
+
+No name or value of a shared sign-in is written anywhere but the record.
 
 `browser_read` hides what's typed in password and one-time code fields (`snapshot.ts`), and copying from the page leaves out password fields. Reading is refused while the person has the page. Video, keys and what was typed are never logged.
 
@@ -77,11 +148,10 @@ Input is sent in order and not waited for. Waiting for each key was why typing f
 
 `viewer-service.browser.test.ts` runs the service against a real Chromium and the pages that break one: boxes, pages that never finish, pages that stop answering, crashes. `browser-view.browser.test.ts` runs the real screen in one browser showing another, through the real socket with a network's delay on it, at desktop and phone size. `browser-actions.browser.test.ts` covers agents and the person taking turns. They need a Chromium (`src/test/fixtures/test-chromium.ts`).
 
-## Not here yet
+The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium. `sign-ins/sign-ins.test.ts` covers who wins, and `sign-ins/lend.integration.test.ts` a sign-in that's lent and taken back.
 
-- Sound.
-- A file chosen on the person's own device for a page that asks for one. An agent can upload an attachment.
-- Dropdowns inside another site's frame.
-- Downloads started from the view are kept as attachments, and the view doesn't list them.
+## What it can't do
 
-Making Ri the computer's default browser is a separate question: `docs/default-browser-followup.md`.
+- **On the Home:** a whole folder chosen at once, `showOpenFilePicker`, a picture pasted into a page, and dropdowns inside another site's frame.
+- **Sound from the Home:** a page without HTTPS or one that forbids being captured, a browser with a window on the Home, and a device whose own browser can't decode it (`AudioDecoder`).
+- **In the desktop app:** what "Not in Electron" lists above.
