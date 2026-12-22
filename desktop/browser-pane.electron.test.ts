@@ -23,6 +23,7 @@ const PAGES: Record<string, string> = {
   '/popup': '<title>Popup</title><script>opener.postMessage("Sam", "*"); setTimeout(() => close(), 300)</script>',
   '/pushy': '<title>Pushy</title><script>window.open("/child"); document.title = "Pushy done"</script>',
   '/camera': '<title>Camera</title><button style="position:absolute;inset:0" onclick="navigator.mediaDevices.getUserMedia({video:true}).then(() => document.title = \'got it\', error => document.title = error.name)">Camera</button>',
+  '/reach': '<title>Reach</title><a id="to" style="position:absolute;inset:0">A file</a><script>to.href = decodeURIComponent(location.search.slice(1))</script>',
   '/env': '<title>env</title><script>document.title = [typeof require, typeof window.riDesktop, /Electron|Ri\\//.test(navigator.userAgent), navigator.webdriver].join()</script>',
 };
 
@@ -30,6 +31,7 @@ it.skipIf(!enabled)('browses in real pages: tabs, sign-in popups, downloads, ask
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-browser-pane-'));
   const server = http.createServer((request, response) => {
     const url = new URL(request.url!, 'http://site.test');
+    if (url.pathname === '/allowed') return void response.writeHead(302, { location: 'ri://oauth/callback?code=c&state=s' }).end();
     if (url.pathname === '/file') { response.setHeader('content-disposition', 'attachment; filename="../../report.txt"'); return void response.end('the report'); }
     if (url.pathname === '/locked') {
       if (request.headers.authorization === `Basic ${Buffer.from('sam:secret').toString('base64')}`) return void response.setHeader('content-type', 'text/html').end('<title>Unlocked</title>');
@@ -86,6 +88,15 @@ it.skipIf(!enabled)('browses in real pages: tabs, sign-in popups, downloads, ask
         "CHECK is on a page with history behind it",
         "CHECK tells the Home where they've been",
         "CHECK opens nothing but the web",
+        "CHECK opens a link from another app in a tab of its own",
+        "CHECK says a link arrived, once",
+        "CHECK opens a page saved on this computer",
+        "CHECK follows its link to the file beside it",
+        "CHECK keeps it out of where they've been",
+        "CHECK keeps a site away from files",
+        "CHECK goes back to where they were",
+        "CHECK brings Ri the answer when a site sends the person back to it",
+        "CHECK and when a link does",
         "CHECK starts empty for another Home",
         "CHECK comes back to the same tab, with its history",
       ]
@@ -111,7 +122,7 @@ fs.mkdirSync(DOWNLOADS, { recursive: true });
 setTimeout(() => { console.error('Stuck', JSON.stringify(state)); app.exit(1); }, 45_000);
 process.on('uncaughtException', error => { console.error('Uncaught', error); app.exit(1); });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-let state, visits = [], addressed = 0;
+let state, visits = [], back = [], addressed = 0, shown = 0;
 async function until(what, test, ms = 8000) {
   for (const end = Date.now() + ms; Date.now() < end;) { if (await test()) return console.log('CHECK ' + what); await pause(25); }
   throw new Error('Never: ' + what + ' ' + JSON.stringify(state) + ' ' + webContents.getAllWebContents().map(contents => contents.getURL()));
@@ -122,7 +133,7 @@ app.whenReady().then(async () => {
   window.showInactive();
   await window.loadURL('data:text/html,<title>Ri</title>');
   const make = () => createBrowserPane({ window: () => window, directory: path.join(${JSON.stringify(root)}, 'browser'), downloads: () => DOWNLOADS,
-    tell: event => { if (event.type === 'state') state = event.state; else addressed++; }, find() {}, moved() {}, visited: (url, title) => visits.push([new URL(url).pathname, title]) });
+    tell: event => { if (event.type === 'state') state = event.state; else if (event.type === 'address') addressed++; else shown++; }, find() {}, moved() {}, returned: url => back.push(url), visited: (url, title) => visits.push([new URL(url).pathname, title]) });
   let pane = make();
   pane.connect('home-one');
   const place = (more = {}) => pane.handle({ type: 'place', view: 'v', rect: { x: 300, y: 80, width: 600, height: 500 }, covered: false, engaged: false, ...more });
@@ -196,6 +207,39 @@ app.whenReady().then(async () => {
   await until('tells the Home where they\\'ve been', () => visits.some(([url, title]) => url === '/next' && title === 'Next page') && !visits.some(([url]) => url === '/file'));
   if (await pane.handle({ type: 'run', command: { kind: 'go', address: 'file:///etc/passwd' } }) === true) throw new Error('Opened a file');
   console.log('CHECK opens nothing but the web');
+
+  if (pane.openLink('javascript:1') || pane.openLink('ri://oauth/callback')) throw new Error('Opened something else');
+  pane.openLink(SITE + '/child?from=mail#top');
+  await until('opens a link from another app in a tab of its own', () => state.tabs.length === 2 && front().url === SITE + '/child?from=mail#top' && front().title === 'Child without opener');
+  const takes = [await pane.handle({ type: 'take-link' }), await pane.handle({ type: 'take-link' })];
+  await until('says a link arrived, once', () => shown === 1 && takes.join() === 'true,false' && !pane.linkWaits());
+  const saved = path.join(${JSON.stringify(root)}, 'saved pages');
+  fs.mkdirSync(saved);
+  fs.writeFileSync(path.join(saved, 'plan.html'), '<!doctype html><title>Saved plan</title><a style="position:absolute;inset:0" href="more.html">More</a>');
+  fs.writeFileSync(path.join(saved, 'more.html'), '<!doctype html><title>Beside it</title>');
+  const file = require('node:url').pathToFileURL(path.join(saved, 'plan.html')).href;
+  pane.openLink(file);
+  await until('opens a page saved on this computer', () => state.tabs.length === 3 && front().title === 'Saved plan' && front().url === file);
+  await click(200, 200);
+  await until('follows its link to the file beside it', () => front().title === 'Beside it' && front().url.endsWith('/more.html'));
+  await until('keeps it out of where they\\'ve been', () => !visits.some(([url]) => url.includes('saved')));
+  await run({ kind: 'close-tab', tabId: state.activeTabId });
+  while (state.tabs.length !== 2) await pause(25);
+  await run({ kind: 'go', address: SITE + '/reach?' + encodeURIComponent(file) });
+  while (front().title !== 'Reach') await pause(25);
+  await click(200, 200);
+  await pause(400);
+  await until('keeps a site away from files', () => front().title === 'Reach' && state.tabs.length === 2);
+  await run({ kind: 'close-tab', tabId: state.activeTabId });
+  await until('goes back to where they were', () => state.tabs.length === 1 && front().title === 'Next page');
+  await run({ kind: 'new-tab', address: SITE + '/allowed' });
+  await until('brings Ri the answer when a site sends the person back to it', () => back.join() === 'ri://oauth/callback?code=c&state=s');
+  await run({ kind: 'go', address: SITE + '/reach?' + encodeURIComponent('ri://oauth/callback?code=d') });
+  while (front().title !== 'Reach') await pause(25);
+  await click(200, 200);
+  await until('and when a link does', () => back.length === 2 && back[1] === 'ri://oauth/callback?code=d' && !state.ask);
+  await run({ kind: 'close-tab', tabId: state.activeTabId });
+  while (state.tabs.length !== 1) await pause(25);
 
   pane.close();
   if (webContents.getAllWebContents().length > 1) await pause(300);

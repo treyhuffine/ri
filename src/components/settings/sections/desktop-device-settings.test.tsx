@@ -89,3 +89,18 @@ it('older remote desktop shells keep their local settings fallback without showi
   expect(button('Open desktop settings')).toBeDefined();
   expect(mocks.homeComputer).not.toHaveBeenCalled();
 });
+
+it('offers to be the default browser only where it can be, and says when it is', async () => {
+  await mount(vi.fn().mockResolvedValue({ ...state, defaultBrowser: null }));
+  expect(container.textContent).not.toContain('Default browser');
+  client.clear();
+  const request = vi.fn().mockResolvedValueOnce({ ...state, defaultBrowser: 'no' }).mockResolvedValue({ ...state, defaultBrowser: 'yes' });
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await mount(request);
+  expect(container.textContent).toContain('Your Mac asks you to confirm');
+  await act(async () => button('Make Ri the default').click());
+  expect(request).toHaveBeenNthCalledWith(2, { type: 'default-browser' });
+  expect(container.textContent).toContain('Links you click in other apps open in Ri.');
+  expect(button('Make Ri the default')).toBeUndefined();
+});

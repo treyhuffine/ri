@@ -15,6 +15,8 @@ function parts(url: string): { host: string; rest: string; secure: boolean } {
     const { protocol, host, pathname, search, hash } = new URL(url);
     let rest = pathname + search + hash;
     try { rest = decodeURI(rest); } catch { /* shown as it is */ }
+    // A page saved on this computer goes by its name.
+    if (protocol === 'file:') return { host: decodeURI(pathname).split('/').at(-1)!, rest: '', secure: false };
     return { host: host.replace(/^www\./, ''), rest: rest === '/' ? '' : rest, secure: protocol === 'https:' };
   } catch { return { host: url, rest: '', secure: false }; }
 }
@@ -57,7 +59,8 @@ function AddressField({ url, target, touch, onEditing, onGo, inline }: AddressPr
     ...(query ? [{ key: 'typed', address: query, title: query, detail: looksLikeAddress(query) ? 'Open' : 'Search Google', icon: looksLikeAddress(query) ? Globe : Search }] : []),
     ...pages.map(page => ({ key: page.url, address: page.url, title: page.title || shortUrl(page.url), detail: page.title ? shortUrl(page.url) : '', icon: Clock })),
   ];
-  const go = (address: string) => { onEditing(false); if (address.trim()) onGo(address); };
+  // Enter on what's there loads it again, which only a web address can be asked to do from here.
+  const go = (address: string) => { onEditing(false); if (address.trim() && !(address === url && /^file:/i.test(url))) onGo(address); };
   const at = Math.min(picked, rows.length - 1);
   return (
     <div className={cn('relative flex w-full min-w-0 justify-center', inline && 'h-full flex-col justify-start gap-2')}

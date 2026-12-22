@@ -11,6 +11,9 @@ import { useEffect, useState } from 'react';
 const EVENT_NAME = 'ri:show-browser';
 const TTL_MS = 15_000;
 
+/** Every Browser on screen. Only the person's own can be asked for this way, since it's in all of them. */
+export const ANYWHERE = '*';
+
 let asked: { beside: string | null; profile: string; at: number } | null = null;
 
 /** `beside` is the agent whose tools the Browser is in, or null for the person's own. */
@@ -20,7 +23,7 @@ export function showBrowser(beside: string | null, profile: string): void {
 }
 
 function shown(beside: string | null): string | null {
-  return asked && asked.beside === beside && Date.now() - asked.at < TTL_MS ? asked.profile : null;
+  return asked && (asked.beside === beside || asked.beside === ANYWHERE) && Date.now() - asked.at < TTL_MS ? asked.profile : null;
 }
 
 /** The browser picked here, by the person or by an ask. Null is the one the view opens with. */

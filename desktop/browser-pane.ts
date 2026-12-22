@@ -68,6 +68,8 @@ export interface BrowserPaneOptions {
   moved: () => void;
   /** A page was reached, or named itself. `from` is the one it left, when it went somewhere. */
   visited: (url: string, title: string, from: string | null) => void;
+  /** A page came back to Ri, as a site does after letting Ri use an account there. */
+  returned: (url: string) => void;
 }
 
 export type BrowserPane = ReturnType<typeof createBrowserPane>;
@@ -86,6 +88,10 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   /** The one Browser view on screen, and where its page goes. */
   let place: { view: string; rect: { x: number; y: number; width: number; height: number }; covered: boolean; engaged: boolean } | null = null;
   let holder: View | null = null;
+  /** A link from another app opened, and the Browser hasn't come up for it yet. */
+  let arrived = false;
+  /** Once the page for it can be seen, the keyboard goes there. */
+  let focusNext = false;
   let telling: ReturnType<typeof setTimeout> | null = null;
   let saving: ReturnType<typeof setTimeout> | null = null;
 
@@ -151,7 +157,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       const saved = JSON.parse(fs.readFileSync(file(), 'utf8')) as { tabs?: Saved[]; active?: number; allowed?: typeof allowed; muted?: boolean };
       allowed = saved.allowed && typeof saved.allowed === 'object' ? saved.allowed : {};
       muted = saved.muted === true;
-      tabs = (Array.isArray(saved.tabs) ? saved.tabs : []).slice(0, MAX_TABS).filter(tab => webPage(tab?.url)).map(tab => ({ ...blank(), url: tab.url, title: String(tab.title ?? ''), icon: tab.icon ?? null, saved: tab }));
+      tabs = (Array.isArray(saved.tabs) ? saved.tabs : []).slice(0, MAX_TABS).filter(tab => webPage(tab?.url) ?? localPage(tab?.url)).map(tab => ({ ...blank(), url: tab.url, title: String(tab.title ?? ''), icon: tab.icon ?? null, saved: tab }));
       active = tabs[saved.active ?? 0] ?? null;
     } catch { /* the first time */ }
     if (!tabs.length) tabs = [blank()];
@@ -258,7 +264,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       const url = contents.getURL();
       const from = event === 'url' ? last : null;
       if (event === 'url') last = webPage(url);
-      if (event === 'url') tab.url = webPage(url) ?? (tab.failure ? tab.url : '');
+      if (event === 'url') tab.url = webPage(url) ?? localPage(url) ?? (tab.failure ? tab.url : '');
       const title = contents.getTitle();
       // Chromium gives an untitled page its address as a title.
       tab.title = title && !url.endsWith(title) ? title : '';
@@ -286,7 +292,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       tab.failure = pageFailure(code, url);
       tab.title = '';
       tab.icon = null;
-      tab.url = webPage(url) ?? tab.url;
+      tab.url = webPage(url) ?? localPage(url) ?? tab.url;
       changed();
       layout();
     });
@@ -319,8 +325,10 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     });
     contents.on('enter-html-full-screen', () => { tab.fullscreen = true; layout(); });
     contents.on('leave-html-full-screen', () => { tab.fullscreen = false; layout(); });
-    contents.on('will-navigate', event => { if (blocked(event.url)) event.preventDefault(); });
-    contents.on('will-redirect', event => { if (blocked(event.url)) event.preventDefault(); });
+    // A page saved on this computer can link to the one beside it. Nothing on the web can.
+    const refused = (url: string) => blocked(url) && !(localPage(url) && localPage(contents.getURL()));
+    contents.on('will-navigate', event => { if (refused(event.url)) event.preventDefault(); if (toRi(event.url)) options.returned(event.url); });
+    contents.on('will-redirect', event => { if (refused(event.url)) event.preventDefault(); if (toRi(event.url)) options.returned(event.url); });
     contents.on('destroyed', () => remove(tab));
     contents.setWindowOpenHandler(({ url, disposition }) => {
       const clicked = Date.now() - tab.clickedAt < CLICKED_MS;
@@ -328,7 +336,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       if (!clicked || tabs.length >= MAX_TABS) return { action: 'deny' };
       tab.clickedAt = 0;
       if (appLink(url)) { openApp(tab, url); return { action: 'deny' }; }
-      if (blocked(url)) return { action: 'deny' };
+      if (refused(url)) return { action: 'deny' };
       return {
         action: 'allow',
         outlivesOpener: true,
@@ -372,6 +380,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   }
 
   function openApp(tab: Tab, url: string): void {
+    if (toRi(url)) return options.returned(url);
     const scheme = appLink(url);
     if (!scheme) return;
     ask(tab, { kind: 'app', site: hostOf(tab.url), app: app.getApplicationNameForProtocol(url).replace(/\.(app|exe)$/i, '') || scheme }, ({ allow }) => { if (allow) void shell.openExternal(url).catch(() => {}); });
@@ -480,6 +489,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     }
     for (const tab of tabs) tab.view?.setVisible(visible && tab === active);
     holder.setVisible(visible);
+    if (visible && focusNext) { focusNext = false; focusPage(); }
   }
 
   function focusPage(): void {
@@ -592,6 +602,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
         case 'run':
           try { return run(action.command); }
           catch (error) { return { error: error instanceof Error ? error.message : 'That didn\'t work.' }; }
+        case 'take-link': { const took = arrived; arrived = false; return took; }
         case 'picture': return picture();
         case 'focus': focusPage(); return true;
         case 'zoom': contentsOf(active)?.setZoomFactor(action.zoom); changed(); return true;
@@ -607,13 +618,19 @@ export function createBrowserPane(options: BrowserPaneOptions) {
         }
       }
     },
-    /** Open a link from outside Ri in a new tab, or in the empty one in front. */
+    /** Open what another app asked for in a new tab, or in the empty one in front. False until there's a Home. */
     openLink(url: string): boolean {
-      if (!home || !webPage(url)) return false;
+      if (!home || !(webPage(url) ?? localPage(url))) return false;
       const empty = active && !active.url && !active.view ? active : null;
-      if (empty) { load(empty, url); show(empty); } else if (!open(url)) return false;
+      const tab = empty ?? add(blank(), false);
+      load(tab, url);
+      show(tab);
+      arrived = focusNext = true;
+      options.tell({ type: 'show' });
       return true;
     },
+    /** The Browser hasn't come up for a link yet. */
+    linkWaits: () => arrived,
     /** The page in front, while someone can see it. */
     front: () => (showing() ? active?.url || null : null),
     /** The page Find and the menus act on, while the person is in the browser. */
@@ -648,6 +665,12 @@ function webPage(url: unknown): string | null {
   if (typeof url !== 'string') return null;
   try { const { protocol } = new URL(url); return protocol === 'http:' || protocol === 'https:' ? url : null; } catch { return null; }
 }
+/** A web page saved on this computer, which only the person or the system can open. */
+function localPage(url: unknown): string | null {
+  return typeof url === 'string' && /^file:\/\/\//i.test(url) ? url : null;
+}
+/** The one address of Ri's own. Ri checks it's an answer to something it asked for (oauth-client.ts). */
+const toRi = (url: string) => /^ri:\/\//i.test(url);
 /** Chromium keeps the web out of files and its own pages. This is so a redirect or a script can't try. */
 const blocked = (url: string) => !/^(https?|about|blob|data|mailto):/i.test(url) && !appLink(url);
 const hostOf = (url: string) => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return ''; } };

@@ -7,8 +7,8 @@ const state: DesktopDeviceSettingsStatus = {
   serviceAvailable: true, startsAtLogin: false, preferences: null,
   update: { phase: 'idle', configured: false },
 };
-function fixture(local = false) {
-  const deps = { local: () => local, status: vi.fn(async () => state), request: vi.fn(async () => ({})),
+function fixture(local = false, platform: NodeJS.Platform = 'darwin') {
+  const deps = { platform, chooseBrowser: vi.fn(async () => {}), local: () => local, status: vi.fn(async () => state), request: vi.fn(async () => ({})),
     openConnection: vi.fn(async () => {}), confirm: vi.fn(async () => true) };
   return { ...deps, run: deviceSettingsRequests(deps) };
 }
@@ -71,4 +71,19 @@ it('allows status while a native decision is pending and refuses a second mutati
   answer(false); await pending;
   await f.run({ type: 'update-check' });
   expect(f.request).toHaveBeenCalledExactlyOnceWith('update-check');
+});
+
+it('leaves the default browser to the system\'s own question, and asks where it has none', async () => {
+  const mac = fixture();
+  await mac.run({ type: 'default-browser' });
+  expect(mac.chooseBrowser).toHaveBeenCalledOnce();
+  expect(mac.confirm).not.toHaveBeenCalled();
+  const linux = fixture(false, 'linux');
+  linux.confirm.mockResolvedValue(false);
+  await linux.run({ type: 'default-browser' });
+  expect(linux.chooseBrowser).not.toHaveBeenCalled();
+  linux.confirm.mockResolvedValue(true);
+  await linux.run({ type: 'default-browser' });
+  expect(linux.chooseBrowser).toHaveBeenCalledOnce();
+  expect(linux.request).not.toHaveBeenCalled();
 });

@@ -31,6 +31,8 @@ import { appleSigned } from './app-signature';
 import { DesktopNotifications } from './notifications';
 import { backgroundWindow, revealWindow } from './window-visibility';
 import { initialWindowBounds, MIN_WINDOW_SIZE } from './window-bounds';
+import { createDefaultBrowser } from './default-browser';
+import { createOutsideLinks, linksIn } from './outside-links';
 import { SUPERVISOR_OPT_IN } from './platform-qualification';
 import { createDesktopTray, desktopMenuCommands, activityMenuItems, updateDesktopTray } from './tray';
 import { CaptureShortcut } from './shortcut';
@@ -227,6 +229,7 @@ const browserPane = createBrowserPane({
   find: () => { if (window) void findBars.open(window); },
   moved: () => { if (window) findBars.close(window, 'clearSelection'); },
   visited: (url, title, from) => browserSignIns.visited(url, title, from),
+  returned: url => void handleDeepLink(url),
 });
 /** Signed in here, signed in on the Home, and the other way around (desktop/browser-sign-ins.ts). */
 const browserSignIns = createBrowserSignIns({ directory: path.join(profile, 'browser'), front: () => browserPane.front() });
@@ -374,6 +377,30 @@ async function checkDesktopUpdate() {
     }
     await updateDesktop(dialogWindow(), prepareClose, quitForAppUpdate);
   } finally { updatingShell = false; }
+}
+
+/** What another app opened with Ri: a sign-in coming back, or a link for the person's own browser. */
+function openFromOutside(raw: string) {
+  if (quitting) return;
+  if (!outsideLinks.receive(raw)) return void handleDeepLink(raw);
+  if (appOrigin) showAppWindow(); else if (app.isReady()) showWindow();
+}
+
+const outsideLinks = createOutsideLinks({
+  open: url => {
+    if (!browserPane.openLink(url)) return false;
+    showLink();
+    return true;
+  },
+});
+let linkTimer: ReturnType<typeof setTimeout> | undefined;
+/** Ri's page brings the Browser up. One that has no Browser, such as a saved result, gives way to Home. */
+function showLink() {
+  clearTimeout(linkTimer);
+  linkTimer = setTimeout(() => {
+    if (quitting || !browserPane.linkWaits() || !appOrigin || !window || window.isDestroyed()) return;
+    if (window.webContents.isLoading()) showLink(); else void navigateSafely(`${appOrigin}/`);
+  }, 5_000);
 }
 
 async function handleDeepLink(raw: string) {
@@ -769,6 +796,7 @@ async function companionAction(action: CompanionAction, value?: unknown): Promis
   throw new Error('Unknown companion action.');
 }
 const companion = companionWindow(companionAction, localSurface);
+const defaultBrowser = createDefaultBrowser({ app, shell, platform: process.platform });
 const viewerDeviceSettings = deviceSettingsRequests({
   local: () => localViewer,
   status: async (): Promise<DesktopDeviceSettingsStatus> => {
@@ -780,9 +808,12 @@ const viewerDeviceSettings = deviceSettingsRequests({
       serviceAvailable: !!state.service, startsAtLogin: state.login.enabled, preferences: state.preferences,
       worker: state.worker ? { state: state.worker.state, enabled: state.worker.enabled, reason: state.worker.reason, error: state.worker.error } : undefined,
       update: state.update ? { phase: state.update.phase, configured: state.update.configured, reason: state.update.reason, error: state.update.error } : null,
+      defaultBrowser: await defaultBrowser.status(),
     };
   },
   request: companionAction,
+  chooseBrowser: defaultBrowser.choose,
+  platform: process.platform,
   openConnection: () => showSetup('connect'),
   confirm: async (message, detail) => (await dialog.showMessageBox(dialogWindow(), {
     type: 'question', message, detail, buttons: ['Cancel', 'Confirm change'], defaultId: 0, cancelId: 0,
@@ -1176,6 +1207,7 @@ function activateViewerMonitors(ready: BackendReady, revealViewer: boolean) {
     request: (endpoint, init) => ses.fetch(`${ready.origin}${endpoint}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${ready.token}` } }),
   });
   for (const raw of pendingLinks.splice(0)) void handleDeepLink(raw);
+  outsideLinks.flush();
   if (!localViewer) updateActivity({ connection: 'connected' });
   // A login launch stays in the menu bar. A visible setup/recovery window
   // hands its place back to the authenticated viewer after a successful retry.
@@ -1449,13 +1481,14 @@ app.on('window-all-closed', () => void quit());
 app.on('activate', showWindow);
 process.once('SIGINT', () => void quit());
 process.once('SIGTERM', () => void quit());
-app.on('open-url', (event, url) => { event.preventDefault(); void handleDeepLink(url); });
+app.on('open-url', (event, url) => { event.preventDefault(); openFromOutside(url); });
+app.on('open-file', (event, file) => { event.preventDefault(); openFromOutside(file); });
 if (app.isPackaged && process.platform !== 'darwin') app.setAsDefaultProtocolClient('ri');
-for (const arg of process.argv) if (arg.startsWith('ri://')) void handleDeepLink(arg);
+for (const link of linksIn(process.argv)) openFromOutside(link);
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance', (_event, argv) => {
-    for (const arg of argv) if (arg.startsWith('ri://')) void handleDeepLink(arg);
+    for (const link of linksIn(argv)) openFromOutside(link);
     showWindow();
   });
   void start().catch(error => fail(error));

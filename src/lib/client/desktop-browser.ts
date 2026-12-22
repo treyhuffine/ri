@@ -49,6 +49,8 @@ export const desktopBrowserActionSchema = z.discriminatedUnion('type', [
   }).strict(),
   z.object({ type: z.literal('run'), command: browserViewCommandSchema }).strict(),
   z.object({ type: z.literal('picture') }).strict(),
+  /** Whether a link from another app opened that nobody has brought the Browser up for. Asking takes it. */
+  z.object({ type: z.literal('take-link') }).strict(),
   z.object({ type: z.literal('focus') }).strict(),
   z.object({ type: z.literal('zoom'), zoom: z.number().min(0.25).max(5) }).strict(),
   z.object({ type: z.literal('mute'), muted: z.boolean() }).strict(),
@@ -62,7 +64,7 @@ export type DesktopBrowserEvent =
   | { type: 'state'; state: DesktopBrowserState }
   /** The person asked for the address field from inside a page. */
   | { type: 'address' }
-  /** An outside link opened here, so the Browser should come up. */
+  /** A link from another app opened here, so the Browser should come up. `take-link` says whether it still should. */
   | { type: 'show' };
 
 export interface DesktopBrowserBridge {

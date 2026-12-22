@@ -25,6 +25,10 @@ import { ResultsModal } from '@/components/results/results-modal';
 import { AreaSlideout } from '@/components/dashboard/area-slideout';
 import { AreasSheet } from '@/components/dashboard/areas-sheet';
 import { SettingsModal } from '@/components/settings/settings-modal';
+import { closeSettings } from '@/components/settings/settings-store';
+import { ANYWHERE, showBrowser } from '@/components/browser/show-browser';
+import { useOutsideLinks } from '@/components/browser/use-outside-links';
+import { HERE } from '@/hooks/use-native-browser';
 import { FeedbackDialog } from '@/components/feedback/feedback-trigger';
 import { LaunchModal } from '@/components/workspaces/launcher/launch-modal';
 import { ChatSearchModal } from '@/components/workspaces/chat-search-modal';
@@ -159,28 +163,33 @@ export function DashboardShell() {
 
   const hasHistory = slideoutStack.length > 1;
   const tier = useViewportTier();
+  const openTool = useRef<(settled: boolean, view: 'review' | 'browser') => string>(() => 'home');
   useEffect(() => {
     if (team || !tier) return;
-    // Open Code review where the person is, and say where (the scope a
-    // requested PR is held for). A chat or agent shows it in its own tools.
+    // Open a tool where the person is, and say where (for Code review, the
+    // scope a requested PR is held for). A chat or agent shows it in its own.
     // `settled` means the page has loaded, so a mounted workbench has already
     // taken the ask by the time `requestWorkbenchView` returns. One that's left
     // waiting has no workbench (a main chat or another chat with no tools), so
     // Home's opens instead of nothing. On a fresh load the ask waits for the
     // workbench to mount, as before.
-    const open = (settled = true) => {
+    const open = (settled = true, view: 'review' | 'browser' = 'review') => {
       const target = activeView.kind === 'execution' && !activeView.history ? activeView.id
         : activeView.kind === 'agent' ? 'agent:' + activeView.id : null;
       if (target) {
-        requestWorkbenchView(target, 'review');
+        requestWorkbenchView(target, view);
         if (!settled || !takeWorkbenchView(target)) return target;
       }
       if (activeView.kind !== 'home') goHome();
-      if (tier === 'phone') setMobileTab('review');
-      else if (tier === 'tablet') setPanelTab('a', 'review');
-      else showPanelTab('review');
+      if (tier === 'phone') {
+        setMobileTab(view === 'review' ? 'review' : 'more');
+        // The phone's Browser is a page of More, which takes this as it opens.
+        if (view === 'browser') requestWorkbenchView('home', view);
+      } else if (tier === 'tablet') setPanelTab('a', view);
+      else showPanelTab(view);
       return 'home';
     };
+    openTool.current = open;
     const openFromEvent = () => { open(); };
     const follow = (event: MouseEvent) => {
       const ref = chatPullLink(event);
@@ -201,6 +210,14 @@ export function DashboardShell() {
       window.removeEventListener(OPEN_CODE_REVIEW, openFromEvent);
     };
   }, [activeView, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
+  // A link clicked in another app opens in the person's own browser, wherever they are in Ri.
+  useOutsideLinks(team || !tier ? null : settled => {
+    closeSettings();
+    showBrowser(ANYWHERE, HERE);
+    const target = openTool.current(settled, 'browser');
+    // Whatever was on screen last may have no tools to show it in.
+    if (!settled && target !== 'home') setTimeout(() => { if (takeWorkbenchView(target)) openTool.current(true, 'browser'); }, 3_000);
+  });
   // The main chat asks for them in the browser. A phone has no tab to show it in, so its card opens it instead.
   useWorkbenchViewRequests(isHome && !team && (tier === 'desktop' || tier === 'tablet') ? 'home' : null, useCallback(({ view }) => {
     if (view !== 'browser') return;

@@ -2,7 +2,7 @@
 import { MenuAction } from '@/components/system/menu-action';
 
 import { IconButton } from '@/components/system/icon-button';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   CheckSquare, FileText, Activity, Layers, LayoutGrid, Calendar, Moon, Settings, Sun, SunMoon, ChevronLeft, FileCheck2, MessageSquarePlus, Globe,
 } from 'lucide-react';
@@ -23,6 +23,7 @@ import { openResultsModal } from '@/lib/client/results-modal';
 import { SegmentedControl } from '@/components/system/segmented-control';
 import { THEME_OPTIONS } from '@/components/settings/sections/theme-settings';
 import { BrowserView } from '@/components/browser/browser-view';
+import { useWorkbenchViewRequests } from '@/components/executions/workbench/view-request';
 
 type MoreSubView = 'menu' | 'tasks' | 'notes' | 'stream' | 'calendar' | 'browser';
 
@@ -34,6 +35,7 @@ export function MobileMoreView() {
   const isDark = theme === 'dark';
   const ThemeIcon = themePreference === 'system' ? SunMoon : themePreference === 'dark' ? Moon : Sun;
   const [subView, setSubView] = useState<MoreSubView>('menu');
+  useWorkbenchViewRequests(team ? null : 'home', useCallback(({ view }) => { if (view === 'browser') setSubView('browser'); }, []));
 
   // Sub-view rendering
   if (subView !== 'menu') {

@@ -70,6 +70,19 @@ export function DesktopDeviceSettings({ desktop }: { desktop: RiDesktop }) {
         <Switch aria-label="Start this computer’s service at login" checked={state.startsAtLogin} disabled={blocked || !state.serviceAvailable} onCheckedChange={enabled => void change({ type: 'login', enabled })} />
       </div>
     </section>}
+    {state.defaultBrowser && <section aria-label="Default browser" className="ri-desktop-device-settings-frame space-y-3 rounded-lg border border-border p-3">
+      <h3 className="text-sm font-medium">Default browser</h3>
+      <p role="status" className="text-sm">{state.defaultBrowser === 'yes' ? 'Links you click in other apps open in Ri.' : 'Links you click in other apps open in another browser.'}</p>
+      {state.defaultBrowser === 'yes' ? <p className="text-xs text-muted-foreground">To change it, choose another browser in your system settings.</p> : <>
+        <p className="text-xs text-muted-foreground">Ri can open them in your own Browser here, signed in to the same sites. {desktop.platform === 'darwin' ? 'Your Mac asks you to confirm.' : desktop.platform === 'win32' ? 'You choose Ri in Windows settings.' : ''}</p>
+        <Button
+          disabled={blocked}
+          onClick={() => void change({ type: 'default-browser' })}
+          variant="secondary"
+          size="sm"
+        >{desktop.platform === 'win32' ? 'Open Windows settings' : 'Make Ri the default'}</Button>
+      </>}
+    </section>}
     <section aria-label="Updates on this computer" className="ri-desktop-device-settings-frame space-y-3 rounded-lg border border-border p-3">
       <h3 className="text-sm font-medium">Updates on this computer</h3>
       {desktop.platform === 'win32' ? <p className="text-xs text-muted-foreground">Close Ri before installing a newer Windows installer. Your tasks, notes and chats stay on this computer. Automatic updates are not available in this preview.</p> : !update?.configured ? <div className="space-y-2 text-xs text-muted-foreground"><p>This build updates manually. The desktop app and background runtime update separately.</p><p>Update the runtime from a Ri checkout with <code>ri update --from &lt;checkout&gt;</code>. Rebuild and install Ri.app to update the desktop app. Your saved connection and local agent setup are kept.</p></div> : <>

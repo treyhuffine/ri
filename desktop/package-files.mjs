@@ -154,6 +154,19 @@ export const SERVER_FOLDERS = ['public', 'drizzle', 'skills', 'guide', 'dist'];
 export const SHELL_ENTRYPOINTS = ['main.cjs', 'preload.cjs', 'maintenance-preload.cjs', 'companion-preload.cjs', 'local-preload.cjs', 'find-preload.cjs', 'team-navigation.cjs'];
 export const MAC_SIGN_IGNORE = ['Contents/Resources/server(?:/|$)', 'Contents/Resources/node(?:/|$)'];
 export const MAC_MINIMUM_SYSTEM_VERSION = '13.5';
+/** What a Mac's Info.plist and a Linux desktop entry say Ri opens. The web is so it can be chosen as
+ * the default browser (desktop/default-browser.ts). Windows has its own list, in windows-installer.nsh. */
+export const PROTOCOLS = [{ name: 'Ri OAuth callback', schemes: ['ri'] }, { name: 'Web site URL', role: 'Viewer', schemes: ['http', 'https'] }];
+/** System Settings only lists a browser that opens saved pages too. Not to be the first choice for them until it is one. */
+export const MAC_DOCUMENT_TYPES = [
+  { CFBundleTypeName: 'HTML document', CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Alternate', LSItemContentTypes: ['public.html'] },
+  { CFBundleTypeName: 'XHTML document', CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Alternate', LSItemContentTypes: ['public.xhtml'] },
+];
+/** What macOS says when it asks for each, once for all of Ri. */
+export const MAC_USAGE = {
+  NSMicrophoneUsageDescription: 'Ri uses the microphone when you record a voice message, and on sites you allow in its browser.',
+  NSCameraUsageDescription: 'Ri uses the camera when you scan a pairing code, and on sites you allow in its browser.',
+};
 export const LINUX_ICON_RELATIVE_PATH = 'assets/brand/icons/icon-512.png';
 
 /** What the app's own part is: its bundles and its Electron. It leaves out the
