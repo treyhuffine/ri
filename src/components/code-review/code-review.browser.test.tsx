@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
 
@@ -460,6 +461,14 @@ for (const width of [1360, 850]) {
       const mine = await scroll.evaluate(el => { el.scrollTop = 0; return el.scrollTop; });
       await page.getByRole('region', { name: 'src/feature/file-01.ts', exact: true }).locator('.cm-mergeView').waitFor();
       expect(await scroll.evaluate(el => el.scrollTop)).toBe(mine);
+      // Even a pixel a frame, straight after a switch.
+      await page.getByRole('button', { name: 'Show unified diff' }).click();
+      await page.locator('[data-line]').first().waitFor();
+      expect(await scroll.evaluate(async el => {
+        const from = el.scrollTop;
+        for (let i = 0; i < 20; i++) { el.scrollTop += 1; await new Promise(requestAnimationFrame); }
+        return el.scrollTop - from;
+      })).toBe(20);
       expect(errors).toEqual([]);
     } finally { await page.close(); }
   }, 60_000);
@@ -708,6 +717,107 @@ it('draws only the rows near you in a 12,000-row file, and holds a line deep ins
   } finally { await page.close(); }
 }, 60_000);
 
+/** A line under the file's header, by its own text: how far down that text you are, and the height on screen that's at. */
+type Seen = { text: string; share: number; y: number };
+
+/**
+ * What you're reading in the file at the top: the line half a row below its
+ * header, on the new side, or the old one where that's blank. It looks a pixel
+ * above and below, since that height can fall between two lines and either is
+ * right. Given what you saw `before`, says how far the nearest of it is from
+ * where it was. `press` clicks a button in the same moment, so nothing can
+ * move between looking and switching.
+ */
+const look = (page: Page, { before, press }: { before?: Seen[]; press?: string } = {}) => page.evaluate(({ before, press }) => {
+  const box = document.querySelector('[data-changes-scroll]')!, top = box.getBoundingClientRect().top;
+  const sections = [...box.querySelectorAll('section')];
+  const section = sections.filter(x => x.getBoundingClientRect().top <= top + 8).at(-1) ?? sections[0];
+  const editors = [...section.querySelectorAll('.cm-mergeView .cm-editor')], split = editors.length === 2;
+  const lines = (root: Element) => [...root.querySelectorAll<HTMLElement>(split ? '.cm-line' : '[data-line]')].map(el => {
+    const { top, height } = el.getBoundingClientRect();
+    return { text: split ? el.textContent! : el.querySelector('code')!.textContent!.slice(1), top, height };
+  });
+  const sides = split ? [lines(editors[1]), lines(editors[0])] : [lines(section)];
+  const reading = section.querySelector('header')!.getBoundingClientRect().bottom + 10;
+  const seen = [reading - 1, reading + 1].flatMap(y => {
+    const line = sides.map(side => side.find(l => l.top <= y && l.top + l.height > y)).find(Boolean);
+    return line ? [{ text: line.text, share: (y - line.top) / line.height, y }] : [];
+  });
+  const off = Math.min(Infinity, ...(before ?? []).flatMap(was => sides.flat().filter(l => l.text === was.text)
+    .map(l => Math.abs(l.top + was.share * l.height - was.y))));
+  if (press) document.querySelector<HTMLElement>(`button[aria-label="${press}"]`)!.click();
+  return { file: section.getAttribute('aria-label')!, split, seen, off };
+}, { before, press });
+
+/** Switch views, and wait until what you were reading is back where it was and stays there. */
+async function switchInPlace(page: Page, before: Awaited<ReturnType<typeof look>>) {
+  const offs: number[] = [];
+  await expect.poll(async () => {
+    const now = await look(page, { before: before.seen });
+    offs.push(now.split !== before.split && now.file === before.file ? now.off : Infinity);
+    return offs.length < 5 ? Infinity : Math.max(...offs.slice(-5));
+  }, { timeout: 8000, interval: 150, message: `${before.file}: ${before.seen.map(line => line.text).join(' | ')}` }).toBeLessThan(12);
+}
+
+/** One file that replaces `before` with `after`, below `kept` unchanged lines. */
+function replacement(kept: string[], before: string[], after: string[]) {
+  const patch = [`@@ -1,${kept.length + before.length} +1,${kept.length + after.length} @@`,
+    ...kept.map(x => ' ' + x), ...before.map(x => '-' + x), ...after.map(x => '+' + x)].join('\n');
+  return { files: [{ path: 'src/one.ts', status: 'modified', additions: after.length, deletions: before.length }],
+    diff: { kind: 'split', base: kept.concat(before).join('\n'), current: kept.concat(after).join('\n'), patch } };
+}
+
+/** Scroll until new line `n` starts this far below the file's header. */
+async function bring(page: Page, n: number, below: number) {
+  const line = page.getByRole('button', { name: 'Comment on new line ' + n, exact: true });
+  await expect.poll(async () => {
+    if (!await line.count()) return Infinity;
+    const by = await line.evaluate((el, below) => el.getBoundingClientRect().top - below
+      - el.closest('section')!.querySelector('header')!.getBoundingClientRect().bottom, below);
+    if (Math.abs(by) >= 1) await page.locator('[data-changes-scroll]').evaluate((el, by) => { el.scrollTop += by; }, by);
+    return Math.abs(by);
+  }, { timeout: 10_000, interval: 200 }).toBeLessThan(1);
+}
+
+it('holds the line you can read, not the one with a pixel left showing under the header', async () => {
+  const lines = (name: string, count: number) => Array.from({ length: count }, (_, i) => `const ${name}${i + 1} = ${i + 1};`);
+  // Split shows new line 41 straight under line 40. Unified puts all sixty deleted lines between them.
+  const { files, diff } = replacement(lines('kept', 40), lines('before', 60), lines('after', 60));
+  const { page, errors } = await screen(1360, 'light', files, diff);
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    await page.locator('.cm-mergeView').waitFor();
+    await bring(page, 41, 1);
+    const before = await look(page, { press: 'Show unified diff' });
+    expect(before.seen.map(line => line.text)).toEqual(['const after1 = 1;', 'const after1 = 1;']);
+    await switchInPlace(page, before);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 45_000);
+
+it('holds your line when the ones above it turn out taller than the editor guessed', async () => {
+  // Each new line wraps a word at a time, onto more rows than its length
+  // suggests, which the editor finds out once it has drawn them. The rows come
+  // out of the blank space beside the longer old side, so nothing changes size.
+  const word = 'w'.repeat(45);
+  const after = Array.from({ length: 130 }, (_, i) => `const after${i + 1} = '${Array(5).fill(word).join(' ')}';`);
+  const { files, diff } = replacement([], Array.from({ length: 850 }, (_, i) => `const before${i + 1} = ${i + 1};`), after);
+  const { page, errors } = await screen(1360, 'light', files, diff);
+  page.setDefaultTimeout(15_000);
+  try {
+    await page.getByRole('button', { name: titles[0] }).click();
+    await page.getByRole('tab', { name: 'Changes' }).click();
+    await page.getByRole('button', { name: 'Show unified diff' }).click();
+    await page.locator('[data-line]').first().waitFor();
+    await page.locator('[data-changes-scroll]').evaluate(el => { el.scrollTop = 850 * 24 + 90 * 40; });
+    await bring(page, 90, 0);
+    await switchInPlace(page, await look(page, { press: 'Show split diff' }));
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+}, 45_000);
+
 /** A long file with edits, insertions, deletions and wrapped lines scattered through it, the same every run. */
 function messyDiff(random: () => number) {
   const text = (name: string, i: number) => `const ${name}${i} = ${random() < 0.12 ? "'" + 'long words that wrap '.repeat(3 + Math.floor(random() * 12)) + "'" : i};`;
@@ -750,28 +860,11 @@ it('keeps your place wherever you switch views in a messy diff', async () => {
     await page.getByRole('button', { name: titles[0] }).click();
     await page.getByRole('tab', { name: 'Changes' }).click();
     await page.locator('.cm-mergeView').first().waitFor();
-    // The line covering the pixel just under the header, by its own text.
-    const probe = (want?: string) => page.evaluate(want => {
-      const box = document.querySelector('[data-changes-scroll]')!, boxTop = box.getBoundingClientRect().top;
-      const sections = [...box.querySelectorAll('section')];
-      const section = sections.filter(x => x.getBoundingClientRect().top <= boxTop + 8).at(-1) ?? sections[0];
-      const y = section.querySelector('header')!.getBoundingClientRect().height + boxTop + 1;
-      const editors = [...section.querySelectorAll('.cm-mergeView .cm-editor')], split = editors.length === 2;
-      const lines = (root: Element, unified: boolean) => [...root.querySelectorAll<HTMLElement>(unified ? '[data-line]' : '.cm-line')].map(el => {
-        const rect = el.getBoundingClientRect();
-        return { text: unified ? el.querySelector('code')!.textContent!.slice(1) : el.textContent!, sign: unified ? el.querySelector('code')!.textContent![0] : '', top: rect.top - boxTop, covers: rect.top <= y && rect.bottom > y };
-      });
-      const groups = split ? [lines(editors[1], false), lines(editors[0], false)] : [lines(section, true)];
-      const file = section.getAttribute('aria-label')!;
-      if (want) return { file, split, hit: groups.flat().filter(l => l.text === want) as { text: string; top: number }[] };
-      const hit = groups.map(g => g.find(l => l.covers)).find(Boolean);
-      return { file, split, hit: hit ? [hit] : [] };
-    }, want);
     const still = async () => {
-      let last = await probe();
+      let last = await look(page);
       for (let same = 0; same < 2;) {
         await page.waitForTimeout(120);
-        const now = await probe();
+        const now = await look(page);
         same = JSON.stringify(now) === JSON.stringify(last) ? same + 1 : 0;
         last = now;
       }
@@ -784,17 +877,15 @@ it('keeps your place wherever you switch views in a messy diff', async () => {
         const box = document.querySelector('[data-changes-scroll]')!;
         box.scrollTop = part * (box.scrollHeight - box.clientHeight);
       }, 0.05 + random() * 0.7);
-      const before = await still();
-      const line = before.hit[0];
+      const { split } = await still();
+      const before = await look(page, { press: split ? 'Show unified diff' : 'Show split diff' });
       // Split also shows a few unchanged lines the patch leaves out, which unified has no row for.
-      if (!line?.text || !inPatch.has(line.text)) continue;
+      if (!before.seen.length || before.seen.some(line => !inPatch.has(line.text))) {
+        await expect.poll(async () => (await look(page)).split, { timeout: 8000 }).toBe(!split);
+        continue;
+      }
       switches++;
-      await page.getByRole('button', { name: before.split ? 'Show unified diff' : 'Show split diff' }).click();
-      await expect.poll(async () => {
-        const after = await probe(line.text);
-        if (after.split === before.split || after.file !== before.file) return Infinity;
-        return Math.min(Infinity, ...after.hit.map(hit => Math.abs(hit.top - line.top)));
-      }, { timeout: 8000, interval: 150, message: `${before.file}: ${line.text}` }).toBeLessThan(12);
+      await switchInPlace(page, before);
     }
     expect(switches).toBe(10);
     expect(errors).toEqual([]);
