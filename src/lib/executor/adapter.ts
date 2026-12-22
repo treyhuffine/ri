@@ -919,10 +919,12 @@ async function sendAdmitted(
 /**
  * Interrupt the current turn for a chat, if any. `actor` is who asked, from
  * their credentials, and absent for the system itself. The same goes for the
- * stops below.
+ * stops below. `forMessage`: only to make room for a message the person is
+ * sending, so it's no word on the work itself.
  */
-export async function abort(chatSessionId: string, actor?: WorkerCommandActor): Promise<void> {
+export async function abort(chatSessionId: string, actor?: WorkerCommandActor, { forMessage = false } = {}): Promise<void> {
   if (actor?.source === 'human') {
+    if (!forMessage) (await import('@/lib/db/queries')).pullWatchesStoppedBy(chatSessionId);
     const remote = chatPlacement(chatSessionId)?.isHome === false;
     const producer = remote ? (await import('@/lib/coordination/run-context')).coordinationProducer(chatSessionId) : (await import('@/lib/runner/local-runner')).producingRun(chatSessionId);
     (await import('@/lib/db/queries')).stopCoordinationRunsForChat(chatSessionId, producer);

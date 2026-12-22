@@ -21,7 +21,7 @@ import { settleDeclinedNote } from '@/lib/heartbeat/handoff';
 import { runnerFor } from '@/lib/executor/placement';
 import { inTransaction, type AfterCommit } from '@/lib/effects/after-commit';
 import { endRun } from './artifact-bucket';
-import { settleConversationRun, pullWatchesStoppedBy } from '@/lib/db/queries';
+import { settleConversationRun } from '@/lib/db/queries';
 
 /** `stopped`: a person stopped the run's turn. The run completes, while a
  * coordination request riding on it learns the work is unfinished. */
@@ -79,7 +79,6 @@ export function finishRunInTransaction(runId: string, outcome: RunOutcome, after
     // `agent` / `result` events.
     bumpSessionOutcome(chatSessionId);
   }
-  if (outcome.ok && outcome.stopped && chatSessionId) pullWatchesStoppedBy(chatSessionId);
   // Notifier: execution.finished / trigger.run_completed (§2.4), queued with
   // the run's own change, sent after commit.
   const queued = queueRunTerminal(runId);

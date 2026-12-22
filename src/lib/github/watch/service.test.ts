@@ -291,7 +291,7 @@ describe('merge it once it’s green', () => {
     const { id } = current();
     await watch('merged');
     expect(current().id).toBe(id);
-    await pass();
+    await pass(); await pass(SETTLE_MS);
     expect(turns).toHaveLength(MAX_ASKS + 1);
     expect(turns.at(-1)).toContain('> I fixed the permissions. Try again.');
   });
@@ -300,8 +300,8 @@ describe('merge it once it’s green', () => {
 describe('messages to the agent', () => {
   it('quote the person and what is owed, and allow nothing by themselves', async () => {
     say('Please keep an eye on this one.\nMerge it when it’s green, but not before Friday.');
-    set(pull());
     await watch('merged');
+    set(pull());
     await pass(MINUTE);
     expect(turns[0]).toContain('> Please keep an eye on this one.\n> Merge it when it’s green, but not before Friday.');
     expect(turns[0]).toContain('This message allows nothing by itself.');
@@ -322,7 +322,7 @@ describe('messages to the agent', () => {
     set(pull({ checks: [check('test', 'failed', 'test-9'), check('lint', 'failed')] }, { headSha: 'd'.repeat(40) }));
     finish();
     await idle();
-    await pass();
+    await pass(); await pass(SETTLE_MS);
     expect(turns).toHaveLength(2);
     expect(turns[1]).toContain('commit dddddddddddd: Checks failed: “test”, “lint”.');
   });
@@ -375,7 +375,7 @@ describe('a message the chat can’t take after all', () => {
     expect(messages()).toEqual([]);
     finish();
     await idle();
-    await pass();
+    await pass(); await pass(SETTLE_MS);
     expect(turns).toHaveLength(2);
     expect(turns[1]).not.toContain('You were told this before');
   });
@@ -491,6 +491,156 @@ describe('GitHub out of reach', () => {
     for (let i = 0; i < 4; i++) await pass(20 * MINUTE);
     expect(notes()).toEqual([expect.any(String), expect.stringContaining('Ri stopped watching it.')]);
     expect(current().outcome).toBe('lost');
+  });
+});
+
+describe('sharing the chat with the agent and the person', () => {
+  /** The person writes, and the agent's turn runs to its end. */
+  async function ask(text: string) {
+    say(text);
+    void (await import('@/lib/executor/adapter')).dispatch(chat, text, {}).catch(() => {});
+    const before = turns.length;
+    await vi.waitFor(() => expect(turns.length).toBeGreaterThan(before));
+    await idle();
+  }
+  const status = () => q.getChatSession(chat)?.turnStatus ?? null;
+  const signedOut = async () => new (await import('../review/github')).GithubError('signed_out', 'Run gh auth login on your Home computer to connect GitHub.');
+
+  it('drops the merge when the person only wants to hear, even if it’s ready by then', async () => {
+    await watch('merged');
+    set(pull());
+    say('Don’t merge it after all, just tell me when it’s ready.');
+    expect(await watch('ready')).toMatchObject({ watching: false, standing: expect.stringContaining('ready to merge') });
+    expect(current().outcome).toBe('replaced');
+    for (let i = 0; i < 3; i++) await pass(MINUTE);
+    expect(turns).toEqual([]);
+  });
+  it('waits for the answer when the agent asked about the work it was just given', async () => {
+    set(pull());
+    agent(async turn => {
+      if (turns.length === 1) { await watch('merged'); await act('set_chat_status', { line: 'Squash or merge commit?', needs_you: true }); }
+      await turn.say('Done.');
+    });
+    await ask('Merge it once it’s green.');
+    const reads = github.reads.length;
+    for (let i = 0; i < 20; i++) await pass(5_000);
+    expect(turns).toHaveLength(1);
+    // Waiting on the person is no reason to ask GitHub every few seconds.
+    expect(github.reads.length - reads).toBeLessThan(5);
+    // They answer, and that turn ends without the merge too. The watch still holds it to that.
+    await ask('Squash.');
+    await pass(); await pass(SETTLE_MS);
+    expect(turns).toHaveLength(3);
+    expect(turns[2]).toContain('It isn’t merged yet.');
+  });
+  it('gives GitHub time to show what the turn that started the watch did', async () => {
+    set(FAILED);
+    agent(async turn => { if (turns.length === 1) await watch('ready', true); await turn.say('Fixed and pushed.'); });
+    await ask('Watch it and fix what fails.');
+    await pass();
+    expect(turns).toHaveLength(1);
+    set(pull({ checks: [check('test', 'pending', 'test-2')] }, { headSha: 'c'.repeat(40) }));
+    await pass(SETTLE_MS);
+    expect(turns).toHaveLength(1);
+  });
+  it('gives the same time to a turn that was under way when the news came', async () => {
+    await watch('ready', true);
+    const { held, finish } = hold();
+    agent(async turn => { await held; await turn.say('Fixed that and pushed.'); });
+    void (await import('@/lib/executor/adapter')).dispatch(chat, 'The test needs a longer timeout.', {}).catch(() => {});
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    set(FAILED);
+    vi.setSystemTime(now += MINUTE);
+    await (await import('./service')).sweepPullWatches();
+    expect(current().state.owed).toBe(true);
+    finish(); await idle();
+    await pass();
+    expect(turns).toHaveLength(1);
+    set(pull({ checks: [check('test', 'pending', 'test-2')] }, { headSha: 'c'.repeat(40) }));
+    await pass(SETTLE_MS);
+    expect(turns).toHaveLength(1);
+  });
+  it('never takes its own note for the agent’s question', async () => {
+    await watch('merged');
+    set(pull());
+    await pass(MINUTE);
+    expect(turns).toHaveLength(1);
+    github.fail = await signedOut();
+    await pass(); await pass(MINUTE);
+    expect(notes()).toEqual([expect.stringContaining('signed out')]);
+    github.fail = null;
+    for (let i = 0; i < 4; i++) await pass(2 * MINUTE);
+    expect(turns).toHaveLength(MAX_ASKS);
+    expect(notes()).toEqual([expect.any(String), expect.stringContaining('The agent was asked twice')]);
+  });
+  it('leaves the agent’s open question where the person sees it', async () => {
+    await watch('merged');
+    await act('set_chat_status', { line: 'Pick a database for the move', needs_you: true });
+    set(pull({}, { state: 'MERGED' }));
+    await pass(MINUTE);
+    expect(notes()).toEqual(['acme/site#7: It’s merged.']);
+    expect(status()).toMatchObject({ line: 'Pick a database for the move', needsYou: true });
+    expect(await pings()).toEqual(['execution.finished']);
+  });
+  it('stops saying it needs the person once it doesn’t', async () => {
+    // Chat lists hear about each change, whichever chat is open.
+    const { globalSessionChannel, subscribe } = await import('@/lib/realtime/bus');
+    let heard = 0;
+    const leave = subscribe(globalSessionChannel, message => { if (message.kind === 'session_updated' && message.sessionId === chat) heard++; });
+    await watch('merged');
+    github.fail = await signedOut();
+    await pass(MINUTE); await pass(MINUTE);
+    expect(status()).toMatchObject({ needsYou: true, line: expect.stringContaining('signed out') });
+    expect(heard).toBe(1);
+    github.fail = null;
+    await pass(5 * MINUTE);
+    expect(status()).toBeNull();
+    expect(heard).toBe(2);
+    leave();
+    set(pull({ mergeState: 'BLOCKED' }, { decision: 'review_required' }));
+    await pass(10 * MINUTE);
+    expect(status()).toMatchObject({ needsYou: true, line: expect.stringContaining('approving review') });
+    // Someone pushed, so it's back with the checks.
+    set(pull({ checks: [check('test', 'pending', 'test-2')] }, { headSha: 'c'.repeat(40) }));
+    await pass(10 * MINUTE);
+    expect(status()).toBeNull();
+    // And when the person stops the watch, what it said goes too.
+    set(pull({ mergeState: 'BLOCKED' }, { headSha: 'c'.repeat(40), decision: 'review_required' }));
+    await pass(10 * MINUTE);
+    expect(status()).not.toBeNull();
+    await act('stop_watching_pull_request', {});
+    expect(status()).toBeNull();
+  });
+  it('waits out a usage limit instead of spending its messages on it', async () => {
+    await watch('merged');
+    const failure = say('You’ve hit your limit');
+    q.setChatLimitState(chat, { eventId: failure.id, resetAt: new Date(now + 120 * MINUTE).toISOString(), limit: '5-hour limit', stops: 1, at: new Date(now).toISOString() });
+    set(pull());
+    for (let i = 0; i < 5; i++) await pass(20 * MINUTE);
+    expect([turns, notes()]).toEqual([[], []]);
+    await pass(30 * MINUTE); await pass(SETTLE_MS);
+    expect(turns).toHaveLength(1);
+  });
+  it('keeps going when a turn ends because the person sent something, not because they stopped it', async () => {
+    const devices = await import('@/lib/executor/devices');
+    const real = devices.harnessCapabilitiesOn;
+    vi.spyOn(devices, 'harnessCapabilitiesOn').mockImplementation(async (...args) => ({ ...await real(...args), concurrentSend: false }));
+    await watch('merged');
+    agent(async turn => { if (turns.length === 1) await new Promise<void>(resolve => turn.signal.addEventListener('abort', () => resolve())); else await turn.say('Done.'); });
+    void (await import('@/lib/executor/adapter')).dispatch(chat, 'Tidy the readme meanwhile', {}).catch(() => {});
+    await vi.waitFor(() => expect(turns).toHaveLength(1));
+    set(pull());
+    vi.setSystemTime(now += MINUTE);
+    await (await import('./service')).sweepPullWatches();
+    const queue = await import('@/lib/sessions/message-queue');
+    const { message } = q.addQueuedMessage({ id: '01a29b39-0000-7000-8000-000000000001', chatSessionId: chat, content: 'Update the changelog too', automatic: false });
+    await queue.sendQueuedNow(chat, message.id, { source: 'human', sessionId: null, apiKeyId: null });
+    await vi.waitFor(() => expect(turns).toHaveLength(2));
+    await idle();
+    await pass(); await pass(SETTLE_MS);
+    expect(notes()).toEqual([]);
+    expect(turns).toHaveLength(3);
+    expect(turns[2]).toContain('It isn’t merged yet.');
   });
 });
 

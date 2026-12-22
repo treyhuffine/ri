@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Pull, PullGate } from '../review/types';
-import { decide, missRead, nextRead, stopped, withdraw, FAILURE_WAIT_MS, FRESH_MS, LEFT_RUNNING_MS, MAX_ASKS, MAX_WAKES, OVERDUE_MS, SETTLE_MS, type Decision, type Facts, type WatchGoal, type WatchState } from './decide';
+import { decide, given, missRead, nextRead, stopped, withdraw, FAILURE_WAIT_MS, FRESH_MS, LEFT_RUNNING_MS, MAX_ASKS, MAX_WAKES, OVERDUE_MS, SETTLE_MS, type Decision, type Facts, type WatchGoal, type WatchState } from './decide';
 
 type CheckState = PullGate['checks'][number]['state'];
 const T0 = Date.parse('2026-01-05T09:00:00Z');
@@ -150,7 +150,9 @@ describe('giving the agent work', () => {
     // The agent fixed it in the turn it was already in, so there's nothing left to say.
     expect(watch.see(pull({ checks: [check('test', 'pending')] }, PUSHED))).toMatchObject({ act: null, state: { owed: false } });
     watch.see(FAILING, { chat: 'busy' });
-    expect(watch.see(FAILING)).toMatchObject({ act: { do: 'wake', again: false }, state: { owed: false } });
+    // That turn may have fixed it, so GitHub gets a moment to show it.
+    expect(watch.see(FAILING)).toMatchObject({ act: null, state: { owed: true } });
+    expect(watch.later(SETTLE_MS).see(FAILING)).toMatchObject({ act: { do: 'wake', again: false }, state: { owed: false } });
   });
   it('tells the person at once, even while the chat is busy', () => {
     expect(play('ready', false).see(FAILING, { chat: 'busy' }).act).toEqual({ do: 'tell', why: 'person' });
@@ -163,7 +165,8 @@ describe('giving the agent work', () => {
     expect(watch.state).toMatchObject({ owed: true, wake: null, wakes: 0 });
     // From here each one was already in the chat when it couldn't be taken.
     const acts = Array.from({ length: MAX_ASKS + 2 }, () => {
-      const { act } = watch.see(FAILING);
+      expect(watch.see(FAILING).act).toBeNull();
+      const { act } = watch.later(SETTLE_MS).see(FAILING);
       if (act?.do === 'wake') watch.state = withdraw(watch.state, true);
       return act;
     });
@@ -222,10 +225,28 @@ describe('when the turn ends and it is still not done', () => {
     expect(watch.later(86_400_000).see(pull()).act).toBeNull();
     expect(watch.see(pull({}, { state: 'MERGED' })).act).toEqual({ do: 'end', outcome: 'merged' });
   });
-  it('leaves it with the person when the agent asked them', () => {
+  it('waits for the person when the agent asked them, and holds it to the job once they answered', () => {
     const watch = unmerged();
-    expect(watch.see(pull(), { chat: 'asked_person' }).act).toBeNull();
-    expect(watch.later(86_400_000).see(pull()).act).toBeNull();
+    for (let i = 0; i < 3; i++) expect(watch.later(86_400_000).see(pull(), { chat: 'asked_person' }).act).toBeNull();
+    expect(watch.see(pull(), { chat: 'busy' }).act).toBeNull();
+    expect(watch.see(pull()).act).toBeNull();
+    expect(watch.later(SETTLE_MS).see(pull()).act).toEqual({ do: 'wake', again: true });
+  });
+  it('counts the answer that started the watch as the first time the agent heard', () => {
+    const start = (p: Pull) => { const watch = play('merged', true); watch.see(p, { chat: 'busy' }); watch.state = given(watch.state, T0); return watch; };
+    const watch = start(pull());
+    expect(watch.state).toMatchObject({ owed: false, wake: { deliveryId: null }, wakes: 0 });
+    for (const act of [{ do: 'wake', again: true }, { do: 'tell', why: 'stuck' }]) {
+      expect(watch.see(pull()).act).toBeNull();
+      expect(watch.later(SETTLE_MS).see(pull()).act).toEqual(act);
+    }
+    // Its tests can still be running when that turn ends.
+    const testing = start(FAILING);
+    testing.see(FAILING, { chat: 'left_running' });
+    expect(testing.later(LEFT_RUNNING_MS - 1).see(FAILING, { chat: 'left_running' }).act).toBeNull();
+    // With nothing owed yet, there's nothing to have.
+    const { state } = play('merged', true).see(pull({ checks: [check('test', 'pending')] }), { chat: 'busy' });
+    expect(given(state, T0)).toBe(state);
   });
   it('lets work in progress finish first', () => {
     const watch = unmerged();
@@ -260,6 +281,12 @@ describe('reads that fail', () => {
   const start = () => play('ready', true).see(FAILING).state;
   const fail = (state: WatchState, kind: 'signed_out' | 'missing' | 'rate_limit' | 'other', times: number, every: number) =>
     Array.from({ length: times }, (_, i) => { const result = missRead(state, kind, T0 + i * every); state = result.state; return result.act; });
+  it('still says GitHub is signed out after it said it couldn’t be reached', () => {
+    let state = start();
+    for (let i = 0; i <= 5; i++) state = missRead(state, 'other', T0 + i * 15 * 60_000).state;
+    expect(state.missed?.told).toEqual(['other']);
+    expect(fail(state, 'signed_out', 3, 60_000)).toEqual([null, 'tell', null]);
+  });
   it('changes nothing it knew', () => {
     const before = start();
     const { state } = missRead(before, 'other', T0);
@@ -339,15 +366,16 @@ describe('in any order', () => {
     let messages = 0, sent = 0, halted: string | null = null;
     /** Readings the agent asked the person about. */
     const asks = new Set<string>();
+    let askedAt = 0;
 
     const look = () => {
       if (ended) return;
       seen = head;
-      const decision = decide({ goal, fix }, state, { pull: see(), chat, wake: mail ? 'queued' : 'taken', now, id: `m${++sent}` });
+      const decision = decide({ goal, fix }, state, { pull: see(), chat: chat === 'asked_person' && !(state?.wake && askedAt >= Date.parse(state.wake.at)) ? 'idle' : chat, wake: mail ? 'queued' : 'taken', now, id: `m${++sent}` });
       // A restart keeps only what was written down.
       state = JSON.parse(JSON.stringify(decision.state)) as WatchState;
       if (decision.drop) mail = null;
-      if (state.owed) expect(chat).toBe('busy');
+      if (state.owed) expect(chat === 'busy' || !!state.idleAt).toBe(true);
       const key = state.reading.key;
       if (decision.act?.do === 'end') {
         ended = decision.act.outcome;
@@ -382,7 +410,7 @@ describe('in any order', () => {
       // A message still on its way isn't the watch's any more, so the delivery takes it back.
       if (state && !roll(6)) { state = stopped(state); halted = state.stopped ?? halted; if (!state.wake) mail = null; }
       chat = working && !roll(6) ? 'asked_person' : roll(6) ? 'idle' : 'left_running';
-      if (working && chat === 'asked_person') asks.add(working.key);
+      if (working && chat === 'asked_person') { asks.add(working.key); askedAt = now; }
       working = null;
     };
     const steps = [

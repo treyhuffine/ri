@@ -202,6 +202,9 @@ describe('what decides whether it can merge', () => {
     const old = run('test', { id: 'old', conclusion: 'FAILURE' });
     const rerun = run('test', { id: 'new', startedAt: '2026-01-05T10:00:00Z' });
     for (const nodes of [[old, rerun], [rerun, old]]) expect(gate(nodes).checks).toMatchObject([{ id: 'new', state: 'passed' }]);
+    // GitHub may not date a run until it starts.
+    const queued = run('test', { id: 'queued', status: 'QUEUED', conclusion: undefined, startedAt: null });
+    for (const nodes of [[old, queued], [queued, old]]) expect(gate(nodes).checks).toMatchObject([{ id: 'queued', state: 'pending' }]);
     // The same name in another workflow is another check.
     const other = run('test', { id: 'nightly', checkSuite: { workflowRun: { event: 'pull_request', workflow: { name: 'Nightly' } } } });
     expect(gate([rerun, other]).checks).toHaveLength(2);

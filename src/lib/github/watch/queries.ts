@@ -40,7 +40,7 @@ export function updatePullWatch(id: string, patch: Partial<Pick<PullRequestWatch
   getDb().update(watches).set(patch).where(eq(watches.id, id)).run();
 }
 
-/** A person pressed Stop. Called in the transaction that ends the run. The read that tells them where it stands comes soon after. */
+/** A person pressed Stop. The read that tells them where it stands comes soon after. */
 export function pullWatchesStoppedBy(sessionId: string): void {
   for (const watch of chatPullWatches(sessionId)) {
     const next = stopped(watch.state);

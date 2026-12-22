@@ -31,9 +31,13 @@ Every five seconds the timer picks the watches that are due and reads each pull 
 
 ### Limits
 
-The agent hears the same thing at most twice and gets at most six messages from one watch. Asking again with the same message carries that count over. After its turn ends, GitHub gets 30 seconds to show what it did, or 15 minutes if it left a command running, like its tests.
+The agent hears the same thing at most twice and gets at most six messages from one watch. The answer that starts a watch says where the pull request stands, so that's the first time. Asking again with the same message carries the count over. After a turn ends, GitHub gets 30 seconds to show what it did, or 15 minutes if the agent had this one and left a command running, like its tests.
 
-If the agent's turn ends by asking the person for something, Ri leaves it there, since the person already knows. If a person presses Stop, Ri doesn't start the agent on the same thing again, since that may be what they stopped. The turn could also have been about something else while the merge or a fix was still to come, so Ri says once, in the chat, where the pull request stands and that it's with them. A new commit or a new failure starts over. So does asking again: once Ri has left something with the person, a repeated request is a new watch, not the one that has gone quiet.
+A chat waiting out a usage limit is busy, so a message isn't spent on a turn that can't run.
+
+If the agent asks the person something about it, Ri waits for the answer. Once they've answered, the agent is held to the job again. A question from before the agent had this one is about something else, so it doesn't hold anything up.
+
+If a person presses Stop, Ri doesn't start the agent on the same thing again, since that may be what they stopped. The turn could also have been about something else while the merge or a fix was still to come, so Ri says once, in the chat, where the pull request stands and that it's with them. A new commit or a new failure starts over. So does asking again: once Ri has left something with the person, a repeated request is a new watch, not the one that has gone quiet.
 
 ### When GitHub can't be read
 
@@ -56,6 +60,8 @@ This keeps an agent from putting words in the person's mouth. It doesn't stop an
 - **GitHub's auto-merge is not a substitute.** It merges at once where a repository has no required checks, and it can't fix or tell anyone anything. When someone has turned it on, the watch leaves the merge to it.
 - **The watch belongs to a chat.** Archiving the chat ends it.
 - **Notes to the person use the chat.** They show as a line from Ri, set the chat's status line and mark it unread. The agent gets the newest one beside the person's next message.
+- **The status line is shared with the agent.** One a watch wrote carries its id (`ChatTurnStatus.watchId`). So a watch never mistakes its own line for the agent's question, never writes over a question the agent is waiting on, and takes its line back once it no longer holds.
+- **Send now isn't Stop.** On a harness that takes one message at a time, sending a queued message ends the turn first. That says nothing about the pull request, so the watch carries on.
 - **Ri reads the first 100 checks of a commit.** With more than that, it only calls the pull request ready if GitHub says every check passed. If one failed, the watch can go on waiting without a word. Big public projects get there, and reading the other pages is the fix if it ever matters here.
 - **Left out on purpose:** review comments, merge queues, news about optional checks, stacked pull requests, a screen for managing watches and hosts other than GitHub.
 

@@ -227,7 +227,8 @@ export function pullGate(commit: Commits['nodes'][number]['commit'] | undefined,
   const contexts = commit?.statusCheckRollup?.contexts;
   // The newest run of each check, told apart by workflow as gh does.
   const latest = new Map<string, GateCheck>();
-  const at = (check: GateCheck) => check.startedAt ?? check.createdAt ?? '';
+  // A run without a date hasn't started, so nothing is newer.
+  const at = (check: GateCheck) => check.startedAt ?? check.createdAt ?? (check.status === 'COMPLETED' ? '' : '~');
   for (const check of contexts?.nodes ?? []) {
     const run = check.checkSuite?.workflowRun;
     const key = JSON.stringify([run?.workflow.name, run?.event, check.name ?? check.context]);

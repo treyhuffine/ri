@@ -51,14 +51,16 @@ export interface WatchState {
   asked: Record<string, number>;
   /** Messages the agent got from this watch, over its whole life. */
   wakes: number;
-  /** What the agent has now. */
-  wake: { key: string; deliveryId: string; idleAt: string | null } | null;
+  /** What the agent has now, and since when. No `deliveryId`: it heard in the answer to the action that started the watch. */
+  wake: { key: string; deliveryId: string | null; at: string } | null;
   /** The agent is due a message, as soon as its chat is free to take it. */
   owed: boolean;
   /** What the agent had, or was due, when a person pressed Stop. It isn't started on that again, and the person hears where it stands. */
   stopped: string | null;
-  /** Reads that failed in a row. */
-  missed: { kind: GithubError['kind']; count: number; since: string; told: boolean } | null;
+  /** Since when the chat has been free with this still to do. GitHub gets a moment to show what the turn before did. */
+  idleAt: string | null;
+  /** Reads that failed in a row, and what the person was told about them. */
+  missed: { kind: GithubError['kind']; count: number; since: string; told: GithubError['kind'][] } | null;
 }
 
 export interface Facts {
@@ -66,7 +68,7 @@ export interface Facts {
   /**
    * `left_running`: no turn, but a command the agent started still runs. It
    * could be its tests, or a server it never stops.
-   * `asked_person`: its turn ended asking the person for something, so they know.
+   * `asked_person`: since it got this one, it asked the person something they haven't answered.
    */
   chat: 'busy' | 'idle' | 'left_running' | 'asked_person';
   /** Whether the message in `state.wake` is still on its way, or the agent has it. */
@@ -153,13 +155,13 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   const state: WatchState = {
     head: pull.headSha, headAt: iso(now), failedAt: null, told: [], asked: {}, stopped: null, readingAt: iso(now),
     ...(same ? { headAt: before.headAt, failedAt: before.failedAt, told: [...before.told], asked: { ...before.asked }, stopped: before.stopped } : {}),
-    wakes: before?.wakes ?? 0, wake: before?.wake ? { ...before.wake } : null, owed: false, missed: null,
+    wakes: before?.wakes ?? 0, wake: before?.wake ?? null, owed: false, idleAt: null, missed: null,
     reading: { stage: 'waiting', key: '', names: [], required: false },
   };
   const { failedAt, ...reading } = readStage(pull, state, now);
   state.failedAt = failedAt;
   state.reading = reading;
-  if (before && before.reading.key === reading.key) state.readingAt = before.readingAt;
+  if (before && before.reading.key === reading.key) { state.readingAt = before.readingAt; state.idleAt = before.idleAt; }
   const { key, stage } = reading;
 
   let drop: string | null = null;
@@ -168,7 +170,7 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
     state.wake = null;
   }
   const answer = (act: Act | null): Decision => ({ state, drop, act });
-  const tell = (why: Extract<Act, { do: 'tell' }>['why']) => { state.told.push(key); return answer({ do: 'tell', why }); };
+  const tell = (why: Extract<Act, { do: 'tell' }>['why']) => { state.told.push(key); state.idleAt = null; return answer({ do: 'tell', why }); };
 
   if (stage === 'merged' || stage === 'closed') return answer({ do: 'end', outcome: stage });
   if (stage === 'waiting' || state.told.includes(key)) return answer(null);
@@ -177,12 +179,13 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   if (!agents) return tell('person');
   if (state.stopped === key) return tell('stopped');
 
-  if (state.wake) {
-    // The agent has this one. It's over once its turn ended and nothing came of it.
-    if (facts.wake === 'queued' || facts.chat === 'busy') { state.wake.idleAt = null; return answer(null); }
-    if (facts.chat === 'asked_person') { state.told.push(key); state.wake = null; return answer(null); }
-    state.wake.idleAt ??= iso(now);
-    if (now - Date.parse(state.wake.idleAt) < (facts.chat === 'left_running' ? LEFT_RUNNING_MS : SETTLE_MS)) return answer(null);
+  const has = !!state.wake;
+  // The agent has this one, and either it's still at it or the person owes it an answer.
+  if (has && (facts.wake === 'queued' || facts.chat === 'busy' || facts.chat === 'asked_person')) { state.idleAt = null; return answer(null); }
+  // A turn just ended, and it may have dealt with this.
+  if (has || before?.owed && facts.chat !== 'busy') {
+    state.idleAt ??= iso(now);
+    if (now - Date.parse(state.idleAt) < (has && facts.chat === 'left_running' ? LEFT_RUNNING_MS : SETTLE_MS)) { state.owed = !has; return answer(null); }
     state.wake = null;
   }
   const asked = state.asked[key] ?? 0;
@@ -190,11 +193,19 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   if (state.wakes >= MAX_WAKES) return tell('limit');
   // Never left waiting in a busy chat, where it could go stale: the next read
   // after the chat is free decides again.
-  if (facts.chat === 'busy') { state.owed = true; return answer(null); }
+  if (facts.chat === 'busy') { state.owed = true; state.idleAt = null; return answer(null); }
   state.asked[key] = asked + 1;
   state.wakes++;
-  state.wake = { key, deliveryId: facts.id, idleAt: null };
+  state.wake = { key, deliveryId: facts.id, at: iso(now) };
+  state.idleAt = null;
   return answer({ do: 'wake', again: asked > 0 });
+}
+
+/** The answer that starts a watch says where it stands, so the agent already has what's owed, for as long as the turn it's in. */
+export function given(state: WatchState, now: number): WatchState {
+  if (!state.owed) return state;
+  const { key } = state.reading;
+  return { ...state, owed: false, wake: { key, deliveryId: null, at: iso(now) }, asked: { ...state.asked, [key]: 1 } };
 }
 
 /** A message the agent never got doesn't count as one. */
@@ -208,7 +219,7 @@ function uncount(state: WatchState) {
 export function withdraw(before: WatchState, seen: boolean): WatchState {
   const state = { ...before, asked: { ...before.asked } };
   if (!seen) uncount(state);
-  return { ...state, wake: null, owed: true };
+  return { ...state, wake: null, owed: true, idleAt: null };
 }
 
 /**
@@ -218,7 +229,7 @@ export function withdraw(before: WatchState, seen: boolean): WatchState {
  */
 export function stopped(before: WatchState): WatchState {
   if (!before.wake && !before.owed) return before;
-  return { ...before, stopped: before.reading.key, wake: null, owed: false };
+  return { ...before, stopped: before.reading.key, wake: null, owed: false, idleAt: null };
 }
 
 /** Ri left this with the person, so the watch does nothing more about it until something changes or they ask again. */
@@ -235,11 +246,12 @@ export function leftWithPerson({ reading, told, stopped }: WatchState): boolean 
  */
 export function missRead(before: WatchState, kind: GithubError['kind'], now: number): { state: WatchState; act: 'tell' | 'lost' | null } {
   const last = before.missed;
-  const missed = { kind, count: last?.kind === kind ? last.count + 1 : 1, since: last?.since ?? iso(now), told: last?.told ?? false };
+  const missed = { kind, count: last?.kind === kind ? last.count + 1 : 1, since: last?.since ?? iso(now), told: last?.told ?? [] };
   const state = { ...before, missed };
   if (kind === 'missing' && missed.count >= 3) return { state, act: 'lost' };
-  if (!missed.told && ((kind === 'signed_out' && missed.count >= 2) || now - Date.parse(missed.since) >= 60 * MINUTE)) {
-    missed.told = true;
+  // Only the person can sign in, so they hear that even after they heard it couldn't be reached.
+  if (kind === 'signed_out' ? missed.count >= 2 && !missed.told.includes(kind) : !missed.told.length && now - Date.parse(missed.since) >= 60 * MINUTE) {
+    missed.told = [...missed.told, kind];
     return { state, act: 'tell' };
   }
   return { state, act: null };
@@ -254,6 +266,6 @@ export function nextRead(state: WatchState, now: number): string {
     const wait = Math.min(MINUTE * 2 ** (state.missed.count - 1), 15 * MINUTE);
     return iso(now + (state.missed.kind === 'rate_limit' ? Math.max(wait, 10 * MINUTE) : wait));
   }
-  if (state.wake?.idleAt) return iso(now + SETTLE_MS);
+  if (state.idleAt) return iso(now + SETTLE_MS);
   return iso(now + Math.min(Math.max((now - Date.parse(state.readingAt)) / 10, MINUTE / 2), 10 * MINUTE));
 }

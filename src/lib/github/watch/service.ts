@@ -18,13 +18,13 @@ import { isTeamAuthority } from '@/lib/home/authority';
 import { queuePullWatchNote } from '@/lib/notifications/emit';
 import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
-import { publishChatEvent } from '@/lib/realtime/bus';
+import { publishChatEvent, publishSessionLifecycle } from '@/lib/realtime/bus';
 import { backgroundWork } from '@/lib/sessions/background-work';
+import { limitWaitUntil } from '@/lib/sessions/chat-limit';
 import { isDeviceConnected } from '@/lib/workers/hub';
-import { timestampEpoch } from '@/lib/utils/timestamps';
 import { GithubError } from '../review/github';
 import type { Pull } from '../review/types';
-import { decide, FRESH_MS, leftWithPerson, missRead, nextRead, withdraw, type Facts, type WatchGoal } from './decide';
+import { decide, FRESH_MS, given, leftWithPerson, missRead, nextRead, withdraw, type Facts, type WatchGoal } from './decide';
 import { askingMessage, personMessage } from './queries';
 import { lostTouch, pullName, standing, tellPerson, wakeAgent } from './words';
 
@@ -37,13 +37,12 @@ const READS = 4;
 
 const state = processState('github.pull-watches', () => ({ timer: null as ReturnType<typeof setInterval> | null, sweeping: null as Promise<void> | null }));
 
-/** The status after this long before a turn began can still be that turn's, since the clocks can be two devices'. */
-const CLOCK_SLACK_MS = 2_000;
-
-/** Whether the chat can't take a message right now: it's in a turn, waiting on a subagent, on Hold, or its computer is away. */
+/** Whether the chat can't take a message right now: it's in a turn, waiting on a subagent or a usage limit, on Hold, or its computer is away. */
 function busy(sessionId: string): boolean {
   if (isRunning(sessionId) || backgroundWork(sessionId).subagents > 0 || q.hasPendingCoordinationSend(sessionId)) return true;
   if (q.getChatSession(sessionId)?.coordinationHeldAt) return true;
+  const limited = limitWaitUntil(sessionId);
+  if (limited && Date.parse(limited) > Date.now()) return true;
   const placement = q.chatPlacement(sessionId);
   return !!placement && !placement.isHome && !isDeviceConnected(placement.deviceId);
 }
@@ -51,12 +50,14 @@ function busy(sessionId: string): boolean {
 const waiting = (delivery: AgentDeliveryRecord | null) => !!delivery && ['queued', 'delivered'].includes(delivery.status);
 
 function facts(watch: PullRequestWatchRecord): Pick<Facts, 'chat' | 'wake'> {
-  const delivery = watch.state.wake ? q.getAgentDelivery(watch.state.wake.deliveryId) : null;
+  const has = watch.state.wake;
+  const delivery = has?.deliveryId ? q.getAgentDelivery(has.deliveryId) : null;
   const run = delivery?.acceptedByRunId ? q.getRun(delivery.acceptedByRunId) : null;
   const wake = waiting(delivery) ? 'queued' : 'taken';
   if (busy(watch.sessionId) || run && ['queued', 'running'].includes(run.status)) return { chat: 'busy', wake };
+  // What it asked before it had this one is about something else.
   const status = q.getChatSession(watch.sessionId)?.turnStatus;
-  if (run && status?.needsYou && Date.parse(status.at) >= timestampEpoch(run.startedAt ?? run.createdAt) - CLOCK_SLACK_MS) return { chat: 'asked_person', wake };
+  if (has && status?.needsYou && !status.watchId && status.at >= has.at) return { chat: 'asked_person', wake };
   return { chat: backgroundWork(watch.sessionId).commands > 0 ? 'left_running' : 'idle', wake };
 }
 
@@ -71,6 +72,13 @@ function cancelMessage(id: string, reason: string) {
   q.updateAgentDelivery(id, { status: 'cancelled', error: reason, nextAttemptAt: null });
   const run = q.getRunForSourceEvent(delivery!.eventId);
   if (run?.status === 'queued') q.markRunCancelled(run.id, reason);
+}
+
+/** What this watch put on the chat's line no longer holds. */
+function takeBackLine(watch: PullRequestWatchRecord, after: AfterCommit) {
+  if (q.getChatSession(watch.sessionId)?.turnStatus?.watchId !== watch.id) return;
+  q.clearChatTurnStatus(watch.sessionId);
+  after.tasks.push(() => publishSessionLifecycle(watch.sessionId));
 }
 
 /**
@@ -93,11 +101,12 @@ function tell(watch: PullRequestWatchRecord, note: { text: string; key: string; 
   const events: ChatEventRecord[] = [];
   q.insertChatEvent({ id: eventId, sessionId, role: 'system', source: 'error', content: note.text,
     raw: { agentCoordination: { deliveryId: id, kind: 'message', senderKind: 'system', content: note.text, pullWatch: { watchId: watch.id, note: true } } } }, events);
-  after.tasks.push(() => { for (const event of events) publishChatEvent(event); });
+  after.tasks.push(() => { for (const event of events) publishChatEvent(event); publishSessionLifecycle(sessionId); });
   q.markSessionUnread(sessionId);
-  // A turn under way ends with its own status line.
-  if (q.chatStatusLinesEnabled() && !isRunning(sessionId)) {
-    q.setChatTurnStatus(sessionId, { line: note.text.length > 160 ? `${note.text.slice(0, 159)}…` : note.text, needsYou: !note.done, effort: null, unblocks: null, at: new Date().toISOString() });
+  // A turn under way ends with its own line, and one that asks the person something stays until they answer.
+  const line = q.getChatSession(sessionId)?.turnStatus;
+  if (q.chatStatusLinesEnabled() && !isRunning(sessionId) && !(line?.needsYou && !line.watchId)) {
+    q.setChatTurnStatus(sessionId, { line: note.text.length > 160 ? `${note.text.slice(0, 159)}…` : note.text, needsYou: !note.done, effort: null, unblocks: null, at: new Date().toISOString(), watchId: watch.id });
   }
   if (note.quiet) return;
   const queued = queuePullWatchNote({ sessionId, key: `${watch.id}:${note.key}`, text: note.text, done: !!note.done });
@@ -113,18 +122,20 @@ function apply(id: string, result: Pull | Miss): void {
     if (typeof result === 'string') {
       const { state: next, act } = missRead(watch.state, result, now);
       const lost = act === 'lost';
-      if (lost && next.wake) cancelMessage(next.wake.deliveryId, 'The pull request can’t be read any more.');
+      if (lost && next.wake?.deliveryId) cancelMessage(next.wake.deliveryId, 'The pull request can’t be read any more.');
       q.updatePullWatch(id, { state: next, nextReadAt: nextRead(next, now), ...(lost ? { outcome: 'lost' } : {}) });
       if (act) tell(watch, { text: lostTouch(watch, next, lost), key: `${act}:${next.missed!.since}` }, after);
       return;
     }
-    const { state: next, drop, act } = decide(watch, watch.state, { pull: result, now, id: uuidv7(), ...facts(watch) });
+    const messageId = uuidv7();
+    const { state: next, drop, act } = decide(watch, watch.state, { pull: result, now, id: messageId, ...facts(watch) });
     if (drop) cancelMessage(drop, 'The pull request moved on before this was sent.');
+    if (next.reading.key !== watch.state.reading.key || watch.state.missed?.told.length) takeBackLine(watch, after);
     q.updatePullWatch(id, { state: next, nextReadAt: nextRead(next, now), checkedAt: new Date(now).toISOString(), ...(act?.do === 'end' ? { outcome: act.outcome } : {}) });
     if (act?.do === 'wake') {
       q.createAgentDelivery({
-        id: next.wake!.deliveryId, kind: 'message', senderKind: 'system', targetAddress: `session:${watch.sessionId}`, targetSessionId: watch.sessionId,
-        eventId: stableCoordinationId('event', next.wake!.deliveryId), status: 'queued', nextAttemptAt: new Date(now).toISOString(),
+        id: messageId, kind: 'message', senderKind: 'system', targetAddress: `session:${watch.sessionId}`, targetSessionId: watch.sessionId,
+        eventId: stableCoordinationId('event', messageId), status: 'queued', nextAttemptAt: new Date(now).toISOString(),
         payload: { version: 1, attachments: [], pullWatch: { watchId: watch.id }, ...wakeAgent(watch, personMessage(watch.askedEventId), next.reading, result, act.again) },
       });
       kickDelivery(after);
@@ -163,7 +174,7 @@ export function sweepPullWatches(): Promise<void> {
     const now = new Date().toISOString();
     const pulls = new Map<string, { ref: Ref; ids: string[]; due: boolean }>();
     for (const watch of q.activePullWatches()) {
-      if (q.getChatSession(watch.sessionId)?.status !== 'active') { end(watch, 'chat_closed'); continue; }
+      if (q.getChatSession(watch.sessionId)?.status !== 'active') { inTransaction(after => end(watch, 'chat_closed', after)); continue; }
       const key = pullName(watch);
       const group = pulls.get(key) ?? { ref: watch, ids: [], due: false };
       group.ids.push(watch.id);
@@ -185,10 +196,10 @@ export function sweepPullWatches(): Promise<void> {
 
 /** The agent's turn is over, or the chat it was waiting for is free. Worth a look before the next one is due. */
 function freeAgain(watch: PullRequestWatchRecord): boolean {
-  const { wake, owed, missed } = watch.state;
-  if (missed || !(owed || wake && !wake.idleAt)) return false;
+  const { wake, owed, idleAt, missed } = watch.state;
+  if (missed || idleAt || !(owed || wake)) return false;
   const now = facts(watch);
-  return now.chat !== 'busy' && (owed || now.wake === 'taken');
+  return now.chat !== 'busy' && now.chat !== 'asked_person' && now.wake === 'taken';
 }
 
 async function look(ref: Ref): Promise<Pull | Miss> {
@@ -200,8 +211,9 @@ async function look(ref: Ref): Promise<Pull | Miss> {
   }
 }
 
-function end(watch: PullRequestWatchRecord, outcome: 'stopped' | 'replaced' | 'chat_closed') {
-  if (watch.state.wake) cancelMessage(watch.state.wake.deliveryId, 'Ri stopped watching this pull request.');
+function end(watch: PullRequestWatchRecord, outcome: 'stopped' | 'replaced' | 'chat_closed', after: AfterCommit) {
+  if (watch.state.wake?.deliveryId) cancelMessage(watch.state.wake.deliveryId, 'Ri stopped watching this pull request.');
+  takeBackLine(watch, after);
   q.updatePullWatch(watch.id, { outcome });
 }
 
@@ -223,17 +235,19 @@ export async function startPullWatch(sessionId: string, { ref, goal, fix, messag
   }
   const { live } = await import('@/lib/server/operations/code-review');
   const pull = await live(ref);
-  return inTransaction(() => {
+  return inTransaction(after => {
     const now = Date.now();
     const last = q.latestPullWatch(sessionId, ref);
     const current = last && !last.outcome ? last : null;
     if (current && !leftWithPerson(current.state) && current.goal === goal && current.fix === fix && (!messageId || current.askedEventId === asked.id)) {
       return { watching: true, watch: describe(current), asked: asked.text };
     }
-    const { state: first, act } = decide({ goal, fix }, null, { pull, now, id: '', chat: 'busy', wake: 'taken' });
+    // What they asked for before gives way to this, even when there's nothing left to watch.
+    if (current) end(current, 'replaced', after);
+    const { state, act } = decide({ goal, fix }, null, { pull, now, id: '', chat: 'busy', wake: 'taken' });
+    const first = given(state, now);
     const stands = standing(first.reading, pull);
     if (act?.do === 'end') return { watching: false, standing: stands, asked: asked.text };
-    if (current) end(current, 'replaced');
     // The same request can't get more messages by starting over.
     if (last?.askedEventId === asked.id) first.wakes = last.state.wakes;
     const watch = q.createPullWatch({ id: uuidv7(), sessionId, ...ref, goal, fix, askedEventId: asked.id, state: first, nextReadAt: nextRead(first, now), checkedAt: new Date(now).toISOString() });
@@ -243,9 +257,9 @@ export async function startPullWatch(sessionId: string, { ref, goal, fix, messag
 
 /** Stop one watch, or every watch a chat has. Safe to repeat. */
 export function stopPullWatches(sessionId: string, ref?: Ref) {
-  return inTransaction(() => {
+  return inTransaction(after => {
     const watches = q.chatPullWatches(sessionId).filter(watch => !ref || watch.repo === ref.repo.toLowerCase() && watch.number === ref.number);
-    for (const watch of watches) end(watch, 'stopped');
+    for (const watch of watches) end(watch, 'stopped', after);
     return watches.map(watch => describe(q.getPullWatch(watch.id)!));
   });
 }

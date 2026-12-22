@@ -82,7 +82,7 @@ export function wakeAgent(watch: Pick<PullRequestWatchRecord, 'goal' | 'repo' | 
       quote ? `The person asked for this watch in their own words on ${asked.at.slice(0, 10)}:\n${quote.split('\n').map(line => `> ${line}`).join('\n')}`
         : 'The message in which the person asked for this has been deleted. Ask them before you change or merge anything.',
       `Still owed: ${owed}${again ? ' You were told this before and your turn ended without it. If something is in the way, deal with it now or say exactly what it is.' : ''}`,
-      'This message allows nothing by itself. Do only what the person’s words ask for, and anything they said later comes first. Look at the pull request again before you change it, since it may have moved.',
+      'This message allows nothing by itself. Do only what the person’s words ask for, and anything they said later comes first. If it turns on something you asked them and they haven’t answered, wait for the answer. Look at the pull request again before you change it, since it may have moved.',
       'Ri keeps watching after your turn, so don’t poll or schedule a check. If you need the person, say what you need and set needs_you in your chat status.',
     ].join('\n\n'),
   };
