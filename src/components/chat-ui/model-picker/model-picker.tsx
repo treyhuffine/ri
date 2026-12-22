@@ -382,22 +382,29 @@ function ModelRow({ row, roomy, active, chosen, from, favorite, shortcut, onFavo
   onFavorite: () => void; onSelect: () => void;
 }) {
   const { harness, model } = row;
-  const off = row.disabled || model.availability === 'unavailable';
+  const unavailable = model.availability === 'unavailable';
+  const off = row.disabled || unavailable;
+  // A finger has no tooltip to open, so a phone's row spells the reason out.
+  const reason = unavailable && roomy ? model.availabilityReason : undefined;
   return (
     <CommandItem value={rowKey(row)} onSelect={onSelect} disabled={off}
       aria-label={`${model.label}, ${providerName(harness)}${row.startsNewChat ? ', new chat' : ''}${chosen ? ', current' : ''}`}
       className={cn('group gap-2.5 rounded-lg py-0 pl-2.5 data-[selected=true]:bg-muted', roomy ? 'min-h-12 pr-0.5 text-[15px]' : 'h-[34px] pr-1.5 text-[13px]')}>
       <HarnessMark id={harness} size={roomy ? 17 : 15} />
-      <span className="flex min-w-0 flex-1 items-baseline gap-2.5">
-        <span className="min-w-0 truncate">{model.label}</span>
-        {from && <span className={cn('min-w-0 shrink-[4] truncate text-muted-foreground', roomy ? 'text-[13px]' : 'text-[12px]')}>{from}</span>}
-        {row.isDefault && <span className="shrink-0 text-[11px] text-muted-foreground/80">Default</span>}
+      <span className={cn('min-w-0 flex-1', reason && 'py-1.5')}>
+        <span className="flex min-w-0 items-baseline gap-2.5">
+          <span className="min-w-0 truncate">{model.label}</span>
+          {from && <span className={cn('min-w-0 shrink-[4] truncate text-muted-foreground', roomy ? 'text-[13px]' : 'text-[12px]')}>{from}</span>}
+          {row.isDefault && <span className="shrink-0 text-[11px] text-muted-foreground/80">Default</span>}
+        </span>
+        {reason && <span className="block text-[12.5px] leading-snug text-muted-foreground">{reason}</span>}
       </span>
-      {off && <Tip label={model.availabilityReason}><span className="pointer-events-auto shrink-0 text-[11px] text-muted-foreground">Unavailable</span></Tip>}
+      {unavailable && !reason && <Tip label={model.availabilityReason}><span className="pointer-events-auto shrink-0 text-[11px] text-muted-foreground">Unavailable</span></Tip>}
       {chosen && <Check size={roomy ? 16 : 14} className="shrink-0" aria-hidden />}
       {row.startsNewChat && !off && <Tip label="Starts a new chat"><MessageSquarePlus size={14} className="shrink-0 text-muted-foreground/60" aria-hidden /></Tip>}
       <IconButton type="button" size={roomy ? 'touch' : 'xs'} label={favorite ? `Remove ${model.label} from favorites` : `Add ${model.label} to favorites`} reveal={!roomy && !favorite}
-        tabIndex={active ? 0 : -1} onMouseDown={keepFocus} onClick={event => { event.stopPropagation(); onFavorite(); }}
+        // A row that can't be picked still lets go of its star. The arrows skip it, so Tab reaches it.
+        className="pointer-events-auto" aria-disabled={false} tabIndex={active || (off && favorite) ? 0 : -1} onMouseDown={keepFocus} onClick={event => { event.stopPropagation(); onFavorite(); }}
         onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}>
         <Star className={cn(favorite && 'fill-amber-500 text-amber-500')} />
       </IconButton>
