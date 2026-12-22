@@ -33,7 +33,7 @@ Every five seconds the timer picks the watches that are due and reads each pull 
 
 The agent hears the same thing at most twice and gets at most six messages from one watch. Asking again with the same message carries that count over. After its turn ends, GitHub gets 30 seconds to show what it did, or 15 minutes if it left a command running, like its tests.
 
-If the agent's turn ends by asking the person for something, Ri leaves it there, since the person already knows. If a person presses Stop, Ri doesn't start the agent on the same thing again, since that may be what they stopped. The turn could also have been about something else while the merge or a fix was still to come, so Ri says once, in the chat, where the pull request stands and that it's with them. A new commit or a new failure starts over.
+If the agent's turn ends by asking the person for something, Ri leaves it there, since the person already knows. If a person presses Stop, Ri doesn't start the agent on the same thing again, since that may be what they stopped. The turn could also have been about something else while the merge or a fix was still to come, so Ri says once, in the chat, where the pull request stands and that it's with them. A new commit or a new failure starts over. So does asking again: once Ri has left something with the person, a repeated request is a new watch, not the one that has gone quiet.
 
 ### When GitHub can't be read
 
@@ -56,6 +56,7 @@ This keeps an agent from putting words in the person's mouth. It doesn't stop an
 - **GitHub's auto-merge is not a substitute.** It merges at once where a repository has no required checks, and it can't fix or tell anyone anything. When someone has turned it on, the watch leaves the merge to it.
 - **The watch belongs to a chat.** Archiving the chat ends it.
 - **Notes to the person use the chat.** They show as a line from Ri, set the chat's status line and mark it unread. The agent gets the newest one beside the person's next message.
+- **Ri reads the first 100 checks of a commit.** With more than that, it only calls the pull request ready if GitHub says every check passed. If one failed, the watch can go on waiting without a word. Big public projects get there, and reading the other pages is the fix if it ever matters here.
 - **Left out on purpose:** review comments, merge queues, news about optional checks, stacked pull requests, a screen for managing watches and hosts other than GitHub.
 
 The rules for required checks, late checks and approval holds come from the pull request watch in T3 Code (MIT). The code is Ri's own.

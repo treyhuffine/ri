@@ -221,6 +221,11 @@ export function stopped(before: WatchState): WatchState {
   return { ...before, stopped: before.reading.key, wake: null, owed: false };
 }
 
+/** Ri left this with the person, so the watch does nothing more about it until something changes or they ask again. */
+export function leftWithPerson({ reading, told, stopped }: WatchState): boolean {
+  return told.includes(reading.key) || stopped === reading.key;
+}
+
 /**
  * GitHub couldn't be read. That says nothing about the pull request, so
  * nothing about it changes. Losing access lasts until someone does something:

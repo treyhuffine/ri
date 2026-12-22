@@ -279,6 +279,22 @@ describe('merge it once it’s green', () => {
     for (let i = 0; i < 4; i++) await pass(20 * MINUTE);
     expect([turns.length, notes().length]).toEqual([1, 1]);
   });
+  it('starts over when the person says to carry on, after Ri left it with them', async () => {
+    set(pull());
+    await pass(MINUTE);
+    await pass(); await pass(SETTLE_MS);
+    await pass(); await pass(SETTLE_MS);
+    expect(notes()).toEqual([expect.stringContaining('The agent was asked twice')]);
+    say('I fixed the permissions. Try again.');
+    expect(await watch('merged')).toMatchObject({ watching: true, standing: expect.stringContaining('ready to merge'), asked: 'I fixed the permissions. Try again.' });
+    // Safe to repeat: the second call finds the one that just started.
+    const { id } = current();
+    await watch('merged');
+    expect(current().id).toBe(id);
+    await pass();
+    expect(turns).toHaveLength(MAX_ASKS + 1);
+    expect(turns.at(-1)).toContain('> I fixed the permissions. Try again.');
+  });
 });
 
 describe('messages to the agent', () => {

@@ -24,7 +24,7 @@ import { isDeviceConnected } from '@/lib/workers/hub';
 import { timestampEpoch } from '@/lib/utils/timestamps';
 import { GithubError } from '../review/github';
 import type { Pull } from '../review/types';
-import { decide, FRESH_MS, missRead, nextRead, withdraw, type Facts, type WatchGoal } from './decide';
+import { decide, FRESH_MS, leftWithPerson, missRead, nextRead, withdraw, type Facts, type WatchGoal } from './decide';
 import { askingMessage, personMessage } from './queries';
 import { lostTouch, pullName, standing, tellPerson, wakeAgent } from './words';
 
@@ -209,7 +209,8 @@ export interface StartWatch { ref: Ref; goal: WatchGoal; fix: boolean; messageId
 
 /**
  * Start watching, or say why there's nothing to watch. Asking again for the
- * same thing answers with the watch that's already there. The first read
+ * same thing answers with the watch that's already there, or starts over when
+ * that one had left it with the person. The first read
  * happens here, so the agent hears where it stands and can act in the turn
  * it's in. Whatever is still owed when that turn ends is a message.
  */
@@ -226,7 +227,7 @@ export async function startPullWatch(sessionId: string, { ref, goal, fix, messag
     const now = Date.now();
     const last = q.latestPullWatch(sessionId, ref);
     const current = last && !last.outcome ? last : null;
-    if (current && current.goal === goal && current.fix === fix && (!messageId || current.askedEventId === asked.id)) {
+    if (current && !leftWithPerson(current.state) && current.goal === goal && current.fix === fix && (!messageId || current.askedEventId === asked.id)) {
       return { watching: true, watch: describe(current), asked: asked.text };
     }
     const { state: first, act } = decide({ goal, fix }, null, { pull, now, id: '', chat: 'busy', wake: 'taken' });
