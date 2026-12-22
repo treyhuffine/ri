@@ -1,5 +1,6 @@
 import { classifySession, type BucketId, type ClassifiableSession } from './classification';
 import { sortSessionsHotnessDesc, type SortableSession } from '@/lib/utils/session-sort';
+import type { ChatTurnStatus } from './turn-status';
 
 /**
  * Outside a chat, Ri counts chats. Inside one, each tab speaks for itself
@@ -16,11 +17,13 @@ import { sortSessionsHotnessDesc, type SortableSession } from '@/lib/utils/sessi
  *   4. nothing new, waiting for your next message      (waiting)
  *
  * Opening it lands on the tab behind that list: the question, the newest
- * reply or the running turn. Change the order here and every count, dot and
- * list follows.
+ * reply (one that says it needs you first) or the running turn. The status
+ * line a row shows is that tab's, so a row never says "nothing needed" over a
+ * tab that asks for you. Change the order here and every count, dot and list
+ * follows.
  */
 
-type Tab = ClassifiableSession & SortableSession;
+type Tab = ClassifiableSession & SortableSession & { turnStatus: ChatTurnStatus | null };
 
 /**
  * A chat as a list carries it: one of its tabs standing for the chat, and its
@@ -35,6 +38,8 @@ export interface ChatRollup {
   bucket: BucketId | null;
   /** Where opening the chat lands: the tab behind its list, or the row's own tab. */
   openTabId: string;
+  /** What that tab's agent said at the end of its turn (docs/chat-status-lines.md). */
+  turnStatus: ChatTurnStatus | null;
   /** Tabs with a reply you haven't read, newest first. Mark as read on the chat clears them all. */
   unreadTabIds: string[];
   /** What the chat's dot draws. These can hold at once, in different tabs. */
@@ -48,7 +53,7 @@ export function rollUpChat(
   background?: ReadonlySet<string>,
 ): ChatRollup {
   if (chat.status !== 'active') {
-    return { bucket: null, openTabId: chat.id, unreadTabIds: [], dot: { isPending: false, isStreaming: false, isUnread: false, isBackground: false } };
+    return { bucket: null, openTabId: chat.id, turnStatus: chat.turnStatus, unreadTabIds: [], dot: { isPending: false, isStreaming: false, isUnread: false, isBackground: false } };
   }
   const byBucket: Record<BucketId, Tab[]> = { needsApproval: [], unread: [], working: [], waiting: [] };
   let isBackground = false;
@@ -60,10 +65,12 @@ export function rollUpChat(
   }
   const bucket = BUCKET_PRIORITY.find((id) => byBucket[id].length > 0) ?? null;
   const unreadTabIds = sortSessionsHotnessDesc(byBucket.unread).map((tab) => tab.id);
-  const lead = bucket && bucket !== 'waiting' ? sortSessionsHotnessDesc(byBucket[bucket])[0] : undefined;
+  const hottest = bucket && bucket !== 'waiting' ? sortSessionsHotnessDesc(byBucket[bucket]) : [];
+  const lead = (bucket === 'unread' ? hottest.find((tab) => tab.turnStatus?.needsYou) : undefined) ?? hottest[0] ?? chat;
   return {
     bucket,
-    openTabId: lead?.id ?? chat.id,
+    openTabId: lead.id,
+    turnStatus: lead.turnStatus,
     unreadTabIds,
     dot: {
       isPending: byBucket.needsApproval.length > 0,
@@ -77,10 +84,11 @@ export function rollUpChat(
 /** What a chat needs from you first. Visual order is separate (`BUCKET_ORDER`). */
 const BUCKET_PRIORITY: readonly BucketId[] = ['needsApproval', 'unread', 'working', 'waiting'];
 
-/** A chat in a list, with the tab opening it lands on. */
+/** A chat in a list, with the tab opening it lands on and that tab's status line. */
 export interface BucketedChat<T> {
   session: T;
   openTabId: string;
+  turnStatus: ChatTurnStatus | null;
 }
 
 /**
@@ -97,8 +105,8 @@ export function bucketChats<T extends RollupChat>(
   const out: Record<BucketId, BucketedChat<T>[]> = { needsApproval: [], unread: [], working: [], waiting: [] };
   for (const chat of sortSessionsHotnessDesc(chats)) {
     if (chat.status !== 'active' || isInactive(chat)) continue;
-    const { bucket, openTabId } = rollUpChat(chat, pending, streaming);
-    if (bucket) out[bucket].push({ session: chat, openTabId });
+    const { bucket, openTabId, turnStatus } = rollUpChat(chat, pending, streaming);
+    if (bucket) out[bucket].push({ session: chat, openTabId, turnStatus });
   }
   return out;
 }

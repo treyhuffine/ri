@@ -7,6 +7,7 @@ import { useInactivity } from '@/hooks/use-inactivity';
 import { useNeedsReviewSessions, useRailSessions, useWorkspaces } from '@/hooks/use-workspaces';
 import type { RailResponse, RailSession } from '@/lib/api/sessions';
 import { bucketChats, foldTabsIntoChats } from '@/lib/sessions/chat-rollup';
+import { partitionListedChats } from '@/lib/sessions/inactive';
 
 type UnreadChat = NonNullable<ReturnType<typeof useNeedsReviewSessions>['data']>[number];
 type FoldedChat = ReturnType<typeof foldTabsIntoChats<UnreadChat>>[number];
@@ -60,7 +61,7 @@ export function useAgentsTabWork(): AgentsTabWork {
   const { data: rail } = useRailSessions();
   const { data: candidates } = useNeedsReviewSessions();
   const { streamingSessionIds, pendingInputSessionIds } = useWorkActivity();
-  const { partition } = useInactivity();
+  const { isInactive } = useInactivity();
   const { data: workspaces } = useWorkspaces({ status: 'active' });
 
   return useMemo(() => {
@@ -74,7 +75,7 @@ export function useAgentsTabWork(): AgentsTabWork {
     const waiting = foldTabsIntoChats((candidates ?? []).filter(
       (s) => !pendingInputSessionIds.has(s.id) && !streamingSessionIds.has(s.id),
     )).filter((s) => !s.executionId || !asking.has(s.executionId));
-    const { active: unread, inactive: unreadInactive } = partition(waiting);
+    const { active: unread, inactive: unreadInactive } = partitionListedChats(waiting, rail?.sessions ?? [], isInactive);
 
     const pending = new Set(rail?.pendingSessionIds ?? []);
     const reviews = rail?.resultReviewAttention ?? [];
@@ -99,5 +100,5 @@ export function useAgentsTabWork(): AgentsTabWork {
         working: working.length + reviewsWorking.length,
       },
     };
-  }, [rail, candidates, workspaces, streamingSessionIds, pendingInputSessionIds, partition]);
+  }, [rail, candidates, workspaces, streamingSessionIds, pendingInputSessionIds, isInactive]);
 }

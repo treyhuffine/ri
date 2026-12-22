@@ -1219,7 +1219,7 @@ ri agent list_email_accounts
 
 ## list_executions
 
-List active execution sessions across all workspaces with status flags: running (turn in flight), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what the rail's Unread section shows, minus currently-running sessions), inactive (no activity for longer than the user's inactive threshold, so the rail folds it away. Leave these out of "what needs my attention" unless the user asks about older work). The returned sessionId is the handle for get_session_messages, message_agent, and [[execution:SESSION_ID]] links. When available, resumeCommand is the provider CLI command for the external session id.
+List active execution sessions across all workspaces with status flags: running (turn in flight), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what the top bar's Unread shows, minus currently-running sessions), inactive (no activity for longer than the user's inactive threshold, so the rail folds it away. Leave these out of "what needs my attention" unless the user asks about older work). The returned sessionId is the handle for get_session_messages, message_agent, and [[execution:SESSION_ID]] links. An execution can have several open tabs. The flags cover all of them, and openSessionId is the tab behind them, so read that one to see what is waiting. When available, resumeCommand is the provider CLI command for the external session id.
 
 Reads only.
 

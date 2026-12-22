@@ -22,6 +22,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRailSessions, useWorkspaces, useReorderWorkspaces } from '@/hooks/use-workspaces';
 import { cn } from '@/lib/utils';
 import type { WorkspaceWithCounts } from '@/db/types';
+import { RAIL_UNREAD_SHOWN } from '@/lib/client/rail-unread';
+import { NeedsReviewSection } from './needs-review-section';
+import { UnreadRow } from './unread-row';
 import { WorkspaceRow } from './workspace-row';
 import { AgentRailRow } from './agent-rail-row';
 import { SelectAllInactive } from './agent-selection-section';
@@ -95,9 +98,10 @@ export function WorkspaceNav() {
 
   return (
     <div className="flex flex-col">
-      {/* No Unread list here: the top bar's is the one place for what
-          wants you (docs/rail-agents-first.md), and the agents say what
-          they want on their own rows. */}
+      {/* Hidden for now: the top bar's Unread is the one place for what
+          wants you (rail-unread.ts). Shown, it also hides while selecting,
+          so a chat never shows two checkboxes. */}
+      {RAIL_UNREAD_SHOWN && !selecting && (railStyle === 'agentsOnly' ? <UnreadRow /> : <NeedsReviewSection />)}
       {selecting && <SelectAllInactive />}
       {selecting && rail?.sessions.length === 0 && (
         <div className="px-3 py-4 text-center text-[10px] leading-relaxed text-muted-foreground/70">No chats to archive.</div>

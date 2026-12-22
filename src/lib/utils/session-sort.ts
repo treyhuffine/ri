@@ -89,6 +89,8 @@ interface UnreadableSession {
   answerReturnedAt?: string | null;
   /** The schedule run that started this chat, when a schedule did. */
   createdByRunId?: string | null;
+  /** A person wrote in a chat a schedule started after its run ended (`withScheduledChats`). */
+  personContinued?: boolean;
 }
 
 /**
@@ -121,8 +123,9 @@ export function isSessionUnread(s: UnreadableSession): boolean {
   // A chat a schedule started is the schedule's record, not a conversation
   // you're following, so a run finishing never makes it unread: its result
   // is under the schedule's Recent runs, and runs never pile up as replies
-  // to read. Mark as unread still brings one back.
-  if (s.createdByRunId) {
+  // to read. Mark as unread still brings one back, and once you write in it
+  // it's a conversation like any other.
+  if (s.createdByRunId && !s.personContinued) {
     return !!s.unreadMarkerAt && timestampEpoch(s.unreadMarkerAt) > timestampEpoch(s.lastViewedAt);
   }
   const activity = latestActivityAt(s);

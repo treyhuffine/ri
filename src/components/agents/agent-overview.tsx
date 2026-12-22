@@ -235,7 +235,7 @@ function Section({
 function ExecutionRow({ session, inactive = false }: { session: RailSession; inactive?: boolean }) {
   const { openExecution } = useWorkNavigation();
   const { activeSessionId, activeExecutionId, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds } = useWorkActivity();
-  const { bucket, openTabId, unreadTabIds, dot } = rollUpChat(session, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds);
+  const { bucket, openTabId, unreadTabIds, turnStatus, dot } = rollUpChat(session, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds);
   const state: RowState = bucket === 'needsApproval' ? 'approve' : bucket === 'unread' ? 'unread' : bucket === 'working' ? 'working' : 'idle';
   const isActive = activeSessionId === session.id || (!!session.executionId && activeExecutionId === session.executionId);
   const { data: diffStats } = useDiffStats(session.id, session.executionId ?? null);
@@ -276,11 +276,11 @@ function ExecutionRow({ session, inactive = false }: { session: RailSession; ina
           </span>
         </div>
         {/* What its agent said it needs or did (docs/chat-status-lines.md). */}
-        <ChatStatusLine status={session.turnStatus} className="mt-0.5 text-[11px]" />
+        <ChatStatusLine status={turnStatus} className="mt-0.5 text-[11px]" />
         <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/70">
           <span>{harnessDefinition(session.harness).name}</span>
           <DiffStatsPair stats={diffStats} className="text-[9.5px]" />
-          <ChatAskSize status={session.turnStatus} />
+          <ChatAskSize status={turnStatus} />
         </div>
       </div>
       <div className="relative flex items-center flex-shrink-0 text-[10px] min-h-5">

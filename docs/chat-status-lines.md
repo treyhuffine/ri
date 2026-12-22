@@ -29,6 +29,8 @@ Only execution chats get the rule. Agents' main chats already show their last me
 - **The header's lists (Needs approval, Unread, Working, Waiting), Pinned, an agent's chats and its Chats tab:** under the title, above the agent and time. Board's cards show it as their context line when the chat isn't waiting on a prompt.
 - An ask reads stronger than a report. Its size is a small gray chip at the end of the metadata line in the header's lists, on Board's cards, in an agent's chats and its Chats tab ("5m · Website, [Few min for you]"), apart from the ask so the ask keeps the whole line. It names the person because "Few min" alone, beside a row's "5m", read as how long ago, and it's a chip because as plain text it read as one more piece of metadata. It's gray because amber marks what wants you, once per row, and the row's dot already says that: the size is only how big the ask is. Recent leaves the size out: it's the list of what happened, and Unread is where you choose what to do. It's the agent's own estimate: nothing measures or checks it.
 
+A chat with several tabs shows the line of the tab its row opens (`rollUpChat` in `src/lib/sessions/chat-rollup.ts`), never the newest tab's over another one's question. Among unread tabs, one that needs you opens before a newer one that only reports.
+
 Recency stays the order. The size of your part and what it unblocks are on the row, so you weigh value yourself: agents can't know what matters most to you, and a score would guess.
 
 ## How long it lasts
@@ -49,6 +51,5 @@ Turn it off in Settings, or remove the code: the rule, the action, the column's 
 
 ## Not done yet
 
-- The header pills' lists and Board don't show the line yet.
 - A "Quick ones" filter, and turning a block-sized ask into a Deck task in one click, wait on seeing real lines.
 - Chats on other harnesses follow the rule as well as they follow instructions. A chat that skips it shows what it showed before.

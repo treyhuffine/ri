@@ -282,7 +282,7 @@ export function SessionRow({
             {/* The status line its agent set (docs/chat-status-lines.md):
                 what it did, or what it needs from you. Part of the row's
                 data, so it never arrives late. */}
-            <ChatStatusLine status={session.turnStatus} className="mt-0.5" />
+            <ChatStatusLine status={status.turnStatus} className="mt-0.5" />
             {/* Metadata line: the timestamp anchors it, then the workspace
                 tag (Pinned and Unread), where it runs and, at its end, how
                 much of your time an ask takes. */}
@@ -316,7 +316,7 @@ export function SessionRow({
                   <span className="text-muted-foreground/60 truncate">· {session.location.name}</span>
                 </Tip>
               )}
-              <ChatAskSize status={session.turnStatus} />
+              <ChatAskSize status={status.turnStatus} />
             </div>
           </div>
           {actions}

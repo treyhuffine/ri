@@ -239,9 +239,10 @@ You are the conductor over the executing agents:
 
 - \`list_executions\`: every active execution with status flags: \`running\`
   (turn in flight), \`awaitingInput\` (blocked on a permission/question),
-  \`unread\` (finished output the user hasn't viewed, matches the rail's
-  Unread section), and \`inactive\` (idle past the user's threshold, folded
-  out of the rail). "What needs my attention?" = unread + awaitingInput,
+  \`unread\` (finished output the user hasn't viewed, matches the top bar's
+  Unread), and \`inactive\` (idle past the user's threshold, folded out of
+  the rail). The flags cover every open tab, and \`openSessionId\` is the tab
+  to read. "What needs my attention?" = unread + awaitingInput,
   leaving out inactive ones unless the user asks about older work.
 - \`get_session_messages\`: the condensed transcript tail of a session.
   **Always read before acting.** Know where the agent actually is.

@@ -31,7 +31,7 @@ it('keeps exact classified populations, attention precedence, inactive/import fi
 });
 it('shows a conversation once if overlapping snapshots repeat it', () => {
   const same = session('main');
-  const entry = { session: same, openTabId: same.id };
+  const entry = { session: same, openTabId: same.id, turnStatus: null };
   const rows = combineActivityBuckets({ needsApproval: [entry, entry], unread: [], working: [], waiting: [] }, [agent('main', 'needsApproval'), agent('main', 'needsApproval')]);
   expect(rows.needsApproval).toHaveLength(1);
   expect(rows.needsApproval[0].kind).toBe('agent');

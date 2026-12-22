@@ -2,11 +2,12 @@ import type { RailSession } from '@/lib/api/sessions';
 import type { AgentAttentionItem } from '@/hooks/use-agent-attention';
 import type { BucketId } from './classification';
 import type { BucketedChat } from './chat-rollup';
+import type { ChatTurnStatus } from './turn-status';
 import { latestActivityAt, sessionHotnessKey } from '@/lib/utils/session-sort';
 import { timestampEpoch } from '@/lib/utils/timestamps';
 
-/** A chat in a list opens `openTabId`, the tab behind that list (chat-rollup.ts). */
-export type ActivityItem = { kind: 'execution'; id: string; session: RailSession; openTabId: string } | { kind: 'agent'; id: string; item: AgentAttentionItem };
+/** A chat in a list opens `openTabId`, the tab behind that list, and shows that tab's `turnStatus` (chat-rollup.ts). */
+export type ActivityItem = { kind: 'execution'; id: string; session: RailSession; openTabId: string; turnStatus: ChatTurnStatus | null } | { kind: 'agent'; id: string; item: AgentAttentionItem };
 export type ActivityBuckets = Record<BucketId, ActivityItem[]>;
 
 /** The HUD and Board read exactly the same rows, once each, newest first. */
@@ -20,10 +21,10 @@ export function combineActivityBuckets(chats: Record<BucketId, BucketedChat<Rail
     result[item.bucket].push({ kind: 'agent', id: item.chat.id, item });
   }
   for (const bucket of Object.keys(result) as BucketId[]) {
-    for (const { session, openTabId } of chats[bucket]) {
+    for (const { session, openTabId, turnStatus } of chats[bucket]) {
       if (seen.has(session.id)) continue;
       seen.add(session.id);
-      result[bucket].push({ kind: 'execution', id: session.id, session, openTabId });
+      result[bucket].push({ kind: 'execution', id: session.id, session, openTabId, turnStatus });
     }
     const at = (row: ActivityItem) => row.kind === 'execution' ? sessionHotnessKey(row.session) : timestampEpoch(latestActivityAt(row.item.chat));
     result[bucket].sort((a, b) => at(b) - at(a));

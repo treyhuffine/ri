@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { useWorkActivity } from '@/contexts/work-context';
 import { useUserState } from '@/hooks/use-user-state';
 import { userStateApi } from '@/lib/api/user-state';
-import { isSessionInactive, partitionInactive, resolveInactiveAfterDays } from '@/lib/sessions/inactive';
+import { isChatInactive, partitionInactive, resolveInactiveAfterDays } from '@/lib/sessions/inactive';
 import type { UserStateRecord } from '@/db/types';
 
 /** Re-render on an interval so rows cross the inactive line while the app stays open. */
@@ -25,6 +25,8 @@ interface InactivityCandidate {
   lastActivityAt?: string | null;
   unreadMarkerAt: string | null;
   startedAt: string;
+  /** The chat's other open tabs, when the row stands for a whole chat (chat-rollup.ts). */
+  otherTabs?: readonly Omit<InactivityCandidate, 'otherTabs'>[] | null;
 }
 
 export interface Inactivity {
@@ -32,7 +34,7 @@ export interface Inactivity {
   afterDays: number | null;
   /** The stored preference: null (default), 0 (never), or days. Undefined until loaded. */
   stored: number | null | undefined;
-  /** Idle past the threshold. */
+  /** Idle past the threshold, in every open tab. */
   isInactive: (session: InactivityCandidate) => boolean;
   /** Split a list into what stays and what folds, pins included, each half in order. */
   partition: <T extends InactivityCandidate>(sessions: readonly T[]) => { active: T[]; inactive: T[] };
@@ -53,7 +55,7 @@ export function useInactivity(): Inactivity {
 
   const isInactive = useCallback(
     (s: InactivityCandidate) =>
-      isSessionInactive(s, afterDays, now, streamingSessionIds.has(s.id) || backgroundSessionIds.has(s.id)),
+      isChatInactive(s, afterDays, now, (id) => streamingSessionIds.has(id) || backgroundSessionIds.has(id)),
     [afterDays, now, streamingSessionIds, backgroundSessionIds],
   );
   const partition = useCallback(

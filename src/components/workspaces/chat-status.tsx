@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { cn } from '@/lib/utils';
-import { rollUpChat, type RollupChat } from '@/lib/sessions/chat-rollup';
+import { rollUpChat, type ChatRollup, type RollupChat } from '@/lib/sessions/chat-rollup';
 import { BACKGROUND_DOT, BACKGROUND_LABEL, UNREAD_WHILE_WORKING_DOT, UNREAD_WITH_BACKGROUND_DOT } from './activity-style';
 import { Tip } from '@/components/ui/tip';
 
@@ -25,6 +25,8 @@ export interface RowStatus extends ChatStatus {
   openTabId: string;
   /** Tabs with a reply you haven't read. The row's Mark as read clears them all. */
   unreadTabIds: string[];
+  /** The status line of the tab opening the row lands on (docs/chat-status-lines.md). */
+  turnStatus: ChatRollup['turnStatus'];
 }
 
 /**
@@ -40,8 +42,8 @@ export interface RowStatus extends ChatStatus {
  */
 export function useChatStatus(session: RollupChat): RowStatus {
   const { streamingSessionIds, pendingInputSessionIds, backgroundSessionIds } = useDashboard();
-  const { dot, openTabId, unreadTabIds } = rollUpChat(session, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds);
-  return { ...dot, openTabId, unreadTabIds };
+  const { dot, openTabId, unreadTabIds, turnStatus } = rollUpChat(session, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds);
+  return { ...dot, openTabId, unreadTabIds, turnStatus };
 }
 
 /** Anything to show: the dot draws nothing (or `idle`) otherwise. */

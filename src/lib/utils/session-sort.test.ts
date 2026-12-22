@@ -108,6 +108,8 @@ describe('isSessionUnread', () => {
     expect(isSessionUnread(run)).toBe(false);
     expect(isSessionUnread({ ...run, unreadMarkerAt: '2026-08-13T12:00:00.000Z', lastViewedAt: '2026-08-13T11:30:00.000Z' })).toBe(true);
     expect(isSessionUnread({ ...run, unreadMarkerAt: '2026-08-13T12:00:00.000Z', lastViewedAt: '2026-08-13T12:30:00.000Z' })).toBe(false);
+    // Once you write in it, it's a conversation like any other.
+    expect(isSessionUnread({ ...run, personContinued: true })).toBe(true);
   });
 
   it('stays keyed to agent output, not to activity', () => {

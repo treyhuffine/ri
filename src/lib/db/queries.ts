@@ -10619,7 +10619,8 @@ export const RAIL_SIBLING_TABS_SQL = `
   SELECT s.id, s.execution_id AS executionId, s.workspace_id AS workspaceId,
          s.surface_kind AS surfaceKind, s.label, s.started_at AS startedAt,
          s.last_activity_at AS lastActivityAt, s.last_outcome_event_at AS lastOutcomeEventAt,
-         s.last_viewed_at AS lastViewedAt, s.unread_marker_at AS unreadMarkerAt
+         s.last_viewed_at AS lastViewedAt, s.unread_marker_at AS unreadMarkerAt,
+         s.created_by_run_id AS createdByRunId, s.turn_status AS turnStatus
     FROM json_each(?) AS rail
     CROSS JOIN chat_sessions AS s
    WHERE s.execution_id = rail.key AND s.status = 'active'
@@ -10627,12 +10628,36 @@ export const RAIL_SIBLING_TABS_SQL = `
 `;
 
 type RailSiblingTab = Pick<ChatSessionRecord, 'id' | 'executionId' | 'workspaceId' | 'surfaceKind' | 'label' | 'startedAt'
-  | 'lastActivityAt' | 'lastOutcomeEventAt' | 'lastViewedAt' | 'unreadMarkerAt'>;
+  | 'lastActivityAt' | 'lastOutcomeEventAt' | 'lastViewedAt' | 'unreadMarkerAt' | 'createdByRunId' | 'turnStatus'>;
 
 export function listRailSiblingTabs(rows: readonly Pick<RailSessionRow, 'executionId' | 'id'>[]): RailSiblingTab[] {
   if (!rows.length) return [];
   const primary = Object.fromEntries(rows.map(row => [row.executionId!, row.id]));
-  return getRawDb().prepare(RAIL_SIBLING_TABS_SQL).all(JSON.stringify(primary)) as RailSiblingTab[];
+  const tabs = getRawDb().prepare(RAIL_SIBLING_TABS_SQL).all(JSON.stringify(primary)) as (Omit<RailSiblingTab, 'turnStatus'> & { turnStatus: string | null })[];
+  return tabs.map(tab => ({ ...tab, turnStatus: tab.turnStatus ? JSON.parse(tab.turnStatus) as RailSiblingTab['turnStatus'] : null }));
+}
+
+// Seeks each chat, its run and its own typed messages by index. The recall
+// index holds only what people typed (and a schedule's own prompt, which
+// comes before the run ends), so no transcript is read. Literal predicate, as
+// `isRecallMessage` says, so the partial index applies.
+export const CONTINUED_SCHEDULED_CHATS_SQL = `
+  SELECT s.id
+    FROM json_each(?) AS listed
+    CROSS JOIN chat_sessions AS s
+    CROSS JOIN runs AS r
+   WHERE s.id = listed.value AND r.id = s.created_by_run_id AND r.completed_at IS NOT NULL
+     AND EXISTS (
+       SELECT 1 FROM chat_events AS e INDEXED BY idx_chat_events_recall
+        WHERE e.session_id = s.id AND (e.role = 'user' AND e.source = 'user' AND e.sender_session_id IS NULL)
+          AND julianday(e.created_at) > julianday(r.completed_at)
+     )
+`;
+
+/** Of these chats a schedule started, the ones a person carried on: they wrote in it after its run ended. */
+export function listContinuedScheduledChats(ids: readonly string[]): Set<string> {
+  if (!ids.length) return new Set();
+  return new Set((getRawDb().prepare(CONTINUED_SCHEDULED_CHATS_SQL).all(JSON.stringify(ids)) as { id: string }[]).map(row => row.id));
 }
 
 /**

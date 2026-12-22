@@ -512,7 +512,7 @@ interface MobileChatRowProps {
 function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMark = false }: MobileChatRowProps) {
   const { activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds } = useWorkActivity();
   const { openExecution } = useWorkNavigation();
-  const { dot, openTabId } = rollUpChat(session, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds);
+  const { dot, openTabId, turnStatus } = rollUpChat(session, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds);
   // Pending wins over streaming: when the agent is blocked on user input
   // the process is still "running," but a green "working" pip would
   // mislead — nothing is happening until the user responds.
@@ -536,7 +536,7 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
   // Work away from the home says where (P3.1). The home's own stays quiet.
   const place = session.location && !session.location.isHome ? session.location.name : null;
   const meta = [agentName, place].filter(Boolean).join(' · ');
-  const status = isPending ? null : session.turnStatus;
+  const status = isPending ? null : turnStatus;
 
   let end: ReactNode;
   if (isPending) end = <span className="text-amber-600 dark:text-amber-400 font-medium">needs input</span>;

@@ -27,7 +27,7 @@ To send one message to a chat at a set time, use [Send later](/docs/concepts/cha
 
 ### Where results go
 
-Open a schedule to see its **Recent runs**, newest first, each with a line on what it did. Click a run to open its chat. The chats a schedule starts don't count as unread or as waiting for your response, so a nightly schedule never leaves you a pile to read. To hear about results without looking, ask your main chat to watch for them, and the [heartbeat](/docs/concepts/schedules-and-heartbeat#heartbeat) tells you when one needs you.
+Open a schedule to see its **Recent runs**, newest first, each with a line on what it did. Click a run to open its chat. The chats a schedule starts don't count as unread or as waiting for your response, so a nightly schedule never leaves you a pile to read. If you write in one, its replies count from then on, like any chat's. To hear about results without looking, ask your main chat to watch for them, and the [heartbeat](/docs/concepts/schedules-and-heartbeat#heartbeat) tells you when one needs you.
 
 ### Schedule a chat to check back
 

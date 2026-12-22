@@ -164,6 +164,23 @@ describe('execution oversight actions', () => {
     expect(byId.get(readSession.id)?.unread).toBe(false);
   });
 
+  it('list_executions counts every open tab of a chat and names the one to read', async () => {
+    await resetDb();
+    const q = await import('@/lib/db/queries');
+    const list = await findAction('list_executions');
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const { wsId, session } = await seedExecutionSession();
+    q.updateChatSession(session.id, { lastActivityAt: ago(1), lastOutcomeEventAt: ago(5), lastViewedAt: ago(4) });
+    const tab = q.createChatSession({ workspaceId: wsId, executionId: session.executionId, type: 'execution', harness: 'claude', userId: 'local', startedAt: ago(3), lastOutcomeEventAt: ago(3) });
+
+    const read = async () => ((await list.handler(ctx, {} as never)) as { executions: Array<{ sessionId: string; openSessionId: string; unread: boolean }> }).executions;
+    const executions = await read();
+    expect(executions).toHaveLength(1);
+    expect(executions[0]).toMatchObject({ sessionId: session.id, openSessionId: tab.id, unread: true });
+    q.markSessionRead(tab.id);
+    expect((await read())[0]).toMatchObject({ openSessionId: session.id, unread: false });
+  });
+
   it('list_executions flags inactive work by the user\'s threshold, the way the rail folds it', async () => {
     await resetDb();
     const q = await import('@/lib/db/queries');

@@ -220,12 +220,15 @@ beforeAll(async () => {
       name: 'fixture-dashboard',
       setup(api) {
         api.onResolve({ filter: /^@\/contexts\/dashboard-context$/ }, () => ({ path: 'dashboard', namespace: 'fixture' }));
+        api.onResolve({ filter: /^@\/lib\/client\/rail-unread$/ }, () => ({ path: 'rail-unread', namespace: 'fixture' }));
         api.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
         api.onLoad({ filter: /.*/, namespace: 'fixture' }, (args) => ({
           loader: 'tsx',
           resolveDir: process.cwd(),
           contents: args.path === 'dashboard'
             ? dashboard
+            : args.path === 'rail-unread'
+            ? "export const RAIL_UNREAD_SHOWN=new URLSearchParams(location.search).get('unread')==='shown';"
             : 'export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);export const useRouter=()=>({push(){},replace(){},back(){},prefetch(){}});',
         }));
       },
@@ -285,7 +288,7 @@ type View = { kind: 'execution'; id: string; executionId?: string } | { kind: 'a
 async function open(
   style: 'agentsOnly' | 'agents' | 'classic',
   theme: 'dark' | 'light' = 'dark',
-  { rail = 'wide', view, height = 760, touch = false }: { rail?: 'wide' | 'strip' | 'scroller'; view?: View; height?: number; touch?: boolean } = {},
+  { rail = 'wide', view, height = 760, touch = false, unread = false }: { rail?: 'wide' | 'strip' | 'scroller'; view?: View; height?: number; touch?: boolean; /** With the rail's own Unread list, hidden in the app for now. */ unread?: boolean } = {},
 ): Promise<{ page: Page; errors: string[] }> {
   sent = [];
   heldArchives = [];
@@ -298,7 +301,7 @@ async function open(
     localStorage.setItem('ri.client.railStyle', style);
     if (view) Object.assign(window, { initialView: view });
   }, { style, view });
-  await page.goto(`${base}/?theme=${theme}&rail=${rail}`);
+  await page.goto(`${base}/?theme=${theme}&rail=${rail}${unread ? '&unread=shown' : ''}`);
   if (rail !== 'strip') await page.getByRole('button', { name: 'Open Docs', exact: true }).waitFor();
   else await page.getByRole('button', { name: /^Agents/ }).waitFor();
   return { page, errors };
@@ -381,8 +384,8 @@ for (const theme of ['dark', 'light'] as const) {
       const pinnedTop = (await page.getByText('Pinned', { exact: true }).boundingBox())!.y;
       expect(switchTop).toBeLessThan(pinnedTop);
 
-      // No chat sits under an agent, and no Unread list either: the top
-      // bar's is the one place for what wants you.
+      // No chat sits under an agent, and no Unread list either, hidden for
+      // now (rail-unread.ts): the top bar's is the one place for what wants you.
       const chatRows = await page.locator('[role="button"][tabindex="0"]:not([aria-roledescription])').allInnerTexts();
       expect(chatRows).toHaveLength(1);
       expect(chatRows[0]).toContain('Tax estimate');
@@ -633,9 +636,226 @@ it('lists recent chats of any status in Recent, and folds the inactive ones', as
   }
 });
 
-it('shows status lines under chat titles in Recent', async () => {
-  const { page, errors } = await open('agentsOnly');
+it('peeks the Unread chats from its row, and a chat there shows its latest messages beside it', async () => {
+  const { page, errors } = await open('agentsOnly', 'dark', { unread: true });
   try {
+    // One row with their count, under the pin and above the agents.
+    const unreadRow = page.getByRole('button', { name: /^Unread/ });
+    expect((await unreadRow.innerText()).replace(/\s+/g, ' ').trim()).toBe('Unread 2');
+    const topOf = async (name: string) => (await page.getByText(name, { exact: true }).first().boundingBox())!.y;
+    const unreadTop = (await unreadRow.boundingBox())!.y;
+    expect(await topOf('Pinned')).toBeLessThan(unreadTop);
+    expect(unreadTop).toBeLessThan(await topOf('Ri'));
+
+    // Resting on the row peeks the chats beside the rail.
+    await page.getByRole('button', { name: /^Unread/ }).hover();
+    const flyout = page.getByRole('dialog', { name: 'Unread' });
+    await flyout.waitFor();
+    const rows = flyout.locator('nav [role="button"][tabindex="0"]');
+    expect((await rows.allInnerTexts()).map((t) => t.split('\n')[0])).toEqual(['Reconcile Amex', 'Import Chase CSV']);
+
+    // Resting on a chat there shows its latest messages beside the flyout.
+    await rows.first().hover();
+    const preview = page.getByRole('dialog', { name: 'Session preview' });
+    await preview.waitFor();
+    const flyoutBox = (await flyout.boundingBox())!;
+    expect((await preview.boundingBox())!.x).toBeGreaterThanOrEqual(flyoutBox.x + flyoutBox.width - 1);
+    await page.screenshot({ path: '/tmp/ri-rail-unread-flyout.png', clip: { x: 0, y: 0, width: 900, height: 560 } });
+
+    // Moving onto the preview holds the flyout, and a click in it is no
+    // click outside.
+    const box = (await preview.boundingBox())!;
+    await page.mouse.move(flyoutBox.x + flyoutBox.width - 4, box.y + 20, { steps: 2 });
+    await page.mouse.move(box.x + 40, box.y + 20, { steps: 4 });
+    await page.waitForTimeout(500);
+    expect(await flyout.isVisible()).toBe(true);
+    await page.mouse.click(box.x + 40, box.y + 20);
+    await page.waitForTimeout(300);
+    expect(await flyout.isVisible()).toBe(true);
+
+    // Esc puts it away.
+    await page.keyboard.press('Escape');
+    await flyout.waitFor({ state: 'hidden' });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+it('narrows Unread to one agent from the flyout, and lets go when that agent has nothing left', async () => {
+  const { page, errors } = await open('agentsOnly', 'dark', { unread: true });
+  try {
+    // Waiting: Finances' two, Ri's one, and an inactive one of Website's.
+    const setWaiting = (ids: string[]) => page.evaluate((ids) => {
+      const client = (window as unknown as { queryClient: import('@tanstack/react-query').QueryClient }).queryClient;
+      const { sessions } = client.getQueryData<{ sessions: { id: string }[] }>(['sessions', 'rail'])!;
+      client.setQueryData(['sessions', 'needs-review'], ids.map((id) => sessions.find((s) => s.id === id)));
+    }, ids);
+    await setWaiting(['fin-1', 'fin-2', 'ri-2', 'web-3']);
+
+    // A peek shows every agent's chats, and the filter says so.
+    const row = page.getByRole('button', { name: /^Unread/ });
+    await row.hover();
+    const flyout = page.getByRole('dialog', { name: 'Unread' });
+    await flyout.waitFor();
+    const titles = async () => (await flyout.locator('nav [role="button"][tabindex="0"]').allInnerTexts()).map((t) => t.split('\n')[0]);
+    expect(await titles()).toEqual(['Reconcile Amex', 'Import Chase CSV', 'Fix flaky gallery smoke']);
+    const filter = flyout.getByRole('button', { name: 'Show unread chats from one agent' });
+    expect(await filter.innerText()).toBe('All agents');
+    // A closing list is still the top layer, and still has what you typed.
+    const listClosed = () => page.getByPlaceholder('Find an agent…').waitFor({ state: 'hidden' });
+
+    // Its list has only the agents with a chat here, in the rail's order.
+    await filter.click();
+    const options = page.getByRole('option');
+    await options.first().waitFor();
+    expect((await options.allInnerTexts()).map((t) => t.split('\n').at(-1))).toEqual(['All agents', 'Ri', 'Website', 'Finances']);
+    await page.screenshot({ path: '/tmp/ri-rail-unread-filter-list.png', clip: { x: 0, y: 0, width: 640, height: 400 }, animations: 'disabled' });
+
+    // Esc closes the list and leaves the flyout, which pressing inside it held.
+    await page.keyboard.press('Escape');
+    await listClosed();
+    await page.mouse.move(620, 700, { steps: 4 });
+    await page.waitForTimeout(400);
+    expect(await flyout.isVisible()).toBe(true);
+
+    // Picking one narrows the list and its count, not the row's. The rows
+    // stop repeating the agent the filter names.
+    await filter.click();
+    await page.getByRole('option', { name: 'Finances' }).click();
+    const narrowed = flyout.getByRole('button', { name: 'Showing unread chats from Finances. Change agent' });
+    await narrowed.waitFor();
+    await listClosed();
+    expect(await titles()).toEqual(['Reconcile Amex', 'Import Chase CSV']);
+    const header = narrowed.locator('xpath=..');
+    expect((await header.innerText()).replace(/\s+/g, ' ').trim()).toBe('Unread 💵 Finances 2');
+    expect(await flyout.locator('nav').innerText()).not.toContain('· Finances');
+    expect((await row.innerText()).replace(/\s+/g, ' ').trim()).toBe('Unread 3');
+    expect(await flyout.locator('nav').innerText()).not.toContain('inactive');
+    await page.screenshot({ path: '/tmp/ri-rail-unread-filtered.png', clip: { x: 0, y: 0, width: 640, height: 400 } });
+
+    // One click outside closes it, even after pressing inside. It outlives
+    // the flyout and the row, since opening a chat closes one and collapsing
+    // the rail remounts the other.
+    await page.mouse.click(620, 700);
+    await flyout.waitFor({ state: 'hidden' });
+    await page.getByRole('tab', { name: 'Recent' }).click();
+    await row.waitFor({ state: 'detached' });
+    await page.getByRole('tab', { name: 'Agents' }).click();
+    await row.click();
+    await narrowed.waitFor();
+    expect(await titles()).toEqual(['Reconcile Amex', 'Import Chase CSV']);
+
+    // Typing finds an agent, and an inactive-only agent's chats wait behind
+    // the fold, as they do with no filter.
+    await narrowed.click();
+    await page.getByPlaceholder('Find an agent…').fill('web');
+    await page.keyboard.press('Enter');
+    await flyout.getByRole('button', { name: 'Showing unread chats from Website. Change agent' }).waitFor();
+    await listClosed();
+    expect(await titles()).toEqual([]);
+    expect(await flyout.locator('nav').innerText()).toContain('1 inactive');
+
+    // Back to everyone's from the list's top.
+    await flyout.getByRole('button', { name: 'Showing unread chats from Website. Change agent' }).click();
+    await page.getByRole('option', { name: 'All agents' }).click();
+    await filter.waitFor();
+    await listClosed();
+    expect(await titles()).toEqual(['Reconcile Amex', 'Import Chase CSV', 'Fix flaky gallery smoke']);
+
+    // That agent's last chat read, the filter lets go, and doesn't come back
+    // on its own when the agent next has one.
+    await filter.click();
+    await page.getByRole('option', { name: 'Finances' }).click();
+    await narrowed.waitFor();
+    await setWaiting(['ri-2', 'web-3']);
+    await filter.waitFor();
+    expect(await titles()).toEqual(['Fix flaky gallery smoke']);
+    await setWaiting(['fin-1', 'ri-2', 'web-3']);
+    await expect.poll(titles).toEqual(['Reconcile Amex', 'Fix flaky gallery smoke']);
+    expect(await filter.innerText()).toBe('All agents');
+
+    // A long name gives way, so the count stays in the flyout.
+    await page.evaluate(() => {
+      const client = (window as unknown as { queryClient: import('@tanstack/react-query').QueryClient }).queryClient;
+      client.setQueryData<{ id: string; name: string }[]>(['workspaces', { status: 'active' }], (list) =>
+        list!.map((w) => (w.id === 'ri' ? { ...w, name: 'Ri, the app and everything it ships with' } : w)));
+    });
+    await filter.click();
+    await page.getByRole('option', { name: /Ri, the app/ }).click();
+    const long = flyout.getByRole('button', { name: /^Showing unread chats from Ri, the app/ });
+    await long.waitFor();
+    const flyoutBox = (await flyout.boundingBox())!;
+    const countBox = (await long.locator('xpath=following-sibling::span').boundingBox())!;
+    expect(countBox.x + countBox.width).toBeLessThanOrEqual(flyoutBox.x + flyoutBox.width);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+it("narrows Unread from the collapsed rail's Agents flyout, and stays narrowed when that closes", async () => {
+  const { page, errors } = await open('agentsOnly', 'dark', { rail: 'strip', unread: true });
+  try {
+    await page.evaluate(() => {
+      const client = (window as unknown as { queryClient: import('@tanstack/react-query').QueryClient }).queryClient;
+      const { sessions } = client.getQueryData<{ sessions: { id: string }[] }>(['sessions', 'rail'])!;
+      client.setQueryData(['sessions', 'needs-review'], ['fin-1', 'ri-2'].map((id) => sessions.find((s) => s.id === id)));
+    });
+    const openUnread = async () => {
+      await page.getByRole('button', { name: /^Agents/ }).click();
+      await page.getByRole('dialog', { name: 'Agents' }).getByRole('button', { name: /^Unread/ }).click();
+      const flyout = page.getByRole('dialog', { name: 'Unread' });
+      await flyout.waitFor();
+      return flyout;
+    };
+    const flyout = await openUnread();
+    await flyout.getByRole('button', { name: 'Show unread chats from one agent' }).click();
+    await page.getByRole('option', { name: 'Finances' }).click();
+    const narrowed = flyout.getByRole('button', { name: 'Showing unread chats from Finances. Change agent' });
+    await narrowed.waitFor();
+    await page.getByPlaceholder('Find an agent…').waitFor({ state: 'hidden' });
+    const rows = flyout.locator('nav [role="button"][tabindex="0"]');
+    expect((await rows.allInnerTexts()).map((t) => t.split('\n')[0])).toEqual(['Reconcile Amex']);
+    await page.screenshot({ path: '/tmp/ri-rail-unread-filter-strip.png', clip: { x: 0, y: 0, width: 640, height: 400 } });
+
+    // The list unmounts with the Agents flyout. The filter doesn't.
+    await page.mouse.click(630, 700);
+    await page.getByRole('dialog', { name: 'Agents' }).waitFor({ state: 'hidden' });
+    await openUnread();
+    await narrowed.waitFor();
+    expect((await rows.allInnerTexts()).map((t) => t.split('\n')[0])).toEqual(['Reconcile Amex']);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+it('shows status lines under chat titles in Unread and Recent, and reading an ask takes it off Unread', async () => {
+  const { page, errors } = await open('agentsOnly', 'dark', { unread: true });
+  try {
+    // In Unread, the ask has its line, and the size of your part ends the
+    // metadata line, naming you so it can't pass for how long ago.
+    await page.getByRole('button', { name: /^Unread/ }).click();
+    const flyout = page.getByRole('dialog', { name: 'Unread' });
+    const amex = flyout.locator('nav [role="button"][tabindex="0"]', { hasText: 'Reconcile Amex' }).first();
+    expect(await amex.locator('[data-chat-status="needs-you"]').innerText()).toBe('Pick a category for the two Amex refunds');
+    const size = amex.locator('[data-chat-ask-size]');
+    expect(await size.innerText()).toBe('Quick for you');
+    // A chip, so it reads as an indicator and not one more piece of metadata.
+    expect(await size.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+    // Gray: amber is for what wants you, and the row's dot says that.
+    expect(await size.getAttribute('class')).not.toContain('amber');
+    await page.screenshot({ path: '/tmp/ri-rail-status-lines.png', clip: { x: 0, y: 0, width: 560, height: 520 } });
+
+    // Reading it takes it off Unread, the same receipt a look sends.
+    await amex.hover();
+    await amex.getByRole('button', { name: 'Session actions' }).click();
+    await page.getByRole('menuitem', { name: 'Mark as read' }).click();
+    await expect.poll(() => sent).toContain('readPost:fin-1');
+    await expect.poll(async () => (await flyout.locator('nav').innerText())).not.toContain('Reconcile Amex');
+    await page.keyboard.press('Escape');
+
     // In Recent, a report takes the agent's place on the second line.
     await page.getByRole('tab', { name: 'Recent' }).click();
     const smoke = page.locator('aside [role="button"]', { hasText: 'Fix flaky gallery smoke' }).first();
@@ -741,11 +961,26 @@ it('opens no tooltip on an agent, only on its hover actions', async () => {
   }
 });
 
+it('can show the Needs you list again at the top of agents first', async () => {
+  const { page, errors } = await open('agents', 'dark', { unread: true });
+  try {
+    expect(await page.getByText('Needs you', { exact: true }).count()).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+it('hides the rail\u2019s own Unread list in the app for now', async () => {
+  const { RAIL_UNREAD_SHOWN } = await import('@/lib/client/rail-unread');
+  expect(RAIL_UNREAD_SHOWN).toBe(false);
+});
+
 it('leaves agents first as it was', async () => {
   const { page, errors } = await open('agents');
   try {
     expect(await page.getByRole('tablist', { name: 'Rail list' }).count()).toBe(1);
-    // No Needs you list here either: the top bar's is the one.
+    // Needs you is hidden here too, for now (rail-unread.ts).
     expect(await page.getByText('Needs you', { exact: true }).count()).toBe(0);
     // Each row shows only its own state: the agent's line is its own.
     const lines = await agentLines(page);

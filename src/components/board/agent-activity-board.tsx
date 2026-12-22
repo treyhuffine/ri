@@ -100,6 +100,7 @@ function ActivityCard({ row, showFrom = true }: { row: ActivityItem; showFrom?: 
   const { openExecution, openAgent } = useDashboard();
   const main = row.kind === 'agent' ? row.item : null;
   const session = row.kind === 'execution' ? row.session : null;
+  const turnStatus = row.kind === 'execution' ? row.turnStatus : null;
   const name = main?.workspace.name ?? session?.workspaceName ?? 'No agent';
   const identity = main?.workspace ?? {
     name, attachments: session?.workspaceAttachments ?? [], emoji: session?.workspaceEmoji ?? null, areaId: session?.workspaceAreaId ?? null,
@@ -107,7 +108,7 @@ function ActivityCard({ row, showFrom = true }: { row: ActivityItem; showFrom?: 
   const title = main ? `${name}'s main chat` : session?.execution?.label ?? session?.label ?? 'Untitled chat';
   // A chat's own line: what it waits on, else what its agent said at the end of its turn (docs/chat-status-lines.md).
   const context = main ? agentVoice({ activity: main.activity, waitingOn: main.chat.waitingOn, preview: main.chat.preview, purpose: main.workspace.purpose }).text
-    : session?.waitingOn ?? session?.turnStatus?.line ?? (session?.label !== title ? session?.label : null);
+    : session?.waitingOn ?? turnStatus?.line ?? (session?.label !== title ? session?.label : null);
   const at = main ? latestActivityAt(main.chat) : session?.lastActivityAt ?? session?.startedAt;
   const ago = formatCompactRelative(at);
   const destination = activityDestination(row);
@@ -119,7 +120,7 @@ function ActivityCard({ row, showFrom = true }: { row: ActivityItem; showFrom?: 
   }} className="w-full text-left">
     <span className="mb-1.5 flex items-center gap-2 text-xs text-muted-foreground">
       <AgentIcon workspace={identity} size="sm" /><span className="min-w-0 flex-1 truncate">{name}</span>
-      {session && <ChatAskSize status={session.turnStatus} />}
+      <ChatAskSize status={turnStatus} />
       {at && ago && <time dateTime={at} className="shrink-0 text-[11px] tabular-nums">{ago}</time>}
     </span>
     <span className="line-clamp-3 block text-sm font-medium">{title}</span>

@@ -31,7 +31,7 @@ let base: string;
 const dashboard = `
   const record=(kind,value)=>window.actions.push({kind,value});
   const activity={
-    streamingSessionIds:new Set(['ri-1','fin-3','web-1','res-main']),
+    streamingSessionIds:new Set(['ri-1','fin-3','web-1','res-main','web-3-build']),
     pendingInputSessionIds:new Set(['web-1']),
     backgroundSessionIds:new Set(),
   };
@@ -113,6 +113,9 @@ beforeAll(async () => {
         const receipts=tab('receipts','Receipts',4), mileage=tab('mileage','Mileage',6);
         sessions.find(s=>s.id==='fin-3').otherTabs=[receipts,mileage].map(({execution,...rest})=>rest);
         unreadTabs.splice(1,0,receipts,mileage);
+        // An old unread reply in a chat whose other tab still works: not inactive.
+        const {execution:_,...build}=chat('web-3-build','web','Build',{minutesAgo:13*24*60});
+        sessions.find(s=>s.id==='web-3').otherTabs=[{...build,executionId:'web-3'}];
       }
       client.setQueryData(['workspaces',{status:'active'}],workspaces);
       client.setQueryData(['sessions','rail'],{sessions,pendingSessionIds:['web-1'],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[],resultReviewAttention:[],homeChat:null,mainChats:[
@@ -129,7 +132,7 @@ beforeAll(async () => {
         openExecution:(id)=>window.actions.push({kind:'openExecution',value:id}),
         openTask:noop,openNote:noop,goHome:noop,
       };
-      const activity={streamingSessionIds:new Set(['ri-1','fin-3','web-1','res-main']),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set(['web-1']),activeSessionId:null,activeExecutionId:null,setActiveExecutionId:noop,setSessionStreaming:noop};
+      const activity={streamingSessionIds:new Set(['ri-1','fin-3','web-1','res-main','web-3-build']),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set(['web-1']),activeSessionId:null,activeExecutionId:null,setActiveExecutionId:noop,setSessionStreaming:noop};
       const panel=new URLSearchParams(location.search).get('panel');
       // A chat Finances' main chat started in another agent, blocked on you.
       if(panel!=='chats')client.setQueryData(trpc.startedChats.list.queryKey({scope:{workspaceId:'fin'}}),[{requestId:'r1',requestStatus:'accepted',outcome:null,sessionId:'web-1',label:'Fix login bug',executionId:'web-1',executionLabel:'Fix login bug',status:'active',pinnedAt:null,workspaceId:'web',workspaceName:'Website',workspaceEmoji:null,workspaceAttachments:[],workspaceAreaId:null,startedAt:at(60),lastActivityAt:at(3),lastOutcomeEventAt:at(3),lastViewedAt:at(1),unreadMarkerAt:null,turnStatus:null,answerReturnedAt:null,personWrote:false,otherChats:false}]);
@@ -267,9 +270,10 @@ it('lists a chat once however many tabs have news, and opens the newest reply', 
   try {
     const lenses = page.getByRole('group', { name: 'Show chats' });
     // Tax estimate counts once, under Unread, and leaves Working while it has replies.
-    expect(await tabs(page)).toEqual(['Agents', 'Unread5', 'Working1']);
+    // The week-old one counts too, since another of its tabs still works.
+    expect(await tabs(page)).toEqual(['Agents', 'Unread6', 'Working1']);
     await lenses.getByRole('button', { name: /^Unread/ }).tap();
-    expect(await rowTitles(page)).toEqual(['Ri', 'Fix login bug', 'Tax estimate', 'Reconcile Amex', 'Import Chase CSV']);
+    expect(await rowTitles(page)).toEqual(['Ri', 'Fix login bug', 'Tax estimate', 'Reconcile Amex', 'Import Chase CSV', 'Audit old landing pages']);
     await panel(page).locator('[data-chat-row="receipts"]').tap();
     expect((await actions(page)).at(-1)).toEqual({ kind: 'openExecution', value: 'receipts' });
 
