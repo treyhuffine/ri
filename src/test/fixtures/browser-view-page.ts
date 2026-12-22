@@ -12,6 +12,7 @@ import { chromium, type BrowserContextOptions, type Page } from 'playwright-core
 import { nodeHTTPRequestHandler } from '@trpc/server/adapters/node-http';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
+import { listBrowserProfiles } from '@/lib/browser/config';
 import { forgetSession, getActivePage, getSession } from '@/lib/browser/runtime';
 import { closeBrowser } from '@/lib/browser/session';
 import { browserViewRouter } from '@/lib/browser/viewer-router';
@@ -102,7 +103,6 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
   const address = `http://127.0.0.1:${(network.server.address() as AddressInfo).port}`;
 
   const browser = await chromium.launch({ headless: true, executablePath });
-  const profiles = new Set<string>();
   const complaints: string[] = [];
   return {
     home, complaints, drop: network.drop,
@@ -112,8 +112,6 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
       page.on('console', message => { if (message.type() === 'error') complaints.push(message.text()); });
       page.on('pageerror', error => complaints.push(String(error)));
       await before?.(page);
-      if (profile) profiles.add(profile);
-      if (agent) profiles.add(`ws-${agent}`);
       await page.goto(`${address}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }) })}`);
       return page;
     },
@@ -124,7 +122,8 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
       network.drop();
       server.closeAllConnections();
       await Promise.all([new Promise(resolve => network.server.close(resolve)), new Promise(resolve => server.close(resolve))]);
-      for (const profile of profiles) { await closeBrowser(profile).catch(() => {}); forgetSession(profile); }
+      // Every one it has, not only those a test asked for: the switcher opens others.
+      for (const { name } of listBrowserProfiles()) { await closeBrowser(name).catch(() => {}); forgetSession(name); }
       identity.resetHomeIdentityCache();
       await home.cleanup();
     },
