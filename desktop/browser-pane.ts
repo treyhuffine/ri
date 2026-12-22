@@ -355,7 +355,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
         createWindow: (made: BrowserWindowConstructorOptions) => {
           const child = add(blank(tab), false);
           // A ⌘-click or the middle button hands over nothing, only where to go.
-          if (!('webContents' in made) || !made.webContents) load(child, url, { httpReferrer: referrer, ...(postBody ? { postData: postBody.data as Electron.UploadRawData[], extraHeaders: `Content-Type: ${postBody.contentType}` } : {}) });
+          if (!('webContents' in made) || !made.webContents) load(child, url, { httpReferrer: referrer, ...(postBody ? { postData: postBody.data as Electron.UploadRawData[], extraHeaders: `Content-Type: ${postBody.contentType}${postBody.boundary ? `; boundary=${postBody.boundary}` : ''}` } : {}) });
           else attach(child, new WebContentsView({ ...made, webPreferences: { ...made.webPreferences, ...preferences() } } as Electron.WebContentsViewConstructorOptions));
           if (disposition !== 'background-tab') show(child);
           return contentsOf(child)!;
@@ -482,7 +482,10 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     window.on('resize', layout);
     window.webContents.on('before-input-event', (event, input) => { if (place?.engaged) press(event, input, false); });
     // Once the new page is there. Until then the old one is still up, and can still say where this goes.
-    window.webContents.on('did-navigate', () => { place = null; layout(); });
+    const gone = () => { place = null; layout(); };
+    window.webContents.on('did-navigate', gone);
+    // Nothing came instead of it: the Home is away. -3 is a load that was stopped, which leaves the page there.
+    window.webContents.on('did-fail-load', (_event, code, _description, _url, mainFrame) => { if (mainFrame && code !== -3) gone(); });
   }
 
   function layout(): void {
@@ -593,7 +596,10 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     connect(homeId: string): { id: string; session: Session } {
       const next = createHash('sha256').update(homeId).digest('hex').slice(0, 24);
       if (next === home) return { id: home, session: ses! };
+      // The new Home's page can be up already, and only says where this goes once.
+      const here = place;
       this.close();
+      place = here;
       home = next;
       const first = !session.fromPartition(`persist:ri-browser-${home}`).listenerCount('will-download');
       ses = session.fromPartition(`persist:ri-browser-${home}`);

@@ -30,7 +30,7 @@ beforeAll(async () => {
         export const useDeadlines=(_,opts)=>{window.deadlineEnabled=opts.enabled;const rows=useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>data);return{data:opts.enabled?rows:undefined}};`,
       '@/hooks/use-stream': `export const useNeedsYourCall=()=>false;`,
       '@/hooks/use-element-width': `export const useElementWidth=()=>[()=>{},480];`,
-      '@/components/chat-ui/artifacts/artifact-preview-provider': `export const useBesidePreview=()=>null;export const useBesideRegion=()=>{};`,
+      '@/components/chat-ui/artifacts/artifact-preview-provider': `export const useArtifactPreview=()=>null;export const useBesidePreview=()=>null;export const useBesideRegion=()=>{};`,
       '@/components/chat-ui/artifacts/artifact-beside': `export const BesideFileTab=()=>null;export const BesideFileView=()=>null;`,
       '@/components/chat/main-chat-content': `import React from'react';export const PersonalMainChatContent=()=> <p>Main chat</p>;`,
       '@/components/deck/deck-container': `import React from'react';export const DeckContainer=()=> <p>Deck tasks</p>;`,

@@ -8,10 +8,12 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 export interface Cover {
   /** A menu, a dialog or a list reaches over the page. */
   covered: boolean;
-  /** Pixels kept free at the bottom for a passing message, which isn't worth stopping the page for. */
+  /** Pixels kept free at the bottom for a passing message or a card in the corner, which aren't worth stopping the page for. */
   below: number;
 }
 
+/** Ri's own cards at the bottom of the window, which stay until they're dismissed, say so themselves. */
+const CORNER = '[data-corner-card]';
 const CLEAR: Cover = { covered: false, below: 0 };
 /** Long enough for a menu to open or close. */
 const SETTLE_MS = 350;
@@ -25,7 +27,7 @@ export function coverOf(page: HTMLElement): Cover {
     return rect.width > 0 && rect.height > 0 && rect.left < box.right && rect.right > box.left && rect.top < box.bottom && rect.bottom > box.top;
   };
   let below = 0;
-  for (const toast of document.querySelectorAll('[data-sonner-toast]')) {
+  for (const toast of document.querySelectorAll(`[data-sonner-toast], ${CORNER}`)) {
     if (toast.getAttribute('data-removed') === 'true' || !over(toast)) continue;
     below = Math.max(below, Math.min(box.height, box.bottom - toast.getBoundingClientRect().top + 8));
   }
@@ -38,7 +40,7 @@ function underSheet(page: HTMLElement): boolean {
   const box = page.getBoundingClientRect();
   const hidden = (x: number, y: number) => {
     const top = document.elementFromPoint(box.left + box.width * x, box.top + box.height * y);
-    return !!top && !page.contains(top) && !top.contains(page) && !top.closest('[data-sonner-toaster], [data-slot="tooltip-content"], [data-radix-popper-content-wrapper]');
+    return !!top && !page.contains(top) && !top.contains(page) && !top.closest(`[data-sonner-toaster], ${CORNER}, [data-slot="tooltip-content"], [data-radix-popper-content-wrapper]`);
   };
   return hidden(0.5, 0.5) || [[0.02, 0.02], [0.98, 0.02], [0.02, 0.98], [0.98, 0.98]].filter(([x, y]) => hidden(x, y)).length > 1;
 }
@@ -49,7 +51,7 @@ function* layers(page: HTMLElement): Generator<Element> {
     if (root.contains(page) || root.tagName === 'SCRIPT' || root.tagName === 'STYLE') continue;
     for (const layer of [root, ...root.querySelectorAll(':scope > *, :scope > * > *')]) {
       // A tooltip beside the page is worth less than the page.
-      if (layer.closest('[data-sonner-toaster]') || layer.querySelector('[data-slot="tooltip-content"], [data-sonner-toaster]') || layer.closest('[data-slot="tooltip-content"]')) continue;
+      if (layer.closest(`[data-sonner-toaster], ${CORNER}`) || layer.querySelector(`[data-slot="tooltip-content"], [data-sonner-toaster], ${CORNER}`) || layer.closest('[data-slot="tooltip-content"]')) continue;
       const { position, visibility, opacity } = getComputedStyle(layer);
       if ((position === 'fixed' || position === 'absolute') && visibility !== 'hidden' && opacity !== '0') yield layer;
     }

@@ -129,6 +129,7 @@ export function HomeReachabilityBanner() {
   return (
     <OverlaySurface kind="toast" padding="md"
       role="status"
+      data-corner-card
       className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-4 z-50 max-w-[min(24rem,calc(100vw-2rem))] md:bottom-4"
     >
       <div className="flex items-center gap-3">

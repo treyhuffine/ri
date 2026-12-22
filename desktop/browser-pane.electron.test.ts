@@ -70,6 +70,7 @@ it.skipIf(!enabled)('browses in real pages: tabs, sign-in popups, downloads, ask
         "CHECK steps aside for something of Ri's",
         "CHECK goes away with the page of Ri's that had it",
         "CHECK and is back when the next one has room",
+        "CHECK goes away when Ri can't load again",
         "CHECK follows a link",
         "CHECK goes back",
         "CHECK opens a link that wants a new tab in one",
@@ -115,6 +116,7 @@ it.skipIf(!enabled)('browses in real pages: tabs, sign-in popups, downloads, ask
         "CHECK stops it without leaving half a file",
         "CHECK starts empty for another Home",
         "CHECK comes back to the same tab, with its history",
+        "CHECK stays in its place for the next Home",
       ]
     `);
   } finally {
@@ -176,6 +178,10 @@ app.whenReady().then(async () => {
   await until('goes away with the page of Ri\\'s that had it', () => !holder().getVisible());
   await place();
   await until('and is back when the next one has room', () => holder().getVisible());
+  await window.loadURL(CLOSED).catch(() => {});
+  await until('goes away when Ri can\\'t load again', () => !holder().getVisible());
+  await window.loadURL('data:text/html,<title>Ri</title>');
+  await place();
   await click(50, 50);
   await until('follows a link', () => front().title === 'Next page' && state.canGoBack);
   await run({ kind: 'back' });
@@ -315,6 +321,9 @@ app.whenReady().then(async () => {
   pane.connect('home-one');
   pane.holdPages(pause(200));
   await until('comes back to the same tab, with its history', () => state && front().title === 'Next page' && state.canGoBack && holder().getVisible());
+  pane.connect('home-three');
+  await run({ kind: 'go', address: SITE });
+  await until('stays in its place for the next Home', () => front().title === 'Front' && state.tabs.length === 1 && holder().getVisible());
   pane.close();
   window.destroy();
   app.exit(0);

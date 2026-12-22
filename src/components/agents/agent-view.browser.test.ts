@@ -32,7 +32,7 @@ const STUBS: Record<string, string> = {
     export const useHomeStorageScope = () => null;
     export const useOptionalHomeContext = () => null;`,
   '@/components/workspaces/launcher/launcher-store': `export const openLauncher = () => {};`,
-  '@/components/chat-ui/artifacts/artifact-preview-provider': `
+  '@/components/chat-ui/artifacts/artifact-preview-provider': `export const useArtifactPreview = () => null;
     export const useBesidePreview = () => null;
     export const useBesideRegion = () => {};
     export const useArtifactPreviewStore = () => ({});`,

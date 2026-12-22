@@ -44,8 +44,8 @@ export function NativePage({ view, hidden, children }: {
   }, [act, id, hidden, aside]);
   const cover = useCover(space, place);
   const covered = !hidden && (cover.covered || !!ask);
-  const [wasCovered, setWasCovered] = useState(covered);
-  if (wasCovered !== covered) { setWasCovered(covered); setAside(false); }
+  // Whenever it's true with nothing over the page, not only as that changes: a wait can still end in the moment before its cleanup runs.
+  if (!covered && aside) setAside(false);
   useEffect(() => { below.current = cover.below; place(); }, [cover.below, place]);
 
   useEffect(() => {

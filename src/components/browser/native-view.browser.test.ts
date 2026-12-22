@@ -110,6 +110,41 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     expect((await log(page, 'run')).at(-1)).toEqual({ type: 'run', command: { kind: 'go', address: 'north' } });
   });
 
+  it('comes back when what was over it goes just as the page steps aside', async () => {
+    const page = await view.open({ before: async page => {
+      await page.addInitScript(pretendApp);
+      // A slow computer, where React shows a change and leaves its cleanup for later. The page's wait for its picture ends right in between.
+      await page.addInitScript(() => {
+        const waits = new Map<number, () => void>();
+        const { setTimeout: wait, clearTimeout: stop } = window;
+        window.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
+          const id = wait(ms === 450 ? () => {} : run, ms, ...rest);
+          if (ms === 450) waits.set(id, run);
+          return id;
+        }) as typeof window.setTimeout;
+        window.clearTimeout = ((id?: number) => { if (id !== undefined) waits.delete(id); stop(id); }) as typeof window.clearTimeout;
+        const now = performance.now.bind(performance);
+        let slow = 0;
+        performance.now = () => now() + (slow += 6);
+        const test = Object.assign(window, { gone: false, ended: 0 });
+        const commit = () => { if (test.gone && !document.getElementById('sheet')) queueMicrotask(() => { test.ended += waits.size; for (const run of waits.values()) run(); }); };
+        Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: { supportsFiber: true, inject: () => 1, onCommitFiberRoot: commit, onCommitFiberUnmount() {}, onPostCommitFiberRoot() {} } });
+      });
+    } });
+    pages.push(page);
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    await page.evaluate(() => {
+      const sheet = Object.assign(document.createElement('div'), { id: 'sheet' });
+      Object.assign(sheet.style, { position: 'fixed', inset: '0' });
+      document.body.append(sheet);
+    });
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
+    await page.evaluate(() => { Object.assign(window, { gone: true }); document.getElementById('sheet')!.remove(); });
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => (window as unknown as { ended: number }).ended)).toBeGreaterThan(0);
+    expect((await placed(page)).covered).toBe(false);
+  });
+
   it('keeps the page live under a button at its corner, and not under a sheet', async () => {
     const page = await open();
     // Drawn by the app itself, not at the end of the document, as the dashboard's own Reset layout button is.
@@ -126,6 +161,18 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     expect((await placed(page)).covered).toBe(false);
     await draw('sheet', 0.5, 0, 2000, 2000);
     await expect.poll(async () => (await placed(page)).covered).toBe(true);
+    await page.evaluate(() => document.getElementById('sheet')!.remove());
+    // Ri's own cards stay in the corner until they're dismissed. The page makes room, and can still be used.
+    const { height } = (await page.locator('.ri-browser-page').boundingBox())!;
+    await page.evaluate(() => {
+      const card = Object.assign(document.createElement('section'), { id: 'card' });
+      card.setAttribute('data-corner-card', '');
+      Object.assign(card.style, { position: 'fixed', right: '16px', bottom: '16px', width: '340px', height: '120px' });
+      document.body.append(card);
+    });
+    await expect.poll(async () => { const { rect, covered } = await placed(page); return !covered && rect!.height < height - 100 && rect!.height > height - 200; }).toBe(true);
+    await page.evaluate(() => document.getElementById('card')!.remove());
+    await expect.poll(async () => (await placed(page)).rect!.height).toBe(height);
   });
 
   it('leaves the page be for a tooltip, and makes room for a passing message', async () => {

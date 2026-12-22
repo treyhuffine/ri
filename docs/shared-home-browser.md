@@ -93,7 +93,7 @@ A page on the Home can't see the person's device, so these three are carried for
 
 `desktop/browser-pane.ts` puts `WebContentsView`s in the window, where the Browser's space is. Not a `<webview>` tag, which Electron advises against, and `webviewTag` stays off. Ri's page draws the tabs, the address and everything around a page, and says where the page goes. The pages have a session of their own per Home, a sandbox, no preload and no Ri bridge, and can't reach Ri's page or its sign-in.
 
-- **What's drawn over a page.** A native page is on top of everything Ri draws. While a menu or a dialog reaches over it, the page is swapped for a picture of itself. A passing message gets a strip kept free at the bottom instead (`native-cover.ts`).
+- **What's drawn over a page.** A native page is on top of everything Ri draws. While a menu or a dialog reaches over it, the page is swapped for a picture of itself. A passing message, or one of Ri's own cards in the corner (`data-corner-card`), gets a strip kept free at the bottom instead (`native-cover.ts`).
 - **New tabs.** Only a tab with nothing in it shows Ri's start page (`blank` in `viewer-contract.ts`). A page can have no address yet, or none at all: a link still waiting for its site, or a receipt another page wrote. Those show as they are, with the address left empty, so one can't pass for another site.
 - **Tabs** are per computer and come back after a restart with their Back history. A restored tab is only made when it's shown.
 - **Keys.** A page gets its keys first, apart from the few that are the browser's in any browser (`browser-keys.ts`).

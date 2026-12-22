@@ -14,6 +14,7 @@ import { trpcClient } from '@/lib/trpc/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Loader2, RefreshCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Tip } from '@/components/ui/tip';
 
 const STUCK_KEY = ['claude-auth-stuck-sessions'] as const;
@@ -74,9 +75,11 @@ export function AuthRecoveryCard() {
   const visible = isLoggedIn && sessions.length > 0 && dismissedKey !== sessionIdsKey;
   if (!visible) return null;
 
-  return (
+  // At the end of the document with Ri's other corner cards, where a page of the Browser makes room for it.
+  return createPortal(
     <OverlaySurface kind="popover" padding="none"
       role="dialog"
+      data-corner-card
       aria-label="Sessions paused for login"
       className="fixed bottom-4 right-4 z-50 w-[340px] max-w-[calc(100vw-2rem)]"
     >
@@ -90,7 +93,8 @@ export function AuthRecoveryCard() {
         ))}
       </div>
       {sessions.length > 1 && <CardFooter sessions={sessions} />}
-    </OverlaySurface>
+    </OverlaySurface>,
+    document.body,
   );
 }
 
