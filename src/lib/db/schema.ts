@@ -1251,7 +1251,8 @@ export const executionTransfers = sqliteTable(
     branch: text(),
     remote: text(),
     checkpointSha: text(),
-    // The destination's worktree, once prepared.
+    // The destination's folder once the work arrives, and before that only one
+    // the move made there, which may still need its setup (`moveStoppedInFolder`).
     targetWorktreePath: text(),
     // What the destination session starts from (§8.3).
     handoff: text(),
