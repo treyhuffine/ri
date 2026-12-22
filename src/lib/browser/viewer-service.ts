@@ -42,6 +42,12 @@ const FIRST_PICTURE_MS = 350;
 const TAKEN_MS = 500;
 /** A page may open a tab this long after a click on it, as browsers have it. */
 const CLICKED_MS = 5_000;
+/** Long enough for the page to be at its size again. */
+const RETAKE_MS = 200;
+/** The person's clicks wait for a sharp picture, so it can't take long. */
+const SHOT_MS = 2_500;
+/** The window can change size a few times in a row, and each loses the one being taken. */
+const SHOTS = 5;
 /** A sharp picture waits this long for an agent's step to end. */
 const AGENT_STEP_MS = 30_000;
 /** Wide enough that sites lay out for a desktop, so an agent can work at the person's size. */
@@ -81,8 +87,14 @@ interface Front {
   last: BrowserViewFrame | null;
   asked: number | null;
   timer: ReturnType<typeof setTimeout> | null;
+  /** Set when a picture was no use, until one that is. */
+  retry: ReturnType<typeof setTimeout> | null;
   /** The sharp picture being taken. */
   shot: Promise<Shot | null> | null;
+  /** Give up on it, since the window changed size. Chromium may still be taking it, until `taking` ends. */
+  cut: () => void;
+  wasCut: boolean;
+  taking: Promise<unknown>;
   /** The last click, until the page has taken it. */
   click: Promise<unknown> | null;
   /** The last input sent, answered once the page has taken it. */
@@ -226,7 +238,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   const cdp = await within(room.session.agent.context.newCDPSession(page), 5_000);
   if (room.closed || page.isClosed()) { void cdp.detach().catch(() => {}); return; }
   const front: Front = {
-    page, tabId, cdp, size: null, loading: false, crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, shot: null, click: null, sent: Promise.resolve(), held: [],
+    page, tabId, cdp, size: null, loading: false, crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, retry: null, shot: null, cut: () => {}, wasCut: false, taking: Promise.resolve(), click: null, sent: Promise.resolve(), held: [],
     stopChoosing: () => {},
   };
   room.front = front;
@@ -235,11 +247,13 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   cdp.on('Page.screencastFrame', event => {
     // Chromium sends the next one only after this. A slow viewer skips pictures on its own side.
     tell(front, 'Page.screencastFrameAck', { sessionId: event.sessionId });
-    if (!mine() || front.shot) return;
+    if (!mine()) return;
     const width = Math.round(event.metadata.deviceWidth), height = Math.round(event.metadata.deviceHeight);
-    if (!front.size || (front.size.width === width && front.size.height === height)) show(room, front, event.data, width, height);
-    // A site that opens in a new process can start at the window's size.
-    else keepSize(front);
+    const sized = (scale: number) => !front.size || (Math.round(front.size.width * scale) === width && Math.round(front.size.height * scale) === height);
+    // A site that opens in a new process can start at the window's size, and the window changes size as Chromium's own bars come and go.
+    if (front.shot) { if (!sized(1) && !sized(front.size!.scale)) front.cut(); }
+    else if (sized(1)) show(room, front, event.data, width, height);
+    else retake(room, front);
   });
   cdp.on('Page.frameStartedLoading', ({ frameId }) => { if (mine(frameId)) loading(true); });
   cdp.on('Page.frameStoppedLoading', ({ frameId }) => { if (mine(frameId)) loading(false); });
@@ -269,9 +283,20 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   front.timer = setTimeout(first, FIRST_PICTURE_MS);
 }
 
+/** A page that has stopped moving sends no more of its own accord, so a picture at the wrong size may have been its last. */
+function retake(room: Room, front: Front): void {
+  keepSize(front);
+  front.retry ??= setTimeout(() => {
+    front.retry = null;
+    // The sharp one ends by starting them again.
+    if (room.front === front && !front.shot) { keepSize(front); record(front); }
+  }, RETAKE_MS);
+}
+
 function leave(front: Front | null): void {
   if (!front) return;
   if (front.timer) clearTimeout(front.timer);
+  if (front.retry) clearTimeout(front.retry);
   front.held = [];
   front.stopChoosing();
   if (front.size) tell(front, 'Emulation.clearDeviceMetricsOverride');
@@ -289,6 +314,8 @@ function show(room: Room, front: Front, data: string, width: number, height: num
   if (!width || !height || data.length > 6_000_000) return;
   const frame: BrowserViewFrame = { id: ++room.frameId, tabId: front.tabId, data, width, height };
   front.last = frame;
+  if (front.retry) clearTimeout(front.retry);
+  front.retry = null;
   for (const viewer of room.viewers) { viewer.frame = frame; viewer.wake(); }
 }
 
@@ -796,10 +823,11 @@ function picture(room: Room, front: Front): Promise<Shot | null> {
 
 async function takePicture(front: Front): Promise<Shot | null> {
   try {
-    const [shot, page] = await within(Promise.all([
-      front.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 85, optimizeForSpeed: true }),
-      front.cdp.send('Runtime.evaluate', { expression: READ_SPOTS, returnByValue: true }),
-    ]), 4_000);
+    front.wasCut = false;
+    const cut = new Promise<never>((_, reject) => { front.cut = () => { front.wasCut = true; reject(new Error('The window changed size')); }; });
+    const taken = front.cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 85, optimizeForSpeed: true });
+    front.taking = within(taken, SHOT_MS).catch(() => {});
+    const [shot, page] = await within(Promise.race([cut, Promise.all([taken, front.cdp.send('Runtime.evaluate', { expression: READ_SPOTS, returnByValue: true })])]), SHOT_MS);
     const found = page.result.value as { width: number; height: number; spots: BrowserViewSpot[] } | undefined;
     return found ? { data: shot.data, ...found } : null;
   } catch { return null; }
@@ -816,9 +844,15 @@ export async function captureBrowserView(viewerId: string, keyId: string, tabId:
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   if (gone() || !front) return null;
-  const after = room.frameId;
-  const shot = await picture(room, front);
-  return shot && room.front === front ? { after, tabId, ...shot } : null;
+  for (let tries = 0; tries < SHOTS && !gone(); tries++) {
+    if (tries) await Promise.all([front.taking, new Promise(resolve => setTimeout(resolve, RETAKE_MS))]);
+    const after = room.frameId;
+    const shot = await picture(room, front);
+    if (shot && room.front === front) return { after, tabId, ...shot };
+    // A page that's only slow isn't asked again, since the person's clicks wait meanwhile.
+    if (!front.wasCut) break;
+  }
+  return null;
 }
 
 /** Where things are now, on a page that never stops moving long enough for a sharp picture. */
