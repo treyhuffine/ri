@@ -24,7 +24,7 @@ import { isDeviceConnected } from '@/lib/workers/hub';
 import { timestampEpoch } from '@/lib/utils/timestamps';
 import { GithubError } from '../review/github';
 import type { Pull } from '../review/types';
-import { decide, FRESH_MS, missRead, nextRead, stopped, withdraw, type Facts, type WatchGoal } from './decide';
+import { decide, FRESH_MS, missRead, nextRead, withdraw, type Facts, type WatchGoal } from './decide';
 import { askingMessage, personMessage } from './queries';
 import { lostTouch, pullName, standing, tellPerson, wakeAgent } from './words';
 
@@ -155,14 +155,6 @@ export function pullWatchMessageGoes(delivery: AgentDeliveryRecord): boolean {
     if (current) q.updatePullWatch(watch.id, { state: withdraw(watch.state, delivery.status === 'delivered'), nextReadAt: new Date().toISOString() });
     return false;
   });
-}
-
-/** A person pressed Stop. Called in the transaction that ends the run. */
-export function pullWatchesStoppedBy(sessionId: string): void {
-  for (const watch of q.chatPullWatches(sessionId)) {
-    const next = stopped(watch.state);
-    if (next !== watch.state) q.updatePullWatch(watch.id, { state: next });
-  }
 }
 
 /** Read what's due and act on it. Each pull request is read once, however many chats watch it. */

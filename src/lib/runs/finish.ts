@@ -21,8 +21,7 @@ import { settleDeclinedNote } from '@/lib/heartbeat/handoff';
 import { runnerFor } from '@/lib/executor/placement';
 import { inTransaction, type AfterCommit } from '@/lib/effects/after-commit';
 import { endRun } from './artifact-bucket';
-import { settleConversationRun } from '@/lib/db/queries';
-import { pullWatchesStoppedBy } from '@/lib/github/watch/service';
+import { settleConversationRun, pullWatchesStoppedBy } from '@/lib/db/queries';
 
 /** `stopped`: a person stopped the run's turn. The run completes, while a
  * coordination request riding on it learns the work is unfinished. */
