@@ -237,11 +237,11 @@ describe.skipIf(!enabled)('where it opens', () => {
 
   it.each([[1100, 480], [820, 600], [390, 568], [360, 640], [320, 568]])('fits and scrolls inside a %s by %s window', async (width, height) => {
     await using('', { width, height }, async page => {
+      // The menu grows when its models arrive, and is placed again a moment later.
+      await expect.poll(async () => { const { y, height: tall } = (await picker(page).boundingBox())!; return y >= 0 && y + tall <= height; }).toBe(true);
       const box = (await picker(page).boundingBox())!;
       expect(box.x).toBeGreaterThanOrEqual(0);
-      expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
-      expect(box.y + box.height).toBeLessThanOrEqual(height);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await press(page, width < 768 ? 'All' : 'All your models');
       const list = page.locator('[cmdk-list]');
@@ -452,6 +452,48 @@ describe.skipIf(!enabled)('finding a model', () => {
       await press(page, 'Done');
       await page.getByText('Could not add Older Codex 3 to your visible models').waitFor();
       expect(await sent(page)).toEqual([{ model: 'codex-3', effort: 'high' }]);
+    });
+  });
+
+  it.each(SIZES)('keeps a favorite that can’t run, says why, and lets go of it on %s', async (name, size) => {
+    const page = await browser.newPage({ viewport: size, hasTouch: size.width < 768, isMobile: size.width < 768 });
+    testTimeouts(page, 5_000);
+    try {
+      await page.goto(address);
+      await page.evaluate(() => localStorage.setItem('favorites', JSON.stringify([
+        { harness: 'cursor', modelId: 'signed-out' }, { harness: 'codex', modelId: 'retired' }, { harness: 'claude', modelId: 'gone' }, { harness: 'codex', modelId: 'luna' }])));
+      await page.reload();
+      await openMenu(page);
+      await expect.poll(async () => (await labels(page)).slice(0, 4)).toEqual(['signed-out', 'Retired model', 'gone', '6 Luna']);
+      await capture(page, `unavailable-${name.split(' ')[1]}`);
+      for (const [label, reason] of [['signed-out', 'Connect this provider to use this model.'], ['Retired model', 'Retired'], ['gone', 'This model is no longer listed by this provider.']]) {
+        const row = option(page, label);
+        expect(await row.getAttribute('aria-disabled')).toBe('true');
+        if (size.width < 768) expect(await row.innerText()).toContain(reason);
+        else {
+          await row.getByText('Unavailable', { exact: true }).hover();
+          await page.getByRole('tooltip').getByText(reason, { exact: true }).waitFor();
+        }
+        await row.getByRole('button', { name: `Remove ${label} from favorites`, exact: true }).click();
+        await row.waitFor({ state: 'detached' });
+      }
+      await expect.poll(() => calls(page, 'favorite')).toEqual([
+        { harness: 'cursor', modelId: 'signed-out', favorite: false }, { harness: 'codex', modelId: 'retired', favorite: false }, { harness: 'claude', modelId: 'gone', favorite: false }]);
+      expect(await sent(page)).toEqual([]);
+      expect(await picker(page).isVisible()).toBe(true);
+    } finally { await page.close(); }
+  });
+
+  it('lets go of one from the keyboard, since arrows skip a row that can’t be picked', async () => {
+    await using('', COMPUTER, async page => {
+      await page.evaluate(() => localStorage.setItem('favorites', JSON.stringify([{ harness: 'codex', modelId: 'retired' }])));
+      await page.reload();
+      await openMenu(page);
+      const remove = page.getByRole('button', { name: 'Remove Retired model from favorites' });
+      for (let presses = 0; presses < 12 && !(await remove.evaluate(node => node === document.activeElement)); presses++) await page.keyboard.press('Tab');
+      await page.keyboard.press('Enter');
+      await option(page, 'Retired model').waitFor({ state: 'detached' });
+      expect(await sent(page)).toEqual([]);
     });
   });
 

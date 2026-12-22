@@ -113,7 +113,9 @@ export function useHarnessConnections(harnesses: readonly ProviderId[], enabled 
   const visible = usePageVisible();
   const results = useQueries({ queries: harnesses.map(harness => authOptions(qc, harness, enabled && visible, refetchInterval)) });
   useAuthReturn(qc, harnesses, enabled);
-  return harnesses.map((harness, index) => ({ harness, connection: deriveConnection(results[index]?.data, results[index]?.isError) }));
+  return harnesses.map((harness, index) => ({ harness, connection: deriveConnection(results[index]?.data, results[index]?.isError),
+    /** No answer yet, so not connected isn't known either. */
+    checking: Boolean(results[index]?.isPending) }));
 }
 
 /** Cancel older reads before recovery. Server revisions also order responses across tabs. */
