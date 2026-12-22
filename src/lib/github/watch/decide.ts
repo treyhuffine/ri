@@ -55,6 +55,8 @@ export interface WatchState {
   wake: { key: string; deliveryId: string; idleAt: string | null } | null;
   /** The agent is due a message, as soon as its chat is free to take it. */
   owed: boolean;
+  /** What the agent had, or was due, when a person pressed Stop. It isn't started on that again, and the person hears where it stands. */
+  stopped: string | null;
   /** Reads that failed in a row. */
   missed: { kind: GithubError['kind']; count: number; since: string; told: boolean } | null;
 }
@@ -76,8 +78,8 @@ export interface Facts {
 
 export type Act =
   | { do: 'wake'; again: boolean }
-  /** `person`: theirs to settle. `stuck`: the agent had it twice. `limit`: the agent has had enough messages. */
-  | { do: 'tell'; why: 'person' | 'stuck' | 'limit' }
+  /** `person`: theirs to settle. `stopped`: they pressed Stop. `stuck`: the agent had it twice. `limit`: the agent has had enough messages. */
+  | { do: 'tell'; why: 'person' | 'stopped' | 'stuck' | 'limit' }
   | { do: 'end'; outcome: 'ready' | 'merged' | 'closed' };
 
 export interface Decision {
@@ -149,8 +151,8 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   const same = before?.head === pull.headSha;
   // A push starts over: what was said and asked was about the commit before it.
   const state: WatchState = {
-    head: pull.headSha, headAt: iso(now), failedAt: null, told: [], asked: {}, readingAt: iso(now),
-    ...(same ? { headAt: before.headAt, failedAt: before.failedAt, told: [...before.told], asked: { ...before.asked } } : {}),
+    head: pull.headSha, headAt: iso(now), failedAt: null, told: [], asked: {}, stopped: null, readingAt: iso(now),
+    ...(same ? { headAt: before.headAt, failedAt: before.failedAt, told: [...before.told], asked: { ...before.asked }, stopped: before.stopped } : {}),
     wakes: before?.wakes ?? 0, wake: before?.wake ? { ...before.wake } : null, owed: false, missed: null,
     reading: { stage: 'waiting', key: '', names: [], required: false },
   };
@@ -166,13 +168,14 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
     state.wake = null;
   }
   const answer = (act: Act | null): Decision => ({ state, drop, act });
-  const tell = (why: 'person' | 'stuck' | 'limit') => { state.told.push(key); return answer({ do: 'tell', why }); };
+  const tell = (why: Extract<Act, { do: 'tell' }>['why']) => { state.told.push(key); return answer({ do: 'tell', why }); };
 
   if (stage === 'merged' || stage === 'closed') return answer({ do: 'end', outcome: stage });
   if (stage === 'waiting' || state.told.includes(key)) return answer(null);
   if (stage === 'ready' && watch.goal === 'ready') return answer({ do: 'end', outcome: 'ready' });
   const agents = stage === 'ready' || (watch.fix && (stage === 'failed' || stage === 'conflict' || stage === 'behind'));
   if (!agents) return tell('person');
+  if (state.stopped === key) return tell('stopped');
 
   if (state.wake) {
     // The agent has this one. It's over once its turn ended and nothing came of it.
@@ -208,10 +211,14 @@ export function withdraw(before: WatchState, seen: boolean): WatchState {
   return { ...state, wake: null, owed: true };
 }
 
-/** A person stopped the agent's turn. They know where it stands, so Ri doesn't start the agent on the same thing again. */
+/**
+ * A person stopped the agent's turn. Ri doesn't start it on the same thing
+ * again, since that could be what they stopped. But the turn may have been
+ * about something else, with this still to come, so the next read tells them.
+ */
 export function stopped(before: WatchState): WatchState {
   if (!before.wake && !before.owed) return before;
-  return { ...before, told: [...before.told, before.reading.key], wake: null, owed: false };
+  return { ...before, stopped: before.reading.key, wake: null, owed: false };
 }
 
 /**

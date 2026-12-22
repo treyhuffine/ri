@@ -131,8 +131,8 @@ function apply(id: string, result: Pull | Miss): void {
     } else if (act) {
       tell(watch, {
         text: tellPerson(watch, act, next.reading, result), key: next.reading.key, done: act.do === 'end' && act.outcome === 'merged',
-        // They wanted to hear when it's ready. If it's merged already, someone acted on it.
-        quiet: act.do === 'end' && act.outcome === 'merged' && watch.goal === 'ready',
+        // They wanted to hear when it's ready. If it's merged already, someone acted on it. And whoever just pressed Stop is here.
+        quiet: act.do === 'end' ? act.outcome === 'merged' && watch.goal === 'ready' : act.why === 'stopped',
       }, after);
     }
   });

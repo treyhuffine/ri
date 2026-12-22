@@ -49,6 +49,7 @@ export function tellPerson(watch: Pick<PullRequestWatchRecord, 'goal' | 'fix'>, 
   const line = `${pullName(pull)}: ${standing(reading, pull)}`;
   if (act.do === 'end') return line;
   const fixable = ['failed', 'conflict', 'behind'].includes(reading.stage);
+  if (act.why === 'stopped') return `${line} You stopped the agent, so Ri won’t start it on this again by itself. Reply here when you want it to carry on.`;
   if (act.why === 'stuck') return `${line} The agent was asked twice and it’s still like this. Open the chat to see where it got to.`;
   if (act.why === 'limit') return `${line} Ri has started the agent on this pull request several times already, so it won’t again on its own.`;
   return fixable && !watch.fix ? `${line} Reply here if you want it fixed.` : line;

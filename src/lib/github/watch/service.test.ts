@@ -252,8 +252,32 @@ describe('merge it once it’s green', () => {
     await idle();
     for (let i = 0; i < 4; i++) await pass(SETTLE_MS);
     expect(turns).toHaveLength(1);
-    expect(notes()).toEqual([]);
+    expect(notes()).toEqual([expect.stringContaining('You stopped the agent')]);
     expect(current().outcome).toBeNull();
+  });
+  it('tells the person it’s green when they stopped a turn about something else', async () => {
+    const executor = await import('@/lib/executor/adapter');
+    let started!: () => void;
+    const running = new Promise<void>(resolve => { started = resolve; });
+    agent(async turn => { started(); await new Promise<void>(resolve => turn.signal.addEventListener('abort', () => resolve())); });
+    void executor.dispatch(chat, 'Tidy the readme meanwhile', {}).catch(() => {});
+    await running;
+    set(pull());
+    vi.setSystemTime(now += MINUTE);
+    await (await import('./service')).sweepPullWatches();
+    expect(current().state).toMatchObject({ owed: true, reading: { stage: 'ready' } });
+    await executor.abort(chat, { source: 'human' } as never);
+    await idle();
+    const before = await pings();
+    await pass(SETTLE_MS);
+    // Neither merged behind their back nor left green with nobody the wiser.
+    expect(turns).toHaveLength(1);
+    expect(notes()).toEqual([expect.stringMatching(/ready to merge\. You stopped the agent/)]);
+    expect(q.getChatSession(chat)?.turnStatus).toMatchObject({ needsYou: true });
+    // They're right there, so it doesn't ping their phone.
+    expect(await pings()).toEqual(before);
+    for (let i = 0; i < 4; i++) await pass(20 * MINUTE);
+    expect([turns.length, notes().length]).toEqual([1, 1]);
   });
 });
 

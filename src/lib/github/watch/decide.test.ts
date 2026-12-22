@@ -169,15 +169,28 @@ describe('giving the agent work', () => {
     });
     expect(acts).toEqual([{ do: 'wake', again: false }, { do: 'wake', again: true }, { do: 'tell', why: 'stuck' }, null]);
   });
-  it('leaves it alone when a person stops the turn, until something changes', () => {
+  it('leaves the agent alone when a person stops the turn, and says where it stands, until something changes', () => {
     const watch = play('ready', true);
     watch.see(FAILING);
     watch.state = stopped(watch.state);
+    expect(watch.later(SETTLE_MS).see(FAILING).act).toEqual({ do: 'tell', why: 'stopped' });
     expect(watch.later(86_400_000).see(FAILING).act).toBeNull();
     expect(watch.see(pull(FAILING.gate, PUSHED)).act).toEqual({ do: 'wake', again: false });
     // Stopping a turn the watch has no part in changes nothing.
     const quiet = play('ready', true).see(pull({ checks: [check('test', 'pending')] })).state;
     expect(stopped(quiet)).toBe(quiet);
+  });
+  it('never goes quiet when the turn a person stopped was about something else', () => {
+    const watch = play('merged', false);
+    watch.see(pull({ checks: [check('test', 'pending')] }));
+    // It turns green while the agent is busy, so nobody has heard yet.
+    expect(watch.see(pull(), { chat: 'busy' })).toMatchObject({ act: null, state: { owed: true } });
+    watch.state = stopped(watch.state);
+    expect(watch.see(pull()).act).toEqual({ do: 'tell', why: 'stopped' });
+    expect(watch.see(pull()).act).toBeNull();
+    // They merged it themselves before the next read: that's the only news.
+    watch.state = { ...watch.state, told: [] };
+    expect(watch.see(pull({}, { state: 'MERGED' })).act).toEqual({ do: 'end', outcome: 'merged' });
   });
   it('counts a check that ran again and failed again as news', () => {
     const watch = play('ready', true);
@@ -321,10 +334,15 @@ describe('in any order', () => {
     let chat = 'idle' as Facts['chat'];
     const heard = new Map<string, number>();
     const informed = new Set<string>();
-    let messages = 0, sent = 0;
+    /** The commit Ri saw when it last looked. */
+    let seen = -1;
+    let messages = 0, sent = 0, halted: string | null = null;
+    /** Readings the agent asked the person about. */
+    const asks = new Set<string>();
 
     const look = () => {
       if (ended) return;
+      seen = head;
       const decision = decide({ goal, fix }, state, { pull: see(), chat, wake: mail ? 'queued' : 'taken', now, id: `m${++sent}` });
       // A restart keeps only what was written down.
       state = JSON.parse(JSON.stringify(decision.state)) as WatchState;
@@ -343,6 +361,8 @@ describe('in any order', () => {
         expect(mail).toBeNull();
         if (state.reading.stage === 'ready') { expect(green()).toBe(true); expect(goal).toBe('merged'); }
         else expect(fix).toBe(true);
+        // Nobody is started again on what a person stopped.
+        expect(key).not.toBe(halted);
         mail = { head, key, at: now };
       }
     };
@@ -350,7 +370,7 @@ describe('in any order', () => {
       if (!mail) return;
       // It goes now or not at all, so what it says was read moments ago.
       if (chat === 'busy' || now - mail.at > FRESH_MS) { state = withdraw(state!, false); mail = null; return; }
-      if (now === mail.at) expect(mail.head).toBe(head);
+      expect(mail.head).toBe(seen);
       expect(mail.key).toBe(state!.reading.key);
       heard.set(mail.key, (heard.get(mail.key) ?? 0) + 1);
       messages++;
@@ -359,8 +379,10 @@ describe('in any order', () => {
     const finishTurn = () => {
       if (chat !== 'busy') { chat = 'busy'; return; }
       if (working && roll(3) === 0) { if (working.key.startsWith('ready')) { if (green()) world.state = 'MERGED'; } else push(); }
-      if (working && !roll(6)) state = stopped(state!);
+      // A message still on its way isn't the watch's any more, so the delivery takes it back.
+      if (state && !roll(6)) { state = stopped(state); halted = state.stopped ?? halted; if (!state.wake) mail = null; }
       chat = working && !roll(6) ? 'asked_person' : roll(6) ? 'idle' : 'left_running';
+      if (working && chat === 'asked_person') asks.add(working.key);
       working = null;
     };
     const steps = [
@@ -381,8 +403,8 @@ describe('in any order', () => {
     const settled = state as WatchState | null;
     if (!ended) {
       expect(mail).toBeNull();
-      // Nobody is left waiting: the person knows where it stands.
-      expect(settled!.told).toContain(settled!.reading.key);
+      // Nobody is left waiting: Ri or the agent really told the person where it stands, whatever the watch wrote down.
+      expect([...informed, ...asks]).toContain(settled!.reading.key);
     }
     expect(Math.max(0, ...heard.values())).toBeLessThanOrEqual(MAX_ASKS);
     expect(messages).toBeLessThanOrEqual(MAX_WAKES);
