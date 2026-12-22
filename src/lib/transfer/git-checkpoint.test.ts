@@ -56,6 +56,17 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe('saving a checkpoint', () => {
+  it("never commits or pushes the base branch, the repository's default, or main when neither is known", async () => {
+    write(laptop, 'README.md', '# not ready\n');
+    const main = git(laptop, 'rev-parse', 'HEAD');
+    const save = (baseBranch: string | null) => saveCheckpoint({ worktree: laptop, message: 'x', includeUntracked: [], baseBranch });
+    for (const base of ['main', 'origin/main', 'develop', null]) await expect(save(base), String(base)).rejects.toMatchObject({ code: 'on_base_branch' });
+    git(laptop, 'remote', 'set-head', 'origin', '--delete');
+    await expect(save(null)).rejects.toMatchObject({ code: 'on_base_branch' });
+    expect(git(laptop, 'rev-parse', 'HEAD')).toBe(main);
+    expect(git(remote, 'rev-parse', 'main')).toBe(main);
+  });
+
   it('commits tracked changes and the chosen untracked files, pushes without force, and leaves secrets', async () => {
     write(worktree, 'README.md', '# demo, edited\n');
     write(worktree, 'src/login.ts', 'export {};\n');

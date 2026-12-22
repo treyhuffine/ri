@@ -35,7 +35,7 @@ import type { CommandContext, CommandHandlers, CommandKindHandler } from './comm
 import { agentFolderHere, projectFolderHere } from './agent-folder';
 import type { WorkerTerminals } from './terminals';
 import type { EventJournal } from './event-journal';
-import { CheckpointError, saveCheckpoint, worktreeAtCheckpoint } from '@/lib/transfer/git-checkpoint';
+import { CheckpointError, folderToReturnTo, saveCheckpoint, worktreeAtCheckpoint } from '@/lib/transfer/git-checkpoint';
 import { hasBackgroundTasks, isRunning, runnerState, sessionSelectionKey } from '@/lib/runner/live-state';
 import { listForSession } from '@/lib/runner/pending';
 import { openHere } from './open-here';
@@ -116,6 +116,8 @@ export interface PrepareResult {
    * script, copied files) belongs there, and it's never deleted.
    */
   isolated: boolean;
+  /** Moved back to the folder it ran in here before, which already has its setup and local files (`folderToReturnTo`). */
+  returned?: boolean;
 }
 
 export interface SetupScriptPayload {
@@ -568,8 +570,9 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           : null;
         // Its worktree: that one, or a new one. One that's already there is
         // this device's only if it made it.
-        const worktreeForReturn = async () => {
+        const worktreeForReturn = async (returning: string | null = null) => {
           const target = noted?.worktreePath
+            ?? returning
             ?? (before && before !== source ? before : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId)));
           const there = fs.existsSync(target);
           return { target, there, isolated: !there || (!!executionId && journal.madeWorktree(executionId) === target) };
@@ -578,9 +581,12 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           // Continue here: the checkpoint's branch at its exact commit, in the
           // worktree this device already had for the execution when it ran
           // it before, or a new one.
-          const { target, isolated } = await worktreeForReturn();
-          const made = await worktreeAtCheckpoint({ repo: source, path: target, checkpoint: payload.transfer.checkpoint });
-          result = { worktreePath: made.path, branchName: made.branch, baseSha: made.sha, warning: null, isolated };
+          const { checkpoint } = payload.transfer;
+          const ranIn = payload.folder ? projectFolderHere(ctx.target.homeId, payload.workspace.id, payload.folder) : null;
+          const returning = await folderToReturnTo(ranIn, source, checkpoint.branch);
+          const { target, isolated } = await worktreeForReturn(returning);
+          const made = await worktreeAtCheckpoint({ repo: source, path: target, checkpoint });
+          result = { worktreePath: made.path, branchName: made.branch, baseSha: made.sha, warning: null, isolated, returned: target === returning };
         } else if (payload.resume && !noted?.worktreePath && before !== source) {
           const { target, there, isolated } = await worktreeForReturn();
           const resumed = there
@@ -624,7 +630,7 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           };
         }
         journal.note(command.id, { ...result });
-        if (result.isolated) await copyFilesToWorktree(source, result.worktreePath, ws.filesToCopy);
+        if (result.isolated && !result.returned) await copyFilesToWorktree(source, result.worktreePath, ws.filesToCopy);
         return { state: 'delivered', result };
       } catch (err) {
         if (err instanceof CheckpointError) return { state: 'failed', error: err.message, result: { code: err.code } };
