@@ -2032,7 +2032,7 @@ const list_executions_action = defineAction({
   name: 'list_executions',
   description:
     'List active execution sessions across all workspaces with status flags: running (turn in ' +
-    'flight), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what ' +
+    'flight, or a subagent it waits on still working), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what ' +
     'the top bar\'s Unread shows, minus currently-running sessions), inactive (no activity ' +
     'for longer than the user\'s inactive threshold, so the rail folds it away; leave these out of ' +
     '"what needs my attention" unless the user asks about older work). The returned sessionId ' +
@@ -2044,7 +2044,7 @@ const list_executions_action = defineAction({
   handler: async () => {
     const { chats } = listRailChats(null, () => true, false);
     const live = await fetchLiveSignals();
-    const runningIds = new Set(live?.runningSessionIds);
+    const workingIds = new Set(live?.workingSessionIds);
     const pendingIds = new Set(live?.pendingSessionIds);
     const backgroundIds = new Set(live?.backgroundSessionIds);
     // The same rule the rail folds by (src/lib/sessions/inactive.ts).
@@ -2057,7 +2057,7 @@ const list_executions_action = defineAction({
         // Summed over the chat's tabs exactly as the app does
         // (chat-rollup.ts), so the agent's answer to "what's unread?" is
         // what the person sees.
-        const { dot, openTabId } = rollUpChat(r, pendingIds, runningIds);
+        const { dot, openTabId } = rollUpChat(r, pendingIds, workingIds);
         return {
           sessionId: r.id,
           openSessionId: openTabId,
@@ -2071,10 +2071,10 @@ const list_executions_action = defineAction({
           prNumber: r.execution?.prNumber ?? null,
           startedAt: r.startedAt,
           lastActivityAt: r.lastOutcomeEventAt ?? r.startedAt,
-          running: [r, ...(r.otherTabs ?? [])].some((tab) => runningIds.has(tab.id)),
+          running: [r, ...(r.otherTabs ?? [])].some((tab) => workingIds.has(tab.id)),
           awaitingInput: dot.isPending,
           unread: dot.isUnread,
-          inactive: isChatInactive(r, inactiveAfterDays, now, (id) => runningIds.has(id) || backgroundIds.has(id)),
+          inactive: isChatInactive(r, inactiveAfterDays, now, (id) => workingIds.has(id) || backgroundIds.has(id)),
         };
       }),
     };
@@ -2115,7 +2115,7 @@ const get_session_messages_action = defineAction({
         resumeCommand: resumeCommandForHarness(session.harness, session.externalSessionId),
       },
       /** Null ⇒ server unreachable (live state unknown; nothing can be running while it is down). */
-      running: live ? live.runningSessionIds.includes(sessionId) : null,
+      running: live ? live.workingSessionIds.includes(sessionId) : null,
       awaitingInput: live ? live.pendingSessionIds.includes(sessionId) : pending !== null,
       /** What the session is blocked on, when derivable from the transcript. */
       pendingDetail: pending,

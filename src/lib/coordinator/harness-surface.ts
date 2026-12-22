@@ -238,7 +238,8 @@ const EXECUTION_OVERSIGHT_SECTION = `## Execution oversight
 You are the conductor over the executing agents:
 
 - \`list_executions\`: every active execution with status flags: \`running\`
-  (turn in flight), \`awaitingInput\` (blocked on a permission/question),
+  (turn in flight, or a subagent it waits on still working),
+  \`awaitingInput\` (blocked on a permission/question),
   \`unread\` (finished output the user hasn't viewed, matches the top bar's
   Unread), and \`inactive\` (idle past the user's threshold, folded out of
   the rail). The flags cover every open tab, and \`openSessionId\` is the tab
