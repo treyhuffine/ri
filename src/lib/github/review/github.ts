@@ -5,21 +5,34 @@ import { untraced } from '@/lib/utils/untraced';
 import { githubPullUrl } from '../remote';
 import { classifyRollupItem, mapReviewDecision } from '../pr-mergeable';
 import type { PullRequestRecord } from '@/db/types';
-import type { PullSummary, PullDetails, Section, ReviewAction, LineAnchor, DiscussionThread, PullEdit, PullOptions } from './types';
+import { outstanding, outstandingText, unseen, type Outstanding } from './outstanding';
+import type { PullSummary, PullDetails, PullGate, Section, ReviewAction, LineAnchor, DiscussionThread, PullEdit, PullOptions } from './types';
 
 const execute = promisify(execFile);
 export type Address = { repo: string; number: number };
 
+/**
+ * A failed read, and what kind: `signed_out` and `missing` last until someone
+ * does something, `rate_limit` and `other` pass on their own. A watch treats
+ * them differently (src/lib/github/watch).
+ */
+export class GithubError extends Error {
+  constructor(readonly kind: 'signed_out' | 'missing' | 'rate_limit' | 'other', message: string) {
+    super(message);
+    this.name = 'GithubError';
+  }
+}
+
 /** What a failed gh call means for the person, from its error output. */
 function ghFailure(stderr: string | undefined, code?: string) {
-  if (code === 'ENOENT') return new Error('Install GitHub CLI on your Home computer, then run gh auth login.');
+  if (code === 'ENOENT') return new GithubError('signed_out', 'Install GitHub CLI on your Home computer, then run gh auth login.');
   if (/auth login|not logged|bad credentials|authentication failed|HTTP 401/i.test(stderr ?? '')) {
-    return new Error('Run gh auth login on your Home computer to connect GitHub.');
+    return new GithubError('signed_out', 'Run gh auth login on your Home computer to connect GitHub.');
   }
-  if (/HTTP 404|Could not resolve to a/i.test(stderr ?? '')) return new Error('GitHub could not find this pull request. Check the link and account access.');
-  if (/rate limit/i.test(stderr ?? '')) return new Error('GitHub’s rate limit was reached. Try again later.');
+  if (/HTTP 404|Could not resolve to a/i.test(stderr ?? '')) return new GithubError('missing', 'GitHub could not find this pull request. Check the link and account access.');
+  if (/rate limit/i.test(stderr ?? '')) return new GithubError('rate_limit', 'GitHub’s rate limit was reached. Try again later.');
   // execFile's error.message includes the command and possibly review text.
-  return new Error(stderr?.trim().split('\n')[0]?.slice(0, 300) || 'Could not reach GitHub. Try again.');
+  return new GithubError('other', stderr?.trim().split('\n')[0]?.slice(0, 300) || 'Could not reach GitHub. Try again.');
 }
 
 /**
@@ -52,7 +65,7 @@ export async function gh(args: string[], { partial = false } = {}) {
 export async function account() {
   const login = (await gh(['auth', 'status', '--active', '--hostname', 'github.com', '--json', 'hosts',
     '--jq', '.hosts["github.com"][] | select(.active) | .login'])).trim();
-  if (!login || login === 'null') throw new Error('Run gh auth login on your Home computer to connect GitHub.');
+  if (!login || login === 'null') throw new GithubError('signed_out', 'Run gh auth login on your Home computer to connect GitHub.');
   return login.toLowerCase();
 }
 
@@ -89,7 +102,16 @@ const searchQuery = `query($q:String!, $cursor:String) {
 }`;
 
 type Check = { name?: string; context?: string; detailsUrl?: string; targetUrl?: string; state?: string; status?: string; conclusion?: string };
-type Commits = { nodes: { commit: { statusCheckRollup: { state: string; contexts: { nodes: Check[] } } | null } }[] };
+type GateCheck = Check & {
+  id: string; isRequired?: boolean; startedAt?: string | null; createdAt?: string;
+  checkSuite?: { workflowRun: { event: string; workflow: { name: string } } | null } | null;
+};
+type Suite = { status: string; conclusion: string | null; workflowRun: { workflow: { name: string } } | null; checkRuns: { totalCount: number } };
+type Commits = { nodes: { commit: {
+  oid: string;
+  statusCheckRollup: { state: string; contexts: { totalCount: number; nodes: GateCheck[] } } | null;
+  checkSuites: { totalCount: number; nodes: Suite[] } | null;
+} }[] };
 type SearchRow = {
   repository: { nameWithOwner: string }; number: number; title: string; author: { login: string; avatarUrl?: string } | null;
   updatedAt: string; state: PullSummary['state']; isDraft: boolean; headRefName: string; baseRefName: string;
@@ -144,7 +166,7 @@ async function readPull(ref: Address, previous?: PullRequestRecord) {
   const pr = JSON.parse(response.slice(split).trim());
   const repo = pr.base.repo.full_name;
   if (repo.toLowerCase() !== ref.repo.toLowerCase() || pr.number !== ref.number) {
-    throw new Error('This repository moved. Open the new pull request link.');
+    throw new GithubError('missing', 'This repository moved. Open the new pull request link.');
   }
   const summary: PullSummary = {
     repo, number: pr.number, url: githubPullUrl(repo, pr.number), title: pr.title, author: pr.user?.login ?? 'ghost',
@@ -169,22 +191,68 @@ const statusQuery = `query($o:String!, $r:String!, $n:Int!) {
   repository(owner:$o,name:$r) {
     viewerPermission squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed
     pullRequest(number:$n) {
-      headRefOid baseRefOid viewerCanUpdate mergeable reviewDecision
+      headRefOid baseRefOid viewerCanUpdate mergeable mergeStateStatus reviewDecision
+      autoMergeRequest { enabledAt }
       latestReviews(first:100) { nodes { author { login } state } }
-      commits(last:1) { nodes { commit { statusCheckRollup {
-        state contexts(first:100) { nodes {
-          ...on CheckRun { name status conclusion detailsUrl }
-          ...on StatusContext { context state targetUrl }
+      commits(last:1) { nodes { commit { oid statusCheckRollup {
+        state contexts(first:100) { totalCount nodes {
+          ...on CheckRun {
+            id name status conclusion detailsUrl startedAt isRequired(pullRequestNumber:$n)
+            checkSuite { workflowRun { event workflow { name } } }
+          }
+          ...on StatusContext { id context state targetUrl createdAt isRequired(pullRequestNumber:$n) }
         } }
-      } } } }
+      } checkSuites(first:100) { totalCount nodes { status conclusion workflowRun { workflow { name } } checkRuns(first:1) { totalCount } } } } } }
     }
   }
 }`;
 type Repository = {
   viewerPermission: string; squashMergeAllowed: boolean; mergeCommitAllowed: boolean; rebaseMergeAllowed: boolean;
-  pullRequest: { headRefOid: string; baseRefOid: string; viewerCanUpdate: boolean; mergeable: string; reviewDecision?: string;
-    latestReviews: { nodes: { author: { login: string } | null; state: string }[] }; commits: Commits };
+  pullRequest: { headRefOid: string; baseRefOid: string; viewerCanUpdate: boolean; mergeable: string; mergeStateStatus: string; reviewDecision?: string;
+    autoMergeRequest: { enabledAt: string } | null; latestReviews: { nodes: { author: { login: string } | null; state: string }[] }; commits: Commits };
 };
+
+const checkUrl = (check: Check) => {
+  const url = check.detailsUrl ?? check.targetUrl;
+  return url && /^https?:\/\//i.test(url) ? url : null;
+};
+
+/**
+ * What decides whether the pull request can merge, for a watch
+ * (docs/pull-request-watch.md). The check list alone isn't enough: it repeats
+ * a check for every rerun, leaves out a workflow GitHub is holding for a
+ * maintainer's approval, and can be all green while a running workflow hasn't
+ * created its next job yet.
+ */
+export function pullGate(commit: Commits['nodes'][number]['commit'] | undefined, pr: Pick<Repository['pullRequest'], 'mergeStateStatus' | 'autoMergeRequest'>): PullGate {
+  const contexts = commit?.statusCheckRollup?.contexts;
+  // The newest run of each check, told apart by workflow as gh does.
+  const latest = new Map<string, GateCheck>();
+  // A run without a date hasn't started, so nothing is newer.
+  const at = (check: GateCheck) => check.startedAt ?? check.createdAt ?? (check.status === 'COMPLETED' ? '' : '~');
+  for (const check of contexts?.nodes ?? []) {
+    const run = check.checkSuite?.workflowRun;
+    const key = JSON.stringify([run?.workflow.name, run?.event, check.name ?? check.context]);
+    const kept = latest.get(key);
+    if (!kept || at(check) >= at(kept)) latest.set(key, check);
+  }
+  const checks = [...latest.values()];
+  const suites = commit?.checkSuites?.nodes ?? [];
+  const waiting = checks.filter(check => check.status === 'WAITING').map(check => check.name ?? 'Check');
+  const held = suites.filter(s => s.workflowRun && s.conclusion === 'ACTION_REQUIRED' && !s.checkRuns.totalCount).map(s => s.workflowRun!.workflow.name);
+  return {
+    checks: checks.map(check => ({
+      id: check.id, name: check.name ?? check.context ?? 'Check', state: classifyRollupItem(check), required: !!check.isRequired, url: checkUrl(check),
+    })),
+    holds: [...new Set([...waiting, ...held])],
+    running: suites.some(s => s.workflowRun && s.status !== 'COMPLETED'),
+    // Beyond the first page, only GitHub's own rollup can say everything passed.
+    unlisted: ((contexts?.totalCount ?? 0) > (contexts?.nodes.length ?? 0) || (commit?.checkSuites?.totalCount ?? 0) > suites.length)
+      && commit?.statusCheckRollup?.state !== 'SUCCESS',
+    mergeState: pr.mergeStateStatus,
+    autoMerge: !!pr.autoMergeRequest,
+  };
+}
 
 export async function fetchPull(viewer: string, ref: Address, previous?: PullRequestRecord) {
   const [owner, name] = ref.repo.split('/');
@@ -194,15 +262,15 @@ export async function fetchPull(viewer: string, ref: Address, previous?: PullReq
   ]);
   const pr = repository?.pullRequest;
   if (!pr || pr.headRefOid !== summary.headSha || pr.baseRefOid !== summary.baseSha) {
-    throw new Error('The pull request changed while loading. Refresh to see the latest version.');
+    throw new GithubError('other', 'The pull request changed while loading. Refresh to see the latest version.');
   }
-  const rollup = pr.commits.nodes[0]?.commit.statusCheckRollup;
+  const commit = pr.commits.nodes[0]?.commit;
+  const rollup = commit?.statusCheckRollup;
   summary.checks = rollup?.state ?? null;
   summary.decision = mapReviewDecision(pr.reviewDecision);
-  details.runs = (rollup?.contexts.nodes ?? []).map(run => {
-    const url = run.detailsUrl ?? run.targetUrl;
-    return { name: run.name ?? run.context ?? 'Check', state: classifyRollupItem(run), url: url && /^https?:\/\//i.test(url) ? url : null };
-  });
+  details.runs = (rollup?.contexts.nodes ?? []).map(run => ({ name: run.name ?? run.context ?? 'Check', state: classifyRollupItem(run), url: checkUrl(run) }));
+  // The checks are the last commit's. Right after a push that can still be the one before the head.
+  details.gate = !commit || commit.oid === pr.headRefOid ? pullGate(commit, pr) : undefined;
   details.canUpdate = pr.viewerCanUpdate;
   details.mergeable = pr.mergeable;
   details.mergeMethods = [];
@@ -225,6 +293,8 @@ export interface ReviewInput extends Address {
   action: ReviewAction;
   body?: string;
   method?: PullDetails['mergeMethods'][number];
+  /** For a merge: what the person was warned about when they confirmed it. */
+  seen?: Outstanding[];
   anchor?: LineAnchor;
   replyTo?: number;
 }
@@ -262,6 +332,10 @@ export async function submitReview(input: ReviewInput) {
     if (summary.draft || !method || !details.mergeMethods.includes(method) || details.mergeable === 'CONFLICTING') {
       throw new Error('This pull request cannot be merged with that method.');
     }
+    // The commit can't change unseen, but its checks and reviews can. This read
+    // is newer than any the person confirmed on, and a merge is hard to undo.
+    const news = unseen(outstanding(summary), input.seen ?? []);
+    if (news.length) throw new Error(outstandingText(news) + ' That’s new since you opened this. Merge again if you still want to.');
     const result = JSON.parse(await gh(['api', '-X', 'PUT', endpoint(input) + '/merge', '-f', 'sha=' + headSha, '-f', 'merge_method=' + method]));
     if (!result.merged) throw new Error(result.message || 'GitHub could not merge this pull request.');
   } else {

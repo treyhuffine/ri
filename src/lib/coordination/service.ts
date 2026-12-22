@@ -16,6 +16,7 @@ import { startDelegatedExecution, validateDelegationExecution } from './start-ex
 import { IMPORT_MIRROR_REFUSAL, isImportMirror } from '@/lib/import/mirror';
 import { AGENT_MESSAGE_INSTRUCTIONS, AGENT_REQUEST_REPLY_INSTRUCTIONS } from '@/lib/sessions/chat-message';
 import { deriveAndSetSessionLabel } from '@/lib/sessions/derive-label';
+import { pullWatchMessageGoes } from '@/lib/github/watch/service';
 
 const state = processState('coordination.delivery', () => ({ draining: null as Promise<void> | null, again: false, reconcileAfterId: null as string | null, timer: null as ReturnType<typeof setInterval> | null }));
 
@@ -287,6 +288,7 @@ async function activateChat(sessionId: string): Promise<void> {
     return;
   }
   for (const delivery of q.pendingAgentDeliveries(sessionId)) {
+    if (delivery.payload.pullWatch && !delivery.payload.contextOnly && !pullWatchMessageGoes(delivery)) continue;
     const admission = q.agentMessageAdmission(delivery.eventId);
     if (admission?.refusal) q.failAgentDelivery(delivery.id, admission.refusal);
   }
@@ -313,7 +315,7 @@ async function activateChat(sessionId: string): Promise<void> {
     const steering = pending.filter(delivery => !inputIsPreparing(delivery.id) && delivery.kind === 'message' && !delivery.payload.checkIn && (!assigned || delivery.payload.relatedRequestId === assigned.id));
     if (!steering.length) return;
     if (!await concurrentInput(target)) return;
-    await activateOrdinary(target, steering);
+    await activateOrdinary(target, alone(steering));
     return;
   }
   const reserved = owned.filter(request => request.runId && ['queued', 'running'].includes(q.getRun(request.runId)?.status ?? ''));
@@ -331,11 +333,16 @@ async function activateChat(sessionId: string): Promise<void> {
     return;
   }
   const ordinary = pending.filter(delivery => !inputIsPreparing(delivery.id) && delivery.kind !== 'request' && !q.deliveryNeedsAssignmentContinuation(delivery));
-  // What the main agent tells the person from a check-in isn't mixed in with
-  // agent traffic. The rest follows on the next pass.
-  const checkInNote = ordinary.find(delivery => delivery.payload.checkIn);
-  if (checkInNote) await activateOrdinary(target, [checkInNote]);
-  else if (ordinary.length) await activateOrdinary(target, ordinary);
+  if (ordinary.length) await activateOrdinary(target, alone(ordinary));
+}
+/**
+ * What the main agent tells the person from a check-in isn't mixed in with
+ * agent traffic, and a pull request watch's message can be taken back until
+ * the moment it's sent. So each goes alone, and the rest on the next pass.
+ */
+function alone(messages: AgentDeliveryRecord[]): AgentDeliveryRecord[] {
+  const own = messages.find(message => message.payload.checkIn || message.payload.pullWatch);
+  return own ? [own] : messages;
 }
 async function concurrentInput(target: ChatSessionRecord): Promise<boolean> {
   const { harnessCapabilitiesOn } = await import('@/lib/executor/devices');
@@ -371,6 +378,7 @@ export function drainAgentCoordination(): Promise<void> {
       const requests = await reconcileRequests();
       const due = q.dueAgentDeliveries();
       for (const delivery of due) {
+        if (delivery.payload.pullWatch && !pullWatchMessageGoes(delivery)) continue;
         if (delivery.status === 'queued') await persistDelivery(delivery);
         else if (['failed', 'cancelled', 'skipped'].includes(q.getRunForSourceEvent(delivery.eventId)?.status ?? '')) q.failAgentDelivery(delivery.id, 'The reserved input did not reach its harness. Inspect the destination before sending again.');
         else if (!delivery.targetSessionId) q.failAgentDelivery(delivery.id, 'The pinned destination was deleted. This input will not be replayed elsewhere.');

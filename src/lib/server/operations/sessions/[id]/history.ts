@@ -6,6 +6,8 @@ import { z as rpcZ } from 'zod/v4';
 import { getRequestKey } from '@/lib/auth/request-key';
 import { sessionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
 import { conversationViews } from '@/lib/sessions/view-state';
+import { continuesOnItsOwn } from '@/lib/sessions/continuing';
+import { withScheduledChats } from '@/lib/sessions/started-chats';
 
 /**
  * Past + current chats for the execution that `:id` belongs to, hottest first.
@@ -38,7 +40,7 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     if (!current) return reply({ error: 'Session not found' }, { status: 404 });
     if (!current.executionId) return reply({ sessions: [] });
 
-    const chats = conversationViews(getRequestKey(request.headers), listChatSessions({ executionId: current.executionId }));
+    const chats = withScheduledChats(conversationViews(getRequestKey(request.headers), listChatSessions({ executionId: current.executionId })));
     const sessions = sortSessionsHotnessDesc(chats).map((s) => ({
       id: s.id,
       label: s.label,
@@ -47,9 +49,14 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
       lastOutcomeEventAt: s.lastOutcomeEventAt,
       unreadMarkerAt: s.unreadMarkerAt,
       lastViewedAt: s.lastViewedAt,
+      // A tab a schedule started isn't unread when its run ends (isSessionUnread).
+      createdByRunId: s.createdByRunId,
+      personContinued: s.personContinued,
       isCurrent: s.id === id,
-      running: isRunning(s.id),
-      // Background work still running after the turn ended. Not working.
+      // A subagent the agent waits on counts, as it does in every list outside
+      // the chat (continuing.ts).
+      running: isRunning(s.id) || continuesOnItsOwn(s),
+      // Anything else still running after the turn ended. Not working.
       background: hasBackgroundTasks(s.id),
       tabSortKey: s.tabSortKey,
     }));

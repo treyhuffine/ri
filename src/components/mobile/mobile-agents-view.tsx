@@ -7,7 +7,7 @@ import { IconButton } from '@/components/system/icon-button';
 import { Button } from '@/components/system/button';
 import { StatusBadge } from '@/components/system/status-badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/system/menu';
-import { BACKGROUND_DOT, BACKGROUND_LABEL } from '@/components/workspaces/activity-style';
+import { BACKGROUND_DOT, BACKGROUND_LABEL, UNREAD_WHILE_WORKING_DOT, UNREAD_WITH_BACKGROUND_DOT } from '@/components/workspaces/activity-style';
 import { InactiveFold } from '@/components/workspaces/inactive-fold';
 import { WorkspaceCreateModal } from '@/components/workspaces/workspace-create-modal';
 import { ChatAskSize, ChatStatusLine } from '@/components/workspaces/chat-status-line';
@@ -30,7 +30,8 @@ import { startExecution } from '@/lib/executions/start-execution';
 import { agentVoice, mainChatActivity, type AgentActivity, type VoiceTone } from '@/lib/utils/agent-rail';
 import { cn } from '@/lib/utils';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
-import { isSessionUnread, latestActivityAt, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
+import { latestActivityAt, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
+import { chatCounts, rollUpChat } from '@/lib/sessions/chat-rollup';
 import type { AgentTab } from '@/types/dashboard';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -323,18 +324,9 @@ function WorkspaceBlock({ workspace }: { workspace: WorkspaceWithCounts }) {
     const kept: typeof all = [];
     const folded: typeof all = [];
     for (const s of all) (isInactive(s) && !isOpen(s) ? folded : kept).push(s);
-    let needsYou = 0;
-    let working = 0;
-    let blocked = 0;
-    for (const s of kept) {
-      if (isInactive(s)) continue;
-      if (pendingInputSessionIds.has(s.id)) {
-        needsYou++;
-        blocked++;
-      } else if (streamingSessionIds.has(s.id)) working++;
-      else if (isSessionUnread(s)) needsYou++;
-    }
-    return { sessions: kept, inactive: folded, counts: { needsYou, working, blocked } };
+    // Each chat counts once, by what its tabs most need from you (chat-rollup.ts).
+    const { needs: blocked, unread, working } = chatCounts(kept, pendingInputSessionIds, streamingSessionIds, isInactive);
+    return { sessions: kept, inactive: folded, counts: { needsYou: blocked + unread, working, blocked } };
   }, [rail?.sessions, workspace.id, activeSessionId, activeExecutionId, isInactive, pendingInputSessionIds, streamingSessionIds]);
 
   const toggle = () => toggleOpen(workspace.id);
@@ -508,22 +500,28 @@ interface MobileChatRowProps {
 
 /**
  * One chat. A dot for its state (amber: wants you, pulsing while blocked;
- * green: working; a sky ring: background work), its title, bold while
- * unread, then what it's blocked on or what its agent said at the end of its
- * turn (docs/chat-status-lines.md), then its agent and where it runs. Its
- * age at the end, or "needs input" / "working" while those hold.
+ * green: working; amber in a green ring: a new reply while another tab
+ * works; a sky ring: background work), its title, bold while unread, then
+ * what it's blocked on or what its agent said at the end of its turn
+ * (docs/chat-status-lines.md), then its agent and where it runs. Its age at
+ * the end, or "needs input" / "working" while those hold.
+ *
+ * The row stands for all the chat's tabs (chat-rollup.ts) and opens the one
+ * that needs you: the question, the newest reply or the running turn.
  */
 function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMark = false }: MobileChatRowProps) {
   const { activeSessionId, activeExecutionId, streamingSessionIds, backgroundSessionIds, pendingInputSessionIds } = useWorkActivity();
   const { openExecution } = useWorkNavigation();
-  const isPending = pendingInputSessionIds.has(session.id);
+  const { dot, openTabId, turnStatus } = rollUpChat(session, pendingInputSessionIds, streamingSessionIds, backgroundSessionIds);
   // Pending wins over streaming: when the agent is blocked on user input
   // the process is still "running," but a green "working" pip would
   // mislead — nothing is happening until the user responds.
-  const isStreaming = !isPending && streamingSessionIds.has(session.id);
-  const unread = !isStreaming && !isPending && isSessionUnread(session);
+  const isPending = dot.isPending;
+  const isStreaming = !isPending && dot.isStreaming;
+  // A reply in one tab can wait while another tab works.
+  const unread = !isPending && dot.isUnread;
   // The turn is over but something it started is still running. Not working.
-  const isBackground = !isPending && !isStreaming && backgroundSessionIds.has(session.id);
+  const isBackground = !isPending && !isStreaming && dot.isBackground;
   const timestamp = session.lastActivityAt ?? session.lastOutcomeEventAt ?? session.startedAt;
   // One row per execution: active when the open view is its primary chat
   // or any sibling chat of the same execution.
@@ -538,7 +536,7 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
   // Work away from the home says where (P3.1). The home's own stays quiet.
   const place = session.location && !session.location.isHome ? session.location.name : null;
   const meta = [agentName, place].filter(Boolean).join(' · ');
-  const status = isPending ? null : session.turnStatus;
+  const status = isPending ? null : turnStatus;
 
   let end: ReactNode;
   if (isPending) end = <span className="text-amber-600 dark:text-amber-400 font-medium">needs input</span>;
@@ -554,7 +552,7 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
   return (
     <MenuAction selected={!!((isActive))}
       type="button"
-      onClick={() => openExecution(session.id)}
+      onClick={() => openExecution(openTabId)}
       data-chat-row={session.id}
       muted={inactive && !isActive} className="w-full flex items-start gap-2 text-left"
     >
@@ -565,8 +563,8 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
           className={cn(
             'w-2 h-2 rounded-full',
             isPending && 'bg-amber-500 animate-pulse',
-            isStreaming && 'bg-emerald-500 animate-pulse',
-            unread && (isBackground ? 'bg-amber-500 ring-[1.5px] ring-sky-500 ring-offset-1 ring-offset-background' : 'bg-amber-500'),
+            isStreaming && (unread ? UNREAD_WHILE_WORKING_DOT : 'bg-emerald-500 animate-pulse'),
+            !isStreaming && unread && (isBackground ? UNREAD_WITH_BACKGROUND_DOT : 'bg-amber-500'),
             !isPending && !isStreaming && !unread && isBackground && BACKGROUND_DOT,
           )}
         />

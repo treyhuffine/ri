@@ -22,6 +22,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useRailSessions, useWorkspaces, useReorderWorkspaces } from '@/hooks/use-workspaces';
 import { cn } from '@/lib/utils';
 import type { WorkspaceWithCounts } from '@/db/types';
+import { RAIL_UNREAD_SHOWN } from '@/lib/client/rail-unread';
 import { NeedsReviewSection } from './needs-review-section';
 import { UnreadRow } from './unread-row';
 import { WorkspaceRow } from './workspace-row';
@@ -97,12 +98,10 @@ export function WorkspaceNav() {
 
   return (
     <div className="flex flex-col">
-      {/* The needs-review triage surface duplicates tree rows; hide it
-          while selecting so a session never shows two checkboxes (or a
-          checkbox up top and a plain row below). Agents only, it's one
-          Unread row with a count, its chats peeking beside the rail: the
-          agents say what they want on their own rows. */}
-      {!selecting && (railStyle === 'agentsOnly' ? <UnreadRow /> : <NeedsReviewSection />)}
+      {/* Hidden for now: the top bar's Unread is the one place for what
+          wants you (rail-unread.ts). Shown, it also hides while selecting,
+          so a chat never shows two checkboxes. */}
+      {RAIL_UNREAD_SHOWN && !selecting && (railStyle === 'agentsOnly' ? <UnreadRow /> : <NeedsReviewSection />)}
       {selecting && <SelectAllInactive />}
       {selecting && rail?.sessions.length === 0 && (
         <div className="px-3 py-4 text-center text-[10px] leading-relaxed text-muted-foreground/70">No chats to archive.</div>

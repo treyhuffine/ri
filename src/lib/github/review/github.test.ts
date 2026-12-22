@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchPull, discussion, account, editPull, githubAvatar, pullOptions, search, submitReview, type ReviewInput } from './github';
+import { fetchPull, discussion, account, editPull, githubAvatar, GithubError, pullGate, pullOptions, search, submitReview, type ReviewInput } from './github';
 
 const exec = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => {
@@ -11,7 +11,7 @@ const review: ReviewInput = {
   viewer: 'sam', repo: 'acme/site', number: 17, base: 'main', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), action: 'APPROVE',
 };
 const response = (value: unknown) => ({ stdout: JSON.stringify(value) });
-function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open', canUpdate = true } = {}) {
+function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open', canUpdate = true, checks = 'SUCCESS', decision = null as string | null } = {}) {
   exec.mockImplementation(async (cmd: string, args: string[]) => {
     expect(cmd).toBe('gh');
     if (args.includes('--include')) {
@@ -23,8 +23,8 @@ function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open'
     }
     if (args.some(a => a.startsWith('query=query'))) {
       return response({ data: { viewer: { login: viewer }, repository: { viewerPermission: 'WRITE', squashMergeAllowed: true,
-        pullRequest: { headRefOid: review.headSha, baseRefOid: review.baseSha, viewerCanUpdate: canUpdate,
-          latestReviews: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'PENDING',
+        pullRequest: { headRefOid: review.headSha, baseRefOid: review.baseSha, viewerCanUpdate: canUpdate, reviewDecision: decision,
+          latestReviews: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: { state: checks,
             contexts: { nodes: [{ context: 'Deploy', state: 'EXPECTED' }, { name: 'Unit', status: 'COMPLETED', conclusion: 'SUCCESS' }] },
           } } }] } },
       } } });
@@ -41,6 +41,10 @@ it('refreshes check runs even when gh exits nonzero for a 304', async () => {
   const again = await fetchPull('sam', review, { ...data, details: { ...data.details, runs: [] },
     id: 'pr', viewer: 'sam', repo: review.repo, number: 17, section: 'requested', createdAt: '', updatedAt: '', fetchedAt: '' });
   expect(again.details).toMatchObject({ body: 'Description', runs: [{ state: 'pending' }, { state: 'passed' }] });
+});
+
+it('takes a repository that moved as gone from its old link, since waiting won’t bring it back', async () => {
+  await expect(fetchPull('sam', { repo: 'acme/old-site', number: 17 })).rejects.toMatchObject({ kind: 'missing', message: expect.stringContaining('moved') });
 });
 
 it('keeps the results GitHub shows when an organization that requires SSO hides others', async () => {
@@ -76,6 +80,26 @@ describe('writes through gh', () => {
     await submitReview({ ...review, action: 'MERGE', method: 'squash' });
     expect(exec.mock.calls.at(-1)?.[1]).toEqual(['api', '-X', 'PUT', 'repos/acme/site/pulls/17/merge',
       '-f', 'sha=' + review.headSha, '-f', 'merge_method=squash']);
+  });
+  it.each([
+    [{ checks: 'FAILURE' }, [], 'Some checks failed'],
+    [{ checks: 'ERROR' }, ['running'], 'Some checks failed'],
+    [{ checks: 'PENDING' }, [], 'Checks are still running'],
+    [{ decision: 'CHANGES_REQUESTED' }, ['failed'], 'A reviewer asked for changes'],
+    [{ checks: 'FAILURE', decision: 'CHANGES_REQUESTED' }, undefined, 'Some checks failed. A reviewer asked for changes'],
+  ] as const)('refuses to merge when GitHub says %j and the person was shown %j', async (now, seen, reason) => {
+    stub(now);
+    await expect(submitReview({ ...review, action: 'MERGE', method: 'squash', seen: seen && [...seen] })).rejects.toThrow(reason);
+    expect(exec.mock.calls.some(([, args]) => args.includes('PUT'))).toBe(false);
+  });
+  it.each([
+    [{ checks: 'FAILURE', decision: 'CHANGES_REQUESTED' }, ['failed', 'changes']], [{ checks: 'PENDING' }, ['running']],
+    // Better than what they agreed to: a failed check is running again, or everything passed since.
+    [{ checks: 'PENDING' }, ['failed']], [{ checks: 'SUCCESS' }, ['failed', 'changes']],
+  ] as const)('merges when GitHub says %j and the person was shown %j', async (now, seen) => {
+    stub(now);
+    await submitReview({ ...review, action: 'MERGE', method: 'squash', seen: [...seen] });
+    expect(exec.mock.calls.at(-1)?.[1]).toContain('PUT');
   });
   it('marks the selected draft ready by node id', async () => {
     stub({ draft: true });
@@ -182,4 +206,55 @@ it('reads every page of labels, not just the first few hundred', async () => {
   expect(options.labels).toHaveLength(700);
   expect(options.labels.at(-1)).toEqual({ name: 'area-699', color: '#d73a4a' });
   expect(options.reviewers).toEqual(['jordan', 'riley']);
+});
+
+describe('what decides whether it can merge', () => {
+  type Commit = NonNullable<Parameters<typeof pullGate>[0]>;
+  type Node = NonNullable<Commit['statusCheckRollup']>['contexts']['nodes'][number];
+  type Suite = NonNullable<Commit['checkSuites']>['nodes'][number];
+  const run = (name: string, extra: Partial<Node> = {}): Node => ({ id: name, name, status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: '2026-01-05T09:00:00Z',
+    checkSuite: { workflowRun: { event: 'pull_request', workflow: { name: 'CI' } } }, ...extra });
+  const suite = (extra: Partial<Suite> = {}): Suite => ({ status: 'COMPLETED', conclusion: 'SUCCESS', workflowRun: { workflow: { name: 'CI' } }, checkRuns: { totalCount: 1 }, ...extra });
+  const gate = (nodes: Node[], suites: Suite[] = [], { state = 'SUCCESS', total = nodes.length } = {}) =>
+    pullGate({ oid: 'x', statusCheckRollup: { state, contexts: { totalCount: total, nodes } }, checkSuites: { totalCount: suites.length, nodes: suites } }, { mergeStateStatus: 'CLEAN', autoMergeRequest: null });
+
+  it('counts only the newest run of a check, whatever order GitHub lists them in', () => {
+    const old = run('test', { id: 'old', conclusion: 'FAILURE' });
+    const rerun = run('test', { id: 'new', startedAt: '2026-01-05T10:00:00Z' });
+    for (const nodes of [[old, rerun], [rerun, old]]) expect(gate(nodes).checks).toMatchObject([{ id: 'new', state: 'passed' }]);
+    // GitHub may not date a run until it starts.
+    const queued = run('test', { id: 'queued', status: 'QUEUED', conclusion: undefined, startedAt: null });
+    for (const nodes of [[old, queued], [queued, old]]) expect(gate(nodes).checks).toMatchObject([{ id: 'queued', state: 'pending' }]);
+    // The same name in another workflow is another check.
+    const other = run('test', { id: 'nightly', checkSuite: { workflowRun: { event: 'pull_request', workflow: { name: 'Nightly' } } } });
+    expect(gate([rerun, other]).checks).toHaveLength(2);
+  });
+  it('sees a workflow GitHub holds for approval, which has no checks of its own', () => {
+    expect(gate([run('preview')], [suite(), suite({ conclusion: 'ACTION_REQUIRED', checkRuns: { totalCount: 0 } })])).toMatchObject({ holds: ['CI'], checks: [{ state: 'passed' }] });
+    expect(gate([run('deploy', { status: 'WAITING', conclusion: undefined })]).holds).toEqual(['deploy']);
+    // An app's own suite that asks for something isn't a held workflow.
+    expect(gate([], [suite({ conclusion: 'ACTION_REQUIRED', workflowRun: null, checkRuns: { totalCount: 0 } })]).holds).toEqual([]);
+  });
+  it('knows more checks can come while a workflow runs, and when it has not read them all', () => {
+    expect(gate([run('build')], [suite({ status: 'IN_PROGRESS', conclusion: null })]).running).toBe(true);
+    expect(gate([run('build')], [suite({ status: 'QUEUED', conclusion: null, workflowRun: null })]).running).toBe(false);
+    expect(gate([run('build')], [], { total: 130, state: 'PENDING' }).unlisted).toBe(true);
+    expect(gate([run('build')], [], { total: 130 }).unlisted).toBe(false);
+  });
+  it('has nothing to say about a pull request without checks, never that they passed', () => {
+    expect(pullGate(undefined, { mergeStateStatus: 'CLEAN', autoMergeRequest: null })).toMatchObject({ checks: [], holds: [], running: false });
+  });
+  it('keeps checks away from a head they do not belong to', async () => {
+    const answer = exec.getMockImplementation()!;
+    exec.mockImplementation(async (cmd: string, args: string[]) => {
+      const result = await answer(cmd, args);
+      return args.some((a: string) => a.startsWith('query=query')) ? { stdout: result.stdout.replace('"commit":{', '"commit":{"oid":"before-the-push",') } : result;
+    });
+    expect((await fetchPull('sam', review)).details.gate).toBeUndefined();
+  });
+  it.each([['HTTP 401: Bad credentials', 'signed_out'], ['HTTP 404: Not Found', 'missing'], ['API rate limit exceeded', 'rate_limit'], ['connection reset by peer', 'other']])('tells %s apart', async (stderr, kind) => {
+    exec.mockRejectedValue(Object.assign(new Error(), { stderr }));
+    await expect(account()).rejects.toMatchObject({ kind });
+    await expect(account()).rejects.toBeInstanceOf(GithubError);
+  });
 });

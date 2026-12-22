@@ -216,7 +216,7 @@ describe('message queue', () => {
     const message = add(id, 'stop and do this');
     const actor = { source: 'human' as const, sessionId: null, apiKeyId: 'key-1' };
     await queue.sendQueuedNow(id, message.id, actor);
-    expect(abort).toHaveBeenCalledWith(id, actor);
+    expect(abort).toHaveBeenCalledWith(id, actor, { forMessage: true });
     expect(sentContents()).toEqual(['stop and do this']);
   });
 

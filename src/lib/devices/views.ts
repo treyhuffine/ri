@@ -8,11 +8,12 @@
 
 import type { ApiKeyRecord } from '@/db/types';
 import { isHostKeyHash } from '@/lib/auth/host-key';
-import { getHome, listApiKeys, listDevices, listEnrolledDeviceIds } from '@/lib/db/queries';
+import { deviceHoldings, getHome, listApiKeys, listDevices, listEnrolledDeviceIds } from '@/lib/db/queries';
 import { hostIsPortable } from '@/lib/home/portable';
 import { runtimeReleaseIdentity } from '@/lib/releases/runtime-identity';
 import { isDeviceConnected } from '@/lib/workers/hub';
 import { workerCompatibilityView } from '@/lib/workers/update-compatibility';
+import { newChatsDeviceId } from '@/lib/setups/run-on';
 import type { DeviceKeyView, DeviceView } from './contracts';
 
 function keyView(key: ApiKeyRecord, callerKeyId: string | null): DeviceKeyView {
@@ -36,6 +37,7 @@ export async function listDeviceViews(opts: { includeRevoked?: boolean; callerKe
   const portable = await hostIsPortable();
   const enrolled = listEnrolledDeviceIds();
   const all = listDevices({ includeRevoked: opts.includeRevoked });
+  const newChats = newChatsDeviceId();
   const byId = new Map(all.map((d) => [d.id, d]));
   const keys = new Map<string, DeviceKeyView[]>();
   for (const key of listApiKeys({ includeRevoked: opts.includeRevoked })) {
@@ -60,6 +62,7 @@ export async function listDeviceViews(opts: { includeRevoked?: boolean; callerKe
       portable: isHome ? portable : undefined,
       isThisDevice: deviceKeys.some((k) => k.current),
       runsAgents: d.status === 'active' && (isHome || enrolled.has(d.id)),
+      newChatsDefault: d.id === newChats,
       lastSeenAt: d.lastSeenAt,
       worker: isHome
         ? null
@@ -72,6 +75,7 @@ export async function listDeviceViews(opts: { includeRevoked?: boolean; callerKe
             compatibility: workerCompatibilityView(d.id, d.name, d.workerProtocol),
           },
       keys: deviceKeys,
+      holdings: deviceHoldings(d.id),
     };
   });
 }

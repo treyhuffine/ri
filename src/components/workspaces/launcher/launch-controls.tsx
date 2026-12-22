@@ -194,7 +194,7 @@ export function RunOnControl({
                   <span className={cn('flex items-center gap-1.5 text-[12px]', choice.ready ? 'text-foreground' : 'text-muted-foreground')}>
                     <span className="truncate">{choice.name}</span>
                     {choice.deviceId === runOn.defaultId && (
-                      <span className="text-[10px] text-muted-foreground/70">default</span>
+                      <span className="text-[10px] text-muted-foreground/70">{runOn.defaultReason === 'new_chats' ? 'default for new chats' : 'default'}</span>
                     )}
                   </span>
                   {hint && (

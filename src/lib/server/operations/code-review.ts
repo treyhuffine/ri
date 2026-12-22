@@ -5,7 +5,7 @@ import { processState } from '@/lib/process-state';
 import { chatChanges, cachedInbox, saveInbox, cachedPull, savePull, indexHandoffPage, pullChats } from '@/lib/db/queries';
 import { matchingFolders, changedFiles, fileContents } from '@/lib/github/review/changes';
 import { account, discussion, editPull, fetchPull, pullOptions, search, submitReview, type Address, type ReviewInput } from '@/lib/github/review/github';
-import type { PullEdit } from '@/lib/github/review/types';
+import type { Pull, PullEdit } from '@/lib/github/review/types';
 
 const state = processState('review.work', () => ({
   index: new Map<string, Promise<void>>(),
@@ -59,17 +59,29 @@ async function indexLinks() {
   await state.index.get(db);
 }
 
+/** One read of a pull request, shared by everyone asking for it right now: open screens and every chat watching it. */
+function read(login: string, ref: Address) {
+  return once(`detail:${login}:${ref.repo.toLowerCase()}#${ref.number}`, async () => {
+    const data = await fetchPull(login, ref, cachedPull(login, ref));
+    savePull(login, data.summary, data.details, data.etag);
+    return cachedPull(login, ref);
+  });
+}
+
+/** Where a pull request stands on GitHub right now, for a watch. */
+export async function live(ref: Address): Promise<Pull> {
+  const record = await read(await viewer(), ref);
+  if (!record?.details) throw new Error('GitHub could not be read. Try again.');
+  return { ...record.summary, ...record.details };
+}
+
 export async function pull(ref: Address, saved: boolean, expectedViewer?: string) {
   const login = await viewer();
   if (expectedViewer && login !== expectedViewer) throw new Error('GitHub account changed. Reopen Code review.');
   const previous = cachedPull(login, ref);
   if (saved && !previous?.details) return null;
   const [record, folders] = await Promise.all([
-    saved ? previous : once(`detail:${login}:${ref.repo}#${ref.number}`, async () => {
-      const data = await fetchPull(login, ref, previous);
-      savePull(login, data.summary, data.details, data.etag);
-      return cachedPull(login, ref);
-    }),
+    saved ? previous : read(login, ref),
     matchingFolders(ref.repo),
     indexLinks(),
   ]);

@@ -170,6 +170,33 @@ describe('setting it up', () => {
     expect(fs.existsSync(target)).toBe(false);
     expect(q.getWorkspaceSetup(agentId, laptopId)).toBeNull();
   });
+
+  it('keeps a finished copy when a later one fails, since another setup may be using it', async () => {
+    const { applySetupHere } = await import('./set-up-here');
+    const projects = path.join(laptop.userDir, 'projects');
+    const link = (alias: string, remote: string) => ({ alias, description: null, relativePath: `../${alias}`, remote, knownPath: null, omitted: false, agentId: null });
+    const shared = link('shared', layout.agentexRemote);
+    const setUp = (name: string, references: Array<ReturnType<typeof link>>) => {
+      const folder = path.join(projects, name);
+      fs.mkdirSync(folder, { recursive: true });
+      return applySetupHere({ op: 'apply', how: 'existing', agentId: name, agentName: name, agentSlug: name, homeId: homeId(), folder, remote: null, existingFolder: null, references });
+    };
+    // The first setup copies the shared folder, then can't copy its second one.
+    const first = setUp('first', [shared, link('missing', path.join(laptop.root, 'no-such-remote.git'))]).then(() => null, (err: Error) => err);
+    await vi.waitFor(() => expect(fs.existsSync(path.join(projects, 'shared', '.git'))).toBe(true), { timeout: 10_000, interval: 1 });
+    // The second finds that copy, uses it, and work starts in it.
+    const second = await setUp('second', [shared]);
+    expect(second).toMatchObject({ copied: [], links: { shared: path.join(projects, 'shared') } });
+    const work = path.join(projects, 'shared', 'started-here.txt');
+    fs.writeFileSync(work, 'not saved anywhere else\n');
+
+    expect((await first)?.message).toMatch(/Couldn't copy/);
+    expect(fs.readFileSync(work, 'utf8')).toBe('not saved anywhere else\n');
+    // Only what was finished is there: nothing half copied.
+    expect(fs.readdirSync(projects).sort()).toEqual(['first', 'second', 'shared']);
+    // Trying the first again uses it too.
+    expect(await setUp('first', [shared])).toMatchObject({ copied: [] });
+  });
 });
 
 describe('when the device can not do it', () => {

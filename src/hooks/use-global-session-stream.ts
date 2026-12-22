@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { invalidateDevices } from '@/lib/query/invalidate-devices';
 import { invalidateRailSoon } from '@/lib/query/invalidate-rail';
 import { invalidateTaskListsSoon } from '@/lib/query/invalidate-tasks';
 import { invalidateChatRows } from '@/lib/query/session-keys';
@@ -45,9 +46,10 @@ export function useGlobalSessionStream(): void {
         invalidateTaskListsSoon(queryClient);
       }
       // A device connected, dropped, or reported sleep (P3.2). Device events
-      // aren't replayed, so a reconnect reads the list again: a computer that
-      // went offline while this page was cut off must not keep a green dot.
-      if (event === 'device_updated' || event === 'ready') queryClient.invalidateQueries({ queryKey: ['devices'] });
+      // aren't replayed, so a reconnect reads them again: a computer that went
+      // offline while this page was cut off must not keep a green dot, or
+      // look ready in an open Run on.
+      if (event === 'device_updated' || event === 'ready') invalidateDevices(queryClient);
     });
   }, [queryClient]);
 }

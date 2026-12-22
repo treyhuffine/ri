@@ -102,6 +102,12 @@ beforeAll(async () => {
             <HistoryRow session={s('recent','Summarize the quarterly planning notes into one page')}/>
             <HistoryRow session={s('archived','Archived chat',{status:'archived'})}/>
           </section>
+          <section data-list="tabs">
+            <SessionRow session={s('launch','Launch',{otherTabs:[
+              session('copy','Copy',{executionId:'launch',lastOutcomeEventAt:'2026-10-26T12:00:00Z'}),
+              session('notes','Notes',{executionId:'launch',lastOutcomeEventAt:'2026-10-26T11:00:00Z'}),
+            ]})}/>
+          </section>
         </>;
       }
       createRoot(document.getElementById('root')).render(<ConfirmProvider><FixtureProvider><SessionHoverProvider disabled>
@@ -310,6 +316,20 @@ const settle = (page: Page, outcome: 'archived' | 'dirty' | 'failed') => page.ev
 }, outcome);
 /** Long enough for a settled request's follow-ups (dialog, toast, any navigation) to have run. */
 const afterSettling = (page: Page) => page.waitForTimeout(200);
+
+it('marks every tab with a new reply as read from the chat’s row', async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const target = row(page, 'tabs', /Launch/);
+    await target.hover();
+    await target.getByRole('button', { name: 'Session actions' }).click();
+    await page.getByRole('menuitem', { name: 'Mark as read' }).click();
+    expect(await actions(page)).toEqual([{ kind: 'read', value: 'copy' }, { kind: 'read', value: 'notes' }]);
+  } finally {
+    await page.close();
+  }
+});
 
 async function archiveFromMenu(page: Page, list: string, name: RegExp) {
   const target = row(page, list, name);

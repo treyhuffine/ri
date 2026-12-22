@@ -16,7 +16,7 @@ import type { LineAnchor, PullFile } from '@/lib/github/review/types';
 import { CommentForm, Thread, type DiscussionProps } from './discussion';
 import { commentGutters } from './comment-gutter';
 import { patchRows } from './patch';
-import { lineAt, lineTop, type Spot } from './reading-place';
+import { placeNow, readingPlace, type Place, type Spot } from './reading-place';
 import { Unified } from './unified';
 import { Totals } from './totals';
 
@@ -28,6 +28,8 @@ export const FOLD_LINES = 1000;
 /** Below this panel width the file list folds into a picker above the diffs. */
 const LIST_WIDTH = 900;
 const LIST_COLUMN = 240;
+/** Frames in a row a held line must stay put before the page stops checking it, about half a second. */
+const STILL_FRAMES = 30;
 
 /**
  * Every changed file in one scroll, GitHub style: a list of files with their
@@ -68,9 +70,11 @@ export function Changes(props: DiscussionProps) {
   const frame = useRef(0);
   const pinned = useRef<string | null>(null);
   // The place kept while a view switch rebuilds the files around it (`switchView`).
-  const hold = useRef<{ path: string; offset: number; spot: Spot | null; at: number; set: number } | null>(null);
+  const hold = useRef<{ path: string; offset: number; place: Place | null; at: number; set: number } | null>(null);
+  const check = useRef(0);
   const release = useCallback(() => {
     hold.current = null;
+    cancelAnimationFrame(check.current);
     if (scroller.current) scroller.current.style.overflowAnchor = '';
   }, []);
   const track = useCallback(() => {
@@ -89,7 +93,7 @@ export function Changes(props: DiscussionProps) {
       setCurrent(at);
     });
   }, [files]);
-  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  useEffect(() => () => { cancelAnimationFrame(frame.current); cancelAnimationFrame(check.current); }, []);
   const jump = (path: string | undefined) => {
     const node = path && sections.current.get(path);
     if (!node || !scroller.current) return;
@@ -117,12 +121,10 @@ export function Changes(props: DiscussionProps) {
     }
     const node = path ? sections.current.get(path) : undefined;
     if (box && path && node) {
-      // The first line you can see, under the file's own header, and how far down it sits.
-      const top = box.getBoundingClientRect().top;
-      const spot = lineAt(node, top + (node.querySelector('header')?.offsetHeight ?? 0));
-      const spotTop = spot ? lineTop(node, spot) : null;
-      setReading(spot && { path, spot });
-      hold.current = { path, offset: node.offsetTop - box.scrollTop, spot, at: spotTop === null ? 0 : spotTop - top, set: box.scrollTop };
+      const place = readingPlace(node);
+      setReading(place && { path, spot: place.spot });
+      hold.current = { path, offset: node.offsetTop - box.scrollTop, place,
+        at: place ? place.y - box.getBoundingClientRect().top : 0, set: box.scrollTop };
       // The browser's own anchoring would move the scroll too, and look like you did.
       box.style.overflowAnchor = 'none';
     }
@@ -131,24 +133,41 @@ export function Changes(props: DiscussionProps) {
   // Any scroll to a place we didn't set is yours, by wheel, touch, keys or the
   // scrollbar, so it ends the hold.
   const scrolled = () => {
-    if (hold.current && scroller.current && Math.abs(scroller.current.scrollTop - hold.current.set) > 1) release();
+    if (hold.current && scroller.current && Math.abs(scroller.current.scrollTop - hold.current.set) >= 1) release();
     track();
   };
   // Put the line back where it was. Until the file's new view is built, keep
-  // the file where it was, and never past its end.
-  const settle = useCallback(() => {
+  // the file where it was, and never past its end. Says whether it moved.
+  const restore = useCallback(() => {
     const held = hold.current;
     const box = scroller.current;
-    if (!held || !box) return;
-    const node = sections.current.get(held.path);
-    if (!node) return;
-    const top = box.getBoundingClientRect().top;
-    const now = held.spot ? lineTop(node, held.spot) : null;
-    if (now !== null) box.scrollTop += now - top - held.at;
+    const node = held && sections.current.get(held.path);
+    if (!held || !box || !node) return false;
+    const was = box.scrollTop;
+    // You've scrolled and the browser hasn't said so yet. It's only the browser's doing when the content got too short.
+    if (Math.abs(was - held.set) >= 1 && was < box.scrollHeight - box.clientHeight - 1) { release(); return false; }
+    const now = held.place && placeNow(node, held.place);
+    if (now !== null) box.scrollTop += now - box.getBoundingClientRect().top - held.at;
     else box.scrollTop = Math.min(node.offsetTop - held.offset, node.offsetTop + Math.max(0, node.offsetHeight - 40));
     held.set = box.scrollTop;
+    if (Math.abs(held.set - was) < 1) return false;
     track();
-  }, [track]);
+    return true;
+  }, [release, track]);
+  // Then keep checking until it stays put. The split view measures its lines
+  // after it draws them, and one that turns out a row taller can take that row
+  // from the blank space beside it. Your line moves and nothing changes size.
+  const settle = useCallback(() => {
+    if (!hold.current) return;
+    restore();
+    let still = 0;
+    const next = () => {
+      still = restore() ? 0 : still + 1;
+      if (hold.current && still < STILL_FRAMES) check.current = requestAnimationFrame(next);
+    };
+    cancelAnimationFrame(check.current);
+    check.current = requestAnimationFrame(next);
+  }, [restore]);
   useEffect(() => {
     const inner = content.current;
     if (!inner || typeof ResizeObserver === 'undefined') return;

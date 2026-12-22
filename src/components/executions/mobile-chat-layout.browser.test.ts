@@ -185,7 +185,7 @@ beforeAll(async () => {
             export const useSetAutoMerge = () => ({ mutate() {}, isPending: false });
             export const useOpenPr = () => ({ mutate() {}, isPending: false });
             export const useExecutionActions = () => ({
-              state: { kind: 'dirty', staged: 1, unstaged: 1, untracked: 0 },
+              state: new URLSearchParams(location.search).get('watching') === 'other' ? { kind: 'cleanNoBranch' } : { kind: 'dirty', staged: 1, unstaged: 1, untracked: 0 },
               base: null,
               openablePr: null,
               push: { mutate() {}, reset() {}, isPending: false },
@@ -194,6 +194,12 @@ beforeAll(async () => {
               retrySetup: { mutate() {}, isPending: false },
               resolveConflicts: { mutate() {}, isPending: false },
             });
+          `,
+          '@/hooks/use-code-review': `
+            const watch = { id: 'w', repo: 'o/r', number: 402, goal: 'ready', fix: false, stage: 'waiting', names: [], outcome: null, unreadable: null, checkedAt: new Date().toISOString() };
+            export const usePullWatches = () => ({ data: new URLSearchParams(location.search).has('watching') ? [watch] : [] });
+            export const useAttachedChanges = () => ({ data: undefined });
+            export const useStopWatching = () => ({ mutate(input) { window.__events.push(['stopWatching', input.number]); } });
           `,
           '@/hooks/use-pr-suggestions': `
             export const usePrSuggestions = () => ({ prs: [], link() {}, dismiss() {}, pending: false, error: null });
@@ -215,7 +221,7 @@ afterAll(async () => {
   await fixture?.close();
 });
 
-async function openPhone(theme: 'light' | 'dark' = 'light'): Promise<Page> {
+async function openPhone(theme: 'light' | 'dark' = 'light', query = ''): Promise<Page> {
   const page = await fixture.browser.newPage({
     viewport: { width: 393, height: 852 },
     deviceScaleFactor: process.env.RI_SAVE_SHOTS ? 3 : 1,
@@ -238,7 +244,7 @@ async function openPhone(theme: 'light' | 'dark' = 'light'): Promise<Page> {
     Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => viewport });
     (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard = (px) => { keyboard = px; viewport.dispatchEvent(new Event('resize')); };
   });
-  await page.goto(`${fixture.url}/?theme=${theme}`);
+  await page.goto(`${fixture.url}/?theme=${theme}${query}`);
   await page.locator('[data-slot="mobile-status-shelf"]').waitFor();
   return page;
 }
@@ -371,6 +377,21 @@ it('tucks away status pills and bottom nav while the keyboard is up, and only th
     await page.waitForTimeout(150);
     expect(await shelf.count()).toBe(1);
     expect(await nav.count()).toBe(1);
+  } finally {
+    await page.close();
+  }
+});
+
+it.each([
+  { what: 'its own pull request', query: '&watching=own', pill: 'Git status: 2 uncommitted, watching' },
+  { what: 'one that isn’t its own, with no changes to show', query: '&watching=other', pill: 'Git status: Watching #402' },
+])('says that a chat is watching $what, and stops it from the sheet', async ({ query, pill }) => {
+  const page = await openPhone('light', query);
+  try {
+    await page.getByRole('button', { name: pill, exact: true }).click();
+    await page.getByRole('button', { name: 'Watching #402', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Stop watching' }).click();
+    expect(await page.evaluate(() => (window as unknown as { __events: unknown[] }).__events)).toContainEqual(['stopWatching', 402]);
   } finally {
     await page.close();
   }

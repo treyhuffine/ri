@@ -2,12 +2,14 @@
 
 import { useMemo } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
-import { useNeedsReviewSessions, useWorkspaces } from '@/hooks/use-workspaces';
+import { useNeedsReviewSessions, useRailSessions, useWorkspaces } from '@/hooks/use-workspaces';
 import { SessionRow } from './session-row';
 import { useAgentAttention } from '@/hooks/use-agent-attention';
 import { AgentAttentionRow } from './agent-attention-row';
 import { InactiveFold } from './inactive-fold';
 import { useInactivity } from '@/hooks/use-inactivity';
+import { foldTabsIntoChats } from '@/lib/sessions/chat-rollup';
+import { partitionListedChats } from '@/lib/sessions/inactive';
 
 /**
  * Top of the rail: everything that wants you, across agents. Agents first
@@ -44,12 +46,14 @@ export function NeedsReviewSection() {
   );
 }
 
-type WaitingChat = NonNullable<ReturnType<typeof useNeedsReviewSessions>['data']>[number];
+type WaitingTab = NonNullable<ReturnType<typeof useNeedsReviewSessions>['data']>[number];
+type WaitingChat = ReturnType<typeof foldTabsIntoChats<WaitingTab>>[number];
 
 /**
  * Everything that wants you: agents whose own chat does (when asked for), and
  * chats with output you haven't read or a prompt waiting, newest first, the
- * inactive ones apart.
+ * inactive ones apart. A chat is one entry however many of its tabs have
+ * something new, and opens the newest (chat-rollup.ts).
  */
 export function useWaitingChats({ includeAgents }: { includeAgents: boolean }) {
   const { streamingSessionIds, pendingInputSessionIds, openAgent } = useDashboard();
@@ -57,7 +61,8 @@ export function useWaitingChats({ includeAgents }: { includeAgents: boolean }) {
   const attention = useAgentAttention();
   const agents = includeAgents ? attention : [];
   const { data: workspaces } = useWorkspaces({ status: 'active' });
-  const { partition } = useInactivity();
+  const { data: rail } = useRailSessions();
+  const { isInactive } = useInactivity();
   // Session row menus open the agent's setup: its view, on the Setup tab.
   const openSetup = (id: string) => openAgent(id, 'setup');
 
@@ -66,13 +71,13 @@ export function useWaitingChats({ includeAgents }: { includeAgents: boolean }) {
   // there is, so let those through even though they look "streaming."
   const filtered = useMemo(
     () =>
-      (candidates ?? []).filter(
+      foldTabsIntoChats((candidates ?? []).filter(
         (s) => pendingInputSessionIds.has(s.id) || !streamingSessionIds.has(s.id),
-      ),
+      )),
     [candidates, streamingSessionIds, pendingInputSessionIds],
   );
 
-  const { active, inactive } = useMemo(() => partition(filtered), [partition, filtered]);
+  const { active, inactive } = useMemo(() => partitionListedChats(filtered, rail?.sessions ?? [], isInactive), [filtered, rail, isInactive]);
 
   const wsName = (id: string | null): string | undefined => {
     if (!id) return undefined;

@@ -45,8 +45,12 @@ async function mount(usePlace: () => Start): Promise<Start> {
   function Place() { const next = usePlace(); useEffect(() => { start = next; }); return null; }
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const root = createRoot(document.querySelector('main')!);
-  // React Query tells its hooks on a timer, which must not go off once the window is gone.
-  stop = () => act(async () => { root.unmount(); client.clear(); await new Promise(resolve => setTimeout(resolve, 0)); });
+  stop = () => act(async () => {
+    root.unmount();
+    client.clear();
+    // React Query tells its hooks about a change on a timer. Let the last one run while there's still a window.
+    await new Promise(resolve => setTimeout(resolve));
+  });
   await act(async () => root.render(<QueryClientProvider client={client}><Place /></QueryClientProvider>));
   return start;
 }

@@ -92,7 +92,7 @@ export function PullPanel({ viewer, address, compact, active, onAddToChat, back 
                 </MenuAction>}
             </DropdownMenuContent>
           </DropdownMenu>
-          {converting && <SubmitDialog initial="DRAFT" detail={converting} close={() => setConverting(null)} />}
+          {converting && detail && <SubmitDialog initial="DRAFT" detail={converting} live={detail} close={() => setConverting(null)} />}
           {detail && detail.pull.state === 'OPEN' && (
             <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
               <ReviewActions detail={detail} phone={touch} disabled={disabled} />

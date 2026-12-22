@@ -90,7 +90,7 @@ The execution view starts with the rail collapsed (`executionRailOpen`, separate
 ## What went away
 
 - **Inbox.** A "coming soon" sheet. A button that leads nowhere teaches people the header has dead ends, and the status pills already do its job for agent attention. Removed from the phone's top bar too.
-- **The Status tab.** The same four buckets, with the same counts, as the header's pills, which show from every view. `bucketSessions` (`src/lib/sessions/classification.ts`) is now the one reading of them, shared by the pills and the Agents badge. A stored `status` tab reads as Agents.
+- **The Status tab.** The same four buckets, with the same counts, as the header's pills, which show from every view. `bucketChats` (`src/lib/sessions/chat-rollup.ts`) is now the one reading of them, shared by the pills and the Agents badge. Each chat sits in one bucket, summed over its open tabs: a question in any tab, then a new reply, then a running turn. A stored `status` tab reads as Agents.
 - **History** is now **Recent**: the word people know for "everything, newest first". Code keeps `history` (`HistoryView`, the `ri.rail.tab` value).
 - **The pencil on the home row** and its dialog. The name and look are edited in Settings, Profile.
 - **Board and Settings in the header** moved to the rail. Board has Agent Activity and Tasks views, and ⌘K has "Open Board" and "Settings". The rail remembers the last view, initially Agent Activity. See [Board trial](board-trial.md).
