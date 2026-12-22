@@ -20,7 +20,7 @@
 import path from 'node:path';
 import { getWorkDir } from '@/lib/config/paths';
 import type { WorkerCommand, WorkerCommandAckBody } from '@/lib/workers/protocol';
-import { chatFolderHere } from './agent-folder';
+import { chatFolderHere, projectFolderHere } from './agent-folder';
 import { appendLine, assertJournalFormat, readJsonLines, repairTornTail, writeFileAtomic } from './durable-file';
 
 type JournalRecord =
@@ -57,11 +57,22 @@ export function commandJournalPath(homeId: string): string {
   return path.join(getWorkDir(), 'commands', `${homeId}.jsonl`);
 }
 
+interface PreparedFolder {
+  path: string;
+  /** This device made it (`PrepareResult.isolated`). */
+  isolated: boolean;
+  /** The agent whose project it was found in, when the home named it and this device didn't make it. */
+  foundFor: string | null;
+}
+
 /** The folder a prepare made or used, once it noted or reported one. */
-function preparedBy(entry: JournaledCommand): { path: string; isolated: boolean } | null {
+function preparedBy(entry: JournaledCommand): PreparedFolder | null {
   if (entry.command.kind !== 'prepare') return null;
   const made = { ...(entry.ack?.result as object | undefined), ...entry.notes } as { worktreePath?: unknown; isolated?: unknown };
-  return typeof made.worktreePath === 'string' ? { path: made.worktreePath, isolated: made.isolated === true } : null;
+  if (typeof made.worktreePath !== 'string') return null;
+  const { folder, workspace } = (entry.command.payload ?? {}) as { folder?: unknown; workspace?: { id?: string } };
+  const isolated = made.isolated === true;
+  return { path: made.worktreePath, isolated, foundFor: !isolated && folder === made.worktreePath ? workspace?.id ?? null : null };
 }
 
 export class CommandJournal {
@@ -363,8 +374,8 @@ export class CommandJournal {
   }
 
   /** What this device's newest prepare of an execution made or used, if it prepared one. */
-  private prepared(executionId: string): { path: string; isolated: boolean } | null {
-    let found: { seq: number; path: string; isolated: boolean } | null = null;
+  private prepared(executionId: string): PreparedFolder | null {
+    let found: (PreparedFolder & { seq: number }) | null = null;
     for (const entry of this.entries.values()) {
       const { command } = entry;
       if (command.target.executionId !== executionId || (found && command.seq < found.seq)) continue;
@@ -376,12 +387,15 @@ export class CommandJournal {
 
   /**
    * An execution's folder here: the one this device prepared for it, or else
-   * the one the home records from before this journal, once it's checked to
-   * be its agent's (`chatFolderHere`). Everything that works in an
-   * execution's files asks this.
+   * the one the home records from before this journal (`chatFolderHere`). One
+   * the home named is checked to be in its agent's project each time, before
+   * and after work comes back to it. Everything that works in an execution's
+   * files asks this.
    */
   preparedWorktree(executionId: string): string | null {
-    return this.prepared(executionId)?.path ?? chatFolderHere(this.homeId, executionId);
+    const prepared = this.prepared(executionId);
+    if (!prepared) return chatFolderHere(this.homeId, executionId);
+    return prepared.foundFor ? projectFolderHere(this.homeId, prepared.foundFor, prepared.path) : prepared.path;
   }
 
   /**

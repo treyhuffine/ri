@@ -199,6 +199,15 @@ describe('archiving a chat on this device', () => {
       const ack = await handlers.prepare!.run(prepare, { target, markStarted: () => journal.started(prepare.id) });
       expect(ack).toMatchObject({ state: 'delivered', result: { worktreePath: worktree, isolated } });
     }
+    // One it didn't make is still checked, after a restart too: something else there is refused.
+    if (!isolated) {
+      git(project, 'worktree', 'move', worktree, path.join(dir, 'moved'));
+      const other = repository('worktree');
+      expect(new CommandJournal('home-1', path.join(dir, 'commands.jsonl')).preparedWorktree('chat')).toBeNull();
+      fs.rmSync(other, { recursive: true });
+      git(project, 'worktree', 'move', path.join(dir, 'moved'), worktree);
+    }
+    expect(new CommandJournal('home-1', path.join(dir, 'commands.jsonl')).preparedWorktree('chat')).toBe(worktree);
     const remove = command(4, 'git', { op: 'archive_worktree', force: false, teardownCommand: null, workspaceId: 'agent' });
     journal.received(remove);
     expect(await handlers.git!.run(remove, { target, markStarted: () => journal.started(remove.id) })).toEqual({ state: 'delivered', result: { removed: isolated } });
