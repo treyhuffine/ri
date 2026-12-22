@@ -13,6 +13,8 @@ export interface BrowserRequestView {
   reason: string;
   /** The site it's for, when a page was open: "northwind.com". */
   site: string | null;
+  /** The tab it was asked about. It's gone once the browser has been closed, and then the site finds it. */
+  tabId: string | null;
 }
 
 export interface BrowserHandedBackView {
@@ -26,7 +28,7 @@ export function browserRequestView(raw: unknown): BrowserRequestView | null {
   const value = raw as Partial<BrowserRequestView> | null;
   const profile = text(value?.profile);
   const reason = text(value?.reason);
-  return profile && reason ? { profile, reason, workspaceId: text(value?.workspaceId), site: text(value?.site) } : null;
+  return profile && reason ? { profile, reason, workspaceId: text(value?.workspaceId), site: text(value?.site), tabId: text(value?.tabId) } : null;
 }
 
 export function browserHandedBackView(raw: unknown): BrowserHandedBackView {

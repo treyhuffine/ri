@@ -11418,17 +11418,18 @@ export function listRecallMessages(sessionId: string, authorMemberId: string | n
 }
 
 /**
- * When the person last wrote to a chat themselves, not through a schedule.
+ * When the person last wrote to a chat themselves, not through a schedule. A
+ * queued message counts from when they wrote it, not when it was its turn.
  * One row off the same small human-message index as `listRecallMessages`.
  */
 export function lastPersonMessageAt(sessionId: string): string | null {
-  return getDb().select({ createdAt: chatEvents.createdAt }).from(chatEvents)
+  return getDb().select({ at: sql<string>`coalesce(json_extract(${chatEvents.raw}, '$.writtenAt'), ${chatEvents.createdAt})` }).from(chatEvents)
     .where(and(
       eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents), isNull(chatEvents.authorMemberId),
       sql`${chatEvents.content} NOT LIKE '[from trigger %'`,
     ))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
-    .limit(1).get()?.createdAt ?? null;
+    .limit(1).get()?.at ?? null;
 }
 
 /**

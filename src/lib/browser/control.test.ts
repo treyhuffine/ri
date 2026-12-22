@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AGENT_ACTIVE_MS, askPerson, assertAgentMayRead, browserControl, dismissBrowserRequest, endAgentTurns, handBackBrowser, HOLD_IDLE_MS,
-  personInput, PERSON_QUIET_MS, setBrowserHandBack, takeBrowser, TURN_WAIT_MS, untilTaken, watchBrowserControl, withAgentTurn,
+  personInput, PERSON_QUIET_MS, setBrowserHandBack, STEP_LIMIT_MS, TAKE_OVER_MS, takeBrowser, TURN_WAIT_MS, untilTaken, watchBrowserControl, withAgentTurn,
   type AgentTurn, type BrowserCaller,
 } from './control';
 
@@ -127,6 +127,31 @@ describe('taking over', () => {
     expect(browserControl(profile).state).toBe('free');
   });
 
+  it('gives it back after the computer slept through the whole wait', async () => {
+    takeBrowser(profile);
+    await expect(withAgentTurn(profile, planning, async () => 'no')).rejects.toMatchObject({ code: 'conflict' });
+    // Clocks move on while it sleeps. Timers don't.
+    vi.setSystemTime(Date.now() + 3 * HOLD_IDLE_MS);
+    await expect(withAgentTurn(profile, research, async () => 'no')).rejects.toMatchObject({ code: 'conflict' });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(browserControl(profile).state).toBe('free');
+    expect(told.mock.calls.map(([chat, how]) => [chat, how])).toEqual([['chat-1', 'idle'], ['chat-2', 'idle']]);
+  });
+
+  it('doesn\'t wait forever for a step that never ends', async () => {
+    const stuck = longStep();
+    const refused = expect(stuck.result).rejects.toMatchObject({ message: expect.stringContaining('A person took over the browser. A step was still running') });
+    await settle();
+    takeBrowser(profile);
+    await vi.advanceTimersByTimeAsync(TAKE_OVER_MS - 100);
+    expect(browserControl(profile).state).toBe('taking');
+    await vi.advanceTimersByTimeAsync(200);
+    await refused;
+    expect(browserControl(profile)).toMatchObject({ state: 'person', waiting: true });
+    handBackBrowser(profile);
+    expect(told.mock.calls).toEqual([['chat-1', 'done', null]]);
+  });
+
   it('goes to the agent they write to', async () => {
     takeBrowser(profile);
     const before = Date.now() - 1;
@@ -191,14 +216,27 @@ describe('keeping it moving', () => {
     await expect(next).resolves.toBe('yes');
   });
 
-  it('starts clean after the kill switch', async () => {
+  it('starts clean after the browser is closed, and tells a running step that\'s why', async () => {
     const stuck = longStep();
+    const ended = expect(stuck.result).rejects.toMatchObject({ code: 'conflict', message: 'The browser was closed.' });
     await settle();
     endAgentTurns(profile);
     expect(stuck.turn().signal.aborted).toBe(true);
+    await ended;
     await expect(withAgentTurn(profile, research, async () => 'yes')).resolves.toBe('yes');
-    stuck.finish('');
-    await stuck.result;
+    // Nobody took it, so nobody hands it back, and no chat is left waiting for that.
+    expect(browserControl(profile).waiting).toBe(false);
+    expect(told).not.toHaveBeenCalled();
+  });
+
+  it('leaves a step on a frozen page behind, so everyone else can go on', async () => {
+    const frozen = longStep();
+    const left = expect(frozen.result).rejects.toMatchObject({ message: expect.stringContaining('stopped answering') });
+    await vi.advanceTimersByTimeAsync(STEP_LIMIT_MS + 10);
+    await left;
+    // If it ever comes back to life, it stops there.
+    expect(frozen.turn().signal.aborted).toBe(true);
+    await expect(withAgentTurn(profile, research, async () => 'yes')).resolves.toBe('yes');
   });
 
   it('gets the page ready before a step, and says when anything changes', async () => {

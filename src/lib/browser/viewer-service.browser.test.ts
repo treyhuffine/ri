@@ -113,9 +113,9 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await run(screen, { kind: 'new-tab', address: `${site.origin}/long` });
     await screen.until('the page', view => view.tab?.title === 'Long' && !view.state!.loading);
     const target = await page('crashed');
-    void target.context().newCDPSession(target).then(cdp => cdp.send('Page.crash')).catch(() => {});
-    // Linux writes a crash report before it says so.
-    await screen.until('the crash', view => view.state!.page === 'crashed', 25_000);
+    // Killed rather than crashed: Linux can spend a minute saving the memory of a process that crashes.
+    void target.context().newCDPSession(target).then(cdp => cdp.send('Page.navigate', { url: 'chrome://kill' })).catch(() => {});
+    await screen.until('the crash', view => view.state!.page === 'crashed', 15_000);
     await run(screen, { kind: 'reload' });
     await screen.until('the page again', view => view.state!.page === 'ready' && view.tab?.title === 'Long' && !view.state!.loading, 15_000);
     const drawn = screen.frames.length;
@@ -198,6 +198,71 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     for (let left = 2; left > 0; left--) await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
     await screen.until('one blank tab', view => view.state!.tabs.length === 1 && view.tab?.url === '');
     await expect(run(screen, { kind: 'select-tab', tabId: popup })).rejects.toThrow('already closed');
+  });
+
+  it('puts a click where it was made, even while a sharp picture is taken', async () => {
+    const screen = await open('aim', '/clicks', { size: { width: 500, height: 640, scale: 2 } });
+    for (let click = 1; click <= 5; click++) {
+      const shot = captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
+      // At once, and once the picture has begun.
+      if (click % 2) await new Promise(resolve => setTimeout(resolve, 25));
+      screen.click(100, 44);
+      await shot;
+      await screen.until(`click ${click}`, view => view.tab?.title === String(click));
+    }
+  });
+
+  it('types where it was clicked, even all at once on a page that just loaded', async () => {
+    // A slow connection delivers a click and what was typed after it together.
+    const screen = await open('order', '/still');
+    const wrong: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      await go(screen, `/login?again=${i}`);
+      screen.click(100, 44);
+      screen.type('sam');
+      screen.click(100, 100);
+      screen.type('hunter2');
+      const typed = async () => (await page('order')).evaluate(() => [...document.querySelectorAll('input')].map(field => field.value).join(' '));
+      await expect.poll(async () => (await typed()).length).toBe(11);
+      if (await typed() !== 'sam hunter2') wrong.push(await typed());
+      // Copying right after a click and a select all copies that, not what was there before.
+      screen.click(100, 44);
+      screen.press('a', { code: 'KeyA', keyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2 });
+      const { text } = await copyFromBrowser(screen.id, screen.key, screen.state!.activeTabId!, false);
+      if (text !== 'sam') wrong.push(`copied "${text}"`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('shows the tab a click opened, and goes back to where it was opened from', async () => {
+    const screen = await open('opened', '/still');
+    await run(screen, { kind: 'new-tab', address: `${site.origin}/popup` });
+    await screen.until('the page that opens it', view => view.tab?.title === 'Popup');
+    const from = screen.state!.activeTabId;
+    await run(screen, { kind: 'new-tab', address: `${site.origin}/login` });
+    await screen.until('a neighbour', view => view.tab?.title === 'Sign in');
+    await run(screen, { kind: 'select-tab', tabId: from! });
+    await screen.until('it in front', view => view.state!.activeTabId === from);
+    for (const close of [
+      () => run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! }),
+      // A sign-in popup closes itself when it's done.
+      async () => (await page('opened')).evaluate(() => window.close()).catch(() => {}),
+    ]) {
+      screen.click(100, 44);
+      await screen.until('the popup in front', view => view.state!.tabs.length === 4 && view.tab?.title === 'Still');
+      await close();
+      await screen.until('where it came from', view => view.state!.tabs.length === 3 && view.state!.activeTabId === from);
+    }
+  });
+
+  it('keeps someone where they are when they open a link behind', async () => {
+    const screen = await open('behind', '/');
+    const at = await (await page('behind')).locator('a').boundingBox();
+    const mouse = { kind: 'mouse' as const, x: Math.round(at!.x + 10), y: Math.round(at!.y + 10), button: 'left' as const, clicks: 1, modifiers: process.platform === 'darwin' ? 4 : 2 };
+    screen.send({ ...mouse, action: 'down' }, { ...mouse, action: 'up' });
+    await screen.until('the tab behind', view => view.state!.tabs.length === 2 && view.state!.tabs.some(tab => tab.title === 'Sign in'));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(screen.tab?.title).toBe('Northwind');
   });
 
   it('goes back and forward, never to a blank start', async () => {

@@ -155,6 +155,9 @@ export function resolveTyping(text: string, typing?: Typing): Typing {
 /** Longer than any page needs to settle, and short enough that taking over never drags. */
 const ACT_TIMEOUT = { timeout: 10_000 };
 
+/** A script waiting for something that never comes. Harnesses give up on the call at 60 seconds. */
+const SCRIPT_LIMIT_MS = 45_000;
+
 function isMark(ref: string): boolean {
   return /^m\d+$/.test(ref);
 }
@@ -323,8 +326,12 @@ async function runEvaluateStep(
   const origin = originOf(page.url());
   const guard = new EvaluateGuard(session.agent.context, page, origin);
   await guard.arm();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return { guard, value: await runScript(page, input.fn) };
+    const limit = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new ActionError('unsupported', `The evaluate script didn't finish in ${SCRIPT_LIMIT_MS / 1000} seconds.`, 'It may still be running on the page. Return sooner, and look again with another call instead of waiting inside the script.')), SCRIPT_LIMIT_MS);
+    });
+    return { guard, value: await untilTaken(opts.turn, Promise.race([limit, runScript(page, input.fn)]), 'The script had started, and may have run.') };
   } catch (err) {
     await guard.disarm();
     opts.onEvaluate?.({
@@ -334,7 +341,7 @@ async function runEvaluateStep(
       error: err instanceof Error ? err.message : String(err),
     });
     throw err;
-  }
+  } finally { clearTimeout(timer); }
 }
 
 /** Finish an evaluate after the settle: disarm, scrub and cap the value, record it. */

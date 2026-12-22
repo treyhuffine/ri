@@ -19,6 +19,7 @@ import { trpc } from '@/lib/trpc/client';
 import { BrowserAddress, shortUrl } from './browser-address';
 import { BrowserNotice } from './browser-notice';
 import { BrowserPage, type BrowserPageHandle } from './browser-page';
+import { usePickedBrowser } from './show-browser';
 import { BrowserChoices, BrowserSwitcher, BrowserTabs, TabIcon, tabName, type BrowserChoice } from './browser-tabs';
 
 /** Room for the browser's name beside the tabs. */
@@ -35,12 +36,18 @@ const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2];
 export function BrowserView({ workspaceId, profile }: BrowserViewTarget) {
   const team = useOptionalHomeContext()?.home.kind === 'team';
   if (team) return <Cover title="Your browsers are in My Ri" detail="A browser holds one person's sign-ins, so a team doesn't have one." />;
-  return <Browsers key={`${workspaceId ?? ''}:${profile ?? ''}`} workspaceId={workspaceId} profile={profile} />;
+  // One opened on a browser by name stays on it. The others show whichever one they're asked to.
+  return profile ? <Named key={profile} profile={profile} /> : <Beside key={workspaceId ?? ''} workspaceId={workspaceId} />;
 }
 
-function Browsers(opened: BrowserViewTarget) {
-  const [target, setTarget] = useState(opened);
-  return <Browser key={target.profile ?? ''} target={target} pick={profile => setTarget({ profile })} />;
+function Named({ profile }: { profile: string }) {
+  const [picked, pick] = useState(profile);
+  return <Browser key={picked} target={{ profile: picked }} pick={pick} />;
+}
+
+function Beside({ workspaceId }: { workspaceId?: string }) {
+  const [picked, pick] = usePickedBrowser(workspaceId ?? null);
+  return <Browser key={picked ?? ''} target={picked ? { profile: picked } : { workspaceId }} pick={pick} />;
 }
 
 function Browser({ target, pick }: { target: BrowserViewTarget; pick: (profile: string) => void }) {

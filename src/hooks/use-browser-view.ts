@@ -6,15 +6,13 @@ import { canWait, queueInput } from '@/components/browser/page-input';
 import { isMacPlatform } from '@/constants/commands';
 import type {
   BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewSize,
-  BrowserViewState, BrowserViewTarget,
+  BrowserViewSpot, BrowserViewState, BrowserViewTarget,
 } from '@/lib/browser/viewer-contract';
 import { browserTRPCClient } from '@/lib/trpc/client';
 
 /** `closed`: the browser was closed, and only the person starts it again. */
 export type BrowserConnection = 'connecting' | 'live' | 'lost' | 'closed';
 
-/** Looking away for a moment shouldn't cost a reconnect. Leaving should stop the pictures. */
-const HIDDEN_MS = 20_000;
 const RETRY_MS = [500, 1_000, 2_000, 5_000];
 
 export interface BrowserViewHandle {
@@ -26,6 +24,8 @@ export interface BrowserViewHandle {
   /** Run a toolbar command. False when an agent has the page. */
   run: (command: BrowserViewCommand) => Promise<boolean>;
   capture: () => Promise<BrowserViewCapture | null>;
+  /** Where things are on the page, without a picture of it. */
+  spots: () => Promise<BrowserViewSpot[] | null>;
   copy: (cut?: boolean) => Promise<string>;
   list: (x: number, y: number) => Promise<BrowserViewList | null>;
   choose: (x: number, y: number, index: number) => void;
@@ -61,7 +61,7 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
     if (!measured) return;
     let subscription: { unsubscribe: () => void } | null = null;
     let retry: ReturnType<typeof setTimeout> | null = null;
-    let hide: ReturnType<typeof setTimeout> | null = null;
+    let closed = false;
     let failures = 0;
     let current = 0;
 
@@ -76,6 +76,8 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
     };
     const lost = (cause: unknown) => {
       stop();
+      // The connection ends a few seconds after they look away. It's back as soon as they are.
+      if (document.visibilityState === 'hidden') return setConnection('connecting');
       setError(apiErrorText(cause));
       setConnection(was => (was === 'connecting' && failures === 0 ? 'connecting' : 'lost'));
       retry = setTimeout(start, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
@@ -98,24 +100,18 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
             void Promise.resolve(latest.current.onFrame(event.frame)).catch(() => {}).then(() => {
               if (live() && viewer.current) void browserTRPCClient.browserView.ack.mutate({ viewerId: viewer.current, frameId: id }).catch(() => {});
             });
-          } else { stop(); setState(null); setConnection('closed'); }
+          } else { closed = true; stop(); setState(null); setConnection('closed'); }
         },
         onError(cause: unknown) { if (live()) lost(cause); },
         onComplete() { if (live()) lost(new Error('The connection to the browser ended.')); },
       });
     };
-    const seen = () => {
-      if (hide) clearTimeout(hide);
-      hide = null;
-      if (document.visibilityState === 'hidden') hide = setTimeout(stop, HIDDEN_MS);
-      else if (!subscription && !retry) start();
-    };
+    const seen = () => { if (document.visibilityState !== 'hidden' && !subscription && !closed) start(); };
     setConnection('connecting');
     start();
     document.addEventListener('visibilitychange', seen);
     return () => {
       document.removeEventListener('visibilitychange', seen);
-      if (hide) clearTimeout(hide);
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
       stop();
@@ -165,6 +161,11 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
     return browserTRPCClient.browserView.capture.query({ viewerId: viewer.current, tabId: tab.current }).catch(() => null);
   }, []);
 
+  const spots = useCallback(async () => {
+    if (!viewer.current || !tab.current) return null;
+    return browserTRPCClient.browserView.spots.query({ viewerId: viewer.current, tabId: tab.current }).catch(() => null);
+  }, []);
+
   const copy = useCallback(async (cut = false) => {
     if (!viewer.current || !tab.current) return '';
     return browserTRPCClient.browserView.copy.mutate({ viewerId: viewer.current, tabId: tab.current, cut }).then(({ text }) => text, () => '');
@@ -183,6 +184,6 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
 
   const open = useCallback(() => setAttempt(count => count + 1), []);
 
-  return useMemo(() => ({ connection, state, error, send, run, capture, copy, list, choose, open }),
-    [connection, state, error, send, run, capture, copy, list, choose, open]);
+  return useMemo(() => ({ connection, state, error, send, run, capture, spots, copy, list, choose, open }),
+    [connection, state, error, send, run, capture, spots, copy, list, choose, open]);
 }

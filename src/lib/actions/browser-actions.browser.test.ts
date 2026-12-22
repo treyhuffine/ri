@@ -1,4 +1,5 @@
 /** An agent's browser tools while a person uses the same page, in a real Chromium. */
+import fs from 'node:fs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
@@ -6,7 +7,8 @@ import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { browserControl, setBrowserHandBack } from '@/lib/browser/control';
 import { getSession } from '@/lib/browser/runtime';
 import { isBrowserOpen } from '@/lib/browser/session';
-import { runBrowserCommand } from '@/lib/browser/viewer-service';
+import { openBrowserRequest, runBrowserCommand } from '@/lib/browser/viewer-service';
+import { getAttachmentsDir } from '@/lib/config/paths';
 import { createChatSession, createWorkspace, listRecentChatEvents } from '@/lib/db/queries';
 import { browserRequestView } from '@/lib/browser/request-events';
 import { runAction } from './dispatch';
@@ -104,7 +106,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     const opened = await result('browser_open', { reason: 'Sign in to Northwind' });
     expect(opened).toMatchObject({ asked: true, url: `${site.origin}/login`, next: expect.stringContaining('End your turn') });
     const card = listRecentChatEvents(chat)[0];
-    expect(browserRequestView(card.raw)).toEqual({ profile, workspaceId: profile.slice(3), reason: 'Sign in to Northwind', site: new URL(site.origin).host });
+    expect(browserRequestView(card.raw)).toEqual({ profile, workspaceId: profile.slice(3), reason: 'Sign in to Northwind', site: new URL(site.origin).host, tabId: screen.state!.activeTabId });
     await screen.until('the request', view => view.state!.control.state === 'asked');
     expect(screen.state!.control).toMatchObject({ name: 'Planning', reason: 'Sign in to Northwind' });
     expect(screen.click(100, 44)).toBe(true);
@@ -112,6 +114,66 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back' });
     expect(told).toHaveBeenCalledExactlyOnceWith(chat, 'done', expect.objectContaining({ id: card.id }));
     expect(browserControl(profile).state).not.toBe('asked');
+  });
+
+  it('takes the page from a script that never ends', async () => {
+    const screen = await open('/still');
+    later(11_000);
+    const waiting = call('browser_act', { kind: 'evaluate', fn: 'new Promise(() => {})' });
+    await screen.until('the agent', view => view.state!.control.state === 'agent');
+    const asked = performance.now();
+    await runBrowserCommand(screen.id, screen.key, { kind: 'take-over' });
+    expect(await waiting).toMatchObject({ ok: false, error: { message: expect.stringContaining('A person took over the browser. The script had started') } });
+    expect(performance.now() - asked).toBeLessThan(3_000);
+    await screen.until('control', view => view.state!.control.state === 'person');
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back' });
+  });
+
+  it('carries on in its own tab after the person looked at another', async () => {
+    const screen = await open('/still');
+    later(11_000);
+    await result('browser_read');
+    const mine = screen.state!.activeTabId!;
+    later(60_000);
+    await runBrowserCommand(screen.id, screen.key, { kind: 'new-tab', address: `${site.origin}/login` });
+    await screen.until('their tab', view => view.tab?.title === 'Sign in');
+    later(60_000);
+    await result('browser_act', { kind: 'evaluate', fn: 'document.title = "Planning was here"' });
+    await screen.until('its own tab', view => view.state!.activeTabId === mine && view.tab?.title === 'Planning was here');
+    expect(screen.state!.tabs.map(tab => tab.title)).toContain('Sign in');
+    // With that one gone, its refs name nothing. It looks again first.
+    later(60_000);
+    await runBrowserCommand(screen.id, screen.key, { kind: 'close-tab', tabId: mine });
+    later(60_000);
+    await expect(result('browser_act', { kind: 'evaluate', fn: 'document.title = "Wrong page"' })).rejects.toThrow('The tab you were using was closed');
+    const seen = await result<{ title: string }>('browser_read');
+    await result('browser_act', { kind: 'evaluate', fn: 'document.title = "Seen"' });
+    expect(seen.title).not.toBe('Wrong page');
+  });
+
+  it('opens a request on the page it was about, wherever the browser is by then', async () => {
+    const screen = await open('/login');
+    later(11_000);
+    await result('browser_open', { reason: 'Sign in to Northwind' });
+    const card = listRecentChatEvents(chat)[0];
+    const asked = screen.state!.activeTabId;
+    await runBrowserCommand(screen.id, screen.key, { kind: 'new-tab', address: `${site.origin}/still` });
+    await screen.until('another page', view => view.tab?.title === 'Still');
+    expect(await openBrowserRequest(card.id)).toMatchObject({ profile, name: 'Planning' });
+    await screen.until('the page it asked about', view => view.state!.activeTabId === asked && view.state!.control.name === 'Planning');
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back' });
+    await expect(openBrowserRequest('gone')).rejects.toThrow('That request is gone.');
+  });
+
+  it('keeps what a person downloads, without telling the agent it did it', async () => {
+    const screen = await open('/files');
+    screen.click(60, 44);
+    const saved = () => fs.existsSync(getAttachmentsDir()) ? fs.readdirSync(getAttachmentsDir()).filter(name => name.endsWith('.txt')) : [];
+    await expect.poll(saved).toHaveLength(1);
+    later(60_000);
+    expect(await result('browser_act', { kind: 'evaluate', fn: 'document.title' })).toMatchObject({ downloads: [] });
+    // Its own are its to report.
+    await expect(result('browser_act', { kind: 'evaluate', fn: 'document.querySelector("a").click()' })).resolves.toMatchObject({ downloads: [{ originalName: 'plan.txt' }] });
   });
 
   it('answers a box nobody did, rather than hanging on it', async () => {

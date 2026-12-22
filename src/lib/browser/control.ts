@@ -27,6 +27,10 @@ export const HOLD_IDLE_MS = 3 * 60_000;
 export const AGENT_ACTIVE_MS = 45_000;
 /** How long an agent call waits its turn. Harnesses give up on a tool call at 60 seconds. */
 export const TURN_WAIT_MS = 25_000;
+/** An action that's under way gets this long to end once the person takes over. Then it's left behind. */
+export const TAKE_OVER_MS = 12_000;
+/** A step that never ends, like one on a frozen page, doesn't keep the browser from everyone. */
+export const STEP_LIMIT_MS = 3 * 60_000;
 
 export interface BrowserCaller {
   /** The chat calling, when the transport knew it. */
@@ -93,6 +97,8 @@ interface Slot {
 }
 
 const slots = processState('browser.control', () => new Map<string, Slot>());
+/** Why a step was stopped, when it wasn't the person taking over. */
+const CLOSED = 'closed';
 /** Loaded only when a chat has to be told, so the CLI and tests don't carry the chat runtime. */
 const handBack = processState<{ tell: HandBackListener }>('browser.hand-back', () => ({
   tell: (chat, how, request) => {
@@ -131,10 +137,11 @@ function schedule(slot: Slot): void {
   slot.timer = null;
   const now = Date.now();
   const next = [
-    slot.held ? slot.lastInputAt + HOLD_IDLE_MS : 0,
     slot.agent ? slot.agent.at + AGENT_ACTIVE_MS : 0,
     slot.agent ? slot.lastInputAt + PERSON_QUIET_MS : 0,
   ].filter(at => at > now);
+  // Even when it's past, as after the computer slept: someone has to be told.
+  if (slot.held) next.push(Math.max(now, slot.lastInputAt + HOLD_IDLE_MS));
   if (!next.length) return;
   slot.timer = setTimeout(() => void perfScope('timer:browser-control', async () => {
     slot.timer = null;
@@ -240,10 +247,20 @@ export async function withAgentTurn<T>(name: string, caller: BrowserCaller, work
     slot.running = running;
     slot.agent = { chat: caller.chat, name: caller.name, at: Date.now() };
     changed(slot);
+    let over = false;
+    const turn: AgentTurn = {
+      signal: running.signal,
+      // A step left behind can still find out later. By then its chat has been answered, so it isn't waiting.
+      stopped: (done, details) => over || running.signal.reason === CLOSED
+        ? new ActionError('conflict', `The browser was closed. ${done ?? ''}`.trim(), 'Read a page to open it again.', details)
+        : refusal(slot, caller, done, details),
+    };
     try {
-      await slot.prepare?.();
-      return await work({ signal: running.signal, stopped: (done, details) => refusal(slot, caller, done, details) });
+      return await beforeItDrags(turn, (async () => { await slot.prepare?.(); return work(turn); })());
     } finally {
+      over = true;
+      // One left behind stops at its next safe point, rather than acting under whoever is next.
+      running.abort(CLOSED);
       if (slot.running === running) slot.running = null;
       if (slot.agent?.chat === caller.chat) slot.agent = { ...slot.agent, at: Date.now() };
     }
@@ -251,6 +268,24 @@ export async function withAgentTurn<T>(name: string, caller: BrowserCaller, work
     slot.queued--;
     finish();
     changed(slot);
+  }
+}
+
+/** Wait for a step, unless it can't end: a frozen page answers nothing, and the person is waiting. */
+async function beforeItDrags<T>(turn: AgentTurn, work: Promise<T>): Promise<T> {
+  let give!: (error: ActionError) => void;
+  const givenUp = new Promise<never>((_, reject) => { give = reject; });
+  work.catch(() => {});
+  const timers = [setTimeout(() => give(new ActionError('conflict', 'The page stopped answering, so this step was left behind.', 'It may still take effect. Read the page, and open the address again if it stays stuck.')), STEP_LIMIT_MS)];
+  const stopping = () => {
+    if (turn.signal.reason === CLOSED) return give(turn.stopped());
+    timers.push(setTimeout(() => give(turn.stopped('A step was still running, so check whether it happened.')), TAKE_OVER_MS));
+  };
+  turn.signal.addEventListener('abort', stopping, { once: true });
+  try { return await Promise.race([givenUp, work]); }
+  finally {
+    for (const timer of timers) clearTimeout(timer);
+    turn.signal.removeEventListener('abort', stopping);
   }
 }
 
@@ -269,11 +304,17 @@ export function agentIsRunning(name: string): boolean {
   return !!slots.get(resolveProfile(name))?.running;
 }
 
+/** Whether the person was just clicking or typing, so what the page opens now is theirs. */
+export function personIsHere(name: string): boolean {
+  const slot = slots.get(resolveProfile(name));
+  return !!slot && !slot.running && personActive(slot, Date.now());
+}
+
 /** The kill switch drops whatever was queued or stuck, so the next call starts clean. */
 export function endAgentTurns(name: string): void {
   const slot = slots.get(resolveProfile(name));
   if (!slot) return;
-  slot.running?.abort();
+  slot.running?.abort(CLOSED);
   slot.running = null;
   slot.tail = Promise.resolve();
   slot.agent = null;

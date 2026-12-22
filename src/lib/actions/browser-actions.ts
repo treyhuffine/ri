@@ -37,6 +37,9 @@ import {
   openTab,
   rememberBaseline,
   answerDialog,
+  returnToTab,
+  sawTab,
+  targetIdOf,
   type BrowserSession,
   type TabInfo,
 } from '@/lib/browser/runtime';
@@ -136,13 +139,22 @@ function callerOf(ctx: ActionContext): BrowserCaller {
 }
 
 /** One call that uses the page. Anything the person left open is closed first. */
-function withBrowser<T>(ctx: ActionContext, profile: string, headless: boolean, work: (session: BrowserSession, turn: AgentTurn) => Promise<T>): Promise<T> {
+function withBrowser<T>(
+  ctx: ActionContext, profile: string, where: 'my tab' | 'my refs' | 'the open tab', work: (session: BrowserSession, turn: AgentTurn) => Promise<T>, headless = getHeadlessDefault(),
+): Promise<T> {
+  const chat = chatOf(ctx) ?? null;
   return withAgentTurn(profile, callerOf(ctx), async (turn) => {
     const session = await getSession({ profile, headless });
     await answerDialog(session, false);
-    const result = await work(session, turn);
-    await flushBrowserHistory(profile);
-    return result;
+    if (where !== 'the open tab') await returnToTab(session, chat, where === 'my refs');
+    try {
+      const result = await work(session, turn);
+      await flushBrowserHistory(profile);
+      return result;
+    } finally {
+      // Someone who took over may have moved on already. What this chat saw is where it was.
+      if (!turn.signal.aborted) sawTab(session, chat);
+    }
   });
 }
 
@@ -214,7 +226,7 @@ export const browser_read_action = defineAction({
     if (url) assertNavigable(url);
     let result: ReadResult;
     if (url) {
-      result = await withBrowser(ctx, profile, getHeadlessDefault(), async (session, turn) => {
+      result = await withBrowser(ctx, profile, 'my tab', async (session, turn) => {
         await goto(url, session, turn);
         return untilTaken(turn, read(session), 'The page opened, but it wasn\'t read.');
       });
@@ -225,9 +237,10 @@ export const browser_read_action = defineAction({
       const session = await getSession({ profile, headless: getHeadlessDefault() });
       // A box the person left open stops the page answering at all, so this waits its turn to close it.
       result = session.pendingDialog
-        ? await withBrowser(ctx, profile, getHeadlessDefault(), read)
+        ? await withBrowser(ctx, profile, 'the open tab', read)
         : await read(session);
       assertAgentMayRead(profile, caller);
+      sawTab(session, caller.chat);
     }
 
     appendAudit({
@@ -256,7 +269,7 @@ export const browser_act_action = defineAction({
   handler: async (ctx, input) => {
     requireBrowser();
     const profile = profileFor(ctx, input.profile);
-    return withBrowser(ctx, profile, getHeadlessDefault(), async (session, turn) => {
+    return withBrowser(ctx, profile, 'my refs', async (session, turn) => {
       if (input.idempotency_key && session.appliedKeys.has(input.idempotency_key)) {
         return session.appliedKeys.get(input.idempotency_key);
       }
@@ -291,7 +304,7 @@ export const browser_batch_action = defineAction({
   handler: async (ctx, input) => {
     requireBrowser();
     const profile = profileFor(ctx, input.profile);
-    return withBrowser(ctx, profile, getHeadlessDefault(), async (session, turn) => {
+    return withBrowser(ctx, profile, 'my refs', async (session, turn) => {
       if (input.idempotency_key && session.appliedKeys.has(input.idempotency_key)) {
         return session.appliedKeys.get(input.idempotency_key);
       }
@@ -336,7 +349,7 @@ export const browser_tabs_action = defineAction({
       assertAgentMayRead(profile, callerOf(ctx));
       tabs = await listTabs(await getSession({ profile, headless: getHeadlessDefault() }));
     } else {
-      tabs = await withBrowser(ctx, profile, getHeadlessDefault(), async (session, turn) => {
+      tabs = await withBrowser(ctx, profile, 'the open tab', async (session, turn) => {
         if (action === 'select') selectTab(session, index!);
         else if (action === 'close') await closeTab(session, index!);
         else {
@@ -374,10 +387,16 @@ export const browser_open_action = defineAction({
       if (input.headless === false && (await isRunningHidden(profile))) await stopBrowser(profile);
       const session = await getSession({ profile, headless });
       await answerDialog(session, false);
-      if (target) await goto(target, session, turn);
+      if (target) {
+        await returnToTab(session, chatOf(ctx) ?? null, false);
+        await goto(target, session, turn);
+      }
       await flushBrowserHistory(profile);
-      const url = (await getActivePage(session)).url();
-      return { url, asked: reason ? askForPerson(ctx, profile, reason, url) : null };
+      const page = await getActivePage(session);
+      sawTab(session, chatOf(ctx) ?? null);
+      const url = page.url();
+      const tabId = reason ? await targetIdOf(session, page).catch(() => null) : null;
+      return { url, asked: reason ? askForPerson(ctx, profile, reason, url, tabId) : null };
     });
     appendAudit({ action: 'browser_open', session: profile, chat: chatOf(ctx), url: opened.url });
     return {
@@ -393,11 +412,11 @@ export const browser_open_action = defineAction({
 });
 
 /** Put the card in the asking chat and hold the page open for the person. */
-function askForPerson(ctx: ActionContext, profile: string, reason: string, url: string): boolean {
+function askForPerson(ctx: ActionContext, profile: string, reason: string, url: string, tabId: string | null): boolean {
   const { chat, name } = callerOf(ctx);
   if (!chat) return false;
   const id = showBrowserRequest(chat, {
-    profile, reason, workspaceId: browserIdentity(profile).workspaceId, site: siteOf(url),
+    profile, reason, workspaceId: browserIdentity(profile).workspaceId, site: siteOf(url), tabId,
   });
   if (!id) return false;
   askPerson(profile, { id, chat, name, reason });

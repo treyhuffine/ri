@@ -10,6 +10,7 @@ beforeAll(async () => {
     import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
     import {Toaster} from 'sonner';
     import {TipProvider} from './src/components/ui/tip';
+    import {usePickedBrowser} from './src/components/browser/show-browser';
     import {useWorkbenchViewRequests} from './src/components/executions/workbench/view-request';
     import {BrowserHandedBack,BrowserRequestCard} from './src/components/chat-ui/approvals/browser-request-card';
     import {BROWSER_HANDED_BACK_EVENT,BROWSER_REQUEST_EVENT} from './src/lib/browser/request-events';
@@ -23,7 +24,7 @@ beforeAll(async () => {
     client.setQueryData(['session','chat','events'],events);
     window.add=(event)=>{events=[...events,{role:'system',...event}];client.setQueryData(['session','chat','events'],events)};
     window.handBack=(requestId,how)=>window.add({id:'back-'+how,source:'system',content:BROWSER_HANDED_BACK_EVENT,raw:{requestId,how}});
-    function Tools({place}){useWorkbenchViewRequests(place,React.useCallback(ask=>{window.opened.push(place+' '+ask.view)},[place]));return null}
+    function Tools({place}){useWorkbenchViewRequests(place,React.useCallback(ask=>{window.opened.push(place+' '+ask.view)},[place]));const [picked]=usePickedBrowser(workspaceId);return picked?<p>Beside: {picked}</p>:null}
     function Chat(){
       return <main style={{maxWidth:620,padding:16}}><BrowserRequestCard event={request} sessionId="chat"/>
         <BrowserHandedBack raw={{requestId:null,how:'done'}}/><BrowserHandedBack raw={{requestId:'ask',how:'done'}}/></main>;
@@ -53,21 +54,24 @@ const seen = (page: Page) => page.evaluate(() => { const { asked, opened } = win
 const button = (page: Page) => page.getByRole('button', { name: 'Open browser' });
 
 it.each([
-  ['the chat\'s tools', 'agent=a1&asked=a1&tools=chat', 'chat browser'],
-  ['its agent\'s page', 'agent=a1&asked=a1&tools=agent:a1', 'agent:a1 browser'],
-  ['Home, from the main chat', 'tools=home', 'home browser'],
-])('opens the page in %s', async (_where, query, opened) => {
+  ['the chat\'s tools', 'agent=a1&asked=a1&tools=chat', 'chat browser', 'ws-a1'],
+  ['its agent\'s page', 'agent=a1&asked=a1&tools=agent:a1', 'agent:a1 browser', 'ws-a1'],
+  ['Home, from the main chat', 'tools=home', 'home browser', 'agent'],
+  // Those tools show that one, whichever they were on.
+  ['another browser than the chat\'s own', 'agent=a1&tools=chat', 'chat browser', 'agent'],
+])('opens the page in %s', async (_where, query, opened, profile) => {
   const page = await open(query);
   try {
     await button(page).click();
     await page.waitForFunction(() => (window as unknown as { opened: string[] }).opened.length);
     expect(await seen(page)).toEqual({ asked: [{ eventId: 'ask' }], opened: [opened] });
+    await page.getByText(`Beside: ${profile}`).waitFor();
     expect(await page.getByRole('dialog').count()).toBe(0);
   } finally { await page.close(); }
 }, 60_000);
 
-it('opens over the chat on a phone, and when the page is in another browser than the chat\'s own', async () => {
-  for (const [query, width, profile] of [['agent=a1&asked=a1', 375, 'ws-a1'], ['agent=a1&tools=chat', 900, 'agent'], ['agent=a1&asked=a2&tools=chat', 900, 'ws-a2']] as const) {
+it('opens over the chat where it has no tools beside it', async () => {
+  for (const [query, width, profile] of [['agent=a1&asked=a1', 375, 'ws-a1'], ['agent=a1', 900, 'agent'], ['agent=a1&asked=a1&tools=agent:a2', 900, 'ws-a1']] as const) {
     const page = await open(query, width);
     try {
       await button(page).click();

@@ -18,6 +18,9 @@ export interface BrowserPageHandle {
   focus: () => void;
 }
 
+/** How old the places on a page may get while it keeps moving. */
+const SPOTS_MS = 1_000;
+
 /** The page itself: its picture, and everything the person does on it. */
 export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTyping, children, ref }: {
   view: BrowserViewHandle;
@@ -37,28 +40,42 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
   const painter = useRef<PagePainter | null>(null);
   const spots = useRef<BrowserViewSpot[]>([]);
   const look = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const looking = useRef(false);
+  const reread = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [page, setPage] = useState<{ tabId: string; width: number; height: number } | null>(null);
   const [list, setList] = useState<{ spot: BrowserViewSpot; choices: BrowserViewList } | null>(null);
-  const { state, capture, send } = view;
+  const { state, capture, spots: readSpots, send } = view;
   const { scale, left } = space && page ? fit(space, page, zoom) : { scale: 1, left: 0 };
   const watching = state?.control.state === 'agent' || state?.control.state === 'taking';
 
   /** Once the page settles, look again at full resolution, and at where things are on it. */
   const settle = useCallback(function settle() {
+    // One at a time. It can wait for an agent, and what changes meanwhile is looked at after.
+    if (looking.current) return;
     const at = painter.current?.settling.at ?? null;
     if (look.current) clearTimeout(look.current);
     look.current = at === null ? null : setTimeout(() => {
       look.current = null;
+      looking.current = true;
       painter.current?.settling.taken();
       void capture().then(async (shot) => {
         if (!shot) return;
+        if (reread.current) clearTimeout(reread.current);
+        reread.current = null;
         spots.current = shot.spots;
         await painter.current?.sharpen(shot);
-        settle();
-      }).catch(() => { /* the ordinary picture is still there */ });
+      }).catch(() => { /* the ordinary picture is still there */ }).finally(() => { looking.current = false; settle(); });
     }, Math.max(0, at - performance.now()));
   }, [capture]);
-  useEffect(() => () => { if (look.current) clearTimeout(look.current); }, []);
+  /** A page that never stops, like one with a video, still has fields and dropdowns to use. */
+  const keepSpots = useCallback(() => {
+    if (painter.current?.settling.at == null) return;
+    reread.current ??= setTimeout(() => {
+      reread.current = null;
+      void readSpots().then(found => { if (found) spots.current = found; });
+    }, SPOTS_MS);
+  }, [readSpots]);
+  useEffect(() => () => { for (const timer of [look, reread]) { if (timer.current) clearTimeout(timer.current); timer.current = null; } }, []);
 
   const draw = useCallback(async (frame: BrowserViewFrame) => {
     if (!canvas.current) return;
@@ -66,7 +83,8 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
     await painter.current.draw(frame);
     setPage(was => (was?.tabId === frame.tabId && was.width === frame.width && was.height === frame.height ? was : { tabId: frame.tabId, width: frame.width, height: frame.height }));
     settle();
-  }, [settle]);
+    keepSpots();
+  }, [settle, keepSpots]);
   useImperativeHandle(ref, () => ({ draw, focus: () => keys.current?.focus({ preventScroll: true }) }), [draw]);
   // Where things are belongs to the page they were read from.
   const tabId = state?.activeTabId;
@@ -86,7 +104,12 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
     element.focus({ preventScroll: true });
   }, []);
   const openList = (spot: BrowserViewSpot) => {
-    void view.list(spot.x + spot.width / 2, spot.y + spot.height / 2).then(choices => { if (choices?.options.length) setList({ spot, choices }); });
+    const at = { x: Math.round(spot.x + spot.width / 2), y: Math.round(spot.y + spot.height / 2) };
+    void view.list(at.x, at.y).then(choices => {
+      if (choices?.options.length) setList({ spot, choices });
+      // It moved, or an agent has the page. An ordinary click is what they meant, or gets them told.
+      else if (!choices) act({ kind: 'mouse', action: 'down', ...at, button: 'left', clicks: 1, modifiers: 0 }, { kind: 'mouse', action: 'up', ...at, button: 'left', clicks: 1, modifiers: 0 });
+    });
   };
   usePageKeyboard(keys, { view: { ...view, send: act }, touch, onAddress });
   usePagePointer(surface, { send: act, scale, left, spots: () => spots.current, touch, onKeyboard: placeKeyboard, onList: openList });

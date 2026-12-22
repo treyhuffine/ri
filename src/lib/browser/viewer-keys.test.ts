@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keyEvent, modifiersFor } from './viewer-keys';
+import { keyEvent, modifiersFor, opensBehind } from './viewer-keys';
 
 const key = (key: string, code: string, keyCode: number, modifiers = 0) => ({ kind: 'key' as const, action: 'down' as const, key, code, keyCode, modifiers });
 
@@ -17,6 +17,15 @@ describe('keys for the computer the browser runs on', () => {
     expect(keyEvent(key('Backspace', 'Backspace', 8, 1), true, true)).toMatchObject({ commands: ['deleteWordBackward'] });
     expect(keyEvent(key('ArrowLeft', 'ArrowLeft', 37, 12), true, true)).toMatchObject({ commands: ['moveToLeftEndOfLineAndModifySelection'] });
     expect(keyEvent(key('a', 'KeyA', 65, 4), true, false)).not.toHaveProperty('commands');
+  });
+
+  it('knows which clicks open a link behind the page', () => {
+    const click = (modifiers: number, button: 'left' | 'middle' = 'left') => ({ kind: 'mouse' as const, action: 'down' as const, x: 1, y: 1, button, modifiers });
+    expect([click(0), click(8), click(4 | 8), click(8, 'middle')].map(input => opensBehind(input, true, true))).toEqual([false, false, false, false]);
+    expect([click(4), click(0, 'middle')].map(input => opensBehind(input, true, true))).toEqual([true, true]);
+    // Command from a Mac is Control on a Linux Home. Control on a Mac is the other button.
+    expect(opensBehind(click(4), true, false)).toBe(true);
+    expect(opensBehind(click(2), true, true)).toBe(false);
   });
 
   it('turns Command into Control for another kind of computer, and back', () => {

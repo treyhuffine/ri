@@ -10,7 +10,7 @@ import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { startBrowserViewPage, type BrowserViewPage } from '@/test/fixtures/browser-view-page';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { askPerson, browserControl, setBrowserHandBack, withAgentTurn } from '@/lib/browser/control';
-import { closeBrowser } from '@/lib/browser/session';
+import { closeBrowser, isBrowserOpen } from '@/lib/browser/session';
 
 const chromium = testChromiumPath();
 const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['iPhone 14'];
@@ -56,6 +56,11 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     // Its first picture, and where things are on it.
     await page.getByRole('img', { name: `The page: ${await (await remote(profile)).title()}` }).waitFor();
   }
+  /** Look away from Ri, or back at it. */
+  const look = (page: Page, state: 'visible' | 'hidden') => page.evaluate(state => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, state);
   /** The colour of one point of the picture. */
   const pixel = (page: Page, x: number, y: number) => page.locator('.ri-browser-page canvas').evaluate((canvas: HTMLCanvasElement, at) => {
     const ratio = canvas.width / canvas.clientWidth;
@@ -115,9 +120,11 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await box.getByText('Delete the plan?').waitFor();
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await remote('ui-box')).title()).toBe('Kept');
+    await box.waitFor({ state: 'detached' });
     await click(page, 100, 44);
     await box.getByRole('button', { name: 'OK' }).click();
     await expect.poll(async () => (await remote('ui-box')).title()).toBe('Deleted');
+    await box.waitFor({ state: 'detached' });
     await click(page, 100, 100);
     await box.getByRole('textbox', { name: 'Your name?' }).fill('Ana');
     await page.keyboard.press('Enter');
@@ -146,6 +153,15 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await expect.poll(async () => page.getByRole('menuitemradio').allTextContents()).toEqual(['Design', 'Research', 'Sales']);
     await page.getByRole('menuitemradio', { name: 'Research' }).click();
     await expect.poll(async () => (await remote('ui-list')).title()).toBe('Chose Research');
+  });
+
+  it('still opens a dropdown on a page that never stops moving', async () => {
+    const page = await open('ui-moving', '/moving');
+    await (await remote('ui-moving')).locator('#team').waitFor();
+    await page.waitForTimeout(1_500);
+    await click(page, 100, 44);
+    await page.getByRole('menuitemradio', { name: 'Research' }).click();
+    await expect.poll(async () => (await remote('ui-moving')).title()).toBe('Chose Research');
   });
 
   it('puts text on the clipboard and takes it off', async () => {
@@ -234,9 +250,25 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     const page = await open('ui-closed', '/still');
     await closeBrowser('ui-closed');
     await page.getByText('The browser is closed').waitFor();
+    // Coming back to Ri isn't asking for it.
+    await look(page, 'visible');
+    await page.waitForTimeout(500);
+    expect(await isBrowserOpen('ui-closed')).toBe(false);
     await page.getByRole('button', { name: 'Open it again' }).click();
     await page.locator('[data-browser-page="ready"]').waitFor({ timeout: 25_000 });
   });
+
+  it('is there at once when they come back to Ri', async () => {
+    const page = await open('ui-away', '/keys');
+    await look(page, 'hidden');
+    // The connection ends after a few seconds, and nothing tries again while nobody is looking.
+    await page.waitForTimeout(9_000);
+    const back = Date.now();
+    await look(page, 'visible');
+    await expect.poll(async () => { await click(page, 100, 60); await page.keyboard.type('x'); return box('ui-away'); }, { interval: 100 }).toMatch(/x/);
+    expect(Date.now() - back).toBeLessThan(2_500);
+    expect(await notice(page).count()).toBe(0);
+  }, 60_000);
 
   it('works on a phone: a tap opens the keyboard on a field, and a swipe scrolls', async () => {
     const page = await open('ui-phone', '/login', IPHONE);

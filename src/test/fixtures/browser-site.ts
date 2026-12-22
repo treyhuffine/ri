@@ -24,6 +24,10 @@ const PAGES: Record<string, string> = {
   '/long': page('Long', '<p>Review the plan before Thursday.</p>'.repeat(300)),
   '/still': page('Still', '<h1>Nothing moves here</h1>'),
   '/plan': page('Plan', `<select id="team" aria-label="Team" style="width:260px;height:40px" onchange="document.title='Chose '+this.value"><option>Design</option><optgroup label="Far away"><option>Research</option><option disabled>Sales</option></optgroup></select>`),
+  // Something big always moves, as on a page with a video, and the rest arrives later.
+  '/moving': page('Moving', `<select id="team" aria-label="Team" style="display:none;width:260px;height:40px" onchange="document.title='Chose '+this.value"><option>Design</option><option>Research</option></select>
+    <div id="film" style="width:400px;height:300px"></div><script>(function draw(){film.style.background='hsl('+performance.now()/5%360+' 80% 50%)';requestAnimationFrame(draw)})();setTimeout(()=>{team.style.display='block'},3000)</script>`),
+  '/files': page('Files', `<a href="data:text/plain,The%20plan" download="plan.txt" style="display:block;height:40px">Save the plan</a>`),
   '/popup': page('Popup', `<button id="open" onclick="window.open('/still')">Open</button>`),
 };
 

@@ -11,7 +11,7 @@
  * connection, track tabs, and transparently reconnect if it drops.
  */
 
-import type { Dialog, Page } from 'playwright-core';
+import type { Dialog, Download, Page } from 'playwright-core';
 import type { Attachment } from '@/db/types';
 import { saveAttachment } from '@/lib/attachments/save';
 import { ActionError } from '@/lib/actions/types';
@@ -21,7 +21,7 @@ import { openOrConnect, closeBrowser, frontTabId } from './session';
 import type { Mark } from './read';
 import type { SnapshotBaseline } from './snapshot';
 import { processState } from '@/lib/process-state';
-import { agentIsRunning } from './control';
+import { agentIsRunning, personIsHere } from './control';
 import { flushBrowserHistory, recordBrowserVisit } from './history';
 
 export interface DialogRecord {
@@ -40,6 +40,8 @@ export interface TabInfo {
 export interface SessionView {
   /** A page opened a box, a tab opened or closed, or a page changed. */
   changed: () => void;
+  /** The person's last click was one that opens a link in the background. */
+  opensBehind: boolean;
 }
 
 export interface BrowserSession {
@@ -48,6 +50,10 @@ export interface BrowserSession {
   agent: AgentBrowser;
   /** The tab reads and acts operate on. */
   activePage: Page;
+  /** The tab each chat last saw. The person can look at another meanwhile, and its refs are still for this one. */
+  agentPages: Map<string, Page>;
+  /** The tab each tab was opened from, to go back to when it closes. */
+  openers: WeakMap<Page, Page>;
   /** Idempotency: applied act keys mapped to their recorded result. */
   appliedKeys: Map<string, unknown>;
   /** The last screenshot read's set-of-marks, for mark-based acting. */
@@ -89,6 +95,12 @@ function sessionKey(opts: OpenOptions & { session?: string }): string {
   return opts.profile ?? opts.session ?? 'agent';
 }
 
+async function keepDownload(download: Download, originalName: string): Promise<Attachment> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of await download.createReadStream()) chunks.push(chunk as Buffer);
+  return saveAttachment({ data: Buffer.concat(chunks), originalName });
+}
+
 /**
  * Wire download + dialog handlers onto a page. Attached to every tab (current
  * and future via the context 'page' event) so capture works no matter which
@@ -109,17 +121,18 @@ function attachPageHandlers(session: BrowserSession, page: Page): void {
   });
   page.on('domcontentloaded', () => void visit());
 
+  page.on('close', () => session.view?.changed());
+
   page.on('download', async (download) => {
+    // One the person started is theirs. The next agent call has nothing to say about it.
+    if (personIsHere(session.id)) {
+      const name = download.suggestedFilename() || 'download';
+      await keepDownload(download, name).catch((error) => console.warn(`[browser] ${name} could not be kept:`, error instanceof Error ? error.message : error));
+      return;
+    }
     session.downloadsStarted++;
     try {
-      const stream = await download.createReadStream();
-      const chunks: Buffer[] = [];
-      for await (const chunk of stream) chunks.push(chunk as Buffer);
-      const att = await saveAttachment({
-        data: Buffer.concat(chunks),
-        originalName: download.suggestedFilename() || 'download',
-      });
-      session.capturedDownloads.push(att);
+      session.capturedDownloads.push(await keepDownload(download, download.suggestedFilename() || 'download'));
     } catch {
       // A failed capture must not break the run.
     } finally {
@@ -242,6 +255,8 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
       profile: key,
       agent,
       activePage: agent.page,
+      agentPages: new Map(),
+      openers: new WeakMap<Page, Page>(),
       appliedKeys: new Map(),
       marks: new Map(),
       capturedDownloads: [],
@@ -259,6 +274,7 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
   session.agent = agent;
   session.attached = new WeakSet<Page>();
   session.pendingDialog = undefined;
+  session.agentPages.clear();
   sessions.set(key, session);
   if (agent.launched) {
     const old = agent.context.pages().slice(0, -REOPENED_TABS);
@@ -270,11 +286,32 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
   agent.context.on('page', (p) => {
     if (session.agent !== agent) return;
     attachPageHandlers(session, p);
-    session.view?.changed();
+    void opened(session, p).finally(() => session.view?.changed());
   });
 
   touchSession(session);
   return session;
+}
+
+/** A tab a page opened. When that's what the person just did, such as a sign-in popup, it's what they want to see. */
+async function opened(session: BrowserSession, page: Page): Promise<void> {
+  const from = session.activePage;
+  const mine = !!session.view && personIsHere(session.id) && !session.view.opensBehind;
+  // A link that hides where it came from has no opener.
+  const opener = (await page.opener().catch(() => null)) ?? (mine ? from : null);
+  if (!opener || opener === page) return;
+  session.openers.set(page, opener);
+  if (mine && opener === from && session.activePage === from && !page.isClosed() && !agentIsRunning(session.id)) session.activePage = page;
+}
+
+/** Where closing a tab leads: the one it was opened from, when that's still open. */
+export function openerOf(session: BrowserSession, page: Page): Page | undefined {
+  let opener = session.openers.get(page);
+  for (const seen = new Set([page]); opener?.isClosed() && !seen.has(opener);) {
+    seen.add(opener);
+    opener = session.openers.get(opener);
+  }
+  return opener?.isClosed() ? undefined : opener;
 }
 
 async function frontPage(session: BrowserSession): Promise<Page | undefined> {
@@ -288,9 +325,31 @@ async function frontPage(session: BrowserSession): Promise<Page | undefined> {
 /** The live active tab, opening one if every tab was closed. */
 export async function getActivePage(session: BrowserSession): Promise<Page> {
   if (!session.activePage.isClosed()) return session.activePage;
-  const live = session.agent.context.pages().find((p) => !p.isClosed());
+  const live = openerOf(session, session.activePage) ?? session.agent.context.pages().find((p) => !p.isClosed());
   session.activePage = live ?? (await session.agent.context.newPage());
   return session.activePage;
+}
+
+/** Remember the tab a chat has now seen, so its next step lands there. */
+export function sawTab(session: BrowserSession, chat: string | null): void {
+  session.agentPages.set(chat ?? '', session.activePage);
+}
+
+/**
+ * Back to the tab a chat was on, if the person moved to another. `acting`
+ * needs that very tab: refs are numbered per page, so on another one they'd
+ * name something else.
+ */
+export async function returnToTab(session: BrowserSession, chat: string | null, acting: boolean): Promise<void> {
+  const page = session.agentPages.get(chat ?? '');
+  if (!page || page === session.activePage) return;
+  if (!page.isClosed()) {
+    session.activePage = page;
+    session.view?.changed();
+    return;
+  }
+  session.agentPages.delete(chat ?? '');
+  if (acting) throw new ActionError('conflict', 'The tab you were using was closed, so nothing was done.', 'Read the page again to see which one is open now.');
 }
 
 /** Reset the idle-close timer. Called on every session use. */

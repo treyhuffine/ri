@@ -14,14 +14,15 @@ import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
 import { browserAddress, isBlankPage } from './address';
 import { getHeadlessDefault, isBrowserEnabled, requireBrowser } from './config';
-import { askPerson, browserControl, dismissBrowserRequest, handBackBrowser, personInput, takeBrowser, watchBrowserControl } from './control';
+import { agentIsRunning, askPerson, browserControl, dismissBrowserRequest, handBackBrowser, personInput, takeBrowser, watchBrowserControl } from './control';
 import { agentName, readBrowserRequest } from './hand-back';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
 import { browserFor, browserIdentity, listBrowserIdentities, type BrowserIdentity } from './profiles';
-import { answerDialog, getActivePage, getSession, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
+import { answerDialog, getActivePage, getSession, openerOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { readPageIcon } from './viewer-icon';
-import { keyEvent, modifiersFor } from './viewer-keys';
+import { keyEvent, modifiersFor, opensBehind } from './viewer-keys';
+import type { BrowserRequestView } from './request-events';
 import { chooseFromList, readList, READ_SELECTION, READ_SPOTS } from './viewer-page';
 import type {
   BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewSize,
@@ -33,6 +34,10 @@ const TICK_MS = 1_000;
 const BUSY_MS = 4_000;
 /** A page that isn't changing sends no picture of its own accord. */
 const FIRST_PICTURE_MS = 350;
+/** Keys wait at most this long for the click before them. */
+const CLICK_MS = 500;
+/** A sharp picture waits this long for an agent's step to end. */
+const AGENT_STEP_MS = 30_000;
 /** Wide enough that sites lay out for a desktop, so an agent can work at the person's size. */
 const DESKTOP = { width: 1000, height: 600 };
 const HOME_IS_MAC = os.platform() === 'darwin';
@@ -69,7 +74,13 @@ interface Front {
   timer: ReturnType<typeof setTimeout> | null;
   /** The sharp picture being taken. */
   shot: Promise<Shot | null> | null;
+  /** The last click, until the page has taken it. */
+  click: Promise<unknown> | null;
+  /** What the person did that has to wait for either, in order. */
+  held: Held[];
 }
+
+interface Held { event: BrowserViewInput; mac: boolean }
 
 interface Shot { data: string; width: number; height: number; spots: BrowserViewSpot[] }
 
@@ -109,9 +120,9 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T> {
   } finally { clearTimeout(timer); }
 }
 
-/** Tell the page something without waiting: a stuck page answers late or never. */
-function tell(front: Front, method: Parameters<CDPSession['send']>[0], params?: object): void {
-  void (front.cdp.send as (method: string, params?: object) => Promise<unknown>)(method, params).catch(() => { /* the tab went away */ });
+/** Tell the page something. Rarely worth waiting for: a stuck page answers late or never. */
+function tell(front: Front, method: Parameters<CDPSession['send']>[0], params?: object): Promise<unknown> {
+  return (front.cdp.send as (method: string, params?: object) => Promise<unknown>)(method, params).catch(() => { /* the tab went away */ });
 }
 
 // ── The room ────────────────────────────────────────────────────────────────
@@ -120,7 +131,7 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
   const session = await getSession({ profile: identity.profile, headless: getHeadlessDefault() });
   const { browser } = session.agent;
   const room: Room = {
-    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room) }, viewers: new Set(), driver: null, front: null, tabs: [],
+    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), opensBehind: false }, viewers: new Set(), driver: null, front: null, tabs: [],
     titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, keys: new Map(),
     timer: null, stopWatching: () => {}, syncing: null, stale: false, closed: false,
   };
@@ -192,7 +203,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   const cdp = await within(room.session.agent.context.newCDPSession(page), 5_000);
   if (room.closed || page.isClosed()) { void cdp.detach().catch(() => {}); return; }
   const front: Front = {
-    page, tabId, cdp, size: null, loading: false, crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, shot: null,
+    page, tabId, cdp, size: null, loading: false, crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, shot: null, click: null, held: [],
   };
   room.front = front;
   const mine = (frameId?: string) => room.front === front && (frameId === undefined || frameId === tabId);
@@ -222,14 +233,18 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   record(front);
   readTrail(room, front);
   void readIcon(room, front);
-  front.timer = setTimeout(() => {
-    if (mine() && !front.last) void picture(front).then(shot => { if (shot && mine() && !front.last) show(room, front, shot.data, shot.width, shot.height); });
-  }, FIRST_PICTURE_MS);
+  const first = () => {
+    if (!mine() || front.last) return;
+    if (agentIsRunning(room.identity.profile)) front.timer = setTimeout(first, FIRST_PICTURE_MS);
+    else void picture(room, front).then(shot => { if (shot && mine() && !front.last) show(room, front, shot.data, shot.width, shot.height); });
+  };
+  front.timer = setTimeout(first, FIRST_PICTURE_MS);
 }
 
 function leave(front: Front | null): void {
   if (!front) return;
   if (front.timer) clearTimeout(front.timer);
+  front.held = [];
   if (front.size) tell(front, 'Emulation.clearDeviceMetricsOverride');
   tell(front, 'Page.stopScreencast');
   void front.cdp.detach().catch(() => {});
@@ -292,6 +307,7 @@ function keepSize(front: Front): void {
 
 /** Called before each agent step: nothing of the person's is held down, and the page is a desktop's. */
 async function letAgentUse(room: Room): Promise<void> {
+  await room.front?.shot;
   releaseInput(room);
   const front = room.front;
   if (!front || roomy(front.size)) return;
@@ -481,12 +497,47 @@ export function sendBrowserInput(viewerId: string, keyId: string, tabId: string,
     if (!personInput(identity.profile)) return { accepted: false };
     drive(viewer);
   }
-  for (const event of events) dispatch(room, front, event, viewer.mac);
+  for (const event of events) deliver(room, front, event, viewer.mac);
   return { accepted: true };
 }
 
-function dispatch(room: Room, front: Front, event: BrowserViewInput, mac: boolean): void {
+/** Send it on in the order it was done, once it would arrive as it was meant. */
+function deliver(room: Room, front: Front, event: BrowserViewInput, mac: boolean): void {
+  front.held.push({ event, mac });
+  release(room, front);
+}
+
+/**
+ * Two things would go wrong if it were all sent at once. While a sharp picture
+ * is taken the page is enlarged, so a click lands somewhere else. And on a page
+ * that just loaded keys overtake a click, so a password goes in the field before.
+ */
+function release(room: Room, front: Front): void {
+  if (room.front !== front || room.session.pendingDialog) { front.held = []; return; }
+  while (front.held.length) {
+    const { event, mac } = front.held[0];
+    if (event.kind === 'mouse' || event.kind === 'wheel' ? front.shot : front.click) return;
+    front.held.shift();
+    const sent = dispatch(room, front, event, mac);
+    if (event.kind !== 'mouse' || event.action === 'move') continue;
+    // A click that opens a box isn't answered until the box is, and a stuck page doesn't answer at all.
+    const click = within(sent, CLICK_MS).catch(() => {});
+    front.click = click;
+    void click.then(() => { if (front.click === click) { front.click = null; release(room, front); } });
+  }
+}
+
+/** What they did on the page just before still happens first. A stuck page doesn't hold up the rest for long. */
+async function caughtUp(room: Room): Promise<void> {
+  const { front } = room;
+  for (const until = Date.now() + 1_000; front?.held.length && room.front === front && Date.now() < until;) {
+    await within((front.shot ?? front.click)!, 1_000).catch(() => {});
+  }
+}
+
+function dispatch(room: Room, front: Front, event: BrowserViewInput, mac: boolean): Promise<unknown> {
   if (event.kind === 'text') return tell(front, 'Input.insertText', { text: event.text });
+  if (event.kind !== 'wheel' && event.action === 'down') room.view.opensBehind = opensBehind(event, mac, HOME_IS_MAC);
   if (event.kind === 'key') {
     const held = event.code || event.key;
     if (event.action === 'down') room.keys.set(held, { ...event, mac });
@@ -500,7 +551,7 @@ function dispatch(room: Room, front: Front, event: BrowserViewInput, mac: boolea
   const button = event.button ?? 'left';
   if (event.action === 'down') room.buttons |= BUTTONS[button];
   else room.buttons &= ~BUTTONS[button];
-  tell(front, 'Input.dispatchMouseEvent', {
+  return tell(front, 'Input.dispatchMouseEvent', {
     type: event.action === 'down' ? 'mousePressed' : 'mouseReleased', x, y, button, buttons: room.buttons, clickCount: event.clicks ?? 1, modifiers,
   });
 }
@@ -509,6 +560,7 @@ function dispatch(room: Room, front: Front, event: BrowserViewInput, mac: boolea
 function releaseInput(room: Room): void {
   const { front } = room;
   if (front) {
+    front.held = [];
     for (const key of room.keys.values()) tell(front, 'Input.dispatchKeyEvent', keyEvent({ ...key, action: 'up', modifiers: 0 }, key.mac, HOME_IS_MAC));
     for (const [button, bit] of Object.entries(BUTTONS)) {
       if (room.buttons & bit) tell(front, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x: -1, y: -1, button, buttons: 0, clickCount: 1 });
@@ -542,6 +594,7 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
     return { accepted: true };
   }
   await answerDialog(session, false);
+  await caughtUp(room);
   releaseInput(room);
   const front = room.front;
   switch (command.kind) {
@@ -570,7 +623,7 @@ const isStuck = (front: Front) => front.asked !== null && Date.now() - front.ask
 
 /** A stuck page can't be sent anywhere else, so a new tab takes its place. */
 async function visit(room: Room, front: Front, url: string): Promise<void> {
-  if (!isStuck(front)) return tell(front, 'Page.navigate', { url });
+  if (!isStuck(front)) return void tell(front, 'Page.navigate', { url });
   await openTab(room, url);
   await within(front.page.close(), 5_000).catch(() => {});
 }
@@ -596,7 +649,7 @@ async function closeTab(room: Room, page: Page): Promise<void> {
   const { session } = room;
   const open = room.tabs.filter(tab => !tab.page.isClosed()).map(tab => tab.page);
   const at = open.indexOf(page);
-  const next = open[at + 1] ?? open[at - 1];
+  const next = openerOf(session, page) ?? open[at + 1] ?? open[at - 1];
   // Closing the last one can close the browser, so there's always a tab.
   if (!next) await openTab(room, null);
   else if (session.activePage === page) session.activePage = next;
@@ -611,8 +664,13 @@ async function closeTab(room: Room, page: Page): Promise<void> {
  * from meanwhile show it enlarged. They're skipped, and starting them again
  * brings one of how the page is now.
  */
-function picture(front: Front): Promise<Shot | null> {
-  return front.shot ??= takePicture(front).finally(() => { front.shot = null; keepSize(front); record(front); });
+function picture(room: Room, front: Front): Promise<Shot | null> {
+  return front.shot ??= takePicture(front).finally(() => {
+    front.shot = null;
+    keepSize(front);
+    record(front);
+    release(room, front);
+  });
 }
 
 async function takePicture(front: Front): Promise<Shot | null> {
@@ -630,21 +688,36 @@ async function takePicture(front: Front): Promise<Shot | null> {
 export async function captureBrowserView(viewerId: string, keyId: string, tabId: string): Promise<BrowserViewCapture | null> {
   const { room } = viewerOf(viewerId, keyId);
   const { front } = room;
-  if (!front || front.tabId !== tabId || front.crashed || room.session.pendingDialog) return null;
+  const gone = () => room.closed || !front || room.front !== front || front.tabId !== tabId || front.crashed || !!room.session.pendingDialog;
+  // An agent's click would land in the wrong place too, so this waits for its step to end.
+  for (let waited = 0; !gone() && agentIsRunning(room.identity.profile); waited += 100) {
+    if (waited >= AGENT_STEP_MS) return null;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  if (gone() || !front) return null;
   const after = room.frameId;
-  const shot = await picture(front);
+  const shot = await picture(room, front);
   return shot && room.front === front ? { after, tabId, ...shot } : null;
+}
+
+/** Where things are now, on a page that never stops moving long enough for a sharp picture. */
+export async function readBrowserSpots(viewerId: string, keyId: string, tabId: string): Promise<BrowserViewSpot[] | null> {
+  const { room: { front, session } } = viewerOf(viewerId, keyId);
+  if (!front || front.tabId !== tabId || front.crashed || front.shot || session.pendingDialog) return null;
+  const found = await ask(front, READ_SPOTS).catch(() => null) as { spots: BrowserViewSpot[] } | null;
+  return found?.spots ?? null;
 }
 
 /** What's selected on the page, for the person's own clipboard. */
 export async function copyFromBrowser(viewerId: string, keyId: string, tabId: string, cut: boolean): Promise<{ text: string }> {
   const viewer = viewerOf(viewerId, keyId);
+  await caughtUp(viewer.room);
   const { front, session, identity } = viewer.room;
   if (!front || front.tabId !== tabId || session.pendingDialog) return { text: '' };
   const read = await ask(front, READ_SELECTION).catch(() => null);
   const text = typeof read === 'string' ? read : '';
   if (cut && text && personInput(identity.profile)) {
-    for (const action of ['down', 'up'] as const) dispatch(viewer.room, front, { kind: 'key', action, key: 'Backspace', code: 'Backspace', keyCode: 8, modifiers: 0 }, viewer.mac);
+    for (const action of ['down', 'up'] as const) deliver(viewer.room, front, { kind: 'key', action, key: 'Backspace', code: 'Backspace', keyCode: 8, modifiers: 0 }, viewer.mac);
   }
   return { text };
 }
@@ -656,6 +729,7 @@ async function ask(front: Front, expression: string): Promise<unknown> {
 /** Open the dropdown at a point: the person sees its choices in the view. */
 export async function openBrowserList(viewerId: string, keyId: string, tabId: string, x: number, y: number): Promise<BrowserViewList | null> {
   const viewer = viewerOf(viewerId, keyId);
+  await caughtUp(viewer.room);
   const { front, session, identity } = viewer.room;
   if (!front || front.tabId !== tabId || session.pendingDialog || !personInput(identity.profile)) return null;
   drive(viewer);
@@ -685,10 +759,24 @@ export function browserViewBrowsers(): Array<BrowserIdentity & { mine: boolean }
  * Open the page an agent asked for the person on. The request is only in
  * memory, so its card brings it back after a restart.
  */
-export function openBrowserRequest(eventId: string): BrowserIdentity {
+export async function openBrowserRequest(eventId: string): Promise<BrowserIdentity> {
   const request = readBrowserRequest(eventId);
   if (!request) throw new ActionError('not_found', 'That request is gone.');
   const { chat, view } = request;
   askPerson(view.profile, { id: eventId, chat, name: agentName(chat), reason: view.reason });
+  // The browser opens either way. At worst they pick the tab themselves.
+  await showRequestedTab(view).catch(() => {});
   return browserIdentity(view.profile);
+}
+
+/** The person or an agent may have moved to another tab since. One that isn't open comes back on the tab it was closed on. */
+async function showRequestedTab({ profile, tabId, site }: BrowserRequestView): Promise<void> {
+  if (agentIsRunning(profile) || !(await isBrowserOpen(profile))) return;
+  const session = await getSession({ profile, headless: getHeadlessDefault() });
+  const open = session.agent.context.pages().filter(page => !page.isClosed());
+  const ids = await Promise.all(open.map(page => within(targetIdOf(session, page), 2_000).catch(() => null)));
+  const page = (tabId && open[ids.indexOf(tabId)]) || (site ? open.findLast(page => siteName(page.url()) === site) : undefined);
+  if (!page || agentIsRunning(profile)) return;
+  session.activePage = page;
+  session.view?.changed();
 }

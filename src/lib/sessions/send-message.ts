@@ -103,6 +103,8 @@ export interface HumanMessageInput {
    * copies were kept shares nothing.
    */
   fromQueue?: boolean;
+  /** When a queued message was written, saved in its `raw`. The row's own time is when it was sent. */
+  writtenAt?: string;
   /** A scheduled message whose time came (docs/send-later.md), saved in its `raw` for the transcript. */
   sentLater?: { sendAt: string; afterLimit?: true } | null;
   /** Ri's own Continue after a usage limit, so a limit that stops it again counts toward the stops in a row. */
@@ -120,7 +122,7 @@ export interface HumanMessageInput {
  */
 export async function sendHumanMessage(session: ChatSession, input: HumanMessageInput): Promise<{ ok: true; row: ChatEventRecord } | OperationFailure> {
   const id = session.id;
-  const { content, attachments, senderSessionId, actor, connectedContext, sentLater, limitContinue, isExistingRetry } = input;
+  const { content, attachments, senderSessionId, actor, connectedContext, sentLater, limitContinue, writtenAt, isExistingRetry } = input;
   // Held from the moment a fresh message is saved until its dispatch has it.
   let releaseMessage: (() => void) | null = null;
   try {
@@ -165,11 +167,12 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // decision happens below: on retry we delegate to the health
     // check's orphan logic instead of unconditionally firing.
     const inserted = insertChatEvent({
-      ...(connectedContext || sentLater || limitContinue ? {
+      ...(connectedContext || sentLater || limitContinue || writtenAt ? {
         raw: {
           ...(connectedContext ? { connectedAppContext: connectedContext } : {}),
           ...(sentLater ? { sentLater } : {}),
           ...(limitContinue ? { limitContinue: true } : {}),
+          ...(writtenAt ? { writtenAt } : {}),
         },
       } : {}),
       id: input.id,

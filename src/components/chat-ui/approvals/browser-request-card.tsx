@@ -5,6 +5,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Check, KeyRound } from 'lucide-react';
 import { toast } from 'sonner';
 import { BrowserView } from '@/components/browser/browser-view';
+import { showBrowser } from '@/components/browser/show-browser';
 import { requestWorkbenchView, takeWorkbenchView } from '@/components/executions/workbench/view-request';
 import { Button } from '@/components/system/button';
 import { Card } from '@/components/system/card';
@@ -49,9 +50,9 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
 
   const show = () => {
     // Whichever view has tools here opens its Browser right away. One that doesn't leaves the ask behind.
-    // A chat's tools show its own agent's browser, so a page in another one opens over the chat.
-    const own = !!session && (session.workspaceId ?? null) === view.workspaceId;
-    const places = own && sessionId ? [sessionId, view.workspaceId ? `agent:${view.workspaceId}` : 'home'] : [];
+    const beside = session?.workspaceId ?? null;
+    const places = session ? [session.id, beside ? `agent:${beside}` : 'home'] : [];
+    if (session) showBrowser(beside, view.profile);
     const taken = places.some(place => { requestWorkbenchView(place, 'browser'); return !takeWorkbenchView(place); });
     if (!taken) setOver(true);
   };

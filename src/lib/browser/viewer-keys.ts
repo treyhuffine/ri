@@ -18,6 +18,13 @@ export function modifiersFor(modifiers: number, viewerIsMac: boolean, homeIsMac:
   return (modifiers & ~(CONTROL | META)) | (modifiers & CONTROL ? META : 0) | (modifiers & META ? CONTROL : 0);
 }
 
+/** Whether a click or key opens a link behind the page, where the person stays put, rather than in front. */
+export function opensBehind(input: Exclude<BrowserViewInput, { kind: 'wheel' | 'text' }>, viewerIsMac: boolean, homeIsMac: boolean): boolean {
+  const modifiers = modifiersFor(input.modifiers, viewerIsMac, homeIsMac);
+  const behind = (input.kind === 'mouse' && input.button === 'middle') || (modifiers & (homeIsMac ? META : CONTROL)) !== 0;
+  return behind && (modifiers & SHIFT) === 0;
+}
+
 /** By modifier (in the order Shift, Control, Alt, Meta) and key, as AppKit has them. */
 const MAC_COMMANDS: Record<string, string> = {
   'Backspace': 'deleteBackward', 'Shift+Backspace': 'deleteBackward', 'Delete': 'deleteForward',

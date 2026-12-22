@@ -35,7 +35,7 @@ describe('asking the person into the browser', () => {
     const chat = queries.createChatSession({ harness: 'claude', type: 'execution', userId: 'local' }).id;
     return { queries, handBack, events, chat };
   }
-  const view = { profile: 'ws-1', workspaceId: '1', reason: 'Sign in to Northwind', site: 'northwind.com' };
+  const view = { profile: 'ws-1', workspaceId: '1', reason: 'Sign in to Northwind', site: 'northwind.com', tabId: null };
 
   it('keeps the request in the chat, so its card still works after a restart', async () => {
     const { handBack, events, queries, chat } = await load();
@@ -81,6 +81,11 @@ describe('asking the person into the browser', () => {
     say('[from trigger "Morning"]\nCheck the page', 2);
     say('Done', 3, 'agent');
     expect(queries.lastPersonMessageAt(chat)).toBe('2026-12-21T09:01:00.000Z');
+    // It waited behind a running turn. What they've done in the browser since comes after it.
+    queries.insertChatEvent({
+      sessionId: chat, role: 'user', source: 'user', content: 'Then the summary', createdAt: '2026-12-21T09:09:00.000Z', raw: { writtenAt: '2026-12-21T09:04:00.000Z' },
+    });
+    expect(queries.lastPersonMessageAt(chat)).toBe('2026-12-21T09:04:00.000Z');
 
     const db = getRawDb();
     const prepare = db.prepare.bind(db);

@@ -26,7 +26,7 @@ If you leave without handing back, nothing is lost. The agent waits, and the car
 
 While nobody else is using the page, just click and type.
 
-While an agent is using it, you're watching. Choose **Take over** and it stops after the step it's on. **Hand back** lets it go on, and so does sending it a message. If you took over and then stopped for three minutes, the page goes back by itself.
+While an agent is using it, you're watching. Choose **Take over** and it stops after the step it's on. **Hand back** lets it go on, and so does sending it a message. If you took over and then stopped for three minutes, the page goes back by itself. You can look at other tabs too. The agent goes back to its own.
 
 ## Getting around
 
