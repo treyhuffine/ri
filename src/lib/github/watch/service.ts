@@ -160,7 +160,7 @@ function apply(id: string, result: Pull | Miss): void {
       kickDelivery(after);
     } else if (act) {
       tell(watch, {
-        text: tellPerson(watch, act, next.reading, result), key: `${next.reading.key}:${next.told.length}`, done: act.do === 'end' && act.outcome === 'merged',
+        text: tellPerson(watch, act, next.reading, result), key: `${next.reading.key}:${now}`, done: act.do === 'end' && act.outcome === 'merged',
         // They wanted to hear when it's ready. If it's merged already, someone acted on it. And whoever just pressed Stop is here.
         quiet: act.do === 'end' ? act.outcome === 'merged' && watch.goal === 'ready' : act.why === 'stopped',
       }, after);
@@ -259,7 +259,9 @@ export async function startPullWatch(sessionId: string, { ref, goal, fix, messag
     const last = q.latestPullWatch(sessionId, ref);
     const current = last && !last.outcome ? last : null;
     const sameWords = current?.askedEventId === asked.id;
-    if (current && !leftWithPerson(current.state) && current.goal === goal && current.fix === fix && (sameWords || !messageId && !current.state.stopped)) {
+    // Newer words only count when the agent points to them, or when they came after a Stop. Otherwise they could be a thank you.
+    const halted = current?.state.stopped && !current.state.wake;
+    if (current && !leftWithPerson(current.state) && current.goal === goal && current.fix === fix && (sameWords || !messageId && !halted)) {
       return { watching: true, watch: describe(current), asked: personMessage(current.askedEventId)?.text ?? asked.text };
     }
     // What they asked for before gives way to this, even when there's nothing left to watch.

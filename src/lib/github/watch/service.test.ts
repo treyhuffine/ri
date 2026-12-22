@@ -806,14 +806,29 @@ describe('starting and stopping', () => {
     say('Thanks!');
     // Nothing new to watch, and the words behind it are still the first ones.
     expect(await watch('ready', true)).toMatchObject({ watching: true, asked: 'Watch it and merge it once it’s green.' });
-    await (await import('@/lib/executor/adapter')).abort(chat, { source: 'human', sessionId: null, apiKeyId: null });
-    // It fails again, so it's the watch's again.
+    const executor = await import('@/lib/executor/adapter');
+    const stop = () => executor.abort(chat, { source: 'human', sessionId: null, apiKeyId: null });
+    await stop();
+    // It fails again, so the watch has the agent on it again. Repeating the request changes nothing about that.
     set(pull({ checks: [check('test', 'failed', 'test-2')], mergeState: 'UNSTABLE' }));
     await pass(MINUTE);
     expect(turns).toHaveLength(1);
+    const { id } = current();
+    expect(await watch('ready', true)).toMatchObject({ asked: 'Watch it and merge it once it’s green.' });
+    expect(current().id).toBe(id);
+    // They stop that one too, and say how to go on. By the time the agent asks, it has failed once more.
+    await stop();
     say('Carry on, but leave the migrations alone.');
+    const { held, finish } = hold();
+    agent(async turn => { await held; await turn.say('Done.'); });
+    void executor.dispatch(chat, 'Carry on, but leave the migrations alone.', {}).catch(() => {});
+    await vi.waitFor(() => expect(turns).toHaveLength(2));
+    set(pull({ checks: [check('test', 'failed', 'test-3')], mergeState: 'UNSTABLE' }));
+    vi.setSystemTime(now += MINUTE);
+    await (await import('./service')).sweepPullWatches();
     expect(await watch('ready', true)).toMatchObject({ asked: 'Carry on, but leave the migrations alone.' });
     expect(q.personMessage(current().askedEventId)?.text).toBe('Carry on, but leave the migrations alone.');
+    finish(); await idle();
   });
   it('gives the same request no fresh count of messages', async () => {
     await watch('merged');

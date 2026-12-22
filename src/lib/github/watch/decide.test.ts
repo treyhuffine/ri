@@ -135,6 +135,18 @@ describe('while GitHub works out again whether it merges', () => {
     const acts = Array.from({ length: 600 }, () => watch.later(SETTLE_MS).see(recheck(pull())).act).filter(Boolean);
     expect(acts).toEqual([{ do: 'tell', why: 'slow', names: [] }]);
     expect(watch.see(pull()).act).toEqual({ do: 'wake', again: true });
+    // It can happen again on the same commit.
+    watch.see(recheck(pull()));
+    expect(watch.later(SLOW_MS).see(recheck(pull())).act).toEqual({ do: 'tell', why: 'slow', names: [] });
+  });
+  it('and what the agent was still due stays due through that', () => {
+    const due = () => { const watch = play('merged', false); watch.see(pull(), { chat: 'busy' }); watch.see(recheck(pull())); expect(watch.later(SLOW_MS).see(recheck(pull())).act).toMatchObject({ why: 'slow' }); return watch; };
+    const watch = due();
+    for (let i = 0; i < 3; i++) expect(watch.later(SETTLE_MS).see(recheck(pull())).act).toBeNull();
+    expect(watch.see(pull()).act).toEqual({ do: 'wake', again: false });
+    const halted = due();
+    halted.state = stopped(halted.state);
+    expect(halted.see(pull()).act).toEqual({ do: 'tell', why: 'stopped' });
   });
 });
 
@@ -456,6 +468,14 @@ it('looks less often the longer nothing changes', () => {
   const day = 86_400_000;
   expect((Date.parse(nextRead(late.later(day).see(pull({ checks: [check('test', 'pending')] })).state, T0 + day)) - T0 - day) / 60_000).toBe(10);
 });
+it('looks often again when the next check starts', () => {
+  const watch = play('ready', false);
+  const wait = (name: string, after: number) => { const { state } = watch.later(after).see(pull({ checks: [check(name, 'pending')] })); at += after; return Date.parse(nextRead(state, at)) - at; };
+  let at = T0;
+  wait('build', 0);
+  expect(wait('build', 90 * 60_000)).toBe(9 * 60_000);
+  expect(wait('e2e', 60_000)).toBe(30_000);
+});
 it('looks again right after a turn, however long nothing changed before it', () => {
   const watch = play('merged', false);
   watch.see(pull());
@@ -516,6 +536,9 @@ describe('in any order', () => {
         if (ended === 'ready') expect(green() && !world.recheck).toBe(true);
         if (ended === 'merged') expect(world.state).toBe('MERGED');
         mail = null;
+      } else if (decision.act?.do === 'tell' && decision.act.why === 'slow') {
+        // Only while GitHub really isn't done.
+        expect(world.recheck || world.test === 'pending' || world.lint === 'pending').toBe(true);
       } else if (decision.act?.do === 'tell') {
         expect(informed.has(key)).toBe(false);
         informed.add(key);
@@ -558,7 +581,7 @@ describe('in any order', () => {
       () => { world.recheck = !world.recheck; },
       look, look, deliver, deliver, finishTurn, finishTurn,
     ];
-    for (let i = 0; i < 80 && !ended; i++) { now += roll(4) * 45_000; steps[roll(steps.length)](); }
+    for (let i = 0; i < 80 && !ended; i++) { now += roll(12) ? roll(4) * 45_000 : SLOW_MS; steps[roll(steps.length)](); }
 
     // Then the world stands still, and the watch has to come to rest.
     world.recheck = false;

@@ -45,9 +45,9 @@ export interface WatchState {
   reading: Reading;
   /** When `reading` last changed, which sets how often to look. */
   readingAt: string;
-  /** Since when GitHub has been at each thing it hasn't finished. By run, so a check that runs again starts over. */
-  since: Record<string, string>;
-  /** Readings of this commit the person already knows about, and the checks they know are slow. */
+  /** Since when GitHub has been at each thing it hasn't finished, or null once the person knows it's slow. By run, so a check that runs again starts over. */
+  since: Record<string, string | null>;
+  /** Readings of this commit the person already knows about. */
   told: string[];
   /** Readings of this commit the agent was given, and how many times. */
   asked: Record<string, number>;
@@ -188,7 +188,7 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   const unsure = rechecking(pull) && stage !== 'failed';
   const running = deciding(pull).filter(check => check.state === 'pending');
   const open = running.length || !(unsure || stage === 'waiting') ? running : [{ id: `github:${pull.headSha}`, name: '' }];
-  for (const { id } of open) state.since[id] = before?.since[id] ?? iso(now);
+  for (const { id } of open) state.since[id] = before && id in before.since ? before.since[id] : iso(now);
 
   let drop: string | null = null;
   if (state.wake && state.wake.key !== key) {
@@ -196,16 +196,17 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
     // A check that starts late or runs again changes nothing about what the agent has. The next reading says if it's still to do.
     if (facts.wake === 'queued' || !same || stage !== 'waiting') state.wake = null;
   }
-  const answer = (act: Act | null): Decision => ({ state, drop, act });
+  const slow = stage === 'waiting' || unsure ? open.filter(({ id }) => state.since[id] && now - Date.parse(state.since[id]) >= SLOW_MS) : [];
+  const answer = (act: Act | null): Decision => {
+    // With nothing else to do, a wait this long is news. It changes nothing about what's still due.
+    if (act || !slow.length || state.told.includes(key)) return { state, drop, act };
+    for (const { id } of slow) state.since[id] = null;
+    return { state, drop, act: { do: 'tell', why: 'slow', names: slow.map(({ name }) => name).filter(Boolean) } };
+  };
   const tell = (why: Exclude<Extract<Act, { do: 'tell' }>['why'], 'slow'>) => { state.told.push(key); state.idleAt = null; return answer({ do: 'tell', why }); };
 
   if (stage === 'merged' || stage === 'closed') return answer({ do: 'end', outcome: stage });
-  if (state.told.includes(key)) return answer(null);
-  if (stage === 'waiting' || unsure) {
-    const slow = open.filter(({ id }) => now - Date.parse(state.since[id]) >= SLOW_MS && !state.told.includes(id));
-    if (slow.length) { state.told.push(...slow.map(({ id }) => id)); return answer({ do: 'tell', why: 'slow', names: slow.map(({ name }) => name).filter(Boolean) }); }
-    if (stage === 'waiting') return answer(null);
-  }
+  if (stage === 'waiting' || state.told.includes(key)) return answer(null);
   if (stage === 'ready' && watch.goal === 'ready') return answer({ do: 'end', outcome: 'ready' });
   const agents = stage === 'ready' || (watch.fix && (stage === 'failed' || stage === 'conflict' || stage === 'behind'));
   if (!agents) return tell('person');
@@ -293,6 +294,7 @@ export function missRead(before: WatchState, kind: GithubError['kind'], now: num
 /**
  * When to look again. The longer nothing has changed, the longer it waits:
  * every 30 seconds at first, and every 10 minutes for a review that takes days.
+ * The next check of a long pipeline starting is a change.
  */
 export function nextRead(state: WatchState, now: number): string {
   if (state.missed) {
@@ -300,5 +302,6 @@ export function nextRead(state: WatchState, now: number): string {
     return iso(now + (state.missed.kind === 'rate_limit' ? Math.max(wait, 10 * MINUTE) : wait));
   }
   if (state.idleAt) return iso(now + SETTLE_MS);
-  return iso(now + Math.min(Math.max((now - Date.parse(state.readingAt)) / 10, MINUTE / 2), 10 * MINUTE));
+  const changed = Math.max(...[state.readingAt, ...Object.values(state.since)].map(at => at ? Date.parse(at) : 0));
+  return iso(now + Math.min(Math.max((now - changed) / 10, MINUTE / 2), 10 * MINUTE));
 }
