@@ -10,11 +10,11 @@ import { trpcClient } from '@/lib/trpc/client';
 import { rpcQuery } from '@/lib/trpc/request-options';
 
 import { HarnessChatSession } from '@/components/chat/harness-chat';
-import type { EffortLevel, NoteRecord, TaskRecord } from '@/db/types';
+import type { NoteRecord, TaskRecord } from '@/db/types';
 import { useRuntimeStatus } from '@/hooks/use-execution';
+import { replacementChat, useStartWithDraft, type ReplacementChat } from '@/hooks/use-replacement-chat';
 import { apiErrorText } from '@/lib/api/client';
 import { hasRuntimeActivity } from '@/lib/executor/runtime-status';
-import type { ProviderId } from '@/lib/harness/options';
 import { cn } from '@/lib/utils';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2, MessageSquare, MessageSquarePlus, RefreshCw, X } from 'lucide-react';
@@ -78,15 +78,14 @@ export function useDocumentChat(documentType: DocumentType, document: DocumentDa
     prevActive.current = isActive
   }, [isActive, qc, documentType, entityId])
 
+  const withDraft = useStartWithDraft()
   const newChat = useMutation({
     // Optional provider/model = the composer's "switch provider" → fresh chat
     // on the chosen provider. No args (void) = a plain new chat on the default.
-    mutationFn: (opts: { providerId?: ProviderId; model?: string; variant?: string; effort?: EffortLevel; serviceTier?: string } | void) =>
-      trpcClient.documentChat.create.mutate({body: {
-        entityType: documentType,
-        entityId: entityId ?? '',
-        ...(opts ?? {}),
-      }}),
+    mutationFn: (opts: ReplacementChat | void) => {
+      const { draft, ...choice } = opts ?? {}
+      return withDraft(trpcClient.documentChat.create.mutate({ body: { entityType: documentType, entityId: entityId ?? '', ...choice } }), draft)
+    },
     onError: (error) => toast.error('Could not start a new chat', { description: apiErrorText(error) }),
     onSuccess: (data) => qc.setQueryData(queryKey, data),
   })
@@ -300,13 +299,7 @@ function ChatBody({
         // Opening a task/note should land the caret in the document title/body,
         // not the AI composer. Don't autofocus the composer in this surface.
         autoFocusComposer={false}
-        onSwitchProvider={(next) => chat.newChat.mutate({
-          providerId: next.harness,
-          model: next.model,
-          variant: next.variant,
-          effort: next.effort,
-          serviceTier: next.serviceTier,
-        })}
+        onSwitchProvider={(next, draft) => chat.newChat.mutate(replacementChat(next, draft))}
         switchingProvider={chat.newChat.isPending}
       />
     </div>

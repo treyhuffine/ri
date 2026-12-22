@@ -52,7 +52,7 @@ beforeAll(async () => {
     export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const useHarnessModels=()=>({models:query.has('opencode')?[{id:'anthropic/claude-sonnet-5-5',label:'Claude Sonnet 5.5',supportedEfforts:['none','low','medium','high','xhigh','max']}]:[{id:'opus',label:'Opus'}]});
     export const useDefaultSelection=()=>null;
     export const useSettingsLink=()=>null;
-    export const useHomeStorageScope=()=>null;
+    export const useHomeStorageScope=()=>null;export const useHomeDocumentScope=()=>null;
     export const useLaptopHome=()=>null;
     export const closeSettings=()=>{};
     export const AwakeNote=()=>null;

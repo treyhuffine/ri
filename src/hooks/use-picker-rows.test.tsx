@@ -9,7 +9,7 @@ import { usePickerRows, useShowModel } from './use-picker-rows';
 
 const fakes = vi.hoisted(() => ({
   models: vi.fn(), recent: vi.fn(), favorites: [] as ModelFavorite[], save: vi.fn(),
-  connected: new Set<string>(), canConfigure: true, toast: vi.fn(),
+  connected: new Set<string>(), checking: new Set<string>(), canConfigure: true, toast: vi.fn(),
 }));
 vi.mock('sonner', () => ({ toast: { error: fakes.toast } }));
 vi.mock('@/lib/trpc/client', async original => ({
@@ -20,7 +20,7 @@ vi.mock('@/lib/trpc/client', async original => ({
   } },
 }));
 vi.mock('@/hooks/use-harness-connection', () => ({
-  useHarnessConnections: (harnesses: string[]) => harnesses.map(harness => ({ harness, connection: { connected: fakes.connected.has(harness) } })),
+  useHarnessConnections: (harnesses: string[]) => harnesses.map(harness => ({ harness, checking: fakes.checking.has(harness), connection: { connected: fakes.connected.has(harness) } })),
 }));
 vi.mock('@/components/home/execution-runtime-context', () => ({
   useExecutionRuntimeScope: () => ({ personalControls: true, canConfigureModels: fakes.canConfigure }),
@@ -60,6 +60,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   root = createRoot(document.querySelector('main')!);
   fakes.connected = new Set(['codex', 'claude']);
+  fakes.checking = new Set();
   fakes.canConfigure = true;
   fakes.favorites = [];
   fakes.models.mockReset().mockImplementation(async ({ query }: { query: { provider: string } }) => ({
@@ -119,6 +120,27 @@ describe('what the model menu lists', () => {
     fakes.favorites = [{ harness: 'codex', modelId: 'gone' }];
     await render();
     expect(latest.rows.find(row => row.model.id === 'gone')?.model).toMatchObject({ availability: 'unavailable', availabilityReason: 'This model is no longer listed by this provider.' });
+  });
+
+  it('keeps a favorite whose provider is signed out, without offering that provider', async () => {
+    fakes.favorites = [{ harness: 'cursor', modelId: 'composer' }];
+    await render();
+    expect(latest.rows.find(row => row.harness === 'cursor')).toMatchObject({ listed: false, model: { id: 'composer', availability: 'unavailable', availabilityReason: 'Connect this provider to use this model.' } });
+    expect(latest.providers).toEqual(['codex', 'claude']);
+    expect(asked()).not.toContain('cursor');
+  });
+
+  it('doesn’t call a favorite unavailable before its provider has answered', async () => {
+    fakes.favorites = [{ harness: 'cursor', modelId: 'composer' }];
+    fakes.checking = new Set(['cursor']);
+    await render();
+    expect(ids()).not.toContain('cursor:composer');
+  });
+
+  it('leaves another provider’s favorite out where this chat’s provider is the only choice', async () => {
+    fakes.favorites = [{ harness: 'cursor', modelId: 'composer' }];
+    await render({ currentProviderOnly: true });
+    expect(ids()).not.toContain('cursor:composer');
   });
 
   it('offers a team member only what the owner enabled, plus their own favorites', async () => {

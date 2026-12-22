@@ -17,7 +17,6 @@ import {
 import { ExecutionTranscript } from '@/components/executions/execution-transcript';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 import { SyncingPill } from '@/components/executions/syncing-pill';
-import type { EffortLevel } from '@/db/types';
 import {
 	useInterruptSession,
 	useRuntimeStatus,
@@ -25,12 +24,13 @@ import {
 	useSession,
 	useSessionEvents,
 } from '@/hooks/use-execution';
+import { replacementChat, type ReplacementChoice } from '@/hooks/use-replacement-chat';
+import type { EditorSnapshot } from '@/components/chat/editor/chat-input-editor';
 import { useMainChat, useNewMainChat, createMainChat, switchToMainChat, type MainChatScope } from '@/hooks/use-main-chat';
 import { useSessionReconcile } from '@/hooks/use-session-reconcile';
 import { useSessionStream } from '@/hooks/use-session-stream';
 import { useMarkSessionRead } from '@/hooks/use-workspaces';
 import { apiErrorBody, apiErrorStatus, apiErrorText } from '@/lib/api/client';
-import type { HarnessId } from '@/lib/harness/registry';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { trpcClient } from '@/lib/trpc/client';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
@@ -118,13 +118,7 @@ export function HarnessChat({
       intro={intro}
       emptyState={emptyState}
       clearBox={clearBox}
-      onSwitchProvider={(next) => newChat.mutate({
-        providerId: next.harness,
-        model: next.model,
-        variant: next.variant,
-        effort: next.effort,
-        serviceTier: next.serviceTier,
-      })}
+      onSwitchProvider={(next, draft) => newChat.mutate(replacementChat(next, draft))}
       switchingProvider={newChat.isPending}
     /></ChatRefreshBoundary>
   );
@@ -156,12 +150,7 @@ type HarnessChatSessionProps = {
   clearBox?: string;
   /** Optional: enables the composer's provider switcher (starts a fresh chat
    *  on the chosen provider). The host owns what "new chat" means. */
-  onSwitchProvider?: (next: {
-    harness: HarnessId;
-    model: string;
-    variant?: string;
-    effort?: EffortLevel; serviceTier?: string;
-  }) => void;
+  onSwitchProvider?: (next: ReplacementChoice, draft: EditorSnapshot | null) => void;
   switchingProvider?: boolean;
 };
 
