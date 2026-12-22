@@ -8,6 +8,7 @@ import { HarnessChat, HarnessChatSession } from '@/components/chat/harness-chat'
 import { MainChatHistoryMenu } from '@/components/chat/main-chat-history-menu';
 import { agentMainChatIntro } from '@/components/chat/main-chat-intro';
 import { useMainChat, useNewMainChat } from '@/hooks/use-main-chat';
+import { replacementChat } from '@/hooks/use-replacement-chat';
 import { useDevice } from '@/hooks/use-devices';
 import type { WorkspaceRecord } from '@/db/types';
 import { ChatMenu } from '@/components/chat-ui/chat-menu';
@@ -101,7 +102,7 @@ export function AgentChatPanel({
       {/* The chat's own container, so a floating box sizes by it as the execution view's does. */}
       <div className="@container/chat relative flex min-h-0 flex-1 flex-col">
       {sessionId ? <HarnessChatSession sessionId={sessionId} chatMenuInHeader composerPlaceholder={`Tell ${workspace.name} what to build, or ask about its work`}
-        onSwitchProvider={next => newChat.mutate({ sourceChatId: sessionId, providerId: next.harness, model: next.model, variant: next.variant, effort: next.effort }, { onSuccess: data => openExecution(data.session.id) })}
+        onSwitchProvider={(next, draft) => newChat.mutate({ sourceChatId: sessionId, ...replacementChat(next, draft) }, { onSuccess: data => openExecution(data.session.id) })}
         switchingProvider={newChat.isPending} clearBox={clearBox} /> : <HarnessChat
         scope={workspace.id}
         composerPlaceholder={`Tell ${workspace.name} what to build, or ask about its work`}

@@ -52,7 +52,7 @@ The menu opens on the models you actually use. Your favorites come first, in the
 
 A pick stays however you close the menu, whether that's **Done**, Escape or a tap outside. To undo it, pick the model you had before. Model, effort and speed change together when the menu closes, and your draft stays as you wrote it.
 
-Some changes need a new chat, such as switching providers after a chat has started. Those models carry a small new chat mark. The menu explains why and waits for **Start new chat**. Closing it instead starts nothing. A chat with no messages yet switches without asking. While a chat is working, its effort and speed wait until the turn finishes.
+Some changes need a new chat, such as switching providers after a chat has started. Those models carry a small new chat mark. The menu explains why and waits for **Start new chat**. Closing it instead starts nothing. A chat with no messages yet switches without asking. Either way, what you've typed moves to the new chat's box, ready to send. While a chat is working, its effort and speed wait until the turn finishes.
 
 **Add provider** opens the supported choices. Pick one to reach its install and sign-in controls. Setup names the computer where your chats run.
 

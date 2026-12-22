@@ -18,6 +18,7 @@ beforeAll(async () => {
     import {TipProvider} from './src/components/ui/tip';
     import {WorkContext} from './src/contexts/work-context';
     import {ExecutionComposer} from './src/components/executions/execution-composer';
+    import {HarnessChat} from './src/components/chat/harness-chat';
     const params=new URLSearchParams(location.search);
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
     if (params.has('empty')) client.setQueryData(['session','chat-model','events'],[]);
@@ -33,9 +34,14 @@ beforeAll(async () => {
     }
     createRoot(document.getElementById('root')).render(
       <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}>
-        <main className="bg-background text-foreground p-4" style={{paddingTop:560,width:900}}><Chat/></main><Toaster/>
+        <main className="bg-background text-foreground p-4" style={{paddingTop:params.has('main')?0:560,width:900,height:740,display:'flex',flexDirection:'column'}}>{params.has('main')?<HarnessChat/>:<Chat/>}</main><Toaster/>
       </WorkContext></TipProvider></QueryClientProvider>);
-  `, [], { css: true });
+  `, [{ name: 'no-router', setup(build) {
+    build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'no-router' }));
+    build.onLoad({ filter: /.*/, namespace: 'no-router' }, () => ({ loader: 'js', contents: `
+      const router={push(){},replace(){}}, search=new URLSearchParams();
+      export const useRouter=()=>router; export const useSearchParams=()=>search; export const usePathname=()=>'/'; export const useParams=()=>({});` }));
+  } }], { css: true });
 }, 120_000);
 
 afterAll(async () => { await fixture?.close(); });
@@ -61,6 +67,12 @@ async function open(query: string, saves: { change?: () => Promise<boolean>; lis
       return answer({ source: 'provider', enabledModelIds: catalog.enabled, customModelIds: [], defaultModel: catalog.enabled[0] ?? null, defaultVariant: null, defaultEffort: 'high',
         models: catalog.models.filter(item => scope === 'catalog' || catalog.enabled.includes(item.id)) });
     }
+    const chat = (id: string, harness: string, running: string) => ({ id, harness, model: running, modelVariant: null, effort: 'high', serviceTier: null, permissionMode: 'auto_all',
+      type: 'coordinator', workspaceId: null, executionId: null, status: 'active', label: null, createdAt: '2026-12-01T09:00:00.000Z', updatedAt: '2026-12-01T09:00:00.000Z' });
+    if (name === 'coordinatorChat.list') return answer({ session: chat('main-1', 'codex', 'sol') });
+    if (name === 'coordinatorChat.create') { await log(['new main chat', input.body]); return answer({ session: chat('main-2', 'claude', 'opus') }); }
+    if (name === 'sessions.get') return answer(input.params.id === 'main-2' ? chat('main-2', 'claude', 'opus') : chat('main-1', 'codex', 'sol'));
+    if (name === 'sessions.eventsGet') return answer(query === 'main' && input.params.id === 'main-1' ? [{ id: 'said', sessionId: 'main-1', role: 'user', source: 'user', content: 'Earlier words', createdAt: '2026-12-01T09:00:00.000Z', attachments: [] }] : []);
     if (name === 'harness.recentModelsGet') return answer({ models: [] });
     if (name === 'harness.modelFavoritesGet') return answer({ favorites: [] });
     if (name === 'harness.authGet') return answer({ revision: 1, authState: input.body.harness in CATALOGS ? 'connected' : 'disconnected', hasSubscription: true, binary: { installed: input.body.harness in CATALOGS } });
@@ -140,5 +152,20 @@ it('leaves the words to the new chat when a pick replaces an empty one', async (
     await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2, { delay: 60 });
     await page.waitForTimeout(200);
     expect(await log(page)).toEqual([['new chat', 'opus', 'Ship it']]);
+  } finally { await page.close(); }
+});
+
+it.each([['one with history', 'main', true], ['an empty one', 'main&empty', false]])('moves the words to the main chat that replaces %s', async (_, query, asks) => {
+  const page = await open(query);
+  try {
+    await pick(page, 'Opus');
+    if (asks) await page.getByRole('button', { name: 'Start new chat', exact: true }).click();
+    else await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: /^Model and settings: Opus/ }).waitFor();
+    await expect.poll(() => box(page)).toBe('Ship it');
+    const [entry, ...others] = await log(page);
+    expect(entry).toMatchObject(['new main chat', { providerId: 'claude', model: 'opus' }]);
+    expect(entry[1]).not.toHaveProperty('draft');
+    expect(others).toEqual([]);
   } finally { await page.close(); }
 });

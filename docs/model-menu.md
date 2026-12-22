@@ -48,7 +48,7 @@ A pick stays however the menu closes: Done, ×, Escape, a click outside or a num
 
 Picks collect in `useModelDraft` and go out once, when the menu closes, so a chat never sits between two settings. The composer sends the model, effort, variant and speed that changed in a single update. A model outside Visible models applies like any other and joins them behind the pick, since the Home runs any model its provider offers. If that save fails, a message says so and the chat keeps the model.
 
-The click that closes the menu can also be the one on Send or Start. A launcher has the pick by then, because applying it never waits. In a chat, Send holds the message until the Home has the new model. If the Home refuses it, the words stay in the box. When a pick replaces an empty chat, the draft moves to the new one and nothing is sent.
+The click that closes the menu can also be the one on Send or Start. A launcher has the pick by then, because applying it never waits. In a chat, Send holds the message until the Home has the new model. If the Home refuses it, the words stay in the box. When a pick starts a new chat, the draft moves to its box and nothing is sent, in work chats, main chats and the chats beside a schedule, skill, app, task or note alike (`src/hooks/use-replacement-chat.ts`).
 
 Another model on the same harness keeps the chat's effort and speed where it supports them, and another harness brings back the ones last used there. An incompatible faster speed resets to Normal, which the speed control shows. Choosing an effort other than the one offered is remembered for that harness.
 
