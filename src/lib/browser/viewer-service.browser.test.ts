@@ -115,12 +115,22 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     const target = await page('crashed');
     // Killed rather than crashed: Linux can spend a minute saving the memory of a process that crashes.
     void target.context().newCDPSession(target).then(cdp => cdp.send('Page.navigate', { url: 'chrome://kill' })).catch(() => {});
-    await screen.until('the crash', view => view.state!.page === 'crashed', 15_000);
-    await run(screen, { kind: 'reload' });
-    await screen.until('the page again', view => view.state!.page === 'ready' && view.tab?.title === 'Long' && !view.state!.loading, 15_000);
-    const drawn = screen.frames.length;
-    void screen.send({ kind: 'wheel', x: 100, y: 100, dx: 0, dy: 400, modifiers: 0 });
-    await screen.until('pictures', view => view.frames.length > drawn);
+    const again = async () => {
+      await screen.until('the crash', view => view.state!.page === 'crashed', 15_000);
+      await run(screen, { kind: 'reload' });
+      await screen.until('the page again', view => view.state!.page === 'ready' && view.tab?.title === 'Long' && !view.state!.loading, 15_000);
+      return screen;
+    };
+    const back = await again().catch(async (error) => {
+      // On Linux without a display, Chromium itself can go down with the page. The view says so, and opens it again.
+      if (process.platform !== 'linux') throw error;
+      await expect.poll(() => screen.ended, { timeout: 5_000 }).toBe('closed');
+      console.warn('[test] the browser closed with its page');
+      return open('crashed', '/long');
+    });
+    const drawn = back.frames.length;
+    void back.send({ kind: 'wheel', x: 100, y: 100, dx: 0, dy: 400, modifiers: 0 });
+    await back.until('pictures', view => view.frames.length > drawn);
   });
 
   it('sends the last picture of a page that stops moving, sharp when asked', async () => {

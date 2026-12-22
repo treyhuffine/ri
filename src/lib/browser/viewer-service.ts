@@ -34,8 +34,8 @@ const TICK_MS = 1_000;
 const BUSY_MS = 4_000;
 /** A page that isn't changing sends no picture of its own accord. */
 const FIRST_PICTURE_MS = 350;
-/** Keys wait at most this long for the click before them. */
-const CLICK_MS = 500;
+/** How long anything waits for the page to take the input before it. */
+const TAKEN_MS = 500;
 /** A sharp picture waits this long for an agent's step to end. */
 const AGENT_STEP_MS = 30_000;
 /** Wide enough that sites lay out for a desktop, so an agent can work at the person's size. */
@@ -76,6 +76,8 @@ interface Front {
   shot: Promise<Shot | null> | null;
   /** The last click, until the page has taken it. */
   click: Promise<unknown> | null;
+  /** The last input sent, answered once the page has taken it. */
+  sent: Promise<unknown>;
   /** What the person did that has to wait for either, in order. */
   held: Held[];
 }
@@ -203,7 +205,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   const cdp = await within(room.session.agent.context.newCDPSession(page), 5_000);
   if (room.closed || page.isClosed()) { void cdp.detach().catch(() => {}); return; }
   const front: Front = {
-    page, tabId, cdp, size: null, loading: false, crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, shot: null, click: null, held: [],
+    page, tabId, cdp, size: null, loading: false, crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, shot: null, click: null, sent: Promise.resolve(), held: [],
   };
   room.front = front;
   const mine = (frameId?: string) => room.front === front && (frameId === undefined || frameId === tabId);
@@ -518,21 +520,25 @@ function release(room: Room, front: Front): void {
     const { event, mac } = front.held[0];
     if (event.kind === 'mouse' || event.kind === 'wheel' ? front.shot : front.click) return;
     front.held.shift();
-    const sent = dispatch(room, front, event, mac);
+    front.sent = dispatch(room, front, event, mac);
     if (event.kind !== 'mouse' || event.action === 'move') continue;
     // A click that opens a box isn't answered until the box is, and a stuck page doesn't answer at all.
-    const click = within(sent, CLICK_MS).catch(() => {});
+    const click = within(front.sent, TAKEN_MS).catch(() => {});
     front.click = click;
     void click.then(() => { if (front.click === click) { front.click = null; release(room, front); } });
   }
 }
 
-/** What they did on the page just before still happens first. A stuck page doesn't hold up the rest for long. */
+/**
+ * What they did on the page just before has happened, so copying gets what ⌘A
+ * selected. A stuck page doesn't hold up the rest for long.
+ */
 async function caughtUp(room: Room): Promise<void> {
   const { front } = room;
   for (const until = Date.now() + 1_000; front?.held.length && room.front === front && Date.now() < until;) {
     await within((front.shot ?? front.click)!, 1_000).catch(() => {});
   }
+  if (front && room.front === front) await within(front.sent, TAKEN_MS).catch(() => {});
 }
 
 function dispatch(room: Room, front: Front, event: BrowserViewInput, mac: boolean): Promise<unknown> {

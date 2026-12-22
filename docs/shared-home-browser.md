@@ -60,7 +60,7 @@ Pictures are never written anywhere: not the transcript, the database or the aud
 
 ## Input
 
-Input is sent in order and not waited for. Waiting for each key was why typing fell behind on a slow page. The one exception is a key after a click: on a page that just loaded Chromium passes keys on before clicks, so a password would go into the field above. Keys wait until the page has taken the click, for half a second at most.
+Input is sent in order and not waited for. Waiting for each key was why typing fell behind on a slow page. The one exception is a key after a click: on a page that just loaded Chromium passes keys on before clicks, so a password would go into the field above. Keys wait until the page has taken the click, for half a second at most. Copying and the toolbar wait for the last key or click the same way.
 
 - Keys go as keys, with the codes a real keyboard has, so a page's shortcuts and Space on a checkbox work. On a Mac, ⌘A and the like carry the editing command Chromium expects.
 - An on-screen keyboard has no keys to send. A field that's there but not seen holds a few characters, and what changes in it is read back as text and backspaces.
