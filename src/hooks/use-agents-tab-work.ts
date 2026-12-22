@@ -6,9 +6,11 @@ import { agentAttentionItems, type AgentAttentionItem } from '@/hooks/use-agent-
 import { useInactivity } from '@/hooks/use-inactivity';
 import { useNeedsReviewSessions, useRailSessions, useWorkspaces } from '@/hooks/use-workspaces';
 import type { RailResponse, RailSession } from '@/lib/api/sessions';
-import { sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
+import { bucketChats, foldTabsIntoChats } from '@/lib/sessions/chat-rollup';
+import { partitionListedChats } from '@/lib/sessions/inactive';
 
 type UnreadChat = NonNullable<ReturnType<typeof useNeedsReviewSessions>['data']>[number];
+type FoldedChat = ReturnType<typeof foldTabsIntoChats<UnreadChat>>[number];
 type ReviewAttention = NonNullable<RailResponse['resultReviewAttention']>[number];
 
 export interface AgentsTabWork {
@@ -16,9 +18,9 @@ export interface AgentsTabWork {
   agents: AgentAttentionItem[];
   /** Chats blocked on your answer or approval, newest first. */
   blocked: RailSession[];
-  /** Chats with output you haven't read, newest first, past the inactive line apart. */
-  unread: UnreadChat[];
-  unreadInactive: UnreadChat[];
+  /** Chats with output you haven't read, newest first, past the inactive line apart. A chat's tabs fold into one entry. */
+  unread: FoldedChat[];
+  unreadInactive: FoldedChat[];
   /** Chats with a turn running right now, newest first. */
   working: RailSession[];
   /** AI reviews that need your answer or failed, and ones still running. */
@@ -50,26 +52,30 @@ export interface AgentsTabWork {
  * under Unread instead, so each chat is in one place. Background tasks (a dev
  * server left running) aren't the agent working, so they stay out, as on the
  * header's Working pill.
+ *
+ * A chat is one entry however many tabs it has. A question or new reply in
+ * any of its tabs lists it under Unread rather than Working (chat-rollup.ts),
+ * and its row opens that tab.
  */
 export function useAgentsTabWork(): AgentsTabWork {
   const { data: rail } = useRailSessions();
   const { data: candidates } = useNeedsReviewSessions();
   const { streamingSessionIds, pendingInputSessionIds } = useWorkActivity();
-  const { partition } = useInactivity();
+  const { isInactive } = useInactivity();
   const { data: workspaces } = useWorkspaces({ status: 'active' });
 
   return useMemo(() => {
     const agents = agentAttentionItems(rail?.mainChats, workspaces, pendingInputSessionIds, streamingSessionIds);
-    const active = (rail?.sessions ?? []).filter((s) => s.status === 'active');
-    const blocked = sortSessionsHotnessDesc(active.filter((s) => pendingInputSessionIds.has(s.id)));
-    const working = sortSessionsHotnessDesc(
-      active.filter((s) => streamingSessionIds.has(s.id) && !pendingInputSessionIds.has(s.id)),
-    );
-    // In the server's order (newest activity first), which the rail's Unread keeps too.
-    const waiting = (candidates ?? []).filter(
+    const buckets = bucketChats(rail?.sessions ?? [], pendingInputSessionIds, streamingSessionIds);
+    const blocked = buckets.needsApproval.map(({ session }) => session);
+    const working = buckets.working.map(({ session }) => session);
+    // In the server's order (newest activity first), which the rail's Unread
+    // keeps too. A chat already under its question isn't listed twice.
+    const asking = new Set(blocked.map((s) => s.executionId));
+    const waiting = foldTabsIntoChats((candidates ?? []).filter(
       (s) => !pendingInputSessionIds.has(s.id) && !streamingSessionIds.has(s.id),
-    );
-    const { active: unread, inactive: unreadInactive } = partition(waiting);
+    )).filter((s) => !s.executionId || !asking.has(s.executionId));
+    const { active: unread, inactive: unreadInactive } = partitionListedChats(waiting, rail?.sessions ?? [], isInactive);
 
     const pending = new Set(rail?.pendingSessionIds ?? []);
     const reviews = rail?.resultReviewAttention ?? [];
@@ -94,5 +100,5 @@ export function useAgentsTabWork(): AgentsTabWork {
         working: working.length + reviewsWorking.length,
       },
     };
-  }, [rail, candidates, workspaces, streamingSessionIds, pendingInputSessionIds, partition]);
+  }, [rail, candidates, workspaces, streamingSessionIds, pendingInputSessionIds, isInactive]);
 }

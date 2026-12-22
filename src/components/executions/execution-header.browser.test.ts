@@ -21,6 +21,8 @@ interface Case {
   running?: boolean;
   background?: boolean;
   needsInput?: boolean;
+  /** The worktree couldn't be made: true of the whole chat, every tab. */
+  setupFailed?: boolean;
   started?: boolean;
   prs?: boolean;
   git?: 'behind' | 'dirty' | 'pr' | 'clean';
@@ -48,6 +50,7 @@ beforeAll(async () => {
       worktreePath: C.live ? '/repo' : '/worktree', branchName: C.live ? 'main' : 'exporter', prNumber: null,
       startedAt: at(-60), lastActivityAt: at(-4), lastOutcomeEventAt: at(-4), lastViewedAt: at(-1),
       execution: { label: ${JSON.stringify(TITLE)}, pinnedAt: null },
+      setupError: C.setupFailed ? 'Could not create the worktree' : null,
       startedBy: C.started ? { requestId: 'r', sessionId: 'parent', address: 'session:parent', kind: 'chat', label: 'Release checks', workspaceId: 'ws-2', workspaceName: 'App', requestStatus: 'completed' } : null,
     };
     const image = { fileName: 'agent-icon.png', originalName: 'icon.png', mimeType: 'image/png', size: 68, uploadedAt: at(-600) };
@@ -174,7 +177,7 @@ describe('the chat bar on a desktop', () => {
     } finally { await page.close(); }
   });
 
-  it('says what is happening, and nothing once the turn is over', async () => {
+  it('speaks for the whole chat, and leaves what one tab is doing to its tab', async () => {
     const status = async (c: Partial<Case>) => {
       const page = await open({ width: 1256, ...c });
       try {
@@ -183,17 +186,19 @@ describe('the chat bar on a desktop', () => {
       } finally { await page.close(); }
     };
     expect(await status({})).toBeNull();
-    expect(await status({ running: true })).toBe('Working');
-    expect(await status({ needsInput: true })).toBe('Needs input');
-    expect(await status({ background: true })).toBe('Background task running');
+    // The tab strip below says these, for the tab they belong to.
+    expect(await status({ running: true })).toBeNull();
+    expect(await status({ needsInput: true })).toBeNull();
+    expect(await status({ background: true })).toBeNull();
+    expect(await status({ setupFailed: true })).toBe('Setup failed');
   });
 
   it('folds the status to its dot rather than cutting its words', async () => {
-    for (const [c, whole] of [[{ width: 1256, background: true }, true], [{ width: 1000, ...BUSIEST }, false]] as [Case, boolean][]) {
+    for (const [c, whole] of [[{ width: 1256, setupFailed: true }, true], [{ width: 640, ...BUSIEST, setupFailed: true }, false]] as [Case, boolean][]) {
       const page = await open(c);
       try {
         const { words, box } = await page.locator('[data-slot="chat-bar"] [aria-label^="Status:"]').evaluate((el) => {
-          const range = document.createRange(); range.selectNodeContents([...el.querySelectorAll('span')].find((s) => s.textContent === 'Background task running')!);
+          const range = document.createRange(); range.selectNodeContents([...el.querySelectorAll('span')].find((s) => s.textContent === 'Setup failed')!);
           const w = range.getBoundingClientRect(); const b = el.getBoundingClientRect();
           return { words: { top: w.top, right: w.right }, box: { bottom: b.bottom, right: b.right } };
         });
@@ -256,6 +261,27 @@ describe('the chat bar on a desktop', () => {
 });
 
 describe('the chat bar on a phone or tablet', () => {
+  it('keeps what the chat is doing under the title on a phone, which has no tab strip', async () => {
+    const status = async (c: Partial<Case>) => {
+      const page = await open({ tier: 'phone', width: 393, ...c });
+      try {
+        const el = page.locator('[aria-label^="Status:"]').filter({ visible: true });
+        return await el.count() ? await el.innerText() : null;
+      } finally { await page.close(); }
+    };
+    expect(await status({})).toBeNull();
+    expect(await status({ running: true })).toBe('Working');
+    expect(await status({ needsInput: true })).toBe('Needs input');
+    expect(await status({ background: true })).toBe('Background task running');
+  });
+
+  it('leaves what one tab is doing to the tab strip on a tablet', async () => {
+    const page = await open({ tier: 'tablet', width: 768, running: true });
+    try {
+      expect(await page.locator('[aria-label^="Status:"]').filter({ visible: true }).count()).toBe(0);
+    } finally { await page.close(); }
+  });
+
   it.each([['phone', 393], ['tablet', 768]] as const)("shows the agent's image before the title (%s)", async (tier, width) => {
     const page = await open({ tier, width, picture: 'image' });
     try {

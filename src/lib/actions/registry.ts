@@ -80,7 +80,6 @@ import {
 	listNotes,
 	listNotificationChannels,
 	listOutgoingLinks,
-	listRailSessions,
 	listRuns,
 	listStream,
 	listTasks,
@@ -176,12 +175,13 @@ import { mondayOf } from '@/lib/calendar/dates';
 import { todayLocalDate } from '@/lib/deck/date';
 import { listResolvedReferenceFolders } from '@/lib/reference-folders/resolve';
 import { isReadOnly } from '@/lib/reference-folders/read-only';
-import { isSessionInactive, resolveInactiveAfterDays } from '@/lib/sessions/inactive';
+import { isChatInactive, resolveInactiveAfterDays } from '@/lib/sessions/inactive';
+import { rollUpChat } from '@/lib/sessions/chat-rollup';
+import { listRailChats } from '@/lib/sessions/rail-chats';
 import { SkillError } from '@/lib/skills/library';
 import { parseSkillRef, skillRef } from '@/lib/skills/locations';
 import { getSkillView, newSkill, skillsOverview } from '@/lib/skills/manage';
 import { createSkillShape, locationFrom, moveSkillShape, saveSkillShape } from '@/lib/skills/params';
-import { isSessionUnread } from '@/lib/utils/session-sort';
 import path from 'node:path';
 import { fetchLiveSignals, serverFetch, ServerResponseError } from './server-client';
 import { SESSION_CREDENTIAL_ENV, SESSION_CREDENTIAL_HEADER } from './session-credential';
@@ -2033,26 +2033,35 @@ const list_executions_action = defineAction({
   name: 'list_executions',
   description:
     'List active execution sessions across all workspaces with status flags: running (turn in ' +
-    'flight), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what ' +
-    'the rail\'s Unread section shows, minus currently-running sessions), inactive (no activity ' +
+    'flight, or a subagent it waits on still working), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what ' +
+    'the top bar\'s Unread shows, minus currently-running sessions), inactive (no activity ' +
     'for longer than the user\'s inactive threshold, so the rail folds it away; leave these out of ' +
     '"what needs my attention" unless the user asks about older work). The returned sessionId ' +
     'is the handle for get_session_messages, message_agent, and [[execution:SESSION_ID]] links. ' +
+    'An execution can have several open tabs. The flags cover all of them, and openSessionId is the ' +
+    'tab behind them, so read that one to see what is waiting. ' +
     'When available, resumeCommand is the provider CLI command for the external session id.',
   params: {},
   handler: async () => {
-    const rows = listRailSessions();
+    const { chats } = listRailChats(null, () => true, false);
     const live = await fetchLiveSignals();
+    const workingIds = new Set(live?.workingSessionIds);
+    const pendingIds = new Set(live?.pendingSessionIds);
+    const backgroundIds = new Set(live?.backgroundSessionIds);
     // The same rule the rail folds by (src/lib/sessions/inactive.ts).
     const inactiveAfterDays = resolveInactiveAfterDays(getUserState()?.executionInactiveAfterDays);
     const now = Date.now();
     return {
       /** False ⇒ the app server was unreachable: running/awaitingInput are unknown-but-idle. */
       live: live !== null,
-      executions: rows.map((r) => {
-        const running = live?.runningSessionIds.includes(r.id) ?? false;
+      executions: chats.map((r) => {
+        // Summed over the chat's tabs exactly as the app does
+        // (chat-rollup.ts), so the agent's answer to "what's unread?" is
+        // what the person sees.
+        const { dot, openTabId } = rollUpChat(r, pendingIds, workingIds);
         return {
           sessionId: r.id,
+          openSessionId: openTabId,
           executionId: r.executionId,
           externalSessionId: r.externalSessionId,
           harness: r.harness,
@@ -2063,20 +2072,10 @@ const list_executions_action = defineAction({
           prNumber: r.execution?.prNumber ?? null,
           startedAt: r.startedAt,
           lastActivityAt: r.lastOutcomeEventAt ?? r.startedAt,
-          running,
-          awaitingInput: live?.pendingSessionIds.includes(r.id) ?? false,
-          // Same derivation as the UI (isSessionUnread), same streaming
-          // overlay as the rail's Unread section: a mid-turn session is
-          // about to produce a fresh outcome, so it doesn't count as
-          // unread yet. Keeps the agent's answer to "what's unread?"
-          // identical to what the user sees in the rail.
-          unread: !running && isSessionUnread(r),
-          inactive: isSessionInactive(
-            r,
-            inactiveAfterDays,
-            now,
-            running || (live?.backgroundSessionIds.includes(r.id) ?? false),
-          ),
+          running: [r, ...(r.otherTabs ?? [])].some((tab) => workingIds.has(tab.id)),
+          awaitingInput: dot.isPending,
+          unread: dot.isUnread,
+          inactive: isChatInactive(r, inactiveAfterDays, now, (id) => workingIds.has(id) || backgroundIds.has(id)),
         };
       }),
     };
@@ -2117,7 +2116,7 @@ const get_session_messages_action = defineAction({
         resumeCommand: resumeCommandForHarness(session.harness, session.externalSessionId),
       },
       /** Null ⇒ server unreachable (live state unknown; nothing can be running while it is down). */
-      running: live ? live.runningSessionIds.includes(sessionId) : null,
+      running: live ? live.workingSessionIds.includes(sessionId) : null,
       awaitingInput: live ? live.pendingSessionIds.includes(sessionId) : pending !== null,
       /** What the session is blocked on, when derivable from the transcript. */
       pendingDetail: pending,

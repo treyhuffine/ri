@@ -1,6 +1,7 @@
 import { conversationViews } from '@/lib/sessions/view-state';
-import { currentPrivateMainChat, listAgentMainChats, listBackgroundTaskChats, listRailSessions, listWorkResultReviewAttentionSessions, runningTeamChatTurn, isTeamError } from '@/lib/db/queries';
+import { currentPrivateMainChat, listAgentMainChats, listBackgroundTaskChats, listWorkResultReviewAttentionSessions, runningTeamChatIds, isTeamError } from '@/lib/db/queries';
 import { continuesOnItsOwn } from '@/lib/sessions/continuing';
+import { listRailChats } from '@/lib/sessions/rail-chats';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 // Read running/pending state via a leaf snapshot module (globalThis-backed)
@@ -8,8 +9,6 @@ import { z as rpcZ } from 'zod/v4';
 // pending-input.ts drags in the full executor + @agentex/agent graph, which
 // Turbopack dev is extremely slow to compile — it made this route hang on
 // cold compile. The snapshot reads the same live state with no heavy imports.
-import { toRailSessionDTOs } from '@/lib/api/dto/rail-session';
-import { withStartedChats } from '@/lib/sessions/started-chats';
 import { listForSession } from '@/lib/executor/live-state';
 import { backgroundWork } from '@/lib/sessions/background-work';
 import {
@@ -55,12 +54,14 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
       try { sessionAuthority(key, chatId, 'read'); return true; }
       catch (error) { if (!isTeamError(error)) throw error; return false; }
     };
-    // Redacted to what the rail draws. See lib/api/dto/rail-session.ts.
-    const rows = withStartedChats(toRailSessionDTOs(conversationViews(key, listRailSessions().filter(session => visible(session.id)))));
+    // One row per chat with its other open tabs, redacted to what the rail
+    // draws. See lib/sessions/rail-chats.ts and lib/api/dto/rail-session.ts.
+    const { chats, ids: chatIds } = listRailChats(key, visible, !!authority);
     const mainRows = conversationViews(key, listAgentMainChats().filter(chat => visible(chat.id)));
-    const ids = new Set([...rows.map(session => session.id), ...mainRows.map(chat => chat.id)]);
+    const ids = new Set([...chatIds, ...mainRows.map(chat => chat.id)]);
     const pendingSessionIds = listSessionsWithPending().filter(id => !authority || ids.has(id));
-    const runningSessionIds = [...new Set([...listRunningSessions().filter(visible), ...(authority ? [...ids].filter(id => runningTeamChatTurn(id)) : [])])];
+    const teamRunning = authority ? runningTeamChatIds().filter(id => ids.has(id)) : [];
+    const runningSessionIds = [...new Set([...listRunningSessions().filter(visible), ...teamRunning])];
     const backgroundSessionIds = listBackgroundTaskSessions().filter(visible);
     // The counts and Working list share one read, including for remote tasks.
     const running = new Set(runningSessionIds);
@@ -74,8 +75,10 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
     }).filter(chat => chat.taskCount > 0);
     const pending = new Set(pendingSessionIds);
     // Board context uses live requests after the owning Home's visibility checks.
-    const sessions = rows.map(session => {
-      const request = pending.has(session.id) ? listForSession(session.id)[0] : undefined;
+    // A question in any of the chat's tabs is what the chat waits on.
+    const sessions = chats.map(session => {
+      const asking = [session, ...(session.otherTabs ?? [])].find(tab => pending.has(tab.id));
+      const request = asking ? listForSession(asking.id)[0] : undefined;
       return { ...session, ...(request ? { waitingOn: pendingSummary(request) } : {}) };
     });
     const mainChats: RailMainChat[] = mainRows.map((chat) => {

@@ -62,8 +62,14 @@ export function HistoryView() {
   const selecting = useWorkspaceSelection()?.selecting ?? false;
   const sessions = useMemo(() => {
     if (selecting) return rail?.sessions ?? [];
-    const live = new Map((rail?.sessions ?? []).map((s) => [s.id, s] as const));
-    return (data?.sessions ?? []).map((s) => live.get(s.id) ?? s);
+    // History already has a row for each tab. Overlay only that tab's
+    // receipt so a group here doesn't count the same reply twice.
+    const live = new Map<string, Partial<RailSession>>();
+    for (const { otherTabs, ...row } of rail?.sessions ?? []) {
+      live.set(row.id, row);
+      for (const tab of otherTabs ?? []) live.set(tab.id, tab);
+    }
+    return (data?.sessions ?? []).map(s => live.has(s.id) ? { ...s, ...live.get(s.id) } : s);
   }, [selecting, data?.sessions, rail?.sessions]);
   const loading = selecting ? !rail : isLoading && !data;
   const { openAgent, activeSessionId } = useDashboard();

@@ -164,6 +164,53 @@ describe('execution oversight actions', () => {
     expect(byId.get(readSession.id)?.unread).toBe(false);
   });
 
+  it('list_executions counts every open tab of a chat and names the one to read', async () => {
+    await resetDb();
+    const q = await import('@/lib/db/queries');
+    const list = await findAction('list_executions');
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const { wsId, session } = await seedExecutionSession();
+    q.updateChatSession(session.id, { lastActivityAt: ago(1), lastOutcomeEventAt: ago(5), lastViewedAt: ago(4) });
+    const tab = q.createChatSession({ workspaceId: wsId, executionId: session.executionId, type: 'execution', harness: 'claude', userId: 'local', startedAt: ago(3), lastOutcomeEventAt: ago(3) });
+
+    const read = async () => ((await list.handler(ctx, {} as never)) as { executions: Array<{ sessionId: string; openSessionId: string; unread: boolean }> }).executions;
+    const executions = await read();
+    expect(executions).toHaveLength(1);
+    expect(executions[0]).toMatchObject({ sessionId: session.id, openSessionId: tab.id, unread: true });
+    q.markSessionRead(tab.id);
+    expect((await read())[0]).toMatchObject({ openSessionId: session.id, unread: false });
+  });
+
+  it('counts a chat whose subagent still works as working, not unread, as the app does', async () => {
+    await resetDb();
+    const q = await import('@/lib/db/queries');
+    const list = await findAction('list_executions');
+    const messages = await findAction('get_session_messages');
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const { wsId, session } = await seedExecutionSession();
+    q.updateChatSession(session.id, { lastActivityAt: ago(1), lastOutcomeEventAt: ago(1), lastViewedAt: ago(9) });
+
+    // The server's own answer: no turn runs, but a subagent does.
+    const rail = { runningSessionIds: [], continuingSessionIds: [session.id], pendingSessionIds: [], backgroundSessionIds: [session.id] };
+    fs.mkdirSync(path.join(TEST_ROOT, '.config'), { recursive: true });
+    fs.writeFileSync(path.join(TEST_ROOT, '.config', 'config.json'), JSON.stringify({ localToken: 'test-token' }));
+    const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json(rail));
+    try {
+      const read = async () => ((await list.handler(ctx, {} as never)) as {
+        live: boolean;
+        executions: Array<{ openSessionId: string; running: boolean; unread: boolean }>;
+      });
+      expect(await read()).toMatchObject({ live: true, executions: [{ openSessionId: session.id, running: true, unread: false }] });
+      expect(await messages.handler(ctx, { sessionId: session.id } as never)).toMatchObject({ running: true });
+
+      // An older reply in another tab is the one to read, not the tab still working.
+      const reply = q.createChatSession({ workspaceId: wsId, executionId: session.executionId, type: 'execution', harness: 'claude', userId: 'local', startedAt: ago(5), lastOutcomeEventAt: ago(5) });
+      expect((await read()).executions).toMatchObject([{ openSessionId: reply.id, running: true, unread: true }]);
+    } finally {
+      fetched.mockRestore();
+    }
+  });
+
   it('list_executions flags inactive work by the user\'s threshold, the way the rail folds it', async () => {
     await resetDb();
     const q = await import('@/lib/db/queries');

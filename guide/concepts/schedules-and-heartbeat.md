@@ -25,6 +25,10 @@ Each schedule runs on the harness and model you pick in its form. That choice do
 
 To send one message to a chat at a set time, use [Send later](/docs/concepts/chats) in the chat itself. It arrives as your own message, with its files.
 
+### Where results go
+
+Open a schedule to see its **Recent runs**, newest first, each with a line on what it did. Click a run to open its chat. The chats a schedule starts don't count as unread or as waiting for your response, so a nightly schedule never leaves you a pile to read. If you write in one, its replies count from then on, like any chat's. To hear about results without looking, ask your main chat to watch for them, and the [heartbeat](/docs/concepts/schedules-and-heartbeat#heartbeat) tells you when one needs you.
+
 ### Schedule a chat to check back
 
 To have a chat come back on a schedule, write the message in that chat and choose **Send later**, then **Repeat**. A message like "Check on progress and keep going. When the work is done, pause this schedule." works well. The schedule shows in the chat's Up next, where you can pause it or change how often it goes, and here in Schedules with the rest. For a fresh chat on every run instead, create the schedule here. Your agents can set these up themselves too, when you ask them to check back later.

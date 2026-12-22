@@ -9,13 +9,13 @@ import { InlineAction } from '@/components/system/inline-action';
 import { MenuAction } from '@/components/system/menu-action';
 import { Sheet, SheetContent, SheetTitle } from '@/components/system/sheet';
 import { StatusBadge } from '@/components/system/status-badge';
-import { BACKGROUND_DOT, BACKGROUND_LABEL } from '@/components/workspaces/activity-style';
 import { useWorkNavigation } from '@/contexts/work-context';
 import { useCloseExecutionChat, useExecutionChats } from '@/hooks/use-execution';
 import { sessionsApi, type ExecutionChatHistoryEntry } from '@/lib/api/sessions';
 import { cn } from '@/lib/utils';
 import { isSessionUnread, latestActivityAt } from '@/lib/utils/session-sort';
 import { byTabOrder } from './execution-chat-tabs';
+import { TabActivityDot, useTabActivity } from './tab-activity';
 
 function formatWhen(iso: string | null): string {
   if (!iso) return '';
@@ -48,7 +48,7 @@ interface MobileChatSwitcherProps {
  * Phone header title and chat switcher, in place of the desktop tab strip so
  * the top of the screen stays one bar. Line one is the chat's title (the
  * same name the lists show), a count of its chats with a dot when another
- * one is unread or running, and a chevron. Tapping it opens a sheet with New
+ * one is waiting on you, unread or running, and a chevron. Tapping it opens a sheet with New
  * chat, the open tabs (each closable) and earlier chats. Line two leads with
  * the open tab's own name when several are open, since the title can't say
  * which one this is, and with the agent's name otherwise.
@@ -91,6 +91,8 @@ export function MobileChatSwitcher({
   const currentEntry = entries.find((s) => s.isCurrent);
   const openTabs = entries.filter((s) => s.status === 'active' || s.isCurrent).sort(byTabOrder);
   const archived = entries.filter((s) => !openTabs.some((t) => t.id === s.id));
+  const activityOf = useTabActivity();
+  const otherAsking = entries.some((s) => !s.isCurrent && activityOf(s) === 'asking');
   const otherUnread = entries.some((s) => !s.isCurrent && isSessionUnread(s));
   const otherRunning = entries.some((s) => !s.isCurrent && s.running);
   const totalCount = entries.length;
@@ -135,7 +137,9 @@ export function MobileChatSwitcher({
           {totalCount > 1 && (
             <StatusBadge size="count" className="inline-flex flex-shrink-0 items-center gap-1 tabular-nums">
               {totalCount}
-              {otherUnread ? (
+              {otherAsking ? (
+                <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-amber-500" />
+              ) : otherUnread ? (
                 <span aria-hidden className="size-1.5 rounded-full bg-primary" />
               ) : otherRunning ? (
                 <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-emerald-500" />
@@ -224,11 +228,7 @@ export function MobileChatSwitcher({
                             <span className={cn('truncate text-[14px] text-foreground', unread || entry.isCurrent ? 'font-semibold' : 'font-medium')}>
                               {label}
                             </span>
-                            {entry.running ? (
-                              <span aria-hidden className="size-1.5 flex-shrink-0 animate-pulse rounded-full bg-emerald-500" />
-                            ) : entry.background ? (
-                              <span aria-label={BACKGROUND_LABEL} className={cn('size-1.5 flex-shrink-0', BACKGROUND_DOT)} />
-                            ) : null}
+                            <TabActivityDot activity={activityOf(entry)} labelled className="size-1.5" />
                           </span>
                           <span className="text-[11.5px] text-muted-foreground">
                             {entry.isCurrent ? 'Current' : (

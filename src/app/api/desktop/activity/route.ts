@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isDesktopRequest } from '@/lib/integrations/desktop-oauth';
 import { isInstallationOwner } from '@/lib/service/owner-auth';
-import { listRailSessions } from '@/lib/db/queries';
 import { listRunningSessions, listSessionsWithPending } from '@/lib/executor/status-snapshot';
-import { classifySession } from '@/lib/sessions/classification';
+import { bucketChats } from '@/lib/sessions/chat-rollup';
 import { listContinuingSessions } from '@/lib/sessions/continuing';
-import { sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
-import { withStartedChats } from '@/lib/sessions/started-chats';
+import { listRailChats } from '@/lib/sessions/rail-chats';
 import {
   DESKTOP_ACTIVITY_TARGET_LIMIT, desktopActivityLabel,
   type DesktopActivityData, type DesktopActivityKind, type DesktopActivityTarget,
@@ -14,10 +12,11 @@ import {
 
 const json = (value: unknown, status = 200) => NextResponse.json(value, { status, headers: { 'Cache-Control': 'no-store' } });
 
-/** One row per active execution, exactly like the rail and Agents view.
- * A blocked turn counts once as needsInput, never as both running and input.
- * Provider background tasks alone are not running turns, except a subagent
- * the agent will report back on (sessions/continuing.ts), as in the rail. */
+/** One row per chat, summed over its tabs exactly like the rail and Agents
+ * view (sessions/chat-rollup.ts), opening the tab that needs you. A blocked
+ * turn counts once as needsInput, never as both running and input. Provider
+ * background tasks alone are not running turns, except a subagent the agent
+ * will report back on (sessions/continuing.ts), as in the rail. */
 export function GET(request: NextRequest) {
   if (!isDesktopRequest(request) || !isInstallationOwner(request)) return json({ error: 'Use the local owner desktop to view activity.' }, 403);
   try {
@@ -28,16 +27,14 @@ export function GET(request: NextRequest) {
     const targets: Record<DesktopActivityKind, DesktopActivityTarget[]> = { needsInput: [], unread: [], running: [] };
     // With where each came from, so a started chat whose answer went back
     // counts as it does in the rail (docs/started-chats.md).
-    for (const session of sortSessionsHotnessDesc(withStartedChats(listRailSessions()))) {
-      if (session.status !== 'active') continue;
-      const bucket = classifySession(session, pending, running);
-      const state: DesktopActivityKind | null = bucket === 'needsApproval' ? 'needsInput' : bucket === 'working' ? 'running' : bucket === 'unread' ? 'unread' : null;
-      if (!state) continue;
-      counts[state] += 1;
-      if (targets[state].length < DESKTOP_ACTIVITY_TARGET_LIMIT) targets[state].push({
-        sessionId: session.id, state,
+    const buckets = bucketChats(listRailChats(null, () => true, false).chats, pending, running);
+    const kinds: [DesktopActivityKind, keyof typeof buckets][] = [['needsInput', 'needsApproval'], ['unread', 'unread'], ['running', 'working']];
+    for (const [state, bucket] of kinds) {
+      counts[state] = buckets[bucket].length;
+      targets[state] = buckets[bucket].slice(0, DESKTOP_ACTIVITY_TARGET_LIMIT).map(({ session, openTabId }) => ({
+        sessionId: openTabId, state,
         label: desktopActivityLabel(session.execution?.label ?? session.label),
-      });
+      }));
     }
     const activity: DesktopActivityData = { ...counts, attention: counts.needsInput + counts.unread,
       targets: [...targets.needsInput, ...targets.unread, ...targets.running].slice(0, DESKTOP_ACTIVITY_TARGET_LIMIT) };

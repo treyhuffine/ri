@@ -27,6 +27,12 @@ interface SessionRowMenuProps {
    */
   isUnread: boolean;
   /**
+   * The tabs Mark as read clears. A row stands for its whole chat, so it's
+   * every tab with a reply you haven't read (chat-rollup.ts). Defaults to the
+   * row's own tab.
+   */
+  unreadTabIds?: readonly string[];
+  /**
    * Whether this row's execution is pinned to the rail's Pinned group.
    * Toggles the menu item between "Pin to top" and "Unpin". Omitted on
    * rows that can't be pinned (no execution) — the item is hidden then.
@@ -66,6 +72,7 @@ export function SessionRowMenu({
   executionId,
   workspaceId,
   isUnread,
+  unreadTabIds,
   isPinned,
   label,
   onOpenWorkspaceSettings,
@@ -109,7 +116,9 @@ export function SessionRowMenu({
         onClick={(e) => e.stopPropagation()}
       >
         {isUnread ? (
-          <MenuAction kind="menu" onSelect={() => markRead.mutate(sessionId)}>
+          <MenuAction kind="menu" onSelect={() => {
+            for (const id of unreadTabIds?.length ? unreadTabIds : [sessionId]) markRead.mutate(id);
+          }}>
             <Eye size={12} /> Mark as read
           </MenuAction>
         ) : (

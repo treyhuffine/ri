@@ -64,6 +64,37 @@ export function isSessionInactive(
   return now - sessionHotnessKey(session) > afterDays * DAY_MS;
 }
 
+/**
+ * Whether a whole chat is idle: every one of its open tabs is. A row stands
+ * for its most recently active tab, so reading that one alone would fold a
+ * chat away while another of its tabs still works.
+ */
+export function isChatInactive<T extends ActivityStamped & { id: string }>(
+  chat: T & { otherTabs?: readonly (ActivityStamped & { id: string })[] | null },
+  afterDays: number | null,
+  now: number,
+  isLive: (tabId: string) => boolean,
+): boolean {
+  return [chat, ...(chat.otherTabs ?? [])].every((tab) => isSessionInactive(tab, afterDays, now, isLive(tab.id)));
+}
+
+/**
+ * Chats built from a list of tabs (`foldTabsIntoChats`), which holds only the
+ * tabs that list wants, split by the whole chat: `rows` is the rail's, with
+ * every open tab. A chat the rail doesn't have goes by its listed tabs.
+ */
+export function partitionListedChats<T extends { executionId: string | null }, R extends { executionId: string | null }>(
+  chats: readonly T[],
+  rows: readonly R[],
+  isInactive: (chat: T | R) => boolean,
+): { active: T[]; inactive: T[] } {
+  const rowOf = new Map(rows.flatMap((row) => row.executionId ? [[row.executionId, row] as const] : []));
+  return partitionInactive(chats, (chat) => {
+    const row = chat.executionId ? rowOf.get(chat.executionId) : undefined;
+    return isInactive(chat) && (!row || isInactive(row));
+  });
+}
+
 /** Split a list, keeping each half in its original order. */
 export function partitionInactive<T>(items: readonly T[], isInactive: (item: T) => boolean): { active: T[]; inactive: T[] } {
   const active: T[] = [];
