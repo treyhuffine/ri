@@ -96,11 +96,11 @@ const MINUTE = 60_000;
 export const FAILURE_WAIT_MS = 5 * MINUTE;
 /** How long a commit can miss its checks before the person hears that. */
 export const OVERDUE_MS = 15 * MINUTE;
-/** How long checks can run with nothing changing before the person hears that. */
+/** How long the same checks can run before the person hears that. */
 export const SLOW_MS = 120 * MINUTE;
 /** After the agent's turn ends, how long GitHub gets to show what it did. */
 export const SETTLE_MS = 30_000;
-/** The same, while a command the agent started still runs. */
+/** The same, while a command the agent started still runs, or until GitHub says again whether it merges. */
 export const LEFT_RUNNING_MS = 15 * MINUTE;
 /** A message goes to the agent this soon after the read behind it, or not at all. */
 export const FRESH_MS = MINUTE;
@@ -173,8 +173,12 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   const { failedAt, ...reading } = readStage(pull, state, same ? before.reading : null, now);
   state.failedAt = failedAt;
   state.reading = reading;
-  if (before && before.reading.key === reading.key) { state.readingAt = before.readingAt; state.idleAt = before.idleAt; }
   const { key, stage } = reading;
+  const unchanged = before?.reading.key === key;
+  if (unchanged) state.idleAt = before.idleAt;
+  // While it waits, a different set of checks running means it's moving along, so a long wait only counts from there.
+  if (unchanged && (stage !== 'waiting' || [...before.reading.names].sort().join() === [...reading.names].sort().join())) state.readingAt = before.readingAt;
+  else state.told = state.told.filter(told => !told.startsWith('waiting:'));
 
   let drop: string | null = null;
   if (state.wake && state.wake.key !== key) {
@@ -199,7 +203,8 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   // A turn just ended, and it may have dealt with this.
   if (has || before?.owed && facts.chat !== 'busy') {
     state.idleAt ??= iso(now);
-    if (rechecking(pull) && stage !== 'failed' || now - Date.parse(state.idleAt) < (has && facts.chat === 'left_running' ? LEFT_RUNNING_MS : SETTLE_MS)) { state.owed = !has; return answer(null); }
+    const long = has && facts.chat === 'left_running' || rechecking(pull) && stage !== 'failed';
+    if (now - Date.parse(state.idleAt) < (long ? LEFT_RUNNING_MS : SETTLE_MS)) { state.owed = !has; return answer(null); }
     state.wake = null;
   }
   // Never left waiting in a busy chat, where it could go stale: the next read
@@ -248,7 +253,8 @@ export function stopped(before: WatchState): WatchState {
 
 /** Ri left this with the person, so the watch does nothing more about it until something changes or they ask again. */
 export function leftWithPerson({ reading, told, stopped }: WatchState): boolean {
-  return told.includes(reading.key) || !!stopped;
+  // A Stop stands while checks run again. A new failure after it is the agent's.
+  return told.includes(reading.key) || !!stopped && (reading.stage === 'waiting' || stopped === reading.key);
 }
 
 /**

@@ -129,6 +129,12 @@ describe('while GitHub works out again whether it merges', () => {
     for (let i = 0; i < 3; i++) expect(watch.later(SETTLE_MS).see(recheck(pull())).act).toBeNull();
     expect(watch.see(pull()).act).toEqual({ do: 'wake', again: true });
   });
+  it('but never waits on that answer forever', () => {
+    const watch = play('merged', false);
+    watch.see(pull());
+    const acts = Array.from({ length: 200 }, () => watch.later(SETTLE_MS).see(recheck(pull())).act).filter(Boolean);
+    expect(acts).toEqual([{ do: 'wake', again: true }, { do: 'tell', why: 'stuck' }]);
+  });
 });
 
 it('says once that checks are still unfinished after a long time, and keeps watching', () => {
@@ -138,7 +144,19 @@ it('says once that checks are still unfinished after a long time, and keeps watc
   expect(watch.later(SLOW_MS - 1).see(slow).act).toBeNull();
   expect(watch.later(1).see(slow)).toMatchObject({ act: { do: 'tell', why: 'slow' }, state: { reading: { stage: 'waiting', names: ['e2e'] } } });
   expect(watch.later(86_400_000).see(slow).act).toBeNull();
+  // It runs again on the same commit, and hangs again.
+  expect(watch.see(pull({ checks: [check('test', 'passed'), check('e2e', 'failed')] })).act).toEqual({ do: 'wake', again: false });
+  expect(watch.see(slow).act).toBeNull();
+  expect(watch.later(SLOW_MS).see(slow).act).toEqual({ do: 'tell', why: 'slow' });
   expect(watch.see(pull()).act).toEqual({ do: 'end', outcome: 'ready' });
+});
+it('says nothing about a long pipeline that keeps moving', () => {
+  const watch = play('ready', false);
+  for (const running of ['build', 'integration', 'e2e', 'deploy preview']) {
+    const p = pull({ checks: [check('lint', 'passed'), check(running, 'pending')] });
+    watch.see(p);
+    expect(watch.later(SLOW_MS - 1).see(p).act).toBeNull();
+  }
 });
 
 it('gives a new commit its own time to report checks', () => {
@@ -257,6 +275,15 @@ describe('giving the agent work', () => {
     // They merged it themselves before the next read: that's the only news.
     watch.state = { ...watch.state, told: [] };
     expect(watch.see(pull({}, { state: 'MERGED' })).act).toEqual({ do: 'end', outcome: 'merged' });
+  });
+  it('is watching again once a new failure came after a Stop', () => {
+    const watch = play('ready', true);
+    watch.see(FAILING);
+    watch.state = stopped(watch.state);
+    expect(leftWithPerson(watch.state)).toBe(true);
+    expect(watch.see(pull({ checks: [check('test', 'failed', { id: 'test-2' })] })).act).toEqual({ do: 'wake', again: false });
+    // So the agent repeating its request finds this watch, not a new one.
+    expect(leftWithPerson(watch.state)).toBe(false);
   });
   it('counts a check that ran again and failed again as news', () => {
     const watch = play('ready', true);
@@ -442,7 +469,7 @@ describe('in any order', () => {
       return pull({ checks: [check('test', world.test, { id: `t${world.ids.test}` }), check('lint', world.lint, { id: `l${world.ids.lint}` })], holds: world.held ? ['CI'] : [],
         mergeState: world.recheck ? 'UNKNOWN' : world.review ? 'BLOCKED' : red ? 'UNSTABLE' : 'CLEAN' }, { headSha: String(head).padStart(40, '0'), state: world.state, decision: world.review ? 'review_required' : null });
     };
-    const green = () => world.test === 'passed' && world.lint === 'passed' && !world.held && !world.review && !world.recheck && world.state === 'OPEN';
+    const green = () => world.test === 'passed' && world.lint === 'passed' && !world.held && !world.review && world.state === 'OPEN';
     let state: WatchState | null = null;
     let ended: string | null = null;
     interface Mail { head: number; key: string; at: number }
@@ -469,7 +496,7 @@ describe('in any order', () => {
       const key = state.reading.key;
       if (decision.act?.do === 'end') {
         ended = decision.act.outcome;
-        if (ended === 'ready') expect(green()).toBe(true);
+        if (ended === 'ready') expect(green() && !world.recheck).toBe(true);
         if (ended === 'merged') expect(world.state).toBe('MERGED');
         mail = null;
       } else if (decision.act?.do === 'tell') {

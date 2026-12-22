@@ -490,10 +490,10 @@ export function isUnacceptedCoordinationRun(runId: string): boolean {
   return inputs.length > 0 && inputs.every(input => input.status === 'delivered');
 }
 
-/** Everything the run was to bring was taken back before a harness had it. */
+/** Everything the run was to bring was taken back before a harness had it. Another computer can have started it just before that. */
 export function isWithdrawnRun(runId: string): boolean {
   const inputs = coordinationDeliveriesForRun(runId);
-  return inputs.length > 0 && inputs.every(input => input.status === 'cancelled' && input.payload.pullWatch);
+  return inputs.length > 0 && inputs.every(input => input.status === 'cancelled' && input.payload.pullWatch && getSendForEvent(input.eventId)?.state !== 'delivered');
 }
 
 /** The run is the agent's turn on a message from a pull request watch, and that watch tells the person how it turns out. One that was called off doesn't. */

@@ -683,6 +683,15 @@ describe('sharing the chat with the agent and the person', () => {
     await pass(30 * MINUTE); await pass(SETTLE_MS);
     expect(turns).toHaveLength(1);
   });
+  it('waits until the time the person picked when the provider gave no reset', async () => {
+    await watch('merged');
+    const failure = say('You’ve hit your limit');
+    q.setChatLimitState(chat, { eventId: failure.id, resetAt: null, limit: null, stops: 1, at: new Date(now).toISOString() });
+    q.addQueuedMessage({ id: '01a29b39-0000-7000-8000-000000000003', chatSessionId: chat, content: 'Continue where you left off.', automatic: false, limitEventId: failure.id, sendAt: new Date(now + 120 * MINUTE).toISOString() });
+    set(pull());
+    for (let i = 0; i < 5; i++) await pass(20 * MINUTE);
+    expect([turns, notes()]).toEqual([[], []]);
+  });
   it('keeps going when a turn ends because the person sent something, not because they stopped it', async () => {
     const devices = await import('@/lib/executor/devices');
     const real = devices.harnessCapabilitiesOn;
@@ -753,6 +762,20 @@ describe('a chat on another computer', () => {
     inTransaction(after => settleUndelivered(q.ackWorkerCommand(deviceId, id, { state: 'failed', error: 'refused' })!, after));
     expect(chatRuns().map(run => run.status)).toEqual(['cancelled']);
     expect(await pings()).toEqual([]);
+  });
+  it('one that ran there after all and failed still counts as failed', async () => {
+    const { id } = command()!;
+    const { getRawDb } = await import('@/lib/db');
+    // It started just before its connection dropped, so Ri took the message back without knowing.
+    getRawDb().prepare(`UPDATE worker_commands SET state = 'sent' WHERE id = ?`).run(id);
+    set(pull({ checks: [check('test', 'pending', 'test-2')] }, { headSha: 'c'.repeat(40) }));
+    vi.setSystemTime(now += MINUTE);
+    await (await import('./service')).sweepPullWatches();
+    expect(q.getAgentDelivery(q.agentDeliveryForEvent(messages()[0].id)!.id)?.status).toBe('cancelled');
+    getRawDb().prepare(`UPDATE worker_commands SET state = 'delivered' WHERE id = ?`).run(id);
+    const { finishRun } = await import('@/lib/runs/finish');
+    finishRun(chatRuns()[0].id, { ok: false, errorCode: 'agent_error', errorMessage: 'It crashed.' });
+    expect(chatRuns().map(run => run.status)).toEqual(['failed']);
   });
 });
 

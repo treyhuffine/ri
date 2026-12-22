@@ -20,6 +20,7 @@ import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
 import { publishChatEvent, publishSessionLifecycle } from '@/lib/realtime/bus';
 import { backgroundWork } from '@/lib/sessions/background-work';
+import { limitWaitUntil } from '@/lib/sessions/chat-limit';
 import { limitResumeAt } from '@/lib/sessions/queue-view';
 import { isDeviceConnected } from '@/lib/workers/hub';
 import { GithubError } from '../review/github';
@@ -41,8 +42,9 @@ const state = processState('github.pull-watches', () => ({ timer: null as Return
 function busy(sessionId: string): boolean {
   if (isRunning(sessionId) || backgroundWork(sessionId).subagents > 0 || q.hasPendingCoordinationSend(sessionId)) return true;
   if (q.getChatSession(sessionId)?.coordinationHeldAt) return true;
+  // The reset itself, since the person can move the message that waits for it. Without one, the time they picked is all there is.
   const limit = q.getChatLimitState(sessionId);
-  const resumes = limit && limitResumeAt(limit);
+  const resumes = limit && (limitResumeAt(limit) ?? limitWaitUntil(sessionId));
   if (resumes && Date.parse(resumes) > Date.now()) return true;
   const placement = q.chatPlacement(sessionId);
   return !!placement && !placement.isHome && !isDeviceConnected(placement.deviceId);
