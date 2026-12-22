@@ -64,7 +64,7 @@ import { isDeviceConnected, wakeDevice } from '@/lib/workers/hub';
 import { awaitWorkerCommand, CommandFailedError } from '@/lib/workers/await-command';
 import { publishTransfer } from '@/lib/realtime/bus';
 import { doesntRunAgents, runOnFor } from '@/lib/setups/run-on';
-import { CheckpointError, saveCheckpoint, worktreeAtCheckpoint, type SavedCheckpoint } from './git-checkpoint';
+import { CheckpointError, folderToReturnTo, saveCheckpoint, worktreeAtCheckpoint, type SavedCheckpoint } from './git-checkpoint';
 import { composeHandoff, deterministicHandoff, summaryPrompt, type HandoffInput } from './handoff';
 import { transferView, type TransferView } from './view';
 import { busyWith, drainSends } from './moving';
@@ -306,6 +306,7 @@ async function saveOnSource(transfer: ExecutionTransferRecord, actor?: WorkerCom
       message,
       includeUntracked: transfer.includeUntracked,
       filesToCopy: workspace.filesToCopy ?? [],
+      baseBranch: workspace.baseBranch,
       transferId: transfer.id,
     };
     const command = queueOn(transfer.fromDeviceId, 'git', payload, transfer, transfer.fromGeneration, null, actor);
@@ -319,7 +320,7 @@ async function saveOnSource(transfer: ExecutionTransferRecord, actor?: WorkerCom
   const worktree = placementOf(execution.id)?.worktreePath ?? execution.worktreePath;
   if (!worktree || !fs.existsSync(worktree)) throw new StepFailed(`Its worktree isn't on ${from}.`);
   try {
-    return await saveCheckpoint({ worktree, message, includeUntracked: transfer.includeUntracked, filesToCopy: workspace.filesToCopy ?? [] });
+    return await saveCheckpoint({ worktree, message, includeUntracked: transfer.includeUntracked, filesToCopy: workspace.filesToCopy ?? [], baseBranch: workspace.baseBranch });
   } catch (err) {
     throw (err instanceof CheckpointError ? rejected(err.code) : null) ?? err;
   }
@@ -354,11 +355,12 @@ async function prepareDestination(
       prNumber: null,
       live: false,
       transfer: { id: transfer.id, checkpoint: { remote: checkpoint.remote, branch: checkpoint.branch, sha: checkpoint.sha } },
+      folder: previousWorktreeOn(execution.id, transfer.toDeviceId),
     };
     const command = queueOn(transfer.toDeviceId, 'prepare', payload, transfer, generation, chatSessionId, actor);
     const prepared = (await awaitCommand(command.id, STEP_TIMEOUTS_MS.prepare, `Setting up ${to}`)) as PrepareResult;
     updateTransfer(transfer.id, { targetWorktreePath: prepared.worktreePath });
-    if (setup) {
+    if (setup && !prepared.returned) {
       const script: SetupScriptPayload & { transferId: string } = {
         script: 'setup',
         workspaceId: workspace.id,
@@ -378,11 +380,13 @@ async function prepareDestination(
   const repo = homeAgentFolder(workspace.id);
   if (!repo || !fs.existsSync(/* turbopackIgnore: true */ repo)) throw new StepFailed(`${workspace.name}'s folder isn't on ${to}.`);
   const before = previousWorktreeOn(execution.id, transfer.toDeviceId);
-  const earlier = before && before !== repo ? before : null;
+  const returning = await folderToReturnTo(before, repo, checkpoint.branch);
+  const earlier = returning ?? (before && before !== repo ? before : null);
   const { buildWorktreeLeaf, runWorktreeScript } = await import('@/lib/workspaces/index');
   const target = earlier ?? path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(workspace), buildWorktreeLeaf(workspace.slug, chatSessionId));
   const made = await worktreeAtCheckpoint({ repo, path: target, checkpoint });
   updateTransfer(transfer.id, { targetWorktreePath: made.path });
+  if (returning) return made.path;
   const { copyFilesToWorktree } = await import('@/lib/workspaces/files-to-copy');
   await copyFilesToWorktree(repo, made.path, workspace.filesToCopy ?? []);
   if (setup) {
