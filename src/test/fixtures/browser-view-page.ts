@@ -1,0 +1,130 @@
+/**
+ * The Browser view as a person has it: the real component in one real browser,
+ * showing another, through the real socket and with the delay of a real network.
+ */
+import fs from 'node:fs';
+import http from 'node:http';
+import net, { type AddressInfo } from 'node:net';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { build } from 'esbuild';
+import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
+import { nodeHTTPRequestHandler } from '@trpc/server/adapters/node-http';
+import { writeAuthConfig } from '@/lib/auth/config-file';
+import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
+import { forgetSession, getActivePage, getSession } from '@/lib/browser/runtime';
+import { closeBrowser } from '@/lib/browser/session';
+import { browserViewRouter } from '@/lib/browser/viewer-router';
+import { router, viewerProcedure } from '@/lib/trpc/init';
+import { createWebSocketContext } from '@/lib/trpc/ws-auth';
+import { createWebSocketServer } from '@/lib/trpc/ws-server';
+import { testTimeouts } from './browser-timeouts';
+import { createTestHome, type TestHome } from './home';
+
+const APP = `
+  import React from 'react';
+  import {createRoot} from 'react-dom/client';
+  import {QueryClientProvider} from '@tanstack/react-query';
+  import {getQueryClient} from './src/lib/query/client';
+  import {TipProvider} from './src/components/ui/tip';
+  import {Toaster} from './src/components/ui/sonner';
+  import {BrowserView} from './src/components/browser/browser-view';
+  const params = new URLSearchParams(location.search);
+  document.documentElement.classList.toggle('dark', params.has('dark'));
+  createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={getQueryClient()}><TipProvider>
+    <main style={{height:'100dvh'}}><BrowserView profile={params.get('profile') ?? undefined} workspaceId={params.get('agent') ?? undefined} /></main><Toaster />
+  </TipProvider></QueryClientProvider></React.StrictMode>);
+`;
+
+export interface BrowserViewPage {
+  home: TestHome;
+  /** Open the view, on a computer or on a phone. */
+  open: (options?: { profile?: string; agent?: string; dark?: boolean; path?: string } & BrowserContextOptions) => Promise<Page>;
+  /** The page the view is showing, in the browser it's really in. */
+  remote: (profile: string) => Promise<Page>;
+  /** What the view's own page complained about. */
+  complaints: string[];
+  /** Drop every connection, as a phone losing its signal does. */
+  drop: () => void;
+  close: () => Promise<void>;
+}
+
+/** Everything through it arrives `ms` later, in order. */
+function slowNetwork(port: number, ms: number) {
+  const sockets = new Set<net.Socket>();
+  const server = net.createServer(client => {
+    const upstream = net.connect(port, '127.0.0.1');
+    for (const [from, to] of [[client, upstream], [upstream, client]] as const) {
+      sockets.add(from);
+      from.setNoDelay(true);
+      from.on('data', chunk => { setTimeout(() => { if (!to.destroyed) to.write(chunk); }, ms); });
+      from.on('close', () => { sockets.delete(from); setTimeout(() => to.destroy(), ms); });
+      from.on('error', () => {});
+    }
+  });
+  return { server, drop: () => { for (const socket of sockets) socket.destroy(); } };
+}
+
+export async function startBrowserViewPage(executablePath: string, { delayMs = 0 } = {}): Promise<BrowserViewPage> {
+  const home = await createTestHome({ prefix: 'ri-browser-ui-' });
+  const identity = await import('@/lib/home/identity');
+  identity.resetHomeIdentityCache();
+  identity.ensureHomeIdentity();
+  const token = (await import('@/lib/auth/bootstrap')).ensureLocalToken().plaintext;
+  writeAuthConfig({ browserEnabled: true, browserHeadlessDefault: true, browserIdleCloseMs: 0, browserChromiumPath: executablePath });
+
+  const [bundle, css] = await Promise.all([
+    build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: APP }, bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', define: { 'process.env': '{"NODE_ENV":"development"}' }, loader: { '.css': 'empty' } }),
+    (async () => {
+      const require = createRequire(import.meta.url);
+      const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
+      const file = path.resolve('src/app/globals.css');
+      return (await postcss([require('@tailwindcss/postcss')({ base: process.cwd() })]).process(fs.readFileSync(file, 'utf8'), { from: file })).css as string;
+    })(),
+  ]);
+
+  const app = router({ browserView: browserViewRouter, transport: router({ capabilities: viewerProcedure.query(() => ({ websocket: true })), ping: viewerProcedure.query(() => ({ now: Date.now() })) }) });
+  const runtime = createWebSocketServer(app);
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url!, `http://${req.headers.host}`);
+    if (url.pathname.startsWith('/api/trpc/')) {
+      return void nodeHTTPRequestHandler({ req, res, path: url.pathname.replace('/api/trpc/', ''), router: app, createContext: () => createWebSocketContext(new Request(url, { headers: req.headers as Record<string, string> }), null) });
+    }
+    const [type, body] = url.pathname === '/bundle.js' ? ['text/javascript', bundle.outputFiles[0].text] : url.pathname === '/style.css' ? ['text/css', css]
+      : ['text/html', '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Browser</title><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"></head><body><div id="root"></div><script src="/bundle.js"></script></body></html>'];
+    res.writeHead(url.pathname.startsWith('/api/') ? 404 : 200, { 'content-type': `${type}; charset=utf-8` }).end(body);
+  });
+  server.on('upgrade', (req, socket, head) => runtime.upgrade(req, socket, head));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const network = slowNetwork((server.address() as AddressInfo).port, delayMs);
+  await new Promise<void>(resolve => network.server.listen(0, '127.0.0.1', resolve));
+  const address = `http://127.0.0.1:${(network.server.address() as AddressInfo).port}`;
+
+  const browser = await chromium.launch({ headless: true, executablePath });
+  const profiles = new Set<string>();
+  const complaints: string[] = [];
+  return {
+    home, complaints, drop: network.drop,
+    async open({ profile, agent, dark, ...context } = {}) {
+      const page = testTimeouts(await (await browser.newContext({ viewport: { width: 960, height: 700 }, ...context })).newPage(), 12_000);
+      await page.context().addCookies([{ name: SESSION_COOKIE_NAME, value: token, url: address }]);
+      page.on('console', message => { if (message.type() === 'error') complaints.push(message.text()); });
+      page.on('pageerror', error => complaints.push(String(error)));
+      if (profile) profiles.add(profile);
+      if (agent) profiles.add(`ws-${agent}`);
+      await page.goto(`${address}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }) })}`);
+      return page;
+    },
+    async remote(profile) { return getActivePage(await getSession({ profile })); },
+    async close() {
+      await browser.close();
+      await runtime.close();
+      network.drop();
+      server.closeAllConnections();
+      await Promise.all([new Promise(resolve => network.server.close(resolve)), new Promise(resolve => server.close(resolve))]);
+      for (const profile of profiles) { await closeBrowser(profile).catch(() => {}); forgetSession(profile); }
+      identity.resetHomeIdentityCache();
+      await home.cleanup();
+    },
+  };
+}

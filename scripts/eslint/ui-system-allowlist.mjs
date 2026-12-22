@@ -669,5 +669,27 @@ export const uiSystemAllowlist = [
     "maxMatches": 1,
     "category": "transport",
     "reason": "Native file/hidden form transport, not a product text field."
+  },
+  {
+    "id": "browser-address-AddressField-input-53",
+    "file": "src/components/browser/browser-address.tsx",
+    "owner": "AddressField",
+    "elements": [
+      "input"
+    ],
+    "maxMatches": 1,
+    "category": "completion",
+    "reason": "The address bar draws its own capsule and owns its suggestion list, like a search field."
+  },
+  {
+    "id": "browser-page-BrowserPage-textarea-54",
+    "file": "src/components/browser/browser-page.tsx",
+    "owner": "BrowserPage",
+    "elements": [
+      "textarea"
+    ],
+    "maxMatches": 1,
+    "category": "transport",
+    "reason": "An unseen field that takes keys, composed text and pastes for the streamed page, as the terminal's does."
   }
 ];

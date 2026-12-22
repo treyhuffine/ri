@@ -1,0 +1,218 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  AGENT_ACTIVE_MS, askPerson, assertAgentMayRead, browserControl, dismissBrowserRequest, endAgentTurns, handBackBrowser, HOLD_IDLE_MS,
+  personInput, PERSON_QUIET_MS, setBrowserHandBack, takeBrowser, TURN_WAIT_MS, untilTaken, watchBrowserControl, withAgentTurn,
+  type AgentTurn, type BrowserCaller,
+} from './control';
+
+vi.mock('./config', async (original) => ({ ...await original<typeof import('./config')>(), isBrowserEnabled: () => true }));
+
+const planning: BrowserCaller = { chat: 'chat-1', name: 'Planning' };
+const research: BrowserCaller = { chat: 'chat-2', name: 'Research' };
+const told = vi.fn();
+let profile = '';
+let count = 0;
+
+/** A step that's still running, and how to finish it. */
+function longStep(caller = planning) {
+  let finish!: (value: string) => void;
+  let turn!: AgentTurn;
+  const work = new Promise<string>(resolve => { finish = resolve; });
+  const result = withAgentTurn(profile, caller, (t) => { turn = t; return work; });
+  return { result, finish, turn: () => turn };
+}
+const settle = () => vi.advanceTimersByTimeAsync(0);
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: new Date('2026-12-21T09:00:00Z') });
+  profile = `test-${++count}`;
+  told.mockClear();
+  setBrowserHandBack(told);
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe('sharing a page', () => {
+  it('lets the person click and type while no agent is using it', () => {
+    expect(browserControl(profile)).toEqual({ state: 'free', name: null, reason: null, waiting: false });
+    expect(personInput(profile)).toBe(true);
+    expect(browserControl(profile).state).toBe('free');
+  });
+
+  it('makes the person a watcher while an agent works, between its steps too', async () => {
+    const step = longStep();
+    await settle();
+    expect(browserControl(profile)).toMatchObject({ state: 'agent', name: 'Planning' });
+    expect(personInput(profile)).toBe(false);
+    step.finish('done');
+    await expect(step.result).resolves.toBe('done');
+    // It's thinking about its next step.
+    expect(browserControl(profile).state).toBe('agent');
+    expect(personInput(profile)).toBe(false);
+    await vi.advanceTimersByTimeAsync(AGENT_ACTIVE_MS + 10);
+    expect(browserControl(profile).state).toBe('free');
+    expect(personInput(profile)).toBe(true);
+  });
+
+  it('runs agent calls one at a time, in order', async () => {
+    const order: string[] = [];
+    const first = longStep();
+    const second = withAgentTurn(profile, research, async () => { order.push('second'); });
+    await settle();
+    expect(order).toEqual([]);
+    order.push('first');
+    first.finish('');
+    await Promise.all([first.result, second]);
+    expect(order).toEqual(['first', 'second']);
+  });
+
+  it('waits for someone clicking around to pause', async () => {
+    personInput(profile);
+    const ran = vi.fn(async () => 'ok');
+    const result = withAgentTurn(profile, planning, ran);
+    await vi.advanceTimersByTimeAsync(PERSON_QUIET_MS - 1_000);
+    expect(ran).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_500);
+    await expect(result).resolves.toBe('ok');
+  });
+
+  it('leaves the page to someone who keeps going, and comes back when they stop', async () => {
+    personInput(profile);
+    const result = withAgentTurn(profile, planning, async () => 'ok');
+    const refused = expect(result).rejects.toMatchObject({ code: 'conflict', message: expect.stringContaining('A person is using') });
+    for (let passed = 0; passed < TURN_WAIT_MS; passed += 2_000) { personInput(profile); await vi.advanceTimersByTimeAsync(2_000); }
+    await refused;
+    expect(browserControl(profile)).toMatchObject({ state: 'person', name: 'Planning', waiting: true });
+    await vi.advanceTimersByTimeAsync(HOLD_IDLE_MS + 10);
+    expect(browserControl(profile).state).toBe('free');
+    expect(told).toHaveBeenCalledExactlyOnceWith('chat-1', 'idle', null);
+  });
+});
+
+describe('taking over', () => {
+  it('stops the running step at its next safe point and says how far it got', async () => {
+    const step = longStep();
+    await settle();
+    const waited = withAgentTurn(profile, research, async () => 'never');
+    const refused = expect(waited).rejects.toMatchObject({ code: 'conflict' });
+    takeBrowser(profile);
+    expect(browserControl(profile).state).toBe('taking');
+    expect(step.turn().signal.aborted).toBe(true);
+    const race = untilTaken(step.turn(), new Promise(() => {}), '2 of 5 steps ran first.');
+    await expect(race).rejects.toMatchObject({ code: 'conflict', message: 'A person took over the browser. 2 of 5 steps ran first.' });
+    step.finish('stopped');
+    await step.result;
+    await refused;
+    expect(browserControl(profile)).toMatchObject({ state: 'person', waiting: true });
+  });
+
+  it('keeps agents from reading or acting until it is handed back, then tells the ones that tried', async () => {
+    takeBrowser(profile);
+    expect(browserControl(profile)).toMatchObject({ state: 'person', waiting: false });
+    expect(() => assertAgentMayRead(profile, planning)).toThrow('A person is using this browser');
+    await expect(withAgentTurn(profile, research, async () => 'no')).rejects.toMatchObject({ code: 'conflict' });
+    handBackBrowser(profile);
+    expect(told.mock.calls).toEqual([['chat-1', 'done', null], ['chat-2', 'done', null]]);
+    expect(browserControl(profile).state).toBe('free');
+    expect(() => assertAgentMayRead(profile, planning)).not.toThrow();
+    await expect(withAgentTurn(profile, planning, async () => 'yes')).resolves.toBe('yes');
+  });
+
+  it('ends by itself when they walk away, and not while they carry on', async () => {
+    takeBrowser(profile);
+    await vi.advanceTimersByTimeAsync(HOLD_IDLE_MS - 1_000);
+    personInput(profile);
+    await vi.advanceTimersByTimeAsync(HOLD_IDLE_MS - 1_000);
+    expect(browserControl(profile).state).toBe('person');
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(browserControl(profile).state).toBe('free');
+  });
+
+  it('goes to the agent they write to', async () => {
+    takeBrowser(profile);
+    const before = Date.now() - 1;
+    await expect(withAgentTurn(profile, { ...planning, lastMessageAt: () => before }, async () => 'no')).rejects.toMatchObject({ code: 'conflict' });
+    await expect(withAgentTurn(profile, research, async () => 'no')).rejects.toMatchObject({ code: 'conflict' });
+    await vi.advanceTimersByTimeAsync(1_000);
+    const written = Date.now();
+    await expect(withAgentTurn(profile, { ...planning, lastMessageAt: () => written }, async () => 'yes')).resolves.toBe('yes');
+    // It's already back at work, so only the other one needs telling.
+    expect(told.mock.calls).toEqual([['chat-2', 'done', null]]);
+  });
+});
+
+describe('asking the person in', () => {
+  const request = { id: 'event-1', chat: 'chat-1', name: 'Planning', reason: 'Sign in to Northwind' };
+
+  it('waits for them, keeps what they do private, and tells the chat when they hand it back', async () => {
+    askPerson(profile, request);
+    expect(browserControl(profile)).toEqual({ state: 'asked', name: 'Planning', reason: 'Sign in to Northwind', waiting: true });
+    expect(personInput(profile)).toBe(true);
+    expect(browserControl(profile)).toMatchObject({ state: 'person', name: 'Planning', waiting: true });
+    expect(() => assertAgentMayRead(profile, research)).toThrow();
+    handBackBrowser(profile);
+    expect(told.mock.calls).toEqual([['chat-2', 'done', null], ['chat-1', 'done', request]]);
+    expect(browserControl(profile).state).toBe('free');
+  });
+
+  it('stays open when they wander off, since stopping isn\'t finishing', async () => {
+    askPerson(profile, request);
+    personInput(profile);
+    await vi.advanceTimersByTimeAsync(HOLD_IDLE_MS + 10);
+    expect(browserControl(profile)).toMatchObject({ state: 'asked', reason: 'Sign in to Northwind' });
+    expect(told).not.toHaveBeenCalled();
+  });
+
+  it('is over once the asking chat is back at work, or they say no', async () => {
+    askPerson(profile, request);
+    await withAgentTurn(profile, planning, async () => {});
+    expect(browserControl(profile).state).toBe('agent');
+    await vi.advanceTimersByTimeAsync(AGENT_ACTIVE_MS + 10);
+    expect(browserControl(profile).state).toBe('free');
+    askPerson(profile, request);
+    dismissBrowserRequest(profile);
+    expect(browserControl(profile).state).toBe('free');
+    expect(told).not.toHaveBeenCalled();
+  });
+});
+
+describe('keeping it moving', () => {
+  it('gives up on a step stuck ahead of it without letting others past', async () => {
+    const stuck = longStep();
+    const waiting = withAgentTurn(profile, research, async () => 'no');
+    const refused = expect(waiting).rejects.toMatchObject({ message: expect.stringContaining('still busy') });
+    await vi.advanceTimersByTimeAsync(TURN_WAIT_MS + 10);
+    await refused;
+    const third = vi.fn(async () => 'yes');
+    const next = withAgentTurn(profile, research, third);
+    await settle();
+    expect(third).not.toHaveBeenCalled();
+    stuck.finish('');
+    await stuck.result;
+    await expect(next).resolves.toBe('yes');
+  });
+
+  it('starts clean after the kill switch', async () => {
+    const stuck = longStep();
+    await settle();
+    endAgentTurns(profile);
+    expect(stuck.turn().signal.aborted).toBe(true);
+    await expect(withAgentTurn(profile, research, async () => 'yes')).resolves.toBe('yes');
+    stuck.finish('');
+    await stuck.result;
+  });
+
+  it('gets the page ready before a step, and says when anything changes', async () => {
+    const order: string[] = [];
+    const changed = vi.fn();
+    const stop = watchBrowserControl(profile, { changed, prepare: async () => { order.push('ready'); } });
+    await withAgentTurn(profile, planning, async () => { order.push('step'); });
+    expect(order).toEqual(['ready', 'step']);
+    changed.mockClear();
+    await vi.advanceTimersByTimeAsync(AGENT_ACTIVE_MS + 10);
+    expect(changed).toHaveBeenCalled();
+    stop();
+    changed.mockClear();
+    takeBrowser(profile);
+    expect(changed).not.toHaveBeenCalled();
+  });
+});

@@ -17,7 +17,7 @@
 
 import type { Command } from 'commander';
 import pc from 'picocolors';
-import { runAction } from '@/lib/actions/dispatch';
+import { dispatchAction } from '@/cli/lib/dispatch';
 import { runBrowserDoctor } from '@/lib/browser/doctor';
 
 function printEnvelope(label: string, env: { ok: boolean; result?: unknown; error?: { message: string; suggestion?: string } }) {
@@ -40,7 +40,7 @@ export function registerBrowserCommands(program: Command): void {
     .description('Open a headed window so you can sign into a site (persists to the profile)')
     .option('--profile <name>', 'profile to open (default: the configured default)')
     .action(async (url: string | undefined, opts: { profile?: string }) => {
-      const env = await runAction('browser_open', { url, headless: false, profile: opts.profile }, { remote: false });
+      const env = await dispatchAction('browser_open', { url, headless: false, profile: opts.profile });
       const profile = (env.result as { profile?: string })?.profile ?? opts.profile ?? 'default';
       printEnvelope(`Opened agent browser (profile: ${profile})`, env);
       if (env.ok) {
@@ -58,7 +58,7 @@ export function registerBrowserCommands(program: Command): void {
     .command('profiles')
     .description('List the profiles (logged-in identities) the agent can use')
     .action(async () => {
-      const env = await runAction('browser_profiles', {}, { remote: false });
+      const env = await dispatchAction('browser_profiles', {});
       printEnvelope('Browser profiles', env);
     });
 
@@ -69,10 +69,9 @@ export function registerBrowserCommands(program: Command): void {
     .option('--chrome-profile <name>', 'source browser profile to read from', 'Default')
     .option('--profile <name>', 'target agent profile to import into (default: the configured default)')
     .action(async (domain: string, opts: { source: string; chromeProfile: string; profile?: string }) => {
-      const env = await runAction(
+      const env = await dispatchAction(
         'browser_import_cookies',
         { domain, source: opts.source, chrome_profile: opts.chromeProfile, profile: opts.profile },
-        { remote: false },
       );
       printEnvelope(`Imported cookies for ${domain}`, env);
     });
@@ -82,7 +81,7 @@ export function registerBrowserCommands(program: Command): void {
     .description('Show whether the agent browser is running, the configured browser, profiles, and activity')
     .option('--profile <name>', 'profile to check (default: the configured default)')
     .action(async (opts: { profile?: string }) => {
-      const env = await runAction('browser_status', { profile: opts.profile }, { remote: false });
+      const env = await dispatchAction('browser_status', { profile: opts.profile });
       printEnvelope('Browser status', env);
     });
 
@@ -103,7 +102,7 @@ export function registerBrowserCommands(program: Command): void {
     .description('Close the agent browser (the kill switch)')
     .option('--profile <name>', 'profile to close (default: the configured default)')
     .action(async (opts: { profile?: string }) => {
-      const env = await runAction('browser_close', { profile: opts.profile }, { remote: false });
+      const env = await dispatchAction('browser_close', { profile: opts.profile });
       printEnvelope('Stopped agent browser', env);
     });
 }

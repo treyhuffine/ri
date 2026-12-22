@@ -93,7 +93,9 @@ import { backgroundTaskOutcomePresentation } from './background-task-presentatio
 import { useBackgroundTaskForCall } from './background-task-context';
 import { ranInBackground } from '@/lib/executions/main-feed';
 import { isSubagentEvent } from '@/lib/executions/subagent';
+import { BrowserHandedBack, BrowserRequestCard } from '@/components/chat-ui/approvals/browser-request-card';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
+import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT } from '@/lib/browser/request-events';
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
 import { DiffLines, FileChip } from '@/components/chat-ui/artifacts/file-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
@@ -636,6 +638,8 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       if (MCP_TOOL_RESULT_EVENTS.has(event.content ?? '')) return <ConnectedView captureId={event.id} chatId={event.sessionId} />;
       if (event.content === MCP_FORM_EVENT) return <ConnectedForm formId={event.id} />;
       if (event.content === MCP_FORM_RESPONSE_EVENT) return <ConnectedFormOutcome raw={event.raw} />;
+      if (event.content === BROWSER_REQUEST_EVENT) return <BrowserRequestCard event={event} sessionId={sessionId} />;
+      if (event.content === BROWSER_HANDED_BACK_EVENT) return <BrowserHandedBack raw={event.raw} />;
       return (
         <div className="flex items-center gap-2 my-1 text-[10px] text-muted-foreground/70">
           <div className="flex-1 h-px bg-border/60" />

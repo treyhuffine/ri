@@ -11,16 +11,18 @@
  * connection, track tabs, and transparently reconnect if it drops.
  */
 
-import type { Page } from 'playwright-core';
+import type { Dialog, Page } from 'playwright-core';
 import type { Attachment } from '@/db/types';
 import { saveAttachment } from '@/lib/attachments/save';
 import { ActionError } from '@/lib/actions/types';
 import { getIdleCloseMs } from './config';
 import type { AgentBrowser, OpenOptions } from './session';
-import { openOrConnect, closeBrowser } from './session';
+import { openOrConnect, closeBrowser, frontTabId } from './session';
 import type { Mark } from './read';
 import type { SnapshotBaseline } from './snapshot';
 import { processState } from '@/lib/process-state';
+import { agentIsRunning } from './control';
+import { flushBrowserHistory, recordBrowserVisit } from './history';
 
 export interface DialogRecord {
   type: string;
@@ -32,6 +34,12 @@ export interface TabInfo {
   url: string;
   title: string;
   active: boolean;
+}
+
+/** What the live view wants to know as it happens. */
+export interface SessionView {
+  /** A page opened a box, a tab opened or closed, or a page changed. */
+  changed: () => void;
 }
 
 export interface BrowserSession {
@@ -52,6 +60,10 @@ export interface BrowserSession {
   /** How the next dialog is handled while an act runs. Reset after each act. */
   dialogPolicy: 'accept' | 'dismiss';
   dialogPromptText?: string;
+  /** A page's own box (an alert, a confirm) the person has open in the Browser view. */
+  pendingDialog?: Dialog;
+  /** The live view showing this browser, if one is open. */
+  view?: SessionView;
   dialogs: DialogRecord[];
   dialogsSeen: number;
   /** Auto-close-on-idle timer. */
@@ -64,6 +76,12 @@ export interface BrowserSession {
 
 // One per process: agents drive the browser over MCP, and the app reads its tabs over tRPC.
 const sessions = processState('browser.sessions', () => new Map<string, BrowserSession>());
+/** Connections being made, so a view and an agent never start the same browser twice. */
+const opening = processState('browser.opening', () => new Map<string, Promise<BrowserSession>>());
+const targetIds = processState('browser.target-ids', () => new WeakMap<Page, Promise<string>>());
+
+/** An agent never closes its tabs, and a browser reopens the ones it had. Keep the latest. */
+const REOPENED_TABS = 10;
 
 function sessionKey(opts: OpenOptions & { session?: string }): string {
   // A profile is the browser identity (its own cookie jar). It is the primary
@@ -79,6 +97,17 @@ function sessionKey(opts: OpenOptions & { session?: string }): string {
 function attachPageHandlers(session: BrowserSession, page: Page): void {
   if (session.attached.has(page)) return;
   session.attached.add(page);
+
+  const visit = async () => {
+    const url = page.url();
+    recordBrowserVisit(session.id, url, '');
+    const title = await page.title().catch(() => '');
+    if (title && page.url() === url) recordBrowserVisit(session.id, url, title);
+  };
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) recordBrowserVisit(session.id, page.url(), '');
+  });
+  page.on('domcontentloaded', () => void visit());
 
   page.on('download', async (download) => {
     session.downloadsStarted++;
@@ -106,6 +135,12 @@ function attachPageHandlers(session: BrowserSession, page: Page): void {
       // Never let a beforeunload block navigation.
       if (type === 'beforeunload') {
         await dialog.accept();
+        return;
+      }
+      // Nobody's step caused it and the person has the page open: it's theirs to answer.
+      if (session.view && !agentIsRunning(session.id)) {
+        session.pendingDialog = dialog;
+        session.view.changed();
         return;
       }
       if (session.dialogPolicy === 'accept') await dialog.accept(session.dialogPromptText);
@@ -158,23 +193,53 @@ async function isLive(session: BrowserSession): Promise<boolean> {
   return respondsWithin(session.agent.context.cookies(), LIVENESS_PING_MS);
 }
 
+/** Answer a box the person left open, before anything else can use the page. */
+export async function answerDialog(session: BrowserSession, accept: boolean, text?: string): Promise<void> {
+  const dialog = session.pendingDialog;
+  session.pendingDialog = undefined;
+  if (dialog) await (accept ? dialog.accept(text) : dialog.dismiss()).catch(() => { /* the page went away with it */ });
+}
+
+/** DevTools' id for a tab. It names the tab for as long as it's open, across reconnects. */
+export function targetIdOf(session: BrowserSession, page: Page): Promise<string> {
+  let id = targetIds.get(page);
+  if (!id) {
+    id = (async () => {
+      const cdp = await session.agent.context.newCDPSession(page);
+      try { return (await cdp.send('Target.getTargetInfo')).targetInfo.targetId; }
+      finally { await cdp.detach().catch(() => {}); }
+    })();
+    id.catch(() => targetIds.delete(page));
+    targetIds.set(page, id);
+  }
+  return id;
+}
+
 /** Get or create a live session, reconnecting if the browser was closed. */
 export async function getSession(
   opts: OpenOptions & { session?: string } = {},
 ): Promise<BrowserSession> {
   const key = sessionKey(opts);
+  const pending = opening.get(key);
+  if (pending) return pending;
+  const work = openSession(key, opts).finally(() => opening.delete(key));
+  opening.set(key, work);
+  return work;
+}
+
+async function openSession(key: string, opts: OpenOptions): Promise<BrowserSession> {
   const existing = sessions.get(key);
   if (existing && (await isLive(existing))) {
     touchSession(existing);
     return existing;
   }
 
-  const agent = await openOrConnect(opts);
+  const agent = await openOrConnect({ ...opts, profile: key });
   const session: BrowserSession =
     existing ??
     ({
       id: key,
-      profile: opts.profile,
+      profile: key,
       agent,
       activePage: agent.page,
       appliedKeys: new Map(),
@@ -192,15 +257,32 @@ export async function getSession(
 
   // On reconnect, rebind to the fresh browser.
   session.agent = agent;
-  session.activePage = agent.page;
   session.attached = new WeakSet<Page>();
+  session.pendingDialog = undefined;
+  sessions.set(key, session);
+  if (agent.launched) {
+    const old = agent.context.pages().slice(0, -REOPENED_TABS);
+    await Promise.all(old.map((page) => page.close().catch(() => {})));
+  }
+  session.activePage = (await frontPage(session)) ?? agent.context.pages()[0] ?? agent.page;
 
   for (const p of agent.context.pages()) attachPageHandlers(session, p);
-  agent.context.on('page', (p) => attachPageHandlers(session, p));
+  agent.context.on('page', (p) => {
+    if (session.agent !== agent) return;
+    attachPageHandlers(session, p);
+    session.view?.changed();
+  });
 
-  sessions.set(key, session);
   touchSession(session);
   return session;
+}
+
+async function frontPage(session: BrowserSession): Promise<Page | undefined> {
+  const front = await frontTabId(session.id);
+  if (!front) return undefined;
+  const pages = session.agent.context.pages();
+  const ids = await Promise.all(pages.map((page) => targetIdOf(session, page).catch(() => null)));
+  return pages[ids.indexOf(front)];
 }
 
 /** The live active tab, opening one if every tab was closed. */
@@ -214,6 +296,9 @@ export async function getActivePage(session: BrowserSession): Promise<Page> {
 /** Reset the idle-close timer. Called on every session use. */
 export function touchSession(session: BrowserSession): void {
   if (session.idleTimer) clearTimeout(session.idleTimer);
+  session.idleTimer = undefined;
+  // Someone is looking at it.
+  if (session.view) return;
   const idleMs = getIdleCloseMs();
   if (idleMs <= 0) {
     session.idleTimer = undefined;
@@ -227,8 +312,10 @@ export function touchSession(session: BrowserSession): void {
 }
 
 async function closeIdle(session: BrowserSession): Promise<void> {
+  if (agentIsRunning(session.id)) return touchSession(session);
   sessions.delete(session.id);
   try {
+    await flushBrowserHistory(session.id);
     await closeBrowser(session.profile);
   } catch {
     // best-effort
@@ -243,7 +330,8 @@ export async function listTabs(session: BrowserSession): Promise<TabInfo[]> {
     pages.map(async (p, index) => ({
       index,
       url: p.url(),
-      title: await p.title().catch(() => ''),
+      // A busy page can take forever to answer, and it's only a name.
+      title: await withTimeout(p.title(), LIVENESS_PING_MS).catch(() => ''),
       active: p === session.activePage,
     })),
   );
@@ -318,4 +406,5 @@ export function forgetSession(id = 'agent'): void {
   const session = sessions.get(id);
   if (session?.idleTimer) clearTimeout(session.idleTimer);
   sessions.delete(id);
+  session?.view?.changed();
 }

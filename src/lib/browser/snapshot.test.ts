@@ -11,6 +11,7 @@ import {
   toEfficient,
   SMALL_PAGE_CHARS,
   type CapturedSnapshot,
+  maskSecretValues,
 } from './snapshot';
 
 let root: string;
@@ -181,5 +182,27 @@ describe('buildPageView', () => {
     const view = buildPageView({ snap: snap(huge), url, title: '', baseline: undefined, session: 't' });
     expect(view.truncated).toBe(true);
     expect(view.spillPath && fs.readFileSync(view.spillPath, 'utf8')).toBe(huge);
+  });
+});
+
+describe('maskSecretValues', () => {
+  // Every way Playwright prints a field's value.
+  it.each([
+    ['- textbox "Password" [ref=f1e6]: hunter2', '- textbox "Password" [ref=f1e6]: [hidden]', 'hunter2'],
+    ['  - textbox "Password" [active] [ref=e6] [cursor=pointer]: hunter2', '  - textbox "Password" [active] [ref=e6] [cursor=pointer]: [hidden]', 'hunter2'],
+    ['- textbox [ref=e6]: hunter2', '- textbox [ref=e6]: [hidden]', 'hunter2'],
+    ['- textbox "Code" [ref=e6]: "12345"', '- textbox "Code" [ref=e6]: [hidden]', '12345'],
+    ['- textbox "P" [ref=e6]: "a: \\"b\\" #c"', '- textbox "P" [ref=e6]: [hidden]', 'a: "b" #c'],
+    ['- textbox "P" [ref=e6]: "a: b"', '- textbox "P" [ref=e6]: [hidden]', ' a: b '],
+    [`- 'textbox "PW: two" [active] [ref=f1e9]': hunter2`, `- 'textbox "PW: two" [active] [ref=f1e9]': [hidden]`, 'hunter2'],
+    ['- combobox "Pin" [ref=e2]: "0000"', '- combobox "Pin" [ref=e2]: [hidden]', '0000'],
+  ])('hides %s', (line, hidden, secret) => {
+    expect(maskSecretValues(`- heading "Sign in" [ref=e1]\n${line}\n- button "Go" [ref=e9]`, [secret])).toBe(`- heading "Sign in" [ref=e1]\n${hidden}\n- button "Go" [ref=e9]`);
+  });
+
+  it('leaves the same words alone everywhere else on the page', () => {
+    const page = ['- text: sam', '- textbox "Email" [ref=e2]: sam@northwind.com', '- link "sam" [ref=e3]', '- paragraph [ref=e4]: sam'].join('\n');
+    expect(maskSecretValues(page, ['sam'])).toBe(page);
+    expect(maskSecretValues(page, [])).toBe(page);
   });
 });

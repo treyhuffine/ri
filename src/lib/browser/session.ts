@@ -40,6 +40,8 @@ export interface AgentBrowser {
   browser: Browser;
   context: BrowserContext;
   page: Page;
+  /** Started for this connection, rather than found running. */
+  launched: boolean;
 }
 
 export interface OpenOptions {
@@ -49,6 +51,8 @@ export interface OpenOptions {
   profile?: string;
   /** Explicit Chromium executable, else autodetect. */
   executablePath?: string | null;
+  /** Off only when retrying after a reopened tab is what stalled the connection. */
+  reopenTabs?: boolean;
 }
 
 interface PortFile {
@@ -194,6 +198,28 @@ export async function getRunningEndpoint(profile?: string): Promise<string | nul
   return endpoint;
 }
 
+/** Whether the browser running on this profile has no window on the computer. Null when none is. */
+export async function isRunningHidden(profile?: string): Promise<boolean | null> {
+  const version = await devtools<{ 'User-Agent'?: string }>(profile, 'version');
+  return version ? /HeadlessChrome/.test(version['User-Agent'] ?? '') : null;
+}
+
+/** The tab last in front, by DevTools id, so reconnecting lands on the page someone was using. */
+export async function frontTabId(profile?: string): Promise<string | null> {
+  // DevTools lists the most recently used first.
+  const targets = await devtools<Array<{ id: string; type: string }>>(profile, 'list');
+  return targets?.find(target => target.type === 'page')?.id ?? null;
+}
+
+async function devtools<T>(profile: string | undefined, path: 'version' | 'list'): Promise<T | null> {
+  const port = readPortFile(getBrowserProfileDir(profile))?.port;
+  if (!port) return null;
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/json/${path}`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    return res.ok ? await res.json() as T : null;
+  } catch { return null; }
+}
+
 /** Whether an agent browser is currently open on this profile. */
 export async function isBrowserOpen(profile?: string): Promise<boolean> {
   return (await getRunningEndpoint(profile)) !== null;
@@ -252,7 +278,7 @@ async function recoverProfile(opts: OpenOptions, profileDir: string, executableP
  * is what makes it a browser Ri connects to rather than a child it owns.
  */
 async function launch(opts: OpenOptions): Promise<string> {
-  const resolved = resolveChromium(opts.executablePath);
+  const resolved = resolveChromium(opts.executablePath ?? getConfiguredChromiumPath());
   if (!resolved) {
     throw new ActionError(
       'unsupported',
@@ -274,7 +300,11 @@ async function launch(opts: OpenOptions): Promise<string> {
     // user's browser reports false; this makes ours match so logged-in reads go through.
     '--disable-blink-features=AutomationControlled',
   ];
-  if (opts.headless) args.push('--headless=new');
+  // Reopen the tabs from last time. This also keeps sign-ins a site ties to the
+  // session, which would otherwise end each time an idle browser closes.
+  args.push(opts.reopenTabs === false ? '--no-startup-window' : '--restore-last-session');
+  // Hidden, Chromium's own window is 756 by 419, which sites lay out as a phone.
+  if (opts.headless) args.push('--headless=new', '--window-size=1280,960');
 
   const child = spawn(untraced(resolved.executablePath), args, {
     detached: true,
@@ -315,14 +345,18 @@ export function connectWithTimeout(endpoint: string, timeoutMs = CONNECT_TIMEOUT
  * one. Without this a stall was unrecoverable from inside the tool.
  */
 export async function openOrConnect(opts: OpenOptions = {}): Promise<AgentBrowser> {
-  const endpoint = (await getRunningEndpoint(opts.profile)) ?? (await launch(opts));
+  const running = await getRunningEndpoint(opts.profile);
+  let launched = !running;
+  const endpoint = running ?? (await launch(opts));
   let browser: Browser;
   try {
     browser = await connectWithTimeout(endpoint);
   } catch {
     // Endpoint answered /json/version but the connect stalled (or the browser
     // died between probe and connect). Tear it down and relaunch, then retry.
-    const fresh = await launch(opts);
+    // A reopened tab can itself be what stalled, so this time start without them.
+    launched = true;
+    const fresh = await launch({ ...opts, reopenTabs: false });
     try {
       browser = await connectWithTimeout(fresh);
     } catch {
@@ -335,7 +369,7 @@ export async function openOrConnect(opts: OpenOptions = {}): Promise<AgentBrowse
   }
   const context = browser.contexts()[0] ?? (await browser.newContext());
   const page = context.pages()[0] ?? (await context.newPage());
-  return { browser, context, page };
+  return { browser, context, page, launched };
 }
 
 /**

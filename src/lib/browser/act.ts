@@ -23,6 +23,7 @@ import type { Locator, Page } from 'playwright-core';
 import { attachmentPath } from '@/lib/attachments/save';
 import type { Attachment } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
+import { untilTaken, type AgentTurn } from './control';
 import { detectBlocked, settleInterstitial, type BlockedSignal } from './read';
 import {
   drainNewDownloads,
@@ -107,6 +108,8 @@ export interface EvaluateRecord {
 export interface ActOptions {
   /** Names spill files (the profile). */
   session?: string;
+  /** The agent's turn at the page. It ends early when the person takes over. */
+  turn?: AgentTurn;
   /** Called once per evaluate, success or failure, for the audit trail. */
   onEvaluate?: (record: EvaluateRecord) => void;
 }
@@ -148,6 +151,9 @@ export function keyDelay(length: number): number {
 export function resolveTyping(text: string, typing?: Typing): Typing {
   return typing ?? (text.length > FILL_OVER_CHARS ? 'fill' : 'keys');
 }
+
+/** Longer than any page needs to settle, and short enough that taking over never drags. */
+const ACT_TIMEOUT = { timeout: 10_000 };
 
 function isMark(ref: string): boolean {
   return /^m\d+$/.test(ref);
@@ -196,7 +202,7 @@ async function typeInto(loc: Locator, text: string, typing?: Typing): Promise<vo
     (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable,
   );
   // Something that takes keys without being a field (a custom widget) has nothing to clear.
-  if (isField) await loc.clear();
+  if (isField) await loc.clear(ACT_TIMEOUT);
   await loc.pressSequentially(text, { delay: keyDelay(text.length) });
 }
 
@@ -206,7 +212,7 @@ async function performRefAction(page: Page, input: ActInput): Promise<void> {
   await withStaleRefGuard(ref, async () => {
     switch (input.kind) {
       case 'click':
-        await loc.click();
+        await loc.click(ACT_TIMEOUT);
         return;
       case 'type':
         await typeInto(loc, input.text ?? '', input.typing);
@@ -214,16 +220,16 @@ async function performRefAction(page: Page, input: ActInput): Promise<void> {
         return;
       case 'press':
         if (!input.key) throw new ActionError('invalid_params', "The 'press' action needs a key.");
-        await loc.press(input.key);
+        await loc.press(input.key, ACT_TIMEOUT);
         return;
       case 'hover':
-        await loc.hover();
+        await loc.hover(ACT_TIMEOUT);
         return;
       case 'select':
-        await loc.selectOption(input.values ?? []);
+        await loc.selectOption(input.values ?? [], ACT_TIMEOUT);
         return;
       case 'scroll':
-        await loc.scrollIntoViewIfNeeded();
+        await loc.scrollIntoViewIfNeeded(ACT_TIMEOUT);
         return;
       case 'upload': {
         if (!input.attachmentFile) throw new ActionError('invalid_params', "The 'upload' action needs an attachment.");
@@ -266,17 +272,15 @@ async function performMarkAction(page: Page, session: BrowserSession, input: Act
 }
 
 /** Every kind but evaluate (which runs inside its request guard, see runEvaluateStep). */
-async function applyAction(page: Page, session: BrowserSession, input: ActInput): Promise<void> {
+async function applyAction(page: Page, session: BrowserSession, input: ActInput, turn?: AgentTurn): Promise<void> {
   switch (input.kind) {
-    case 'wait':
-      if (input.selector) {
-        await page.waitForSelector(input.selector, { timeout: input.ms ?? 15_000 });
-      } else if (input.waitFor) {
-        await page.waitForLoadState(input.waitFor, { timeout: input.ms ?? 15_000 });
-      } else {
-        await page.waitForTimeout(Math.max(0, Math.min(input.ms ?? 500, 30_000)));
-      }
+    case 'wait': {
+      const wait = input.selector ? page.waitForSelector(input.selector, { timeout: input.ms ?? 15_000 })
+        : input.waitFor ? page.waitForLoadState(input.waitFor, { timeout: input.ms ?? 15_000 })
+          : page.waitForTimeout(Math.max(0, Math.min(input.ms ?? 500, 30_000)));
+      await untilTaken<unknown>(turn, wait);
       return;
+    }
     case 'back':
       await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
       return;
@@ -427,6 +431,7 @@ async function observe(
 
 /** Perform one action, returning the new page state, downloads, dialogs, tabs. */
 export async function performAct(session: BrowserSession, input: ActInput, opts: ActOptions = {}): Promise<ActResult> {
+  const { turn } = opts;
   const page = await getActivePage(session);
   const before = snapshotBefore(session, page);
   const tracker = new ActivityTracker(session.agent.context, () => session.activePage).start();
@@ -441,12 +446,13 @@ export async function performAct(session: BrowserSession, input: ActInput, opts:
     if (input.kind === 'evaluate') {
       evaluated = await runEvaluateStep(session, page, input, opts);
     } else {
-      await applyAction(page, session, input);
+      await applyAction(page, session, input, turn);
     }
-    await settlePage(() => session.activePage, tracker, timingFor(input.kind));
+    const ran = `The ${input.kind} went through first, but its result wasn't read.`;
+    await untilTaken(turn, settlePage(() => session.activePage, tracker, timingFor(input.kind)), ran);
     const evalFields = evaluated ? await finishEvaluateStep(input, evaluated.guard, evaluated.value, opts) : {};
     evaluated = undefined;
-    const observed = await observe(session, before, input.ref, opts.session ?? 'agent');
+    const observed = await untilTaken(turn, observe(session, before, input.ref, opts.session ?? 'agent'), ran);
     return { ok: true, kind: input.kind, ...observed, ...evalFields };
   } finally {
     tracker.stop();
@@ -503,14 +509,20 @@ export async function performBatch(
   opts: ActOptions = {},
 ): Promise<BatchResult> {
   const context = session.agent.context;
+  const { turn } = opts;
   const before = snapshotBefore(session, await getActivePage(session));
   const tracker = new ActivityTracker(context, () => session.activePage).start();
 
   const results: BatchStepResult[] = [];
   let aborted: BatchResult['aborted'];
+  /** The person took over: say how far this got, since the agent can't look until they're done. */
+  const stopIfTaken = () => {
+    if (turn?.signal.aborted) throw turn.stopped(`${results.length} of ${steps.length} steps ran first.`, { steps: results });
+  };
 
   try {
     for (let i = 0; i < steps.length; i++) {
+      stopIfTaken();
       const step = steps[i];
       const page = await getActivePage(session);
       const stepUrlBefore = page.url();
@@ -522,12 +534,13 @@ export async function performBatch(
       let evaluated: { guard: EvaluateGuard; value: unknown } | undefined;
       try {
         if (step.kind === 'evaluate') evaluated = await runEvaluateStep(session, page, step, opts);
-        else await applyAction(page, session, step);
-        await settlePage(() => session.activePage, tracker, stepTiming(steps, i));
+        else await applyAction(page, session, step, turn);
+        await settlePage(() => session.activePage, tracker, stepTiming(steps, i), turn?.signal);
         const evalFields = evaluated ? await finishEvaluateStep(step, evaluated.guard, evaluated.value, opts) : {};
         evaluated = undefined;
         results.push({ kind: step.kind, ok: true, ...evalFields });
       } catch (err) {
+        stopIfTaken();
         results.push({ kind: step.kind, ok: false, error: err instanceof Error ? err.message : String(err) });
         aborted = { afterStep: i, reason: 'error' };
         break;
@@ -553,7 +566,8 @@ export async function performBatch(
   // A batch reports the final state, not per-step navigation. The view diffs
   // against the agent's last look, so a suggestion a step opened is listed first.
   const lastRef = [...steps.slice(0, results.length)].reverse().find((s) => s.ref)?.ref;
-  const observed = await observe(session, before, lastRef, opts.session ?? 'agent');
+  stopIfTaken();
+  const observed = await untilTaken(turn, observe(session, before, lastRef, opts.session ?? 'agent'), `${results.length} of ${steps.length} steps ran first.`);
   return {
     ok: true,
     steps: results,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useCallback } from 'react';
 import { DashboardProvider, useDashboard } from '@/contexts/dashboard-context';
 import { useLatestExecutionId } from '@/hooks/use-latest-execution';
 import { HOTKEYS, matchesHotkey } from '@/constants/commands';
@@ -18,7 +18,7 @@ import { TaskSlideout } from '@/components/tasks/task-slideout';
 import { TaskBoardModal } from '@/components/tasks/task-board-modal';
 import { chatPullLink, requestPull } from '@/lib/client/pull-navigation';
 import { OPEN_CODE_REVIEW } from '@/lib/client/code-review';
-import { requestWorkbenchView, takeWorkbenchView } from '@/components/executions/workbench/view-request';
+import { requestWorkbenchView, takeWorkbenchView, useWorkbenchViewRequests } from '@/components/executions/workbench/view-request';
 import { CalendarModal } from '@/components/calendar/calendar-modal';
 import { TriggersModal } from '@/components/triggers/triggers-modal';
 import { ResultsModal } from '@/components/results/results-modal';
@@ -201,6 +201,12 @@ export function DashboardShell() {
       window.removeEventListener(OPEN_CODE_REVIEW, openFromEvent);
     };
   }, [activeView, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
+  // The main chat asks for them in the browser. A phone has no tab to show it in, so its card opens it instead.
+  useWorkbenchViewRequests(isHome && !team && (tier === 'desktop' || tier === 'tablet') ? 'home' : null, useCallback(({ view }) => {
+    if (view !== 'browser') return;
+    if (tier === 'tablet') setPanelTab('a', 'browser');
+    else showPanelTab('browser');
+  }, [tier, setPanelTab, showPanelTab]));
 
   return (
     <div className={cn(

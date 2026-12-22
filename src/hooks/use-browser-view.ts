@@ -1,0 +1,188 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { apiErrorText } from '@/lib/api/client';
+import { canWait, queueInput } from '@/components/browser/page-input';
+import { isMacPlatform } from '@/constants/commands';
+import type {
+  BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewSize,
+  BrowserViewState, BrowserViewTarget,
+} from '@/lib/browser/viewer-contract';
+import { browserTRPCClient } from '@/lib/trpc/client';
+
+/** `closed`: the browser was closed, and only the person starts it again. */
+export type BrowserConnection = 'connecting' | 'live' | 'lost' | 'closed';
+
+/** Looking away for a moment shouldn't cost a reconnect. Leaving should stop the pictures. */
+const HIDDEN_MS = 20_000;
+const RETRY_MS = [500, 1_000, 2_000, 5_000];
+
+export interface BrowserViewHandle {
+  connection: BrowserConnection;
+  state: BrowserViewState | null;
+  error: string | null;
+  /** Send input to the page in front. */
+  send: (...events: BrowserViewInput[]) => void;
+  /** Run a toolbar command. False when an agent has the page. */
+  run: (command: BrowserViewCommand) => Promise<boolean>;
+  capture: () => Promise<BrowserViewCapture | null>;
+  copy: (cut?: boolean) => Promise<string>;
+  list: (x: number, y: number) => Promise<BrowserViewList | null>;
+  choose: (x: number, y: number, index: number) => void;
+  open: () => void;
+}
+
+interface Options {
+  target: BrowserViewTarget;
+  /** The space for the page. Null until it's measured, and nothing connects before that. */
+  size: BrowserViewSize | null;
+  onFrame: (frame: BrowserViewFrame) => Promise<void> | void;
+  /** The person clicked or typed while an agent had the page. */
+  onRefused: () => void;
+  onError: (message: string) => void;
+}
+
+/** A screen on a browser: what it shows, in order, and what the person does to it. */
+export function useBrowserView({ target, size, onFrame, onRefused, onError }: Options): BrowserViewHandle {
+  const [connection, setConnection] = useState<BrowserConnection>('connecting');
+  const [state, setState] = useState<BrowserViewState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const viewer = useRef<string | null>(null);
+  const tab = useRef<string | null>(null);
+  const queue = useRef<BrowserViewInput[]>([]);
+  const frame = useRef<number | null>(null);
+  const latest = useRef({ size, onFrame, onRefused, onError });
+  useEffect(() => { latest.current = { size, onFrame, onRefused, onError }; });
+
+  const { workspaceId, profile } = target;
+  const measured = size !== null;
+  useEffect(() => {
+    if (!measured) return;
+    let subscription: { unsubscribe: () => void } | null = null;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    let hide: ReturnType<typeof setTimeout> | null = null;
+    let failures = 0;
+    let current = 0;
+
+    const stop = () => {
+      current++;
+      viewer.current = null;
+      queue.current = [];
+      subscription?.unsubscribe();
+      subscription = null;
+      if (retry) clearTimeout(retry);
+      retry = null;
+    };
+    const lost = (cause: unknown) => {
+      stop();
+      setError(apiErrorText(cause));
+      setConnection(was => (was === 'connecting' && failures === 0 ? 'connecting' : 'lost'));
+      retry = setTimeout(start, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
+    };
+    const start = () => {
+      stop();
+      const mine = current;
+      const live = () => mine === current;
+      subscription = browserTRPCClient.browserView.stream.subscribe({ workspaceId, profile, size: latest.current.size!, mac: isMacPlatform() }, {
+        onData(event: BrowserViewEvent) {
+          if (!live()) return;
+          if (event.type === 'state') {
+            if (viewer.current !== event.viewerId) { viewer.current = event.viewerId; failures = 0; }
+            tab.current = event.state.activeTabId;
+            setState(event.state);
+            setConnection('live');
+            setError(null);
+          } else if (event.type === 'frame') {
+            const { id } = event.frame;
+            void Promise.resolve(latest.current.onFrame(event.frame)).catch(() => {}).then(() => {
+              if (live() && viewer.current) void browserTRPCClient.browserView.ack.mutate({ viewerId: viewer.current, frameId: id }).catch(() => {});
+            });
+          } else { stop(); setState(null); setConnection('closed'); }
+        },
+        onError(cause: unknown) { if (live()) lost(cause); },
+        onComplete() { if (live()) lost(new Error('The connection to the browser ended.')); },
+      });
+    };
+    const seen = () => {
+      if (hide) clearTimeout(hide);
+      hide = null;
+      if (document.visibilityState === 'hidden') hide = setTimeout(stop, HIDDEN_MS);
+      else if (!subscription && !retry) start();
+    };
+    setConnection('connecting');
+    start();
+    document.addEventListener('visibilitychange', seen);
+    return () => {
+      document.removeEventListener('visibilitychange', seen);
+      if (hide) clearTimeout(hide);
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+      stop();
+    };
+  }, [workspaceId, profile, measured, attempt]);
+
+  const { width, height, scale } = size ?? {};
+  useEffect(() => {
+    if (!width || !height || !scale) return;
+    // A panel being dragged goes through many sizes, and a page lays itself out for each.
+    const timer = setTimeout(() => {
+      if (viewer.current) void browserTRPCClient.browserView.resize.mutate({ viewerId: viewer.current, size: { width, height, scale } }).catch(() => {});
+    }, 120);
+    return () => clearTimeout(timer);
+  }, [width, height, scale]);
+
+  const flush = useCallback(() => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+    const events = queue.current.splice(0);
+    if (!events.length || !viewer.current || !tab.current) return;
+    void browserTRPCClient.browserView.input.mutate({ viewerId: viewer.current, tabId: tab.current, events })
+      .then(({ accepted }) => { if (!accepted) latest.current.onRefused(); }, () => { /* the connection says so itself */ });
+  }, []);
+
+  const send = useCallback((...events: BrowserViewInput[]) => {
+    for (const event of events) queueInput(queue.current, event);
+    if (!events.every(canWait)) flush();
+    else frame.current ??= requestAnimationFrame(flush);
+  }, [flush]);
+
+  const run = useCallback(async (command: BrowserViewCommand) => {
+    if (!viewer.current) return false;
+    flush();
+    try {
+      const { accepted } = await browserTRPCClient.browserView.command.mutate({ viewerId: viewer.current, command });
+      if (!accepted) latest.current.onRefused();
+      return accepted;
+    } catch (cause) {
+      latest.current.onError(apiErrorText(cause));
+      return false;
+    }
+  }, [flush]);
+
+  const capture = useCallback(async () => {
+    if (!viewer.current || !tab.current) return null;
+    return browserTRPCClient.browserView.capture.query({ viewerId: viewer.current, tabId: tab.current }).catch(() => null);
+  }, []);
+
+  const copy = useCallback(async (cut = false) => {
+    if (!viewer.current || !tab.current) return '';
+    return browserTRPCClient.browserView.copy.mutate({ viewerId: viewer.current, tabId: tab.current, cut }).then(({ text }) => text, () => '');
+  }, []);
+
+  const list = useCallback(async (x: number, y: number) => {
+    if (!viewer.current || !tab.current) return null;
+    return browserTRPCClient.browserView.list.mutate({ viewerId: viewer.current, tabId: tab.current, x, y }).catch(() => null);
+  }, []);
+
+  const choose = useCallback((x: number, y: number, index: number) => {
+    if (!viewer.current || !tab.current) return;
+    void browserTRPCClient.browserView.choose.mutate({ viewerId: viewer.current, tabId: tab.current, x, y, index })
+      .then(({ accepted }) => { if (!accepted) latest.current.onRefused(); }, () => {});
+  }, []);
+
+  const open = useCallback(() => setAttempt(count => count + 1), []);
+
+  return useMemo(() => ({ connection, state, error, send, run, capture, copy, list, choose, open }),
+    [connection, state, error, send, run, capture, copy, list, choose, open]);
+}

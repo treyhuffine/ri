@@ -1,0 +1,152 @@
+/**
+ * What the Browser view and the Home say to each other. Client-safe: types and
+ * schemas only.
+ *
+ * Down the subscription: the state of the browser whenever it changes, and
+ * pictures of the page. Up: what the person did, in order, and commands from
+ * the toolbar. Coordinates are the page's own CSS pixels.
+ */
+import { z } from 'zod/v4';
+import type { BrowserControl } from './control';
+
+export interface BrowserViewTab {
+  /** DevTools' id for the tab, the same across reconnects. */
+  id: string;
+  url: string;
+  title: string;
+  /** The site's icon as a data URL, once the tab has been looked at. */
+  icon: string | null;
+}
+
+export interface BrowserViewDialog {
+  type: 'alert' | 'confirm' | 'prompt';
+  message: string;
+  defaultValue: string;
+  /** The site asking. */
+  site: string;
+}
+
+export interface BrowserViewState {
+  profile: string;
+  /** "Your browser", or the agent's name. */
+  name: string;
+  tabs: BrowserViewTab[];
+  activeTabId: string | null;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  loading: boolean;
+  /** `busy`: the page has stopped answering. `crashed`: it's gone until it's reloaded. */
+  page: 'ready' | 'busy' | 'crashed';
+  dialog: BrowserViewDialog | null;
+  control: BrowserControl;
+}
+
+export interface BrowserViewFrame {
+  id: number;
+  tabId: string;
+  /** A JPEG, base64. */
+  data: string;
+  /** The page's size in CSS pixels. The picture can hold more of them. */
+  width: number;
+  height: number;
+}
+
+export type BrowserViewEvent =
+  | { type: 'state'; viewerId: string; state: BrowserViewState }
+  | { type: 'frame'; frame: BrowserViewFrame }
+  /** The browser was closed. Nothing starts it again until the person asks. */
+  | { type: 'closed' };
+
+/** Part of the page that takes typing, opens a dropdown, or turns the pointer into a hand. */
+export interface BrowserViewSpot {
+  kind: 'field' | 'list' | 'link';
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The page at the screen's full resolution, taken once it stops moving. */
+export interface BrowserViewCapture {
+  /** The last ordinary picture sent before this one was taken. */
+  after: number;
+  tabId: string;
+  data: string;
+  width: number;
+  height: number;
+  spots: BrowserViewSpot[];
+}
+
+/** A dropdown's choices, for the view to show itself. */
+export interface BrowserViewList {
+  selected: number;
+  options: Array<{ index: number; label: string; group: string | null; disabled: boolean }>;
+}
+
+export interface BrowserViewSize { width: number; height: number; scale: number }
+
+const id = z.string().min(1).max(128);
+const coordinate = z.number().finite().min(-10_000).max(10_000);
+/** DevTools' bits: Alt 1, Control 2, Meta 4, Shift 8. */
+const modifiers = z.number().int().min(0).max(15);
+
+export const browserViewSizeSchema = z.object({
+  width: z.number().int().min(240).max(3840),
+  height: z.number().int().min(200).max(2400),
+  /** Device pixels per CSS pixel. */
+  scale: z.number().min(0.5).max(4),
+}).strict();
+
+export const browserViewInputSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('mouse'), action: z.enum(['move', 'down', 'up']), x: coordinate, y: coordinate,
+    button: z.enum(['left', 'middle', 'right']).optional(), clicks: z.number().int().min(1).max(3).optional(), modifiers,
+  }).strict(),
+  z.object({ kind: z.literal('wheel'), x: coordinate, y: coordinate, dx: coordinate, dy: coordinate, modifiers }).strict(),
+  z.object({
+    kind: z.literal('key'), action: z.enum(['down', 'up']), key: z.string().min(1).max(32), code: z.string().max(32),
+    keyCode: z.number().int().min(0).max(255), modifiers, repeat: z.boolean().optional(),
+  }).strict(),
+  z.object({ kind: z.literal('text'), text: z.string().min(1).max(100_000) }).strict(),
+]);
+export type BrowserViewInput = z.infer<typeof browserViewInputSchema>;
+
+const address = z.string().trim().min(1).max(8192);
+export const browserViewCommandSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('go'), address }).strict(),
+  z.object({ kind: z.enum(['back', 'forward', 'reload', 'stop']) }).strict(),
+  z.object({ kind: z.literal('new-tab'), address: address.optional() }).strict(),
+  z.object({ kind: z.enum(['select-tab', 'close-tab']), tabId: id }).strict(),
+  z.object({ kind: z.literal('answer'), accept: z.boolean(), text: z.string().max(2000).optional() }).strict(),
+  z.object({ kind: z.enum(['take-over', 'hand-back', 'dismiss-request', 'clear-history']) }).strict(),
+]);
+export type BrowserViewCommand = z.infer<typeof browserViewCommandSchema>;
+
+/** The agent whose browser to open, or a browser by name. Neither means the person's own. */
+export const browserViewTargetSchema = z.object({
+  workspaceId: id.optional(),
+  profile: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/).optional(),
+}).strict();
+export type BrowserViewTarget = z.infer<typeof browserViewTargetSchema>;
+
+export const browserViewStreamSchema = browserViewTargetSchema.extend({
+  size: browserViewSizeSchema,
+  /** The viewer's keyboard is a Mac's, so its shortcuts use Command. */
+  mac: z.boolean(),
+}).strict();
+
+const viewer = z.object({ viewerId: id }).strict();
+export const browserViewerSchema = viewer;
+export const browserViewerAckSchema = viewer.extend({ frameId: z.number().int().positive() }).strict();
+export const browserViewerResizeSchema = viewer.extend({ size: browserViewSizeSchema }).strict();
+export const browserViewerInputSchema = viewer.extend({ tabId: id, events: z.array(browserViewInputSchema).min(1).max(200) }).strict();
+export const browserViewerCaptureSchema = viewer.extend({ tabId: id }).strict();
+export const browserViewerCopySchema = viewer.extend({ tabId: id, cut: z.boolean().optional() }).strict();
+export const browserViewerListSchema = viewer.extend({ tabId: id, x: coordinate, y: coordinate }).strict();
+export const browserViewerChooseSchema = browserViewerListSchema.extend({ index: z.number().int().min(0).max(100_000) }).strict();
+export const browserViewerCommandSchema = viewer.extend({ command: browserViewCommandSchema }).strict();
+export const browserViewHistorySchema = browserViewTargetSchema.extend({
+  query: z.string().max(200).optional(),
+  limit: z.number().int().min(1).max(200).optional(),
+}).strict();
+export const browserViewRequestSchema = z.object({ eventId: id }).strict();

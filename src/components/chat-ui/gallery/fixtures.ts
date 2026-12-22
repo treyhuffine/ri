@@ -1,3 +1,4 @@
+import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT, type BrowserHandedBackView, type BrowserRequestView } from '@/lib/browser/request-events';
 import type { ChatEventRecord, EmailDraft, EntityVersionRecord, WorkResultRecord } from '@/db/types';
 import type { PendingInput } from '@/lib/api/sessions';
 import type { ApprovalRequestView } from '@/lib/integrations/approval-describe';
@@ -67,6 +68,9 @@ export const CONNECTION_VIEW: ConnectionRequestView = {
 export function connectionResponse(outcome: string) {
   return event('connection_response', { id: 'connection-answer', toolIsError: outcome === 'declined', toolInput: { requestEventId: 'connection_request-example', outcome, providerId: 'google', label: 'Gmail', account: 'sam@example.com', toolkitIds: ['gmail'] }, content: outcome === 'declined' ? 'Not now' : 'Access granted' });
 }
+
+export const browserRequest = () => event('system', { id: 'browser-request-example', role: 'system', content: BROWSER_REQUEST_EVENT, raw: { profile: 'gallery', workspaceId: RECORD_ID, reason: 'Sign in to Northwind', site: 'northwind.example' } satisfies BrowserRequestView });
+export const browserHandedBack = () => event('system', { id: 'browser-handed-back', role: 'system', content: BROWSER_HANDED_BACK_EVENT, raw: { requestId: 'browser-request-example', how: 'done' } satisfies BrowserHandedBackView });
 
 const HANDOFF_BASE = {
   createdAt: NOW, updatedAt: NOW, userId: 'local', actorSource: 'ai', actorUserId: 'local', actorMemberId: null, actorSessionId: CHAT_ID, sourceChatSessionId: CHAT_ID, sourceExecutionId: null, sourceEventId: null, requestHash: 'gallery', attention: null, codeRevision: null, supersedesId: null,

@@ -1,0 +1,363 @@
+/**
+ * Who is at the browser, the person or an agent.
+ *
+ * The Home owns every agent browser while it runs (`ri agent browser_*` goes
+ * through it, src/cli/lib/browser-dispatch.ts), so this is one record per
+ * profile in its memory. There is nothing to renew and nothing left on disk
+ * to clean up after a crash.
+ *
+ * - The person's clicks and keys just work while no agent is using the page.
+ * - Agent calls run one at a time. Taking over stops the running one at its
+ *   next safe point (`turn.signal`), never in the middle of an action.
+ * - Someone who takes over keeps the page until they hand it back, send the
+ *   agent a message, or stop for `HOLD_IDLE_MS`. Agents can neither see nor
+ *   change it meanwhile. A chat that was refused, or that asked for them, is
+ *   told when the page is free.
+ */
+import { ActionError } from '@/lib/actions/types';
+import { perfScope } from '@/lib/perf/recorder';
+import { processState } from '@/lib/process-state';
+import { isBrowserEnabled, resolveProfile } from './config';
+
+/** Someone just clicking around has moved on after this long without a click or key. */
+export const PERSON_QUIET_MS = 10_000;
+/** Someone who took over and stopped, without handing back. */
+export const HOLD_IDLE_MS = 3 * 60_000;
+/** An agent thinks between steps. It's still using the page for this long after one. */
+export const AGENT_ACTIVE_MS = 45_000;
+/** How long an agent call waits its turn. Harnesses give up on a tool call at 60 seconds. */
+export const TURN_WAIT_MS = 25_000;
+
+export interface BrowserCaller {
+  /** The chat calling, when the transport knew it. */
+  chat: string | null;
+  /** What the person calls it: the agent's name. */
+  name: string;
+  /** When the person last wrote to that chat. Writing to an agent hands it the page. */
+  lastMessageAt?: () => number | null;
+}
+
+/** An agent asking the person to do something in the browser themselves. */
+export interface BrowserRequest {
+  id: string;
+  chat: string;
+  name: string;
+  /** What they're needed for, in the agent's words: "Sign in to Northwind". */
+  reason: string;
+}
+
+export interface BrowserControl {
+  /**
+   * `free`: nobody else is here, so input just works.
+   * `agent`: an agent is using the page, so this is watching.
+   * `asked`: an agent is waiting for the person to do something here.
+   * `taking`: the person took over and the agent's current step is finishing.
+   * `person`: the person took over.
+   */
+  state: 'free' | 'agent' | 'asked' | 'taking' | 'person';
+  /** The agent using the page, or waiting for it. */
+  name: string | null;
+  /** What the agent asked for, while that's open. */
+  reason: string | null;
+  /** An agent carries on once the page is handed back. */
+  waiting: boolean;
+}
+
+export type HandBack = 'done' | 'idle';
+type HandBackListener = (chat: string, how: HandBack, request: BrowserRequest | null) => void;
+
+export interface AgentTurn {
+  /** Aborted when the person takes over. Check it between steps, and race waits against it. */
+  signal: AbortSignal;
+  /**
+   * The error for a turn that ends because the person took over. The chat is
+   * told when they hand the page back. `done` says what had already happened.
+   */
+  stopped: (done?: string, details?: unknown) => ActionError;
+}
+
+interface Slot {
+  tail: Promise<unknown>;
+  queued: number;
+  running: AbortController | null;
+  agent: { chat: string | null; name: string; at: number } | null;
+  lastInputAt: number;
+  held: boolean;
+  /** Chats refused while the person had the page, by the name to show. */
+  waiting: Map<string, string>;
+  request: BrowserRequest | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  listeners: Set<() => void>;
+  /** The view gives the page back at the agent's size before an agent uses it. */
+  prepare: (() => Promise<void>) | null;
+}
+
+const slots = processState('browser.control', () => new Map<string, Slot>());
+/** Loaded only when a chat has to be told, so the CLI and tests don't carry the chat runtime. */
+const handBack = processState<{ tell: HandBackListener }>('browser.hand-back', () => ({
+  tell: (chat, how, request) => {
+    void import('./hand-back').then(({ browserIsBack }) => browserIsBack(chat, how, request))
+      .catch(error => console.error(`[browser] telling ${chat} the browser is free failed:`, error));
+  },
+}));
+
+function slotFor(profile: string): Slot {
+  let slot = slots.get(profile);
+  if (!slot) {
+    slot = {
+      tail: Promise.resolve(), queued: 0, running: null, agent: null, lastInputAt: 0, held: false,
+      waiting: new Map(), request: null, timer: null, listeners: new Set(), prepare: null,
+    };
+    slots.set(profile, slot);
+  }
+  return slot;
+}
+
+function requireEnabled(): void {
+  if (!isBrowserEnabled()) throw new ActionError('unsupported', 'The agent browser is disabled.');
+}
+
+const agentActive = (slot: Slot, now: number) => slot.queued > 0 || (!!slot.agent && now - slot.agent.at < AGENT_ACTIVE_MS);
+const personActive = (slot: Slot, now: number) => now - slot.lastInputAt < PERSON_QUIET_MS;
+
+function changed(slot: Slot): void {
+  schedule(slot);
+  for (const listener of [...slot.listeners]) listener();
+}
+
+/** The next moment the answer changes with nobody doing anything. */
+function schedule(slot: Slot): void {
+  if (slot.timer) clearTimeout(slot.timer);
+  slot.timer = null;
+  const now = Date.now();
+  const next = [
+    slot.held ? slot.lastInputAt + HOLD_IDLE_MS : 0,
+    slot.agent ? slot.agent.at + AGENT_ACTIVE_MS : 0,
+    slot.agent ? slot.lastInputAt + PERSON_QUIET_MS : 0,
+  ].filter(at => at > now);
+  if (!next.length) return;
+  slot.timer = setTimeout(() => void perfScope('timer:browser-control', async () => {
+    slot.timer = null;
+    if (slot.held && Date.now() - slot.lastInputAt >= HOLD_IDLE_MS) release(slot, 'idle');
+    else changed(slot);
+  }), Math.min(...next) - now + 5);
+  slot.timer.unref?.();
+}
+
+function release(slot: Slot, how: HandBack, except?: string | null): void {
+  slot.held = false;
+  slot.lastInputAt = 0;
+  const told = new Set(slot.waiting.keys());
+  slot.waiting.clear();
+  // Stopping isn't finishing. What the agent asked for stays open until it's handed back.
+  const request = how === 'done' ? slot.request : null;
+  if (request) {
+    slot.request = null;
+    told.add(request.chat);
+  }
+  if (except) told.delete(except);
+  changed(slot);
+  for (const chat of told) handBack.tell(chat, how, request?.chat === chat ? request : null);
+}
+
+/** Writing to an agent after last touching the page hands it over, the way it would across a desk. */
+function askedByMessage(slot: Slot, caller: BrowserCaller): boolean {
+  if (!caller.chat || (!slot.held && !personActive(slot, Date.now()))) return false;
+  const at = caller.lastMessageAt?.() ?? null;
+  return at !== null && at > slot.lastInputAt;
+}
+
+function refusal(slot: Slot, caller: BrowserCaller, done?: string, details?: unknown): ActionError {
+  if (caller.chat) slot.waiting.set(caller.chat, caller.name);
+  changed(slot);
+  return new ActionError(
+    'conflict',
+    done ? `A person took over the browser. ${done}` : 'A person is using this browser, so it was left alone.',
+    caller.chat
+      ? 'Do not retry. This chat gets a message when they hand it back. Do other work, or end your turn and say you are waiting for the browser.'
+      : 'Try again after they hand it back.',
+    details,
+  );
+}
+
+/** Give up on a wait the moment the person takes over. The work itself carries on harmlessly. */
+export async function untilTaken<T>(turn: AgentTurn | undefined, work: Promise<T>, done?: string): Promise<T> {
+  if (!turn) return work;
+  let stop!: () => void;
+  const taken = new Promise<never>((_, reject) => { stop = () => reject(turn.stopped(done)); });
+  work.catch(() => {});
+  if (turn.signal.aborted) stop();
+  else turn.signal.addEventListener('abort', stop, { once: true });
+  try { return await Promise.race([taken, work]); }
+  finally { turn.signal.removeEventListener('abort', stop); }
+}
+
+function refuseWhileHeld(slot: Slot, caller: BrowserCaller): void {
+  if (!slot.held) return;
+  if (askedByMessage(slot, caller)) return release(slot, 'done', caller.chat);
+  throw refusal(slot, caller);
+}
+
+/** Looking at the page. Free alongside other work, except while the person has it to themselves. */
+export function assertAgentMayRead(name: string, caller: BrowserCaller): void {
+  requireEnabled();
+  refuseWhileHeld(slotFor(resolveProfile(name)), caller);
+}
+
+/** One agent call that uses the page. Waits for the one before it and for the person to pause. */
+export async function withAgentTurn<T>(name: string, caller: BrowserCaller, work: (turn: AgentTurn) => Promise<T>): Promise<T> {
+  const profile = resolveProfile(name);
+  requireEnabled();
+  const slot = slotFor(profile);
+  refuseWhileHeld(slot, caller);
+  const deadline = Date.now() + TURN_WAIT_MS;
+  slot.queued++;
+  slot.agent = { chat: caller.chat, name: caller.name, at: Date.now() };
+  changed(slot);
+
+  const previous = slot.tail;
+  let finish!: () => void;
+  const mine = new Promise<void>(resolve => { finish = resolve; });
+  // A call that gives up waiting must not let the next one pass the one still running.
+  slot.tail = Promise.all([previous, mine]);
+  try {
+    if (!await settledBy(previous, deadline)) {
+      throw new ActionError('conflict', 'The browser is still busy with another step. Try again shortly.');
+    }
+    while (!askedByMessage(slot, caller)) {
+      refuseWhileHeld(slot, caller);
+      const quietAt = slot.lastInputAt + PERSON_QUIET_MS;
+      if (quietAt <= Date.now()) break;
+      // They're busy here, not passing through, so treat it as theirs.
+      if (quietAt > deadline) { slot.held = true; continue; }
+      await new Promise(resolve => setTimeout(resolve, Math.min(quietAt - Date.now(), 500)));
+    }
+    refuseWhileHeld(slot, caller);
+    // The asking chat is back at work, so what it asked for is settled.
+    if (slot.request && slot.request.chat === caller.chat) slot.request = null;
+    requireEnabled();
+    const running = new AbortController();
+    slot.running = running;
+    slot.agent = { chat: caller.chat, name: caller.name, at: Date.now() };
+    changed(slot);
+    try {
+      await slot.prepare?.();
+      return await work({ signal: running.signal, stopped: (done, details) => refusal(slot, caller, done, details) });
+    } finally {
+      if (slot.running === running) slot.running = null;
+      if (slot.agent?.chat === caller.chat) slot.agent = { ...slot.agent, at: Date.now() };
+    }
+  } finally {
+    slot.queued--;
+    finish();
+    changed(slot);
+  }
+}
+
+async function settledBy(work: Promise<unknown>, deadline: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work.then(() => true, () => true),
+      new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), Math.max(0, deadline - Date.now())); }),
+    ]);
+  } finally { if (timer) clearTimeout(timer); }
+}
+
+/** Whether an agent call is using the page this moment. Its own dialogs are its to answer. */
+export function agentIsRunning(name: string): boolean {
+  return !!slots.get(resolveProfile(name))?.running;
+}
+
+/** The kill switch drops whatever was queued or stuck, so the next call starts clean. */
+export function endAgentTurns(name: string): void {
+  const slot = slots.get(resolveProfile(name));
+  if (!slot) return;
+  slot.running?.abort();
+  slot.running = null;
+  slot.tail = Promise.resolve();
+  slot.agent = null;
+  changed(slot);
+}
+
+// ── The person ──────────────────────────────────────────────────────────────
+
+/** A click or key from the person. False while an agent is using the page: they're watching. */
+export function personInput(name: string): boolean {
+  const slot = slotFor(resolveProfile(name));
+  if (!isBrowserEnabled() || slot.running) return false;
+  const now = Date.now();
+  const first = !personActive(slot, now);
+  let took = false;
+  if (!slot.held) {
+    // Doing what the agent asked for is private until they say they're done.
+    if (slot.request) { slot.held = true; took = true; }
+    else if (first && agentActive(slot, now)) return false;
+  }
+  slot.lastInputAt = now;
+  if (first || took) changed(slot);
+  return true;
+}
+
+/** Take over. The agent's current step finishes first, which the state reports as `taking`. */
+export function takeBrowser(name: string): void {
+  requireEnabled();
+  const slot = slotFor(resolveProfile(name));
+  slot.held = true;
+  slot.lastInputAt = Date.now();
+  slot.running?.abort();
+  changed(slot);
+}
+
+export function handBackBrowser(name: string): void {
+  const slot = slotFor(resolveProfile(name));
+  if (!slot.held && !slot.request) return;
+  // They said they're finished, so whoever was using it doesn't wait to see if they are.
+  slot.lastInputAt = 0;
+  release(slot, 'done');
+}
+
+/** An agent needs the person here. One request at a time: the newest is what's being waited on. */
+export function askPerson(name: string, request: BrowserRequest): void {
+  const slot = slotFor(resolveProfile(name));
+  slot.request = request;
+  changed(slot);
+}
+
+/** The person said no, or it no longer matters. The agent isn't told: it asked in its chat. */
+export function dismissBrowserRequest(name: string): void {
+  const slot = slotFor(resolveProfile(name));
+  if (!slot.request) return;
+  slot.request = null;
+  changed(slot);
+}
+
+export function browserControl(name: string): BrowserControl {
+  const slot = slotFor(resolveProfile(name));
+  const now = Date.now();
+  if (slot.held) {
+    const waiting = [...slot.waiting.values()][0] ?? slot.request?.name ?? null;
+    return { state: slot.running ? 'taking' : 'person', name: waiting ?? slot.agent?.name ?? null, reason: slot.request?.reason ?? null, waiting: waiting !== null };
+  }
+  if (slot.request && !slot.running) return { state: 'asked', name: slot.request.name, reason: slot.request.reason, waiting: true };
+  if (slot.running || (agentActive(slot, now) && !personActive(slot, now))) return { state: 'agent', name: slot.agent?.name ?? null, reason: null, waiting: false };
+  return { state: 'free', name: null, reason: null, waiting: false };
+}
+
+// ── Listening ───────────────────────────────────────────────────────────────
+
+/** The live view: told of every change, and asked to let go of the page before an agent uses it. */
+export function watchBrowserControl(name: string, view: { changed: () => void; prepare: () => Promise<void> }): () => void {
+  const slot = slotFor(resolveProfile(name));
+  slot.listeners.add(view.changed);
+  slot.prepare = view.prepare;
+  return () => {
+    slot.listeners.delete(view.changed);
+    if (slot.prepare === view.prepare) slot.prepare = null;
+  };
+}
+
+/** Replace how chats are told the page is free. For tests. */
+export function setBrowserHandBack(tell: HandBackListener): void {
+  handBack.tell = tell;
+}

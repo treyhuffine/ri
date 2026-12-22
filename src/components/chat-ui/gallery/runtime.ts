@@ -1,4 +1,4 @@
-import { backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
+import { browserHandedBack, browserRequest, backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, ModelFavorite, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
@@ -53,8 +53,18 @@ export class GalleryRuntime {
       this.events = [event('connection_request', { toolInput: CONNECTION_VIEW })];
       if (state === 'connected') this.events.push(connectionResponse('allowed'));
     }
+    if (example === 'browser-request') {
+      this.events = [browserRequest()];
+      if (state === 'handed-back') this.events.push(browserHandedBack());
+    }
     if (state === 'accepted') this.recordDecision('accepted');
   }
+  /** The browser opens beside the chat. Here there's no browser, so it comes straight back. */
+  browserOpened = () => {
+    if (this.events.length > 1) return;
+    this.events.push(browserHandedBack());
+    this.changed('Example browser opened and handed back. No site was visited');
+  };
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private queueSnapshot() { return { messages: [...this.queue.messages], limit: this.queue.limit }; }
   snapshot = () => this.revision;
@@ -189,6 +199,7 @@ export class GalleryRuntime {
       return { resolved: ids, missing: [] };
     }
     if (path === 'integrations.statusGet') return { providers: [{ id: 'google', displayName: 'Google', configured: true, method: 'oauth2' }], connections: [], toolkits: [], redirectUri: 'https://example.com/callback' };
+    if (path === 'browserView.openRequest') return { profile: 'gallery', name: 'Planning', workspaceId: RECORD_ID };
     if (path === 'integrations.requestsEventIdPost') {
       const outcome = body.action === 'decline' ? 'declined' : 'allowed';
       this.events.push(connectionResponse(outcome));

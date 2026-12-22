@@ -1,0 +1,54 @@
+/* The Browser view's own drawing: tabs, the address, the notice over the page. */
+@layer components {
+  .ri-browser { --browser-row: 40px; --browser-control: 28px; }
+  .ri-browser-row { display: flex; align-items: center; height: var(--browser-row); padding: 0 8px; gap: 4px; flex-shrink: 0; }
+
+  .ri-browser-tab {
+    position: relative; display: flex; align-items: center; min-width: 40px; max-width: 208px; flex: 0 1 auto; height: var(--browser-control);
+    border-radius: var(--control-radius); color: var(--t3); font-size: 12px; transition: background-color 120ms, color 120ms;
+  }
+  .ri-browser-tab:hover { background: var(--hover); color: var(--t1); }
+  .ri-browser-tab[data-active] { min-width: 88px; background: var(--track); color: var(--t1); font-weight: 500; flex-shrink: 0.4; }
+  .ri-browser-tab-name { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; height: 100%; padding: 0 8px; border-radius: inherit; overflow: hidden; outline-offset: -2px; }
+  .ri-browser-tab-close { display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 5px 0 -3px; flex-shrink: 0; border-radius: 6px; color: var(--t3); opacity: 0; }
+  .ri-browser-tab:hover .ri-browser-tab-close, .ri-browser-tab[data-active] .ri-browser-tab-close, .ri-browser-tab-close:focus-visible { opacity: 1; }
+  /* The others give their whole width to the name, and the button comes over its end. */
+  .ri-browser-tab:not([data-active]) .ri-browser-tab-close { position: absolute; right: 5px; margin: 0; background: color-mix(in srgb, var(--hover), var(--pane)); }
+  .ri-browser-tab-close:hover { background: var(--selected); color: var(--t1); }
+  .ri-browser-icon { width: 14px; height: 14px; flex-shrink: 0; border-radius: 3px; object-fit: contain; }
+
+  .ri-browser-address {
+    position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; max-width: 520px; height: 32px; padding: 0 14px;
+    border-radius: 999px; background: var(--track); color: var(--t1); font-size: 13px; line-height: 1; transition: background-color 120ms, box-shadow 120ms;
+  }
+  .ri-browser-address:hover { background: var(--selected); }
+  .ri-browser-address--touch { height: 40px; font-size: 15px; }
+  .ri-browser-address--editing, .ri-browser-address--editing:hover { background: var(--pane); box-shadow: 0 0 0 1.5px var(--ring); }
+  .ri-browser-address input { width: 100%; min-width: 0; height: 100%; background: transparent; color: inherit; font: inherit; outline: none; }
+  .ri-browser-address input::placeholder { color: var(--t3); }
+  /* Under 16px, iOS zooms the whole page in when the field is focused. */
+  .ri-browser-address--touch input { font-size: 16px; }
+  .ri-browser-address svg { width: 12px; height: 12px; flex-shrink: 0; color: var(--t3); }
+  .ri-browser-progress { position: absolute; inset: auto 0 -1px; height: 2px; overflow: hidden; }
+  .ri-browser-progress::after { content: ''; position: absolute; inset: 0; width: 35%; border-radius: 2px; background: var(--t3); animation: ri-browser-progress 1.1s ease-in-out infinite; }
+  @keyframes ri-browser-progress { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
+  @media (prefers-reduced-motion: reduce) { .ri-browser-progress::after { width: 100%; animation: none; opacity: 0.5; } }
+
+  .ri-browser-suggestion { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 32px; padding: 0 10px; border-radius: 8px; color: var(--t1); font-size: 13px; text-align: left; }
+  .ri-browser-suggestion[aria-selected='true'] { background: var(--track); }
+  .ri-browser-suggestion--touch { min-height: 48px; font-size: 15px; }
+
+  .ri-browser-page { position: relative; min-height: 0; min-width: 0; flex: 1; overflow: hidden; background: var(--pane); }
+  .ri-browser-page canvas { position: absolute; top: 0; transform-origin: 0 0; }
+  .ri-browser-page--watching canvas { cursor: default; }
+  /* Real enough for the system's keyboard, and invisible over the picture. */
+  .ri-browser-keys { position: absolute; width: 2px; height: 22px; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; font-size: 16px; outline: none; pointer-events: none; white-space: pre; }
+
+  .ri-browser-notice {
+    display: flex; align-items: center; gap: 10px; max-width: 100%; min-height: 40px; padding: 5px 6px 5px 12px; border-radius: 999px;
+    background: var(--popover); color: var(--t1); box-shadow: var(--shadow-pop); font-size: 13px; line-height: 1.35; pointer-events: auto;
+  }
+  .ri-browser-notice--nudge { animation: ri-browser-nudge 320ms ease-in-out; }
+  @keyframes ri-browser-nudge { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+  @media (prefers-reduced-motion: reduce) { .ri-browser-notice--nudge { animation: none; outline: 2px solid var(--ring); } }
+}

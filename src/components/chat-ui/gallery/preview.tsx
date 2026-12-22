@@ -18,6 +18,8 @@ import { CoordinationApproval } from '@/components/chat-ui/coordination/approval
 import { EmailComposer } from '@/components/chat-ui/email/email-composer';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
+import { BrowserRequestCard } from '@/components/chat-ui/approvals/browser-request-card';
+import { useWorkbenchViewRequests } from '@/components/executions/workbench/view-request';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
 import { MessageEntityChip, TeamRecordChip } from '@/components/chat-ui/references/message-entity-chip';
 import { SourceChip, SourceMetadataProvider } from '@/components/chat-ui/references/source-chip';
@@ -113,6 +115,11 @@ const TEAM_RECORD_STATES = [
   { state: 'gone', teamName: 'Acme', title: null, status: null },
   { state: 'unknown_home', teamName: null, title: null, status: null },
 ] as const;
+
+function BrowserRequest() {
+  useWorkbenchViewRequests(CHAT_ID, runtime.browserOpened);
+  return <BrowserRequestCard event={runtime.events[0]} sessionId={CHAT_ID} />;
+}
 
 function References() {
   const [opened, setOpened] = useState<string | null>(null);
@@ -721,6 +728,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'email' && <EmailComposer id={DRAFT_ID} sessionId={CHAT_ID} initial={runtime.email} />}
     {(__GALLERY_EXAMPLE__ === 'questions' || __GALLERY_EXAMPLE__ === 'permissions') && <PendingInputArea sessionId={CHAT_ID} />}
     {__GALLERY_EXAMPLE__ === 'approvals' && <IntegrationApprovalCard rows={runtime.events.filter(row => row.source === 'approval_request')} sessionId={CHAT_ID} isLatest />}
+    {__GALLERY_EXAMPLE__ === 'browser-request' && <BrowserRequest />}
     {__GALLERY_EXAMPLE__ === 'connections' && <ConnectionRequestCard event={runtime.events[0]} sessionId={CHAT_ID} />}
     {__GALLERY_EXAMPLE__ === 'mentions' && <Mentions />}
     {__GALLERY_EXAMPLE__ === 'shared-chat' && <SharedConversation />}

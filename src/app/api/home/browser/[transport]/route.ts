@@ -27,7 +27,7 @@ import { mcpCallContext } from '@/lib/actions/mcp-caller';
 import type { Action } from '@/lib/actions/types';
 import { isMcpTransport, mcpNotFound, riMcpHandler } from '@/lib/mcp/http-server';
 
-const SERVER_INSTRUCTIONS = `${APP_NAME} browser: typed tools to read and act on web pages through the agent browser. Read a page (browser_read), then act on the refs it returns (browser_act). If a result carries a "blocked" login or challenge signal, hand back to the user instead of trying to log in.`;
+const SERVER_INSTRUCTIONS = `${APP_NAME} browser: typed tools to read and act on web pages through the agent browser. Read a page (browser_read), then act on the refs it returns (browser_act). If a result carries a "blocked" login or challenge signal, see the notes on signing in below.`;
 
 function buildHandler(forcedProfile: string | null) {
   return riMcpHandler(
