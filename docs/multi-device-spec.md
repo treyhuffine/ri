@@ -80,8 +80,17 @@ What people see: the green dot and "Online" only while live. Otherwise "Offline,
 
 The computer's own files, keys and journals are untouched: its identity doesn't change, only the records that were filed under a second name.
 
+**The chats it gets back have to work, not only move.** The live worker's journal has never seen them, and it finds a chat's folder there. So with each agent's folder the home also sends the folders of that agent's chats placed on the computer (`WorkerFolderSetup.chats`), from the records it already keeps. The worker asks its own journal first and uses the home's record only for a chat it didn't prepare. Every way into a chat's files goes through that one lookup: files, changes, terminals, opening in an app, Git, and reopening. Three rules keep it safe:
+
+- **Only the agent's project.** The worker opens a folder the home names only when it's the agent's own folder there or in the same Git repository, compared by real path. Anything else is refused as if it had never been sent.
+- **Open, never delete.** Archiving a chat removes only a worktree this worker made. Any other folder stays where it is, whatever the home records: it may be the agent's own, or one the person made.
+- **Reopen where it ran.** Reopening an archived chat names the folder it was in. One that ran in the agent's own folder reopens there, and never in a new worktree.
+
+An older worker ignores the added records, so its recovered chats take messages but their files and terminals open only once Ri is updated there.
+
 - [ ] Prevention: moving a key off an entry with folders, placements or defaults leaves it active. Moving it off an empty entry still retires it.
 - [ ] Recovery: records move, the old queue is cancelled (never sent), conflicts keep the live computer's rows, a chat that was open on the old entry sends to the live computer, and repeating the fold is harmless. Refused when the old entry still has keys, either side is the computer running Ri, or the target doesn't run agents.
+- [ ] Recovered chats, end to end with a real worker that never prepared them: in the agent's own folder and in a worktree, their files, changes, terminals, messages and Git work, archiving leaves both folders, and reopening after the computer was away returns to the same folder. A folder outside the agent's project is refused.
 
 ### 3. Set a computer up once
 
@@ -98,12 +107,12 @@ The computer's own files, keys and journals are untouched: its identity doesn't 
 
 **Finding existing copies.** The plan checks a short list of candidate folders on that computer and accepts one only when its Git remote matches the agent's (the existing `sameRemote` comparison). Candidates, in order: Ri's projects folder for the agent, the agent's folder path on the computer running Ri mapped into this computer's home folder (the same path relative to each user's home), and a folder of the same name beside the agent folders already set up on this computer. A name alone never decides. A folder that isn't a copy is never offered.
 
-**Applying.** One button sets up the selected agents one after another, each through the existing single-agent setup. Agents often share a linked folder, so the second finds the first one's copy. On the computer, a copy is cloned beside its destination and moved into place whole, so setups running at the same moment from two places can't break each other or leave half a project. Each row shows its own progress and result. A failure stays on its row with a retry and never stops the others. Linked folders that can't be resolved send that agent to the single-agent dialog. Defaults are left alone.
+**Applying.** One button sets up the selected agents one after another, each through the existing single-agent setup. Agents often share a linked folder, so the second finds the first one's copy. On the computer, a copy is cloned beside its destination and moved into place whole, so setups running at the same moment from two places can't break each other or leave half a project. A finished copy is never removed again, even when a later step of that setup fails: another setup, or the person, may already be using it, and trying again finds it. A failure removes only its own unfinished copy. Each row shows its own progress and result. A failure stays on its row with a retry and never stops the others. Linked folders that can't be resolved send that agent to the single-agent dialog. Defaults are left alone.
 
 **Where it appears.** On a computer in Settings, Devices, its line says how many agents are set up there ("12 of 20 agents"), and "Set up agents" opens the dialog. On the computer itself, This computer, Agents on this computer offers the same once local execution is on. This is the end of "Add a computer": pairing a computer and turning on its agents leads straight here.
 
 - [ ] Plan: a copy found at each candidate, a non-matching folder ignored, no remote means Needs you, an offline computer says so.
-- [ ] Apply: several agents set up in one confirmation, one failure leaves the rest set up, a second open shows them Ready.
+- [ ] Apply: several agents set up in one confirmation, one failure leaves the rest set up, a second open shows them Ready. A setup that fails after finishing a copy leaves that copy, and work already in it, alone.
 
 ### 4. A default computer for new chats
 
@@ -142,7 +151,7 @@ Run on isolated development installations, then once on the real setup with the 
 2. [ ] Make the laptop the default for new chats. Start a chat from the phone with the plain +. It runs on the laptop with no prompt.
 3. [ ] Close the laptop's lid. Within about a minute, every screen shows it offline with when it was last heard from. Send the chat another message. It shows as waiting.
 4. [ ] Open the lid. The laptop shows online again, the waiting message runs exactly once, and the chat continues.
-5. [ ] On a Ri with an imported entry for the same laptop, fold it in with Same computer as…. Its agents and open chats now belong to the laptop, nothing queued for the old entry runs, and those chats send to the laptop.
+5. [ ] On a Ri with an imported entry for the same laptop, fold it in with Same computer as…. Its agents and open chats now belong to the laptop, nothing queued for the old entry runs, and those chats send to the laptop, with their files and a terminal open in the folder they were always in.
 
 ## Later
 

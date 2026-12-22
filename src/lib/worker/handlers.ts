@@ -32,7 +32,7 @@ import { writeExecution, writeFolder } from '@/lib/workspaces/execution-writes';
 import { readAgentFolder } from '@/lib/workspaces/agent-folder-reads';
 import type { CommandJournal } from './command-journal';
 import type { CommandContext, CommandHandlers, CommandKindHandler } from './commands';
-import { agentFolderHere } from './agent-folder';
+import { agentFolderHere, projectFolderHere } from './agent-folder';
 import type { WorkerTerminals } from './terminals';
 import type { EventJournal } from './event-journal';
 import { CheckpointError, saveCheckpoint, worktreeAtCheckpoint } from '@/lib/transfer/git-checkpoint';
@@ -71,7 +71,12 @@ export interface PreparePayload {
    * Reopened after it was archived (P4.5): its worktree again, on its own
    * branch, where it was, as the home does for its own.
    */
-  resume?: { branch: string; baseSha: string | null };
+  resume?: {
+    branch: string;
+    baseSha: string | null;
+    /** Where the home records it ran on this device, for a chat this device's journal doesn't know. */
+    folder?: string | null;
+  };
 }
 
 /**
@@ -229,9 +234,9 @@ export async function findInClaudeHistory(spec: SessionSpec, message: string): P
 }
 
 /**
- * Answer the home's reads and changes of executions placed here: only an
- * execution this device prepared, in the worktree it prepared for it. A
- * change also has to be for the placement this device still holds: once
+ * Answer the home's reads and changes of executions placed here: only in the
+ * worktree this device prepared for it, or the folder of the agent's project
+ * it was already in. A change also has to be for the placement this device still holds: once
  * the home has moved the execution on, its files here are left alone.
  */
 export function executionRequests(options: { journal: CommandJournal; homeId: string }): RequestHandler {
@@ -549,6 +554,11 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
       try {
         const noted = journal.get(command.id)?.notes as Partial<PrepareResult> | undefined;
         let result: PrepareResult;
+        // Where a chat being reopened ran here before.
+        const reopened = payload.resume && command.target.executionId
+          ? journal.preparedWorktree(command.target.executionId)
+            ?? (payload.resume.folder ? projectFolderHere(ctx.target.homeId, payload.workspace.id, payload.resume.folder) : null)
+          : null;
         if (payload.transfer) {
           // Continue here: the checkpoint's branch at its exact commit, in the
           // worktree this device already had for the execution when it ran
@@ -559,14 +569,16 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
             (earlier && earlier !== source ? earlier : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId)));
           const made = await worktreeAtCheckpoint({ repo: source, path: target, checkpoint: payload.transfer.checkpoint });
           result = { worktreePath: made.path, branchName: made.branch, baseSha: made.sha, warning: null, isolated: true };
-        } else if (payload.resume && !noted?.worktreePath) {
-          const earlier = command.target.executionId ? journal.preparedWorktree(command.target.executionId) : null;
-          const target = earlier && earlier !== source ? earlier : path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId));
-          const resumed = fs.existsSync(target)
+        } else if (payload.resume && !noted?.worktreePath && reopened !== source) {
+          const target = reopened ?? path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(ws), buildWorktreeLeaf(ws.slug, payload.chatSessionId));
+          const there = fs.existsSync(target);
+          const resumed = there
             ? { path: target, branch: payload.resume.branch, baseSha: payload.resume.baseSha ?? '', warning: null }
             : await resumeWorktreeForSession({ ws, worktreePath: target, branch: payload.resume.branch, sessionId: payload.chatSessionId });
           const made = resumed ?? (await createWorktreeForSession({ ws, sessionId: payload.chatSessionId, sessionLabel: payload.label, baseBranchOverride: payload.baseBranch }));
-          result = { worktreePath: made.path, branchName: made.branch, baseSha: made.baseSha || null, warning: made.warning, isolated: true };
+          // One that was already there is this device's to remove only if it made it.
+          const isolated = !there || journal.madeWorktree(command.target.executionId!) === target;
+          result = { worktreePath: made.path, branchName: made.branch, baseSha: made.baseSha || null, warning: made.warning, isolated };
         } else if (noted?.worktreePath && fs.existsSync(noted.worktreePath)) {
           result = {
             worktreePath: noted.worktreePath,
@@ -575,11 +587,13 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
             warning: noted.warning ?? null,
             isolated: noted.isolated ?? noted.worktreePath !== source,
           };
-        } else if (!ws.isGit || payload.live) {
+        } else if (!ws.isGit || payload.live || payload.resume) {
+          // In the agent's own folder, which is where a chat that ran there
+          // reopens: archiving it removed nothing.
           result = {
             worktreePath: source,
             branchName: ws.isGit ? await gitOut(source, ['branch', '--show-current']) : null,
-            baseSha: ws.isGit ? await gitOut(source, ['rev-parse', 'HEAD']) : null,
+            baseSha: ws.isGit ? payload.resume?.baseSha ?? await gitOut(source, ['rev-parse', 'HEAD']) : null,
             warning: null,
             isolated: false,
           };
@@ -713,7 +727,10 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           }
           case 'archive_worktree': {
             const source = agentFolderHere(ctx.target.homeId, payload.workspaceId) ?? worktree;
-            if (worktree === source) return { state: 'delivered', result: { removed: false } };
+            // Only a worktree this device made is torn down. Any other folder
+            // a chat works in is the person's: the agent's own, or one a chat
+            // from their terminal or their earlier Ri was already in.
+            if (worktree === source || journal.madeWorktree(executionId!) !== worktree) return { state: 'delivered', result: { removed: false } };
             await archiveSessionWorktree({
               session: { worktreePath: worktree },
               teardownCommand: payload.teardownCommand,

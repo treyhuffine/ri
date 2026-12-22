@@ -128,15 +128,15 @@ async function findCopyHere(request: SetupAgentRequest): Promise<string | null> 
 }
 
 /**
- * Put the agent's folders in place here and say where they are. Anything
- * this copied down is removed again if a later step fails, so a failure
- * leaves the device as it was.
+ * Put the agent's folders in place here and say where they are. If a later
+ * step fails, what was already copied stays: once a copy is in place another
+ * agent, or the person, may be using it, so it's never deleted. Trying again
+ * finds it and uses it.
  */
 export async function applySetupHere(request: SetupAgentRequest): Promise<SetupResultHere> {
-  const created: string[] = [];
   const copied: string[] = [];
   try {
-    const folder = await projectFolder(request, created, copied);
+    const folder = await projectFolder(request, copied);
     const links: Record<string, string | null> = {};
     for (const ref of request.references) {
       if (ref.agentId) continue;
@@ -158,20 +158,19 @@ export async function applySetupHere(request: SetupAgentRequest): Promise<SetupR
         if (isDirectory(target)) {
           links[ref.alias] = target;
         } else if (ref.remote) {
-          if (await copyDown(ref.remote, target, created)) copied.push(target);
+          if (await copyDown(ref.remote, target)) copied.push(target);
           links[ref.alias] = target;
         }
       }
     }
     return { folder, links, copied };
   } catch (err) {
-    for (const dir of created.reverse()) fs.rmSync(dir, { recursive: true, force: true });
     throw err instanceof SetupError ? err : new SetupError(err instanceof Error ? err.message : String(err));
   }
 }
 
 /** The project's folder here: copied down into place, or one that's already here. */
-async function projectFolder(request: SetupAgentRequest, created: string[], copied: string[]): Promise<string> {
+async function projectFolder(request: SetupAgentRequest, copied: string[]): Promise<string> {
   if (request.how === 'existing') {
     if (!request.folder) throw new SetupError('Choose the folder it is in.');
     const folder = localPath(request.folder);
@@ -187,7 +186,7 @@ async function projectFolder(request: SetupAgentRequest, created: string[], copi
       throw new SetupError(`${target} already has something else in it. Choose another folder, or use it as a folder it's already in.`);
     }
   }
-  if (await copyDown(request.remote, target, created)) copied.push(target);
+  if (await copyDown(request.remote, target)) copied.push(target);
   return target;
 }
 
@@ -199,7 +198,7 @@ async function projectFolder(request: SetupAgentRequest, created: string[], copi
  * first one's copy and uses it. A failure only ever removes its own partial
  * copy. Returns whether the copy in place is this call's.
  */
-async function copyDown(remote: string, target: string, created: string[]): Promise<boolean> {
+async function copyDown(remote: string, target: string): Promise<boolean> {
   const parent = path.dirname(target);
   fs.mkdirSync(parent, { recursive: true });
   const partial = path.join(/* turbopackIgnore: true */ parent, `.${path.basename(target)}.${randomUUID()}.partial`);
@@ -219,7 +218,6 @@ async function copyDown(remote: string, target: string, created: string[]): Prom
     // An empty folder already there makes way.
     if (existed) fs.rmdirSync(target);
     fs.renameSync(partial, target);
-    if (!existed) created.push(target);
     return true;
   } catch (err) {
     if (err instanceof SetupError) throw err;

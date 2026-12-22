@@ -85,6 +85,8 @@ const PER_COPY: Record<string, string> = {
   'src/lib/service/runtime-job.ts:stopping': 'controller process only',
   'src/lib/worker/agent-folder.ts:book': 'worker process only',
   'src/lib/worker/agent-folder.ts:bookHome': 'worker process only',
+  'src/lib/worker/agent-folder.ts:chatBook': 'worker process only',
+  'src/lib/worker/agent-folder.ts:belonging': 'worker process only',
   'src/lib/trpc/transport-state.ts:watching': 'browser',
   'src/lib/trpc/transport-state.ts:memoryMode': 'browser',
   'src/lib/trpc/transport-state.ts:status': 'browser',

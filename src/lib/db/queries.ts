@@ -8142,6 +8142,17 @@ export function listOpenPlacementsForDevice(deviceId: string): ExecutionPlacemen
     .all();
 }
 
+/** Where each chat placed on a device has its folder there, by agent. */
+export function listChatFoldersOn(deviceId: string): Array<{ workspaceId: string; executionId: string; path: string }> {
+  return getDb()
+    .select({ workspaceId: executions.workspaceId, executionId: executionPlacements.executionId, path: executionPlacements.worktreePath })
+    .from(executionPlacements)
+    .innerJoin(executions, eq(executions.id, executionPlacements.executionId))
+    .where(and(eq(executionPlacements.deviceId, deviceId), isNull(executionPlacements.endedAt), isNotNull(executionPlacements.worktreePath)))
+    .all()
+    .flatMap((r) => (r.workspaceId && r.path ? [{ workspaceId: r.workspaceId, executionId: r.executionId, path: r.path }] : []));
+}
+
 /** Whether a device held an execution at a generation, now or before. */
 export function heldPlacement(executionId: string, deviceId: string, generation: number): boolean {
   return (

@@ -82,6 +82,13 @@ export type WorkerRequestKind =
 export interface WorkerFolderSetup {
   agentId: string;
   sourcePath: string;
+  /**
+   * Where the agent's chats placed here have their folders, as the home
+   * records it. The worker's own journal knows the ones it prepared. This
+   * covers the ones it didn't: chats from the computer's earlier Ri, or from
+   * before its worker's records were replaced. An older worker ignores it.
+   */
+  chats?: Array<{ executionId: string; path: string }>;
 }
 
 /** Whether each folder is there, on the worker's device. */

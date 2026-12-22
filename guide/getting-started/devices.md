@@ -81,3 +81,5 @@ A computer that stops answering turns gray within about a minute, even if it nev
 A computer can end up in **Devices** twice, for example when you bring in a Ri it used to run on its own, or connect it again with a new link. The old entry keeps that computer's agents and chats, and says **No longer signs in**.
 
 Choose **Same computer as…** on it and pick the computer it really is. Ri shows what moves first: the agents, the chats and anything still waiting for the old entry. The agents and chats move to that computer, and the old entry leaves the list. Anything that was waiting for the old entry is cancelled instead of sent, so nothing old runs by surprise. If the old entry was sent something and never confirmed it, Ri says so, because it may have run.
+
+Each chat carries on in the folder it was already using on that computer, with its files and terminal. Archiving one of these chats leaves that folder on the computer, so nothing in it is lost. If a chat's files or terminal don't open, update Ri on that computer.

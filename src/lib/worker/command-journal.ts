@@ -20,6 +20,7 @@
 import path from 'node:path';
 import { getWorkDir } from '@/lib/config/paths';
 import type { WorkerCommand, WorkerCommandAckBody } from '@/lib/workers/protocol';
+import { chatFolderHere } from './agent-folder';
 import { appendLine, assertJournalFormat, readJsonLines, repairTornTail, writeFileAtomic } from './durable-file';
 
 type JournalRecord =
@@ -63,7 +64,7 @@ export class CommandJournal {
   private readonly releasedThrough = new Map<string, number>();
   private readonly endedTurns = new Set<string>();
 
-  constructor(homeId: string, file = commandJournalPath(homeId)) {
+  constructor(private readonly homeId: string, file = commandJournalPath(homeId)) {
     this.file = file;
     assertJournalFormat(file);
     repairTornTail(this.file);
@@ -342,16 +343,37 @@ export class CommandJournal {
     return [...byExecution].map(([executionId, p]) => ({ executionId, generation: p.generation, chatSessionIds: [...p.chats] }));
   }
 
-  /** The worktree this device prepared for an execution, from its newest prepare that made one. */
-  preparedWorktree(executionId: string): string | null {
-    let found: { seq: number; path: string } | null = null;
+  /** What this device's newest prepare of an execution made or used, if it prepared one. */
+  private prepared(executionId: string): { path: string; isolated: boolean } | null {
+    let found: { seq: number; path: string; isolated: boolean } | null = null;
     for (const entry of this.entries.values()) {
       const { command } = entry;
       if (command.kind !== 'prepare' || command.target.executionId !== executionId) continue;
-      const path = (entry.notes.worktreePath ?? (entry.ack?.result as { worktreePath?: unknown } | undefined)?.worktreePath) as string | undefined;
-      if (typeof path === 'string' && (!found || command.seq > found.seq)) found = { seq: command.seq, path };
+      const made = { ...(entry.ack?.result as object | undefined), ...entry.notes } as { worktreePath?: unknown; isolated?: unknown };
+      if (typeof made.worktreePath === 'string' && (!found || command.seq > found.seq)) {
+        found = { seq: command.seq, path: made.worktreePath, isolated: made.isolated === true };
+      }
     }
-    return found?.path ?? null;
+    return found;
+  }
+
+  /**
+   * An execution's folder here: the one this device prepared for it, or else
+   * the one the home records from before this journal, once it's checked to
+   * be its agent's (`chatFolderHere`). Everything that works in an
+   * execution's files asks this.
+   */
+  preparedWorktree(executionId: string): string | null {
+    return this.prepared(executionId)?.path ?? chatFolderHere(this.homeId, executionId);
+  }
+
+  /**
+   * The worktree this device made for an execution: the only folder archiving
+   * it may remove. Any other is the person's, whatever the home records.
+   */
+  madeWorktree(executionId: string): string | null {
+    const prepared = this.prepared(executionId);
+    return prepared?.isolated ? prepared.path : null;
   }
 
   /** Commands a restart interrupted: received or started, never finished. */
