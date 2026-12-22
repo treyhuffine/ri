@@ -113,6 +113,22 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     expect(await drawn()).toEqual([1920, 960, '']);
   });
 
+  it('shows the last thing that changed when the window changed size under it', async () => {
+    // Chromium's own bars do this in the seconds after it starts, on a screen nobody sees.
+    const page = await open('ui-window', '/still');
+    const there = await remote('ui-window');
+    const cdp = await there.context().newCDPSession(there);
+    const { windowId } = await cdp.send('Browser.getWindowForTarget');
+    for (const [height, green] of [[700, 90], [900, 200], [760, 160]]) {
+      // At rest, so no sharp picture is on its way to put it right.
+      await page.waitForTimeout(1_200);
+      void cdp.send('Browser.setWindowBounds', { windowId, bounds: { width: 1100, height } });
+      await page.waitForTimeout(15);
+      await there.evaluate(green => { document.body.style.background = `rgb(0, ${green}, 0)`; }, green);
+      await expect.poll(() => pixel(page, 400, 400), { timeout: 2_500 }).toEqual([expect.closeTo(0, -1), expect.closeTo(green, -1), expect.closeTo(0, -1)]);
+    }
+  });
+
   it('answers a box the page opened, with the keyboard or the mouse', async () => {
     const page = await open('ui-box', '/confirm');
     await click(page, 100, 44);
