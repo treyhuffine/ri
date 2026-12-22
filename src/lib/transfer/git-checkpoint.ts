@@ -244,10 +244,7 @@ export async function saveCheckpoint(args: {
   // A chat in the agent's own folder is often on its base branch. Saving would
   // commit and push unfinished work there, and the move would then stop
   // anyway, since the other device has that branch checked out itself.
-  const shared = [
-    args.baseBranch?.trim() || 'main',
-    (await git(worktree, ['symbolic-ref', '--short', `refs/remotes/${remote}/HEAD`], { allowFail: true })).stdout,
-  ];
+  const shared = [args.baseBranch?.trim() || 'main', remote ? await defaultBranch(worktree, remote) : null];
   if (shared.includes(branch) || shared.includes(`${remote}/${branch}`)) {
     throw new CheckpointError(
       'on_base_branch',
@@ -346,6 +343,19 @@ export async function saveCheckpoint(args: {
     throw new CheckpointError('push_failed', `${remote}/${branch} is at ${published.slice(0, 7) || 'nothing'} after the push, not ${sha.slice(0, 7)}.`);
   }
   return { branch, remote, sha, committed, files: staged };
+}
+
+/**
+ * The remote's default branch, as the remote says now. The clone's own record
+ * of it is made once, when it's cloned: a repository set up by hand has none,
+ * and one whose default was changed since names the old one. It's used only
+ * when the remote can't be asked, and then nothing can be pushed either.
+ */
+async function defaultBranch(cwd: string, remote: string): Promise<string | null> {
+  const asked = await git(cwd, ['ls-remote', '--symref', remote, 'HEAD'], { allowFail: true });
+  const named = asked.stdout.match(/^ref: refs\/heads\/(.+)\tHEAD$/m)?.[1];
+  if (named) return named;
+  return (await git(cwd, ['symbolic-ref', '--short', `refs/remotes/${remote}/HEAD`], { allowFail: true })).stdout || null;
 }
 
 async function firstRemote(cwd: string): Promise<string | null> {

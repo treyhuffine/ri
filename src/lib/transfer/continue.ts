@@ -55,6 +55,7 @@ import {
   listEnrolledDeviceIds,
   listExecutionChatIds,
   placementOf,
+  moveStoppedInFolder,
   previousWorktreeOn,
   queueWorkerCommand,
   TransferConflictError,
@@ -345,6 +346,10 @@ async function prepareDestination(
   const host = getHome()?.hostDeviceId ?? null;
   const to = deviceName(transfer.toDeviceId);
   const setup = workspace.setupCommand?.trim() || null;
+  // Where it ran there before. Work goes back to that folder as it was left,
+  // unless a move that stopped made it again since: that one is still new.
+  const before = previousWorktreeOn(execution.id, transfer.toDeviceId);
+  const stillNew = !!before && moveStoppedInFolder(transfer, before);
 
   if (transfer.toDeviceId !== host) {
     const payload: PreparePayload = {
@@ -355,12 +360,13 @@ async function prepareDestination(
       prNumber: null,
       live: false,
       transfer: { id: transfer.id, checkpoint: { remote: checkpoint.remote, branch: checkpoint.branch, sha: checkpoint.sha } },
-      folder: previousWorktreeOn(execution.id, transfer.toDeviceId),
+      folder: before,
     };
     const command = queueOn(transfer.toDeviceId, 'prepare', payload, transfer, generation, chatSessionId, actor);
     const prepared = (await awaitCommand(command.id, STEP_TIMEOUTS_MS.prepare, `Setting up ${to}`)) as PrepareResult;
+    if (prepared.returned && !stillNew) return prepared.worktreePath;
     updateTransfer(transfer.id, { targetWorktreePath: prepared.worktreePath });
-    if (setup && !prepared.returned) {
+    if (setup) {
       const script: SetupScriptPayload & { transferId: string } = {
         script: 'setup',
         workspaceId: workspace.id,
@@ -379,14 +385,13 @@ async function prepareDestination(
   // Here.
   const repo = homeAgentFolder(workspace.id);
   if (!repo || !fs.existsSync(/* turbopackIgnore: true */ repo)) throw new StepFailed(`${workspace.name}'s folder isn't on ${to}.`);
-  const before = previousWorktreeOn(execution.id, transfer.toDeviceId);
-  const returning = await folderToReturnTo(before, repo, checkpoint.branch);
+  const returning = stillNew ? null : await folderToReturnTo(before, repo, checkpoint.branch);
   const earlier = returning ?? (before && before !== repo ? before : null);
   const { buildWorktreeLeaf, runWorktreeScript } = await import('@/lib/workspaces/index');
   const target = earlier ?? path.join(/* turbopackIgnore: true */ await worktreeRootForAgent(workspace), buildWorktreeLeaf(workspace.slug, chatSessionId));
   const made = await worktreeAtCheckpoint({ repo, path: target, checkpoint });
-  updateTransfer(transfer.id, { targetWorktreePath: made.path });
   if (returning) return made.path;
+  updateTransfer(transfer.id, { targetWorktreePath: made.path });
   const { copyFilesToWorktree } = await import('@/lib/workspaces/files-to-copy');
   await copyFilesToWorktree(repo, made.path, workspace.filesToCopy ?? []);
   if (setup) {

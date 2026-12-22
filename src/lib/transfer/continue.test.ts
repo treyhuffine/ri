@@ -620,6 +620,36 @@ describe('when a move stops', () => {
     expect(fs.existsSync(path.join(transfer.targetWorktreePath!, 'SETUP_RAN'))).toBe(true);
   }, 180_000);
 
+  it.each([{ on: 'the home' }, { on: 'the laptop' }])('sets up a folder that was made again on $on until its setup finishes, and leaves its local files alone after', async ({ on }) => {
+    const q = await import('@/lib/db/queries');
+    const { startTransfer } = await import('./continue');
+    const { chatId, executionId, homeWorktree } = await startedAtHome();
+    const move = async (toDeviceId: string) => {
+      startTransfer({ chatSessionId: chatId, toDeviceId, includeUntracked: [], requestedByApiKeyId: null });
+      return finished(executionId);
+    };
+    expect(await move(laptopId)).toMatchObject({ state: 'succeeded' });
+    const there = q.getOpenPlacement(executionId)!.worktreePath!;
+    const [device, elsewhere, clone, folder] = on === 'the home' ? [hostId, laptopId, homeClone, homeWorktree] : [laptopId, hostId, laptopClone, there];
+    if (on === 'the laptop') expect(await move(elsewhere)).toMatchObject({ state: 'succeeded' });
+
+    // The folder it ran in is removed. Moving back makes it again, and its setup fails.
+    git(clone, 'worktree', 'remove', '--force', folder);
+    q.updateWorkspace(workspaceId, { setupCommand: 'exit 3' });
+    expect(await move(device)).toMatchObject({ state: 'failed', failedStage: 'setting_up', targetWorktreePath: folder });
+    q.updateWorkspace(workspaceId, { setupCommand: 'hostname > SETUP_RAN' });
+    expect(await move(device)).toMatchObject({ state: 'succeeded', targetWorktreePath: folder });
+    expect(fs.existsSync(path.join(folder, 'SETUP_RAN'))).toBe(true);
+
+    // It has run there now, so coming back again finds it as it was left.
+    fs.rmSync(path.join(folder, 'SETUP_RAN'));
+    fs.writeFileSync(path.join(folder, '.env.local'), 'SECRET=changed here\n');
+    expect(await move(elsewhere)).toMatchObject({ state: 'succeeded' });
+    expect(await move(device)).toMatchObject({ state: 'succeeded' });
+    expect(fs.existsSync(path.join(folder, 'SETUP_RAN'))).toBe(false);
+    expect(fs.readFileSync(path.join(folder, '.env.local'), 'utf8')).toBe('SECRET=changed here\n');
+  }, 240_000);
+
   it('stops when the destination drops while it sets up, and can be tried again', async () => {
     const q = await import('@/lib/db/queries');
     const { startTransfer, STEP_TIMEOUTS_MS } = await import('./continue');

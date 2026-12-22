@@ -7752,6 +7752,29 @@ export function latestTransfer(executionId: string): ExecutionTransferRecord | n
   );
 }
 
+/**
+ * Whether the last move that made this folder on a device stopped before the
+ * work arrived in it: nothing has run there since, so it may not have finished
+ * being set up, whatever ran at that path before it was made again.
+ */
+export function moveStoppedInFolder(transfer: Pick<ExecutionTransferRecord, 'id' | 'executionId' | 'toDeviceId'>, worktreePath: string): boolean {
+  const last = getDb()
+    .select({ toGeneration: executionTransfers.toGeneration })
+    .from(executionTransfers)
+    .where(
+      and(
+        eq(executionTransfers.executionId, transfer.executionId),
+        eq(executionTransfers.toDeviceId, transfer.toDeviceId),
+        eq(executionTransfers.targetWorktreePath, worktreePath),
+        ne(executionTransfers.id, transfer.id),
+      ),
+    )
+    .orderBy(desc(executionTransfers.id))
+    .limit(1)
+    .get();
+  return !!last && last.toGeneration === null;
+}
+
 export function updateTransfer(
   id: string,
   patch: Partial<Omit<ExecutionTransferRecord, 'id' | 'createdAt' | 'executionId'>>,
