@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ExternalLink, MessageSquare, Reply } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
@@ -35,11 +35,20 @@ function Post({ post }: { post: DiscussionPost }) {
   </div>;
 }
 
-type Draft = { text: string; target: ReturnType<typeof revision> };
+/** `sending` while it's on its way to GitHub, and `error` why it didn't get there. */
+type Draft = { text: string; target: ReturnType<typeof revision>; sending?: boolean; error?: string };
 // Unsent comments, kept for as long as this window is open. Not in the query
 // cache: it drops entries nothing observes, which threw a draft away about
-// five minutes after its form closed.
+// five minutes after its form closed. A form can close and open again while its
+// comment is being posted, so what became of it is kept here too, not in the form.
 const drafts = new Map<string, Draft>();
+const forms = new Set<() => void>();
+const watchDrafts = (changed: () => void) => { forms.add(changed); return () => { forms.delete(changed); }; };
+function saveDraft(key: string, draft?: Draft) {
+  if (draft) drafts.set(key, draft);
+  else drafts.delete(key);
+  for (const changed of forms) changed();
+}
 
 export function CommentForm({ detail, anchor, replyTo, cancel, disabled }: {
   detail: ReviewDetail;
@@ -51,27 +60,29 @@ export function CommentForm({ detail, anchor, replyTo, cancel, disabled }: {
   // Keep drafts in this window, isolated by account, repository and anchor.
   // A panel switch can unmount the form, including during a submission.
   const key = JSON.stringify([detail.viewer, detail.pull.url, anchor ?? replyTo ?? 'general']);
-  const [draft, setDraft] = useState(() => drafts.get(key));
-  const save = (value?: Draft) => {
-    if (value) drafts.set(key, value);
-    else drafts.delete(key);
-    setDraft(value);
-  };
+  const draft = useSyncExternalStore(watchDrafts, () => drafts.get(key), () => undefined);
+  const save = (value?: Draft) => saveDraft(key, value);
   const text = draft?.text ?? '';
   const submit = useSubmitReview();
-  const pinned = draft?.target ?? revision(detail);
+  // A line belongs to the version it was picked in, before a word is typed.
+  const [opened, setOpened] = useState(() => revision(detail));
+  const pinned = draft?.target ?? (anchor ? opened : revision(detail));
+  const open = useRef(false);
+  useEffect(() => { open.current = true; return () => { open.current = false; }; }, []);
   const stale = pinned.headSha !== detail.pull.headSha || pinned.baseSha !== detail.pull.baseSha || pinned.base !== detail.pull.base;
   const action = anchor ? 'LINE' : replyTo ? 'REPLY' : 'DISCUSS';
   const label = anchor ? 'Line comment' : replyTo ? 'Reply on GitHub' : 'Comment on GitHub';
-  const busy = submit.isPending;
+  const busy = !!draft?.sending;
   return <form className="space-y-2" onSubmit={event => {
     event.preventDefault();
     if (disabled || busy || stale || !text.trim()) return;
+    save({ text, target: pinned, sending: true });
     void submit.mutateAsync({ ...pinned, action, body: text, anchor, replyTo }).then(() => {
-      if (drafts.get(key)?.text === text) save();
+      save();
       toast.success('Posted on GitHub');
-      cancel?.();
-    }, () => { /* The form displays the mutation error. */ });
+      // Closing is for this form. Another line's may have taken its place.
+      if (open.current) cancel?.();
+    }, (error: Error) => save({ text, target: pinned, error: error.message }));
   }}>
     {anchor && <div className="text-xs font-medium [overflow-wrap:anywhere]">
       {anchor.path} · {anchor.side === 'LEFT' ? 'Old' : 'New'} line {anchor.line}
@@ -81,9 +92,12 @@ export function CommentForm({ detail, anchor, replyTo, cancel, disabled }: {
         save(event.target.value ? { text: event.target.value, target: pinned } : undefined);
       }} />
     {stale && <Callout tone="warning">This pull request changed. Check the new version before posting.
-      <Button type="button" size="xs" onClick={() => save({ text, target: revision(detail) })}>Use current version</Button>
+      <Button type="button" size="xs" onClick={() => {
+        setOpened(revision(detail));
+        if (draft) save({ text, target: revision(detail) });
+      }}>Use current version</Button>
     </Callout>}
-    {submit.error && <Callout role="alert" tone="error">{submit.error.message}</Callout>}
+    {draft?.error && <Callout role="alert" tone="error">{draft.error}</Callout>}
     <div className="flex flex-wrap items-center justify-end gap-2">
       {cancel && <Button disabled={busy} type="button" onClick={() => { save(); cancel(); }}>Cancel</Button>}
       <Button variant="primary" type="submit" disabled={disabled || busy || stale || !text.trim()}>

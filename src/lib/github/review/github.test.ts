@@ -11,7 +11,7 @@ const review: ReviewInput = {
   viewer: 'sam', repo: 'acme/site', number: 17, base: 'main', headSha: 'a'.repeat(40), baseSha: 'b'.repeat(40), action: 'APPROVE',
 };
 const response = (value: unknown) => ({ stdout: JSON.stringify(value) });
-function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open', canUpdate = true } = {}) {
+function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open', canUpdate = true, checks = 'SUCCESS', decision = null as string | null } = {}) {
   exec.mockImplementation(async (cmd: string, args: string[]) => {
     expect(cmd).toBe('gh');
     if (args.includes('--include')) {
@@ -23,8 +23,8 @@ function stub({ draft = false, author = 'taylor', viewer = 'sam', state = 'open'
     }
     if (args.some(a => a.startsWith('query=query'))) {
       return response({ data: { viewer: { login: viewer }, repository: { viewerPermission: 'WRITE', squashMergeAllowed: true,
-        pullRequest: { headRefOid: review.headSha, baseRefOid: review.baseSha, viewerCanUpdate: canUpdate,
-          latestReviews: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: { state: 'PENDING',
+        pullRequest: { headRefOid: review.headSha, baseRefOid: review.baseSha, viewerCanUpdate: canUpdate, reviewDecision: decision,
+          latestReviews: { nodes: [] }, commits: { nodes: [{ commit: { statusCheckRollup: { state: checks,
             contexts: { nodes: [{ context: 'Deploy', state: 'EXPECTED' }, { name: 'Unit', status: 'COMPLETED', conclusion: 'SUCCESS' }] },
           } } }] } },
       } } });
@@ -80,6 +80,26 @@ describe('writes through gh', () => {
     await submitReview({ ...review, action: 'MERGE', method: 'squash' });
     expect(exec.mock.calls.at(-1)?.[1]).toEqual(['api', '-X', 'PUT', 'repos/acme/site/pulls/17/merge',
       '-f', 'sha=' + review.headSha, '-f', 'merge_method=squash']);
+  });
+  it.each([
+    [{ checks: 'FAILURE' }, [], 'Some checks failed'],
+    [{ checks: 'ERROR' }, ['running'], 'Some checks failed'],
+    [{ checks: 'PENDING' }, [], 'Checks are still running'],
+    [{ decision: 'CHANGES_REQUESTED' }, ['failed'], 'A reviewer asked for changes'],
+    [{ checks: 'FAILURE', decision: 'CHANGES_REQUESTED' }, undefined, 'Some checks failed. A reviewer asked for changes'],
+  ] as const)('refuses to merge when GitHub says %j and the person was shown %j', async (now, seen, reason) => {
+    stub(now);
+    await expect(submitReview({ ...review, action: 'MERGE', method: 'squash', seen: seen && [...seen] })).rejects.toThrow(reason);
+    expect(exec.mock.calls.some(([, args]) => args.includes('PUT'))).toBe(false);
+  });
+  it.each([
+    [{ checks: 'FAILURE', decision: 'CHANGES_REQUESTED' }, ['failed', 'changes']], [{ checks: 'PENDING' }, ['running']],
+    // Better than what they agreed to: a failed check is running again, or everything passed since.
+    [{ checks: 'PENDING' }, ['failed']], [{ checks: 'SUCCESS' }, ['failed', 'changes']],
+  ] as const)('merges when GitHub says %j and the person was shown %j', async (now, seen) => {
+    stub(now);
+    await submitReview({ ...review, action: 'MERGE', method: 'squash', seen: [...seen] });
+    expect(exec.mock.calls.at(-1)?.[1]).toContain('PUT');
   });
   it('marks the selected draft ready by node id', async () => {
     stub({ draft: true });

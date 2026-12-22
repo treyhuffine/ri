@@ -1,6 +1,7 @@
 import { z } from 'zod/v4';
 import { viewerProcedure as p, router } from './init';
 import * as review from '@/lib/server/operations/code-review';
+import { OUTSTANDING } from '@/lib/github/review/outstanding';
 import { stopPullWatches, watchedPulls } from '@/lib/github/watch/service';
 
 const address = z.object({
@@ -18,6 +19,7 @@ const submission = revision.extend({
     path: z.string().min(1).max(4096), line: z.number().int().positive(), side: z.enum(['LEFT', 'RIGHT']),
   }).optional(),
   method: z.enum(['squash', 'merge', 'rebase']).optional(),
+  seen: z.array(z.enum(OUTSTANDING)).optional(),
 });
 
 export const codeReviewRouter = router({
