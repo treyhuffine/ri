@@ -1,4 +1,3 @@
-@import "../components/chat-ui/model-menu/model-menu.css";
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
@@ -16,7 +15,6 @@
 @import '../components/calendar/work/work-stats.css';
 @import '../components/chat-ui/chat-composer.css';
 @import '../components/chat-ui/mobile-status-shelf.css';
-@import '../components/chat-ui/gallery/model-menu-preview.css';
 @import '../components/chat-ui/handoffs/handoff-card.css';
 @import '../components/chat-ui/questions/question-card.css';
 @import '../components/chat-ui/queue/message-queue-strip.css';
@@ -1302,6 +1300,12 @@ html:has([data-slot='home-shell']) body {
 }
 .diff-view-host .cm-mergeViewGutter {
   border-right: 1px solid var(--border);
+}
+/* A comparison that grows to its content, one of several in a scroll. */
+.diff-view-fit .cm-mergeView,
+.diff-view-fit .cm-editor {
+  height: auto;
+  overflow: visible;
 }
 
 /* Prevent iOS Safari from auto-zooming when focusing inputs with <16px text.

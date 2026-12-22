@@ -40,9 +40,9 @@ Built-in interfaces share one home at `src/components/chat-ui/`:
 - Transcript events, grouping and background task displays: `activity/`.
 - Shared transcript paging, scrolling and contextual authorship: `chat-transcript.tsx`.
 - Explicit saved conversations use `AgentView` → `AgentChatPanel` → `HarnessChatSession`. Team chat conversion retains the conversation ID and uses that same surface. Only unconverted restricted chats retain their narrow data adapter.
-- Shared composer and model selection: `chat-composer.tsx` and the `model-menu/` components. The shared-conversation example uses the real editor, retains visible member authors and shows saved history with AI off.
+- Shared composer and model selection: `chat-composer.tsx` and the `model-picker/` components. The shared-conversation example uses the real editor, retains visible member authors and shows saved history with AI off.
 - Message presentation and controls: `messages/`.
-- Combined model, effort, variant and speed controls: `model-menu/`.
+- Combined model, effort, variant and speed controls: `model-picker/`.
 
 Both production surfaces and the gallery import those same modules directly.
 Component-specific presentation helpers and tests are colocated with them.

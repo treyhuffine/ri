@@ -122,6 +122,11 @@ export function isMacPlatform(): boolean {
   return /mac/i.test(platform || navigator.platform || '');
 }
 
+/** ⌘1 to ⌘9 in the model menu: pick that row and close. */
+export const MODEL_PICK_HOTKEYS: readonly Hotkey[] = Array.from({ length: 9 }, (_, index) => ({
+  key: String(index + 1), meta: true, label: `⌘${index + 1}`,
+}));
+
 /** Check if a KeyboardEvent matches a Hotkey (strict modifier match) */
 export function matchesHotkey(e: HotkeyEvent, hotkey: Hotkey): boolean {
   const shiftRequired = !!hotkey.shift;

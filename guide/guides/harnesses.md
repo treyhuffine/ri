@@ -35,22 +35,28 @@ Select **Sign in** to open and focus that harness's controls in **Models**. When
 
 Model menus show the last loaded list immediately, including after Ri restarts. Ri checks for changes in the background every five minutes while the page is visible. It also checks when it notices a harness update or a change to its sign-in or settings. A failed check keeps the last successful list.
 
-If a model you expect is missing, select **Refresh models** at the bottom of the model menu. Your search stays open while it checks. When the menu is filtered to one harness, it refreshes that harness. You can also refresh in **Settings**, under **Models**. Updated lists appear in your other open Ri windows too. A menu loads models for connected harnesses and keeps the current chat's harness visible.
+If a model you expect is missing, select **Check for new models** in the model menu. Your search stays open while it checks. When the menu shows one provider, it checks that provider. You can also refresh in **Settings**, under **Models**. Updated lists appear in your other open Ri windows too. A menu loads models for connected harnesses and keeps the current chat's harness visible.
 
 ## Choose a model in a chat
 
 The model and its effort decide how a chat works, so the model menu asks for both. Effort is how hard the model thinks before it answers.
 
-Opening the model menu closes any skill or mention suggestions and keeps your draft as you wrote it.
+The menu opens on the models you actually use. Your favorites come first, in the order you starred them. **Recent** follows, with every other model you've used in the last 30 days. Models that only ran on a schedule don't count.
 
-- **All** lets you scroll through your connected providers, with your favorites first. Provider buttons narrow the list. Search finds models across providers, including outside Favorites.
-- Select the star beside a model to add or remove a favorite. This does not select the model or change your default. **Favorites** shows your saved collection. Favorites follow you between devices connected to the same Home. In a team, each person has their own favorites.
-- On a computer, models and effort appear side by side. On a phone, the settings sit below the list. Picking a model opens its effort choices with the remembered level marked.
-- Choose an effort to apply the model and effort together. **Use** accepts the marked effort. **Models** takes you back with your search kept. Closing with **×**, Escape or a tap outside leaves an unfinished model choice unapplied.
-- **Speed** and **Variant** appear when the selected model supports them. Speed stays within reach at the bottom on a phone.
-- **Add provider** opens the supported choices. Pick one to reach its install and sign-in controls. Setup names the computer where your chats run.
-- Some changes need a new chat, such as switching providers after a chat has started. The picker explains why. Choose the effort, then select **Start new chat**. Closing starts nothing. An empty chat switches without that confirmation.
-- A favorite that becomes unavailable stays visible with a reason. You can remove it or reconnect its provider. A favorite never changes to another model by itself.
+- Select the star beside a model to keep it at the top. This does not select the model or change your default. Favorites follow you between devices connected to the same Home. In a team, each person has their own favorites.
+- **All** lists the models you chose to show in **Settings**, under **Models**, for every connected provider. A provider's own button lists everything it can run.
+- Search finds any model you can run, including ones **All** leaves out. Using one of those adds it to your list.
+- On a computer, effort sits beside the list, and ⌘1 to ⌘9 pick a model by its number. On Windows and Linux, use Ctrl.
+- On a phone, picking a model takes you to its effort, with the current level checked. Tap a level to set it and close, or go back to the list.
+- **Speed** and **Variant** appear when the selected model supports them.
+
+A pick stays however you close the menu, whether that's **Done**, Escape or a tap outside. To undo it, pick the model you had before. Model, effort and speed change together when the menu closes, and your draft stays as you wrote it.
+
+Some changes need a new chat, such as switching providers after a chat has started. Those models carry a small new chat mark. The menu explains why and waits for **Start new chat**. Closing it instead starts nothing. A chat with no messages yet switches without asking. Either way, what you've typed moves to the new chat's box, ready to send. While a chat is working, its effort and speed wait until the turn finishes.
+
+**Add provider** opens the supported choices. Pick one to reach its install and sign-in controls. Setup names the computer where your chats run.
+
+A favorite that becomes unavailable stays visible with a reason. You can remove it or reconnect its provider. A favorite never changes to another model by itself.
 
 ## Know your limits
 

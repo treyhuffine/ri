@@ -21,7 +21,6 @@ import {
 	withRunningStatus,
 	type SessionRuntimeStatus,
 } from '@/lib/executor/runtime-status';
-import type { HarnessId } from '@/lib/harness/registry';
 import { deliveryClock, mergeDeliverySnapshot, noteDeliveryUpdate, streamedSince } from '@/lib/query/delivery-fence';
 import type { MessageDelivery } from '@/lib/workers/delivery';
 import type { MentionEntitySearch } from '@/components/chat/editor/mention-menu/types';
@@ -32,6 +31,7 @@ import { uuidv7 } from 'uuidv7';
 
 import { sessionKey as SESSION_KEY } from '@/lib/query/session-keys';
 import { forgetSentCopy, isScratchpadChangedRefusal, padCopyFields, rememberSentCopy, sentCopyFor, type PadCopy } from '@/lib/client/workstream-pad-savers';
+import { useStartWithDraft, type ReplacementChat } from '@/hooks/use-replacement-chat';
 import { useScratchpadCopy } from '@/hooks/use-scratchpad';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 
@@ -553,16 +553,14 @@ export function useContinueSession(id: string) {
  */
 export function useNewExecutionChat(id: string) {
   const qc = useQueryClient();
+  const withDraft = useStartWithDraft();
   return useMutation({
     // `| void` keeps the no-arg "new chat" button working alongside the
     // composer's `{ providerId, model }` switch.
-    mutationFn: (opts: {
-      providerId?: HarnessId;
-      model?: string;
-      variant?: string;
-      effort?: EffortLevel; serviceTier?: string;
-    } | void) =>
-      sessionsApi.newChat(id, opts ?? undefined),
+    mutationFn: (opts: ReplacementChat | void) => {
+      const { draft, ...choice } = opts ?? {};
+      return withDraft(sessionsApi.newChat(id, opts ? choice : undefined), draft);
+    },
     onError: (error) => toast.error('Could not start a new chat', { description: apiErrorText(error) }),
     onSuccess: (r) => {
       // Seed the new chat's row before the view repoints to it. Worktree
@@ -1088,7 +1086,8 @@ export function useUpdateSession() {
       serviceTier?: string | null;
       prNumber?: number | null;
     }) => sessionsApi.update(id, input),
-    onSuccess: (data) => {
+    onSuccess: (data, input) => {
+      if (input.model) void qc.invalidateQueries({ queryKey: trpc.harness.recentModelsGet.queryKey({}) });
       // `exact` matters here. Without it this prefix-matches every
       // `['session', id, …]` key, so renaming a chat or nudging the model
       // refetched the transcript, the file tree, the diff, the terminal

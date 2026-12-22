@@ -38,7 +38,7 @@ const MODULES: Record<string, string> = {
   'hooks/use-reference-folders': `export const useReferenceFolders=()=>({data:[]});export const useLoadReferenceTree=()=>async()=>[];`,
   'hooks/use-harness-models': `
     const models={claude:[{id:'opus',label:location.search.includes('longModel')?'A model with a very long display name':'Opus',supportedEfforts:['low','medium','high','max']}],codex:Array.from({length:32},(_,i)=>({id:i===0?'gpt-test':'gpt-'+i,label:i===0?'Test model':'Model '+String(i+1).padStart(2,'0'),supportedEfforts:['low','medium','high','xhigh']}))};
-    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const harnessModelsQueryOptions=(harness,options={})=>({queryKey:["fixture-models",harness,options.catalog],enabled:options.enabled,queryFn:async()=>{const result=useHarnessModels(harness,options);return {...result.data,models:result.models,enabledModelIds:result.data?.enabledModelIds??result.models.map(row=>row.id)}}}); export const useHarnessModels=h=>({models:models[h]??[],data:{recentModelIds:[],defaultModel:h==='claude'?'opus':'gpt-test'},isLoading:false,isError:false});`,
+    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const harnessModelsQueryOptions=(harness,options={})=>({queryKey:["fixture-models",harness,options.catalog],enabled:options.enabled,queryFn:async()=>{const result=useHarnessModels(harness,options);return {...result.data,models:result.models,enabledModelIds:result.data?.enabledModelIds??result.models.map(row=>row.id)}}}); export const useHarnessModels=h=>({models:models[h]??[],data:{defaultModel:h==='claude'?'opus':'gpt-test'},isLoading:false,isError:false});`,
   'hooks/use-harness-connection': `
     const connected=h=>h==='claude'||h==='codex';
     export const useHarnessConnection=h=>({connection:{connected:connected(h)}});
@@ -206,14 +206,14 @@ it.each([
     if (width === 390) await capture(page, 'new-chat-model-picker');
     const modelList = models.locator('[cmdk-list]');
     expect(await modelList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-    await page.getByRole('option', { name: 'Model 32', exact: true }).scrollIntoViewIfNeeded();
-    await page.getByRole('option', { name: 'Model 32', exact: true }).tap();
+    await page.getByRole('option', { name: 'Model 32, Codex', exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole('option', { name: 'Model 32, Codex', exact: true }).tap();
     await models.getByRole('button', { name: 'Back to models' }).tap();
     // Returning to the list retains the provider filter and can still scroll.
     expect(await models.getByRole('group', { name: 'Show models from' }).getByRole('button', { name: 'Codex', exact: true }).getAttribute('aria-pressed')).toBe('true');
-    await page.getByRole('option', { name: 'Test model', exact: true }).scrollIntoViewIfNeeded();
-    await page.getByRole('option', { name: 'Test model', exact: true }).tap();
-    await page.getByRole('menuitemradio', { name: 'High', exact: true }).tap();
+    await page.getByRole('option', { name: 'Test model, Codex', exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole('option', { name: 'Test model, Codex', exact: true }).tap();
+    await page.getByRole('menuitemradio', { name: /^High/ }).tap();
     await expect.poll(() => page.getByRole('dialog', { name: 'Models', exact: true }).count()).toBe(0);
     await page.getByRole('button', { name: /Model and settings: Test model, High effort/ }).waitFor();
     expect(await editor(page).innerText()).toBe('Keep my draft');
@@ -504,8 +504,8 @@ it('changes the skill list with the chosen agent and harness and opens it from +
     expect(await page.locator('[data-slot="suggestion-menu"][data-density="compact"]').getByText(/weekly-review/).count()).toBe(0);
 
     await page.getByRole('button', { name: /Model and settings:/ }).click();
-    await page.getByRole('option', { name: 'Test model', exact: true }).click();
-    await page.getByRole('menuitemradio', { name: 'High', exact: true }).click();
+    await page.getByRole('option', { name: 'Test model, Codex', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: /^High/ }).click();
     await expect.poll(() => skills.requests.at(-1)).toEqual({ workspaceId: 'roast', harness: 'codex' });
     expect(await editor(page).innerText()).toBe('/');
 

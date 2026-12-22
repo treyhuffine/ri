@@ -6,7 +6,7 @@ import { parseHTML } from 'linkedom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
-  props: null as null | { onSwitchProvider?: (next: Record<string, unknown>) => void; switchingProvider?: boolean },
+  props: null as null | { onSwitchProvider?: (next: Record<string, unknown>, draft: null) => void; switchingProvider?: boolean },
   created: [] as unknown[],
 }));
 
@@ -56,7 +56,7 @@ it('lets the schedule chat switch to any provider, starting its new chat on the 
 
   // Without a switch handler the composer only lists the chat's own provider.
   expect(h.props!.onSwitchProvider).toBeTypeOf('function');
-  await act(async () => h.props!.onSwitchProvider!({ harness: 'opencode', model: 'anthropic/claude-opus-5-5', variant: 'high' }));
+  await act(async () => h.props!.onSwitchProvider!({ harness: 'opencode', model: 'anthropic/claude-opus-5-5', variant: 'high' }, null));
   await vi.waitFor(() => expect(h.created).toHaveLength(1));
   expect(h.created[0]).toEqual({ body: {
     entityType: 'trigger', entityId: 'new',

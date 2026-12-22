@@ -140,7 +140,7 @@ async function main() {
       await frame.getByRole('textbox', { name: 'Example shared message', exact: true }).fill('A message in the shared example');
       await frame.getByRole('button', { name: 'Model and settings: Balanced example', exact: true }).click();
       await settleAnimations(frame);
-      await frame.getByRole('option', { name: 'Fast example', exact: true }).click();
+      await frame.getByRole('option', { name: /^Fast example/ }).click();
       try { await frame.getByRole('button', { name: 'Model and settings: Fast example', exact: true }).waitFor(); }
       catch (error) {
         console.error('Shared model state:', await frame.locator('body').innerText());
@@ -323,9 +323,7 @@ async function main() {
       const viewport = await frame.evaluate(() => ({width:innerWidth,height:innerHeight}));
       assert(modelBox.x >= 0 && modelBox.y >= 0 && modelBox.x+modelBox.width <= viewport.width+1 && modelBox.y+modelBox.height <= viewport.height+1, `Model picker fits the viewport: ${JSON.stringify({modelBox,viewport})}`);
       await assertDialogLayout();
-      await frame.getByRole('option', { name: 'Example codex model', exact: true }).click();
-      await dialog.getByRole('button', { name: /^Model and settings: Example codex model/ }).click();
-      await frame.getByRole('button', { name: 'Effort: Medium', exact: true }).click();
+      await frame.getByRole('option', { name: /^Example codex model/ }).click();
       await frame.getByRole('menuitemradio', { name: /^High/ }).click();
       await dialog.getByRole('button', { name: /^Model and settings: Example codex model, High effort/ }).waitFor();
       await frame.waitForFunction(() => !document.querySelector('[data-slot="popover-content"]'));

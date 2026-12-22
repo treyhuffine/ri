@@ -32,6 +32,13 @@ export function encodeChatDraft(key: string, doc: unknown): string {
   return JSON.stringify(scope ? { version: 2, author: scope, doc } : doc);
 }
 
+/** Put a draft in another chat's box, for when that chat next opens. Best effort, like every draft save. */
+export function saveChatDraft(chatId: string, doc: unknown, scope: DocumentBinding | null): void {
+  const key = scopedDraftKey(`exec:${chatId}`, scope);
+  try { window.localStorage.setItem(DRAFT_STORAGE_PREFIX + key, encodeChatDraft(key, doc)); }
+  catch { /* Storage can be full or switched off. The new chat still opens. */ }
+}
+
 /** Check both the storage identity and any saved author before exposing text to an editor. */
 export function decodeChatDraft(key: string, raw: string, expected: DocumentBinding | null): unknown | null {
   const { scope } = draftIdentity(key);

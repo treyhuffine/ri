@@ -1,6 +1,0 @@
-.ri-model-effort-compact { display: none; }
-
-@media (max-width: 767px) and (max-height: 640px) {
-  .ri-model-effort-expanded { display: none; }
-  .ri-model-effort-compact { display: block; }
-}
