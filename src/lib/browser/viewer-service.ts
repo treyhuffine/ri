@@ -821,10 +821,14 @@ function picture(room: Room, front: Front): Promise<Shot | null> {
   return front.shot ??= (async () => {
     // One already on its way would arrive while the page is enlarged.
     while (front.click) await front.click;
-    return takePicture(front);
+    const shot = await takePicture(front);
+    // Chromium answers before the page is back to its size, and hands a busy page its clicks first.
+    // Once the page has answered something asked after that, it's back.
+    keepSize(front);
+    await within(front.cdp.send('Runtime.evaluate', { expression: '0' }), TAKEN_MS).catch(() => {});
+    return shot;
   })().finally(() => {
     front.shot = null;
-    keepSize(front);
     record(front);
     release(room, front);
   });

@@ -234,6 +234,19 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     }
   });
 
+  it('puts a click where it was made on a busy page too, right after its sharp picture', async () => {
+    const screen = await open('busy-aim', '/clicks', { size: { width: 500, height: 640, scale: 2 } });
+    const front = await page('busy-aim');
+    await (await front.context().newCDPSession(front)).send('Emulation.setCPUThrottlingRate', { rate: 6 });
+    for (let i = 1; i <= 10; i++) {
+      await go(screen, `/clicks?again=${i}`);
+      const shot = captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
+      screen.click(100, 44);
+      await shot;
+      await screen.until(`the click on page ${i}`, view => view.tab?.title === '1');
+    }
+  });
+
   it('types where it was clicked, even all at once on a page that just loaded', async () => {
     // A slow connection delivers a click and what was typed after it together.
     const screen = await open('order', '/still');
