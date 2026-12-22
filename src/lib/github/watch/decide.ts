@@ -57,7 +57,10 @@ export interface WatchState {
   wake: { key: string; deliveryId: string | null; at: string } | null;
   /** The agent is due a message, as soon as its chat is free to take it. */
   owed: boolean;
-  /** What the agent had, or was due, when a person pressed Stop. It isn't started on that again, and the person hears where it stands. */
+  /**
+   * What the agent had, or was due, when a person pressed Stop. It isn't started on that again, and the person hears where it stands.
+   * While a failure still waits for the other checks it has no key yet, so this is its `failedAt`.
+   */
   stopped: string | null;
   /** Since when the chat has been free with this still to do. GitHub gets a moment to show what the turn before did. */
   idleAt: string | null;
@@ -210,6 +213,7 @@ export function decide(watch: { goal: WatchGoal; fix: boolean }, before: WatchSt
   if (stage === 'ready' && watch.goal === 'ready') return answer({ do: 'end', outcome: 'ready' });
   const agents = stage === 'ready' || (watch.fix && (stage === 'failed' || stage === 'conflict' || stage === 'behind'));
   if (!agents) return tell('person');
+  if (stage === 'failed' && state.stopped === failedAt) state.stopped = key;
   if (state.stopped === key) return tell('stopped');
 
   const has = !!state.wake;
@@ -259,10 +263,14 @@ export function withdraw(before: WatchState, seen: boolean): WatchState {
  * A person stopped the agent's turn. Ri doesn't start it on the same thing
  * again, since that could be what they stopped. But the turn may have been
  * about something else, with this still to come, so the next read tells them.
+ * An agent doesn't wait for the last check before it fixes one that failed,
+ * so a failure counts from when it shows, not from when Ri would send it.
  */
 export function stopped(before: WatchState): WatchState {
-  if (!before.wake && !before.owed) return before;
-  return { ...before, stopped: before.wake?.key ?? before.reading.key, wake: null, owed: false, idleAt: null };
+  const { wake, owed, reading, failedAt } = before;
+  const early = reading.stage === 'waiting' ? failedAt : null;
+  if (!wake && !owed && !early) return before;
+  return { ...before, stopped: wake?.key ?? early ?? reading.key, wake: null, owed: false, idleAt: null };
 }
 
 /** Ri left this with the person, so the watch does nothing more about it until something changes or they ask again. */

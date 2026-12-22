@@ -305,6 +305,27 @@ describe('giving the agent work', () => {
     watch.state = { ...watch.state, told: [] };
     expect(watch.see(pull({}, { state: 'MERGED' })).act).toEqual({ do: 'end', outcome: 'merged' });
   });
+  it('leaves alone a failure that was already there when a person pressed Stop, though other checks were still running', () => {
+    const running = pull({ checks: [check('test', 'failed'), check('e2e', 'pending')] });
+    const watch = play('merged', true);
+    expect(watch.see(running, { chat: 'busy' }).state.reading.stage).toBe('waiting');
+    watch.state = stopped(watch.state);
+    // So asking again before those finish is a new watch, not this quiet one.
+    expect(leftWithPerson(watch.state)).toBe(true);
+    const done = pull({ checks: [check('test', 'failed'), check('e2e', 'passed')] });
+    expect(watch.later(SETTLE_MS).see(done).act).toEqual({ do: 'tell', why: 'stopped' });
+    expect(watch.later(86_400_000).see(done).act).toBeNull();
+    // It runs again and fails again after they heard: the agent's.
+    expect(watch.see(pull({ checks: [check('test', 'failed', { id: 'test-2' }), check('e2e', 'passed')] })).act).toEqual({ do: 'wake', again: false });
+  });
+  it('has the agent fix a failure that came after a Stop while checks ran', () => {
+    const watch = play('merged', true);
+    watch.see(pull({ checks: [check('test', 'failed'), check('e2e', 'pending')] }), { chat: 'busy' });
+    watch.state = stopped(watch.state);
+    // Someone runs the failed check again, and it isn't failing any more.
+    watch.see(pull({ checks: [check('test', 'pending', { id: 'test-2' }), check('e2e', 'pending')] }));
+    expect(watch.later(SETTLE_MS).see(pull({ checks: [check('test', 'passed', { id: 'test-2' }), check('e2e', 'failed')] })).act).toEqual({ do: 'wake', again: false });
+  });
   it('is watching again once a new failure came after a Stop', () => {
     const watch = play('ready', true);
     watch.see(FAILING);
@@ -548,6 +569,7 @@ describe('in any order', () => {
         else expect(fix).toBe(true);
         // Nobody is started again on what a person stopped.
         expect(key).not.toBe(halted);
+        expect(state.failedAt ?? '').not.toBe(halted);
         mail = { head, key, at: now };
       }
     };
