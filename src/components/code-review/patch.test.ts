@@ -21,5 +21,10 @@ it('finds the row for a line, or the nearest one when split showed code outside 
   expect(at('RIGHT', 14)).toBe(' same');
   expect(at('RIGHT', 35)).toBe('+new forty');
   expect(at('RIGHT', 900)).toBe('+new forty');
+  // An unchanged line has a number on each side, and either finds it.
+  const moved = patchRows('a.ts', '@@ -10,3 +20,3 @@\n same\n-old\n+new\n also same');
+  expect(moved[rowFor(moved, { side: 'LEFT', line: 10 })].text).toBe(' same');
+  expect(moved[rowFor(moved, { side: 'LEFT', line: 12 })].text).toBe(' also same');
+  expect(moved[rowFor(moved, { side: 'RIGHT', line: 22 })].text).toBe(' also same');
   expect(rowFor(patchRows('b', '@@ -0,0 +1 @@\n+first'), { side: 'LEFT', line: 1 })).toBe(-1);
 });
