@@ -98,7 +98,7 @@
     padding-inline: 8px;
   }
   .ri-segmented--touch.ri-segmented--natural .ri-segment-track:has(> :nth-child(7)) .ri-segment-option {
-    padding-inline: 6px;
+    padding-inline: 5px;
   }
   .ri-segment-option svg {
     width: var(--segment-icon);

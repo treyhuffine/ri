@@ -124,6 +124,9 @@ function pidAlive(pid: number): boolean {
   }
 }
 
+/** How long a browser gets to save its tabs and quit before it's stopped. */
+const QUIT_MS = 3_000;
+
 /** SIGTERM, wait, then SIGKILL. Returns once the process is gone or unkillable. */
 async function killPid(pid: number, executablePath: string, profileDir: string): Promise<void> {
   if (!(await isProfileBrowserPid(pid, executablePath, profileDir))) return;
@@ -374,19 +377,24 @@ export async function openOrConnect(opts: OpenOptions = {}): Promise<AgentBrowse
 
 /**
  * The kill switch: close the agent browser and everything in it. Idempotent, a
- * no-op when nothing is open. For a CDP-connected browser, `browser.close()`
- * closes the underlying browser process, not just our connection.
+ * no-op when nothing is open. It's asked to quit first, and stopped only if
+ * it doesn't.
  */
 export async function closeBrowser(profile?: string): Promise<{ closed: boolean }> {
   let closed = false;
 
-  // Graceful close over CDP (flushes cookies) when the browser is reachable.
   // Bounded connect: a wedged browser must fall through to the pid backstop
   // fast, not hang the close for Playwright's 30s default.
   const endpoint = await getRunningEndpoint(profile);
   if (endpoint) {
     try {
       const browser = await connectWithTimeout(endpoint);
+      // Playwright's own close only disconnects from a browser it didn't start. Asked
+      // to quit, the browser saves its cookies and its open tabs before it goes.
+      void browser.newBrowserCDPSession().then((cdp) => cdp.send('Browser.close')).catch(() => {});
+      const pid = readPid(profile);
+      const until = Date.now() + QUIT_MS;
+      while (pid && pidAlive(pid) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
       await browser.close();
       closed = true;
     } catch {

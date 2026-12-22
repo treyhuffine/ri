@@ -114,7 +114,8 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await screen.until('the page', view => view.tab?.title === 'Long' && !view.state!.loading);
     const target = await page('crashed');
     void target.context().newCDPSession(target).then(cdp => cdp.send('Page.crash')).catch(() => {});
-    await screen.until('the crash', view => view.state!.page === 'crashed');
+    // Linux writes a crash report before it says so.
+    await screen.until('the crash', view => view.state!.page === 'crashed', 25_000);
     await run(screen, { kind: 'reload' });
     await screen.until('the page again', view => view.state!.page === 'ready' && view.tab?.title === 'Long' && !view.state!.loading, 15_000);
     const drawn = screen.frames.length;
