@@ -20,7 +20,7 @@ const shareBuild = process.argv.includes('--share');
 const signing = macSigning({ release: releaseBuild, share: shareBuild });
 const { build, Platform, Arch } = await import('electron-builder');
 const tar = await import('tar');
-const { copyNextVectorExtension, appPartId, assertCompanionPackage, assertShellDependencies, assertWindowPreloadsShipped, LINUX_ICON_RELATIVE_PATH, MAC_DOCUMENT_TYPES, MAC_MINIMUM_SYSTEM_VERSION, MAC_SIGN_IGNORE, MAC_USAGE, PROTOCOLS, pruneDependencySourceMaps, pruneForeignSearchEngines, removeUnusedPackageCopy, removeWhatInstallersDrop, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } = await import('./package-files.mjs');
+const { copyNextVectorExtension, appPartId, assertCompanionPackage, assertShellDependencies, assertWindowPreloadsShipped, electronFuses, LINUX_ICON_RELATIVE_PATH, MAC_DOCUMENT_TYPES, MAC_MINIMUM_SYSTEM_VERSION, MAC_SIGN_IGNORE, MAC_USAGE, PROTOCOLS, pruneDependencySourceMaps, pruneForeignSearchEngines, removeUnusedPackageCopy, removeWhatInstallersDrop, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } = await import('./package-files.mjs');
 const { signRuntime } = await import('./sign-runtime.mjs');
 const { notarizeApp } = await import('./notarize.mjs');
 const { stageSpeechHelper } = await import('./speech/package.mjs');
@@ -190,6 +190,7 @@ if (!headless) {
     files: [...SHELL_ENTRYPOINTS, 'package.json', '!node_modules/**/*'], asar: true,
     npmRebuild: false, nodeGypRebuild: false, forceCodeSigning: signing.notarize,
     protocols: PROTOCOLS,
+    electronFuses: electronFuses(signing),
     // Macs find the icon in Assets.car by CFBundleIconName (Liquid Glass on macOS 26 and
     // later, flat images before), with icon.icns as the last fallback. Both come from
     // assets/brand/Ri.icon (scripts/compile-mac-icon.mjs), committed compiled so packaging needs no Xcode.

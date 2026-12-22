@@ -158,7 +158,7 @@ function BrowserFrame({ view, target, pick, touch, zoom, setZoom, nudge, spaceRe
   const browsers = useMemo(() => browserChoices(onHome), [onHome]);
   const name = browsers.find(({ profile }) => profile === state?.profile)?.name ?? state?.name ?? '';
   const tab = state?.tabs.find(tab => tab.id === state.activeTabId);
-  const blank = !!tab && !tab.url;
+  const blank = !!tab?.blank;
   const run = useCallback((command: BrowserViewCommand) => void view.run(command), [view]);
   const go = (address: string) => {
     run({ kind: 'go', address });

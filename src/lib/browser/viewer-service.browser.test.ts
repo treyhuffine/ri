@@ -12,6 +12,7 @@ import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { browserControl, setBrowserHandBack, withAgentTurn } from './control';
 import { getActivePage, getSession } from './runtime';
 import { captureBrowserView, chooseBrowserOption, copyFromBrowser, muteBrowserView, openBrowserList, readBrowserSpots, resizeBrowserView, runBrowserCommand, uploadToBrowser } from './viewer-service';
+import { uploadedFiles } from './uploads';
 import type { BrowserViewCommand } from './viewer-contract';
 
 const chromium = testChromiumPath();
@@ -209,7 +210,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await run(screen, { kind: 'select-tab', tabId: popup });
     await screen.until('its page', view => view.tab?.title === 'Still' && view.tab.icon?.startsWith('data:image/svg') === true);
     for (let left = 2; left > 0; left--) await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
-    await screen.until('one blank tab', view => view.state!.tabs.length === 1 && view.tab?.url === '');
+    await screen.until('one blank tab', view => view.state!.tabs.length === 1 && view.tab?.blank === true);
     await expect(run(screen, { kind: 'select-tab', tabId: popup })).rejects.toThrow('already closed');
   });
 
@@ -306,6 +307,20 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await screen.until('the slow page', view => view.tab?.title === 'Slow');
   }, 40_000);
 
+  it('shows a page another page writes, not a new tab', async () => {
+    const screen = await open('written', '/writes');
+    screen.click(100, 44);
+    await screen.until('what it wrote', view => view.state!.tabs.length === 2 && view.tab?.title === 'Receipt');
+    expect(screen.tab!.blank).toBe(false);
+    await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
+    await screen.until('the page that wrote it', view => view.tab?.title === 'Writes');
+    screen.click(100, 100);
+    await screen.until('one with no title either', view => view.state!.tabs.length === 2 && view.tab?.title === '' && view.tab.blank === false);
+    // A tab the person asks for is a new one, however soon after a click.
+    await run(screen, { kind: 'new-tab' });
+    await screen.until('a new tab', view => view.state!.tabs.length === 3 && view.tab?.blank === true);
+  });
+
   it('keeps someone where they are when they open a link behind', async () => {
     const screen = await open('behind', '/');
     const at = await (await page('behind')).locator('a').boundingBox();
@@ -349,6 +364,18 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await screen.until('a folder', view => view.state?.chooser?.folder === true);
     await go(screen, '/still');
     expect(screen.state!.chooser).toBeNull();
+  });
+
+  it('gives the page a file of any size', async () => {
+    const screen = await open('big', '/attach');
+    screen.click(100, 44);
+    await screen.until('the page to ask', view => view.state?.chooser != null);
+    const batch = await send(screen, ['film.txt', 'Opening']);
+    // Longer on disk without sending it all, past the 50 MB that fits through the browser's own connection.
+    const [file] = await uploadedFiles(batch);
+    fs.truncateSync(file, 60 * 1024 * 1024);
+    await run(screen, { kind: 'choose-files', chooser: screen.state!.chooser!.id, batch });
+    await screen.until('all of it', view => view.tab?.title === `Got film.txt ${60 * 1024 * 1024}`);
   });
 
   it('drops files where they were let go', async () => {

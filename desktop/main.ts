@@ -359,6 +359,10 @@ async function canCoverViewer(): Promise<boolean> {
 }
 
 function quitForAppUpdate() {
+  // Before the installer closes the window, or every page would count as a tab they closed.
+  browserPane.stopDownloads();
+  browserPane.close();
+  void browserSignIns.close();
   quitting = true; finished = true; oauthAbort.abort(); notifications?.stop(); notificationAbort.abort();
   activity?.stop(); captureShortcut?.stop();
   tray?.destroy(); tray = undefined;
@@ -375,7 +379,7 @@ async function checkDesktopUpdate() {
       await serviceRequest('/update', 'POST', 3000, { action: 'check' }).catch(() => {});
       void navigateSafely(`${appOrigin}/?settings=updates`);
     }
-    await updateDesktop(dialogWindow(), prepareClose, quitForAppUpdate);
+    await updateDesktop(dialogWindow(), prepareAppUpdate(), quitForAppUpdate);
   } finally { updatingShell = false; }
 }
 
@@ -478,7 +482,7 @@ async function switchInstallation(value?: unknown, keepRunning = false) {
   const choice = await dialog.showMessageBox({ type: 'question', message: 'Use this local installation?',
     detail: `Data: ${identity.root}\nDatabase: ${identity.database}\nConfiguration: ${identity.config}\nWork: ${identity.work}\n\nRi will save this window and restart it. Existing services and files stay in place.`,
     buttons: ['Cancel', 'Use installation'], defaultId: 0, cancelId: 0 });
-  if (choice.response !== 1 || !(await prepareClose())) return {};
+  if (choice.response !== 1 || !(await leaveDownloads() && await prepareClose())) return {};
   try {
     // Recheck after the dialog, since a service or migration may have changed.
     if (inspected && !(await inspectInstallation(inspected.identity)).canUse) throw new Error('The installation changed. Verify it again before switching.');
@@ -917,13 +921,33 @@ async function prepareCloseOnce(intent: 'quit' | 'continue'): Promise<boolean> {
   return result.response === 1;
 }
 
+/** Ask before quitting stops a download. Nothing else about the browser is lost: its tabs come back. */
+async function leaveDownloads(): Promise<boolean> {
+  const names = browserPane.downloading();
+  if (!names.length || !window || window.isDestroyed()) return true;
+  showAppWindow();
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'question', message: names.length === 1 ? `${names[0]} is still downloading` : `${names.length} files are still downloading`,
+    detail: names.length === 1 ? 'Quitting Ri stops it.' : 'Quitting Ri stops them.', buttons: ['Keep downloading', 'Quit anyway'], defaultId: 0, cancelId: 0,
+  });
+  return response === 1;
+}
+/** For an app update, which quits Ri too. It checks twice, before it downloads and before it installs, and asks about a download once. */
+const prepareAppUpdate = () => {
+  let asked = false;
+  return async () => {
+    if (!asked && browserPane.downloading().length) { if (!await leaveDownloads()) return false; asked = true; }
+    return prepareClose();
+  };
+};
+
 async function quit(skipGuard = false) {
   // Each stage says where it got to, so a Quit that never finishes shows which.
   if (quitting || preparingClose) { console.info(`[desktop] Quit is already ${quitting ? 'under way' : 'checking for unsaved changes'}`); return; }
   const started = Date.now();
   preparingClose = true;
   if (!skipGuard) console.info('[desktop] Quit asked. Checking for unsaved changes.');
-  if (!skipGuard && !(await prepareClose('quit'))) { preparingClose = false; console.info('[desktop] Quit cancelled with changes still saving'); return; }
+  if (!skipGuard && !(await leaveDownloads() && await prepareClose('quit'))) { preparingClose = false; console.info('[desktop] Quit cancelled with changes still saving'); return; }
   preparingClose = false;
   quitting = true;
   console.info(skipGuard ? '[desktop] Quitting' : `[desktop] Quitting after ${Date.now() - started} ms checking for unsaved changes`);
@@ -933,6 +957,7 @@ async function quit(skipGuard = false) {
   oauthAbort.abort();
   notifications?.stop(); notificationAbort.abort();
   clearStartupLimit();
+  browserPane.stopDownloads();
   await browserSignIns.close();
   if (backend && backend.exitCode === null && backend.signalCode === null) {
     const child = backend;
@@ -1462,7 +1487,7 @@ function startConnection() {
       const changed = JSON.stringify(localService) !== JSON.stringify(message.status);
       const moved = !!localService && !!message.status && localService.version !== message.status.version;
       localService = message.status;
-      if (moved && localViewer && !updatingShell) void relaunchWithHome(message.status!.version, prepareClose, quitForAppUpdate);
+      if (moved && localViewer && !updatingShell) void relaunchWithHome(message.status!.version, prepareAppUpdate(), quitForAppUpdate);
       if (changed) { refreshApplicationMenu?.(); if (tray && !tray.isDestroyed() && menuActions) updateDesktopTray(tray, menuActions, activityState, openActivity, localDeviceMenu(localService, action => void localWorkerCommand(action).catch(error => dialog.showErrorBox('Local execution', error.message)))); }
     }
     if (message.type === 'certificate' && localViewer && window && message.origin === appOrigin) window.webContents.session.setCertificateVerifyProc((request, callback) => callback(certificateDecision(request.hostname, request.certificate.data, message)));

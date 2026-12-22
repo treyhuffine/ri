@@ -57,7 +57,7 @@ These work while you're typing on the page. So do copy, cut and paste, between t
 ## Files, downloads and sound
 
 - **Send a file.** When a page asks for one, Ri asks you to pick it from the device you're on, up to 2 GB.
-- **Download.** The downloads button appears in the toolbar and shows what's coming in. In the desktop app, files go to your Downloads folder. Anywhere else they're kept on your Home, and **Save to this device** gets you a copy.
+- **Download.** The downloads button appears in the toolbar and shows what's coming in. In the desktop app, files go to your Downloads folder, and Ri asks before it quits while one is still coming in. Anywhere else they're kept on your Home, and **Save to this device** gets you a copy.
 - **Listen.** Music and video play on the device you're on. While something plays, the speaker button mutes it.
 
 In the desktop app, a site that wants your camera, microphone or what you copied asks you first. Take it back in the three-dot menu.

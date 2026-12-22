@@ -17,6 +17,8 @@ export interface BrowserViewTab {
   title: string;
   /** The site's icon as a data URL, once the tab has been looked at. */
   icon: string | null;
+  /** A new tab, with nothing in it. A page without an address isn't: another page may have written it, or it's on its way. */
+  blank: boolean;
 }
 
 export interface BrowserViewDialog {

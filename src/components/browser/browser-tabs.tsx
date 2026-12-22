@@ -10,7 +10,7 @@ import { MenuAction } from '@/components/system/menu-action';
 import { Tip } from '@/components/ui/tip';
 import type { BrowserViewCommand, BrowserViewState, BrowserViewTab } from '@/lib/browser/viewer-contract';
 
-export const tabName = (tab: BrowserViewTab) => tab.title || tab.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') || 'New tab';
+export const tabName = (tab: BrowserViewTab) => tab.title || tab.url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') || (tab.blank ? 'New tab' : 'Untitled');
 
 export function TabIcon({ tab, loading }: { tab: BrowserViewTab; loading: boolean }) {
   if (loading) return <Loader2 className="ri-browser-icon animate-spin motion-reduce:animate-none" aria-hidden />;

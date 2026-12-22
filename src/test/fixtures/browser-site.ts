@@ -52,6 +52,7 @@ const PAGES: Record<string, string> = {
     <script>window.tone=new Audio('/tone.wav');tone.loop=true;tone.onplay=()=>document.title='Playing';tone.onpause=()=>document.title='Paused';
     window.canCapture=()=>[window,frames[0]].map(world=>typeof world.navigator.mediaDevices.getDisplayMedia)</script>`),
   '/export': page('Export', `<a href="/export.bin" style="display:block;height:40px">Export everything</a>`),
+  '/writes': page('Writes', `<button onclick="const other=window.open('');other.document.write('<title>Receipt</title><h1>Paid</h1>');other.document.close()">Receipt</button><button onclick="window.open('').document.write('<h1>Untitled</h1>')">Note</button>`),
   '/popup': page('Popup', `<button id="open" onclick="window.open('/still')">Open</button>`),
 };
 

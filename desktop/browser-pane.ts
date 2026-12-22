@@ -44,6 +44,8 @@ interface Tab {
   saved: Saved | null;
   opener: Tab | null;
   loading: boolean;
+  /** It has been somewhere, unlike a tab a link opened only to download something. */
+  reached: boolean;
   page: DesktopBrowserState['page'];
   failure: DesktopBrowserState['failure'];
   /** Taken as it closes, for Reopen. Afterwards there's no page left to ask. */
@@ -104,13 +106,16 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     return contents && !contents.isDestroyed() ? contents : null;
   };
   const contentsOf = (tab: Tab | null) => alive(tab?.view);
+  const windowNow = () => { const window = options.window(); return window && !window.isDestroyed() ? window : null; };
+  /** Nothing in it yet. One with a page and no address isn't new: a page can write another, or open a file it made. */
+  const isNew = (tab: Tab) => !tab.view && !tab.saved;
 
   // ── What Ri's page shows ────────────────────────────────────────────────
 
   function state(): DesktopBrowserState {
     const contents = contentsOf(active);
     return {
-      tabs: tabs.map(({ id, url, title, icon }) => ({ id, url, title, icon })),
+      tabs: tabs.map(tab => ({ id: tab.id, url: tab.url, title: tab.title, icon: tab.icon, blank: isNew(tab) })),
       activeTabId: active?.id ?? null,
       canGoBack: contents?.navigationHistory.canGoBack() ?? false,
       canGoForward: contents?.navigationHistory.canGoForward() ?? false,
@@ -169,7 +174,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   // ── Tabs ────────────────────────────────────────────────────────────────
 
   function blank(opener: Tab | null = null): Tab {
-    return { id: randomUUID(), view: null, url: '', title: '', icon: null, saved: null, opener, loading: false, page: 'ready', failure: null, last: null, clickedAt: 0, refused: new Set(), fullscreen: false };
+    return { id: randomUUID(), view: null, url: '', title: '', icon: null, saved: null, opener, loading: false, reached: false, page: 'ready', failure: null, last: null, clickedAt: 0, refused: new Set(), fullscreen: false };
   }
 
   function add(tab: Tab, front: boolean): Tab {
@@ -206,7 +211,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     return { session: ses!, nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false, plugins: true, autoplayPolicy: 'document-user-activation-required' as const };
   }
 
-  function load(tab: Tab, url: string): void {
+  function load(tab: Tab, url: string, how?: Electron.LoadURLOptions): void {
     if (held) {
       Object.assign(tab, { url, title: '', icon: null, saved: { url, title: '', icon: null, entries: [], index: 0 } });
       return changed();
@@ -215,7 +220,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     tab.url = url;
     tab.failure = null;
     // did-fail-load says why it didn't.
-    void contents.loadURL(url).catch(() => {});
+    void contents.loadURL(url, how).catch(() => {});
   }
 
   function remove(tab: Tab, forgotten = false): void {
@@ -269,7 +274,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     const here = (event: 'url' | 'title') => {
       const url = contents.getURL();
       const from = event === 'url' ? last : null;
-      if (event === 'url') last = webPage(url);
+      if (event === 'url') { last = webPage(url); tab.reached = true; }
       if (event === 'url') tab.url = webPage(url) ?? localPage(url) ?? (tab.failure ? tab.url : '');
       const title = contents.getTitle();
       // Chromium gives an untitled page its address as a title.
@@ -284,7 +289,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       tab.failure = null;
       tab.page = 'ready';
       tab.refused.clear();
-      for (const waiting of asks.filter(ask => ask.tab === tab && ask.ask.kind !== 'password')) settle(waiting.ask.id, { allow: false });
+      for (const waiting of asks.filter(ask => ask.tab === tab)) settle(waiting.ask.id, { allow: false });
       changed();
       layout();
     });
@@ -309,7 +314,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     contents.on('input-event', (_event, { type }) => { if (['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown', 'touchEnd', 'gestureTap'].includes(type)) tab.clickedAt = Date.now(); });
     contents.on('before-input-event', (event, input) => press(event, input, true));
     contents.on('context-menu', (_event, params) => {
-      const window = options.window();
+      const window = windowNow();
       if (!window) return;
       Menu.buildFromTemplate(pageMenu(params, {
         canGoBack: contents.navigationHistory.canGoBack(), canGoForward: contents.navigationHistory.canGoForward(), platform: process.platform,
@@ -321,7 +326,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       })).popup({ window });
     });
     contents.on('will-prevent-unload', event => {
-      const window = options.window();
+      const window = windowNow();
       const leave = window && dialog.showMessageBoxSync(window, { type: 'question', message: 'Leave this page?', detail: 'It has changes that may not be saved.', buttons: ['Leave', 'Stay'], defaultId: 1, cancelId: 1 }) === 0;
       if (leave) event.preventDefault();
     });
@@ -336,7 +341,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     contents.on('will-navigate', event => { if (refused(event.url)) event.preventDefault(); if (toRi(event.url)) options.returned(event.url); });
     contents.on('will-redirect', event => { if (refused(event.url)) event.preventDefault(); if (toRi(event.url)) options.returned(event.url); });
     contents.on('destroyed', () => remove(tab));
-    contents.setWindowOpenHandler(({ url, disposition }) => {
+    contents.setWindowOpenHandler(({ url, disposition, referrer, postBody }) => {
       const clicked = Date.now() - tab.clickedAt < CLICKED_MS;
       // Chrome's popup blocker isn't in Electron. A page opens one thing for each click.
       if (!clicked || tabs.length >= MAX_TABS) return { action: 'deny' };
@@ -349,9 +354,11 @@ export function createBrowserPane(options: BrowserPaneOptions) {
         // Made from what Chromium hands over, so a sign-in window can still answer the page that opened it.
         createWindow: (made: BrowserWindowConstructorOptions) => {
           const child = add(blank(tab), false);
-          const contents = attach(child, new WebContentsView({ ...made, webPreferences: { ...made.webPreferences, ...preferences() } } as Electron.WebContentsViewConstructorOptions));
+          // A ⌘-click or the middle button hands over nothing, only where to go.
+          if (!('webContents' in made) || !made.webContents) load(child, url, { httpReferrer: referrer, ...(postBody ? { postData: postBody.data as Electron.UploadRawData[], extraHeaders: `Content-Type: ${postBody.contentType}` } : {}) });
+          else attach(child, new WebContentsView({ ...made, webPreferences: { ...made.webPreferences, ...preferences() } } as Electron.WebContentsViewConstructorOptions));
           if (disposition !== 'background-tab') show(child);
-          return contents;
+          return contentsOf(child)!;
         },
       };
     });
@@ -385,11 +392,11 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     changed();
   }
 
-  function openApp(tab: Tab, url: string): void {
+  function openApp(tab: Tab, url: string, from = tab.url): void {
     if (toRi(url)) return options.returned(url);
     const scheme = appLink(url);
     if (!scheme) return;
-    ask(tab, { kind: 'app', site: hostOf(tab.url), app: app.getApplicationNameForProtocol(url).replace(/\.(app|exe)$/i, '') || scheme }, ({ allow }) => { if (allow) void shell.openExternal(url).catch(() => {}); });
+    ask(tab, { kind: 'app', site: hostOf(from), app: app.getApplicationNameForProtocol(url).replace(/\.(app|exe)$/i, '') || scheme }, ({ allow }) => { if (allow) void shell.openExternal(url).catch(() => {}); });
   }
 
   const tabOf = (contents: WebContents | null) => tabs.find(tab => contents && contentsOf(tab) === contents);
@@ -409,7 +416,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       if (free.has(permission)) return callback(true);
       const tab = tabOf(contents);
       if (!tab) return callback(false);
-      if (permission === 'openExternal') { callback(false); openApp(tab, (details as Electron.OpenExternalPermissionRequest).externalURL ?? ''); return; }
+      if (permission === 'openExternal') { callback(false); openApp(tab, (details as Electron.OpenExternalPermissionRequest).externalURL ?? '', details.requestingUrl); return; }
       if (permission === 'display-capture') return callback(true);
       const wants = asked(permission, (details as Electron.MediaAccessPermissionRequest).mediaTypes);
       if (!wants.length) return callback(false);
@@ -443,13 +450,14 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       });
       changed();
       // A link that opened a tab only to download something leaves it empty.
-      if (from && !from.url && from.opener) setTimeout(() => { if (!from.url) remove(from, true); }, 0);
+      const empty = () => !!from?.opener && !from.reached && !from.clickedAt;
+      if (empty()) setTimeout(() => { if (empty()) remove(from!, true); }, 0);
     });
   }
 
   /** Which window or screen to share, where the system has no picker of its own. */
   async function pickScreen(): Promise<Electron.DesktopCapturerSource | null> {
-    const window = options.window();
+    const window = windowNow();
     const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } });
     if (!window || !sources.length) return null;
     return new Promise(resolve => {
@@ -461,10 +469,10 @@ export function createBrowserPane(options: BrowserPaneOptions) {
 
   // ── Where the page is, and the keyboard ─────────────────────────────────
 
-  const showing = () => !!place && !place.covered && !!active?.view && !!active.url && !active.failure && active.page !== 'crashed';
+  const showing = () => !!place && !place.covered && !!active?.view && !active.failure && active.page !== 'crashed';
 
   function ensureHolder(): void {
-    const window = options.window();
+    const window = windowNow();
     if (holder || !window || window.isDestroyed()) return;
     holder = new View();
     holder.setVisible(false);
@@ -477,7 +485,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   }
 
   function layout(): void {
-    const window = options.window();
+    const window = windowNow();
     if (!window || window.isDestroyed()) return;
     if (place) ensureHolder();
     if (!holder) return;
@@ -499,7 +507,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   }
 
   function focusPage(): void {
-    if (showing() && options.window()?.isFocused()) contentsOf(active)?.focus();
+    if (showing() && windowNow()?.isFocused()) contentsOf(active)?.focus();
   }
 
   function press(event: { preventDefault: () => void }, input: Input, inPage: boolean): void {
@@ -510,7 +518,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   }
 
   function act(key: BrowserKey, input?: Input): void {
-    const window = options.window();
+    const window = windowNow();
     const contents = contentsOf(active);
     const at = active ? tabs.indexOf(active) : 0;
     const zoom = (step: number) => {
@@ -640,7 +648,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     /** Open what another app asked for in a new tab, or in the empty one in front. False until there's a Home. */
     openLink(url: string): boolean {
       if (!home || !(webPage(url) ?? localPage(url))) return false;
-      const empty = active && !active.url && !active.view ? active : null;
+      const empty = active && isNew(active) ? active : null;
       const tab = empty ?? add(blank(), false);
       load(tab, url);
       show(tab);
@@ -659,6 +667,10 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     /** The keyboard is in the browser, in a page or in its bar. */
     engaged: () => !!place && (place.engaged || !!contentsOf(active)?.isFocused()),
     act: (key: BrowserKey) => act(key),
+    /** What's still coming in, which quitting would stop. */
+    downloading: () => downloads.filter(({ shown }) => shown.state === 'running').map(({ shown }) => shown.name),
+    /** Before quitting, so half a file isn't left looking like a whole one. */
+    stopDownloads(): void { for (const { shown, stop } of downloads) if (shown.state === 'running') stop(); },
     close(): void {
       if (!home) return;
       save();
@@ -692,5 +704,6 @@ function localPage(url: unknown): string | null {
 const toRi = (url: string) => /^ri:\/\//i.test(url);
 /** Chromium keeps the web out of files and its own pages. This is so a redirect or a script can't try. */
 const blocked = (url: string) => !/^(https?|about|blob|data|mailto):/i.test(url) && !appLink(url);
-const hostOf = (url: string) => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return ''; } };
+/** A file a page made, `blob:https://…`, belongs to that page's site. */
+const hostOf = (url: string) => { try { const { host, origin } = new URL(url); return (host || new URL(origin).host).replace(/^www\./, ''); } catch { return ''; } };
 const originOf = (url: string) => { try { return new URL(url).origin; } catch { return ''; } };

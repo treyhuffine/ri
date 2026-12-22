@@ -21,7 +21,9 @@ import { getActivePage, getSession, listTabs, type BrowserSession } from '@/lib/
 import { listBrowserHistory } from '@/lib/browser/history';
 import { closeBrowser } from '@/lib/browser/session';
 import { settleSignIns } from '@/lib/browser/sign-ins/home';
+import { hostOfKey, isCookieKey } from '@/lib/browser/sign-ins/model';
 import { answerSignIns, followSignIns } from '@/lib/browser/sign-ins/serve';
+import { signInStore } from '@/lib/browser/sign-ins/store';
 
 const enabled = process.env.RI_BROWSER_ELECTRON === '1' && detectBrowsers().length > 0;
 const site = vi.hoisted(() => ({ port: 0 }));
@@ -139,6 +141,8 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
 
   it('takes a sign-in made here to the Home, without the site seeing a visit from Ri', async () => {
     expect(await inApp('www.contoso.example/?in=Sam')).toBe(as('Sam'));
+    // Nobody is in both places in the same second. A first visit in each at once is a draw, and the first the Home hears of stands.
+    await vi.waitFor(() => expect([...signInStore('agent').entries].some(([key, { value }]) => isCookieKey(key) && hostOfKey(key).endsWith('contoso.example') && value?.includes('Sam'))).toBe(true), { timeout: 15_000 });
     await sooner(() => atHome('www.contoso.example/'), as('Sam'));
     const { length } = visits;
     // Long enough for both sides to look again.

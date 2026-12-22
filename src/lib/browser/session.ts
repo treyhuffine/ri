@@ -334,7 +334,8 @@ async function launch(opts: OpenOptions): Promise<string> {
  * relaunch instead. Exported for tests.
  */
 export function connectWithTimeout(endpoint: string, timeoutMs = CONNECT_TIMEOUT_MS): Promise<Browser> {
-  return chromium.connectOverCDP(endpoint, { timeout: timeoutMs });
+  // On this computer, so a file goes to a page by its path. Otherwise Playwright sends it whole, 50 MB at most.
+  return chromium.connectOverCDP(endpoint, { timeout: timeoutMs, isLocal: true });
 }
 
 /**

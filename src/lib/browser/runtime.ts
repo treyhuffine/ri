@@ -27,6 +27,7 @@ import { watchDownloads, type BrowserDownloads } from './downloads';
 import { flushBrowserHistory, recordBrowserVisit } from './history';
 import { pageMoved, settleSignIns, shareSignIns } from './sign-ins/home';
 import { HIDDEN_PAGE, type HiddenPage } from './sign-ins/jar';
+import { sweepUploads } from './uploads';
 
 export interface DialogRecord {
   type: string;
@@ -301,6 +302,8 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
   session.hidden = (await isRunningHidden(key)) ?? false;
   if (session.hidden) await closeCaptureToPages(agent.context);
   if (agent.launched) {
+    // What was sent to pages long gone.
+    void sweepUploads().catch(() => {});
     const old = openPages(session).slice(0, -REOPENED_TABS);
     await Promise.all(old.map((page) => page.close().catch(() => {})));
   }

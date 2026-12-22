@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultBrowser } from './default-browser';
-import { MAC_DOCUMENT_TYPES, PROTOCOLS } from './package-files.mjs';
+import { electronFuses, MAC_DOCUMENT_TYPES, PROTOCOLS } from './package-files.mjs';
 
 /** A computer where `mine` are the kinds of link Ri opens. Nothing here touches the real one. */
 function computer(platform: NodeJS.Platform, { packaged = true, mine = [] as string[], accept = true } = {}) {
@@ -72,6 +72,12 @@ describe('being one of the choices', () => {
     const packaging = fs.readFileSync(path.join(__dirname, 'package.mjs'), 'utf8');
     expect(packaging).toContain('protocols: PROTOCOLS,');
     expect(packaging).toContain('CFBundleDocumentTypes: MAC_DOCUMENT_TYPES');
+  });
+  it('gives a saved page no more than Chrome would, in an app that still starts', () => {
+    expect(electronFuses({ platform: 'darwin', identity: 'Example Inc. (ABCDE12345)' })).toEqual({ grantFileProtocolExtraPrivileges: false, resetAdHocDarwinSignature: false });
+    expect(electronFuses({ platform: 'darwin', identity: null }).resetAdHocDarwinSignature).toBe(true);
+    expect(electronFuses({ platform: 'linux', identity: null }).resetAdHocDarwinSignature).toBe(false);
+    expect(fs.readFileSync(path.join(__dirname, 'package.mjs'), 'utf8')).toContain('electronFuses: electronFuses(signing),');
   });
   it('is registered on Windows under the name its settings open to, and uninstalling leaves nothing', () => {
     const script = fs.readFileSync(path.join(__dirname, 'windows-installer.nsh'), 'utf8');

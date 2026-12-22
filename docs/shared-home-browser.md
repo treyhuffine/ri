@@ -94,10 +94,11 @@ A page on the Home can't see the person's device, so these three are carried for
 `desktop/browser-pane.ts` puts `WebContentsView`s in the window, where the Browser's space is. Not a `<webview>` tag, which Electron advises against, and `webviewTag` stays off. Ri's page draws the tabs, the address and everything around a page, and says where the page goes. The pages have a session of their own per Home, a sandbox, no preload and no Ri bridge, and can't reach Ri's page or its sign-in.
 
 - **What's drawn over a page.** A native page is on top of everything Ri draws. While a menu or a dialog reaches over it, the page is swapped for a picture of itself. A passing message gets a strip kept free at the bottom instead (`native-cover.ts`).
+- **New tabs.** Only a tab with nothing in it shows Ri's start page (`blank` in `viewer-contract.ts`). A page can have no address yet, or none at all: a link still waiting for its site, or a receipt another page wrote. Those show as they are, with the address left empty, so one can't pass for another site.
 - **Tabs** are per computer and come back after a restart with their Back history. A restored tab is only made when it's shown.
 - **Keys.** A page gets its keys first, apart from the few that are the browser's in any browser (`browser-keys.ts`).
 - **Asking.** A site's request for the camera, microphone or clipboard, a server's password box and a link to another app are asked in Ri, over the page. A yes lasts until they take it back under More. A no lasts for that page. Location and site notifications are off.
-- **Downloads** go to the computer's Downloads folder, marked as coming from the web, so the system checks them like any browser's.
+- **Downloads** go to the computer's Downloads folder, marked as coming from the web, so the system checks them like any browser's. Quitting Ri, or updating the app, asks first while one is running, and a stopped one leaves no half file behind.
 - **Not in Electron:** passkeys and Touch ID, password managers and other extensions, and `window.prompt`.
 
 A Home older than the app, or an app older than the Home, has the pictures. `hasNativeBrowser` asks the bridge, never the version.
@@ -110,7 +111,7 @@ The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its own
 
 **What's shared:** cookies, `localStorage` items that look like a sign-in, and Firebase's keys in IndexedDB. **What isn't:** cookies that belong to a bot check or to analytics, which are tied to one browser and would get the other one blocked; Ri's own, on any address; and sites on this computer or a private network, by address or by a name like `nas` or `wiki.internal`.
 
-**Who wins.** The newer change. A change nobody saw happen, like one found after an app was closed for a week, loses to one that was seen. So does a cookie this browser never had before, when the Home got a real one meanwhile, since most sites hand every stranger a session under the same name.
+**Who wins.** The newer change. A change nobody saw happen, like one found after an app was closed for a week, loses to one that was seen. So does a cookie this browser never had before, when the Home got a real one meanwhile, since most sites hand every stranger a session under the same name. Two browsers on their first visit to a site in the same second are a draw, and the one the Home hears first stands.
 
 **Before a page loads.** That same habit would sign people out everywhere: an app that just opened has lost the cookies that end with it, and the first page it asked for would come back with a stranger's. So the desktop app makes no page until it has heard from the Home once, for five seconds at most. The Home's browser reopens its own tabs before anyone can stop it, so tabs on a site where they signed in or out elsewhere since are stopped and fetched again. Signing out is a change like any other, so it signs them out everywhere, as it does with one browser. Cookies that end with the browser come back from the record after a restart, as they do in a browser that restores its tabs.
 
@@ -135,6 +136,7 @@ The desktop app can be the computer's default browser. **Settings**, **This comp
 - `outside-links.ts` takes `http` and `https` addresses and saved web pages, from every way a system hands them over (`open-url`, `open-file`, arguments at the start and from a second start). A name and password in the address are taken out. Up to twenty wait until there's a Home to show them in, newest kept.
 - A link opens a new tab in the person's own browser and brings the window forward. What's showing stays where it is: the Browser opens beside a chat, and Settings closes, because it would cover it. If no page of Ri's takes the link within five seconds, the window goes to one that does.
 - A saved page can load and link to files beside it, as in any browser. A page from the web can't reach a file.
+- Electron would let a saved page read every other file on the computer and send it away. The installed app turns that off with a fuse (`electronFuses` in `desktop/package-files.mjs`). A copy run from source has Electron's own binary, so it still can.
 - Once Ri is the default browser, signing in to a connector happens in it, and that ends at `ri://`. The browser hands those to the app itself instead of asking the system to open Ri.
 - **Being chosen.** Each system wants the person to say so. A Mac asks once, and the other half follows a yes. Windows opens its own Settings page, and Ri is on it because the installer registers it (`windows-installer.nsh`). Linux takes the app's word, so on Linux Ri asks when the Home is another computer. A copy that isn't installed can't be one and doesn't offer it.
 

@@ -21,7 +21,7 @@ const pretendApp = () => {
   const shell: Shell = {
     log: [],
     state: {
-      tabs: [{ id: 'one', url: 'https://northwind.example/plans', title: 'Plans', icon: null }, { id: 'two', url: 'https://docs.example/', title: 'Docs', icon: null }],
+      tabs: [{ id: 'one', url: 'https://northwind.example/plans', title: 'Plans', icon: null, blank: false }, { id: 'two', url: 'https://docs.example/', title: 'Docs', icon: null, blank: false }],
       activeTabId: 'one', canGoBack: true, canGoForward: false, loading: false, page: 'ready', failure: null, ask: null, downloads: [], allowed: [], playing: false, muted: false, zoom: 1,
     },
     set(change) { shell.state = { ...shell.state, ...change }; shell.tell({ type: 'state', state: shell.state }); },
@@ -142,7 +142,12 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     expect(await log(page, 'picture')).toEqual([]);
     await page.getByRole('button', { name: 'Try again' }).click();
     expect((await log(page, 'run')).at(-1)).toEqual({ type: 'run', command: { kind: 'reload' } });
-    await set(page, { failure: null, tabs: [{ id: 'one', url: '', title: '', icon: null }] });
+    // A page another one is writing, or that hasn't answered, isn't a new tab.
+    await set(page, { failure: null, tabs: [{ id: 'one', url: '', title: '', icon: null, blank: false }] });
+    await page.getByRole('tab', { name: 'Untitled' }).waitFor();
+    await expect.poll(async () => (await placed(page)).covered).toBe(false);
+    expect(await page.getByRole('heading', { name: 'Your browser' }).count()).toBe(0);
+    await set(page, { failure: null, tabs: [{ id: 'one', url: '', title: '', icon: null, blank: true }] });
     await page.getByRole('heading', { name: 'Your browser' }).waitFor();
     await page.evaluate(() => window.shell.tell({ type: 'address' }));
     await page.getByRole('combobox', { name: 'Search or enter an address' }).waitFor();

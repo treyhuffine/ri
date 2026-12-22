@@ -415,8 +415,11 @@ function publish(room: Room): void {
       const known = room.titles.get(id);
       // A page that failed to load has Chromium's own address. The one it was meant for is the useful one.
       const url = page.url().startsWith('chrome-error:') ? known?.url ?? '' : page.url();
-      const blank = isBlankPage(url);
-      return { id, url: blank ? '' : url, title: blank ? '' : known?.title ?? '', icon: blank ? null : room.iconOf.get(id) ?? null };
+      const nowhere = isBlankPage(url);
+      const blank = nowhere && !session.openers.has(page);
+      // Chromium gives an untitled page its address as a title.
+      const title = blank || known?.title === page.url() ? '' : known?.title ?? '';
+      return { id, url: nowhere ? '' : url, title, icon: nowhere ? null : room.iconOf.get(id) ?? null, blank };
     }),
     activeTabId: front?.tabId ?? null,
     canGoBack: front?.canGoBack ?? false,
@@ -743,6 +746,8 @@ async function step(front: Front, way: 'back' | 'forward'): Promise<void> {
 
 async function openTab(room: Room, address: string | null): Promise<Page> {
   const { session } = room;
+  // Ri makes this one, however soon after a click on the page.
+  room.clickedAt = 0;
   const page = await within(session.agent.context.newPage(), 10_000);
   session.activePage = page;
   if (address) {

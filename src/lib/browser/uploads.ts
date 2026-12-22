@@ -32,7 +32,7 @@ export async function addUpload(batch: string, index: number, name: string, offs
   if (offset + data.length > MAX_UPLOAD_BYTES) throw new ActionError('invalid_params', `${uploadName(name)} is larger than 2 GB.`);
   const dir = path.join(/* turbopackIgnore: true */ uploadsDir(), batch, String(index));
   if (offset === 0) {
-    await sweep();
+    await sweepUploads();
     await fs.mkdir(/* turbopackIgnore: true */ dir, { recursive: true });
   }
   const file = path.join(/* turbopackIgnore: true */ dir, uploadName(name));
@@ -58,7 +58,8 @@ export async function discardUpload(batch: string): Promise<void> {
   await fs.rm(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ uploadsDir(), batch), { recursive: true, force: true });
 }
 
-async function sweep(): Promise<void> {
+/** Files nobody can need any more. */
+export async function sweepUploads(): Promise<void> {
   const root = uploadsDir();
   for (const batch of await fs.readdir(/* turbopackIgnore: true */ root).catch(() => [])) {
     const at = (await fs.stat(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ root, batch)).catch(() => null))?.mtimeMs;

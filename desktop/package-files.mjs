@@ -167,6 +167,11 @@ export const MAC_USAGE = {
   NSMicrophoneUsageDescription: 'Ri uses the microphone when you record a voice message, and on sites you allow in its browser.',
   NSCameraUsageDescription: 'Ri uses the camera when you scan a pairing code, and on sites you allow in its browser.',
 };
+/** Electron lets a page opened from a file read every other file and send what it finds anywhere. Ri opens
+ * saved web pages (desktop/browser-pane.ts), so it's turned off, as in Chrome. The change breaks the signature
+ * Electron comes with, which a Mac won't run without, so a build that nobody signs afterwards signs it again. */
+export const electronFuses = (/** @type {{ platform?: NodeJS.Platform, identity: string | null }} */ { platform = process.platform, identity }) =>
+  ({ grantFileProtocolExtraPrivileges: false, resetAdHocDarwinSignature: platform === 'darwin' && identity === null });
 export const LINUX_ICON_RELATIVE_PATH = 'assets/brand/icons/icon-512.png';
 
 /** What the app's own part is: its bundles and its Electron. It leaves out the
