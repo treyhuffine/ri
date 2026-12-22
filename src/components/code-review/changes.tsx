@@ -1,24 +1,23 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, Columns2, List, MessageSquare, Plus } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, Columns2, List } from 'lucide-react';
 import { usePullFile, usePullFiles } from '@/hooks/use-code-review';
 import { useElementWidth } from '@/hooks/use-element-width';
-import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
 import { NativeSelect } from '@/components/system/native-select';
 import { InlineAction } from '@/components/system/inline-action';
 import { Callout } from '@/components/system/callout';
 import { ChoiceRow } from '@/components/system/choice-row';
-import { EditorView } from '@codemirror/view';
 import { Tip } from '@/components/ui/tip';
 import { DiffContents } from '@/components/executions/viewer/diff-view';
 import { FileSkeleton } from '@/components/executions/skeletons';
 import type { LineAnchor, PullFile } from '@/lib/github/review/types';
-import { cn } from '@/lib/utils';
 import { CommentForm, Thread, type DiscussionProps } from './discussion';
-import { commentGutters, lineLabel } from './comment-gutter';
-import { patchRows, type PatchRow } from './patch';
+import { commentGutters } from './comment-gutter';
+import { patchRows } from './patch';
+import { lineAt, lineTop, type Spot } from './reading-place';
+import { Unified } from './unified';
 import { Totals } from './totals';
 
 type ChangedFile = Omit<PullFile, 'patch'>;
@@ -106,6 +105,8 @@ export function Changes(props: DiscussionProps) {
   // you're reading is rebuilt too. Hold the line you were reading where it was
   // on screen, however long that takes, until you move.
   const content = useRef<HTMLDivElement | null>(null);
+  // The line a view switch must bring back, so unified draws its row however deep it is.
+  const [reading, setReading] = useState<{ path: string; spot: Spot } | null>(null);
   const switchView = () => {
     const box = scroller.current;
     // The file at the top of the view right now. The highlighted file can lag a scroll by a frame.
@@ -120,6 +121,7 @@ export function Changes(props: DiscussionProps) {
       const top = box.getBoundingClientRect().top;
       const spot = lineAt(node, top + (node.querySelector('header')?.offsetHeight ?? 0));
       const spotTop = spot ? lineTop(node, spot) : null;
+      setReading(spot && { path, spot });
       hold.current = { path, offset: node.offsetTop - box.scrollTop, spot, at: spotTop === null ? 0 : spotTop - top, set: box.scrollTop };
       // The browser's own anchoring would move the scroll too, and look like you did.
       box.style.overflowAnchor = 'none';
@@ -132,27 +134,28 @@ export function Changes(props: DiscussionProps) {
     if (hold.current && scroller.current && Math.abs(scroller.current.scrollTop - hold.current.set) > 1) release();
     track();
   };
+  // Put the line back where it was. Until the file's new view is built, keep
+  // the file where it was, and never past its end.
+  const settle = useCallback(() => {
+    const held = hold.current;
+    const box = scroller.current;
+    if (!held || !box) return;
+    const node = sections.current.get(held.path);
+    if (!node) return;
+    const top = box.getBoundingClientRect().top;
+    const now = held.spot ? lineTop(node, held.spot) : null;
+    if (now !== null) box.scrollTop += now - top - held.at;
+    else box.scrollTop = Math.min(node.offsetTop - held.offset, node.offsetTop + Math.max(0, node.offsetHeight - 40));
+    held.set = box.scrollTop;
+    track();
+  }, [track]);
   useEffect(() => {
     const inner = content.current;
     if (!inner || typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(() => {
-      const held = hold.current;
-      const box = scroller.current;
-      const node = held && sections.current.get(held.path);
-      if (!held || !box) return;
-      if (!node) { release(); return; }
-      const top = box.getBoundingClientRect().top;
-      const now = held.spot ? lineTop(node, held.spot) : null;
-      // Put the same line back where it was. Until the file's new view is
-      // built, keep the file where it was, and never past its end.
-      if (now !== null) box.scrollTop += now - top - held.at;
-      else box.scrollTop = Math.min(node.offsetTop - held.offset, node.offsetTop + Math.max(0, node.offsetHeight - 40));
-      held.set = box.scrollTop;
-      track();
-    });
+    const watch = new ResizeObserver(settle);
     watch.observe(inner);
     return () => watch.disconnect();
-  }, [files, track, release]);
+  }, [files, settle]);
   const fold = (file: ChangedFile) => hidden[file.path] ?? file.additions + file.deletions > FOLD_LINES;
 
   return <div ref={measure} className="flex h-full min-w-0 flex-col">
@@ -194,7 +197,7 @@ export function Changes(props: DiscussionProps) {
         {/* A scrollbar that appears as files load would narrow the diffs, rewrap their lines and move everything below. */}
         <div ref={scroller} onScroll={scrolled} className="relative min-w-0 flex-1 overflow-auto [scrollbar-gutter:stable]" data-changes-scroll="">
           <div ref={content}>{files.map(file => <FileSection key={file.path} {...props} file={file} wide={wide} select={select} scroller={scroller}
-            picked={file.path === target}
+            picked={file.path === target} settle={settle} reading={reading?.path === file.path ? reading.spot : null}
             register={register} folded={fold(file)} toggle={() => { release(); setHidden(was => ({ ...was, [file.path]: !fold(file) })); }} />)}</div>
         </div>
       </div>
@@ -205,47 +208,6 @@ export function Changes(props: DiscussionProps) {
       <CommentForm key={JSON.stringify(anchor)} detail={detail} anchor={anchor} disabled={disabled} cancel={() => setSelected(undefined)} />
     </div>}
   </div>;
-}
-
-type Spot = Pick<LineAnchor, 'side' | 'line'>;
-
-/** The two editors of a split view, old side first, once it's built. */
-function editors(section: HTMLElement) {
-  const found = section.querySelectorAll<HTMLElement>('.cm-mergeView .cm-editor');
-  return found.length === 2 ? [EditorView.findFromDOM(found[0]), EditorView.findFromDOM(found[1])] : null;
-}
-
-/** The diff line at a height on screen, in whichever view the file shows. */
-function lineAt(section: HTMLElement, y: number): Spot | null {
-  const split = editors(section);
-  if (split) {
-    const view = split[1];
-    if (!view) return null;
-    return { side: 'RIGHT', line: view.state.doc.lineAt(view.lineBlockAtHeight(y - view.documentTop).from).number };
-  }
-  for (const row of section.querySelectorAll<HTMLElement>('[data-line]')) {
-    const match = /^(LEFT|RIGHT)(\d+)$/.exec(row.dataset.line ?? '');
-    if (match && row.getBoundingClientRect().bottom > y) return { side: match[1] as Spot['side'], line: Number(match[2]) };
-  }
-  return null;
-}
-
-/**
- * Where that line is on screen now, or null while the file's view is still
- * being built. A line split view shows as unchanged context isn't in the
- * unified patch, so unified finds the next line after it on the same side.
- */
-function lineTop(section: HTMLElement, spot: Spot): number | null {
-  const split = editors(section);
-  if (split) {
-    const view = split[spot.side === 'LEFT' ? 0 : 1];
-    if (!view || spot.line > view.state.doc.lines) return null;
-    return view.documentTop + view.lineBlockAt(view.state.doc.line(spot.line).from).top;
-  }
-  for (const row of section.querySelectorAll<HTMLElement>(`[data-line^="${spot.side}"]`)) {
-    if (Number(row.dataset.line!.slice(spot.side.length)) >= spot.line) return row.getBoundingClientRect().top;
-  }
-  return null;
 }
 
 /** Room held for a file's diff before it loads: about a line per changed line, up to a screenful. */
@@ -276,9 +238,10 @@ function soon(open: () => void) {
  * long pull request never holds more than a handful of editors. A dropped diff
  * leaves a space of the height it had, so nothing you're reading moves.
  */
-function FileSection({ file, folded, toggle, register, scroller, picked, ...props }: DiscussionProps & {
+function FileSection({ file, folded, toggle, register, scroller, picked, settle, reading, ...props }: DiscussionProps & {
   file: ChangedFile; wide: boolean; select: (anchor: LineAnchor) => void; folded: boolean; toggle: () => void; picked: boolean;
   register: (path: string, node: HTMLElement | null) => void; scroller: RefObject<HTMLDivElement | null>;
+  settle: () => void; reading: Spot | null;
 }) {
   const node = useRef<HTMLElement | null>(null);
   const body = useRef<HTMLDivElement | null>(null);
@@ -286,8 +249,14 @@ function FileSection({ file, folded, toggle, register, scroller, picked, ...prop
   // The view built for this file, if any. Without a way to watch the scroll, every file builds at once.
   const [built, setBuilt] = useState<string | null>(() => typeof IntersectionObserver === 'undefined' ? view : null);
   const [height, setHeight] = useState<number | null>(null);
+  const [heights] = useState(() => new Map<number, number>());
   const near = useRef(built !== null);
   const wanted = useRef(view);
+  // Once, not on every render, which would leave a file unknown for a moment in the middle of a switch.
+  useLayoutEffect(() => {
+    register(file.path, node.current);
+    return () => register(file.path, null);
+  }, [register, file.path]);
   // Build when the file comes within a few screens, drop it when it leaves.
   useEffect(() => {
     const target = node.current;
@@ -306,6 +275,8 @@ function FileSection({ file, folded, toggle, register, scroller, picked, ...prop
     wanted.current = view;
     if (built !== null && built !== view) soon(() => { if (near.current) setBuilt(wanted.current); });
   }, [view, built]);
+  // The new view can be exactly as tall as the space held for it, which no resize would report.
+  useLayoutEffect(() => { if (built !== null) settle(); }, [built, settle]);
   // Remember the diff's height for the space it leaves.
   useEffect(() => {
     const target = body.current;
@@ -317,7 +288,7 @@ function FileSection({ file, folded, toggle, register, scroller, picked, ...prop
   const lines = file.additions + file.deletions;
   const open = picked || built === view;
   const label = file.oldPath ? file.oldPath + ' → ' + file.path : file.path;
-  return <section ref={element => { node.current = element; register(file.path, element); }} aria-label={file.path}
+  return <section ref={node} aria-label={file.path}
     className="border-b border-border">
     <header className="sticky top-0 z-10 flex min-h-10 items-center gap-1 border-b border-border bg-background px-2">
       <IconButton label={folded ? 'Show changes' : 'Hide changes'} aria-expanded={!folded} onClick={toggle}>
@@ -328,13 +299,14 @@ function FileSection({ file, folded, toggle, register, scroller, picked, ...prop
     </header>
     {folded ? <div className="px-4 py-3 text-xs text-muted-foreground">
       {lines > FOLD_LINES ? <InlineAction onClick={toggle}>Show {lines.toLocaleString()} changed lines</InlineAction> : 'Hidden'}
-    </div> : open ? <div ref={body}><FileDiff {...props} path={file.path} lines={lines} /></div> :
+    </div> : open ? <div ref={body}><FileDiff {...props} path={file.path} lines={lines} reading={reading} heights={heights} scroller={scroller} /></div> :
       <div aria-hidden style={{ height: height ?? placeholder(lines) }} />}
   </section>;
 }
 
-function FileDiff({ detail, path, lines, wide, select, threads }: DiscussionProps & {
+function FileDiff({ detail, path, lines, wide, select, threads, reading, heights, scroller }: DiscussionProps & {
   path: string; lines: number; wide: boolean; select: (anchor: LineAnchor) => void;
+  reading: Spot | null; heights: Map<number, number>; scroller: RefObject<HTMLDivElement | null>;
 }) {
   const { data, error } = usePullFile(detail, path);
   const patch = data?.kind === 'patch' || data?.kind === 'split' ? data.patch : null;
@@ -348,30 +320,8 @@ function FileDiff({ detail, path, lines, wide, select, threads }: DiscussionProp
   if (data.kind === 'split' && (wide || !patch)) return <div className="min-w-[38rem]">
     <DiffContents path={path} baseContent={data.base} currentContent={data.current} gutters={gutters} fit />
   </div>;
-  if (rows.length) return <Unified rows={rows} select={select} conversations={conversations} />;
+  if (rows.length) return <Unified rows={rows} select={select} conversations={conversations} reading={reading} heights={heights} scroller={scroller} />;
   return <p className="p-4 text-sm text-muted-foreground">
     {data.kind === 'binary' ? 'Binary file.' : data.kind === 'unavailable' ? 'This file is unavailable or over 1 MiB.' : 'GitHub supplied no text patch.'}
   </p>;
-}
-
-function Unified({ rows, select, conversations }: {
-  rows: PatchRow[]; select: (anchor: LineAnchor) => void; conversations: Set<string>;
-}) {
-  const [limit, setLimit] = useState(300);
-  return <div className="min-w-full py-2 font-mono text-xs leading-5">
-    {rows.slice(0, limit).map(({ text, old, next, anchor }, i) => {
-      if (!anchor) return <div key={i} className="bg-muted px-3 py-1 text-muted-foreground [overflow-wrap:anywhere]">{text}</div>;
-      const hasThread = conversations.has(anchor.side + anchor.line);
-      return <div key={i} data-line={anchor.side + anchor.line} className={cn('flex min-h-6 items-start gap-2 pr-2', text.startsWith('+') && 'bg-[var(--success-fill)]',
-        text.startsWith('-') && 'bg-[var(--danger-fill)]')}>
-        <Button variant="ghost" size="xs" aria-label={lineLabel(anchor)} onClick={() => select(anchor)}
-          className="shrink-0 gap-1">
-          {hasThread ? <MessageSquare aria-label="Has comments" /> : <Plus />}
-          <span className="w-8 text-right">{old}</span><span className="w-8 text-right">{next}</span>
-        </Button>
-        <code className="min-w-0 whitespace-pre-wrap break-all">{text}</code>
-      </div>;
-    })}
-    {rows.length > limit && <Button className="m-3" onClick={() => setLimit(limit + 300)}>Show more lines</Button>}
-  </div>;
 }

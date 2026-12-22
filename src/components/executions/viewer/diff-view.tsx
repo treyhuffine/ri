@@ -10,6 +10,7 @@ import type { FolderSource } from '@/lib/folders/source';
 import { useDocumentTheme } from '@/lib/client/theme';
 import type { TreeEntryStatus } from '@/lib/api/sessions';
 import { FileSkeleton } from '../skeletons';
+import { DIFF_CONFIG } from './diff-config';
 import { languageFor } from './language-for';
 import { cmTheme } from './cm-theme';
 
@@ -150,6 +151,7 @@ export function DiffContents({ path, baseContent, currentContent, gutters, fit }
       highlightChanges: true,
       gutter: true,
       collapseUnchanged: { margin: 3, minSize: 6 },
+      diffConfig: DIFF_CONFIG,
     });
     // CodeMirror treats line numbers as decoration. Review gutters also
     // contain buttons, which need to be reachable by assistive technology.
