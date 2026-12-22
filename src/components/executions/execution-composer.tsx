@@ -592,12 +592,15 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     }, [permissionMode, setPermissionMode, supportedPermissionModes]);
 
     // Model, effort, variant and speed go out together, so a chat never sits
-    // between two of them.
+    // between two of them. Set until the Home has them, and false when it refused.
+    const modelChange = useRef<Promise<boolean> | null>(null);
     const changeModel = (change: ChatModelChange) => {
       if (!sessionId || Object.keys(change).length === 0) return;
-      updateSession.mutate({ id: sessionId, ...change }, {
-        onError: error => toast.error('Could not change the model', { description: apiErrorText(error) }),
-      });
+      const saving = updateSession.mutateAsync({ id: sessionId, ...change }).then(() => true, error => {
+        toast.error('Could not change the model', { description: apiErrorText(error) });
+        return false;
+      }).finally(() => { if (modelChange.current === saving) modelChange.current = null; });
+      modelChange.current = saving;
     };
 
     const handleSend = useCallback(
@@ -605,6 +608,17 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         override?: { text: string; attachments: Attachment[] },
         opts?: { viaVoice?: boolean; mode?: 'auto' | 'queue' | 'now'; sendAt?: string; repeat?: RepeatChoice },
       ) => {
+        // A new chat is taking over with this draft in its box.
+        if (sending || disabled || (switchingProvider && !override)) return;
+        // Clicking Send closes the model menu and saves its pick. The message
+        // waits for that, or it would run on the model just left. If the save
+        // fails the words stay in the box. Spoken ones aren't in it, so they go.
+        if (modelChange.current) {
+          setSending(true);
+          const saved = await modelChange.current;
+          setSending(false);
+          if (!saved && !override) return;
+        }
         const editor = editorRef.current;
         const out = override ??
           editor?.getMarkerOutput() ?? { text: '', attachments: [] };
@@ -616,7 +630,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         // While the chat works, the message waits in its queue unless it's
         // sent now (docs/message-queue.md). Sent now, Claude takes it at its
         // next step and Codex steers the turn with it.
-        if (!text || sending || disabled) return;
+        if (!text) return;
         // Block while any attached file is still uploading. The button is
         // already disabled in this state, but Enter / Cmd+Enter can race
         // the upload round-trip — read the editor synchronously so we
@@ -777,7 +791,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -858,7 +872,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       }
     }, [onStop, stopping]);
 
-    const canSend = hasContent && !sending && !disabled && !hasPendingUploads;
+    const canSend = hasContent && !sending && !disabled && !switchingProvider && !hasPendingUploads;
     const showVoiceButton = voice.isSupported;
     // From the mic until the words arrive (or fail, or are canceled): the
     // editor steps aside for the waveform, then the Transcribing label.

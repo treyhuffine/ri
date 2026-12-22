@@ -9,8 +9,9 @@ import { usePickerRows, useShowModel } from './use-picker-rows';
 
 const fakes = vi.hoisted(() => ({
   models: vi.fn(), recent: vi.fn(), favorites: [] as ModelFavorite[], save: vi.fn(),
-  connected: new Set<string>(), canConfigure: true,
+  connected: new Set<string>(), canConfigure: true, toast: vi.fn(),
 }));
+vi.mock('sonner', () => ({ toast: { error: fakes.toast } }));
 vi.mock('@/lib/trpc/client', async original => ({
   ...await original<typeof import('@/lib/trpc/client')>(),
   trpcClient: { harness: {
@@ -66,6 +67,7 @@ beforeEach(() => {
   }));
   fakes.recent.mockReset().mockResolvedValue({ models: [{ harness: 'codex', model: 'sol', usedAt: 20 }] });
   fakes.save.mockReset().mockResolvedValue({});
+  fakes.toast.mockReset();
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -130,16 +132,34 @@ describe('what the model menu lists', () => {
 });
 
 describe('picking a model Settings keeps out of the menu', () => {
+  const luna = { id: 'luna', label: 'Luna' };
+  const list = trpc.harness.modelsGet.queryKey({ query: { provider: 'codex' } });
+
   it('adds it to what is saved now, not to an older copy of the list', async () => {
     await render();
     fakes.models.mockImplementation(async () => ({ source: 'provider', defaultModel: 'sol', defaultVariant: null, defaultEffort: 'high', ...catalogs.codex, enabledModelIds: ['sol', 'terra'] }));
-    await act(async () => { await show('codex', 'luna'); });
+    await act(async () => { await show('codex', luna); });
     expect(fakes.save).toHaveBeenCalledExactlyOnceWith({ body: { harness: 'codex', enabledModelIds: ['sol', 'terra', 'luna'], defaultModel: 'sol', defaultVariant: null, defaultEffort: 'high' } });
+  });
+
+  it('knows its name and effort levels before that saves', async () => {
+    await render();
+    client.setQueryData(list, { source: 'provider', models: [{ id: 'sol', label: 'Sol' }], enabledModelIds: ['sol'] } as never);
+    fakes.save.mockReturnValue(new Promise(() => {}));
+    await act(async () => { void show('codex', luna); });
+    expect(client.getQueryData(list)).toMatchObject({ models: [{ id: 'sol' }, luna] });
+  });
+
+  it('says so when it can’t be added', async () => {
+    await render();
+    fakes.save.mockRejectedValue(new Error('The Home is busy'));
+    await act(async () => { await show('codex', luna); });
+    expect(fakes.toast).toHaveBeenCalledExactlyOnceWith('Could not add Luna to your visible models', { description: 'The Home is busy' });
   });
 
   it('saves nothing for a model already there', async () => {
     await render();
-    await act(async () => { await show('codex', 'sol'); });
+    await act(async () => { await show('codex', { id: 'sol', label: 'Sol' }); });
     expect(fakes.save).not.toHaveBeenCalled();
   });
 });

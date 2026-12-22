@@ -2,6 +2,7 @@
 
 import { useCallback, useMemo, useState } from 'react';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import type { PickerRow } from '@/components/chat-ui/model-picker/picker-sections';
 import { useExecutionRuntimeScope } from '@/components/home/execution-runtime-context';
 import { useHarnessConnections } from '@/hooks/use-harness-connection';
@@ -9,8 +10,8 @@ import { harnessModelsQueryOptions } from '@/hooks/use-harness-models';
 import { useSaveHarnessModels } from '@/hooks/use-harnesses';
 import { useModelFavorites } from '@/hooks/use-model-favorites';
 import { useRecentModels } from '@/hooks/use-recent-models';
-import { PROVIDERS, type ProviderId } from '@/lib/harness/options';
-import { trpc } from '@/lib/trpc/client';
+import { apiErrorText } from '@/lib/api/client';
+import { PROVIDERS, type ModelOption, type ProviderId } from '@/lib/harness/options';
 
 const PROVIDER_IDS = PROVIDERS.map(provider => provider.id);
 
@@ -74,18 +75,25 @@ export function usePickerRows({ current, currentProviderOnly = false, disabled =
 }
 
 /**
- * Picking a model Settings keeps out of the menu adds it to Visible models
- * first, since a chat can only run on one of those.
+ * A picked model that Settings keeps out of the menu joins Visible models, so
+ * it's there next time. The pick never waits for this, since the Home runs any
+ * model its provider offers.
  */
 export function useShowModel() {
   const client = useQueryClient();
   const save = useSaveHarnessModels();
-  return async (harness: ProviderId, model: string) => {
-    // Read fresh: the save sends the whole list, and an old copy would undo a change made elsewhere.
-    const data = await client.fetchQuery({ ...harnessModelsQueryOptions(harness, { catalog: true }), staleTime: 0 });
-    if (data.enabledModelIds?.includes(model)) return;
-    await save.mutateAsync({ harness, enabledModelIds: [...(data.enabledModelIds ?? []), model],
-      defaultModel: data.defaultModel, defaultVariant: data.defaultVariant, defaultEffort: data.defaultEffort });
-    await client.refetchQueries({ queryKey: trpc.harness.modelsGet.queryKey({ query: { provider: harness } }), exact: true }, { throwOnError: true });
+  return async (harness: ProviderId, model: ModelOption) => {
+    // The button that opened the menu reads the model's name and effort levels from this list.
+    client.setQueryData(harnessModelsQueryOptions(harness).queryKey, data => !data || data.models.some(item => item.id === model.id)
+      ? data : { ...data, models: [...data.models, model] });
+    try {
+      // Read fresh: the save sends the whole list, and an old copy would undo a change made elsewhere.
+      const data = await client.fetchQuery({ ...harnessModelsQueryOptions(harness, { catalog: true }), staleTime: 0 });
+      if (data.enabledModelIds?.includes(model.id)) return;
+      await save.mutateAsync({ harness, enabledModelIds: [...(data.enabledModelIds ?? []), model.id],
+        defaultModel: data.defaultModel, defaultVariant: data.defaultVariant, defaultEffort: data.defaultEffort });
+    } catch (error) {
+      toast.error(`Could not add ${model.label} to your visible models`, { description: apiErrorText(error) });
+    }
   };
 }

@@ -46,7 +46,9 @@ On a computer the providers, the list and the picked model's effort sit side by 
 
 A pick stays however the menu closes: Done, ×, Escape, a click outside or a number. Choosing an effort sets it and closes, and a model with no effort levels closes at once. The close button is × until something changed and Done after that, so it never reads as cancel. To undo a pick, pick the old model again.
 
-Picks collect in `useModelDraft` and go out once, when the menu closes, so a chat never sits between two settings. The composer sends the model, effort, variant and speed that changed in a single update. A model outside Visible models is added to them first. If that fails, nothing changes and a message says so.
+Picks collect in `useModelDraft` and go out once, when the menu closes, so a chat never sits between two settings. The composer sends the model, effort, variant and speed that changed in a single update. A model outside Visible models applies like any other and joins them behind the pick, since the Home runs any model its provider offers. If that save fails, a message says so and the chat keeps the model.
+
+The click that closes the menu can also be the one on Send or Start. A launcher has the pick by then, because applying it never waits. In a chat, Send holds the message until the Home has the new model. If the Home refuses it, the words stay in the box. When a pick replaces an empty chat, the draft moves to the new one and nothing is sent.
 
 Another model on the same harness keeps the chat's effort and speed where it supports them, and another harness brings back the ones last used there. An incompatible faster speed resets to Normal, which the speed control shows. Choosing an effort other than the one offered is remembered for that harness.
 

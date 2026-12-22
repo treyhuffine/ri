@@ -1,9 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { toast } from 'sonner';
 import type { EffortLevel } from '@/db/types';
-import { apiErrorText } from '@/lib/api/client';
 import type { ModelOption, ProviderId } from '@/lib/harness/options';
 import type { PickerRow } from './picker-sections';
 
@@ -37,8 +35,8 @@ export function useModelDraft({ saved, settingsFor, newChatReason, showModel, on
   settingsFor: (harness: ProviderId, model: ModelOption) => Omit<ModelChoice, 'harness' | 'model'>;
   /** Why the open chat can't take this. Null when it can. */
   newChatReason?: (choice: ModelChoice) => string | null;
-  /** Adds a model Settings keeps out of the menu to Visible models, before anything runs on it. */
-  showModel?: (harness: ProviderId, model: string) => Promise<unknown>;
+  /** Adds a model Settings keeps out of the menu to Visible models, so it's there next time. */
+  showModel?: (harness: ProviderId, model: ModelOption) => void;
   onApply: (choice: ModelChoice, picked: PickedSettings) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -63,22 +61,17 @@ export function useModelDraft({ saved, settingsFor, newChatReason, showModel, on
     setDraft(next);
     return asks;
   };
-  const apply = async (next: Draft) => {
-    if (same(next.choice, saved)) return;
-    const { harness, model } = next.choice;
-    if (showModel && !next.listed && !sameModel(next.choice, saved)) {
-      try { await showModel(harness, model.id); }
-      catch (error) {
-        toast.error(`Could not switch to ${model.label}`, { description: apiErrorText(error) });
-        return;
-      }
-    }
-    onApply(next.choice, next.picked);
+  // Nothing here waits. The click that closed the menu can also be the one that
+  // sends or starts the chat, and it has to go out on this pick.
+  const apply = ({ choice: next, picked, listed }: Draft) => {
+    if (same(next, saved)) return;
+    if (!listed && !sameModel(next, saved)) showModel?.(next.harness, next.model);
+    onApply(next, picked);
   };
   const setOpen = (next: boolean) => {
     const picked = ready.current;
     ready.current = null;
-    if (!next && picked) void apply(picked);
+    if (!next && picked) apply(picked);
     onOpenChange(next);
   };
   const change = (settings: Partial<Omit<ModelChoice, 'harness' | 'model'>>, picked: PickedSettings = {}) =>
@@ -104,7 +97,7 @@ export function useModelDraft({ saved, settingsFor, newChatReason, showModel, on
     /** Start new chat, with what's on screen. */
     startNewChat: () => {
       ready.current = null;
-      if (draft) void apply(draft);
+      if (draft) apply(draft);
       onOpenChange(false);
     },
     /** Back to the last pick this chat can take. */

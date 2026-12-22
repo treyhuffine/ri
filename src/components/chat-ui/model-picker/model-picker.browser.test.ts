@@ -434,24 +434,24 @@ describe.skipIf(!enabled)('a pick that needs a new chat', () => {
 });
 
 describe.skipIf(!enabled)('finding a model', () => {
-  it('searches past what Settings shows, and adds a pick to Visible models before using it', async () => {
+  it('searches past what Settings shows, and adds what you pick to Visible models', async () => {
     await using('', COMPUTER, async page => {
       await search(page).fill('Older Codex 3');
       await option(page, 'Older Codex 3').click();
       expect(await calls(page, 'enable')).toEqual([]);
       await press(page, 'Done');
       await expect.poll(() => sent(page)).toEqual([{ model: 'codex-3', effort: 'high' }]);
-      expect(await calls(page, 'enable')).toMatchObject([{ harness: 'codex', enabledModelIds: ['sol', 'astra', 'luna', 'codex-3'] }]);
+      await expect.poll(() => calls(page, 'enable')).toMatchObject([{ harness: 'codex', enabledModelIds: ['sol', 'astra', 'luna', 'codex-3'] }]);
     });
   });
 
-  it('changes nothing when that can’t be saved, and says so', async () => {
+  it('still uses it when that can’t be saved, and says so', async () => {
     await using('save-error', COMPUTER, async page => {
       await search(page).fill('Older Codex 3');
       await option(page, 'Older Codex 3').click();
       await press(page, 'Done');
-      await page.getByText('Could not switch to Older Codex 3').waitFor();
-      expect(await sent(page)).toEqual([]);
+      await page.getByText('Could not add Older Codex 3 to your visible models').waitFor();
+      expect(await sent(page)).toEqual([{ model: 'codex-3', effort: 'high' }]);
     });
   });
 
