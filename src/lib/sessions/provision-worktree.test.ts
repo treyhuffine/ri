@@ -27,6 +27,13 @@ vi.mock('@/lib/executor/adapter', () => ({
   ExecutorError: class extends Error {},
 }));
 
+/** Holds the copy of env files into a new worktree until a test lets it go. */
+const copy = vi.hoisted(() => ({ held: null as Promise<void> | null }));
+vi.mock('@/lib/workspaces/files-to-copy', async (original) => {
+  const actual = await original<typeof import('@/lib/workspaces/files-to-copy')>();
+  return { ...actual, copyFilesToWorktree: async (...args: Parameters<typeof actual.copyFilesToWorktree>) => { await copy.held; return actual.copyFilesToWorktree(...args); } };
+});
+
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ri-provision-')));
 const TEST_DB = path.join(ROOT, 'data.db');
 
@@ -412,7 +419,7 @@ describe('archiving a chat whose setup script is still running', () => {
     const { archiveExecutionSession, provisionWorktreeForSession, continueExecutionSession } = await import('./dispatch');
     const { repo, ws: made } = await makeGitWorkspace('mid-setup');
     fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), 'node_modules\n');
-    const install = 'i=0; while true; do mkdir -p node_modules/p$((i % 40)) && echo x > node_modules/p$((i % 40))/$i; i=$((i + 1)); done';
+    const install = 'i=0; while [ $i -lt 5000 ]; do mkdir -p node_modules/p$((i % 40)) && echo x > node_modules/p$((i % 40))/$i; i=$((i + 1)); done';
     const ws = q.updateWorkspace(made.id, { setupCommand: install })!;
     const chat = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Fix it', setupStartedAt: new Date().toISOString() });
     const provision = () => provisionWorktreeForSession({ ws, executionId: chat.execution.id, sessionId: chat.session.id, label: 'Fix it', baseBranchOverride: null, prNumber: null });
@@ -438,5 +445,30 @@ describe('archiving a chat whose setup script is still running', () => {
     expect(fs.existsSync(first)).toBe(false);
     expect(worktrees(repo)).toEqual([]);
     expect(branches(repo)).toEqual([q.getExecution(chat.execution.id)!.branchName]);
+  });
+
+  it('waits for files still being copied in, and never starts setup after them', async () => {
+    const { archiveExecutionSession, provisionWorktreeForSession } = await import('./dispatch');
+    const { repo, ws: made } = await makeGitWorkspace('mid-copy');
+    fs.appendFileSync(path.join(repo, '.git', 'info', 'exclude'), '.env\n');
+    fs.writeFileSync(path.join(repo, '.env'), 'KEY=1\n');
+    const marker = path.join(ROOT, 'setup-ran');
+    const ws = q.updateWorkspace(made.id, { filesToCopy: ['.env'], setupCommand: `touch ${JSON.stringify(marker)}` })!;
+    const chat = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Fix it', setupStartedAt: new Date().toISOString() });
+    const gate = Promise.withResolvers<void>();
+    copy.held = gate.promise;
+    try {
+      await provisionWorktreeForSession({ ws, executionId: chat.execution.id, sessionId: chat.session.id, label: 'Fix it', baseBranchOverride: null, prNumber: null });
+      const { worktreePath } = q.getExecution(chat.execution.id)!;
+      const archived = archiveExecutionSession({ sessionId: chat.session.id });
+      setTimeout(gate.resolve, 1_000);
+      expect((await archived)?.status).toBe('archived');
+      await vi.waitFor(() => expect(q.getExecution(chat.execution.id)?.setupScriptError).toMatch(/^Setup was stopped/));
+      expect(fs.existsSync(worktreePath!)).toBe(false);
+      expect(fs.existsSync(marker)).toBe(false);
+    } finally {
+      gate.resolve();
+      copy.held = null;
+    }
   });
 });

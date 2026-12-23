@@ -18,8 +18,8 @@ import { promisify } from 'node:util';
 import slugify from '@sindresorhus/slugify';
 import { withinDriveTimeout, worktreeRootForAgent } from './worktrees-folder';
 import { sanitizeChildEnv } from '@/lib/utils/sanitize-child-env';
-import { isLeftoverWorktree, leftoverStatus, removeLeftoverWorktree } from './leftover-worktree';
-import { runWorktreeScript, stopWorktreeScripts } from './worktree-scripts';
+import { isLeftoverWorktree, leftoverStatus, recordDropped, removeLeftoverWorktree, worktreeRecord } from './leftover-worktree';
+import { runWorktreeScript, stopWorktreeSetup } from './worktree-scripts';
 import type { WorkspaceRecord } from '@/db/types';
 
 export { runWorktreeScript, type WorktreeScriptResult } from './worktree-scripts';
@@ -820,6 +820,11 @@ export async function archiveSessionWorktree(args: {
   const worktreePath = args.session.worktreePath;
   const lib = await loadLib();
 
+  // git no longer checks a worktree it has forgotten, so nothing looks after
+  // this does. Setup stops first there: it could still write something.
+  const leftover = await isLeftoverWorktree(worktreePath, args.sourceCheckoutPath);
+  if (leftover) await stopWorktreeSetup(worktreePath);
+
   // Refuse before the teardown, not after it: a teardown stops what the
   // worktree runs, and an archive the person then cancels to review the
   // files should leave all of it as it was.
@@ -828,15 +833,16 @@ export async function archiveSessionWorktree(args: {
     if (status?.dirty) throw new lib.DirtyWorktreeError(status);
   }
 
-  // Setup can still be installing. A script that keeps writing files is what
-  // makes git's removal stop partway.
-  await stopWorktreeScripts(worktreePath);
-
-  // Forgotten by git already, in a removal that stopped partway. Its teardown ran then.
-  if (await isLeftoverWorktree(worktreePath, args.sourceCheckoutPath)) {
+  if (leftover) {
     await removeLeftoverWorktree(worktreePath);
+    // Clears git's record of it, if only its `.git` was missing.
+    await lib.workspace.archive(worktreePath, { source: args.sourceCheckoutPath });
     return;
   }
+
+  // Setup can still be installing. A script that keeps writing files is what
+  // makes git's removal stop partway.
+  await stopWorktreeSetup(worktreePath);
 
   // Teardown runs while the worktree still exists, and is best-effort: a failing
   // teardown must not block archive (you should always be able to clean up).
@@ -854,6 +860,7 @@ export async function archiveSessionWorktree(args: {
   // agentex checks again as it removes, so nothing written since the read
   // above is deleted unasked. Only unpushed commits are let through.
   let force = args.force ?? false;
+  const record = await worktreeRecord(worktreePath);
   for (;;) {
     try {
       await lib.workspace.archive(worktreePath, { force });
@@ -864,9 +871,9 @@ export async function archiveSessionWorktree(args: {
         force = true;
         continue;
       }
-      // git has let the worktree go and left files behind, so finish what it
-      // started: past its own checks, there's no going back.
-      if (!existsSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ worktreePath, '.git')) || await isLeftoverWorktree(worktreePath, args.sourceCheckoutPath)) {
+      // git drops its record only once its own checks have passed and it has
+      // started deleting, so finish what it left behind.
+      if (record && recordDropped(record)) {
         await removeLeftoverWorktree(worktreePath);
         return;
       }

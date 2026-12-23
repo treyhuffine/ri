@@ -66,6 +66,7 @@ import {
   fetchPrHead,
 } from '@/lib/workspaces';
 import { copyFilesToWorktree } from '@/lib/workspaces/files-to-copy';
+import { onStopWorktreeSetup } from '@/lib/workspaces/worktree-scripts';
 import { killAllForOwner } from '@/lib/terminal/pty-manager';
 import { terminalOwnerId } from '@/lib/terminal/owner';
 import { invalidateHarnessSession, close as closeHarnessSession } from '@/lib/executor/adapter';
@@ -559,6 +560,8 @@ async function provisionOnce(args: ProvisionArgs): Promise<void> {
   }
 }
 
+const SETUP_STOPPED = 'Setup was stopped because this chat was being archived. Retry to run it again.';
+
 /**
  * Background worktree provisioning, run after the worktree is already usable:
  *   1. Copy the workspace's ignored files (.env etc.) — fast, best-effort.
@@ -574,14 +577,25 @@ async function runBackgroundProvisioning(
   branch: string,
 ): Promise<void> {
   // 1. Ignored files — copy first so a setup script can rely on them (.env).
-  try {
-    await copyFilesToWorktree(ws.cwd, worktreePath, ws.filesToCopy ?? []);
-  } catch (err) {
+  // Archiving waits for the copy, which would put the folder back, and then
+  // there's no setup to run.
+  let archiving = false;
+  const copying = copyFilesToWorktree(ws.cwd, worktreePath, ws.filesToCopy ?? []).catch((err) => {
     console.warn(`[dispatch] file copy failed for execution ${executionId}:`, err);
-  }
+  });
+  const copied = onStopWorktreeSetup(worktreePath, async () => {
+    archiving = true;
+    await copying;
+  });
+  await copying;
+  copied();
 
   // 2. Setup script.
   if (!ws.setupCommand?.trim()) return;
+  if (archiving) {
+    setExecutionSetupScript(executionId, 'failed', SETUP_STOPPED);
+    return;
+  }
   setExecutionSetupScript(executionId, 'running', null);
   try {
     const res = await runWorktreeScript({
@@ -593,7 +607,7 @@ async function runBackgroundProvisioning(
     setExecutionSetupScript(
       executionId,
       res.ok ? 'done' : 'failed',
-      res.ok ? null : res.stopped ? 'Setup was stopped because this chat was being archived. Retry to run it again.' : tailLines(res.output),
+      res.ok ? null : res.stopped ? SETUP_STOPPED : tailLines(res.output),
     );
   } catch (err) {
     setExecutionSetupScript(executionId, 'failed', err instanceof Error ? err.message : String(err));
@@ -831,7 +845,7 @@ async function archiveOnOwner(
   const remove = queueWorkerCommand({
     ...base,
     kind: 'git',
-    payload: { op: 'archive_worktree', force, teardownCommand: ws?.teardownCommand ?? null, workspaceId: session.workspaceId! },
+    payload: { op: 'archive_worktree', force, teardownCommand: ws?.teardownCommand ?? null, workspaceId: session.workspaceId!, branchName: session.branchName },
   });
   wakeDevice(placement.deviceId);
   if (!isDeviceConnected(placement.deviceId)) return;

@@ -1,8 +1,8 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runWorktreeScript, stopWorktreeScripts } from './worktree-scripts';
+import { runWorktreeScript, stopWorktreeSetup } from './worktree-scripts';
 
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ri-worktree-scripts-')));
 afterAll(() => fs.rmSync(ROOT, { recursive: true, force: true }));
@@ -23,20 +23,25 @@ describe('runWorktreeScript', () => {
 
   it('returns a failure with its exit code and output, and never throws', async () => {
     expect(await run('echo no lockfile >&2; exit 3')).toEqual({ ok: false, exitCode: 3, output: 'no lockfile' });
+    expect(await run('exit 4')).toMatchObject({ output: 'The script failed with exit code 4.' });
     expect(await runWorktreeScript({ command: 'true', worktreePath: path.join(ROOT, 'missing'), sourceCheckoutPath: ROOT })).toMatchObject({ ok: false, exitCode: null });
   });
 
-  it('ends everything the script started when it runs out of time or is stopped', async () => {
-    const background = (name: string) => `sleep 30 & echo $! > ${name}; wait`;
-    const pid = (name: string) => Number(fs.readFileSync(path.join(ROOT, name), 'utf8'));
+  const background = (name: string) => `sleep 20 & echo $! > ${name}.tmp; mv ${name}.tmp ${name}; wait`;
+  const started = (name: string) => vi.waitFor(() => Number(fs.readFileSync(path.join(ROOT, name), 'utf8')), { timeout: 10_000 });
 
-    expect(await run(background('timed-out'), 400)).toMatchObject({ ok: false, exitCode: null });
-    expect(alive(pid('timed-out'))).toBe(false);
-
+  it('ends what the script started when it is stopped', async () => {
     const script = run(background('stopped'));
-    await new Promise((r) => setTimeout(r, 400));
-    await stopWorktreeScripts(ROOT);
+    const pid = await started('stopped');
+    await stopWorktreeSetup(ROOT);
     expect(await script).toMatchObject({ ok: false, stopped: true });
-    expect(alive(pid('stopped'))).toBe(false);
+    expect(alive(pid)).toBe(false);
+  });
+
+  it('ends it when it runs out of time, and calls that a failure even if it exits 0', async () => {
+    const script = run(`trap 'exit 0' TERM; ${background('timed-out')}`, 3_000);
+    const pid = await started('timed-out');
+    expect(await script).toMatchObject({ ok: false, output: expect.stringMatching(/^The script was stopped after/) });
+    expect(alive(pid)).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -18,18 +18,36 @@ const execFileAsync = promisify(execFile);
  * command in it fails, and archiving failed on it for good, forced or not.
  */
 
+/** Where git keeps its record of a worktree, from the `.git` file in it. Null when that's missing or something else. */
+export async function worktreeRecord(worktreePath: string): Promise<string | null> {
+  const pointer = await readFile(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ worktreePath, '.git'), 'utf8').catch(() => '');
+  return pointer.match(/^gitdir: (.+)$/m)?.[1]?.trim() ?? null;
+}
+
+/** Whether git has dropped a worktree's record, rather than the whole repository being out of reach. */
+export function recordDropped(record: string): boolean {
+  return !existsSync(/* turbopackIgnore: true */ record) && existsSync(/* turbopackIgnore: true */ path.dirname(path.dirname(record)));
+}
+
 /**
- * Whether `worktreePath` is one: its `.git` points into this repository, and
- * the record it names isn't there. A record in any other place says nothing:
+ * Whether `worktreePath` is one: its `.git` is gone, or names a record that
+ * this repository no longer has. A record in any other place says nothing:
  * the repository may have moved, or be on a drive that isn't connected.
  */
 export async function isLeftoverWorktree(worktreePath: string, sourceCheckoutPath: string | undefined): Promise<boolean> {
-  if (!sourceCheckoutPath || sourceCheckoutPath === worktreePath) return false;
-  const pointer = await readFile(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ worktreePath, '.git'), 'utf8').catch(() => null);
-  const record = pointer?.match(/^gitdir: (.+)$/m)?.[1]?.trim();
-  if (!record || existsSync(/* turbopackIgnore: true */ record)) return false;
+  if (!sourceCheckoutPath || sourceCheckoutPath === worktreePath || !existsSync(/* turbopackIgnore: true */ worktreePath)) return false;
+  const record = await worktreeRecord(worktreePath);
+  if (record ? !recordDropped(record) : await hasGitEntry(worktreePath)) return false;
   const common = await commonGitDir(sourceCheckoutPath).catch(() => null);
-  return common !== null && path.dirname(record) === path.join(/* turbopackIgnore: true */ common, 'worktrees');
+  return common !== null && (!record || path.dirname(record) === path.join(/* turbopackIgnore: true */ common, 'worktrees'));
+}
+
+/** Whether there's a `.git` of any kind. One that can't be read counts, so only a missing one says it's gone. */
+async function hasGitEntry(worktreePath: string): Promise<boolean> {
+  return lstat(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ worktreePath, '.git')).then(
+    () => true,
+    (err: NodeJS.ErrnoException) => err.code !== 'ENOENT',
+  );
 }
 
 /**

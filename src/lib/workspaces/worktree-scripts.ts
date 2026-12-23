@@ -1,17 +1,33 @@
 import { spawn } from 'node:child_process';
 import { processState } from '@/lib/process-state';
 import { sanitizeChildEnv } from '@/lib/utils/sanitize-child-env';
+import { terminateWindowsTree } from '@/lib/utils/windows-processes';
 
 export interface WorktreeScriptResult {
   ok: boolean;
   exitCode: number | null;
   output: string;
-  /** Ended by `stopWorktreeScripts`, not by itself. */
+  /** Ended by `stopWorktreeSetup`, not by itself. */
   stopped?: boolean;
 }
 
-/** Scripts running now, by worktree, so archiving one can stop them. */
-const running = processState('worktreeScripts', () => new Map<string, Set<() => Promise<void>>>());
+/** How to stop the setup under way in each worktree, so archiving one can. */
+const running = processState('worktreeSetup', () => new Map<string, Set<() => Promise<void>>>());
+
+/** Register work that writes in a worktree. Returns what to call once it's done. */
+export function onStopWorktreeSetup(worktreePath: string, stop: () => Promise<void>): () => void {
+  const stops = running.get(worktreePath) ?? new Set();
+  running.set(worktreePath, stops.add(stop));
+  return () => {
+    stops.delete(stop);
+    if (stops.size === 0 && running.get(worktreePath) === stops) running.delete(worktreePath);
+  };
+}
+
+/** Stop the setup under way in a worktree, and wait for it to end. */
+export async function stopWorktreeSetup(worktreePath: string): Promise<void> {
+  await Promise.all([...(running.get(worktreePath) ?? [])].map((stop) => stop()));
+}
 
 /** The end of each stream is all anyone reads, and an install can print without limit. */
 const KEPT_OUTPUT = 256 * 1024;
@@ -26,7 +42,8 @@ const STOP_GRACE_MS = 3_000;
  * repo (e.g. `cp -c "$RI_SOURCE_CHECKOUT_PATH/node_modules" node_modules`).
  *
  * It runs in its own process group, so stopping it or running out of time
- * ends everything it started and not just the shell.
+ * ends what it started and not just the shell. Only a process that leaves the
+ * group (a daemon) or outlives Ri itself is out of reach.
  *
  * Returns the result rather than throwing — callers decide whether a failure
  * is fatal (setup) or best-effort (teardown).
@@ -53,7 +70,7 @@ export function runWorktreeScript(opts: {
     const child = spawn('sh', ['-lc', opts.command], {
       cwd: opts.worktreePath,
       env,
-      detached: true,
+      detached: process.platform !== 'win32',
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -62,31 +79,27 @@ export function runWorktreeScript(opts: {
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => { stdout = (stdout + chunk).slice(-KEPT_OUTPUT); });
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-KEPT_OUTPUT); });
 
-    let stopped = false;
-    const stop = async () => {
-      stopped = true;
+    let ended: 'stopped' | 'timed out' | null = null;
+    const end = async (why: NonNullable<typeof ended>) => {
+      ended ??= why;
       await endGroup(child);
     };
-    const timer = setTimeout(() => void endGroup(child), opts.timeoutMs ?? 15 * 60_000);
-    const scripts = running.get(opts.worktreePath) ?? new Set();
-    running.set(opts.worktreePath, scripts.add(stop));
+    const timeoutMs = opts.timeoutMs ?? 15 * 60_000;
+    const timer = setTimeout(() => void end('timed out'), timeoutMs);
+    const done = onStopWorktreeSetup(opts.worktreePath, () => end('stopped'));
 
-    const finish = (exitCode: number | null, failure = 'script failed') => {
+    const finish = (exitCode: number | null, failure = `The script failed${exitCode === null ? '' : ` with exit code ${exitCode}`}.`) => {
       clearTimeout(timer);
-      scripts.delete(stop);
-      if (scripts.size === 0 && running.get(opts.worktreePath) === scripts) running.delete(opts.worktreePath);
+      done();
       const output = `${stdout}${stderr}`;
-      const ok = exitCode === 0 && !stopped;
-      resolve({ ok, exitCode, output: ok ? output : output.trim() || failure, ...(stopped ? { stopped } : {}) });
+      // Whatever its exit code: a script can catch the signal and exit 0 with its work half done.
+      if (exitCode === 0 && !ended) return resolve({ ok: true, exitCode, output });
+      const why = ended === 'timed out' ? `The script was stopped after ${Math.round(timeoutMs / 60_000)} minutes.` : null;
+      resolve({ ok: false, exitCode, output: why ? `${output}\n${why}`.trim() : output.trim() || failure, ...(ended === 'stopped' ? { stopped: true } : {}) });
     };
     child.once('error', (err) => finish(null, err.message));
     child.once('close', (code) => finish(code));
   });
-}
-
-/** Stop every script running in a worktree, and wait until nothing they started is left. */
-export async function stopWorktreeScripts(worktreePath: string): Promise<void> {
-  await Promise.all([...(running.get(worktreePath) ?? [])].map((stop) => stop()));
 }
 
 /** SIGTERM to the script's whole group, then SIGKILL if any of it is still there after a grace period. */
@@ -98,11 +111,11 @@ async function endGroup(child: ReturnType<typeof spawn>): Promise<void> {
       return false;
     }
   };
-  // No groups on Windows, and none when it never started.
-  if (!signal('SIGTERM')) {
-    child.kill('SIGTERM');
+  if (process.platform === 'win32') {
+    if (child.pid) await terminateWindowsTree(child.pid).catch(() => child.kill());
     return;
   }
+  if (!signal('SIGTERM')) return;
   const deadline = Date.now() + STOP_GRACE_MS;
   while (signal(0)) {
     if (Date.now() > deadline) {
