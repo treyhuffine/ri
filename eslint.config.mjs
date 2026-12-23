@@ -44,6 +44,24 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    // Next replaces this function in the server with one that calls itself until
+    // the stack overflows (`src/lib/utils/yield-to-requests.ts`). Tests have
+    // Node's own, so they pass. It stopped the notification sweep and opening a
+    // pull request before anyone saw why.
+    files: ["src/**/*.ts", "instrumentation.ts"],
+    // The rule above covers these, and one file keeps only the last.
+    ignores: ["src/components/**", "src/hooks/**"],
+    rules: {
+      "no-restricted-imports": ["error", {
+        paths: ["node:timers/promises", "timers/promises"].map((name) => ({
+          name,
+          importNames: ["setImmediate"],
+          message: "Overflows the stack inside the server. Use yieldToRequests from '@/lib/utils/yield-to-requests'.",
+        })),
+      }],
+    },
+  },
+  {
     files: ["src/**/*.tsx"],
     plugins: { "ui-system": uiSystem },
     rules: { "no-restricted-syntax": ["error", ...uiSystemSelectors], "ui-system/native-controls": "error", "ui-system/drawing-classes": "error", "ui-system/hand-drawn-pills": "error" },
