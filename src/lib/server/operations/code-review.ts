@@ -1,7 +1,7 @@
-import { setImmediate } from 'node:timers/promises';
 import { assertPersonalCapability } from '@/lib/home/authority';
 import { getDbPath } from '@/lib/config/paths';
 import { processState } from '@/lib/process-state';
+import { yieldToRequests } from '@/lib/utils/yield-to-requests';
 import { chatChanges, cachedInbox, saveInbox, cachedPull, savePull, indexHandoffPage, pullChats } from '@/lib/db/queries';
 import { matchingFolders, changedFiles, fileContents } from '@/lib/github/review/changes';
 import { account, discussion, editPull, fetchPull, pullOptions, search, submitReview, type Address, type ReviewInput } from '@/lib/github/review/github';
@@ -52,7 +52,7 @@ async function indexLinks() {
       let cursor: string | undefined;
       do {
         cursor = indexHandoffPage(cursor);
-        if (cursor) await setImmediate();
+        if (cursor) await yieldToRequests();
       } while (cursor);
     })().catch(error => { state.index.delete(db); throw error; }));
   }
