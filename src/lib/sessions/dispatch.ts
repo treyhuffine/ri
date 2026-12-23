@@ -750,7 +750,8 @@ async function archiveAdmitted(
     : [args.sessionId];
   if (!elsewhere) {
     const ws = session.workspaceId ? getWorkspace(session.workspaceId) : null;
-    if (session.worktreePath && session.worktreePath !== ws?.cwd) await preflightArchiveSessionWorktree({ session, sourceCheckoutPath: ws?.cwd, force: args.force });
+    // Only a folder archiving removes has files to ask about.
+    if (removesWorktreeOnArchive(session, ws)) await preflightArchiveSessionWorktree({ session, sourceCheckoutPath: ws?.cwd, force: args.force });
     policy.verify();
     const settleStops = await policy.beforeClose();
     const closed = new Set<string>();

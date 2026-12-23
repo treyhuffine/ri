@@ -14,8 +14,9 @@ const execFileAsync = promisify(execFile);
  * `git worktree remove` deletes the files, then its own record of the
  * worktree, and it drops the record even when a file couldn't be deleted
  * ("Directory not empty", when something is still writing there). What's
- * left has a `.git` file pointing at a record that's gone, so every git
- * command in it fails, and archiving failed on it for good, forced or not.
+ * left has a `.git` file pointing at a record that's gone, or no `.git` at
+ * all if that was deleted. In the first case every git command in it fails,
+ * and archiving failed on it for good, forced or not.
  */
 
 /** Where git keeps its record of a worktree, from the `.git` file in it. Null when that's missing or something else. */

@@ -44,4 +44,11 @@ describe('runWorktreeScript', () => {
     expect(await script).toMatchObject({ ok: false, output: expect.stringMatching(/^The script was stopped after/) });
     expect(alive(pid)).toBe(false);
   });
+
+  it('returns after running out of time even when a daemon it left holds its output open', async () => {
+    const daemon = `perl -e 'use POSIX; if (fork() == 0) { POSIX::setsid(); sleep 12; exit }'`;
+    const since = Date.now();
+    expect(await run(`${daemon}; sleep 12`, 1_000)).toMatchObject({ ok: false });
+    expect(Date.now() - since).toBeLessThan(8_000);
+  });
 });

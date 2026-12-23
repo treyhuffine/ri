@@ -83,6 +83,9 @@ export function runWorktreeScript(opts: {
     const end = async (why: NonNullable<typeof ended>) => {
       ended ??= why;
       await endGroup(child);
+      // A daemon that left the group can hold these open, and `close` waits for them.
+      child.stdout.destroy();
+      child.stderr.destroy();
     };
     const timeoutMs = opts.timeoutMs ?? 15 * 60_000;
     const timer = setTimeout(() => void end('timed out'), timeoutMs);
