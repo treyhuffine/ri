@@ -68,14 +68,15 @@ export function chatPullLink(event: MouseEvent): ReviewTarget | null {
 
 // An explicit click must override an already selected PR, including after
 // Back. Hold one request through lazy loading and consume it only in its panel.
-type Destination = { scope: string; ref: ReviewTarget };
+// No `ref` asks for everyone's list, which is what the sidebar opens.
+type Destination = { scope: string; ref: ReviewTarget | null };
 let pending: Destination | null = null;
 const listeners = new Set<() => void>();
 function listen(change: () => void) {
   listeners.add(change);
   return () => { listeners.delete(change); };
 }
-export function requestPull(scope: string, ref: ReviewTarget) {
+export function requestPull(scope: string, ref: ReviewTarget | null) {
   pending = { scope, ref };
   listeners.forEach(change => change());
 }

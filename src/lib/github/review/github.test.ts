@@ -47,6 +47,15 @@ it('takes a repository that moved as gone from its old link, since waiting won�
   await expect(fetchPull('sam', { repo: 'acme/old-site', number: 17 })).rejects.toMatchObject({ kind: 'missing', message: expect.stringContaining('moved') });
 });
 
+it('asks for the list in pages GitHub can answer in time, and says so plainly when it still can’t', async () => {
+  exec.mockResolvedValueOnce(response({ data: { viewer: { login: 'sam' }, search: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] } } }));
+  await search('sam', 'authored');
+  // GitHub gives up after about ten seconds, which 100 pull requests can take.
+  expect(exec.mock.calls[0][1].find((arg: string) => arg.startsWith('query='))).toContain('type:ISSUE, first:50,');
+  exec.mockRejectedValueOnce(Object.assign(new Error('gh failed'), { stdout: '<html>', stderr: 'gh: HTTP 502\n' }));
+  await expect(search('sam', 'authored')).rejects.toMatchObject({ kind: 'other', message: 'GitHub didn’t answer in time. Refresh and try again.' });
+});
+
 it('keeps the results GitHub shows when an organization that requires SSO hides others', async () => {
   const node = { number: 3, title: 'Visible', updatedAt: '2026-01-01T00:00:00Z', state: 'OPEN', isDraft: false, author: { login: 'sam' },
     headRefName: 'fix', baseRefName: 'main', headRefOid: 'a'.repeat(40), baseRefOid: 'b'.repeat(40), additions: 1, deletions: 0,

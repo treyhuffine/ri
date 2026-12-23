@@ -190,7 +190,7 @@ export function DashboardShell() {
       return 'home';
     };
     openTool.current = open;
-    const openFromEvent = () => { open(); };
+    const openFromEvent = () => requestPull(open(), null);
     const follow = (event: MouseEvent) => {
       const ref = chatPullLink(event);
       if (!ref || (activeView.kind === 'execution' && activeView.history)) return;
@@ -203,7 +203,7 @@ export function DashboardShell() {
     if (url.searchParams.has('codeReview')) {
       url.searchParams.delete('codeReview');
       window.history.replaceState(window.history.state, '', url);
-      open(false);
+      requestPull(open(false), null);
     }
     return () => {
       document.removeEventListener('click', follow, true);

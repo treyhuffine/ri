@@ -1,11 +1,11 @@
-import { setImmediate } from 'node:timers/promises';
 import { assertPersonalCapability } from '@/lib/home/authority';
 import { getDbPath } from '@/lib/config/paths';
 import { processState } from '@/lib/process-state';
-import { chatChanges, cachedInbox, saveInbox, cachedPull, savePull, indexHandoffPage, pullChats } from '@/lib/db/queries';
+import { yieldToRequests } from '@/lib/utils/yield-to-requests';
+import { chatChanges, ownPulls, cachedInbox, saveInbox, cachedPull, savePull, indexHandoffPage, pullChats } from '@/lib/db/queries';
 import { matchingFolders, changedFiles, fileContents } from '@/lib/github/review/changes';
 import { account, discussion, editPull, fetchPull, pullOptions, search, submitReview, type Address, type ReviewInput } from '@/lib/github/review/github';
-import type { Pull, PullEdit } from '@/lib/github/review/types';
+import type { Pull, PullEdit, PullOwner } from '@/lib/github/review/types';
 
 const state = processState('review.work', () => ({
   index: new Map<string, Promise<void>>(),
@@ -52,11 +52,18 @@ async function indexLinks() {
       let cursor: string | undefined;
       do {
         cursor = indexHandoffPage(cursor);
-        if (cursor) await setImmediate();
+        if (cursor) await yieldToRequests();
       } while (cursor);
     })().catch(error => { state.index.delete(db); throw error; }));
   }
   await state.index.get(db);
+}
+
+/** What a chat or an agent made, for the list beside it. */
+export async function own(owner: PullOwner) {
+  const login = await viewer();
+  await indexLinks();
+  return ownPulls(login, owner);
 }
 
 /** One read of a pull request, shared by everyone asking for it right now: open screens and every chat watching it. */

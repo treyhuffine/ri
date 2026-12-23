@@ -63,6 +63,38 @@ it('associates successful create calls and saved handoffs across repositories wi
   expect(q.pullChats(ref, [])).toMatchObject([{ sessionId, resultId: result.id }]);
 });
 
+it('finds what every tab of a chat made, or an agent, and nothing of anyone else\'s', async () => {
+  const q = await import('@/lib/db/queries');
+  const { getRawDb } = await import('@/lib/db');
+  const agent = q.createWorkspace({ name: 'Tools', slug: 'tools', cwd: '/tmp/tools', isGit: false });
+  const execution = q.createExecution({ workspaceId: agent.id, userId: 'local' });
+  const chat = (over: object) => q.createChatSession({ type: 'execution', harness: 'codex', userId: 'local', ...over }).id;
+  const [one, two] = [1, 2].map(() => chat({ workspaceId: agent.id, executionId: execution.id }));
+  const [sibling, stranger] = [chat({ workspaceId: agent.id }), chat({})];
+  const handoff = (sessionId: string, number: number) => q.createWorkResult({ userId: 'local', source: 'ai', sessionId }, {
+    requestId: sessionId + number, body: 'Ready', links: [{ kind: 'url', label: 'PR', url: 'https://github.com/Acme/kit/pull/' + number }],
+  });
+  for (const [sessionId, number] of [[one, 21], [two, 21], [two, 22], [sibling, 23], [stranger, 24]] as const) handoff(sessionId, number);
+  const made = { ...summary, repo: 'Acme/kit', number: 21, url: 'https://github.com/Acme/kit/pull/21', title: 'Kept' };
+  q.saveInbox('sam', { authored: [made], requested: [] }, new Date(Date.now() + 1000).toISOString());
+  const numbers = (owner: Parameters<typeof q.ownPulls>[1], viewer = 'sam') => q.ownPulls(viewer, owner).map(pull => pull.number).sort();
+  expect(numbers({ sessionId: one })).toEqual([21, 22]);
+  expect(numbers({ workspaceId: agent.id })).toEqual([21, 22, 23]);
+  expect(numbers({ sessionId: stranger })).toEqual([24]);
+  expect(q.ownPulls('sam', { sessionId: one })).toEqual(expect.arrayContaining([
+    expect.objectContaining({ repo: 'Acme/kit', number: 21, title: 'Kept', state: 'OPEN' }),
+    { repo: 'acme/kit', number: 22, url: 'https://github.com/acme/kit/pull/22', state: 'UNKNOWN' },
+  ]));
+  // Another account's copy is never shown.
+  expect(q.ownPulls('other', { sessionId: one }).every(pull => !pull.title)).toBe(true);
+  const prepare = vi.spyOn(getRawDb(), 'prepare');
+  q.ownPulls('sam', { workspaceId: agent.id });
+  const read = prepare.mock.calls.map(([sql]) => sql).find(sql => sql.includes('"pull_request_chats"'))!;
+  prepare.mockRestore();
+  const plan = getRawDb().prepare('EXPLAIN QUERY PLAN ' + read).all(...Array(read.split('?').length - 1).fill(null)) as { detail: string }[];
+  expect(plan.filter(step => step.detail.startsWith('SCAN')).map(step => step.detail).join()).not.toMatch(/chat_sessions|pull_requests/);
+});
+
 it('limits the read actions to personal Home callers and rejects issue links', async () => {
   const { runAction } = await import('@/lib/actions/dispatch');
   for (const name of ['list_pull_requests', 'get_pull_request'] as const) {

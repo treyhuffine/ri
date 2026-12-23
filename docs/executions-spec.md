@@ -502,6 +502,8 @@ This matches today's behavior (the chat row exists before provisioning; worktree
 - Schedules with `owning_execution_id` pointing at an archived execution treat it as if NULL: the next fire creates a fresh active execution and updates `owning_execution_id`. "Archived" means "do not reuse this work artifact."
 - The archived execution row, its chats, and their transcripts are preserved as history — visible in archive views, hidden from default queries.
 
+**Setup still running at the moment of archival:** stopped, with the processes in its group, before the worktree is removed. Files still being copied in finish first, and then setup doesn't start. `git worktree remove` drops its record of a worktree even when it can't delete every file, so a script still writing there leaves a folder no git command works in. Archiving finishes such a removal, and compares a folder already left that way with the chat's branch before deleting it (`src/lib/workspaces/leftover-worktree.ts`).
+
 **In-flight runs at the moment of archival:** allowed to complete normally. The run finalizer just doesn't trigger any new chat activity.
 
 **Workspace hard-deletion** (rare, destructive, opt-in): cascades through `executions.workspace_id` (CASCADE) and removes the executions. The chats survive as orphaned (`execution_id` set to NULL by the SET NULL on the chat_sessions FK). Transcripts preserved as historical record without their git artifact context.

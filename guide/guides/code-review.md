@@ -11,9 +11,11 @@ Click a GitHub pull request link in a chat to open it in Code review. On a phone
 
 ## Find a pull request
 
-A chat with a known pull request can open it directly. Use the back arrow in a narrow panel to see the list.
+Beside a chat, the list starts with **This chat**: the pull requests it created or handed off. Beside an agent it's **This agent**, with those from all its chats. Choose **Show all pull requests** for the rest. **Code review** in the sidebar always opens the full list.
 
-**Needs my review** comes first. **Authored by me** shows your open pull requests, including drafts. Search by title, repository, author, branch or number. You can also paste a GitHub pull request link and press Enter, even for one outside those lists.
+A chat with a known pull request can open it directly. Use the back arrow in a narrow panel to see the list. Leave a chat with a pull request open, and it's still open when you come back.
+
+In the full list, **Needs my review** comes first. **Authored by me** shows your open pull requests, including drafts. Search by title, repository, author, branch or number. You can also paste a GitHub pull request link and press Enter, even for one outside those lists.
 
 Ri shows a saved copy while it checks GitHub. Use **Refresh pull requests** to check the list again. The three dots on a pull request let you refresh it, copy its link or open it on GitHub.
 

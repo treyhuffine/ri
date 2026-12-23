@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 
@@ -65,6 +66,18 @@ it("keeps that folder too once the agent's new folder is a repository", async ()
   const ws = q.createWorkspace({ name: 'Imports', cwd: before, isGit: false, filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false });
   const { session } = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Imported', worktreePath: before, surfaceKind: 'imported_agent' });
   q.updateWorkspace(ws.id, { cwd: after, isGit: true, baseBranch: 'main' });
+
+  const { archiveExecutionSession } = await import('@/lib/sessions/dispatch');
+  expect((await archiveExecutionSession({ sessionId: session.id }))?.status).toBe('archived');
+  expect(fs.readdirSync(before).sort()).toEqual(['README.md', 'src']);
+});
+
+it('archives an imported chat without asking about a folder it leaves alone', async () => {
+  const before = plainFolder('plain-before');
+  const after = plainFolder('repo-after');
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: after });
+  const ws = q.createWorkspace({ name: 'Moved', cwd: after, isGit: true, baseBranch: 'main', filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false });
+  const { session } = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Imported', worktreePath: before, surfaceKind: 'imported_agent' });
 
   const { archiveExecutionSession } = await import('@/lib/sessions/dispatch');
   expect((await archiveExecutionSession({ sessionId: session.id }))?.status).toBe('archived');
