@@ -616,6 +616,33 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     expect(await page('across').then(front => front.title())).toBe('Sign in');
   });
 
+  it('shows the new page when Chromium goes on sending pictures of the one before', async () => {
+    const session = await getSession({ profile: 'swapped', headless: true });
+    const { context } = session.agent;
+    const connect = context.newCDPSession.bind(context);
+    context.newCDPSession = async target => {
+      const cdp = await connect(target);
+      // What Chromium does when they start again just as it swaps the page: the old one's last picture, then nothing.
+      cdp.on('Page.frameNavigated', ({ frame }) => { if (frame.url.includes('/long')) void cdp.send('Page.stopScreencast').catch(() => {}); });
+      return cdp;
+    };
+    const screen = await open('swapped', '/still');
+    await new Promise(resolve => setTimeout(resolve, 1_000));
+    await run(screen, { kind: 'go', address: site.origin.replace('127.0.0.1', 'localhost') + '/long' });
+    await screen.until('the other site', view => view.tab?.title === 'Long' && !view.state!.loading);
+    const green = async () => {
+      const { channels } = await sharp(Buffer.from(screen.frames.at(-1)!.data, 'base64')).stats();
+      return channels[1].mean - channels[0].mean > 60;
+    };
+    await (await page('swapped')).evaluate(() => { document.body.style.background = 'rgb(0, 200, 0)'; });
+    await expect.poll(green, { timeout: 4_000 }).toBe(true);
+    // Once what's on the screen is how the page is, it stops asking.
+    await new Promise(resolve => setTimeout(resolve, 2_500));
+    const { length } = screen.frames;
+    await new Promise(resolve => setTimeout(resolve, 2_000));
+    expect(screen.frames).toHaveLength(length);
+  });
+
   it('says the browser was closed, and doesn\'t start it again by itself', async () => {
     const screen = await open('closing', '/still');
     const session = await getSession({ profile: 'closing' });

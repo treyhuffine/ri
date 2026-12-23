@@ -28,6 +28,7 @@ import { readPageIcon } from './viewer-icon';
 import { keyEvent, modifiersFor, opensBehind } from './viewer-keys';
 import type { BrowserRequestView } from './request-events';
 import { CHOOSE_FROM_LIST, findList, findUnder, PLACE_IN, PLACE_NOW, READ_LIST, READ_SELECTION, READ_SPOTS } from './viewer-page';
+import { isPictureOf } from './picture-size';
 import type {
   BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPicture,
   BrowserViewPoint, BrowserViewSize, BrowserViewSpot, BrowserViewState, BrowserViewTarget,
@@ -46,6 +47,10 @@ const TAKEN_MS = 500;
 const CLICKED_MS = 5_000;
 /** Long enough for the page to be at its size again. */
 const RETAKE_MS = 200;
+/** A page that sent nothing for this long is at rest. Longer than a caret takes to blink. */
+const QUIET_MS = 700;
+/** How far apart looking again gets, on a page that never looks the same twice or sends no picture at all. */
+const MOST_QUIET_MS = 8_000;
 /** The person's clicks wait for a sharp picture, so it can't take long. */
 const SHOT_MS = 2_500;
 /** The window can change size a few times in a row, and each loses the one being taken. */
@@ -89,8 +94,10 @@ interface Front {
   last: BrowserViewFrame | null;
   asked: number | null;
   timer: ReturnType<typeof setTimeout> | null;
-  /** Set when a picture was no use, until one that is. */
-  retry: ReturnType<typeof setTimeout> | null;
+  /** When to look again, until what's on the screen is how the page is. */
+  again: { timer: ReturnType<typeof setTimeout>; at: number } | null;
+  /** The next picture is from looking again. */
+  checking: boolean;
   /** The sharp picture being taken. */
   shot: Promise<Shot | null> | null;
   /** Give up on it, since the window changed size. Chromium may still be taking it, until `taking` ends. */
@@ -243,7 +250,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   const cdp = await within(room.session.agent.context.newCDPSession(page), 5_000);
   if (room.closed || page.isClosed()) { void cdp.detach().catch(() => {}); return; }
   const front: Front = {
-    page, tabId, cdp, size: null, loading: room.session.waiting.has(page), crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, retry: null, shot: null, cut: () => {}, wasCut: false, taking: Promise.resolve(), click: null, sent: Promise.resolve(), held: [], list: null,
+    page, tabId, cdp, size: null, loading: room.session.waiting.has(page), crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, again: null, checking: false, shot: null, cut: () => {}, wasCut: false, taking: Promise.resolve(), click: null, sent: Promise.resolve(), held: [], list: null,
     stopChoosing: () => {},
   };
   room.front = front;
@@ -256,13 +263,23 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
     const width = Math.round(event.metadata.deviceWidth), height = Math.round(event.metadata.deviceHeight);
     const sized = (scale: number) => !front.size || (Math.round(front.size.width * scale) === width && Math.round(front.size.height * scale) === height);
     // A site that opens in a new process can start at the window's size, and the window changes size as Chromium's own bars come and go.
-    if (front.shot) { if (!sized(1) && !sized(front.size!.scale)) front.cut(); }
-    else if (sized(1)) show(room, front, event.data, width, height);
-    else retake(room, front);
+    if (front.shot) { if (!sized(1) && !sized(front.size!.scale)) front.cut(); return; }
+    // It can be labelled with the new size and still be of the old one, which would look squashed.
+    if (!sized(1) || !isPictureOf(event.data, { width, height })) {
+      keepSize(front);
+      if (!front.again || front.again.at > Date.now() + RETAKE_MS) lookAgain(room, front, RETAKE_MS);
+      return;
+    }
+    const { checking } = front;
+    const same = front.last?.data === event.data;
+    front.checking = false;
+    if (same && checking) return stopLooking(front);
+    show(room, front, event.data, width, height);
+    if (!same && !checking) lookAgain(room, front);
   });
   cdp.on('Page.frameStartedLoading', ({ frameId }) => { if (mine(frameId)) loading(true); });
   cdp.on('Page.frameStoppedLoading', ({ frameId }) => { if (mine(frameId)) loading(false); });
-  cdp.on('Page.frameNavigated', ({ frame }) => { if (mine(frame.id)) { front.crashed = false; room.session.chooser = undefined; if (room.sounds.get(page) === null) room.sounds.delete(page); room.clickedAt = 0; readTrail(room, front); publish(room); } });
+  cdp.on('Page.frameNavigated', ({ frame }) => { if (mine(frame.id)) { front.crashed = false; lookAgain(room, front); room.session.chooser = undefined; if (room.sounds.get(page) === null) room.sounds.delete(page); room.clickedAt = 0; readTrail(room, front); publish(room); } });
   cdp.on('Page.navigatedWithinDocument', ({ frameId }) => { if (mine(frameId)) { readTrail(room, front); publish(room); } });
   cdp.on('Page.javascriptDialogClosed', () => { if (mine()) { front.asked = null; room.session.pendingDialog = undefined; publish(room); } });
   cdp.on('Inspector.targetCrashed', () => { if (mine()) { front.crashed = true; publish(room); } });
@@ -277,7 +294,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   // A size set over an earlier connection outlives it, and only an override of our own can clear it.
   tell(front, 'Emulation.setDeviceMetricsOverride', { width: 1280, height: 879, deviceScaleFactor: 0, mobile: false });
   tell(front, 'Emulation.clearDeviceMetricsOverride');
-  record(front);
+  record(room, front);
   readTrail(room, front);
   void readIcon(room, front);
   const first = () => {
@@ -288,20 +305,38 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   front.timer = setTimeout(first, FIRST_PICTURE_MS);
 }
 
-/** A page that has stopped moving sends no more of its own accord, so a picture at the wrong size may have been its last. */
-function retake(room: Room, front: Front): void {
-  keepSize(front);
-  front.retry ??= setTimeout(() => {
-    front.retry = null;
-    // The sharp one ends by starting them again.
-    if (room.front === front && !front.shot) { keepSize(front); record(front); }
-  }, RETAKE_MS);
+/**
+ * Look once more when the page goes quiet, until that brings what's on the
+ * screen already. A page at rest sends nothing of its own accord, and the last
+ * picture isn't always how it is. When they start again just as Chromium swaps
+ * in a page from another site, they stay with the page that was there before,
+ * and nothing the new one does is ever seen. A page can also change once more
+ * while it's getting back to its size.
+ */
+function lookAgain(room: Room, front: Front, ms = QUIET_MS): void {
+  stopLooking(front);
+  front.again = {
+    at: Date.now() + ms,
+    timer: setTimeout(() => {
+      front.again = null;
+      // The sharp one ends by starting them again.
+      if (room.front !== front || front.shot) return;
+      keepSize(front);
+      record(room, front, Math.min(ms * 2, MOST_QUIET_MS));
+      front.checking = true;
+    }, ms),
+  };
+}
+
+function stopLooking(front: Front): void {
+  if (front.again) clearTimeout(front.again.timer);
+  front.again = null;
 }
 
 function leave(front: Front | null): void {
   if (!front) return;
   if (front.timer) clearTimeout(front.timer);
-  if (front.retry) clearTimeout(front.retry);
+  stopLooking(front);
   front.held = [];
   front.stopChoosing();
   if (front.size) tell(front, 'Emulation.clearDeviceMetricsOverride');
@@ -314,18 +349,18 @@ function leave(front: Front | null): void {
  * Always from a stop: one that's running only sends what changes from here on,
  * and what changed a moment ago would never show.
  */
-function record(front: Front): void {
+function record(room: Room, front: Front, quiet = QUIET_MS): void {
   const { width, height } = front.size ?? { width: 2560, height: 1600 };
   tell(front, 'Page.stopScreencast');
   tell(front, 'Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: width, maxHeight: height, everyNthFrame: 1 });
+  front.checking = false;
+  lookAgain(room, front, quiet);
 }
 
 function show(room: Room, front: Front, data: string, width: number, height: number): void {
   if (!width || !height || data.length > 6_000_000) return;
   const frame: BrowserViewFrame = { id: ++room.frameId, tabId: front.tabId, data, width, height };
   front.last = frame;
-  if (front.retry) clearTimeout(front.retry);
-  front.retry = null;
   for (const viewer of room.viewers) { viewer.frame = frame; viewer.wake(); }
 }
 
@@ -360,14 +395,14 @@ function resize(room: Room): void {
   if (!front || !driver || room.buttons || front.held.length || front.click) return;
   const agent = browserControl(room.identity.profile).state === 'agent';
   const size = agent ? (roomy(front.size) ? front.size : null) : driver.size;
-  if (!sameSize(size, front.size)) setSize(front, size);
+  if (!sameSize(size, front.size)) setSize(room, front, size);
 }
 
-function setSize(front: Front, size: BrowserViewSize | null): void {
+function setSize(room: Room, front: Front, size: BrowserViewSize | null): void {
   front.size = size;
   if (size) keepSize(front);
   else tell(front, 'Emulation.clearDeviceMetricsOverride');
-  record(front);
+  record(room, front);
 }
 
 /** Costs nothing when the page already has it. */
@@ -382,7 +417,7 @@ async function letAgentUse(room: Room): Promise<void> {
   const front = room.front;
   room.session.chooser = undefined;
   if (!front || roomy(front.size)) return;
-  setSize(front, null);
+  setSize(room, front, null);
   // One round trip, so the page has its size before the step. A stuck page has bigger problems.
   await within(front.cdp.send('Page.getLayoutMetrics'), 1_000).catch(() => {});
 }
@@ -906,7 +941,7 @@ function picture(room: Room, front: Front): Promise<Shot | null> {
     return shot;
   })().finally(() => {
     front.shot = null;
-    record(front);
+    record(room, front);
     release(room, front);
   });
 }
