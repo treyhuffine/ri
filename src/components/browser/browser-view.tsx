@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Ban, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Keyboard, KeyRound, Layers, Loader2, Minus, Plus, RotateCw, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { ActionPrimitive } from '@/components/ui/button';
@@ -157,6 +157,7 @@ function BrowserFrame({ view, target, pick, touch, zoom, setZoom, nudge, spaceRe
   const { data: onHome = [] } = useQuery(trpc.browserView.browsers.queryOptions());
   const browsers = useMemo(() => browserChoices(onHome), [onHome]);
   const name = browsers.find(({ profile }) => profile === state?.profile)?.name ?? state?.name ?? '';
+  const mine = state?.profile === HERE || onHome.some(({ profile, mine }) => mine && profile === state?.profile);
   const tab = state?.tabs.find(tab => tab.id === state.activeTabId);
   const blank = !!tab?.blank;
   const run = useCallback((command: BrowserViewCommand) => void view.run(command), [view]);
@@ -168,18 +169,19 @@ function BrowserFrame({ view, target, pick, touch, zoom, setZoom, nudge, spaceRe
   const browser: BrowserControls = { view, name, run, go, newTab, target, browsers, pick, zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing };
 
   const notice = connection === 'closed' ? null : <BrowserNotice state={state} lost={lost} nudge={nudge} run={run} />;
+  // When the page is theirs to use, it could cover the very button they need. While they only watch, the page keeps its size.
+  const beside = phone || state?.control.state === 'asked' || state?.control.state === 'person';
   return (
     <section ref={frameRef} aria-label={state ? `Browser: ${name}` : 'Browser'} className="ri-browser relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
       {!phone && <Toolbar {...browser} wide={(frame?.width ?? 0) >= WIDE} touch={touch} />}
       <div ref={spaceRef} className="relative flex min-h-0 flex-1">
         {children({ blank, edit: () => setEditing(true), children: <>
-          {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={name} />}
+          {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={name} mine={mine} />}
           <PageCover view={view} />
-          {!phone && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
+          {!beside && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
         </> })}
       </div>
-      {/* On a phone it could cover the page's own button, which often sits right there. */}
-      {phone && <div className="ri-browser-notice-space shrink-0 px-3 not-empty:py-2">{notice}</div>}
+      {beside && <div className="ri-browser-notice-space ri-browser-notice-space--row shrink-0 px-2 not-empty:border-t not-empty:py-1">{notice}</div>}
       {phone && <PhoneBar {...browser} />}
     </section>
   );
@@ -249,6 +251,7 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
 }
 
 function MoreItems({ view, run, zoom, setZoom, paste, stopAllowing }: BrowserControls) {
+  const client = useQueryClient();
   const at = ZOOMS.indexOf(zoom);
   return (
     <>
@@ -263,7 +266,11 @@ function MoreItems({ view, run, zoom, setZoom, paste, stopAllowing }: BrowserCon
       {view.state?.lent && <MenuAction kind="menu" leading={<KeyRound size={14} />} label="Stop using my sign-in here" onSelect={() => { run({ kind: 'take-back-sign-in' }); toast.success(`${view.state!.name} is signed out here. You aren't.`); }} />}
       {stopAllowing && <MenuAction kind="menu" leading={<Ban size={14} />} label={`Stop allowing the ${stopAllowing.what}`} onSelect={stopAllowing.run} />}
       <MenuAction kind="menu" leading={<Trash2 size={14} />} label="Clear browsing history" disabled={!view.state}
-        onSelect={() => { run({ kind: 'clear-history' }); toast.success('Browsing history cleared. Your sign-ins stay.'); }} />
+        onSelect={() => void view.run({ kind: 'clear-history' }).then(cleared => {
+          if (!cleared) return;
+          void client.resetQueries(trpc.browserView.history.pathFilter());
+          toast.success('Browsing history cleared. Your sign-ins stay.');
+        })} />
     </>
   );
 }
@@ -338,7 +345,7 @@ function PhoneBar(browser: BrowserControls) {
 // ── In place of a page ──────────────────────────────────────────────────────
 
 /** A new tab: where they've been lately, one click away. */
-function StartPage({ target, name, onGo }: { target: BrowserViewTarget; name: string; onGo: (address: string) => void }) {
+function StartPage({ target, name, mine, onGo }: { target: BrowserViewTarget; name: string; mine: boolean; onGo: (address: string) => void }) {
   const { data } = useQuery(trpc.browserView.history.queryOptions({ ...target, limit: 60 }, { staleTime: 0 }));
   const seen = new Set<string>();
   const sites = (data ?? []).filter(page => {
@@ -359,7 +366,7 @@ function StartPage({ target, name, onGo }: { target: BrowserViewTarget; name: st
               </ActionPrimitive>
             ))}
           </>
-        ) : <p className="px-2.5 text-sm text-pretty text-muted-foreground">Sites you sign in to here stay signed in, on every device you open Ri on.</p>}
+        ) : <p className="px-2.5 text-sm text-pretty text-muted-foreground">Sites you sign in to here stay signed in, on every device you open Ri on.{mine && ' Your main chat can use them too.'}</p>}
       </div>
     </div>
   );

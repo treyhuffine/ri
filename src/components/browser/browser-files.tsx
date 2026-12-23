@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
 import type { BrowserViewHandle } from '@/hooks/use-browser-view';
 import { apiErrorText } from '@/lib/api/client';
-import type { BrowserViewChooser } from '@/lib/browser/viewer-contract';
+import type { BrowserViewChooser, BrowserViewPoint } from '@/lib/browser/viewer-contract';
 import { PageBox } from './page-box';
 
 /** Files on their way to the Home, for the page. */
@@ -19,13 +19,13 @@ export function useSendFiles({ upload, run }: BrowserViewHandle) {
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => current.current?.abort(), []);
 
-  const send = useCallback(async (files: File[], give: (batch: string) => ReturnType<typeof run>, stopped: () => void): Promise<boolean> => {
+  const send = useCallback(async (files: File[], give: (batch: string) => ReturnType<typeof run>, stopped: () => void, batch: string = crypto.randomUUID()): Promise<boolean> => {
     current.current?.abort();
     const abort = current.current = new AbortController();
     const stop = () => { abort.abort(); setSending(null); stopped(); };
     const show = (done: number) => { if (!abort.signal.aborted) setSending({ name: files.length === 1 ? files[0].name : `${files.length} files`, done, stop }); };
     show(0);
-    try { return await give(await upload(files, show, abort.signal)); }
+    try { await upload(batch, files, show, abort.signal); return await give(batch); }
     catch (error) {
       if (!abort.signal.aborted) toast.error(apiErrorText(error));
       return abort.signal.aborted;
@@ -39,7 +39,10 @@ export function useSendFiles({ upload, run }: BrowserViewHandle) {
       setAnswered(chooser);
       void send(files, batch => run({ kind: 'choose-files', chooser, batch }), () => refuse(chooser)).then(given => { if (!given) setAnswered(null); });
     }, [send, run, refuse]),
-    drop: useCallback((files: File[], at: { x: number; y: number }) => void send(files, batch => run({ kind: 'drop-files', batch, ...at }), () => {}), [send, run]),
+    drop: useCallback((files: File[], at: BrowserViewPoint) => {
+      const batch = crypto.randomUUID();
+      void run({ kind: 'hold-drop', batch, ...at }).then(held => { if (held) void send(files, batch => run({ kind: 'drop-files', batch }), () => {}, batch); });
+    }, [send, run]),
   };
 }
 

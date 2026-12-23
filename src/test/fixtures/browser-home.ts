@@ -8,7 +8,7 @@ import { forgetSession } from '@/lib/browser/runtime';
 import { closeBrowser } from '@/lib/browser/session';
 import { acknowledgeBrowserFrame, sendBrowserInput, streamBrowserView } from '@/lib/browser/viewer-service';
 import type { SoundPackets } from '@/lib/browser/sound';
-import type { BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewSize, BrowserViewState, BrowserViewTarget } from '@/lib/browser/viewer-contract';
+import type { BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewPoint, BrowserViewSize, BrowserViewState, BrowserViewTarget } from '@/lib/browser/viewer-contract';
 
 export function startBrowserHome(chromium: string): { root: string; stop: (...profiles: string[]) => Promise<void> } {
   const previous = process.env[APP_ROOT_ENV];
@@ -77,8 +77,15 @@ export class TestScreen {
     return sendBrowserInput(this.id, this.key, this.state!.activeTabId!, events).accepted;
   }
 
-  click(x: number, y: number): boolean {
-    const at = { kind: 'mouse' as const, x, y, modifiers: 0 };
+  /** A point on the picture they have in front of them. */
+  at(x: number, y: number, { tabId, width, height } = this.frames.at(-1)!): BrowserViewPoint {
+    return { x, y, on: { tabId, width, height } };
+  }
+
+  /** Nobody clicks on a page before they see it. */
+  async click(x: number, y: number, frame?: BrowserViewFrame): Promise<boolean> {
+    if (!frame) await this.until('a picture of the page', view => view.frames.at(-1)?.tabId === view.state!.activeTabId);
+    const at = { kind: 'mouse' as const, ...this.at(x, y, frame), modifiers: 0 };
     return this.send({ ...at, action: 'move' }, { ...at, action: 'down', button: 'left', clicks: 1 }, { ...at, action: 'up', button: 'left', clicks: 1 });
   }
 

@@ -20,7 +20,7 @@ describe('keys for the computer the browser runs on', () => {
   });
 
   it('knows which clicks open a link behind the page', () => {
-    const click = (modifiers: number, button: 'left' | 'middle' = 'left') => ({ kind: 'mouse' as const, action: 'down' as const, x: 1, y: 1, button, modifiers });
+    const click = (modifiers: number, button: 'left' | 'middle' = 'left') => ({ kind: 'mouse' as const, action: 'down' as const, x: 1, y: 1, on: { tabId: 'tab', width: 800, height: 600 }, button, modifiers });
     expect([click(0), click(8), click(4 | 8), click(8, 'middle')].map(input => opensBehind(input, true, true))).toEqual([false, false, false, false]);
     expect([click(4), click(0, 'middle')].map(input => opensBehind(input, true, true))).toEqual([true, true]);
     // Command from a Mac is Control on a Linux Home. Control on a Mac is the other button.

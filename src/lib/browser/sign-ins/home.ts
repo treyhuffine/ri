@@ -250,9 +250,8 @@ export function isLent(profile: string, url: string): boolean {
 }
 
 /** From here on the two are the same sign-in, so one signing out or renewing it reaches the other. */
-export async function lendSignIn(session: BrowserSession, host: string): Promise<void> {
+export async function lendSignIn(session: BrowserSession, site: string): Promise<void> {
   const store = signInStore(getDefaultProfile());
-  const site = siteOf(store, host);
   await forgetSite(session, site);
   store.lent[session.id] = [...new Set([...store.lent[session.id] ?? [], site])];
   // Read from the start, since what this site had was passed over until now.

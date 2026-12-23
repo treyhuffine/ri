@@ -11,7 +11,8 @@
  * connection, track tabs, and transparently reconnect if it drops.
  */
 
-import type { Dialog, FileChooser, Page } from 'playwright-core';
+import { randomUUID } from 'node:crypto';
+import type { CDPSession, Dialog, FileChooser, Page, Request } from 'playwright-core';
 import type { Attachment } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
 import { getIdleCloseMs } from './config';
@@ -78,9 +79,11 @@ export interface BrowserSession {
   dialogPolicy: 'accept' | 'dismiss';
   dialogPromptText?: string;
   /** A page's own box (an alert, a confirm) the person has open in the Browser view. */
-  pendingDialog?: Dialog;
+  pendingDialog?: { id: string; dialog: Dialog };
   /** Files a page asked the person for. A phone can leave Ri while they're picked, and the page still waits. */
   chooser?: { page: Page; asked: FileChooser; shown: BrowserViewChooser };
+  /** Where they let go of files that are still on their way, on a connection to that page of its own. */
+  drop?: { batch: string; cdp: CDPSession; element: string; x: number; y: number };
   /** Where sites are visited unseen, to read or place a sign-in (`sign-ins/home.ts`). Never a tab. */
   hiddenPage?: HiddenPage;
   /** That page, in browsers where Playwright sees it. */
@@ -91,6 +94,8 @@ export interface BrowserSession {
   dialogsSeen: number;
   /** Auto-close-on-idle timer. */
   idleTimer?: ReturnType<typeof setTimeout>;
+  /** Tabs whose site has been asked for a page and hasn't answered. They can't answer Ri meanwhile either. */
+  waiting: WeakSet<Page>;
   /** Pages we have already wired download + dialog handlers onto. */
   attached: WeakSet<Page>;
   /** Per tab, the last snapshot the agent saw, so an act can say what is new. */
@@ -148,6 +153,11 @@ function attachPageHandlers(session: BrowserSession, page: Page): void {
   });
   page.on('domcontentloaded', () => void visit());
 
+  const asksForPage = (request: Request) => request.isNavigationRequest() && request.frame() === page.mainFrame();
+  page.on('request', (request) => { if (asksForPage(request)) session.waiting.add(page); });
+  page.on('response', (response) => { if (asksForPage(response.request())) session.waiting.delete(page); });
+  page.on('requestfailed', (request) => { if (asksForPage(request)) session.waiting.delete(page); });
+
   page.on('close', () => session.view?.changed());
 
   page.on('dialog', async (dialog) => {
@@ -162,7 +172,7 @@ function attachPageHandlers(session: BrowserSession, page: Page): void {
       }
       // Nobody's step caused it and the person has the page open: it's theirs to answer.
       if (session.view && !agentIsRunning(session.id)) {
-        session.pendingDialog = dialog;
+        session.pendingDialog = { id: randomUUID(), dialog };
         session.view.changed();
         return;
       }
@@ -218,7 +228,7 @@ async function isLive(session: BrowserSession): Promise<boolean> {
 
 /** Answer a box the person left open, before anything else can use the page. */
 export async function answerDialog(session: BrowserSession, accept: boolean, text?: string): Promise<void> {
-  const dialog = session.pendingDialog;
+  const dialog = session.pendingDialog?.dialog;
   session.pendingDialog = undefined;
   if (dialog) await (accept ? dialog.accept(text) : dialog.dismiss()).catch(() => { /* the page went away with it */ });
 }
@@ -285,6 +295,7 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
       dialogPolicy: 'dismiss',
       dialogs: [],
       dialogsSeen: 0,
+      waiting: new WeakSet<Page>(),
       attached: new WeakSet<Page>(),
       untabbed: new WeakSet<Page>(),
       baselines: new WeakMap<Page, SnapshotBaseline>(),
@@ -295,27 +306,33 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
   session.attached = new WeakSet<Page>();
   session.pendingDialog = undefined;
   session.chooser = undefined;
+  session.drop = undefined;
   session.hiddenPage = undefined;
   session.agentPages.clear();
   sessions.set(key, session);
-  session.downloads = await followDownloads(session);
-  session.hidden = (await isRunningHidden(key)) ?? false;
-  if (session.hidden) await closeCaptureToPages(agent.context);
-  if (agent.launched) {
-    // What was sent to pages long gone.
-    void sweepUploads().catch(() => {});
-    const old = openPages(session).slice(0, -REOPENED_TABS);
-    await Promise.all(old.map((page) => page.close().catch(() => {})));
-  }
-  session.activePage = (await frontPage(session)) ?? openPages(session)[0] ?? agent.page;
+  try {
+    session.downloads = await followDownloads(session);
+    session.hidden = (await isRunningHidden(key)) ?? false;
+    if (session.hidden) await closeCaptureToPages(agent.context);
+    if (agent.launched) {
+      // What was sent to pages long gone.
+      void sweepUploads().catch(() => {});
+      const old = openPages(session).slice(0, -REOPENED_TABS);
+      await Promise.all(old.map((page) => page.close().catch(() => {})));
+    }
+    session.activePage = (await frontPage(session)) ?? openPages(session)[0] ?? agent.page;
 
-  for (const p of openPages(session)) attachPageHandlers(session, p);
-  agent.context.on('page', (p) => {
-    if (session.agent !== agent) return;
-    if (p.url() === HIDDEN_PAGE) { session.untabbed.add(p); return; }
-    attachPageHandlers(session, p);
-    void opened(session, p).finally(() => session.view?.changed());
-  });
+    for (const p of openPages(session)) attachPageHandlers(session, p);
+    agent.context.on('page', (p) => {
+      if (session.agent !== agent) return;
+      if (p.url() === HIDDEN_PAGE) { session.untabbed.add(p); return; }
+      attachPageHandlers(session, p);
+      void opened(session, p).finally(() => session.view?.changed());
+    });
+  } finally {
+    // Listened to first, so a tab that waits is known to.
+    agent.askAgain();
+  }
 
   touchSession(session);
   // Before anyone uses it, so a page they signed in to elsewhere opens signed in.
@@ -353,7 +370,7 @@ async function frontPage(session: BrowserSession): Promise<Page | undefined> {
   const front = await frontTabId(session.id);
   if (!front) return undefined;
   const pages = openPages(session);
-  const ids = await Promise.all(pages.map((page) => targetIdOf(session, page).catch(() => null)));
+  const ids = await Promise.all(pages.map((page) => withTimeout(targetIdOf(session, page), LIVENESS_PING_MS).catch(() => null)));
   return pages[ids.indexOf(front)];
 }
 

@@ -6,7 +6,7 @@ import { canWait, queueInput } from '@/components/browser/page-input';
 import { SoundPlayer } from '@/components/browser/sound-player';
 import { isMacPlatform } from '@/constants/commands';
 import type {
-  BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewSize,
+  BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPoint, BrowserViewSize,
   BrowserViewSpot, BrowserViewState, BrowserViewTarget,
 } from '@/lib/browser/viewer-contract';
 import { MAX_UPLOAD_BYTES, UPLOAD_PIECE_BYTES } from '@/lib/browser/viewer-contract';
@@ -41,10 +41,10 @@ export interface BrowserViewHandle extends BrowserHandle {
   /** Where things are on the page, without a picture of it. */
   spots: () => Promise<BrowserViewSpot[] | null>;
   copy: (cut?: boolean) => Promise<string>;
-  list: (x: number, y: number) => Promise<BrowserViewList | null>;
-  choose: (x: number, y: number, index: number) => void;
+  list: (at: BrowserViewPoint) => Promise<BrowserViewList | null>;
+  choose: (list: string, index: number) => void;
   /** Send files to the Home for the page, as a batch a command then gives it. */
-  upload: (files: File[], progress: (done: number) => void, signal: AbortSignal) => Promise<string>;
+  upload: (batch: string, files: File[], progress: (done: number) => void, signal: AbortSignal) => Promise<void>;
 }
 
 interface Options {
@@ -192,21 +192,20 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
     return browserTRPCClient.browserView.copy.mutate({ viewerId: viewer.current, tabId: tab.current, cut }).then(({ text }) => text, () => '');
   }, []);
 
-  const list = useCallback(async (x: number, y: number) => {
-    if (!viewer.current || !tab.current) return null;
-    return browserTRPCClient.browserView.list.mutate({ viewerId: viewer.current, tabId: tab.current, x, y }).catch(() => null);
+  const list = useCallback(async (at: BrowserViewPoint) => {
+    if (!viewer.current) return null;
+    return browserTRPCClient.browserView.list.mutate({ viewerId: viewer.current, at }).catch(() => null);
   }, []);
 
-  const choose = useCallback((x: number, y: number, index: number) => {
-    if (!viewer.current || !tab.current) return;
-    void browserTRPCClient.browserView.choose.mutate({ viewerId: viewer.current, tabId: tab.current, x, y, index })
+  const choose = useCallback((list: string, index: number) => {
+    if (!viewer.current) return;
+    void browserTRPCClient.browserView.choose.mutate({ viewerId: viewer.current, list, index })
       .then(({ accepted }) => { if (!accepted) latest.current.onRefused(); }, () => {});
   }, []);
 
-  const upload = useCallback(async (files: File[], progress: (done: number) => void, signal: AbortSignal) => {
+  const upload = useCallback(async (batch: string, files: File[], progress: (done: number) => void, signal: AbortSignal) => {
     const big = files.find(file => file.size > MAX_UPLOAD_BYTES);
     if (big) throw new Error(`${big.name} is larger than 2 GB.`);
-    const batch = crypto.randomUUID();
     const total = files.reduce((sum, file) => sum + file.size, 0) || 1;
     let sent = 0;
     for (const [index, file] of files.entries()) {
@@ -228,7 +227,6 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
       } while (offset < file.size);
     }
     signal.throwIfAborted();
-    return batch;
   }, []);
 
   const mute = useCallback((muted: boolean) => {

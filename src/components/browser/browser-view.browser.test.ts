@@ -56,6 +56,8 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     // Its first picture, and where things are on it.
     await page.getByRole('img', { name: `The page: ${await (await remote(profile)).title()}` }).waitFor();
   }
+  /** Longer than a double click, which is all a box that just came up doesn't listen to. */
+  const settled = () => new Promise(resolve => setTimeout(resolve, 600));
   /** Look away from Ri, or back at it. */
   const look = (page: Page, state: 'visible' | 'hidden') => page.evaluate(state => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
@@ -134,17 +136,35 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await click(page, 100, 44);
     const box = page.getByRole('alertdialog');
     await box.getByText('Delete the plan?').waitFor();
+    await settled();
     await page.keyboard.press('Escape');
     await expect.poll(async () => (await remote('ui-box')).title()).toBe('Kept');
     await box.waitFor({ state: 'detached' });
     await click(page, 100, 44);
+    await box.waitFor();
+    await settled();
     await box.getByRole('button', { name: 'OK' }).click();
     await expect.poll(async () => (await remote('ui-box')).title()).toBe('Deleted');
     await box.waitFor({ state: 'detached' });
     await click(page, 100, 100);
     await box.getByRole('textbox', { name: 'Your name?' }).fill('Ana');
+    await settled();
     await page.keyboard.press('Enter');
     await expect.poll(async () => (await remote('ui-box')).title()).toBe('Hello Ana');
+  });
+
+  it('answers one box with a double click, not the next one too', async () => {
+    const page = await open('ui-twice', '/twice');
+    await click(page, 100, 44);
+    const box = page.getByRole('alertdialog');
+    await box.getByText('Archive the plan?').waitFor();
+    await settled();
+    await box.getByRole('button', { name: 'OK' }).dblclick({ delay: 60 });
+    await box.getByText('Delete everything?').waitFor();
+    await settled();
+    expect(await box.getByText('Delete everything?').count()).toBe(1);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await remote('ui-twice')).title()).toBe('Kept');
   });
 
   it('says when a page is slow or stuck, and gets out of both', async () => {
@@ -223,6 +243,14 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await expect.poll(async () => (await remote('ui-tabs')).url()).toBe(`${site.origin}/still`);
     await page.getByRole('button', { name: 'Close Still' }).click();
     await expect.poll(() => page.getByRole('tab').allTextContents()).toEqual(['Sign in']);
+    // Cleared, they're gone from in front of them too.
+    await page.getByRole('button', { name: 'New tab', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Search or enter an address' }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByText('Recently here').waitFor();
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Clear browsing history' }).click();
+    await page.getByText('Recently here').waitFor({ state: 'detached' });
   });
 
   it('leaves an agent to it, and takes over between its steps', async () => {
@@ -251,9 +279,13 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
   it('says what an agent asked for, and hands back when it\'s done', async () => {
     const page = await open('ui-asked', '/login');
     askPerson('ui-asked', { ...planning, id: 'request-1', reason: 'Sign in to Northwind' });
+    // Below the page, where it can't cover the site's own button.
+    const below = () => page.evaluate(() => document.querySelector('.ri-browser-notice')!.getBoundingClientRect().top >= document.querySelector('.ri-browser-page')!.getBoundingClientRect().bottom);
     await notice(page).getByText('Planning needs you to sign in to Northwind').waitFor();
+    expect(await below()).toBe(true);
     await notice(page).getByRole('button', { name: 'Take over' }).click();
     await notice(page).getByText('Planning is waiting').waitFor();
+    expect(await below()).toBe(true);
     await click(page, 100, 100);
     await page.keyboard.type('a secret');
     await expect.poll(async () => (await remote('ui-asked')).locator('#password').inputValue()).toBe('a secret');

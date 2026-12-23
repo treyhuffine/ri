@@ -5,6 +5,10 @@
  * Down the subscription: the state of the browser whenever it changes, and
  * pictures of the page. Up: what the person did, in order, and commands from
  * the toolbar. Coordinates are the page's own CSS pixels.
+ *
+ * What someone does names what they did it to: the picture they clicked on,
+ * the box they answered, the list they chose from. If that's gone by the time
+ * it arrives, it isn't done to whatever took its place.
  */
 import { z } from 'zod/v4';
 import type { BrowserControl } from './control';
@@ -22,6 +26,7 @@ export interface BrowserViewTab {
 }
 
 export interface BrowserViewDialog {
+  id: string;
   type: 'alert' | 'confirm' | 'prompt';
   message: string;
   defaultValue: string;
@@ -116,6 +121,7 @@ export interface BrowserViewCapture {
 
 /** A dropdown's choices, for the view to show itself. */
 export interface BrowserViewList {
+  id: string;
   selected: number;
   options: Array<{ index: number; label: string; group: string | null; disabled: boolean }>;
 }
@@ -129,6 +135,12 @@ const id = z.string().min(1).max(128);
 const coordinate = z.number().finite().min(-10_000).max(10_000);
 /** DevTools' bits: Alt 1, Control 2, Meta 4, Shift 8. */
 const modifiers = z.number().int().min(0).max(15);
+const side = z.number().int().min(1).max(20_000);
+/** The picture they were looking at. The same point is something else on a page of another width. */
+const pictureSchema = z.object({ tabId: id, width: side, height: side }).strict();
+export type BrowserViewPicture = z.infer<typeof pictureSchema>;
+const pointSchema = z.object({ x: coordinate, y: coordinate, on: pictureSchema }).strict();
+export type BrowserViewPoint = z.infer<typeof pointSchema>;
 
 export const browserViewSizeSchema = z.object({
   width: z.number().int().min(240).max(3840),
@@ -139,7 +151,7 @@ export const browserViewSizeSchema = z.object({
 
 export const browserViewInputSchema = z.discriminatedUnion('kind', [
   z.object({
-    kind: z.literal('mouse'), action: z.enum(['move', 'down', 'up']), x: coordinate, y: coordinate,
+    kind: z.literal('mouse'), action: z.enum(['move', 'down', 'up']), ...pointSchema.shape,
     button: z.enum(['left', 'middle', 'right']).optional(), clicks: z.number().int().min(1).max(3).optional(), modifiers,
   }).strict(),
   z.object({ kind: z.literal('wheel'), x: coordinate, y: coordinate, dx: coordinate, dy: coordinate, modifiers }).strict(),
@@ -157,13 +169,17 @@ export const browserViewCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.enum(['back', 'forward', 'reload', 'stop']) }).strict(),
   z.object({ kind: z.literal('new-tab'), address: address.optional() }).strict(),
   z.object({ kind: z.enum(['select-tab', 'close-tab']), tabId: id }).strict(),
-  z.object({ kind: z.literal('answer'), accept: z.boolean(), text: z.string().max(2000).optional() }).strict(),
+  z.object({ kind: z.literal('answer'), dialog: id, accept: z.boolean(), text: z.string().max(2000).optional() }).strict(),
   /** Give the page the files it asked for, or none. */
   z.object({ kind: z.literal('choose-files'), chooser: id, batch: z.uuid().nullable() }).strict(),
-  /** Let go of files over the page. */
-  z.object({ kind: z.literal('drop-files'), batch: z.uuid(), x: coordinate, y: coordinate }).strict(),
+  /** They let go of files over the page. Said at once, since what's there can be gone when the files have arrived. */
+  z.object({ kind: z.literal('hold-drop'), batch: z.uuid(), ...pointSchema.shape }).strict(),
+  z.object({ kind: z.literal('drop-files'), batch: z.uuid() }).strict(),
   z.object({ kind: z.literal('cancel-download'), id }).strict(),
-  z.object({ kind: z.enum(['take-over', 'hand-back', 'dismiss-request', 'take-back-sign-in', 'clear-history', 'clear-downloads']) }).strict(),
+  /** `request`: what the agent had asked for when they pressed it, if anything. */
+  z.object({ kind: z.literal('hand-back'), request: id.nullable() }).strict(),
+  z.object({ kind: z.literal('dismiss-request'), request: id }).strict(),
+  z.object({ kind: z.enum(['take-over', 'take-back-sign-in', 'clear-history', 'clear-downloads']) }).strict(),
 ]);
 export type BrowserViewCommand = z.infer<typeof browserViewCommandSchema>;
 
@@ -189,8 +205,8 @@ export const browserViewerResizeSchema = viewer.extend({ size: browserViewSizeSc
 export const browserViewerInputSchema = viewer.extend({ tabId: id, events: z.array(browserViewInputSchema).min(1).max(200) }).strict();
 export const browserViewerTabSchema = viewer.extend({ tabId: id }).strict();
 export const browserViewerCopySchema = viewer.extend({ tabId: id, cut: z.boolean().optional() }).strict();
-export const browserViewerListSchema = viewer.extend({ tabId: id, x: coordinate, y: coordinate }).strict();
-export const browserViewerChooseSchema = browserViewerListSchema.extend({ index: z.number().int().min(0).max(100_000) }).strict();
+export const browserViewerListSchema = viewer.extend({ at: pointSchema }).strict();
+export const browserViewerChooseSchema = viewer.extend({ list: id, index: z.number().int().min(0).max(100_000) }).strict();
 export const browserViewerMuteSchema = viewer.extend({ muted: z.boolean() }).strict();
 /** A piece of a file for the page. Together they make a batch, which a command then gives to the page. */
 export const browserViewerUploadSchema = viewer.extend({
@@ -203,3 +219,5 @@ export const browserViewHistorySchema = browserViewTargetSchema.extend({
   limit: z.number().int().min(1).max(200).optional(),
 }).strict();
 export const browserViewRequestSchema = z.object({ eventId: id }).strict();
+/** `site`: the one they were shown. It never lends more than that. */
+export const browserViewLendSchema = browserViewRequestSchema.extend({ site: z.string().min(1).max(253) }).strict();

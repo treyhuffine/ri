@@ -27,6 +27,19 @@ const MAX_ENTRIES = 25;
 const MAX_PAGE_STATE = 64 * 1024;
 const MAX_ICON_BYTES = 64 * 1024;
 const MAX_DOWNLOADS = 30;
+/** A page that takes longer than this to say whether it holds something isn't asked again. */
+const ASKED_MS = 1_000;
+/**
+ * Whether a page has something unsaved, asked the way a browser asks as it
+ * closes one, without closing it. Like Chrome, only a page they've used counts.
+ */
+const HOLDS_CHANGES = `(() => {
+  if (!navigator.userActivation?.hasBeenActive) return false;
+  const event = document.createEvent('BeforeUnloadEvent');
+  event.initEvent('beforeunload', false, true);
+  dispatchEvent(event);
+  return event.defaultPrevented || !!event.returnValue;
+})()`;
 /** How long a click lets a page open something, as in Chrome. */
 const CLICKED_MS = 5_000;
 const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2];
@@ -51,6 +64,8 @@ interface Tab {
   /** Taken as it closes, for Reopen. Afterwards there's no page left to ask. */
   last: Saved | null;
   clickedAt: number;
+  /** They cleared where they've been while on this page, so a new name for it isn't a visit. */
+  cleared: boolean;
   /** What this page was told it can't have. Forgotten when it goes, unlike a yes. */
   refused: Set<string>;
   fullscreen: boolean;
@@ -70,6 +85,8 @@ export interface BrowserPaneOptions {
   moved: () => void;
   /** A page was reached, or named itself. `from` is the one it left, when it went somewhere. */
   visited: (url: string, title: string, from: string | null) => void;
+  /** Where they've been is about to be cleared, so what the Home hasn't heard yet goes first. */
+  forget: () => Promise<void>;
   /** A page came back to Ri, as a site does after letting Ri use an account there. */
   returned: (url: string) => void;
 }
@@ -174,7 +191,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   // ── Tabs ────────────────────────────────────────────────────────────────
 
   function blank(opener: Tab | null = null): Tab {
-    return { id: randomUUID(), view: null, url: '', title: '', icon: null, saved: null, opener, loading: false, reached: false, page: 'ready', failure: null, last: null, clickedAt: 0, refused: new Set(), fullscreen: false };
+    return { id: randomUUID(), view: null, url: '', title: '', icon: null, saved: null, opener, loading: false, reached: false, page: 'ready', failure: null, last: null, clickedAt: 0, cleared: false, refused: new Set(), fullscreen: false };
   }
 
   function add(tab: Tab, front: boolean): Tab {
@@ -274,12 +291,12 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     const here = (event: 'url' | 'title') => {
       const url = contents.getURL();
       const from = event === 'url' ? last : null;
-      if (event === 'url') { last = webPage(url); tab.reached = true; }
+      if (event === 'url') { last = webPage(url); tab.reached = true; tab.cleared = false; }
       if (event === 'url') tab.url = webPage(url) ?? localPage(url) ?? (tab.failure ? tab.url : '');
       const title = contents.getTitle();
       // Chromium gives an untitled page its address as a title.
       tab.title = title && !url.endsWith(title) ? title : '';
-      if (webPage(url) && !tab.failure) options.visited(url, tab.title, from);
+      if (webPage(url) && !tab.failure && !tab.cleared) options.visited(url, tab.title, from);
       changed();
     };
     contents.on('did-start-loading', () => { tab.loading = true; changed(); });
@@ -579,9 +596,16 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       case 'select-tab': { const tab = tabs.find(({ id }) => id === command.tabId); if (tab) show(tab); return !!tab; }
       case 'close-tab': { const tab = tabs.find(({ id }) => id === command.tabId); if (tab) close(tab); return !!tab; }
       case 'cancel-download': downloads.find(({ shown }) => shown.id === command.id)?.stop(); return true;
-      case 'clear-downloads': downloads = downloads.filter(({ shown }) => shown.state === 'running'); changed(); return true;
+      case 'clear-history': case 'clear-downloads': downloads = downloads.filter(({ shown }) => shown.state === 'running'); changed(); return true;
       default: return false;
     }
+  }
+
+  const folderOf = (homeId: string) => createHash('sha256').update(homeId).digest('hex').slice(0, 24);
+
+  function bringUp(): void {
+    arrived = focusNext = true;
+    options.tell({ type: 'show' });
   }
 
   async function picture(): Promise<string | null> {
@@ -592,9 +616,11 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   }
 
   return {
+    /** Whether connecting to this Home keeps the pages that are open. */
+    keepsPages: (homeId: string) => !home || home === folderOf(homeId),
     /** Start on a Home's own set of tabs and sign-ins. The same Home again changes nothing. */
     connect(homeId: string): { id: string; session: Session } {
-      const next = createHash('sha256').update(homeId).digest('hex').slice(0, 24);
+      const next = folderOf(homeId);
       if (next === home) return { id: home, session: ses! };
       // The new Home's page can be up already, and only says where this goes once.
       const here = place;
@@ -636,6 +662,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
           layout();
           return true;
         case 'run':
+          if (action.command.kind === 'clear-history') { for (const tab of tabs) tab.cleared = true; await options.forget(); }
           try { return run(action.command); }
           catch (error) { return { error: error instanceof Error ? error.message : 'That didn\'t work.' }; }
         case 'take-link': { const took = arrived; arrived = false; return took; }
@@ -661,10 +688,29 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       const tab = empty ?? add(blank(), false);
       load(tab, url);
       show(tab);
-      arrived = focusNext = true;
-      options.tell({ type: 'show' });
+      bringUp();
       return true;
     },
+    /** Pages holding something that isn't saved, asked before Ri quits. */
+    async unsaved(): Promise<Array<{ id: string; title: string }>> {
+      const asked = await Promise.all(tabs.map(async tab => {
+        const contents = contentsOf(tab);
+        if (!contents || tab.page !== 'ready') return [];
+        const late = new Promise<false>(resolve => setTimeout(resolve, ASKED_MS, false));
+        const answers = contents.mainFrame.framesInSubtree.map(frame => Promise.race([frame.executeJavaScript(HOLDS_CHANGES).catch(() => false), late]));
+        return (await Promise.all(answers)).includes(true) ? [{ id: tab.id, title: tab.title || hostOf(tab.url) }] : [];
+      }));
+      return asked.flat();
+    },
+    /** Take them to one of their tabs, wherever they are in Ri. */
+    bringUp(id: string): void {
+      const tab = tabs.find(tab => tab.id === id);
+      if (!tab) return;
+      show(tab);
+      bringUp();
+    },
+    /** Where every page that's open is. */
+    open: () => tabs.flatMap(tab => (contentsOf(tab) && webPage(tab.url) ? [tab.url] : [])),
     /** The Browser hasn't come up for a link yet. */
     linkWaits: () => arrived,
     /** The page in front, while someone can see it. */

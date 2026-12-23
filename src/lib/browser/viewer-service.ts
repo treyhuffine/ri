@@ -27,10 +27,10 @@ import { addUpload, discardUpload, uploadedFiles } from './uploads';
 import { readPageIcon } from './viewer-icon';
 import { keyEvent, modifiersFor, opensBehind } from './viewer-keys';
 import type { BrowserRequestView } from './request-events';
-import { chooseFromList, readList, READ_SELECTION, READ_SPOTS } from './viewer-page';
+import { CHOOSE_FROM_LIST, findList, findUnder, PLACE_IN, PLACE_NOW, READ_LIST, READ_SELECTION, READ_SPOTS } from './viewer-page';
 import type {
-  BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewSize,
-  BrowserViewSpot, BrowserViewState, BrowserViewTarget,
+  BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPicture,
+  BrowserViewPoint, BrowserViewSize, BrowserViewSpot, BrowserViewState, BrowserViewTarget,
 } from './viewer-contract';
 
 const TICK_MS = 1_000;
@@ -103,6 +103,8 @@ interface Front {
   sent: Promise<unknown>;
   /** What the person did that has to wait for either, in order. */
   held: Held[];
+  /** The dropdown whose choices they're looking at. */
+  list: { id: string; element: string } | null;
   stopChoosing: () => void;
 }
 
@@ -196,7 +198,8 @@ function tick(room: Room): void {
   }
   if (!isBrowserEnabled()) return closeRoom(room);
   const front = room.front;
-  if (front && !front.crashed && !room.session.pendingDialog) {
+  // A page that's still waiting for its site can't answer, and isn't stuck.
+  if (front && !front.crashed && !room.session.pendingDialog && !room.session.waiting.has(front.page)) {
     if (front.asked === null) {
       front.asked = Date.now();
       const answered = () => { front.asked = null; };
@@ -240,7 +243,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   const cdp = await within(room.session.agent.context.newCDPSession(page), 5_000);
   if (room.closed || page.isClosed()) { void cdp.detach().catch(() => {}); return; }
   const front: Front = {
-    page, tabId, cdp, size: null, loading: false, crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, retry: null, shot: null, cut: () => {}, wasCut: false, taking: Promise.resolve(), click: null, sent: Promise.resolve(), held: [],
+    page, tabId, cdp, size: null, loading: room.session.waiting.has(page), crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, retry: null, shot: null, cut: () => {}, wasCut: false, taking: Promise.resolve(), click: null, sent: Promise.resolve(), held: [], list: null,
     stopChoosing: () => {},
   };
   room.front = front;
@@ -306,9 +309,14 @@ function leave(front: Front | null): void {
   void front.cdp.detach().catch(() => {});
 }
 
-/** Ordinary pictures are at CSS resolution, which is plenty while things move. */
+/**
+ * Ordinary pictures are at CSS resolution, which is plenty while things move.
+ * Always from a stop: one that's running only sends what changes from here on,
+ * and what changed a moment ago would never show.
+ */
 function record(front: Front): void {
   const { width, height } = front.size ?? { width: 2560, height: 1600 };
+  tell(front, 'Page.stopScreencast');
   tell(front, 'Page.startScreencast', { format: 'jpeg', quality: 70, maxWidth: width, maxHeight: height, everyNthFrame: 1 });
 }
 
@@ -342,10 +350,14 @@ async function readIcon(room: Room, front: Front): Promise<void> {
 const sameSize = (a: BrowserViewSize | null, b: BrowserViewSize | null) => a?.width === b?.width && a?.height === b?.height && a?.scale === b?.scale;
 const roomy = (size: BrowserViewSize | null) => !size || (size.width >= DESKTOP.width && size.height >= DESKTOP.height);
 
-/** The page fits the person's screen, except while an agent works in one too small for it. */
+/**
+ * The page fits the person's screen, except while an agent works in one too
+ * small for it. Never under a click: the button they pressed on one device
+ * would move before the click arrived, because the page was still another's size.
+ */
 function resize(room: Room): void {
   const { front, driver } = room;
-  if (!front || !driver) return;
+  if (!front || !driver || room.buttons || front.held.length || front.click) return;
   const agent = browserControl(room.identity.profile).state === 'agent';
   const size = agent ? (roomy(front.size) ? front.size : null) : driver.size;
   if (!sameSize(size, front.size)) setSize(front, size);
@@ -407,7 +419,7 @@ function listen(room: Room, page: Page): void {
 function publish(room: Room): void {
   if (room.closed) return;
   const { front, session } = room;
-  const dialog = session.pendingDialog;
+  const { id: dialogId, dialog } = session.pendingDialog ?? {};
   const state: BrowserViewState = {
     profile: room.identity.profile,
     name: room.identity.name,
@@ -427,7 +439,7 @@ function publish(room: Room): void {
     loading: front?.loading ?? false,
     page: front?.crashed ? 'crashed' : front && !dialog && isStuck(front) ? 'busy' : 'ready',
     dialog: dialog ? {
-      type: dialog.type() as 'alert' | 'confirm' | 'prompt', message: dialog.message(), defaultValue: dialog.defaultValue(),
+      id: dialogId!, type: dialog.type() as 'alert' | 'confirm' | 'prompt', message: dialog.message(), defaultValue: dialog.defaultValue(),
       site: siteName(dialog.page()?.url() ?? ''),
     } : null,
     chooser: front && session.chooser?.page === front.page ? session.chooser.shown : null,
@@ -548,10 +560,17 @@ function viewerOf(viewerId: string, keyId: string): Viewer {
   return viewer;
 }
 
-/** The page takes the size of the screen it's being used on. */
+/** The page takes the size of the screen it's being used on, once what was done there has landed. */
 function drive(viewer: Viewer): void {
-  viewer.room.driver = viewer;
+  setDriver(viewer);
   resize(viewer.room);
+}
+
+function setDriver(viewer: Viewer): void {
+  const { room } = viewer;
+  if (room.driver === viewer) return;
+  releaseInput(room);
+  room.driver = viewer;
 }
 
 export function resizeBrowserView(viewerId: string, keyId: string, size: BrowserViewSize): void {
@@ -596,10 +615,20 @@ export function sendBrowserInput(viewerId: string, keyId: string, tabId: string,
     if (state === 'person') personInput(identity.profile);
   } else {
     if (!personInput(identity.profile)) return { accepted: false };
-    drive(viewer);
+    setDriver(viewer);
   }
   for (const event of events) deliver(room, front, event, viewer.mac);
+  resize(room);
   return { accepted: true };
+}
+
+/**
+ * Whether the page is still the one in the picture they were looking at. Pages
+ * are laid out by their width. One that only got shorter, to make room for a
+ * notice below it, has everything where they saw it.
+ */
+function isOn(front: Front, { tabId, width }: BrowserViewPicture): boolean {
+  return tabId === front.tabId && (front.size ?? front.last)?.width === width;
 }
 
 /** Send it on in the order it was done, once it would arrive as it was meant. */
@@ -619,12 +648,19 @@ function release(room: Room, front: Front): void {
     const { event, mac } = front.held[0];
     if (event.kind === 'mouse' || event.kind === 'wheel' ? front.shot : front.click) return;
     front.held.shift();
+    // Something else is there by now. Letting go still counts, for a button that's down.
+    if (event.kind === 'mouse' && (event.action === 'up' ? !(room.buttons & BUTTONS[event.button ?? 'left']) : !isOn(front, event.on))) continue;
     front.sent = dispatch(room, front, event, mac);
     if (event.kind !== 'mouse' || event.action === 'move') continue;
     // A click that opens a box isn't answered until the box is, and a stuck page doesn't answer at all.
     const click = within(front.sent, TAKEN_MS).catch(() => {});
     front.click = click;
-    void click.then(() => { if (front.click === click) { front.click = null; release(room, front); } });
+    void click.then(() => {
+      if (front.click !== click) return;
+      front.click = null;
+      release(room, front);
+      if (room.front === front) resize(room);
+    });
   }
 }
 
@@ -683,9 +719,17 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
   const { profile } = room.identity;
   const { session } = room;
   switch (command.kind) {
-    case 'take-over': takeBrowser(profile); drive(viewer); return { accepted: true };
-    case 'hand-back': handBackBrowser(profile); return { accepted: true };
-    case 'dismiss-request': dismissBrowserRequest(profile); return { accepted: true };
+    case 'take-over': {
+      const { state, requestId } = browserControl(profile);
+      takeBrowser(profile);
+      // For what an agent asked, on the page it asked about.
+      const asked = state === 'asked' && requestId ? readBrowserRequest(requestId) : null;
+      if (asked) await showRequestedTab(asked.view).catch(() => {});
+      drive(viewer);
+      return { accepted: true };
+    }
+    case 'hand-back': handBackBrowser(profile, command.request); return { accepted: true };
+    case 'dismiss-request': dismissBrowserRequest(profile, command.request); return { accepted: true };
     case 'take-back-sign-in': await stopLending(room); return { accepted: true };
     case 'clear-history': await clearBrowserHistory(profile); session.downloads.clear(); publish(room); return { accepted: true };
     case 'cancel-download': await session.downloads.cancel(command.id); return { accepted: true };
@@ -694,10 +738,14 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
   // Checked before anything moves, so a mistyped address changes nothing.
   const address = 'address' in command && command.address ? browserAddress(command.address) : null;
   if (!personInput(profile)) return { accepted: false };
+  if (command.kind === 'hold-drop') await holdDrop(room, command.batch, command);
   drive(viewer);
+  if (command.kind === 'hold-drop') return { accepted: true };
   if (command.kind === 'choose-files') { await giveFiles(room, command.chooser, command.batch); return { accepted: true }; }
-  if (command.kind === 'drop-files') { await dropFiles(room, command.batch, command.x, command.y); return { accepted: true }; }
+  if (command.kind === 'drop-files') { await dropFiles(room, command.batch); return { accepted: true }; }
   if (command.kind === 'answer') {
+    // The second press of a double click is for the box they saw, not the one the page opened next.
+    if (session.pendingDialog?.id !== command.dialog) return { accepted: true };
     await answerDialog(session, command.accept, command.text);
     if (room.front) room.front.asked = null;
     publish(room);
@@ -800,13 +848,41 @@ async function giveFiles(room: Room, id: string, batch: string | null): Promise<
   }
 }
 
-async function dropFiles(room: Room, batch: string, x: number, y: number): Promise<void> {
-  const { front } = room;
+const dropAgain = () => new ActionError('conflict', 'The page changed before the files got there. Drop them again.');
+
+/**
+ * Remember what they let go of files over. It can take minutes for the files
+ * to get here. The page goes on meanwhile, and they may look at another tab or
+ * leave Ri for a bit.
+ */
+async function holdDrop({ front, session }: Room, batch: string, at: BrowserViewPoint): Promise<void> {
+  if (!front || !isOn(front, at.on)) throw dropAgain();
+  void session.drop?.cdp.detach().catch(() => {});
+  session.drop = undefined;
+  const cdp = await within(session.agent.context.newCDPSession(front.page), 5_000);
+  const element = await find({ cdp }, findUnder(at.x, at.y)).catch(() => null);
+  const place = element && await callOn<{ x: number; y: number }>({ cdp }, element, PLACE_IN, at.x, at.y).catch(() => null);
+  if (place) session.drop = { batch, cdp, element, ...place };
+  else { void cdp.detach().catch(() => {}); throw dropAgain(); }
+}
+
+/** Give it the files, wherever on the page it is by now. Another page never gets them. */
+async function dropFiles(room: Room, batch: string): Promise<void> {
   const files = await uploadedFiles(batch);
-  if (!front || !files.length) return;
+  if (!files.length) return;
   await caughtUp(room);
-  const data = { items: [], files, dragOperationsMask: 1 };
-  for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await within(front.cdp.send('Input.dispatchDragEvent', { type, x, y, data }), 5_000);
+  const { session } = room;
+  const drop = session.drop?.batch === batch ? session.drop : null;
+  if (drop) session.drop = undefined;
+  try {
+    const at = drop && await callOn<{ x: number; y: number }>(drop, drop.element, PLACE_NOW, drop.x, drop.y).catch(() => null);
+    if (!at) {
+      await discardUpload(batch).catch(() => {});
+      throw dropAgain();
+    }
+    const data = { items: [], files, dragOperationsMask: 1 };
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await within(drop.cdp.send('Input.dispatchDragEvent', { type, ...at, data }), 5_000);
+  } finally { void drop?.cdp.detach().catch(() => {}); }
 }
 
 // ── Looking closer ──────────────────────────────────────────────────────────
@@ -823,9 +899,10 @@ function picture(room: Room, front: Front): Promise<Shot | null> {
     while (front.click) await front.click;
     const shot = await takePicture(front);
     // Chromium answers before the page is back to its size, and hands a busy page its clicks first.
-    // Once the page has answered something asked after that, it's back.
+    // Once the page has answered something asked after that, it's back, and once it's drawn it looks it too:
+    // the next picture could still show it enlarged, which flickered on a phone.
     keepSize(front);
-    await within(front.cdp.send('Runtime.evaluate', { expression: '0' }), TAKEN_MS).catch(() => {});
+    await within(front.cdp.send('Runtime.evaluate', { expression: DRAWN, awaitPromise: true }), TAKEN_MS).catch(() => {});
     return shot;
   })().finally(() => {
     front.shot = null;
@@ -833,6 +910,9 @@ function picture(room: Room, front: Front): Promise<Shot | null> {
     release(room, front);
   });
 }
+
+/** Answered once the page has been drawn again. */
+const DRAWN = 'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))';
 
 async function takePicture(front: Front): Promise<Shot | null> {
   try {
@@ -890,28 +970,44 @@ export async function copyFromBrowser(viewerId: string, keyId: string, tabId: st
   return { text };
 }
 
-/** `asClick`: the page may do what it does for a click, such as open a tab. Only for what the person did. */
-async function ask(front: Front, expression: string, asClick = false): Promise<unknown> {
-  return (await within(front.cdp.send('Runtime.evaluate', { expression, returnByValue: true, userGesture: asClick }), 2_000)).result.value;
+async function ask(front: Front, expression: string): Promise<unknown> {
+  return (await within(front.cdp.send('Runtime.evaluate', { expression, returnByValue: true }), 2_000)).result.value;
+}
+
+/** Something on the page, to come back to whatever moves meanwhile. Gone when the page is. */
+async function find({ cdp }: Pick<Front, 'cdp'>, expression: string): Promise<string | null> {
+  const { result } = await within(cdp.send('Runtime.evaluate', { expression }), 2_000);
+  return result.objectId ?? null;
+}
+
+async function callOn<T>({ cdp }: Pick<Front, 'cdp'>, element: string, declaration: string, ...args: number[]): Promise<T | null> {
+  const { result } = await within(cdp.send('Runtime.callFunctionOn', { objectId: element, functionDeclaration: declaration, arguments: args.map(value => ({ value })), returnByValue: true }), 2_000);
+  return (result.value as T | undefined) ?? null;
 }
 
 /** Open the dropdown at a point: the person sees its choices in the view. */
-export async function openBrowserList(viewerId: string, keyId: string, tabId: string, x: number, y: number): Promise<BrowserViewList | null> {
+export async function openBrowserList(viewerId: string, keyId: string, at: BrowserViewPoint): Promise<BrowserViewList | null> {
   const viewer = viewerOf(viewerId, keyId);
   await caughtUp(viewer.room);
   const { front, session, identity } = viewer.room;
-  if (!front || front.tabId !== tabId || session.pendingDialog || !personInput(identity.profile)) return null;
-  drive(viewer);
-  return await ask(front, readList(x, y)).catch(() => null) as BrowserViewList | null;
+  if (!front || !isOn(front, at.on) || session.pendingDialog || !personInput(identity.profile)) return null;
+  try {
+    const element = await find(front, findList(at.x, at.y));
+    const list = element && await callOn<Omit<BrowserViewList, 'id'>>(front, element, READ_LIST);
+    if (!list) return null;
+    front.list = { id: randomUUID(), element };
+    return { id: front.list.id, ...list };
+  } catch { return null; } finally { drive(viewer); }
 }
 
-export async function chooseBrowserOption(viewerId: string, keyId: string, tabId: string, x: number, y: number, index: number): Promise<{ accepted: boolean }> {
+export async function chooseBrowserOption(viewerId: string, keyId: string, listId: string, index: number): Promise<{ accepted: boolean }> {
   const { room } = viewerOf(viewerId, keyId);
-  if (room.front?.tabId !== tabId || room.session.pendingDialog) return { accepted: true };
+  const { front } = room;
+  if (front?.list?.id !== listId || room.session.pendingDialog) return { accepted: true };
   if (!personInput(room.identity.profile)) return { accepted: false };
   room.clickedAt = Date.now();
   // Not waited for: the page may answer the change with a box of its own.
-  void ask(room.front, chooseFromList(x, y, index), true).catch(() => {});
+  void front.cdp.send('Runtime.callFunctionOn', { objectId: front.list.element, functionDeclaration: CHOOSE_FROM_LIST, arguments: [{ value: index }], userGesture: true }).catch(() => {});
   return { accepted: true };
 }
 
@@ -967,14 +1063,17 @@ export async function lendableSite(eventId: string): Promise<string | null> {
 }
 
 /** One press instead of typing a password into a picture of a page: the agent gets the site's sign-in and goes on. */
-export async function lendToRequest(eventId: string): Promise<BrowserIdentity> {
+export async function lendToRequest(eventId: string, site: string): Promise<BrowserIdentity> {
   const request = readBrowserRequest(eventId);
   if (!request) throw new ActionError('not_found', 'That request is gone.');
   const { chat, view } = request;
-  if (!(await lendableSite(eventId))) throw new ActionError('conflict', `You aren't signed in to ${view.site ?? 'that site'} in your own browser.`);
+  const now = await lendableSite(eventId);
+  if (!now) throw new ActionError('conflict', `You aren't signed in to ${view.site ?? 'that site'} in your own browser.`);
+  // How much one sign-in covers is learned from the site's cookies, so it can turn out to be more than they agreed to.
+  if (now !== site) throw new ActionError('conflict', `Your sign-in covers all of ${now}. Press again to use it.`);
   const session = await getSession({ profile: view.profile, headless: getHeadlessDefault() });
   if (agentIsRunning(view.profile)) throw new ActionError('conflict', 'The agent is using its browser right now. Try again in a moment.');
-  await lendSignIn(session, view.site!);
+  await lendSignIn(session, site);
   await showRequestedTab(view).catch(() => {});
   const page = await getActivePage(session);
   if (siteName(page.url()) === view.site) await page.reload({ waitUntil: 'commit', timeout: 10_000 }).catch(() => {});

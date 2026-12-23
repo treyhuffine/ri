@@ -5,7 +5,7 @@ import { Button } from '@/components/system/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/system/menu';
 import { Field } from '@/components/system/field';
 import type { BrowserViewHandle } from '@/hooks/use-browser-view';
-import type { BrowserViewDialog, BrowserViewFrame, BrowserViewList, BrowserViewSpot } from '@/lib/browser/viewer-contract';
+import type { BrowserViewDialog, BrowserViewFrame, BrowserViewList, BrowserViewPicture, BrowserViewPoint, BrowserViewSpot } from '@/lib/browser/viewer-contract';
 import { cn } from '@/lib/utils';
 import { FileRequest, SendingFiles, useSendFiles } from './browser-files';
 import { PageBox } from './page-box';
@@ -44,8 +44,8 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
   const look = useRef<ReturnType<typeof setTimeout> | null>(null);
   const looking = useRef(false);
   const reread = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [page, setPage] = useState<{ tabId: string; width: number; height: number } | null>(null);
-  const [list, setList] = useState<{ spot: BrowserViewSpot; at: { x: number; y: number }; choices: BrowserViewList } | null>(null);
+  const [page, setPage] = useState<BrowserViewPicture | null>(null);
+  const [list, setList] = useState<{ spot: BrowserViewSpot; choices: BrowserViewList } | null>(null);
   const { state, capture, spots: readSpots, send } = view;
   const { scale, left } = space && page ? fit(space, page, zoom) : { scale: 1, left: 0 };
   const files = useSendFiles(view);
@@ -107,15 +107,15 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
     element.style.top = `${Math.max(0, at.y - 11)}px`;
     element.focus({ preventScroll: true });
   }, []);
-  const openList = (spot: BrowserViewSpot, at: { x: number; y: number }) => {
-    void view.list(at.x, at.y).then(choices => {
-      if (choices?.options.length) setList({ spot, at, choices });
+  const openList = (spot: BrowserViewSpot, at: BrowserViewPoint) => {
+    void view.list(at).then(choices => {
+      if (choices?.options.length) setList({ spot, choices });
       // The page moved on, or an agent has it. An ordinary click is what they meant, or gets them told.
       else if (!choices) act({ kind: 'mouse', action: 'down', ...at, button: 'left', clicks: 1, modifiers: 0 }, { kind: 'mouse', action: 'up', ...at, button: 'left', clicks: 1, modifiers: 0 });
     });
   };
   usePageKeyboard(keys, { view: { ...view, send: act }, touch, onAddress });
-  usePagePointer(surface, { send: act, scale, left, spots: () => spots.current, touch, onKeyboard: placeKeyboard, onList: openList });
+  usePagePointer(surface, { send: act, picture: page, scale, left, spots: () => spots.current, touch, onKeyboard: placeKeyboard, onList: openList });
 
   const name = state?.tabs.find(tab => tab.id === tabId)?.title;
   return (
@@ -125,26 +125,26 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
       onDrop={event => {
         setOver(false);
         const dropped = [...event.dataTransfer.files];
-        if (blank || !dropped.length) return;
+        if (blank || !page || !dropped.length) return;
         event.preventDefault(); event.stopPropagation();
         const box = event.currentTarget.getBoundingClientRect();
-        files.drop(dropped, { x: Math.round((event.clientX - box.left - left) / scale), y: Math.round((event.clientY - box.top) / scale) });
+        files.drop(dropped, { x: Math.round((event.clientX - box.left - left) / scale), y: Math.round((event.clientY - box.top) / scale), on: page });
       }}>
       <canvas ref={canvas} role="img" aria-label={name ? `The page: ${name}` : 'The page'} className={cn((!page || blank) && 'invisible')}
         style={page ? { width: page.width, height: page.height, left, transform: scale === 1 ? undefined : `scale(${scale})` } : undefined} />
       <textarea ref={keys} className="ri-browser-keys" aria-label="Type on the page" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} tabIndex={blank ? -1 : 0}
         onFocus={() => onTyping(true)} onBlur={() => onTyping(false)} />
       {list && (
-        <PageList key={`${list.spot.x},${list.spot.y}`} choices={list.choices}
+        <PageList key={list.choices.id} choices={list.choices}
           at={{ left: left + list.spot.x * scale, top: list.spot.y * scale, width: list.spot.width * scale, height: list.spot.height * scale }}
-          onChoose={index => { painter.current?.settling.acted(); view.choose(list.at.x, list.at.y, index); }}
+          onChoose={index => { painter.current?.settling.acted(); view.choose(list.choices.id, index); }}
           onClose={() => { setList(null); if (!touch) keys.current?.focus({ preventScroll: true }); }} />
       )}
       {children}
       {over && <div className="ri-browser-drop" aria-hidden />}
       {files.sending ? <SendingFiles sending={files.sending} />
         : state?.chooser && state.chooser.id !== files.answered && <FileRequest key={state.chooser.id} chooser={state.chooser} onFiles={picked => files.give(state.chooser!.id, picked)} onCancel={() => files.refuse(state.chooser!.id)} />}
-      {state?.dialog && <PageDialog key={state.dialog.message} dialog={state.dialog} onAnswer={(accept, text) => { void view.run({ kind: 'answer', accept, text }); if (!touch) keys.current?.focus({ preventScroll: true }); }} />}
+      {state?.dialog && <PageDialog key={state.dialog.id} dialog={state.dialog} onAnswer={(accept, text) => { void view.run({ kind: 'answer', dialog: state.dialog!.id, accept, text }); if (!touch) keys.current?.focus({ preventScroll: true }); }} />}
     </div>
   );
 }
@@ -173,13 +173,19 @@ function PageList({ choices, at, onChoose, onClose }: { choices: BrowserViewList
   );
 }
 
+/** As long as the second press of a double click can take. */
+const DOUBLE_MS = 500;
+
 /** A box the page opened. It waits for an answer, and so does the page. */
 function PageDialog({ dialog, onAnswer }: { dialog: BrowserViewDialog; onAnswer: (accept: boolean, text?: string) => void }) {
   const [text, setText] = useState(dialog.defaultValue);
-  const accept = () => onAnswer(true, dialog.type === 'prompt' ? text : undefined);
+  const shownAt = useRef(0);
+  useEffect(() => { shownAt.current = performance.now(); }, []);
+  // The page can ask the next thing right under a double click on OK, or a held Return. That wasn't an answer to this.
+  const answer = (accept: boolean) => { if (performance.now() - shownAt.current >= DOUBLE_MS) onAnswer(accept, accept && dialog.type === 'prompt' ? text : undefined); };
   return (
-    <PageBox label={`${dialog.site || 'This page'} says`} onAccept={accept} onCancel={() => onAnswer(false)} actions={<>
-      {dialog.type !== 'alert' && <Button type="button" size="md" onClick={() => onAnswer(false)}>Cancel</Button>}
+    <PageBox label={`${dialog.site || 'This page'} says`} onAccept={() => answer(true)} onCancel={() => answer(false)} actions={<>
+      {dialog.type !== 'alert' && <Button type="button" size="md" onClick={() => answer(false)}>Cancel</Button>}
       <Button type="submit" size="md" variant="primary" autoFocus={dialog.type !== 'prompt'}>OK</Button>
     </>}>
       <p className="text-xs text-muted-foreground">{dialog.site || 'This page'} says</p>

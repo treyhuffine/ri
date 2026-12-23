@@ -18,9 +18,16 @@ const PAGES: Record<string, string> = {
   '/clicks': page('0', `<button id="more" onclick="document.title=String(++window.n)">More</button><script>window.n=0</script>`),
   '/confirm': page('Confirm', `<button id="ask" onclick="document.title=confirm('Delete the plan?')?'Deleted':'Kept'">Delete</button>
     <button id="name" onclick="document.title='Hello '+prompt('Your name?','Sam')">Name</button>`),
+  // It asks again as soon as it's answered.
+  '/twice': page('Twice', `<button onclick="document.title=confirm('Archive the plan?')&&confirm('Delete everything?')?'All gone':'Kept'">Archive</button>`),
+  // What's at the top left on a phone isn't what's there on a laptop.
+  '/layout': page('Layout', `<button id="save" onclick="document.title='Saved '+ ++window.n">Save</button><button id="delete" onclick="document.title='Deleted'">Delete</button><script>window.n=0</script>`,
+    '<style>body{display:flex;flex-direction:column}@media(min-width:600px){#delete{order:-1}}</style>'),
   // Each letter changes the address without loading anything, as search pages do.
   '/search': page('Search', `<input id="q" aria-label="Search" autofocus oninput="history.replaceState(null,'','/search?q='+encodeURIComponent(this.value))">`),
   '/freeze': page('Freeze', `<button id="freeze" onclick="document.title='Working';setTimeout(()=>{const end=Date.now()+(+new URLSearchParams(location.search).get('ms')||20000);while(Date.now()<end);document.title='Back'},50)">Work</button>`),
+  // Stuck from the moment it opens, every time.
+  '/stuck': page('Stuck', '<script>for(;;);</script>'),
   '/long': page('Long', '<p>Review the plan before Thursday.</p>'.repeat(300)),
   '/still': page('Still', '<h1>Nothing moves here</h1>'),
   '/plan': page('Plan', `<select id="team" aria-label="Team" style="width:260px;height:40px" onchange="document.title='Chose '+this.value"><option>Design</option><optgroup label="Far away"><option>Research</option><option disabled>Sales</option></optgroup></select>`),
@@ -79,7 +86,8 @@ export async function startTestSite(): Promise<TestSite> {
     for (const [res, pathname] of held) {
       if (pathname === '/report.txt') res.writeHead(200, { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="report.txt"' }).end('All good');
       else if (pathname === '/export.bin') res.end(Buffer.alloc(200_000, 2));
-      else res.end(page('Slow', '<p>Here at last</p>'));
+      // Kept nowhere, so opening it again means waiting again.
+      else res.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(page('Slow', '<p>Here at last</p>'));
     }
     held.clear();
   };

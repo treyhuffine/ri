@@ -21,7 +21,8 @@ const ANSWER_MS = 30_000;
 const MAX_WAIT_MS = 60_000;
 /** The Home says something every 25 seconds, so a silence this long means the line is dead. */
 const SILENCE_MS = 70_000;
-const LEAVING_MS = 1_500;
+/** Quitting waits this long for the Home. Each page that's open is a look at what its site keeps. */
+const LEAVING_MS = 3_000;
 const MAX_VISITS = 200;
 /** What the Home takes (`serve.ts`). A diagram or a query can be an address of any length. */
 const MAX_URL_CHARS = 8 * 1024;
@@ -34,6 +35,8 @@ export interface BrowserSignInsOptions {
   directory: string;
   /** The page in front, while someone can see it. */
   front: () => string | null;
+  /** Every page that's open. */
+  open: () => string[];
 }
 
 export interface SignInsHome {
@@ -64,6 +67,8 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let due = Infinity;
     let visits = new Map<string, string>();
+    /** The Home is being told something, visits included. */
+    let telling: Promise<unknown> = Promise.resolve();
     /** The last thing the Home said it had. */
     let heard: { store: string; rev: number } | null = null;
     let failures = 0;
@@ -116,10 +121,12 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
       upToDate: () => !visits.size && heard?.store === state.store && heard.rev === state.rev,
       exchange: async request => {
         const seen = [...visits].slice(0, MAX_VISITS).map(([url, title]) => ({ url, title }));
-        const response = await reach(ENDPOINT, {
+        const told = reach(ENDPOINT, {
           method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...request, visits: seen }),
           signal: AbortSignal.any([over.signal, AbortSignal.timeout(ANSWER_MS)]),
         });
+        telling = told.catch(() => {});
+        const response = await told;
         if (!response.ok) throw new Error(`The Home answered ${response.status}`);
         for (const { url, title } of seen) if (visits.get(url) === title) visits.delete(url);
         return await response.json() as SignInAnswer;
@@ -206,7 +213,17 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
         jar.touch(url);
         changed();
       },
-      sync,
+      /** The Home is about to clear them, and one that got there after would come back. */
+      async forgetVisits(): Promise<void> { visits.clear(); await Promise.race([telling, new Promise(resolve => setTimeout(resolve, LEAVING_MS))]); },
+      /**
+       * Someone can sign out on a page without it going anywhere, so each one is
+       * looked at. That takes a while with many open, so what's known goes first.
+       */
+      async settle(): Promise<void> {
+        await sync();
+        for (const url of options.open()) jar.touch(url);
+        await sync();
+      },
       stop() {
         over.abort();
         home.session.cookies.off('changed', changed);
@@ -231,13 +248,16 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
       return current.ready;
     },
     visited(url: string, title: string, from: string | null): void { current?.visited(url, title, from); },
-    /** Tell the Home what happened just now, then stop. A Home that can't be reached hears it next time. */
+    async forgetVisits(): Promise<void> { await current?.forgetVisits(); },
+    /** Tell the Home what happened just now, while the pages are still there. A Home that can't be reached hears it next time. */
+    async settle(): Promise<void> {
+      if (current) await Promise.race([current.settle(), new Promise(resolve => setTimeout(resolve, LEAVING_MS))]);
+    },
     async close(): Promise<void> {
       const leaving = current;
-      current = null;
-      if (!leaving) return;
-      await Promise.race([leaving.sync(), new Promise(resolve => setTimeout(resolve, LEAVING_MS))]);
-      leaving.stop();
+      await this.settle();
+      if (current === leaving) current = null;
+      leaving?.stop();
     },
   };
 }

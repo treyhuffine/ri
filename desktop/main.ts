@@ -229,10 +229,11 @@ const browserPane = createBrowserPane({
   find: () => { if (window) void findBars.open(window); },
   moved: () => { if (window) findBars.close(window, 'clearSelection'); },
   visited: (url, title, from) => browserSignIns.visited(url, title, from),
+  forget: () => browserSignIns.forgetVisits(),
   returned: url => void handleDeepLink(url),
 });
 /** Signed in here, signed in on the Home, and the other way around (desktop/browser-sign-ins.ts). */
-const browserSignIns = createBrowserSignIns({ directory: path.join(profile, 'browser'), front: () => browserPane.front() });
+const browserSignIns = createBrowserSignIns({ directory: path.join(profile, 'browser'), front: () => browserPane.front(), open: () => browserPane.open() });
 // Find in page searches the app, or a team's page in its own window, never the
 // local settings or startup page covering the app.
 const findBars = createFindBars({
@@ -482,7 +483,7 @@ async function switchInstallation(value?: unknown, keepRunning = false) {
   const choice = await dialog.showMessageBox({ type: 'question', message: 'Use this local installation?',
     detail: `Data: ${identity.root}\nDatabase: ${identity.database}\nConfiguration: ${identity.config}\nWork: ${identity.work}\n\nRi will save this window and restart it. Existing services and files stay in place.`,
     buttons: ['Cancel', 'Use installation'], defaultId: 0, cancelId: 0 });
-  if (choice.response !== 1 || !(await leaveDownloads() && await prepareClose())) return {};
+  if (choice.response !== 1 || !(await leaveDownloads('restart') && await leavePages('restart') && await prepareClose())) return {};
   try {
     // Recheck after the dialog, since a service or migration may have changed.
     if (inspected && !(await inspectInstallation(inspected.identity)).canUse) throw new Error('The installation changed. Verify it again before switching.');
@@ -921,23 +922,42 @@ async function prepareCloseOnce(intent: 'quit' | 'continue'): Promise<boolean> {
   return result.response === 1;
 }
 
-/** Ask before quitting stops a download. Nothing else about the browser is lost: its tabs come back. */
-async function leaveDownloads(): Promise<boolean> {
+/** What closes the browser's pages, as the question about them puts it. */
+const LEAVING = { quit: ['Quitting Ri', 'Quit'], update: ['Updating Ri', 'Update'], restart: ['Restarting Ri', 'Restart'], connect: ['Connecting to another Home', 'Connect'] } as const;
+
+/** Ask before quitting stops a download. */
+async function leaveDownloads(why: keyof typeof LEAVING = 'quit'): Promise<boolean> {
   const names = browserPane.downloading();
   if (!names.length || !window || window.isDestroyed()) return true;
   showAppWindow();
   const { response } = await dialog.showMessageBox(window, {
     type: 'question', message: names.length === 1 ? `${names[0]} is still downloading` : `${names.length} files are still downloading`,
-    detail: names.length === 1 ? 'Quitting Ri stops it.' : 'Quitting Ri stops them.', buttons: ['Keep downloading', 'Quit anyway'], defaultId: 0, cancelId: 0,
+    detail: `${LEAVING[why][0]} stops ${names.length === 1 ? 'it' : 'them'}.`, buttons: ['Keep downloading', `${LEAVING[why][1]} anyway`], defaultId: 0, cancelId: 0,
   });
   return response === 1;
 }
-/** For an app update, which quits Ri too. It checks twice, before it downloads and before it installs, and asks about a download once. */
+/** Tabs come back after quitting, but not what someone was writing in one. Every page is still open while this asks. */
+async function leavePages(why: keyof typeof LEAVING = 'quit', agreed = new Set<string>()): Promise<boolean> {
+  const unsaved = (await browserPane.unsaved()).filter(({ id }) => !agreed.has(id));
+  if (!unsaved.length || !window || window.isDestroyed()) return true;
+  showAppWindow();
+  const { response } = await dialog.showMessageBox(window, {
+    type: 'question', message: unsaved.length === 1 ? `${unsaved[0].title} has changes that may not be saved` : `${unsaved.length} pages have changes that may not be saved`,
+    detail: `${LEAVING[why][0]} closes ${unsaved.length === 1 ? 'it' : `them: ${unsaved.map(({ title }) => title).join(', ')}`}.`, buttons: ['Keep open', `${LEAVING[why][1]} anyway`], defaultId: 0, cancelId: 0,
+  });
+  if (response !== 1) { browserPane.bringUp(unsaved[0].id); return false; }
+  for (const { id } of unsaved) agreed.add(id);
+  return true;
+}
+/** For an app update, which quits Ri too. It checks twice, before it downloads and before it installs, and asks about each thing once. */
 const prepareAppUpdate = () => {
   let asked = false;
+  const agreed = new Set<string>();
   return async () => {
-    if (!asked && browserPane.downloading().length) { if (!await leaveDownloads()) return false; asked = true; }
-    return prepareClose();
+    if (!asked && browserPane.downloading().length) { if (!await leaveDownloads('update')) return false; asked = true; }
+    if (!(await leavePages('update', agreed) && await prepareClose())) return false;
+    await browserSignIns.settle();
+    return true;
   };
 };
 
@@ -947,7 +967,7 @@ async function quit(skipGuard = false) {
   const started = Date.now();
   preparingClose = true;
   if (!skipGuard) console.info('[desktop] Quit asked. Checking for unsaved changes.');
-  if (!skipGuard && !(await leaveDownloads() && await prepareClose('quit'))) { preparingClose = false; console.info('[desktop] Quit cancelled with changes still saving'); return; }
+  if (!skipGuard && !(await leaveDownloads() && await leavePages() && await prepareClose('quit'))) { preparingClose = false; console.info('[desktop] Quit cancelled with changes still saving'); return; }
   preparingClose = false;
   quitting = true;
   console.info(skipGuard ? '[desktop] Quitting' : `[desktop] Quitting after ${Date.now() - started} ms checking for unsaved changes`);
@@ -1127,7 +1147,8 @@ async function openApp(ready: BackendReady) {
   await viewerTransitions.run(ready, {
     prepare: async previous => {
       if (quitting || preparingClose || !window || window.isDestroyed()) return false;
-      if (previous && (previous.origin !== ready.origin || previous.token !== ready.token) && !(await prepareClose())) {
+      const left = async () => (browserPane.keepsPages(ready.homeId ?? 'local') || await leavePages('connect')) && await prepareClose();
+      if (previous && (previous.origin !== ready.origin || previous.token !== ready.token) && !(await left())) {
         selectionError = 'Your connection is ready. Finish saving, then choose Open Ri to use the new sign-in.';
         connecting = false;
         desktopConnection.failed(connectionFailure(selectionError)); return false;

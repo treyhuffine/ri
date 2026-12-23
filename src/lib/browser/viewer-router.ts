@@ -4,7 +4,7 @@ import { isTeamAuthority } from '@/lib/home/authority';
 import { router, viewerProcedure } from '@/lib/trpc/init';
 import {
   browserViewerAckSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema,
-  browserViewerInputSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema, browserViewTargetSchema,
+  browserViewerInputSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewLendSchema, browserViewRequestSchema, browserViewStreamSchema, browserViewTargetSchema,
 } from './viewer-contract';
 import {
   acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, clearBrowserViewHistory, copyFromBrowser, lendableSite, lendToRequest, muteBrowserView, openBrowserList, openBrowserRequest,
@@ -44,13 +44,13 @@ export const browserViewRouter = router({
   capture: personal.input(browserViewerTabSchema).query(({ input, ctx }) => run(() => captureBrowserView(input.viewerId, ctx.key!.apiKeyId, input.tabId))),
   spots: personal.input(browserViewerTabSchema).query(({ input, ctx }) => run(() => readBrowserSpots(input.viewerId, ctx.key!.apiKeyId, input.tabId))),
   copy: personal.input(browserViewerCopySchema).mutation(({ input, ctx }) => run(() => copyFromBrowser(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.cut ?? false))),
-  list: personal.input(browserViewerListSchema).mutation(({ input, ctx }) => run(() => openBrowserList(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.x, input.y))),
-  choose: personal.input(browserViewerChooseSchema).mutation(({ input, ctx }) => run(() => chooseBrowserOption(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.x, input.y, input.index))),
+  list: personal.input(browserViewerListSchema).mutation(({ input, ctx }) => run(() => openBrowserList(input.viewerId, ctx.key!.apiKeyId, input.at))),
+  choose: personal.input(browserViewerChooseSchema).mutation(({ input, ctx }) => run(() => chooseBrowserOption(input.viewerId, ctx.key!.apiKeyId, input.list, input.index))),
   upload: personal.input(browserViewerUploadSchema).mutation(({ input, ctx }) => run(() => uploadToBrowser(input.viewerId, ctx.key!.apiKeyId, input))),
   browsers: personal.query(() => run(browserViewBrowsers)),
   history: personal.input(browserViewHistorySchema).query(({ input }) => run(() => browserViewHistory(input, input.query, input.limit))),
   clearHistory: personal.input(browserViewTargetSchema).mutation(({ input }) => run(() => clearBrowserViewHistory(input))),
   lendable: personal.input(browserViewRequestSchema).query(({ input }) => run(async () => ({ site: await lendableSite(input.eventId) }))),
-  lend: personal.input(browserViewRequestSchema).mutation(({ input }) => run(() => lendToRequest(input.eventId))),
+  lend: personal.input(browserViewLendSchema).mutation(({ input }) => run(() => lendToRequest(input.eventId, input.site))),
   openRequest: personal.input(browserViewRequestSchema).mutation(({ input }) => run(() => openBrowserRequest(input.eventId))),
 });

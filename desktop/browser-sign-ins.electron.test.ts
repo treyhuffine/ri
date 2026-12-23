@@ -18,7 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { API_KEY_ID_HEADER, API_KEY_SCOPE_HEADER, CALLER_LOCATION_HEADER } from '@/lib/auth/request-key';
 import { detectBrowsers } from '@/lib/browser/chromium';
 import { getActivePage, getSession, listTabs, type BrowserSession } from '@/lib/browser/runtime';
-import { listBrowserHistory } from '@/lib/browser/history';
+import { clearBrowserHistory, listBrowserHistory } from '@/lib/browser/history';
 import { closeBrowser } from '@/lib/browser/session';
 import { settleSignIns } from '@/lib/browser/sign-ins/home';
 import { hostOfKey, isCookieKey } from '@/lib/browser/sign-ins/model';
@@ -175,6 +175,32 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     await vi.waitFor(async () => expect(about(await tell('cookies') as never)).toEqual(shared), { timeout: 15_000, interval: 500 });
   }, 30_000);
 
+  it('tells the Home about a sign-out just before it quits, on a page that isn\'t in front', async () => {
+    expect(await inApp('app.tailspin.example/?in=Lee')).toBe(as('Lee'));
+    const kept = () => [...signInStore('agent').entries].filter(([key, { value }]) => !isCookieKey(key) && hostOfKey(key) === 'app.tailspin.example' && value !== null).length;
+    await vi.waitFor(() => expect(kept()).toBeGreaterThan(0), { timeout: 15_000 });
+    await tell('tab', 'http://www.contoso.example/');
+    // Longer than it takes to settle, so nothing is still on its way.
+    await new Promise(resolve => setTimeout(resolve, 3_000));
+    expect(kept()).toBeGreaterThan(0);
+    await tell('sign-out', 'app.tailspin.example');
+    await quitApp();
+    expect(kept()).toBe(0);
+    await openApp();
+  }, 60_000);
+
+  it('leaves nothing for a cleared history to come back from', async () => {
+    const been = () => listBrowserHistory('agent', '', 500).filter(({ url }) => url.includes('wingtip.example')).length;
+    await inApp('www.wingtip.example/');
+    // Right after, so the Home may not have been told about that page yet.
+    await tell('clear');
+    await clearBrowserHistory('agent');
+    await new Promise(resolve => setTimeout(resolve, 4_000));
+    expect(been()).toBe(0);
+    await inApp('www.wingtip.example/next');
+    await vi.waitFor(() => expect(been()).toBe(1), { timeout: 15_000 });
+  }, 40_000);
+
   it('stays signed in after both have closed, and hears what happened meanwhile', async () => {
     await quitApp();
     expect(await atHome('app.fabrikam.example/?in=Alex')).toBe(as('Alex'));
@@ -209,7 +235,7 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
 });
 
 const DRIVER = `
-const { app, BrowserWindow, WebContentsView } = require('electron');
+const { app, BrowserWindow, webContents, WebContentsView } = require('electron');
 const path = require('node:path');
 const { ROOT, HOME_ORIGIN, SITE_PORT } = process.env;
 app.setPath('userData', path.join(ROOT, 'user-data'));
@@ -222,8 +248,8 @@ app.whenReady().then(async () => {
   window.showInactive();
   let state;
   const directory = path.join(ROOT, 'browser');
-  const signIns = createBrowserSignIns({ directory, front: () => pane.front() });
-  const pane = createBrowserPane({ window: () => window, directory, downloads: () => ROOT, find() {}, moved() {},
+  const signIns = createBrowserSignIns({ directory, front: () => pane.front(), open: () => pane.open() });
+  const pane = createBrowserPane({ window: () => window, directory, downloads: () => ROOT, find() {}, moved() {}, forget: () => signIns.forgetVisits(),
     tell: event => { if (event.type === 'state') state = event.state; }, visited: (url, title, from) => signIns.visited(url, title, from) });
   const browsing = pane.connect('home');
   const ses = window.webContents.session;
@@ -239,6 +265,9 @@ app.whenReady().then(async () => {
   process.on('message', async ({ id, command, value }) => {
     const say = value => process.send({ id, value });
     if (command === 'go') say(await pane.handle({ type: 'run', command: { kind: 'go', address: value } }));
+    if (command === 'tab') say(await pane.handle({ type: 'run', command: { kind: 'new-tab', address: value } }));
+    if (command === 'sign-out') say(await webContents.getAllWebContents().find(contents => contents.getURL().includes(value)).executeJavaScript('localStorage.clear(); store("readwrite").then(kept => done(kept.delete(KEY))).then(() => true)'));
+    if (command === 'clear') say(await pane.handle({ type: 'run', command: { kind: 'clear-history' } }));
     if (command === 'front') { const tab = state?.tabs.find(tab => tab.id === state.activeTabId); say({ title: !tab || state.loading ? '' : tab.title, url: tab?.url ?? '' }); }
     if (command === 'cookies') say(await cookies());
     if (command === 'again') say(await start());

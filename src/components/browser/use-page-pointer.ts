@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type RefObject } from 'react';
-import type { BrowserViewInput, BrowserViewSpot } from '@/lib/browser/viewer-contract';
+import type { BrowserViewInput, BrowserViewPicture, BrowserViewPoint, BrowserViewSpot } from '@/lib/browser/viewer-contract';
 import { ClickCounter, modifiersOf } from './page-input';
 
 const BUTTONS = ['left', 'middle', 'right'] as const;
@@ -11,6 +11,8 @@ const MAX_WHEEL = 10_000;
 
 interface Page {
   send: (...events: BrowserViewInput[]) => void;
+  /** The picture under the pointer. Until there is one, there's nothing to click. */
+  picture: BrowserViewPicture | null;
   /** Page pixels per screen pixel, and where the picture starts. */
   scale: number;
   left: number;
@@ -19,7 +21,7 @@ interface Page {
   /** Put the keyboard at this point of the space, or take it away. */
   onKeyboard: (at: { x: number; y: number } | null) => void;
   /** They clicked a dropdown, at this point of the page. */
-  onList: (spot: BrowserViewSpot, at: { x: number; y: number }) => void;
+  onList: (spot: BrowserViewSpot, at: BrowserViewPoint) => void;
 }
 
 /** A mouse, a trackpad or a finger on the picture, as the same thing on the page. */
@@ -31,7 +33,7 @@ export function usePagePointer(surfaceRef: RefObject<HTMLElement | null>, page: 
     const element = surfaceRef.current;
     if (!element) return;
     const clicks = new ClickCounter();
-    const pressed = new Map<string, { x: number; y: number; clicks: number }>();
+    const pressed = new Map<string, { clicks: number }>();
     let finger: { id: number; x: number; y: number; at: number; moved: boolean; vx: number; vy: number } | null = null;
     let glide: number | null = null;
 
@@ -63,18 +65,19 @@ export function usePagePointer(surfaceRef: RefObject<HTMLElement | null>, page: 
       if (!button) return;
       // Keeps the field's focus, which is what has the keyboard.
       event.preventDefault();
-      const at = point(event);
-      const { send, onKeyboard, onList } = latest.current;
+      const { send, onKeyboard, onList, picture: on } = latest.current;
+      if (!on) return;
+      const at = { ...point(event), on };
       onKeyboard(space(event));
       const spot = spotAt(at.x, at.y);
       if (button === 'left' && spot?.kind === 'list') return onList(spot, at);
       element.setPointerCapture(event.pointerId);
       const count = clicks.press(event.timeStamp, at.x, at.y, button);
-      pressed.set(button, { ...at, clicks: count });
+      pressed.set(button, { clicks: count });
       send({ kind: 'mouse', action: 'down', ...at, button, clicks: count, modifiers: modifiersOf(event) });
     };
     const onPointerMove = (event: PointerEvent) => {
-      const { send, scale } = latest.current;
+      const { send, scale, picture: on } = latest.current;
       if (event.pointerType === 'touch') {
         if (!finger || finger.id !== event.pointerId) return;
         const dx = finger.x - event.clientX, dy = finger.y - event.clientY;
@@ -84,7 +87,8 @@ export function usePagePointer(surfaceRef: RefObject<HTMLElement | null>, page: 
         send({ kind: 'wheel', ...point(event), dx: dx / scale, dy: dy / scale, modifiers: 0 });
         return;
       }
-      const at = point(event);
+      if (!on) return;
+      const at = { ...point(event), on };
       const spot = pressed.size ? undefined : spotAt(at.x, at.y);
       if (!pressed.size) element.style.cursor = spot?.kind === 'field' ? 'text' : spot ? 'pointer' : 'default';
       send({ kind: 'mouse', action: 'move', ...at, modifiers: modifiersOf(event) });
@@ -99,9 +103,10 @@ export function usePagePointer(surfaceRef: RefObject<HTMLElement | null>, page: 
       }
       const button = BUTTONS[event.button];
       const press = button && pressed.get(button);
-      if (!press) return;
+      const { send, picture: on } = latest.current;
+      if (!press || !on) return;
       pressed.delete(button);
-      latest.current.send({ kind: 'mouse', action: 'up', ...point(event), button, clicks: press.clicks, modifiers: modifiersOf(event) });
+      send({ kind: 'mouse', action: 'up', ...point(event), on, button, clicks: press.clicks, modifiers: modifiersOf(event) });
     };
     /** A flick carries on after the finger leaves, as it does everywhere else on a phone. */
     const coast = (at: { x: number; y: number }, vx: number, vy: number) => {
@@ -120,9 +125,10 @@ export function usePagePointer(surfaceRef: RefObject<HTMLElement | null>, page: 
     // A tap. Only a click lets a phone open its keyboard, so both happen here.
     const onClick = (event: MouseEvent) => {
       if ((event as PointerEvent).pointerType !== 'touch' || (event.target instanceof Element && event.target.closest('[data-over-page]'))) return;
-      const at = point(event);
+      const { send, onKeyboard, onList, picture: on } = latest.current;
+      if (!on) return;
+      const at = { ...point(event), on };
       const spot = spotAt(at.x, at.y);
-      const { send, onKeyboard, onList } = latest.current;
       if (spot?.kind === 'list') { onKeyboard(null); return onList(spot, at); }
       onKeyboard(spot?.kind === 'field' ? space(event) : null);
       const count = clicks.press(event.timeStamp, at.x, at.y, 'left');

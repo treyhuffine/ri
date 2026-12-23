@@ -98,7 +98,8 @@ interface Slot {
   held: boolean;
   /** Chats refused while the person had the page, by the name to show. */
   waiting: Map<string, string>;
-  request: BrowserRequest | null;
+  /** What agents asked the person for and is still open, one per chat. The newest is last, and the one shown. */
+  requests: BrowserRequest[];
   timer: ReturnType<typeof setTimeout> | null;
   listeners: Set<() => void>;
   /** The view gives the page back at the agent's size before an agent uses it. */
@@ -121,7 +122,7 @@ function slotFor(profile: string): Slot {
   if (!slot) {
     slot = {
       tail: Promise.resolve(), queued: 0, running: null, agent: null, lastInputAt: 0, lastStepAt: 0, held: false,
-      waiting: new Map(), request: null, timer: null, listeners: new Set(), prepare: null,
+      waiting: new Map(), requests: [], timer: null, listeners: new Set(), prepare: null,
     };
     slots.set(profile, slot);
   }
@@ -160,15 +161,16 @@ function schedule(slot: Slot): void {
   slot.timer.unref?.();
 }
 
-function release(slot: Slot, how: HandBack, except?: string | null): void {
+const shownRequest = (slot: Slot) => slot.requests.at(-1) ?? null;
+
+/** `request`: the one that's done. What other chats asked for is still to do, so it's shown next. */
+function release(slot: Slot, how: HandBack, { request = null, except = null }: { request?: BrowserRequest | null; except?: string | null } = {}): void {
   slot.held = false;
   slot.lastInputAt = 0;
   const told = new Set(slot.waiting.keys());
   slot.waiting.clear();
-  // Stopping isn't finishing. What the agent asked for stays open until it's handed back.
-  const request = how === 'idle' ? null : slot.request;
   if (request) {
-    slot.request = null;
+    slot.requests = slot.requests.filter(open => open !== request);
     told.add(request.chat);
   }
   if (except) told.delete(except);
@@ -196,21 +198,30 @@ function refusal(slot: Slot, caller: BrowserCaller, done?: string, details?: unk
   );
 }
 
-/** Give up on a wait the moment the person takes over. The work itself carries on harmlessly. */
-export async function untilTaken<T>(turn: AgentTurn | undefined, work: Promise<T>, done?: string): Promise<T> {
-  if (!turn) return work;
+async function unless<T>(signal: AbortSignal, work: Promise<T>, error: () => ActionError): Promise<T> {
   let stop!: () => void;
-  const taken = new Promise<never>((_, reject) => { stop = () => reject(turn.stopped(done)); });
+  const stopped = new Promise<never>((_, reject) => { stop = () => reject(error()); });
   work.catch(() => {});
-  if (turn.signal.aborted) stop();
-  else turn.signal.addEventListener('abort', stop, { once: true });
-  try { return await Promise.race([taken, work]); }
-  finally { turn.signal.removeEventListener('abort', stop); }
+  if (signal.aborted) stop();
+  else signal.addEventListener('abort', stop, { once: true });
+  try { return await Promise.race([stopped, work]); }
+  finally { signal.removeEventListener('abort', stop); }
+}
+
+/** Give up on a wait the moment the person takes over. Only for work that goes on harmlessly without it. */
+export async function untilTaken<T>(turn: AgentTurn | undefined, work: Promise<T>, done?: string): Promise<T> {
+  return turn ? unless(turn.signal, work, () => turn.stopped(done)) : work;
+}
+
+/** Wait for something that acts on the page by itself. The person has the page once it ends, or once it has had its time. */
+export async function untilOver<T>(turn: AgentTurn | undefined, work: Promise<T>): Promise<T> {
+  return turn ? unless(turn.over, work, () => turn.stopped()) : work;
 }
 
 function refuseWhileHeld(slot: Slot, caller: BrowserCaller): void {
   if (!slot.held) return;
-  if (askedByMessage(slot, caller)) return release(slot, 'done', caller.chat);
+  // What another chat asked for is still to do.
+  if (askedByMessage(slot, caller)) return release(slot, 'done', { request: slot.requests.find(({ chat }) => chat === caller.chat), except: caller.chat });
   throw refusal(slot, caller);
 }
 
@@ -250,7 +261,7 @@ export async function withAgentTurn<T>(name: string, caller: BrowserCaller, work
     }
     refuseWhileHeld(slot, caller);
     // The asking chat is back at work, so what it asked for is settled.
-    if (slot.request && slot.request.chat === caller.chat) slot.request = null;
+    if (caller.chat) slot.requests = slot.requests.filter(({ chat }) => chat !== caller.chat);
     requireEnabled();
     if (caller.signal?.aborted) throw cancelled();
     const running = new AbortController();
@@ -353,7 +364,7 @@ export function personInput(name: string): boolean {
   let took = false;
   if (!slot.held) {
     // Doing what the agent asked for is private until they say they're done.
-    if (slot.request) { slot.held = true; took = true; }
+    if (slot.requests.length) { slot.held = true; took = true; }
     else if (first && agentActive(slot, now)) return false;
   }
   slot.lastInputAt = now;
@@ -371,45 +382,62 @@ export function takeBrowser(name: string): void {
   changed(slot);
 }
 
-export function handBackBrowser(name: string): void {
+/** `requestId`: what they were asked for when they said so. Something else asked since isn't done. */
+export function handBackBrowser(name: string, requestId: string | null): void {
   const slot = slotFor(resolveProfile(name));
-  if (!slot.held && !slot.request) return;
+  const request = slot.requests.find(({ id }) => id === requestId) ?? null;
+  if (!slot.held && !request) return;
   // They said they're finished, so whoever was using it doesn't wait to see if they are.
   slot.lastInputAt = 0;
-  release(slot, 'done');
+  release(slot, 'done', { request });
 }
 
 /** What the agent asked for is done, and nobody had to come to the page for it. */
 export function answerBrowserRequest(name: string, request: BrowserRequest): void {
   const slot = slotFor(resolveProfile(name));
   // Asked again, since a restart forgets what was open.
-  slot.request = request;
-  release(slot, 'lent');
+  putRequest(slot, request);
+  release(slot, 'lent', { request });
 }
 
-/** An agent needs the person here. One request at a time: the newest is what's being waited on. */
+/** An agent needs the person here. The newest is shown, and the ones before it come back once it's done. */
 export function askPerson(name: string, request: BrowserRequest): void {
   const slot = slotFor(resolveProfile(name));
-  slot.request = request;
+  putRequest(slot, request);
   changed(slot);
 }
 
+/** A chat waits for one thing at a time, so what it asks now replaces what it asked before. */
+function putRequest(slot: Slot, request: BrowserRequest): void {
+  slot.requests = [...slot.requests.filter(({ chat }) => chat !== request.chat), request];
+}
+
+/** A chat that's archived doesn't wait for the browser, or for what it asked for. */
+export function forgetChat(chat: string): void {
+  for (const slot of slots.values()) {
+    slot.waiting.delete(chat);
+    if (!slot.requests.some(request => request.chat === chat)) continue;
+    slot.requests = slot.requests.filter(request => request.chat !== chat);
+    changed(slot);
+  }
+}
+
 /** The person said no, or it no longer matters. The agent isn't told: it asked in its chat. */
-export function dismissBrowserRequest(name: string): void {
+export function dismissBrowserRequest(name: string, requestId: string): void {
   const slot = slotFor(resolveProfile(name));
-  if (!slot.request) return;
-  slot.request = null;
+  slot.requests = slot.requests.filter(({ id }) => id !== requestId);
   changed(slot);
 }
 
 export function browserControl(name: string): BrowserControl {
   const slot = slotFor(resolveProfile(name));
   const now = Date.now();
+  const request = shownRequest(slot);
   if (slot.held) {
-    const waiting = [...slot.waiting.values()][0] ?? slot.request?.name ?? null;
-    return { state: slot.running ? 'taking' : 'person', name: waiting ?? slot.agent?.name ?? null, reason: slot.request?.reason ?? null, requestId: slot.request?.id ?? null, waiting: waiting !== null };
+    const waiting = request?.name ?? [...slot.waiting.values()][0] ?? null;
+    return { state: slot.running ? 'taking' : 'person', name: waiting ?? slot.agent?.name ?? null, reason: request?.reason ?? null, requestId: request?.id ?? null, waiting: waiting !== null };
   }
-  if (slot.request && !slot.running) return { state: 'asked', name: slot.request.name, reason: slot.request.reason, requestId: slot.request.id, waiting: true };
+  if (request && !slot.running) return { state: 'asked', name: request.name, reason: request.reason, requestId: request.id, waiting: true };
   if (slot.running || (agentActive(slot, now) && !personActive(slot, now))) return { state: 'agent', name: slot.agent?.name ?? null, reason: null, requestId: null, waiting: false };
   return { state: 'free', name: null, reason: null, requestId: null, waiting: false };
 }

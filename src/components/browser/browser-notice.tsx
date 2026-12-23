@@ -34,7 +34,7 @@ export function BrowserNotice({ state, lost, nudge, run }: {
           {mine}
           <span className="flex items-center gap-0.5">
             <Button variant={mine ? 'secondary' : 'primary'} onClick={() => run({ kind: 'take-over' })}>Take over</Button>
-            <IconButton label="Not now" onClick={() => run({ kind: 'dismiss-request' })}><X /></IconButton>
+            <IconButton label="Not now" onClick={() => run({ kind: 'dismiss-request', request: control.requestId! })}><X /></IconButton>
           </span>
         </>}><Who name={name} /> {needsYou(control.reason ?? 'Take a look')}</Notice>
       );
@@ -42,7 +42,7 @@ export function BrowserNotice({ state, lost, nudge, run }: {
       return <Notice icon={<Loader2 size={14} className="animate-spin motion-reduce:animate-none" />}>Taking over once {name} finishes this step</Notice>;
     case 'person':
       return (
-        <Notice icon={<Hand size={14} />} action={<Button variant={control.waiting ? 'primary' : 'secondary'} onClick={() => run({ kind: 'hand-back' })}>Hand back</Button>}>
+        <Notice icon={<Hand size={14} />} action={<Button variant={control.waiting ? 'primary' : 'secondary'} onClick={() => run({ kind: 'hand-back', request: control.requestId })}>Hand back</Button>}>
           {control.waiting ? <>{control.reason ?? 'You have this page'}. <span className="text-muted-foreground">{name} is waiting</span></> : 'You have this page'}
         </Notice>
       );

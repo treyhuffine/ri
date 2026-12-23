@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AGENT_ACTIVE_MS, askPerson, assertAgentMayRead, browserControl, dismissBrowserRequest, endAgentTurns, handBackBrowser, HOLD_IDLE_MS,
+  AGENT_ACTIVE_MS, askPerson, assertAgentMayRead, browserControl, dismissBrowserRequest, endAgentTurns, forgetChat, handBackBrowser, HOLD_IDLE_MS,
   personInput, PERSON_QUIET_MS, setBrowserHandBack, STEP_LIMIT_MS, TAKE_OVER_MS, takeBrowser, TURN_WAIT_MS, untilTaken, watchBrowserControl, withAgentTurn,
   type AgentTurn, type BrowserCaller,
 } from './control';
@@ -110,7 +110,7 @@ describe('taking over', () => {
     expect(browserControl(profile)).toMatchObject({ state: 'person', waiting: false });
     expect(() => assertAgentMayRead(profile, planning)).toThrow('A person is using this browser');
     await expect(withAgentTurn(profile, research, async () => 'no')).rejects.toMatchObject({ code: 'conflict' });
-    handBackBrowser(profile);
+    handBackBrowser(profile, null);
     expect(told.mock.calls).toEqual([['chat-1', 'done', null], ['chat-2', 'done', null]]);
     expect(browserControl(profile).state).toBe('free');
     expect(() => assertAgentMayRead(profile, planning)).not.toThrow();
@@ -151,7 +151,7 @@ describe('taking over', () => {
     // The page is theirs now, so what's left of the step can't type into it.
     expect(stuck.turn().over.aborted).toBe(true);
     expect(browserControl(profile)).toMatchObject({ state: 'person', waiting: true });
-    handBackBrowser(profile);
+    handBackBrowser(profile, null);
     expect(told.mock.calls).toEqual([['chat-1', 'done', null]]);
   });
 
@@ -177,7 +177,7 @@ describe('asking the person in', () => {
     expect(personInput(profile)).toBe(true);
     expect(browserControl(profile)).toMatchObject({ state: 'person', name: 'Planning', waiting: true });
     expect(() => assertAgentMayRead(profile, research)).toThrow();
-    handBackBrowser(profile);
+    handBackBrowser(profile, request.id);
     expect(told.mock.calls).toEqual([['chat-2', 'done', null], ['chat-1', 'done', request]]);
     expect(browserControl(profile).state).toBe('free');
   });
@@ -190,6 +190,48 @@ describe('asking the person in', () => {
     expect(told).not.toHaveBeenCalled();
   });
 
+  it('comes back to what another chat asked for once this one is done, and wakes only the one that is', async () => {
+    const other = { id: 'event-2', chat: 'chat-2', name: 'Planning', reason: 'Approve the invoice' };
+    askPerson(profile, request);
+    askPerson(profile, other);
+    expect(browserControl(profile)).toMatchObject({ state: 'asked', reason: 'Approve the invoice', requestId: 'event-2' });
+    personInput(profile);
+    handBackBrowser(profile, 'event-2');
+    expect(told.mock.calls).toEqual([['chat-2', 'done', other]]);
+    expect(browserControl(profile)).toMatchObject({ state: 'asked', reason: 'Sign in to Northwind', requestId: 'event-1' });
+    // Pressed again before the view caught up. That was about the one before.
+    handBackBrowser(profile, 'event-2');
+    dismissBrowserRequest(profile, 'event-2');
+    // The other chat goes on meanwhile, and this one still waits for them.
+    await withAgentTurn(profile, research, async () => {});
+    await vi.advanceTimersByTimeAsync(AGENT_ACTIVE_MS + 10);
+    expect(browserControl(profile)).toMatchObject({ state: 'asked', requestId: 'event-1' });
+    askPerson(profile, { ...request, id: 'event-3', reason: 'Sign in to Northwind again' });
+    dismissBrowserRequest(profile, 'event-3');
+    expect(browserControl(profile).state).toBe('free');
+    expect(told).toHaveBeenCalledOnce();
+  });
+
+  it('keeps what one chat asked for when they write to another', async () => {
+    askPerson(profile, request);
+    personInput(profile);
+    await vi.advanceTimersByTimeAsync(10);
+    await withAgentTurn(profile, { ...research, lastMessageAt: () => Date.now() }, async () => {});
+    expect(told).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(AGENT_ACTIVE_MS + 10);
+    expect(browserControl(profile)).toMatchObject({ state: 'asked', requestId: 'event-1' });
+  });
+
+  it('forgets what a chat asked for once it\'s archived', async () => {
+    askPerson(profile, { ...request, id: 'event-2', chat: 'chat-2' });
+    askPerson(profile, request);
+    forgetChat('chat-1');
+    expect(browserControl(profile)).toMatchObject({ state: 'asked', requestId: 'event-2' });
+    forgetChat('chat-2');
+    expect(browserControl(profile).state).toBe('free');
+    expect(told).not.toHaveBeenCalled();
+  });
+
   it('is over once the asking chat is back at work, or they say no', async () => {
     askPerson(profile, request);
     await withAgentTurn(profile, planning, async () => {});
@@ -197,7 +239,7 @@ describe('asking the person in', () => {
     await vi.advanceTimersByTimeAsync(AGENT_ACTIVE_MS + 10);
     expect(browserControl(profile).state).toBe('free');
     askPerson(profile, request);
-    dismissBrowserRequest(profile);
+    dismissBrowserRequest(profile, request.id);
     expect(browserControl(profile).state).toBe('free');
     expect(told).not.toHaveBeenCalled();
   });

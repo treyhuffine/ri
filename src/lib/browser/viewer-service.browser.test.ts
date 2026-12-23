@@ -3,10 +3,11 @@
  * browser: boxes, pages that never finish, pages that stop answering.
  */
 import fs from 'node:fs';
+import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { attachmentPath } from '@/lib/attachments/save';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
+import { DESKTOP_SIZE, startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { browserControl, setBrowserHandBack, withAgentTurn } from './control';
@@ -36,6 +37,8 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     const screen = new TestScreen({ profile, ...options }, `key-${screens.length}`);
     screens.push(screen);
     await screen.until('the first state', view => view.state?.activeTabId != null, 25_000);
+    const { width } = options.size ?? DESKTOP_SIZE;
+    await screen.until('the page at its size', view => view.frames.at(-1)?.width === width);
     if (path) await go(screen, path);
     return screen;
   }
@@ -48,7 +51,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
 
   it('types every letter as a key, quickly and in order', async () => {
     const screen = await open('typing', '/keys');
-    screen.click(100, 60);
+    await screen.click(100, 60);
     const words = 'Review the plan before Thursday, all of it.';
     expect(screen.type(words)).toBe(true);
     await expect.poll(async () => (await page('typing')).locator('#box').inputValue()).toBe(words);
@@ -61,29 +64,93 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
 
   it('counts every one of a run of clicks', async () => {
     const screen = await open('clicks', '/clicks');
-    for (let i = 0; i < 12; i++) screen.click(100, 44);
+    for (let i = 0; i < 12; i++) await screen.click(100, 44);
     await screen.until('twelve clicks', view => view.tab?.title === '12');
   });
 
   it('keeps typing through a page that changes its own address', async () => {
     const screen = await open('spa', '/search');
-    screen.click(100, 44);
+    await screen.click(100, 44);
     screen.type('quarterly');
     await screen.until('the whole word', view => view.tab?.url === `${site.origin}/search?q=quarterly`);
   });
 
   it('shows a page\'s box and carries on once it is answered', async () => {
     const screen = await open('boxes', '/confirm');
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('the question', view => view.state?.dialog?.type === 'confirm');
     expect(screen.state!.dialog).toMatchObject({ message: 'Delete the plan?', site: new URL(site.origin).host });
-    await run(screen, { kind: 'answer', accept: true });
+    await run(screen, { kind: 'answer', dialog: screen.state!.dialog!.id, accept: true });
     await screen.until('the answer', view => view.tab?.title === 'Deleted' && !view.state!.dialog);
-    screen.click(100, 100);
+    await screen.click(100, 100);
     await screen.until('the second question', view => view.state?.dialog?.type === 'prompt');
     expect(screen.state!.dialog!.defaultValue).toBe('Sam');
-    await run(screen, { kind: 'answer', accept: true, text: 'Ada' });
+    await run(screen, { kind: 'answer', dialog: screen.state!.dialog!.id, accept: true, text: 'Ada' });
     await screen.until('the name', view => view.tab?.title === 'Hello Ada');
+  });
+
+  it('takes one answer for each box, however many times they press', async () => {
+    const screen = await open('twice', '/twice');
+    await screen.click(100, 44);
+    await screen.until('the first question', view => view.state?.dialog?.message === 'Archive the plan?');
+    const { id } = screen.state!.dialog!;
+    await Promise.all([1, 2].map(() => run(screen, { kind: 'answer', dialog: id, accept: true })));
+    await screen.until('the second question', view => view.state?.dialog?.message === 'Delete everything?');
+    await run(screen, { kind: 'answer', dialog: id, accept: true });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(screen.state!.dialog?.message).toBe('Delete everything?');
+    await run(screen, { kind: 'answer', dialog: screen.state!.dialog!.id, accept: false });
+    await screen.until('the answer', view => view.tab?.title === 'Kept');
+  });
+
+  it('presses what they saw when they come from another device, and then fits their screen', async () => {
+    const laptop = await open('devices', '/layout');
+    await laptop.until('the laptop\'s page', view => view.frames.at(-1)?.width === 900);
+    const phone = await open('devices', undefined, { size: { width: 390, height: 700, scale: 2 } });
+    await laptop.until('the phone\'s page', view => view.frames.at(-1)?.width === 390);
+    const [small] = laptop.frames.slice(-1);
+    // A sharp picture holds the click up, so the page has every chance to change size first.
+    const shot = captureBrowserView(laptop.id, laptop.key, laptop.state!.activeTabId!);
+    await laptop.click(100, 44);
+    await shot;
+    await laptop.until('the button they saw', view => view.tab!.title !== 'Layout');
+    expect(laptop.tab!.title).toBe('Saved 1');
+    await laptop.until('their own size', view => view.frames.at(-1)?.width === 900);
+    // Pressed on a picture that was on its way out. Something else is there now, so nothing happens.
+    await laptop.click(100, 44, small);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(await (await page('devices')).title()).toBe('Saved 1');
+    await phone.click(100, 100);
+    await phone.until('a second one', view => view.tab!.title === 'Saved 2');
+    await phone.until('the phone\'s size again', view => view.frames.at(-1)?.width === 390);
+  });
+
+  it('never shows the page enlarged after a sharp picture', async () => {
+    const phone = await open('flicker', '/clicks', { size: { width: 390, height: 700, scale: 3 } });
+    await phone.until('a picture', view => view.frames.at(-1)?.width === 390);
+    const from = phone.frames.length;
+    for (let shot = 0; shot < 30; shot++) {
+      const { length } = phone.frames;
+      await captureBrowserView(phone.id, phone.key, phone.state!.activeTabId!);
+      await phone.until('the next picture', view => view.frames.length > length);
+      await new Promise(resolve => setTimeout(resolve, 120));
+    }
+    // The button ends at 64. Three times the size, it would reach 192.
+    const wrong = await Promise.all(phone.frames.slice(from).map(async ({ data }) => {
+      const { data: light, info } = await sharp(Buffer.from(data, 'base64')).greyscale().raw().toBuffer({ resolveWithObject: true });
+      const row = info.width * info.channels;
+      return info.width !== 390 || info.height !== 700 || light.subarray(100 * row, 400 * row).some(value => value < 230);
+    }));
+    expect(wrong).not.toContain(true);
+  }, 60_000);
+
+  it('takes a click made just as the page got shorter', async () => {
+    const screen = await open('shorter', '/clicks');
+    await screen.until('a picture', view => view.frames.at(-1)?.height === DESKTOP_SIZE.height);
+    const seen = screen.frames.at(-1)!;
+    resizeBrowserView(screen.id, screen.key, { ...DESKTOP_SIZE, height: DESKTOP_SIZE.height - 49 });
+    await screen.click(100, 44, seen);
+    await screen.until('the click', view => view.tab?.title === '1');
   });
 
   it('stays usable while a page never finishes loading', async () => {
@@ -97,16 +164,35 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await screen.until('another tab', view => view.state!.tabs.length === 2 && view.tab?.title === 'Sign in');
   });
 
+  it('waits for a slow site without calling it stuck, and lets them go somewhere else', async () => {
+    const screen = await open('waits', '/still');
+    await run(screen, { kind: 'go', address: `${site.origin}/slow` });
+    await screen.until('loading', view => view.state!.loading);
+    const said: string[] = [];
+    for (let at = 0; at < 6; at++) { await new Promise(resolve => setTimeout(resolve, 1_000)); said.push(screen.state!.page); }
+    expect(said).toEqual(Array(6).fill('ready'));
+    // Still loading when they come back to it from another tab.
+    const [waiting] = screen.state!.tabs;
+    await run(screen, { kind: 'new-tab' });
+    await screen.until('a new tab', view => view.state!.tabs.length === 2 && !view.state!.loading);
+    await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
+    await screen.until('the slow one again', view => view.state!.activeTabId === waiting.id && view.state!.loading);
+    // In the same tab, with the page before it a step back.
+    await run(screen, { kind: 'go', address: `${site.origin}/plan` });
+    await screen.until('the other site', view => view.tab?.title === 'Plan' && view.state!.canGoBack);
+    expect(screen.state!.activeTabId).toBe(waiting.id);
+  }, 40_000);
+
   it('says when a page has stopped answering, and offers a way out', async () => {
     const screen = await open('frozen', '/still');
     await run(screen, { kind: 'new-tab', address: `${site.origin}/freeze?ms=60000` });
     await screen.until('the page', view => view.tab?.title === 'Freeze' && !view.state!.loading);
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('busy', view => view.state!.page === 'busy', 12_000);
     expect(screen.ended).toBeNull();
     await run(screen, { kind: 'reload' });
     await screen.until('a fresh page', view => view.state!.page === 'ready' && view.tab?.title === 'Freeze', 15_000);
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('busy again', view => view.state!.page === 'busy', 12_000);
     await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
     await screen.until('the other tab', view => view.state!.tabs.length === 1 && view.tab?.title === 'Still' && view.state!.page === 'ready');
@@ -154,13 +240,13 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     const screen = await open('fields', '/login');
     const shot = await captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
     expect(shot!.spots.filter(spot => spot.kind === 'field')).toHaveLength(2);
-    screen.click(100, 44);
+    await screen.click(100, 44);
     screen.type('sam');
     await expect.poll(async () => (await page('fields')).locator('#email').inputValue()).toBe('sam');
     const all = { code: 'KeyA', keyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2 };
     screen.press('a', all);
     await expect.poll(() => copyFromBrowser(screen.id, screen.key, screen.state!.activeTabId!, false)).toEqual({ text: 'sam' });
-    screen.click(100, 100);
+    await screen.click(100, 100);
     screen.type('hunter2');
     screen.press('a', all);
     await expect.poll(async () => (await page('fields')).locator('#password').inputValue()).toBe('hunter2');
@@ -169,17 +255,20 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
 
   it('offers a dropdown\'s choices, which no picture of the page has', async () => {
     const screen = await open('lists', '/plan');
-    const at = [screen.id, screen.key, screen.state!.activeTabId!, 100, 44] as const;
-    const shot = await captureBrowserView(screen.id, screen.key, at[2]);
+    const listAt = (x: number, y: number) => openBrowserList(screen.id, screen.key, screen.at(x, y));
+    const shot = await captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
     expect(shot!.spots).toEqual([{ kind: 'list', x: 24, y: 24, width: 260, height: 40 }]);
-    expect(await openBrowserList(...at)).toEqual({ selected: 0, options: [
+    const list = await listAt(100, 44);
+    expect(list).toEqual({ id: expect.any(String), selected: 0, options: [
       { index: 0, label: 'Design', group: null, disabled: false },
       { index: 1, label: 'Research', group: 'Far away', disabled: false },
       { index: 2, label: 'Sales', group: 'Far away', disabled: true },
     ] });
-    await chooseBrowserOption(...at, 1);
+    // The very one they opened, wherever the page has moved it.
+    await (await page('lists')).evaluate(() => { document.body.style.paddingTop = '300px'; });
+    await chooseBrowserOption(screen.id, screen.key, list!.id, 1);
     await screen.until('the choice', view => view.tab?.title === 'Chose Research');
-    await openBrowserList(at[0], at[1], at[2], 100, 300).then(list => expect(list).toBeNull());
+    expect(await listAt(100, 44)).toBeNull();
   });
 
   it('gives an agent a desktop page, and gives the person their size back', async () => {
@@ -196,7 +285,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
       expect(seen).toBeGreaterThanOrEqual(1200);
       expect(browserControl('sizes')).toMatchObject({ state: 'agent', name: 'Planning' });
     } finally { vi.restoreAllMocks(); }
-    expect(screen.click(100, 44)).toBe(true);
+    expect(await screen.click(100, 44)).toBe(true);
     await expect.poll(width).toBe(390);
     resizeBrowserView(screen.id, screen.key, { width: 430, height: 700, scale: 2 });
     await expect.poll(width).toBe(430);
@@ -204,7 +293,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
 
   it('opens, picks and closes tabs, and always leaves one', async () => {
     const screen = await open('tabs', '/popup');
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('the popup', view => view.state!.tabs.length === 2);
     const popup = screen.state!.tabs.find(tab => tab.url.endsWith('/still'))?.id ?? screen.state!.tabs[1].id;
     await run(screen, { kind: 'select-tab', tabId: popup });
@@ -220,15 +309,16 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
       const shot = captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
       // At once, and once the picture has begun.
       if (click % 2) await new Promise(resolve => setTimeout(resolve, 25));
-      screen.click(100, 44);
+      await screen.click(100, 44);
       await shot;
       await screen.until(`click ${click}`, view => view.tab?.title === String(click));
     }
     // And when the picture is asked for right behind it.
     resizeBrowserView(screen.id, screen.key, { width: 1600, height: 1100, scale: 3 });
     await captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
+    await screen.until('its new size', view => view.frames.at(-1)?.width === 1600);
     for (let click = 6; click <= 12; click++) {
-      screen.click(100, 44);
+      await screen.click(100, 44);
       await captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
       await screen.until(`click ${click}`, view => view.tab?.title === String(click));
     }
@@ -241,7 +331,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     for (let i = 1; i <= 10; i++) {
       await go(screen, `/clicks?again=${i}`);
       const shot = captureBrowserView(screen.id, screen.key, screen.state!.activeTabId!);
-      screen.click(100, 44);
+      await screen.click(100, 44);
       await shot;
       await screen.until(`the click on page ${i}`, view => view.tab?.title === '1');
     }
@@ -253,15 +343,15 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     const wrong: string[] = [];
     for (let i = 0; i < 12; i++) {
       await go(screen, `/login?again=${i}`);
-      screen.click(100, 44);
+      await screen.click(100, 44);
       screen.type('sam');
-      screen.click(100, 100);
+      await screen.click(100, 100);
       screen.type('hunter2');
       const typed = async () => (await page('order')).evaluate(() => [...document.querySelectorAll('input')].map(field => field.value).join(' '));
       await expect.poll(async () => (await typed()).length).toBe(11);
       if (await typed() !== 'sam hunter2') wrong.push(await typed());
       // Copying right after a click and a select all copies that, not what was there before.
-      screen.click(100, 44);
+      await screen.click(100, 44);
       screen.press('a', { code: 'KeyA', keyCode: 65, modifiers: process.platform === 'darwin' ? 4 : 2 });
       const { text } = await copyFromBrowser(screen.id, screen.key, screen.state!.activeTabId!, false);
       if (text !== 'sam') wrong.push(`copied "${text}"`);
@@ -283,7 +373,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
       // A sign-in popup closes itself when it's done.
       async () => (await page('opened')).evaluate(() => window.close()).catch(() => {}),
     ]) {
-      screen.click(100, 44);
+      await screen.click(100, 44);
       await screen.until('the popup in front', view => view.state!.tabs.length === 4 && view.tab?.title === 'Still');
       await close();
       await screen.until('where it came from', view => view.state!.tabs.length === 3 && view.state!.activeTabId === from);
@@ -303,17 +393,17 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     expect(screen.tab?.title).toBe('Touched');
     const from = screen.state!.activeTabId;
     // What the person picks from a dropdown does count.
-    await chooseBrowserOption(screen.id, screen.key, from!, 100, 140, 1);
+    await chooseBrowserOption(screen.id, screen.key, (await openBrowserList(screen.id, screen.key, screen.at(100, 140)))!.id, 1);
     await screen.until('what they picked', view => view.tab?.title === 'Still' && view.state!.activeTabId !== from);
     await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
     await screen.until('where the dropdown was', view => view.state!.activeTabId === from);
     // Nothing says which page a link like this came from, and it's still what they clicked.
-    screen.click(60, 44);
+    await screen.click(60, 44);
     await screen.until('the link\'s page', view => view.tab?.title === 'Sign in');
     await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
     await screen.until('where the link was', view => view.state!.activeTabId === from);
     // However long the site takes, and wherever the page they were on goes meanwhile.
-    screen.click(60, 84);
+    await screen.click(60, 84);
     await new Promise(resolve => setTimeout(resolve, 5_500));
     expect(screen.tab?.url).toBe(`${site.origin}/still?after`);
     site.release();
@@ -322,12 +412,12 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
 
   it('shows a page another page writes, not a new tab', async () => {
     const screen = await open('written', '/writes');
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('what it wrote', view => view.state!.tabs.length === 2 && view.tab?.title === 'Receipt');
     expect(screen.tab!.blank).toBe(false);
     await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
     await screen.until('the page that wrote it', view => view.tab?.title === 'Writes');
-    screen.click(100, 100);
+    await screen.click(100, 100);
     await screen.until('one with no title either', view => view.state!.tabs.length === 2 && view.tab?.title === '' && view.tab.blank === false);
     // A tab the person asks for is a new one, however soon after a click.
     await run(screen, { kind: 'new-tab' });
@@ -337,7 +427,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
   it('keeps someone where they are when they open a link behind', async () => {
     const screen = await open('behind', '/');
     const at = await (await page('behind')).locator('a').boundingBox();
-    const mouse = { kind: 'mouse' as const, x: Math.round(at!.x + 10), y: Math.round(at!.y + 10), button: 'left' as const, clicks: 1, modifiers: process.platform === 'darwin' ? 4 : 2 };
+    const mouse = { kind: 'mouse' as const, ...screen.at(Math.round(at!.x + 10), Math.round(at!.y + 10)), button: 'left' as const, clicks: 1, modifiers: process.platform === 'darwin' ? 4 : 2 };
     screen.send({ ...mouse, action: 'down' }, { ...mouse, action: 'up' });
     await screen.until('the tab behind', view => view.state!.tabs.length === 2 && view.state!.tabs.some(tab => tab.title === 'Sign in'));
     await new Promise(resolve => setTimeout(resolve, 300));
@@ -345,8 +435,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
   });
 
   /** Send files the way a screen does, in pieces. */
-  async function send(screen: TestScreen, ...files: Array<[name: string, body: string]>): Promise<string> {
-    const batch = randomUUID();
+  async function send(screen: TestScreen, { batch }: { batch: string }, ...files: Array<[name: string, body: string]>): Promise<string> {
     for (const [index, [name, body]] of files.entries()) {
       for (let offset = 0; offset < body.length; offset += 4) {
         await uploadToBrowser(screen.id, screen.key, { batch, index, name, offset, data: Buffer.from(body.slice(offset, offset + 4)).toString('base64') });
@@ -357,23 +446,23 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
 
   it('gives the page files from the person\'s own device', async () => {
     const screen = await open('files', '/attach');
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('the page to ask', view => view.state?.chooser != null);
     expect(screen.state!.chooser).toMatchObject({ multiple: false, accept: '.pdf,text/plain', folder: false, site: new URL(site.origin).host });
-    await run(screen, { kind: 'choose-files', chooser: screen.state!.chooser!.id, batch: await send(screen, ['Ada\'s plan.txt', 'Review by Thursday']) });
+    await run(screen, { kind: 'choose-files', chooser: screen.state!.chooser!.id, batch: await send(screen, { batch: randomUUID() }, ['Ada\'s plan.txt', 'Review by Thursday']) });
     await screen.until('the file', view => view.tab?.title === 'Got Ada\'s plan.txt 18 Review by Thursday' && view.state!.chooser === null);
-    screen.click(100, 100);
+    await screen.click(100, 100);
     await screen.until('several', view => view.state?.chooser?.multiple === true);
-    await run(screen, { kind: 'choose-files', chooser: screen.state!.chooser!.id, batch: await send(screen, ['a.png', 'one'], ['a.png', 'two']) });
+    await run(screen, { kind: 'choose-files', chooser: screen.state!.chooser!.id, batch: await send(screen, { batch: randomUUID() }, ['a.png', 'one'], ['a.png', 'two']) });
     await screen.until('both, under one name', view => view.tab?.title === 'Got a.png 3 one|a.png 3 two');
     // Someone who changes their mind can ask again.
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('the page to ask again', view => view.state?.chooser != null);
     const { id } = screen.state!.chooser!;
     await run(screen, { kind: 'choose-files', chooser: id, batch: null });
     await screen.until('nothing asked', view => view.state!.chooser === null);
-    await expect(run(screen, { kind: 'choose-files', chooser: id, batch: await send(screen, ['late.txt', 'late']) })).rejects.toThrow('isn\'t asking');
-    screen.click(100, 156);
+    await expect(run(screen, { kind: 'choose-files', chooser: id, batch: await send(screen, { batch: randomUUID() }, ['late.txt', 'late']) })).rejects.toThrow('isn\'t asking');
+    await screen.click(100, 156);
     await screen.until('a folder', view => view.state?.chooser?.folder === true);
     await go(screen, '/still');
     expect(screen.state!.chooser).toBeNull();
@@ -381,9 +470,9 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
 
   it('gives the page a file of any size', async () => {
     const screen = await open('big', '/attach');
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('the page to ask', view => view.state?.chooser != null);
-    const batch = await send(screen, ['film.txt', 'Opening']);
+    const batch = await send(screen, { batch: randomUUID() }, ['film.txt', 'Opening']);
     // Longer on disk without sending it all, past the 50 MB that fits through the browser's own connection.
     const [file] = await uploadedFiles(batch);
     fs.truncateSync(file, 60 * 1024 * 1024);
@@ -393,20 +482,62 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
 
   it('drops files where they were let go', async () => {
     const screen = await open('dropped', '/attach');
-    await run(screen, { kind: 'drop-files', batch: await send(screen, ['notes.txt', 'All good']), x: 200, y: 280 });
+    const drop = async (meanwhile?: () => Promise<unknown>) => {
+      const batch = randomUUID();
+      await run(screen, { kind: 'hold-drop', batch, ...screen.at(200, 280) });
+      await send(screen, { batch }, ['notes.txt', 'All good']);
+      await meanwhile?.();
+      return run(screen, { kind: 'drop-files', batch });
+    };
+    await drop();
     await screen.until('the file', view => view.tab?.title === 'Got notes.txt 8 All good');
+    // They read on while a big one is sent.
+    await drop(async () => (await page('dropped')).evaluate(() => { document.title = 'Reading'; document.body.style.paddingTop = '2000px'; }));
+    await screen.until('the file where it was dropped', view => view.tab?.title === 'Got notes.txt 8 All good');
+    // Another page has a place for files at the same spot, and these weren't for it.
+    await expect(drop(() => go(screen, '/attach?another'))).rejects.toThrow('Drop them again');
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(await (await page('dropped')).title()).toBe('Attach');
+  });
+
+  it('gets files to where they were dropped while the person looks elsewhere', async () => {
+    const screen = await open('away', '/attach');
+    const [attach] = screen.state!.tabs;
+    const got = 'Got notes.txt 8 All good';
+    const hold = async (view: TestScreen) => {
+      const batch = randomUUID();
+      await run(view, { kind: 'hold-drop', batch, ...view.at(200, 280) });
+      await send(view, { batch }, ['notes.txt', 'All good']);
+      return batch;
+    };
+    const first = await hold(screen);
+    await run(screen, { kind: 'new-tab', address: `${site.origin}/still` });
+    await screen.until('the other tab', view => view.tab?.title === 'Still');
+    await run(screen, { kind: 'drop-files', batch: first });
+    await screen.until('the file, behind it', view => view.state!.tabs.find(({ id }) => id === attach.id)?.title === got);
+    await run(screen, { kind: 'select-tab', tabId: attach.id });
+    await run(screen, { kind: 'reload' });
+    await screen.until('the page again', view => view.tab?.title === 'Attach' && view.frames.at(-1)?.tabId === attach.id);
+    // A phone drops its connection a few seconds after they go to another app.
+    const second = await hold(screen);
+    await screen.leave();
+    const back = await open('away');
+    await run(back, { kind: 'drop-files', batch: second });
+    await back.until('the file, after coming back', view => view.tab?.title === got);
+    // Let go just as the page changed: they hear at once, not after sending it all.
+    await expect(run(back, { kind: 'hold-drop', batch: randomUUID(), x: 200, y: 280, on: { tabId: attach.id, width: 411, height: 700 } })).rejects.toThrow('Drop them again');
   });
 
   it('shows how far a download is, and stops one', async () => {
     const screen = await open('downloads', '/export');
     const file = () => screen.state!.downloads[0];
-    screen.click(60, 44);
+    await screen.click(60, 44);
     await screen.until('half of it', () => file()?.received >= 200_000);
     expect(file()).toMatchObject({ name: 'export.bin', state: 'running', total: 400_000, mine: true, fileName: null, site: new URL(site.origin).host });
     site.release();
     await screen.until('all of it', () => file().state === 'done');
     expect(fs.statSync(attachmentPath(file().fileName!)).size).toBe(400_000);
-    screen.click(60, 44);
+    await screen.click(60, 44);
     await screen.until('another', view => view.state!.downloads.length === 2 && file().received > 0);
     await run(screen, { kind: 'cancel-download', id: file().id });
     await screen.until('it to stop', () => file().state === 'canceled');
@@ -417,7 +548,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
   it('plays a page on the screen it is used from, and nowhere else', async () => {
     const screen = await open('sound', '/tone', { sound: 'on' });
     const other = await open('sound', undefined, { sound: 'on' });
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('the tone', view => view.sounds.length > 3 && view.state!.playing);
     const [first] = screen.sounds;
     expect(first.channels).toBe(2);
@@ -442,14 +573,14 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await screen.until('more of it', view => view.sounds.length > 3);
     await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
     await screen.until('its own tab', view => view.tab?.title === 'Playing');
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('silence', view => view.tab?.title === 'Paused' && !view.state!.playing);
     // Playing again is heard again, and so is the next page.
-    screen.click(100, 44);
+    await screen.click(100, 44);
     await screen.until('the tone again', view => view.state!.playing);
     await run(screen, { kind: 'reload' });
     await screen.until('it to end', view => !view.state!.playing && view.tab?.title === 'Tone' && !view.state!.loading);
-    screen.click(100, 44);
+    await screen.click(100, 44);
     screen.sounds = [];
     await screen.until('the new page', view => view.sounds.length > 3);
     expect(screen.sounds[0].source).not.toBe(first.source);

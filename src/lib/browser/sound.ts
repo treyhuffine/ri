@@ -36,12 +36,14 @@ const QUIET_MS = 1_500;
 
 /** A page that captured itself could read what other sites show inside it. Nothing here could be shared anyway. */
 export async function closeCaptureToPages(context: BrowserContext): Promise<void> {
-  await context.addInitScript(HIDE_CAPTURE);
-  await Promise.all(context.pages().map(async page => {
+  const hidden = Promise.all([context.addInitScript(HIDE_CAPTURE), ...context.pages().map(page => (async () => {
     // Not through Playwright, which counts as a click.
     const cdp = await context.newCDPSession(page);
     await cdp.send('Runtime.evaluate', { expression: HIDE_CAPTURE }).finally(() => cdp.detach().catch(() => {}));
-  }).map(work => work.catch(() => {})));
+  })().catch(() => {}))]);
+  hidden.catch(() => {});
+  // A page that's stuck does this first if it ever comes back. Nobody waits for it.
+  await Promise.race([hidden, new Promise(resolve => setTimeout(resolve, 1_000))]);
 }
 const HIDE_CAPTURE = 'delete globalThis.MediaDevices?.prototype.getDisplayMedia';
 

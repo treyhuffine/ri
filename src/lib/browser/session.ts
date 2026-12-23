@@ -24,6 +24,7 @@ import { getConfiguredChromiumPath } from './config';
 import { findProfileBrowserPids, isProfileBrowserPid } from './profile-processes';
 import { HIDDEN_PAGE } from './sign-ins/jar';
 import { SOUND_ARGS } from './sound';
+import { holdWaitingTabs, openDevtools } from './waiting-tabs';
 import { untraced } from '@/lib/utils/untraced';
 
 /** Chromium writes the active DevTools port here inside the user-data-dir. */
@@ -37,6 +38,8 @@ const PROBE_TIMEOUT_MS = 1_500;
  * fast enough to relaunch and retry instead of hanging the action.
  */
 const CONNECT_TIMEOUT_MS = 10_000;
+/** They come together, and a browser with none from last time has nothing to wait for. */
+const REOPEN_MS = 1_500;
 
 export interface AgentBrowser {
   browser: Browser;
@@ -44,6 +47,8 @@ export interface AgentBrowser {
   page: Page;
   /** Started for this connection, rather than found running. */
   launched: boolean;
+  /** Has the tabs that were held for the connection load their sites. Call it once something is listening to them. */
+  askAgain: () => void;
 }
 
 export interface OpenOptions {
@@ -53,8 +58,8 @@ export interface OpenOptions {
   profile?: string;
   /** Explicit Chromium executable, else autodetect. */
   executablePath?: string | null;
-  /** Off only when retrying after a reopened tab is what stalled the connection. */
-  reopenTabs?: boolean;
+  /** Its tabs come back once there's a window, so none of them can keep it from being connected to. */
+  startWindowless?: boolean;
 }
 
 interface PortFile {
@@ -307,7 +312,10 @@ async function launch(opts: OpenOptions): Promise<string> {
   ];
   // Reopen the tabs from last time. This also keeps sign-ins a site ties to the
   // session, which would otherwise end each time an idle browser closes.
-  args.push(opts.reopenTabs === false ? '--no-startup-window' : '--restore-last-session');
+  args.push('--restore-last-session');
+  if (opts.startWindowless) args.push('--no-startup-window');
+  // Each new profile fetches about 25 MB of these, which one run of the tests leaves behind many times over.
+  if (process.env.VITEST) args.push('--disable-component-update');
   // Hidden, Chromium's own window is 756 by 419, which sites lay out as a phone.
   if (opts.headless) args.push('--headless=new', '--window-size=1280,960', ...SOUND_ARGS);
 
@@ -338,44 +346,52 @@ export function connectWithTimeout(endpoint: string, timeoutMs = CONNECT_TIMEOUT
   return chromium.connectOverCDP(endpoint, { timeout: timeoutMs, isLocal: true });
 }
 
+/** Connect with every tab in place, including one whose site never answers. */
+async function connect(endpoint: string): Promise<{ browser: Browser; askAgain: () => void }> {
+  const askAgain = await holdWaitingTabs(endpoint);
+  try {
+    return { browser: await connectWithTimeout(endpoint), askAgain };
+  } catch (error) {
+    askAgain();
+    throw error;
+  }
+}
+
+/** A window brings last time's tabs back with it. What it opens on is only in their way then. */
+async function reopenTabs(context: BrowserContext): Promise<void> {
+  const blank = await context.newPage();
+  const reopened = context.pages().length > 1 || (await context.waitForEvent('page', { timeout: REOPEN_MS }).catch(() => null));
+  if (reopened) await blank.close().catch(() => {});
+}
+
 /**
  * Connect to the agent browser, launching it first if none is open. This is the
  * single entry point every browser action uses. Reads and acts call it
  * transparently, so the browser just appears when the agent needs it.
  *
- * The connect is bounded and self-healing: if the endpoint probes healthy but
- * the CDP handshake stalls (an unresponsive pre-existing target, e.g. a
- * challenge iframe), the connect throws fast, we relaunch the browser clean, and
- * retry once. `launch()` kills the tracked pid and clears the port file +
- * singleton locks, so the fresh instance does not just forward to the wedged
- * one. Without this a stall was unrecoverable from inside the tool.
+ * A browser can say it's there and still not let anyone connect, because of a
+ * page in it that's stuck. Then it's started again without a window, connected
+ * to, and given its tabs back. `launch()` stops the old one first, so the new
+ * one doesn't just hand over to it.
  */
 export async function openOrConnect(opts: OpenOptions = {}): Promise<AgentBrowser> {
   const running = await getRunningEndpoint(opts.profile);
-  let launched = !running;
   const endpoint = running ?? (await launch(opts));
-  let browser: Browser;
-  try {
-    browser = await connectWithTimeout(endpoint);
-  } catch {
-    // Endpoint answered /json/version but the connect stalled (or the browser
-    // died between probe and connect). Tear it down and relaunch, then retry.
-    // A reopened tab can itself be what stalled, so this time start without them.
-    launched = true;
-    const fresh = await launch({ ...opts, reopenTabs: false });
-    try {
-      browser = await connectWithTimeout(fresh);
-    } catch {
+  const connected = await connect(endpoint).catch(() => null);
+  let browser = connected?.browser;
+  if (!browser) {
+    browser = await connectWithTimeout(await launch({ ...opts, startWindowless: true })).catch(() => {
       throw new ActionError(
         'unsupported',
         'Could not connect to the agent browser: the CDP handshake stalled twice, once against a relaunched browser.',
         'Automatic reconnection and relaunch have already been attempted. Run `ri browser doctor` to diagnose the connection. An already-open profile is supported, so do not ask the user to close it merely because it is open.',
       );
-    }
+    });
+    await reopenTabs(browser.contexts()[0]);
   }
   const context = browser.contexts()[0] ?? (await browser.newContext());
   const page = context.pages().find((open) => open.url() !== HIDDEN_PAGE) ?? (await context.newPage());
-  return { browser, context, page, launched };
+  return { browser, context, page, launched: !running || !connected, askAgain: connected?.askAgain ?? (() => {}) };
 }
 
 /**
@@ -386,19 +402,17 @@ export async function openOrConnect(opts: OpenOptions = {}): Promise<AgentBrowse
 export async function closeBrowser(profile?: string): Promise<{ closed: boolean }> {
   let closed = false;
 
-  // Bounded connect: a wedged browser must fall through to the pid backstop
-  // fast, not hang the close for Playwright's 30s default.
+  // Asked directly. Playwright would first wait for every tab, and one may be why it's being closed.
   const endpoint = await getRunningEndpoint(profile);
   if (endpoint) {
     try {
-      const browser = await connectWithTimeout(endpoint);
-      // Playwright's own close only disconnects from a browser it didn't start. Asked
-      // to quit, the browser saves its cookies and its open tabs before it goes.
-      void browser.newBrowserCDPSession().then((cdp) => cdp.send('Browser.close')).catch(() => {});
+      const browser = await openDevtools(endpoint);
+      // Asked to quit, the browser saves its cookies and its open tabs before it goes.
+      void browser.send('Browser.close').catch(() => {});
       const pid = readPid(profile);
       const until = Date.now() + QUIT_MS;
       while (pid && pidAlive(pid) && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
-      await browser.close();
+      browser.close();
       closed = true;
     } catch {
       // fall through to the pid backstop

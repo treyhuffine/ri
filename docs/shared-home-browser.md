@@ -36,9 +36,9 @@ A team has no Browser. A browser holds one person's sign-ins.
 One record per profile, in the Home's memory. The Home owns every agent browser while it runs, and the CLI goes through it (`src/cli/lib/browser-dispatch.ts`), so there are no leases to renew and nothing on disk to clean up after a crash.
 
 - Nobody using it: the person's clicks and keys just work. There's no mode to turn on first.
-- An agent using it, or thinking between two steps (45 seconds): the person watches. **Take over** ends the running step at its next safe point, never in the middle of an action. A batch stops between its steps and says which ones ran. A step that doesn't end within 12 seconds, like one on a frozen page, is left behind: its chat is told, and whatever is left of it can't type or click on the page any more. A step nobody takes over from gets ten minutes, since a script may do a big job, and ends at once when its chat is stopped.
+- An agent using it, or thinking between two steps (45 seconds): the person watches. **Take over** ends the running step at its next safe point, never in the middle of an action. A batch stops between its steps and says which ones ran. A script can't be stopped halfway, so the page is theirs once it has ended, not while it still runs. A step that doesn't end within 12 seconds, like one on a frozen page, is left behind: its chat is told, and whatever is left of it can't type or click on the page any more. A step nobody takes over from gets ten minutes, since a script may do a big job, and ends at once when its chat is stopped.
 - The person took over: agents can't act, and can't read either, since a sign-in is on the page. The refusal says not to retry and that a message will come. It ends when they hand it back, write to that agent, or stop for three minutes. A message that was already waiting in the queue doesn't count, since they wrote it before they took over.
-- An agent asked for them (`browser_open` with a `reason`): a card in its chat opens the page. Doing what it asked counts as taking over. Stopping for three minutes isn't finishing, so the request stays open.
+- An agent asked for them (`browser_open` with a `reason`): a card in its chat opens the page. Doing what it asked counts as taking over. Stopping for three minutes isn't finishing, so the request stays open. Several chats can ask in one browser. The newest shows, and answering it brings back the one before, so nobody waits for an answer that can't come. Writing to one of them hands it the page and settles only its own, and archiving a chat drops what it asked for.
 
 Handing back starts a turn in the chat that asked, or that was refused, with a note to read the page again. Without it an agent that ended its turn would never carry on.
 
@@ -54,19 +54,29 @@ A tab the person's own click opened (within five seconds, on the page in front) 
 
 What the person downloads is kept, and isn't reported to the agent as its own.
 
+## A tab that won't open
+
+A browser starts with last time's tabs, and one of those sites may not answer: a VPN that's off, a server that's down. Playwright connects only once every tab has shown its first page, so that one site used to keep a person out of all of them until Ri gave up and started the browser again. A tab that hasn't shown anything within two seconds is now given an empty page at its own address, which keeps its place and its Back and Forward history, and asks its site again once the connection is made (`waiting-tabs.ts`).
+
+A page that's stuck for good can still block the connection. Then the browser starts again without a window, is connected to, and gets its tabs back after that.
+
+While a tab waits for a site it can't answer Ri either. That's loading, not a page that stopped responding (`waiting` in `runtime.ts`).
+
 ## Pictures
 
 Two kinds. While things move, Chromium's screencast sends JPEGs at CSS resolution, about 17 a second. Once the page has been still for a third of a second, the view asks for one at the screen's own resolution. That's what makes text readable, and it costs nothing while nothing changes.
 
 - The screen acknowledges what it has drawn. One to three pictures are on their way at a time, by the round trip, and a newer one replaces one that's still waiting. A slow phone skips pictures and never holds anyone else up.
 - Only the parts that changed are replaced, so typing a letter doesn't blur the rest of the page. A blinking caret is remembered and doesn't keep asking for sharp pictures.
-- Chromium enlarges the page while it takes a sharp picture. Pictures from meanwhile are dropped, only one is taken at a time, and the size is set again afterwards. Two at once used to leave the page at the wrong size. A click would land somewhere else too, so clicks wait for the picture, a picture waits for a click already on its way and for an agent's step, and a step waits for a picture. The picture arrives before the page is back to its size, and a busy page is handed its clicks first, so the size is set and the page asked something: its answer means it's back.
+- Chromium enlarges the page while it takes a sharp picture. Pictures from meanwhile are dropped, only one is taken at a time, and the size is set again afterwards. Two at once used to leave the page at the wrong size. A click would land somewhere else too, so clicks wait for the picture, a picture waits for a click already on its way and for an agent's step, and a step waits for a picture. The picture arrives before the page is back to its size, and a busy page is handed its clicks first, so the size is set and the page asked to say when it has drawn itself twice: then it's back, and the next picture isn't of the enlarged one.
 - Chromium's own bars resize the window now and then, mostly just after it starts. A picture of the wrong size is dropped and another one asked for, or the view would keep showing an older page until something moved.
-- The page is laid out for the screen last used. An agent that needs a desktop's page gets it back before its next step, and a small screen then shows it scaled down.
+- The page is laid out for the screen last used, but never changes size under a click: the button they pressed would move before the click arrived. An agent that needs a desktop's page gets it back before its next step, and a small screen then shows it scaled down.
 
 Pictures are never written anywhere: not the transcript, the database or the audit log.
 
 ## Input
+
+**Everything names what it was meant for.** What they saw and what's there now can differ by the time a click arrives, so a click carries the tab and the width of the picture it was made on, an answer the box it answers, a choice its list, a file the element it was dropped on (while it's sent they can look at another tab, or leave Ri and come back), a sign-in the site on its button, and a hand back the request it's for. If something else has taken its place, nothing happens. Pressing again is easy, and undoing the wrong press may not be. The width is enough, since that's what a page is laid out by.
 
 Input is sent in order and not waited for. Waiting for each key was why typing fell behind on a slow page. The one exception is a key after a click: on a page that just loaded Chromium passes keys on before clicks, so a password would go into the field above. Keys wait until the page has taken the click, for half a second at most. Copying and the toolbar wait for the last key or click the same way.
 
@@ -74,12 +84,12 @@ Input is sent in order and not waited for. Waiting for each key was why typing f
 - An on-screen keyboard has no keys to send. A field that's there but not seen holds a few characters, and what changes in it is read back as text and backspaces.
 - iOS opens its keyboard only during a tap, so the view has to know beforehand that a field is there. The sharp picture comes with a list of fields, dropdowns and links, which also sets the pointer. A page that never stops moving never gets a sharp picture, so there the list is read on its own every second.
 - Chromium draws a dropdown's list outside the page, so no picture has it. The view shows its own.
-- A box the page opened (`confirm`, `prompt`) is answered in the view. Until it is, the page answers nothing else, so everything that would wait on the page checks for one first.
+- A box the page opened (`confirm`, `prompt`) is answered in the view. One that opens right after another ignores the first half second, or a double click would answer both. Until it is, the page answers nothing else, so everything that would wait on the page checks for one first.
 - A frozen page can't be reloaded, only replaced. **Reload** opens the address in a new tab in its place.
 
 ## Where they've been
 
-`ri-history.json` beside each profile holds its last 500 pages, never an address with a name and password in it. Tabs aren't there: Chromium reopens its own with their Back history (`--restore-last-session`), and the desktop app keeps its own. **Clear browsing history** forgets the pages and leaves sign-ins and open tabs. The desktop app adds to the person's list and reads it, so it's one list on every device.
+`ri-history.json` beside each profile holds its last 500 pages, never an address with a name and password in it. Tabs aren't there: Chromium reopens its own with their Back history (`--restore-last-session`), and the desktop app keeps its own. **Clear browsing history** forgets the pages and leaves sign-ins and open tabs. The desktop app forgets its own list first, so it can't hand the Home back what was just cleared. The desktop app adds to the person's list and reads it, so it's one list on every device.
 
 ## Files, downloads and sound
 
@@ -99,6 +109,7 @@ A page on the Home can't see the person's device, so these three are carried for
 - **Keys.** A page gets its keys first, apart from the few that are the browser's in any browser (`browser-keys.ts`).
 - **Asking.** A site's request for the camera, microphone or clipboard, a server's password box and a link to another app are asked in Ri, over the page. A yes lasts until they take it back under More. A no lasts for that page. Location and site notifications are off.
 - **Downloads** go to the computer's Downloads folder, marked as coming from the web, so the system checks them like any browser's. Quitting Ri, or updating the app, asks first while one is running, and a stopped one leaves no half file behind.
+- **Unsaved work.** Quitting, updating the app and connecting to another Home close every page, so Ri first asks the pages they've used whether they hold changes, the way a browser does when a tab is closed. **Keep open** brings that tab to the front.
 - **Not in Electron:** passkeys and Touch ID, password managers and other extensions, and `window.prompt`.
 
 A Home older than the app, or an app older than the Home, has the pictures. `hasNativeBrowser` asks the bridge, never the version.
@@ -119,7 +130,7 @@ The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its own
 
 **Reading a site's storage** means being on that site. One hidden page per browser does it, with every request answered empty, so the site never sees a visit and none of its code runs.
 
-**How often.** The desktop app says so a second and a half after a change. The Home looks every 5 seconds while a desktop is listening or an agent shares, else once a minute.
+**How often.** The desktop app says so a second and a half after a change, and once more before it quits, for three seconds at most, with what it already knows first, so signing out and quitting right away still signs them out everywhere. The Home looks every 5 seconds while a desktop is listening or an agent shares, else once a minute.
 
 ### Use my sign-in
 
@@ -128,6 +139,10 @@ An agent that asks for a sign-in usually asks for one the person already has. If
 ### What can still ask again
 
 A few sites tie a session to a device, a browser or an address, and may want a sign-in on each. An old Chromium without hidden targets shares only cookies.
+
+## The notice
+
+One line says who has the page and what to do about it. While they're only watching it floats over the page, so the page keeps its size as an agent comes and goes. Once the page is theirs to use, because an agent asked for them or they took over, it gets a row of its own below the page, where it can't cover the button they need. A phone always has the row.
 
 ## Links from other apps
 

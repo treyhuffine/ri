@@ -49,7 +49,7 @@ export function useNativeBrowser({ onAddress, onError }: { onAddress: () => void
   const run = useCallback(async (command: BrowserViewCommand) => {
     try {
       // Where they've been is the same list on every device, so the Home keeps it.
-      if (command.kind === 'clear-history') { await browserTRPCClient.browserView.clearHistory.mutate({}); return await act({ type: 'run', command: { kind: 'clear-downloads' } }) === true; }
+      if (command.kind === 'clear-history') { const done = await act({ type: 'run', command }); await browserTRPCClient.browserView.clearHistory.mutate({}); return done === true; }
       return await act({ type: 'run', command }) === true;
     } catch (cause) { latest.current.onError(apiErrorText(cause)); return false; }
   }, [act]);

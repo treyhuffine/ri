@@ -1,6 +1,6 @@
 'use client';
 
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Button, type ButtonSize } from '@/components/system/button';
 import { apiErrorText } from '@/lib/api/client';
@@ -15,10 +15,18 @@ const LOOK_AGAIN_MS = 10_000;
  * than the page it asked about. Null where they aren't signed in themselves.
  */
 export function useMySignIn(eventId: string | null, size?: ButtonSize): React.ReactNode {
-  const { data } = useQuery(trpc.browserView.lendable.queryOptions({ eventId: eventId ?? '' }, {
+  const client = useQueryClient();
+  const lendable = trpc.browserView.lendable.queryOptions({ eventId: eventId ?? '' }, {
     enabled: !!eventId, retry: false, refetchInterval: query => (query.state.data?.site ? false : LOOK_AGAIN_MS),
+  });
+  const { data } = useQuery(lendable);
+  const lend = useMutation(trpc.browserView.lend.mutationOptions({
+    onError: error => {
+      toast.error(apiErrorText(error));
+      // What it said may not be so any more.
+      void client.invalidateQueries({ queryKey: lendable.queryKey });
+    },
   }));
-  const lend = useMutation(trpc.browserView.lend.mutationOptions({ onError: error => { toast.error(apiErrorText(error)); } }));
   if (!eventId || !data?.site) return null;
-  return <Button variant="primary" size={size} className="min-w-0" disabled={lend.isPending || lend.isSuccess} onClick={() => lend.mutate({ eventId })}><span className="truncate">Use my {data.site} sign-in</span></Button>;
+  return <Button variant="primary" size={size} className="min-w-0" disabled={lend.isPending || lend.isSuccess} onClick={() => lend.mutate({ eventId, site: data.site! })}><span className="truncate">Use my {data.site} sign-in</span></Button>;
 }

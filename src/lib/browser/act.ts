@@ -23,7 +23,7 @@ import type { Locator, Page } from 'playwright-core';
 import { attachmentPath } from '@/lib/attachments/save';
 import type { Attachment } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
-import { untilTaken, type AgentTurn } from './control';
+import { untilOver, untilTaken, type AgentTurn } from './control';
 import { detectBlocked, settleInterstitial, type BlockedSignal, type Mark } from './read';
 import {
   drainNewDownloads,
@@ -345,7 +345,8 @@ async function runEvaluateStep(
   await guard.arm();
   try {
     stopIfOver(opts.turn);
-    return { guard, value: await untilTaken(opts.turn, runScript(page, input.fn), 'The script had started, and may have run.') };
+    // A script goes on clicking and typing whoever has the page, so they get it once it's done.
+    return { guard, value: await untilOver(opts.turn, runScript(page, input.fn)) };
   } catch (err) {
     await guard.disarm();
     opts.onEvaluate?.({
@@ -354,6 +355,7 @@ async function runEvaluateStep(
       requests: guard.report(),
       error: err instanceof Error ? err.message : String(err),
     });
+    if (opts.turn?.signal.aborted) throw opts.turn.stopped('The script had started, and didn\'t get to its end.');
     throw err;
   }
 }

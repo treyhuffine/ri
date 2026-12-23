@@ -80,13 +80,16 @@ describe.skipIf(!RUN)('letting an agent use their sign-in', () => {
     const ask = (host: string, tabId: string | null) => showBrowserRequest(chat, { profile: agent, workspaceId: agent.slice(3), reason: 'Sign in to Northwind', site: host, tabId })!;
     const request = ask('app.northwind.example', await targetIdOf(theirs, await getActivePage(theirs)));
     expect(await lendableSite(request)).toBeNull();
-    await expect(lendToRequest(request)).rejects.toThrow('You aren\'t signed in to app.northwind.example');
+    await expect(lendToRequest(request, 'app.northwind.example')).rejects.toThrow('You aren\'t signed in to app.northwind.example');
 
     expect(await at('agent', 'www.northwind.example/?in=Robin')).toBe('Robin');
     expect(await at('agent', 'www.contoso.example/?in=Robin')).toBe('Robin');
     await settleSignIns('agent');
     expect(await lendableSite(request)).toBe('northwind.example');
-    await lendToRequest(request);
+    // Only what the button said, even when their sign-in has turned out to cover more since.
+    await expect(lendToRequest(request, 'app.northwind.example')).rejects.toThrow('covers all of northwind.example');
+    expect(isLent(agent, 'http://app.northwind.example/')).toBe(false);
+    await lendToRequest(request, 'northwind.example');
     const page = await getActivePage(theirs);
     // On the page it asked about, without going there again.
     await vi.waitFor(async () => expect(await page.title()).toBe('Robin'), { timeout: 10_000 });

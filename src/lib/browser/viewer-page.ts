@@ -28,8 +28,8 @@ export const READ_SPOTS = `(() => {
 })()`;
 
 /** The dropdown at a point, through frames of the same site. */
-const LIST_AT = `const listAt = (x, y) => {
-  let doc = document;
+export const findList = (x: number, y: number) => `(() => {
+  let x = ${Number(x)}, y = ${Number(y)}, doc = document;
   for (;;) {
     let el = doc.elementFromPoint(x, y);
     while (el?.shadowRoot?.elementFromPoint(x, y) && el.shadowRoot.elementFromPoint(x, y) !== el) el = el.shadowRoot.elementFromPoint(x, y);
@@ -39,28 +39,46 @@ const LIST_AT = `const listAt = (x, y) => {
     const box = el.getBoundingClientRect();
     x -= box.left; y -= box.top; doc = inner;
   }
-};`;
+})()`;
 
-/** What a dropdown offers. Chromium draws that list outside the page, where no picture of the page has it. */
-export const readList = (x: number, y: number) => `(() => { ${LIST_AT}
-  const list = listAt(${Number(x)}, ${Number(y)});
-  if (!list) return null;
+/** What it offers. Chromium draws that list outside the page, where no picture of the page has it. */
+export const READ_LIST = `function () {
+  const list = this;
   list.focus();
   return { selected: list.selectedIndex, options: [...list.options].slice(0, 1000).map((option, index) => ({
     index, label: (option.label || option.text).slice(0, 200), group: option.parentElement?.tagName === 'OPTGROUP' ? option.parentElement.label.slice(0, 200) : null,
     disabled: option.disabled || option.parentElement?.disabled === true,
   })).filter((option, index) => !list.options[index].hidden) };
-})()`;
+}`;
 
 /** Choose one, telling the page the way a person choosing it would. */
-export const chooseFromList = (x: number, y: number, index: number) => `(() => { ${LIST_AT}
-  const list = listAt(${Number(x)}, ${Number(y)});
-  if (!list?.options[${Number(index)}] || list.options[${Number(index)}].disabled) return false;
-  if (list.selectedIndex === ${Number(index)}) return true;
-  list.selectedIndex = ${Number(index)};
+export const CHOOSE_FROM_LIST = `function (index) {
+  const list = this;
+  if (!list.isConnected || !list.options[index] || list.options[index].disabled) return false;
+  if (list.selectedIndex === index) return true;
+  list.selectedIndex = index;
   for (const type of ['input', 'change']) list.dispatchEvent(new Event(type, { bubbles: true, composed: type === 'input' }));
   return true;
-})()`;
+}`;
+
+/** What's under files that were let go here. */
+export const findUnder = (x: number, y: number) => `document.elementFromPoint(${Number(x)}, ${Number(y)}) ?? document.documentElement`;
+
+/** Where in it that was, from its corner. */
+export const PLACE_IN = `function (x, y) {
+  const box = this.getBoundingClientRect();
+  return { x: x - box.left, y: y - box.top };
+}`;
+
+/** Where that is now. The page may have scrolled, or be another size, by the time the files are here. */
+export const PLACE_NOW = `function (x, y) {
+  if (!this.isConnected) return null;
+  let box = this.getBoundingClientRect();
+  const at = () => ({ x: Math.round(box.left + Math.min(x, box.width - 1)), y: Math.round(box.top + Math.min(y, box.height - 1)) });
+  const { x: left, y: top } = at();
+  if (left < 0 || top < 0 || left >= innerWidth || top >= innerHeight) { this.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' }); box = this.getBoundingClientRect(); }
+  return at();
+}`;
 
 /** The selected text, in a field or on the page. Never a password. */
 export const READ_SELECTION = `(() => {

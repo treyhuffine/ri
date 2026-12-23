@@ -3,7 +3,7 @@ import type { BrowserViewInput } from '@/lib/browser/viewer-contract';
 import { BACKSPACE, canWait, ClickCounter, ENTER, fit, keyInput, modifiersOf, queueInput, typed } from './page-input';
 
 const pressed = (key: string, extra: Partial<Parameters<typeof keyInput>[0]> = {}) => ({ key, code: `Key${key.toUpperCase()}`, keyCode: key.toUpperCase().charCodeAt(0), repeat: false, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, getModifierState: () => false, ...extra }) as Parameters<typeof keyInput>[0];
-const move = (x: number): BrowserViewInput => ({ kind: 'mouse', action: 'move', x, y: 0, modifiers: 0 });
+const move = (x: number): BrowserViewInput => ({ kind: 'mouse', action: 'move', x, y: 0, on: { tabId: 'tab', width: 800, height: 600 }, modifiers: 0 });
 const wheel = (dy: number, x = 5): BrowserViewInput => ({ kind: 'wheel', x, y: 5, dx: 0, dy, modifiers: 0 });
 
 describe('keys', () => {

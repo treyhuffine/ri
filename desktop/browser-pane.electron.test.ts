@@ -27,6 +27,9 @@ const PAGES: Record<string, string> = {
   '/slowly': '<title>Slowly</title><a target="_blank" href="/waits" style="position:absolute;inset:0">Open</a>',
   '/empties': '<title>Empties</title><a target="_blank" href="/file" style="position:absolute;inset:0">Download</a>',
   '/reach': '<title>Reach</title><a id="to" style="position:absolute;inset:0">A file</a><script>to.href = decodeURIComponent(location.search.slice(1))</script>',
+  '/draft': '<title>Draft</title><textarea id="note" style="position:absolute;inset:0;width:100%;height:100%" oninput="window.changed = true"></textarea><script>addEventListener("beforeunload", event => { if (window.changed) event.preventDefault() })</script>',
+  '/older': '<textarea id="note" style="position:absolute;inset:0;width:100%;height:100%" oninput="window.changed = true"></textarea><script>onbeforeunload = () => window.changed ? "Leave?" : undefined</script>',
+  '/framed': '<title>Framed</title><iframe style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe><script>document.querySelector("iframe").src = location.origin.replace("127.0.0.1", "localhost") + "/older"</script>',
   '/env': '<title>env</title><script>document.title = [typeof require, typeof window.riDesktop, /Electron|Ri\\//.test(navigator.userAgent), navigator.webdriver].join()</script>',
 };
 
@@ -112,6 +115,12 @@ it.skipIf(!enabled)('browses in real pages: tabs, sign-in popups, downloads, ask
         "CHECK goes back to where they were",
         "CHECK brings Ri the answer when a site sends the person back to it",
         "CHECK and when a link does",
+        "CHECK has nothing to ask about before they write anything",
+        "CHECK knows which pages quitting would lose something on, in a frame too",
+        "CHECK asks without closing one or losing what's in it",
+        "CHECK takes them to the one that isn't saved",
+        "CHECK forgets where they've been, and a new name for the page isn't a visit",
+        "CHECK remembers where they go next",
         "CHECK knows which download quitting would stop",
         "CHECK stops it without leaving half a file",
         "CHECK starts empty for another Home",
@@ -151,7 +160,7 @@ app.whenReady().then(async () => {
   window.showInactive();
   await window.loadURL('data:text/html,<title>Ri</title>');
   const make = () => createBrowserPane({ window: () => window, directory: path.join(${JSON.stringify(root)}, 'browser'), downloads: () => DOWNLOADS,
-    tell: event => { if (event.type === 'state') state = event.state; else if (event.type === 'address') addressed++; else shown++; }, find() {}, moved() {}, returned: url => back.push(url), visited: (url, title) => visits.push([new URL(url).pathname, title]) });
+    tell: event => { if (event.type === 'state') state = event.state; else if (event.type === 'address') addressed++; else shown++; }, find() {}, moved() {}, forget: async () => { visits = []; }, returned: url => back.push(url), visited: (url, title) => visits.push([new URL(url).pathname, title]) });
   let pane = make();
   pane.connect('home-one');
   const place = (more = {}) => pane.handle({ type: 'place', view: 'v', rect: { x: 300, y: 80, width: 600, height: 500 }, covered: false, engaged: false, ...more });
@@ -299,6 +308,38 @@ app.whenReady().then(async () => {
   await run({ kind: 'close-tab', tabId: state.activeTabId });
   while (state.tabs.length !== 1) await pause(25);
 
+  await run({ kind: 'new-tab', address: SITE + '/draft' });
+  while (front().title !== 'Draft') await pause(25);
+  const draft = state.activeTabId;
+  await click(200, 200);
+  await until('has nothing to ask about before they write anything', async () => !(await pane.unsaved()).length);
+  await send('Input.insertText', { text: 'Dear Sam' });
+  const written = page();
+  await run({ kind: 'new-tab', address: SITE + '/framed' });
+  while (front().title !== 'Framed') await pause(25);
+  await until('knows which pages quitting would lose something on, in a frame too', async () => {
+    const [, frame] = page().mainFrame.framesInSubtree;
+    if (!frame?.url.endsWith('/older')) return false;
+    // Whatever wrote in it, they've used the page.
+    await click(200, 200);
+    await frame.executeJavaScript('note.value = "Hi"; window.changed = true', true);
+    return (await pane.unsaved()).map(({ title }) => title).join() === 'Draft,Framed';
+  });
+  await until('asks without closing one or losing what\\'s in it', async () => state.tabs.length === 3 && await written.executeJavaScript('note.value') === 'Dear Sam');
+  const ups = shown;
+  pane.bringUp(draft);
+  await until('takes them to the one that isn\\'t saved', () => state.activeTabId === draft && shown === ups + 1);
+  await run({ kind: 'clear-history' });
+  await written.executeJavaScript('document.title = "Draft 2"');
+  await until('forgets where they\\'ve been, and a new name for the page isn\\'t a visit', () => front().title === 'Draft 2' && !visits.length);
+  await written.executeJavaScript('window.changed = false; history.pushState(null, "", "/draft?sent")');
+  await until('remembers where they go next', () => visits.some(([url]) => url === '/draft'));
+  await closeFront();
+  await run({ kind: 'select-tab', tabId: state.tabs.find(tab => tab.title === 'Framed').id });
+  await page().mainFrame.framesInSubtree[1].executeJavaScript('window.changed = false');
+  await closeFront();
+  await pane.handle({ type: 'take-link' });
+
   const before = fs.readdirSync(DOWNLOADS).join();
   await run({ kind: 'new-tab', address: SITE + '/endless' });
   await until('knows which download quitting would stop', () => pane.downloading().join() === 'film.bin' && state.downloads[0].received > 0);
@@ -321,6 +362,7 @@ app.whenReady().then(async () => {
   pane.connect('home-one');
   pane.holdPages(pause(200));
   await until('comes back to the same tab, with its history', () => state && front().title === 'Next page' && state.canGoBack && holder().getVisible());
+  if (!pane.keepsPages('home-one') || pane.keepsPages('home-three')) throw new Error('Wrong about which Home keeps the pages');
   pane.connect('home-three');
   await run({ kind: 'go', address: SITE });
   await until('stays in its place for the next Home', () => front().title === 'Front' && state.tabs.length === 1 && holder().getVisible());
