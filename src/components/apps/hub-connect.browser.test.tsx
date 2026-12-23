@@ -1,6 +1,7 @@
 /** Ri's own dialog lending an app the person's accounts (hub-connect.tsx), with Ri's server answers stood in. */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 beforeAll(async () => {
@@ -55,7 +56,7 @@ for (const theme of ['light', 'dark'])
   for (const width of [390, 900]) {
     it(`asks which accounts, tools and services, with the app's asks ticked, and approves exactly those (${width}px, ${theme})`, async () => {
       const page = await fixture.browser.newPage({ viewport: { width, height: 900 }, hasTouch: width < 500 });
-      page.setDefaultTimeout(3000);
+      testTimeouts(page, 3000);
       try {
         await page.goto(`${fixture.url}/?theme=${theme}`);
         await page.getByRole('button', { name: 'Choose accounts' }).click();
@@ -94,7 +95,7 @@ for (const theme of ['light', 'dark'])
 
 it('allows nothing until something is chosen', async () => {
   const page = await fixture.browser.newPage({ viewport: { width: 900, height: 900 } });
-  page.setDefaultTimeout(3000);
+  testTimeouts(page, 3000);
   try {
     await page.goto(fixture.url);
     await page.getByRole('button', { name: 'Choose accounts' }).click();

@@ -1,6 +1,7 @@
 /** The editor's action components keep their existing gutter placement. */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 beforeAll(async () => {
@@ -24,7 +25,7 @@ for (const theme of ['light', 'dark']) for (const width of [340, 900]) {
   it(`keeps heading and toggle buttons in their gutters with shared focus (${width}px, ${theme})`, async () => {
     const page = await fixture.browser.newPage({ viewport: { width, height: 800 } });
     try {
-      page.setDefaultTimeout(5000);
+      testTimeouts(page, 5000);
       await page.goto(fixture.url + (theme === 'dark' ? '/?dark' : '/'));
       const heading = page.locator('.collapsible-heading-wrapper').first();
       await heading.hover();

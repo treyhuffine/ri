@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 it('waits for consent in the picker and clears the billing choice on recheck', async () => {
   const fixture = await browserFixture(`
@@ -50,7 +51,7 @@ it('waits for consent in the picker and clears the billing choice on recheck', a
   } }]);
   try {
     const page = await fixture.browser.newPage();
-    page.setDefaultTimeout(5000);
+    testTimeouts(page, 5000);
     await page.goto(fixture.url);
     await page.getByText(/could not confirm your sign-in/).waitFor();
     const next = page.getByRole('button', { name: 'Continue', exact: true });

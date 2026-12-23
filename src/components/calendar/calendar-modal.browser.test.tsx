@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { calendarBrowserFixture } from '@/test/fixtures/calendar-browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 let fixture: Awaited<ReturnType<typeof calendarBrowserFixture>>;
 beforeAll(async () => {
@@ -17,7 +18,7 @@ for (const theme of ['light', 'dark'])
         viewport: { width, height: 844 },
         hasTouch: width === 360,
       });
-      page.setDefaultTimeout(3000);
+      testTimeouts(page, 3000);
       try {
         await page.goto(`${fixture.url}/?theme=${theme}`);
         await page.getByRole('dialog').waitFor();

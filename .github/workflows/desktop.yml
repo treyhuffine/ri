@@ -151,7 +151,9 @@ jobs:
       # three tries.
       # Intel's browser fixtures share limited CPU and memory. Keep every test,
       # with two file workers so cold compilation does not crowd out interactions.
-      - run: pnpm test --retry=2 ${{ matrix.platform == 'darwin' && matrix.arch == 'x64' && '--maxWorkers=2' || '' }}
+      # Opening one page can take 7 seconds there, so a test that opens four needs more than the
+      # usual 30 seconds.
+      - run: pnpm test --retry=2 ${{ matrix.platform == 'darwin' && '--testTimeout=90000' || '' }} ${{ matrix.platform == 'darwin' && matrix.arch == 'x64' && '--maxWorkers=2' || '' }}
       # The desktop suite's browser tests have the same short waits (a 5 s notification test timed
       # out on the Intel Mac runner).
       - run: pnpm desktop:test --retry=2
