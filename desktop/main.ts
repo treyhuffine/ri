@@ -1434,7 +1434,7 @@ async function start() {
       next: focused => { const win = findWindow(focused); if (win) void findBars.step(win, true); },
       previous: focused => { const win = findWindow(focused); if (win) void findBars.step(win, false); },
     }),
-    { label: 'View', submenu: [...historyMenuItems((direction, focused) => { if (focused !== window || !browserPane.engaged()) return false; browserPane.act(direction); return true; }), { type: 'separator' }, { label: 'Reload', accelerator: 'CmdOrCtrl+R', click: (_item, focused) => {
+    { label: 'View', submenu: [...historyMenuItems((direction, focused) => { if (focused !== window || !browserPane.engaged()) return false; browserPane.act(direction); return true; }), { type: 'separator' }, { id: 'ri-reload', label: 'Reload', accelerator: 'CmdOrCtrl+R', click: (_item, focused) => {
       if (focused === window && browserPane.engaged()) browserPane.act('reload'); else (focused as BrowserWindow | undefined)?.webContents?.reload();
     } }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Window', role: 'windowMenu', submenu: [
