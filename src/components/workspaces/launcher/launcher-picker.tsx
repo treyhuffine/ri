@@ -1,10 +1,10 @@
 'use client';
 
-import type { ComponentProps, CSSProperties, ReactElement, ReactNode } from 'react';
+import type { ComponentProps, CSSProperties, ReactElement, ReactNode, RefObject } from 'react';
 import { X } from 'lucide-react';
 import { DialogPrimitive } from '@/components/system/dialog';
 import { IconButton } from '@/components/system/icon-button';
-import { Popover, PopoverTrigger } from '@/components/system/popover';
+import { Popover, PopoverAnchor, PopoverTrigger } from '@/components/system/popover';
 import { dismissOpenSuggestions } from '@/components/chat/editor/suggestion/escape-guard';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
@@ -19,6 +19,7 @@ export function LauncherPicker({
   trigger,
   children,
   hideHeader = false,
+  anchorRef,
   ...popoverProps
 }: {
   open: boolean;
@@ -27,6 +28,8 @@ export function LauncherPicker({
   trigger: ReactElement;
   children: ReactNode;
   hideHeader?: boolean;
+  /** What the popover lines up with, when that isn't its trigger. */
+  anchorRef?: RefObject<HTMLElement | null>;
 } & Pick<ComponentProps<typeof LauncherPopoverContent>, 'align' | 'className' | 'style' | 'onOpenAutoFocus'>) {
   const touch = useTouchFirst();
   const drawer = useViewportTier() === 'phone';
@@ -49,6 +52,7 @@ export function LauncherPicker({
     return (
       <Popover open={open} onOpenChange={onOpenChange}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+        {anchorRef && <PopoverAnchor virtualRef={anchorRef as RefObject<HTMLElement>} />}
         <LauncherPopoverContent {...popoverProps} onOpenAutoFocus={onOpenAutoFocus}>{children}</LauncherPopoverContent>
       </Popover>
     );

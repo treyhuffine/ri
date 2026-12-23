@@ -61,6 +61,20 @@ for (const theme of ['light', 'dark']) for (const width of [360, 390, 900]) {
       await page.keyboard.press('Tab');await cancel.focus();
       expect(await cancel.evaluate(el => getComputedStyle(el).outlineWidth)).toBe('2px');
       expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      if (!touch) {
+        await dialog.getByRole('radio', { name: 'New chat', exact: true }).click();
+        await dialog.getByRole('button', { name: /^Model and settings:/ }).click();
+        const menu = page.locator('[data-slot="popover-content"]');
+        // The menu is wider than this window, so it hangs out evenly on both sides.
+        await expect.poll(async () => {
+          const [window, box] = [(await dialog.first().boundingBox())!, (await menu.boundingBox())!];
+          return Math.abs(window.x + window.width / 2 - (box.x + box.width / 2));
+        }).toBeLessThanOrEqual(2);
+        await expect.poll(() => menu.evaluate(el => { const box = el.getBoundingClientRect(); return getComputedStyle(el).opacity === '1' && [[0.02, 0.02], [0.98, 0.02], [0.5, 0.5], [0.02, 0.98], [0.98, 0.98]].every(([x, y]) => el.contains(document.elementFromPoint(box.left + box.width * x, box.top + box.height * y))); })).toBe(true);
+        if (process.env.RI_LAUNCHER_SCREENSHOTS) await page.screenshot({ path: `${process.env.RI_LAUNCHER_SCREENSHOTS}/send-to-chat-${theme}.png` });
+        await page.keyboard.press('Escape');
+        await expect.poll(() => menu.count()).toBe(0);
+      }
       await cancel.click();await expect.poll(() => dialog.count()).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
     } finally { await page.close(); }

@@ -435,6 +435,38 @@ it('starts a chat from the phone + sheet with touch rules', async () => {
   }
 }, 60_000);
 
+it.each([[1506, 914], [1280, 720], [800, 900]])('opens the model menu squarely under the window at %i by %i', async (width, height) => {
+  const context = await fixture.browser.newContext({ viewport: { width, height } });
+  const page = await context.newPage();
+  testTimeouts(page, 5_000);
+  try {
+    await skillRequests(page);
+    await page.goto(fixture.url);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as unknown as { openLauncher: (seed: { workspaceId: string }) => void }).openLauncher({ workspaceId: 'roast' }));
+    const chip = page.getByRole('button', { name: /Model and settings:/ });
+    await chip.click();
+    const menu = page.locator('[data-slot="popover-content"]');
+    const launch = page.getByRole('dialog', { name: 'New chat', exact: true });
+    // Polled, since the menu grows as its models load and is then placed again.
+    await expect.poll(async () => {
+      const [window, box] = [(await launch.boundingBox())!, (await menu.boundingBox())!];
+      return {
+        centered: Math.abs(window.x + window.width / 2 - (box.x + box.width / 2)) <= 1,
+        withinSides: box.x >= window.x && box.x + box.width <= window.x + window.width,
+        clearOfWindow: box.y >= window.y + window.height - 1,
+        near: box.y - (window.y + window.height) <= 8,
+        onScreen: box.y + box.height <= height,
+      };
+    }).toEqual({ centered: true, withinSides: true, clearOfWindow: true, near: true, onScreen: true });
+    await menu.getByText('Opus', { exact: true }).nth(1).waitFor();
+    if (width === 1506) await capture(page, 'model-menu');
+    await chip.click();
+    await expect.poll(() => menu.count()).toBe(0);
+    expect(await launch.count()).toBe(1);
+  } finally { await context.close(); }
+}, 60_000);
+
 it('keeps Enter-to-start and key hints on desktop', async () => {
   const context = await fixture.browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await context.newPage();
