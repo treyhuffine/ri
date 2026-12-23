@@ -1,8 +1,8 @@
 /**
  * The agent's plan: its own to-do list, as agentex reports it (`plan` events,
  * agentex 0.0.57+, with `ProviderConfig.planTools` on). Each event carries the
- * whole current list, stored as one `system` row whose content is `plan`. The
- * transcript never shows those rows: Progress above the message box does
+ * whole current list, stored as one `system` row whose content is `plan`. Progress
+ * shows the latest checklist once at the end of the conversation
  * (components/chat-ui/activity/plan-box.tsx).
  *
  * Client-safe: no agentex import, so the browser can decode stored rows.
