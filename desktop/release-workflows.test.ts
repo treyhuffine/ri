@@ -225,6 +225,21 @@ describe('desktop.yml', () => {
     for (const name of ['release.yml', 'alpha.yml', 'checks.yml']) expect(read(name)).not.toContain('RI_SKIP_BUILD_TYPES');
   });
 
+  it('hands the app its walkthroughs every file they open', () => {
+    // The companion walkthrough opens a second copy of Ri from dist.
+    expect(runs(target, 'package')).toContain('tar -cf - "${{ inputs.package }}" dist |');
+  });
+
+  it('asks for a computer again only when GitHub had none, a few times, and never for a release', () => {
+    const retry = parse(read('desktop-retry.yml')) as Workflow & { on: { workflow_run: { workflows: string[], types: string[] } }, name: string };
+    expect(retry.on).toEqual({ workflow_run: { workflows: [(desktop as unknown as { name: string }).name], types: ['completed'] } });
+    expect(retry.permissions).toEqual({ actions: 'write', checks: 'read' });
+    // A run someone cancelled ends as "cancelled", and one that lost a computer as "failure".
+    expect(retry.jobs.retry.if).toBe("github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4");
+    expect(steps(retry, 'retry').filter(step => step.uses)).toEqual([]);
+    expect(runs(retry, 'retry')).toContain('$reason == *"not acquired by Runner"*');
+  });
+
   it('can only read the repository, and leaves nothing publishing would pick up', () => {
     expect(target.permissions).toEqual({ contents: 'read' });
     expect(desktop.permissions).toEqual({ contents: 'read' });

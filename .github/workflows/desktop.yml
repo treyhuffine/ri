@@ -6,7 +6,7 @@ name: Desktop and headless runtime
 # (Actions > Desktop and headless runtime > Run workflow, or `gh workflow run
 # desktop.yml --ref <branch>`, with `-f only=linux` for some of the computers).
 # After a failure, `gh run rerun <id> --failed` repeats only the jobs that
-# failed.
+# failed. When GitHub had no Mac for one, desktop-retry.yml does that itself.
 # The release workflow calls this same suite and waits for it before publishing
 # (docs/publishing.md).
 on:
