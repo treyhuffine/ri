@@ -15,6 +15,7 @@ const ANSWER_MS = 1_000;
 
 interface Devtools {
   send: (method: string, params?: object, sessionId?: string) => Promise<Answer>;
+  /** `''` is the browser itself. */
   on: (sessionId: string, listener: (method: string, params: Answer) => void) => void;
   close: () => void;
 }
@@ -33,7 +34,7 @@ export async function openDevtools(endpoint: string): Promise<Devtools> {
   };
   socket.on('message', (data) => {
     const { id, result, error, method, params, sessionId } = JSON.parse(String(data));
-    if (id === undefined) return listeners.get(sessionId)?.(method, params);
+    if (id === undefined) return listeners.get(sessionId ?? '')?.(method, params);
     const asked = waiting.get(id);
     waiting.delete(id);
     if (error) asked?.reject(new Error(error.message));
@@ -63,26 +64,32 @@ function within<T>(work: Promise<T>, ms: number): Promise<T> {
   return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }
 
-/** Get every waiting tab out of the way. Call what it returns once connected, and they load their sites after all. */
+/**
+ * Get every waiting tab out of the way. A browser that just started may still be
+ * bringing tabs back, so this goes on until what it returns is called: once
+ * connected, when they load their sites after all.
+ */
 export async function holdWaitingTabs(endpoint: string): Promise<() => void> {
   const browser = await openDevtools(endpoint).catch(() => null);
   if (!browser) return () => {};
-  try {
-    const { targetInfos } = await within(browser.send('Target.getTargets'), ANSWER_MS);
-    const tabs = targetInfos.filter((target: { type: string }) => target.type === 'page') as Array<{ targetId: string }>;
-    const held = await Promise.all(tabs.map((tab) => holdIfWaiting(browser, tab.targetId).catch(() => null)));
-    if (!held.some(Boolean)) browser.close();
-    return () => {
-      for (const askAgain of held.splice(0)) askAgain?.();
+  const tabs = new Map<string, Promise<(() => void) | null>>();
+  let connected = false;
+  const hold = ({ targetId, type }: { targetId: string; type: string }) => {
+    if (type === 'page' && !tabs.has(targetId)) tabs.set(targetId, holdIfWaiting(browser, targetId, () => connected).catch(() => null));
+  };
+  browser.on('', (method, params) => { if (method === 'Target.targetCreated') hold(params.targetInfo); });
+  await within(browser.send('Target.setDiscoverTargets', { discover: true }), ANSWER_MS).catch(() => {});
+  await Promise.all(tabs.values());
+  return () => {
+    connected = true;
+    void Promise.all(tabs.values()).then((held) => {
+      for (const askAgain of held) askAgain?.();
       browser.close();
-    };
-  } catch {
-    browser.close();
-    return () => {};
-  }
+    });
+  };
 }
 
-async function holdIfWaiting(browser: Devtools, targetId: string): Promise<(() => void) | null> {
+async function holdIfWaiting(browser: Devtools, targetId: string, isOver: () => boolean): Promise<(() => void) | null> {
   const { sessionId } = await within(browser.send('Target.attachToTarget', { targetId, flatten: true }), ANSWER_MS);
   const send = (method: string, params?: object) => browser.send(method, params, sessionId);
   // A tab has no address of its own until its first page is there.
@@ -90,7 +97,7 @@ async function holdIfWaiting(browser: Devtools, targetId: string): Promise<(() =
     const { frameTree } = await within(send('Page.getFrameTree'), WAIT_MS);
     return frameTree.frame.url === '' || frameTree.frame.url === ':';
   };
-  for (const until = Date.now() + WAIT_MS; await isWaiting(); await pause(50)) {
+  for (const until = Date.now() + WAIT_MS; !isOver() && await isWaiting(); await pause(50)) {
     if (Date.now() < until) continue;
     const { targetInfo } = await within(send('Target.getTargetInfo', { targetId }), ANSWER_MS);
     const { currentIndex, entries } = await within(send('Page.getNavigationHistory'), ANSWER_MS);

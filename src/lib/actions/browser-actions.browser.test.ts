@@ -279,8 +279,8 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     await screen.click(60, 44);
     await new Promise(resolve => setTimeout(resolve, 300));
     later(30_000);
-    site.release();
-    await expect.poll(saved).toHaveLength(2);
+    // Again each time, since the click may not have got there yet.
+    await expect.poll(() => { site.release(); return saved(); }).toHaveLength(2);
     later(60_000);
     expect(await result('browser_act', { kind: 'evaluate', fn: 'document.title' })).toMatchObject({ downloads: [] });
     later(60_000);

@@ -4,8 +4,9 @@ import { startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { forgetSession, getSession, openPages } from './runtime';
-import { closeBrowser } from './session';
+import { closeBrowser, connectWithTimeout, getRunningEndpoint } from './session';
 import { runBrowserCommand } from './viewer-service';
+import { holdWaitingTabs, openDevtools } from './waiting-tabs';
 
 const chromium = testChromiumPath();
 
@@ -54,6 +55,24 @@ describe.skipIf(!chromium)('a browser with a tab that won\'t open', () => {
     await runBrowserCommand(screen.id, screen.key, { kind: 'forward' });
     await expect.poll(() => waiting.title()).toBe('Plan');
     await screen.leave();
+  }, 60_000);
+
+  it('isn\'t held up by a tab that came just after it looked', async () => {
+    profile = 'late';
+    const { agent } = await start();
+    await agent.browser.close();
+    forgetSession(profile);
+    const endpoint = (await getRunningEndpoint(profile))!;
+    // As when a browser is still bringing last time's tabs back.
+    const askAgain = await holdWaitingTabs(endpoint);
+    const devtools = await openDevtools(endpoint);
+    await devtools.send('Target.createTarget', { url: `${site.origin}/slow` });
+    devtools.close();
+    const browser = await connectWithTimeout(endpoint, 6_000);
+    const late = browser.contexts()[0].pages().find(page => page.url().endsWith('/slow'))!;
+    askAgain();
+    await expect.poll(() => { site.release(); return late.title(); }).toBe('Slow');
+    await browser.close();
   }, 60_000);
 
   it('starts again with its tabs when a page in it is stuck for good', async () => {

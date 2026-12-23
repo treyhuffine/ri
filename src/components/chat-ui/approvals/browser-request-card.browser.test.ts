@@ -147,7 +147,7 @@ it('offers the sign-in they already have, and is done with one press', async () 
     await mine.click();
     await page.getByText('You let it use your sign-in').waitFor();
     expect(await mine.count()).toBe(0);
-    expect(await lent()).toEqual([{ eventId: 'ask' }, { eventId: 'ask' }]);
+    expect(await lent()).toEqual([{ eventId: 'ask', site: 'northwind.example' }, { eventId: 'ask', site: 'northwind.example' }]);
     expect((await seen(page)).opened).toEqual([]);
   } finally { await page.close(); }
 }, 60_000);
