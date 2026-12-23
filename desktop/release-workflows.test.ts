@@ -226,8 +226,8 @@ describe('desktop.yml', () => {
   });
 
   it('hands the app its walkthroughs every file they open', () => {
-    // The companion walkthrough opens a second copy of Ri from dist.
-    expect(runs(target, 'package')).toContain('tar -cf - "${{ inputs.package }}" dist |');
+    // The companion and recovery walkthroughs also run the checkout's own copy of Ri.
+    expect(runs(target, 'package')).toContain('"${{ inputs.package }}" dist .next-desktop |');
   });
 
   it('asks for a computer again only when GitHub had none, a few times, and never for a release', () => {
