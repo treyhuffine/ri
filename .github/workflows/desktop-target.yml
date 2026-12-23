@@ -1,0 +1,411 @@
+name: Desktop check on one computer
+# One computer type of desktop.yml, which says when it runs. Its tests, the app
+# build and the two halves of trying the app out are separate jobs, so a slow or
+# failed one holds up as little as possible, and re-running failed jobs repeats
+# only that part. A workflow of its own, so each computer's app is tried as soon
+# as that computer has built it, not once all four have.
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      platform: { type: string, required: true }
+      arch: { type: string, required: true }
+      # Where the packaged app is after the build.
+      package: { type: string, required: true }
+      # Whether the package includes the optional local speech helper.
+      speech: { type: boolean, required: true }
+      # Why not, where it doesn't. Ri offers the other providers there (docs/desktop.md).
+      no_speech: { type: string, default: '' }
+      # Minutes for each job, for each packaged-app step and for the step that runs three.
+      timeout: { type: number, required: true }
+      smoke_minutes: { type: number, required: true }
+      smokes_minutes: { type: number, required: true }
+permissions:
+  contents: read
+env:
+  MACOSX_DEPLOYMENT_TARGET: '13.5'
+  # Every smoke starts new Homes, and each would download the 210 MB search
+  # model. The search smoke below runs it once, from a cache.
+  RI_SEARCH_MODEL_DOWNLOAD: 'off'
+jobs:
+  tests:
+    name: Tests
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          browsers: 'true'
+          save-packages: 'true'
+      - name: Verify the native target
+        env:
+          EXPECTED_PLATFORM: ${{ inputs.platform }}
+          EXPECTED_ARCH: ${{ inputs.arch }}
+        run: node -e 'const assert = require("node:assert/strict"); assert.equal(process.platform, process.env.EXPECTED_PLATFORM); assert.equal(process.arch, process.env.EXPECTED_ARCH); console.info(process.platform, process.arch, process.versions.node)'
+      - run: pnpm ts
+        # The full app type graph exceeds Node's 2 GiB default on macOS runners.
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      # Checks runs this suite on every pull request. Here the runners are two to three times
+      # slower, and each run timed out a different browser test (a 5 s wait, a 30 s test) on a
+      # different platform, which skipped every desktop step after it. A real failure fails all
+      # three tries.
+      # Intel's browser fixtures share limited CPU and memory. Keep every test,
+      # with two file workers so cold compilation does not crowd out interactions.
+      # Opening one page can take 7 seconds there, so a test that opens four needs more than the
+      # usual 30 seconds.
+      - run: pnpm test --retry=2 ${{ inputs.platform == 'darwin' && '--testTimeout=90000' || '' }} ${{ inputs.platform == 'darwin' && inputs.arch == 'x64' && '--maxWorkers=2' || '' }}
+      # The desktop suite's browser tests have the same short waits (a 5 s notification test timed
+      # out on the Intel Mac runner).
+      - run: pnpm desktop:test --retry=2
+      - name: Save local-page render checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ri-local-pages-${{ inputs.platform }}-${{ inputs.arch }}
+          path: ${{ runner.temp }}/ri-native-system/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+      - run: pnpm --filter @integrations/engine test
+
+  package:
+    name: Build the app
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - name: Verify the native target
+        env:
+          EXPECTED_PLATFORM: ${{ inputs.platform }}
+          EXPECTED_ARCH: ${{ inputs.arch }}
+        run: node -e 'const assert = require("node:assert/strict"); assert.equal(process.platform, process.env.EXPECTED_PLATFORM); assert.equal(process.arch, process.env.EXPECTED_ARCH); console.info(process.platform, process.arch, process.versions.node)'
+      - name: Install the pinned speech build tool
+        if: inputs.speech
+        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        with:
+          version: '0.10.3'
+          enable-cache: false
+      # Includes a frozen helper for each native target, but never downloads a
+      # model or starts speech inference without the user's installation choice.
+      - name: Build the speech helper
+        if: inputs.speech
+        run: pnpm speech:build
+      - name: Leave the speech helper out of this package
+        if: ${{ !inputs.speech }}
+        env:
+          NO_SPEECH: ${{ inputs.no_speech }}
+        run: echo "::notice title=No local speech on ${{ inputs.platform }}/${{ inputs.arch }}::$NO_SPEECH So this package ships without it. Ri says so in Settings and transcribes with its other providers (docs/desktop.md)."
+      - name: Verify audio decoding boundaries
+        if: inputs.speech
+        run: .electron-demo/speech-build/venv/bin/python -m unittest discover -s desktop/speech -p 'test_*.py'
+      - name: Prepare verified speech sources and native inventory
+        id: speech_materials
+        if: inputs.speech
+        run: |
+          mkdir -p release/qualification
+          .electron-demo/speech-build/venv/bin/python desktop/speech/release_materials.py fetch
+          .electron-demo/speech-build/venv/bin/python desktop/speech/release_materials.py bundle --output release/ri-speech-sources.tar.gz
+          .electron-demo/speech-build/venv/bin/python desktop/speech/release_materials.py verify-bundle release/ri-speech-sources.tar.gz > release/qualification/speech-sources.json
+          .electron-demo/speech-build/venv/bin/python desktop/speech/native_inventory.py release/speech-helper --verify > release/qualification/speech-native-inventory.json
+      - name: Build the unsigned native package
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+          RI_BUILD_MEMORY_LIMIT_GB: '16'
+          # The tests job checks the types, in 90 seconds. Here it took 28 minutes on Apple chips.
+          RI_SKIP_BUILD_TYPES: '1'
+        run: |
+          mkdir -p release/qualification
+          pnpm desktop:package ${{ inputs.speech && '--with-speech' || '' }}
+      # The runtime alone, and the app with the same runtime inside. As tar files,
+      # since an artifact on its own loses links and permissions.
+      - name: Pack them for the jobs that try them out
+        shell: bash # stops when tar fails, not only zstd
+        run: |
+          mkdir -p "$RUNNER_TEMP/ri-package"
+          tar -cf - release/ri-runtime-*/ | zstd -q -T0 -3 -o "$RUNNER_TEMP/ri-package/runtime.tar.zst"
+          tar -cf - "${{ inputs.package }}" | zstd -q -T0 -3 -o "$RUNNER_TEMP/ri-package/app.tar.zst"
+          ls -lh "$RUNNER_TEMP/ri-package"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ri-package-${{ inputs.platform }}-${{ inputs.arch }}-runtime
+          path: ${{ runner.temp }}/ri-package/runtime.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ri-package-${{ inputs.platform }}-${{ inputs.arch }}-app
+          path: ${{ runner.temp }}/ri-package/app.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && inputs.speech }}
+        with:
+          name: ri-qualification-${{ inputs.platform }}-${{ inputs.arch }}-speech
+          path: release/qualification/*.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        # Source/notice evidence only, never executable helper or app binaries.
+        # A separate publisher must review the final signed helper and pass
+        # release_materials.py verify-release with artifact-bound approval.
+        # A repository flag is not approval of these particular binary bytes.
+        if: ${{ !cancelled() && steps.speech_materials.outcome == 'success' }}
+        with:
+          name: ri-speech-source-evidence-${{ inputs.platform }}-${{ inputs.arch }}
+          path: |
+            release/ri-speech-sources.tar.gz
+            release/ri-speech-sources.tar.gz.sha256
+            release/speech-helper/native-inventory.json
+            release/speech-helper/build.json
+            desktop/speech/source-catalog.json
+            desktop/speech/NOTICES.md
+            desktop/speech/licenses/**
+          retention-days: 7
+      # Signing/notarization and public upload are separate publisher operations.
+      # This workflow never publishes an unsigned build as an eligible release.
+
+  service:
+    name: Service, recovery and updates
+    needs: package
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          browsers: 'true'
+          display: 'true'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ri-package-${{ inputs.platform }}-${{ inputs.arch }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/ri-package
+      - name: Unpack what was built
+        shell: bash # stops when zstd fails, not only tar
+        run: |
+          for file in "$RUNNER_TEMP"/ri-package/*.tar.zst; do zstd -q -d -c "$file" | tar -xpf -; done
+          rm -rf "$RUNNER_TEMP/ri-package"
+          mkdir -p release/qualification
+      - name: Select the packaged application
+        run: |
+          echo "RI_DESKTOP_PACKAGE=${{ inputs.package }}" >> "$GITHUB_ENV"
+          node -e 'const fs = require("node:fs"); const pkg = require("./package.json"); fs.appendFileSync(process.env.GITHUB_ENV, `RI_RUNTIME_PACKAGE=release/ri-runtime-${pkg.version}-${process.platform}-${process.arch}\n`)'
+      # Search by meaning's engine is native (onnxruntime). Run every local model
+      # through the package's own Node and engine build on every target. The
+      # Intel Mac has no build, and the smoke checks packaging kept none there.
+      - name: Cache the search models
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ri-search-models
+          key: search-models-${{ hashFiles('src/lib/embeddings/local/model.ts') }}
+      - name: Qualify search by meaning in the package
+        env:
+          RI_SEARCH_MODEL_FIXTURE: ${{ runner.temp }}/ri-search-models
+        run: pnpm exec tsx desktop/search-smoke.ts "$RI_RUNTIME_PACKAGE"
+      - name: Qualify headless lifecycle and crash cleanup without OS installation
+        run: pnpm exec tsx desktop/service-lifecycle-smoke.ts "$RI_RUNTIME_PACKAGE" --report release/qualification/service-direct.json
+      - name: Prepare the disposable Linux account's user service manager
+        if: runner.os == 'Linux'
+        run: |
+          test "$GITHUB_ACTIONS" = true
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          account_uid=$(id -u)
+          sudo loginctl enable-linger "$USER"
+          sudo systemctl start "user@${account_uid}.service"
+          echo "XDG_RUNTIME_DIR=/run/user/${account_uid}" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${account_uid}/bus" >> "$GITHUB_ENV"
+      - name: Qualify real login supervision on the disposable CI account
+        id: os_supervision
+        # This exact opt-in is required in addition to hosted-runner identity.
+        # The harness refuses self-hosted CI and never installs OS jobs locally.
+        env:
+          RI_SERVICE_SMOKE_SUPERVISOR: install-test-job-on-disposable-github-hosted-account
+        run: pnpm exec tsx desktop/service-lifecycle-smoke.ts "$RI_RUNTIME_PACKAGE" --os-supervisor --report release/qualification/service-native.json
+      # launchd and systemd both write the controller's output to the fixture's
+      # service.log, which a failed run keeps and the upload below collects.
+      # systemd's own lines about the unit (starts, exits, restart limits) are
+      # in the journal. `--user-unit` matches the caller's own units, so it runs
+      # as this account: under sudo it looked for root's and found nothing.
+      - name: Save the test login job's journal
+        if: failure() && steps.os_supervision.outcome == 'failure' && runner.os == 'Linux'
+        run: |
+          {
+            echo "== The test unit's journal, read as $USER"
+            journalctl --user --no-pager -o short-precise --user-unit 'app.ri.service.*' 2>&1
+            echo "== Everything $USER's processes logged in the last hour, read as root"
+            sudo journalctl --no-pager -o short-precise _UID="$(id -u)" --since '1 hour ago' -n 5000 2>&1
+          } > "$RUNNER_TEMP/ri-service-journal.log" || true
+      - name: Exercise packaged macOS recovery
+        if: runner.os == 'macOS'
+        run: pnpm exec tsx desktop/recovery-smoke.ts
+      - name: Exercise Linux recovery in a virtual display
+        if: runner.os == 'Linux'
+        run: xvfb-run --auto-servernum pnpm exec tsx desktop/recovery-smoke.ts
+      - run: pnpm exec tsx desktop/update-smoke.ts "$RI_RUNTIME_PACKAGE"
+      - name: Exercise phone manifest and private-cache boundaries
+        run: pnpm exec tsx scripts/smoke-phone-web-app.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ri-qualification-${{ inputs.platform }}-${{ inputs.arch }}-service
+          # Upload small reports and screenshots, not runtime copies or private
+          # fixture homes. Failed cleanup must not publish helper binaries. The
+          # service logs exist only when a lifecycle smoke failed, which keeps
+          # its disposable fixture for diagnosis. The fixture has no credentials.
+          path: |
+            release/qualification/*.json
+            ${{ runner.temp }}/ri-service-lifecycle-*/work/service.log
+            ${{ runner.temp }}/ri-service-lifecycle-*/work/service.log.previous
+            ${{ runner.temp }}/ri-service-journal.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  app:
+    name: The app
+    needs: package
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: ${{ inputs.timeout }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          browsers: 'true'
+          display: 'true'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ri-package-${{ inputs.platform }}-${{ inputs.arch }}-app
+          path: ${{ runner.temp }}/ri-package
+      - name: Unpack what was built
+        shell: bash # stops when zstd fails, not only tar
+        run: |
+          for file in "$RUNNER_TEMP"/ri-package/*.tar.zst; do zstd -q -d -c "$file" | tar -xpf -; done
+          rm -rf "$RUNNER_TEMP/ri-package"
+      - name: Select the packaged application
+        run: echo "RI_DESKTOP_PACKAGE=${{ inputs.package }}" >> "$GITHUB_ENV"
+      # Every packaged acceptance Home below shares one install root, where this
+      # stages the release once. Each first start then finds it in the store, as
+      # a later Home on one computer does, instead of copying it again. The
+      # recovery smoke in the service job keeps its own root, so it checks a
+      # first start from nothing.
+      - name: Stage the packaged release once for the acceptance Homes
+        timeout-minutes: ${{ inputs.smoke_minutes }}
+        run: |
+          root="$RUNNER_TEMP/ri-acceptance-install"
+          echo "RI_ACCEPTANCE_INSTALL_ROOT=$root" >> "$GITHUB_ENV"
+          RI_ACCEPTANCE_INSTALL_ROOT="$root" pnpm exec tsx desktop/stage-acceptance-release.ts
+      - name: Exercise Home selection and connected-device companion lifecycle
+        timeout-minutes: ${{ inputs.smoke_minutes }}
+        env:
+          TMPDIR: ${{ runner.temp }}/ri-acceptance
+        run: |
+          mkdir -p "$TMPDIR"
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum pnpm desktop:companion-smoke
+            xvfb-run --auto-servernum pnpm desktop:version-smoke
+          else
+            pnpm desktop:companion-smoke
+            pnpm desktop:version-smoke
+          fi
+      - name: Exercise packaged shortcuts, editor navigation and downloads
+        timeout-minutes: ${{ inputs.smoke_minutes }}
+        env:
+          TMPDIR: ${{ runner.temp }}/ri-acceptance
+        run: |
+          mkdir -p "$TMPDIR"
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum pnpm exec tsx desktop/interaction-smoke.ts
+          else
+            pnpm exec tsx desktop/interaction-smoke.ts
+          fi
+      - name: Exercise packaged endurance and recovery over three bounded cycles
+        timeout-minutes: ${{ inputs.smoke_minutes }}
+        env:
+          TMPDIR: ${{ runner.temp }}/ri-acceptance
+          RI_DESKTOP_ENDURANCE_CYCLES: '3'
+        run: |
+          mkdir -p "$TMPDIR"
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum pnpm exec tsx desktop/endurance-smoke.ts
+          else
+            pnpm exec tsx desktop/endurance-smoke.ts
+          fi
+      - name: Exercise native and remote browser OAuth on the shared service
+        timeout-minutes: ${{ inputs.smoke_minutes }}
+        env:
+          TMPDIR: ${{ runner.temp }}/ri-acceptance
+        run: |
+          mkdir -p "$TMPDIR"
+          if [ "$RUNNER_OS" = Linux ]; then
+            # A real window manager makes minimize/restore observable under Xvfb.
+            xvfb-run --auto-servernum sh -ec '
+              openbox --sm-disable >/dev/null 2>&1 &
+              manager_pid=$!
+              trap "kill $manager_pid 2>/dev/null || true" EXIT
+              pnpm exec tsx desktop/oauth-smoke.ts
+            '
+          else
+            pnpm exec tsx desktop/oauth-smoke.ts
+          fi
+      - name: Exercise packaged notification routing with mocked OS presentation
+        timeout-minutes: ${{ inputs.smoke_minutes }}
+        env:
+          TMPDIR: ${{ runner.temp }}/ri-acceptance
+        run: |
+          mkdir -p "$TMPDIR"
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run --auto-servernum pnpm exec tsx desktop/notifications-smoke.ts
+          else
+            pnpm exec tsx desktop/notifications-smoke.ts
+          fi
+      - name: Exercise menu bar, global capture, login controls and availability
+        timeout-minutes: ${{ inputs.smokes_minutes }}
+        env:
+          TMPDIR: ${{ runner.temp }}/ri-acceptance
+        run: |
+          mkdir -p "$TMPDIR"
+          if [ "$RUNNER_OS" = Linux ]; then
+            # Xvfb supplies a display, while minimization needs a window manager.
+            xvfb-run --auto-servernum sh -ec '
+              openbox --sm-disable >/dev/null 2>&1 &
+              manager_pid=$!
+              trap "kill $manager_pid 2>/dev/null || true" EXIT
+              pnpm exec tsx desktop/background-smoke.ts
+              pnpm exec tsx desktop/native-features-smoke.ts
+              pnpm exec tsx desktop/capture-smoke.ts
+            '
+          else
+            pnpm exec tsx desktop/background-smoke.ts
+            pnpm exec tsx desktop/native-features-smoke.ts
+            pnpm exec tsx desktop/capture-smoke.ts
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ri-qualification-${{ inputs.platform }}-${{ inputs.arch }}-app
+          # Small reports and screenshots, never runtime copies or fixture homes.
+          path: |
+            ${{ runner.temp }}/ri-acceptance/ri-version-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-version-smoke-*/*.png
+            ${{ runner.temp }}/ri-acceptance/ri-companion-home-*/companion-report.json
+            ${{ runner.temp }}/ri-acceptance/ri-companion-home-*/*.png
+            ${{ runner.temp }}/ri-acceptance/ri-companion-worker-*/*.png
+            ${{ runner.temp }}/ri-acceptance/ri-interaction-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-interaction-smoke-*/*.png
+            ${{ runner.temp }}/ri-acceptance/ri-oauth-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-oauth-smoke-*/*.png
+            ${{ runner.temp }}/ri-acceptance/ri-endurance-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-endurance-smoke-*/*.png
+            ${{ runner.temp }}/ri-acceptance/ri-notifications-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-notifications-smoke-*/*.png
+            ${{ runner.temp }}/ri-acceptance/ri-background-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-background-smoke-*/*.png
+            ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/*.png
+            ${{ runner.temp }}/ri-acceptance/ri-capture-smoke-*/report.json
+            ${{ runner.temp }}/ri-acceptance/ri-capture-smoke-*/*.png
+          if-no-files-found: ignore
+          retention-days: 14

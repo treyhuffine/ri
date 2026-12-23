@@ -2,8 +2,9 @@ name: Checks
 # The quick check every pull request and push to main waits on: typecheck,
 # lint, every test and the web build, on Linux, in about 10 minutes.
 # The packaged desktop app on all four platforms is the full run in
-# desktop.yml. It runs nightly, by hand, and before a release, because it takes
-# two to five hours and its failures are mostly about slow runners.
+# desktop.yml. It runs nightly, by hand, and before a release, because its
+# slowest computers take over an hour and its failures are mostly about slow
+# runners.
 on:
   pull_request:
   push:
@@ -44,13 +45,13 @@ jobs:
           RI_BUILD_MEMORY_LIMIT_GB: '14'
 
   tests:
-    name: Tests ${{ matrix.shard }}/3
+    name: Tests ${{ matrix.shard }}/5
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/setup@v3
@@ -105,9 +106,9 @@ jobs:
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Point the browser tests at the test Chromium
         run: node -e 'const fs = require("node:fs"); const file = require("playwright-core").chromium.executablePath(); if (!fs.existsSync(file)) throw new Error(`No test Chromium at ${file}`); fs.appendFileSync(process.env.GITHUB_ENV, `RI_REVIEW_CHROMIUM=${file}\n`)'
-      - run: pnpm test --shard=${{ matrix.shard }}/3
-      # The desktop and engine suites are small, so the first shard takes them.
-      - if: matrix.shard == 1
+      - run: pnpm test --shard=${{ matrix.shard }}/5
+      # The desktop and engine suites are small, so the shard with the least to do takes them.
+      - if: matrix.shard == 5
         run: pnpm desktop:test
-      - if: matrix.shard == 1
+      - if: matrix.shard == 5
         run: pnpm --filter @integrations/engine test

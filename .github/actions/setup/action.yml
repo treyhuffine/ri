@@ -1,0 +1,87 @@
+# What every job of the desktop check needs first (desktop-target.yml).
+name: Set up Ri
+description: Node, pnpm, Ri's packages, and the test browsers when a job drives one.
+inputs:
+  browsers:
+    description: Also install the test Chromium and WebKit
+    default: 'false'
+  display:
+    description: Also install a virtual display and the libraries a desktop app needs on Linux
+    default: 'false'
+  save-packages:
+    description: Save the downloaded packages for later runs. One job per computer does, since saving takes minutes on a Mac and the jobs that wait for this one would wait for that too.
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    # pnpm 11 and newer install through pnpm/setup. Node stays with setup-node,
+    # and the install runs below once the tools are in.
+    - uses: pnpm/setup@v3
+      with:
+        install: false
+        node-version-file: false
+    - uses: actions/setup-node@v4
+      with:
+        node-version: '26.5.0'
+    - name: Find the package store
+      id: store
+      shell: bash
+      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
+    - name: Restore the downloaded packages
+      if: inputs.save-packages != 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+    - name: Restore the downloaded packages, and save them afterwards
+      if: inputs.save-packages == 'true'
+      uses: actions/cache@v4
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-store-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+        restore-keys: pnpm-store-${{ runner.os }}-${{ runner.arch }}-
+    - name: Install Linux native window dependencies
+      if: inputs.display == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install --no-install-recommends -y xvfb xauth openbox libgtk-3-0 libnss3 libasound2t64
+    - name: Install Ri's packages
+      shell: bash
+      run: pnpm install --frozen-lockfile
+    # The browser tests, and the phone web app smoke, drive a real Chromium
+    # through playwright-core, and the composer's touch and menu tests WebKit
+    # too. The builds are cached for each OS, architecture and playwright-core
+    # version. Linux also needs their system libraries, which aren't cached.
+    - name: Find the test browsers' version
+      if: inputs.browsers == 'true'
+      id: playwright
+      shell: bash
+      run: echo "version=$(pnpm exec playwright-core --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+    - name: Restore the test browsers
+      if: inputs.browsers == 'true'
+      id: browser_cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.os == 'macOS' && '~/Library/Caches/ms-playwright' || '~/.cache/ms-playwright' }}
+        key: playwright-chromium-webkit-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+    - name: Install the test browsers
+      if: inputs.browsers == 'true' && steps.browser_cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: pnpm exec playwright-core install chromium webkit
+    - name: Install the test browsers' system libraries
+      if: inputs.browsers == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: pnpm exec playwright-core install-deps chromium webkit
+    # Several tests run the app frame in Chromium's sandbox, as Ri does.
+    # Ubuntu 24.04 keeps unprivileged user namespaces, which that sandbox
+    # needs, behind AppArmor. This disposable runner allows them.
+    - name: Let Chromium use its sandbox
+      if: runner.os == 'Linux'
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - name: Point the browser tests at the test Chromium
+      if: inputs.browsers == 'true'
+      shell: bash
+      run: node -e 'const fs = require("node:fs"); const file = require("playwright-core").chromium.executablePath(); if (!fs.existsSync(file)) throw new Error(`No test Chromium at ${file}`); fs.appendFileSync(process.env.GITHUB_ENV, `RI_REVIEW_CHROMIUM=${file}\n`)'

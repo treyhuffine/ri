@@ -185,6 +185,52 @@ describe('release.yml', () => {
   });
 });
 
+describe('desktop.yml', () => {
+  const target = parse(read('desktop-target.yml')) as Workflow;
+  const desktop = parse(read('desktop.yml')) as Workflow;
+
+  it('tries each app out as soon as it is built, whatever its tests say', () => {
+    expect(desktop.jobs.build.uses).toBe('./.github/workflows/desktop-target.yml');
+    expect(desktop.jobs.build.strategy!['fail-fast']).toBe(false);
+    expect(Object.fromEntries(Object.entries(target.jobs).map(([name, job]) => [name, job.needs]))).toEqual({
+      tests: undefined, package: undefined, service: 'package', app: 'package',
+    });
+  });
+
+  it('runs every packaged walkthrough once', () => {
+    const smokes = (...jobs: string[]) => jobs.flatMap(job => {
+      // Linux and Mac run the same ones, through a virtual display or not.
+      const names = steps(target, job).flatMap(step => [...new Set([...(step.run ?? '').matchAll(/([a-z-]+)-smoke\b|scripts\/smoke-([a-z-]+)/g)].map(match => match[1] ?? match[2]))]);
+      return names.map(name => `${job}: ${name}`);
+    });
+    expect(smokes('tests', 'package', 'service', 'app')).toEqual([
+      'service: search', 'service: service-lifecycle', 'service: service-lifecycle', 'service: recovery', 'service: recovery', 'service: update', 'service: phone-web-app',
+      'app: companion', 'app: version', 'app: interaction', 'app: endurance', 'app: oauth', 'app: notifications', 'app: background', 'app: native-features', 'app: capture',
+    ]);
+  });
+
+  it('skips the types in its own build only, beside the job that checks them', () => {
+    expect(steps(target, 'package').find(step => step.env?.RI_SKIP_BUILD_TYPES)!.run).toContain('pnpm desktop:package');
+    expect(runs(target, 'tests')).toContain('pnpm ts');
+    // What people install, and what pull requests wait on, is still built with them.
+    for (const name of ['release.yml', 'alpha.yml', 'checks.yml']) expect(read(name)).not.toContain('RI_SKIP_BUILD_TYPES');
+  });
+
+  it('can only read the repository, and leaves nothing publishing would pick up', () => {
+    expect(target.permissions).toEqual({ contents: 'read' });
+    expect(desktop.permissions).toEqual({ contents: 'read' });
+    expect(read('desktop-target.yml')).not.toMatch(/secrets[.:]/);
+    const published = [steps(release, 'publish'), steps(alpha, 'publish')].map(list => list.find(step => step.uses?.startsWith('actions/download-artifact@'))!.with!.pattern);
+    const names = Object.keys(target.jobs).flatMap(job => steps(target, job)).filter(step => step.uses?.startsWith('actions/upload-artifact@')).map(step => step.with!.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const { platform, arch } of desktop.jobs.build.strategy!.matrix.include!) for (const name of names) {
+      const uploaded = name.replace('${{ inputs.platform }}', platform).replace('${{ inputs.arch }}', arch);
+      expect(uploaded).not.toContain('$');
+      for (const pattern of published) expect(path.matchesGlob(uploaded, pattern)).toBe(false);
+    }
+  });
+});
+
 describe('release notes', () => {
   const folder = path.resolve(__dirname, 'release-notes');
   it('uses a version\'s own notes when it has them, and the feat and fix subjects otherwise', () => {
