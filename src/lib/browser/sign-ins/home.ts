@@ -106,14 +106,15 @@ async function holdTabs(session: BrowserSession, store: SignInStore): Promise<()
     const { currentIndex, entries } = await cdp.send('Page.getNavigationHistory');
     const url = entries[currentIndex]?.url ?? '';
     const site = /^https?:/.test(url) && siteOf(store, new URL(url).hostname);
-    if (!site || ![...moved].some(host => inSite(host, site))) return void await cdp.detach();
+    // Never waited for: a page that's slow to let go would hold the whole browser up.
+    if (!site || ![...moved].some(host => inSite(host, site))) return void cdp.detach().catch(() => {});
     await cdp.send('Page.stopLoading');
     return { cdp, url };
   }).map(work => work.catch(() => undefined)));
   return () => Promise.all(held.map(async tab => {
     if (!tab) return;
     if (!SIGNS_OUT.test(tab.url)) await tab.cdp.send('Page.navigate', { url: tab.url }).catch(() => {});
-    await tab.cdp.detach().catch(() => {});
+    void tab.cdp.detach().catch(() => {});
   }));
 }
 

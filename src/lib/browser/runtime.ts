@@ -237,7 +237,7 @@ export async function answerDialog(session: BrowserSession, accept: boolean, tex
 async function titleOf(session: BrowserSession, page: Page): Promise<string> {
   const cdp = await session.agent.context.newCDPSession(page);
   try { return String((await cdp.send('Runtime.evaluate', { expression: 'document.title', returnByValue: true })).result.value ?? ''); }
-  finally { await cdp.detach().catch(() => {}); }
+  finally { void cdp.detach().catch(() => {}); }
 }
 
 /** DevTools' id for a tab. It names the tab for as long as it's open, across reconnects. */
@@ -247,7 +247,8 @@ export function targetIdOf(session: BrowserSession, page: Page): Promise<string>
     id = (async () => {
       const cdp = await session.agent.context.newCDPSession(page);
       try { return (await cdp.send('Target.getTargetInfo')).targetInfo.targetId; }
-      finally { await cdp.detach().catch(() => {}); }
+      // The browser answers that at once. Letting go waits for the page, which takes seconds for a new tab behind on a busy computer.
+      finally { void cdp.detach().catch(() => {}); }
     })();
     id.catch(() => targetIds.delete(page));
     targetIds.set(page, id);
