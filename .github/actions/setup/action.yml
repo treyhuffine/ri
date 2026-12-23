@@ -6,7 +6,7 @@ inputs:
     description: Also install the test Chromium and WebKit
     default: 'false'
   display:
-    description: Also install a virtual display and the libraries a desktop app needs on Linux
+    description: Also give a Linux job what a desktop has, a virtual display, the libraries an app needs and the login session every one of them runs in. Without the session a window's menu bar comes late and moves the page.
     default: 'false'
   save-packages:
     description: Save the downloaded packages for later runs. One job per computer does, since saving takes minutes on a Mac and the jobs that wait for this one would wait for that too.
@@ -47,6 +47,17 @@ runs:
       run: |
         sudo apt-get update
         sudo apt-get install --no-install-recommends -y xvfb xauth openbox libgtk-3-0 libnss3 libasound2t64
+    - name: Start the disposable Linux account's login session
+      if: inputs.display == 'true' && runner.os == 'Linux'
+      shell: bash
+      run: |
+        test "$GITHUB_ACTIONS" = true
+        test "$RUNNER_ENVIRONMENT" = github-hosted
+        account_uid=$(id -u)
+        sudo loginctl enable-linger "$USER"
+        sudo systemctl start "user@${account_uid}.service"
+        echo "XDG_RUNTIME_DIR=/run/user/${account_uid}" >> "$GITHUB_ENV"
+        echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${account_uid}/bus" >> "$GITHUB_ENV"
     - name: Install Ri's packages
       shell: bash
       run: pnpm install --frozen-lockfile

@@ -197,6 +197,15 @@ describe('desktop.yml', () => {
     });
   });
 
+  it('leaves computers out only when a run by hand asks, never for a release', () => {
+    const { workflow_call, workflow_dispatch } = desktop.on as { workflow_call: unknown } & Workflow['on'];
+    expect(workflow_call).toBeNull();
+    expect(workflow_dispatch!.inputs.only).toMatchObject({ type: 'choice', default: 'all' });
+    expect((desktop.jobs.build as unknown as { with: Record<string, string> }).with.wanted).toMatch(/^\$\{\{ !inputs\.only \|\| inputs\.only == 'all' \|\| startsWith\(/);
+    for (const job of ['tests', 'package']) expect(target.jobs[job].if).toBe('inputs.wanted');
+    for (const job of ['service', 'app']) expect(target.jobs[job].if).toBeUndefined();
+  });
+
   it('runs every packaged walkthrough once', () => {
     const smokes = (...jobs: string[]) => jobs.flatMap(job => {
       // Linux and Mac run the same ones, through a virtual display or not.

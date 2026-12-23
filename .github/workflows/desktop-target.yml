@@ -7,6 +7,8 @@ name: Desktop check on one computer
 on:
   workflow_call:
     inputs:
+      # False when a run by hand asked for other computers.
+      wanted: { type: boolean, required: true }
       os: { type: string, required: true }
       platform: { type: string, required: true }
       arch: { type: string, required: true }
@@ -30,6 +32,7 @@ env:
 jobs:
   tests:
     name: Tests
+    if: inputs.wanted
     runs-on: ${{ inputs.os }}
     timeout-minutes: ${{ inputs.timeout }}
     steps:
@@ -71,6 +74,7 @@ jobs:
 
   package:
     name: Build the app
+    if: inputs.wanted
     runs-on: ${{ inputs.os }}
     timeout-minutes: ${{ inputs.timeout }}
     steps:
@@ -208,16 +212,6 @@ jobs:
         run: pnpm exec tsx desktop/search-smoke.ts "$RI_RUNTIME_PACKAGE"
       - name: Qualify headless lifecycle and crash cleanup without OS installation
         run: pnpm exec tsx desktop/service-lifecycle-smoke.ts "$RI_RUNTIME_PACKAGE" --report release/qualification/service-direct.json
-      - name: Prepare the disposable Linux account's user service manager
-        if: runner.os == 'Linux'
-        run: |
-          test "$GITHUB_ACTIONS" = true
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          account_uid=$(id -u)
-          sudo loginctl enable-linger "$USER"
-          sudo systemctl start "user@${account_uid}.service"
-          echo "XDG_RUNTIME_DIR=/run/user/${account_uid}" >> "$GITHUB_ENV"
-          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${account_uid}/bus" >> "$GITHUB_ENV"
       - name: Qualify real login supervision on the disposable CI account
         id: os_supervision
         # This exact opt-in is required in addition to hosted-runner identity.

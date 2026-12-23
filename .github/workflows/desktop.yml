@@ -4,13 +4,20 @@ name: Desktop and headless runtime
 # runners, so nothing merges on it: pull requests wait on the quick checks in
 # checks.yml instead. This runs nightly on main, and by hand on any branch
 # (Actions > Desktop and headless runtime > Run workflow, or `gh workflow run
-# desktop.yml --ref <branch>`). After a failure, `gh run rerun <id> --failed`
-# repeats only the jobs that failed.
+# desktop.yml --ref <branch>`, with `-f only=linux` for some of the computers).
+# After a failure, `gh run rerun <id> --failed` repeats only the jobs that
+# failed.
 # The release workflow calls this same suite and waits for it before publishing
 # (docs/publishing.md).
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      only:
+        description: Which computers to run on
+        type: choice
+        options: [all, darwin, linux, darwin-arm64, darwin-x64, linux-x64, linux-arm64]
+        default: all
   schedule:
     - cron: '23 7 * * *'
 permissions:
@@ -74,6 +81,8 @@ jobs:
             smokes_minutes: 30
     uses: ./.github/workflows/desktop-target.yml
     with:
+      # Every computer, except when a run by hand picked some.
+      wanted: ${{ !inputs.only || inputs.only == 'all' || startsWith(format('{0}-{1}', matrix.platform, matrix.arch), inputs.only) }}
       os: ${{ matrix.os }}
       platform: ${{ matrix.platform }}
       arch: ${{ matrix.arch }}
