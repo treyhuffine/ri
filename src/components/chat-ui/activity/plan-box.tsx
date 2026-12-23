@@ -15,6 +15,11 @@ import { cn } from '@/lib/utils';
 import { BackgroundTasksSheet, elapsedSince, StopButton, taskName, useNow } from './background-tasks-sheet';
 import { planBoxModel } from './plan-box-model';
 
+/** Long lists scroll inside this rather than push the latest message far up
+ * the chat. The checklist and live work each get it, so neither squeezes out
+ * the other on a short screen. */
+const LIST_LIMIT = 'max-h-[min(32dvh,19rem)]';
+
 /** At the end of the conversation. Only the checklist folds away.
  * Live work keeps its own controls, even when the agent has no plan. */
 export function PlanBox({ sessionId, isRunning }: { sessionId: string; isRunning: boolean }) {
@@ -48,11 +53,12 @@ export function PlanBox({ sessionId, isRunning }: { sessionId: string; isRunning
         <section
           data-slot="plan-box"
           aria-label="Work in this chat"
-          className={cn('@container -mt-1.5 flex max-h-[min(32dvh,19rem)] shrink-0 flex-col text-(--t2)', keyboardOpen && 'hidden')}
+          className={cn('@container -mt-1.5 shrink-0 text-(--t2)', keyboardOpen && 'hidden')}
         >
           {model.steps.length > 0 && <Progress steps={model.steps} hidden={keyboardOpen} />}
           {hasTasks && (
-            <div className={cn('overflow-y-auto py-1.5', model.steps.length > 0 && 'max-h-[14dvh] shrink-0')}>
+            // The timers tick every second, which a screen reader would read out.
+            <div aria-live="off" className={cn('overflow-y-auto py-1.5', LIST_LIMIT)}>
               {model.subagents.length > 0 && (
                 <section aria-label="Subagents">
                   {model.subagents.map((task) => <TaskRow key={task.taskId} icon={Bot} task={task} now={now} onOpen={show} />)}
@@ -103,7 +109,7 @@ function Progress({ steps, hidden }: { steps: PlanStep[]; hidden: boolean }) {
   }, [current?.id, expanded, hidden]);
 
   return (
-    <section aria-label="Progress" className="flex min-h-0 flex-col text-xs">
+    <section aria-label="Progress" className={cn('flex flex-col text-xs', LIST_LIMIT)}>
       <InlineAction type="button" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}
         className="flex min-h-8! w-full shrink-0 items-center gap-2! text-left pointer-coarse:min-h-10!">
         <Arrow aria-hidden className="size-3.5 shrink-0 text-(--t3)" />

@@ -355,6 +355,12 @@ const OPEN_SETTLE_MS = 2_000;
  *
  * Viewport changes (for example, a growing message box) still need that
  * adjustment after opening. The library only observes the content.
+ *
+ * When content shrinks and its end lands near the reader, the library takes
+ * that for the reader coming back down and follows again, so the next reply
+ * would pull them to it. Progress clearing, folding or stepping aside for
+ * the keyboard is not the reader moving, so someone who scrolled up stays.
+ *
  * Streaming growth after that, sends (`ScrollOnSend`) and the Scroll to
  * latest button keep their smooth behavior: those still go through the
  * library. Fires once per session id, since the instance is reused across
@@ -362,7 +368,9 @@ const OPEN_SETTLE_MS = 2_000;
  * transcript before the snap. Renders nothing.
  */
 function OpenAtLatest({ sessionId, ready }: { sessionId: string; ready: boolean }) {
-  const { scrollRef, contentRef, scrollToBottom, state } = useStickToBottomContext();
+  const { scrollRef, contentRef, scrollToBottom, stopScroll, state } = useStickToBottomContext();
+  /** The reader has scrolled up from the latest message. */
+  const away = useRef(false);
   const openedFor = useRef<string | null>(null);
   const holdUntil = useRef(0);
 
@@ -376,6 +384,7 @@ function OpenAtLatest({ sessionId, ready }: { sessionId: string; ready: boolean 
     // Tell the library it's at the bottom (scrolling up in the last chat
     // released its lock) and drop any glide still running from that chat.
     void scrollToBottom('instant');
+    away.current = false;
   }, [sessionId, ready, scrollRef, scrollToBottom]);
 
   useEffect(() => {
@@ -389,7 +398,15 @@ function OpenAtLatest({ sessionId, ready }: { sessionId: string; ready: boolean 
       if (state.isAtBottom && state.scrollDifference <= 0) state.ignoreScrollToTop = state.scrollTop;
     };
     scroller.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    // The library decides whether a scroll left the bottom in a 1 ms timer.
+    // This listener is added after its own, so an equal timer reads the result.
+    const afterScroll = () => { setTimeout(() => { away.current = !state.isAtBottom; }, 1); };
+    scroller.addEventListener('scroll', afterScroll, { passive: true });
+    let height = content.offsetHeight;
     const observer = new ResizeObserver(entries => {
+      const shrank = content.offsetHeight < height;
+      height = content.offsetHeight;
+      if (shrank && away.current) stopScroll();
       if (!state.isAtBottom) return;
       if (performance.now() > holdUntil.current && !entries.some(entry => entry.target === scroller)) return;
       scroller.scrollTop = scroller.scrollHeight;
@@ -399,8 +416,9 @@ function OpenAtLatest({ sessionId, ready }: { sessionId: string; ready: boolean 
     return () => {
       observer.disconnect();
       scroller.removeEventListener('scroll', onScroll, true);
+      scroller.removeEventListener('scroll', afterScroll);
     };
-  }, [scrollRef, contentRef, state]);
+  }, [scrollRef, contentRef, stopScroll, state]);
 
   return null;
 }
