@@ -17,7 +17,7 @@ import type { Attachment } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
 import { getIdleCloseMs } from './config';
 import type { AgentBrowser, OpenOptions } from './session';
-import { openOrConnect, closeBrowser, frontTabId, isRunningHidden } from './session';
+import { browserClosed, openOrConnect, closeBrowser, frontTabId, isRunningHidden } from './session';
 import { closeCaptureToPages } from './sound';
 import type { Mark } from './read';
 import type { SnapshotBaseline } from './snapshot';
@@ -102,10 +102,18 @@ export interface BrowserSession {
   baselines: WeakMap<Page, SnapshotBaseline>;
 }
 
+interface Opening {
+  work: Promise<BrowserSession>;
+  /** The browser was closed before this got anywhere. */
+  closed: boolean;
+}
+
 // One per process: agents drive the browser over MCP, and the app reads its tabs over tRPC.
 const sessions = processState('browser.sessions', () => new Map<string, BrowserSession>());
 /** Connections being made, so a view and an agent never start the same browser twice. */
-const opening = processState('browser.opening', () => new Map<string, Promise<BrowserSession>>());
+const opening = processState('browser.opening', () => new Map<string, Opening>());
+/** Browsers being closed, so nothing starts one while it's stopped. */
+const closing = processState('browser.closing', () => new Map<string, Promise<{ closed: boolean }>>());
 const targetIds = processState('browser.target-ids', () => new WeakMap<Page, Promise<string>>());
 
 /** An agent never closes its tabs, and a browser reopens the ones it had. Keep the latest. */
@@ -262,13 +270,27 @@ export async function getSession(
 ): Promise<BrowserSession> {
   const key = sessionKey(opts);
   const pending = opening.get(key);
-  if (pending) return pending;
-  const work = openSession(key, opts).finally(() => opening.delete(key));
-  opening.set(key, work);
-  return work;
+  if (pending && !pending.closed) return pending.work;
+  const next = { closed: false } as Opening;
+  next.work = openUnlessClosed(key, opts, next).finally(() => { if (opening.get(key) === next) opening.delete(key); });
+  opening.set(key, next);
+  return next.work;
+}
+
+/** Closing it is why anything goes wrong from then on, so that's what whoever asked is told. */
+async function openUnlessClosed(key: string, opts: OpenOptions, own: Opening): Promise<BrowserSession> {
+  try {
+    const session = await openSession(key, { ...opts, closed: () => own.closed });
+    if (!own.closed) return session;
+  } catch (error) {
+    if (!own.closed) throw error;
+  }
+  throw browserClosed();
 }
 
 async function openSession(key: string, opts: OpenOptions): Promise<BrowserSession> {
+  // What's closing it would stop a new one too, so that comes after.
+  await closing.get(key)?.catch(() => {});
   const existing = sessions.get(key);
   if (existing && (await isLive(existing))) {
     touchSession(existing);
@@ -424,14 +446,34 @@ export function touchSession(session: BrowserSession): void {
 }
 
 async function closeIdle(session: BrowserSession): Promise<void> {
-  if (agentIsRunning(session.id)) return touchSession(session);
-  sessions.delete(session.id);
-  try {
-    await Promise.all([flushBrowserHistory(session.id), settleSignIns(session.id)]);
-    await closeBrowser(session.profile);
-  } catch {
-    // best-effort
-  }
+  // Someone is using it, or about to.
+  if (agentIsRunning(session.id) || opening.has(session.id)) return touchSession(session);
+  await stopBrowser(session.id).catch(() => { /* best-effort */ });
+}
+
+/**
+ * Close a browser cleanly enough that its tabs come back next time. Whoever was
+ * still opening it is told it was closed. Whoever wants it from now on waits
+ * until it's gone, then gets a new one.
+ */
+export function stopBrowser(id: string): Promise<{ closed: boolean }> {
+  const pending = closing.get(id);
+  if (pending) return pending;
+  const before = opening.get(id);
+  if (before) before.closed = true;
+  const work = (async () => {
+    await Promise.all([flushBrowserHistory(id), settleSignIns(id)]);
+    const result = await closeBrowser(id);
+    await before?.work.catch(() => {});
+    forgetSession(id);
+    return result;
+  })().finally(() => closing.delete(id));
+  closing.set(id, work);
+  return work;
+}
+
+export function isClosing(id: string): boolean {
+  return closing.has(id);
 }
 
 // ─── Tabs ───────────────────────────────────────────────────────────────────

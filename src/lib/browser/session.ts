@@ -60,6 +60,8 @@ export interface OpenOptions {
   executablePath?: string | null;
   /** Its tabs come back once there's a window, so none of them can keep it from being connected to. */
   startWindowless?: boolean;
+  /** Whether it was closed since it was asked for. Nothing is started then. */
+  closed?: () => boolean;
 }
 
 interface PortFile {
@@ -235,6 +237,8 @@ export async function isBrowserOpen(profile?: string): Promise<boolean> {
   return (await getRunningEndpoint(profile)) !== null;
 }
 
+export const browserClosed = () => new ActionError('conflict', 'The browser was closed.');
+
 async function waitForPortFile(profileDir: string, aliveCheck?: () => boolean): Promise<string> {
   const deadline = Date.now() + LAUNCH_TIMEOUT_MS;
   while (Date.now() < deadline) {
@@ -297,7 +301,10 @@ async function launch(opts: OpenOptions): Promise<string> {
     );
   }
   const profileDir = ensureBrowserProfileDir(opts.profile);
+  // Checked again right before it starts, so what closes it always finds it.
+  if (opts.closed?.()) throw browserClosed();
   await recoverProfile(opts, profileDir, resolved.executablePath);
+  if (opts.closed?.()) throw browserClosed();
 
   const args = [
     `--user-data-dir=${profileDir}`,
@@ -315,7 +322,8 @@ async function launch(opts: OpenOptions): Promise<string> {
   args.push('--restore-last-session');
   if (opts.startWindowless) args.push('--no-startup-window');
   // Each new profile fetches about 25 MB of these, which one run of the tests leaves behind many times over.
-  if (process.env.VITEST) args.push('--disable-component-update');
+  // A Mac also asks for its keychain password, on screen, when a test uses a browser it hasn't let in.
+  if (process.env.VITEST) args.push('--disable-component-update', '--use-mock-keychain');
   // Hidden, Chromium's own window is 756 by 419, which sites lay out as a phone.
   if (opts.headless) args.push('--headless=new', '--window-size=1280,960', ...SOUND_ARGS);
 

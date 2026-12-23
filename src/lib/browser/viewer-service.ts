@@ -18,7 +18,7 @@ import { agentIsRunning, answerBrowserRequest, askPerson, browserControl, dismis
 import { agentName, readBrowserRequest } from './hand-back';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
 import { browserFor, browserIdentity, listBrowserIdentities, type BrowserIdentity } from './profiles';
-import { answerDialog, getActivePage, getSession, openerOf, openPages, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
+import { answerDialog, getActivePage, getSession, isClosing, openerOf, openPages, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { signedInSite, isLent, lendSignIn, takeBackSignIn } from './sign-ins/home';
 import { ensureRecord } from './sign-ins/record';
@@ -232,7 +232,8 @@ function sync(room: Room): Promise<void> {
 
 async function update(room: Room): Promise<void> {
   const { session } = room;
-  if (!session.agent.browser.isConnected()) return;
+  // Its tabs go first when it closes, and a new one would only be in the way.
+  if (!session.agent.browser.isConnected() || isClosing(session.id)) return;
   const active = await getActivePage(session);
   const open = openPages(session).filter(page => !page.isClosed());
   const ids = await Promise.all(open.map(page => within(targetIdOf(session, page), 2_000).catch(() => null)));
@@ -502,7 +503,8 @@ function fail(viewer: Viewer, error: unknown): void {
 /** The connection to the browser ended. Either it was closed, or only the connection dropped. */
 async function lost(room: Room): Promise<void> {
   if (room.closed) return;
-  if (await isBrowserOpen(room.identity.profile).catch(() => false)) {
+  // One that's closing can go on answering for a moment.
+  if (!isClosing(room.identity.profile) && await isBrowserOpen(room.identity.profile).catch(() => false)) {
     for (const viewer of room.viewers) fail(viewer, new ActionError('conflict', 'Reconnecting to the browser.'));
   }
   closeRoom(room);

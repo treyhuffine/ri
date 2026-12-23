@@ -46,6 +46,8 @@ A request lives in memory and its card in the transcript, so opening the card af
 
 Closing the browser isn't taking it over. A step that was running is told it was closed, and its chat isn't left waiting for a hand back.
 
+Closing can take a few seconds, since the browser saves its tabs first. Whoever wants it meanwhile waits until it's gone and then gets a new one, with those tabs. Whoever was still opening it when it was closed is told so, and nothing starts again behind the person's back. Opening and closing one browser therefore never overlap (`getSession` and `stopBrowser` in `runtime.ts`).
+
 ## Whose tab
 
 The person and an agent share the tab in front, but not where they are. Each chat has the tab it last saw. Its next action goes back there, since refs are numbered per page and the same ref on another page is something else. If that tab was closed, the action is refused and the agent reads again. A plain read shows whatever is in front, which is where someone who just handed it back left it.

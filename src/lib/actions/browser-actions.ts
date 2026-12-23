@@ -30,7 +30,7 @@ import {
   getSession,
   getActivePage,
   setMarks,
-  forgetSession,
+  stopBrowser,
   listTabs,
   selectTab,
   closeTab,
@@ -43,11 +43,10 @@ import {
   type BrowserSession,
   type TabInfo,
 } from '@/lib/browser/runtime';
-import { isBrowserOpen, isRunningHidden, closeBrowser } from '@/lib/browser/session';
+import { isBrowserOpen, isRunningHidden } from '@/lib/browser/session';
 import { assertAgentMayRead, askPerson, endAgentTurns, untilTaken, withAgentTurn, type AgentTurn, type BrowserCaller } from '@/lib/browser/control';
 import { browserIdentity, chatBrowserProfile } from '@/lib/browser/profiles';
 import { flushBrowserHistory } from '@/lib/browser/history';
-import { settleSignIns } from '@/lib/browser/sign-ins/home';
 import { agentName, showBrowserRequest } from '@/lib/browser/hand-back';
 import { lastPersonMessageAt } from '@/lib/db/queries';
 import { readPage, type ReadResult } from '@/lib/browser/read';
@@ -427,14 +426,6 @@ function askForPerson(ctx: ActionContext, profile: string, reason: string, url: 
 function siteOf(url: string): string | null {
   const { protocol, host } = new URL(url);
   return protocol === 'http:' || protocol === 'https:' ? host.replace(/^www\./, '') : null;
-}
-
-/** Everything in the profile, stopped cleanly enough that its tabs come back next time. */
-async function stopBrowser(profile: string): Promise<{ closed: boolean }> {
-  await Promise.all([flushBrowserHistory(profile), settleSignIns(profile)]);
-  const result = await closeBrowser(profile);
-  forgetSession(profile);
-  return result;
 }
 
 export const browser_profiles_action = defineAction({
