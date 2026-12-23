@@ -159,7 +159,7 @@ What's kept is found by cookies, and by what the open tabs' sites keep in their 
 
 ### What can still ask again
 
-A few sites tie a session to a device, a browser or an address, and may want a sign-in on each. The newest sign-in is the shared one, so a site that allows only one of them signs the others out, and an agent that needs it is better off with its own. A site that replaces its session on every request can end it when two browsers use it in the same second, and then it asks once more. An old Chromium without hidden targets shares only cookies.
+A few sites tie a session to a device, a browser or an address, and may want a sign-in on each. A site that replaces its session on every request can end it when two browsers use it in the same second, and then it asks once more. An old Chromium without hidden targets shares only cookies.
 
 ### Later: more than one computer
 

@@ -397,7 +397,7 @@ export const browser_open_action = defineAction({
       const page = await getActivePage(session);
       sawTab(session, chatOf(ctx) ?? null);
       const url = page.url();
-      if (reason && asksToSignIn(reason) && sharesSignIns(profile) && await takeYours(session, url).catch(() => false)) return { url: page.url(), asked: false, taken: true };
+      if (reason && asksToSignIn(reason) && sharesSignIns(profile) && await takeYours(session, target ? [url, target] : [url]).catch(() => false)) return { url: page.url(), asked: false, taken: true };
       const tabId = reason ? await targetIdOf(session, page).catch(() => null) : null;
       return { url, asked: reason ? askForPerson(ctx, profile, reason, url, tabId) : null };
     });
@@ -407,7 +407,7 @@ export const browser_open_action = defineAction({
       ...(opened.asked === null ? {} : {
         asked: opened.asked,
         next: 'taken' in opened
-          ? 'Nobody was asked. You had an account of your own on this site from before, and now you have the person\'s sign-in there instead. Read the page again. If it still wants a sign-in, ask again and they get a card. If the work needs the account you had, tell them.'
+          ? 'Nobody was asked. You may have had an account of your own on this site from before, and now you have the person\'s sign-in there instead. Open the page you needed again. If it still wants a sign-in, ask again and they get a card. If the work needs the account you had, tell them.'
           : opened.asked
           ? 'The person has a card in this chat that opens the page. End your turn now. You get a message when they hand it back.'
           : 'No card could be shown for this caller. Tell the person what you need and that they can open Browser to do it.',

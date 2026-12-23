@@ -153,6 +153,24 @@ describe.skipIf(!RUN)('sign-ins shared with agents', () => {
     expect(await at('agent', 'app.northwind.example/')).toBe('Robin');
   }, 90_000);
 
+  it('keeps a sign-in the person just made when the agent goes on to ask at another site', async () => {
+    const { settleSignIns } = await import('./home');
+    // They have a visitor's session at one, and are signed in at the other.
+    expect(await at('agent', 'www.litware.example/')).toBe('nobody');
+    expect(await at('agent', 'www.adatum.example/?in=Robin')).toBe('Robin');
+    await settleSignIns('agent');
+    const agent = await fromBefore('Travel', 'app.adatum.example/');
+    // With no other browser open, and past its first looks, what changes here is told a minute later.
+    await Promise.all(['agent', ...agents].map(profile => stopBrowser(profile)));
+    await open(agent);
+    await new Promise(resolve => setTimeout(resolve, 7_000));
+    expect(await at(agent, 'app.litware.example/?in=Robin')).toBe('Robin');
+    expect(await ask(agent, 'http://app.adatum.example/')).toMatchObject({ result: { next: expect.stringContaining('Nobody was asked') } });
+    expect(await at(agent, 'app.adatum.example/')).toBe('Robin');
+    expect(await at(agent, 'app.litware.example/')).toBe('Robin');
+    await soon('agent', 'www.litware.example/', 'Robin');
+  }, 90_000);
+
   it('signs everyone in when the person does it because an agent asked, and nobody out when they don\'t', async () => {
     const agent = await fromBefore('Research', 'app.wingtip.example/');
     expect(await at('agent', 'www.wingtip.example/')).toBe('nobody');

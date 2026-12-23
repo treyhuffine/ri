@@ -326,20 +326,24 @@ async function forget(session: BrowserSession, known: SignInKey[], where: (host:
  * An agent is asking to be signed in. Where it had kept an account of its own,
  * that one is over, and from here on it has what the person has. True when
  * they could be signed in there, so it looks again before anyone is asked.
+ * `urls`: the page that asks, and the one it was going to. Some sites have
+ * people sign in at another address.
  */
-export async function takeYours(session: BrowserSession, url: string): Promise<boolean> {
+export async function takeYours(session: BrowserSession, urls: string[]): Promise<boolean> {
   const store = signInStore(getDefaultProfile());
-  const { hostname } = new URL(url);
-  const site = store.kept[session.id]?.find(site => inSite(hostname, site));
-  if (!site) return false;
-  const here = (host: string) => inSite(host, site);
+  const hosts = urls.map(url => new URL(url).hostname);
+  const sites = store.kept[session.id]?.filter(site => hosts.some(host => inSite(host, site))) ?? [];
+  if (!sites.length) return false;
+  const here = (host: string) => sites.some(site => inSite(host, site));
   const theirs = [...store.entries].some(([key, { value }]) => here(hostOfKey(key)) && couldBeSignIn(key, value));
+  // They may have just signed it in somewhere else, and that has to be told before it starts over.
+  await settleSignIns(session.id);
   shared.get(session.id)?.stop();
   const release = await holdTabs(session, here);
   await forget(session, [...store.entries.keys()], here);
-  const left = store.kept[session.id].filter(other => other !== site);
+  const left = store.kept[session.id].filter(site => !sites.includes(site));
   if (left.length) store.kept[session.id] = left; else delete store.kept[session.id];
-  // Read from the start, since what this site had was passed over until now.
+  // Read from the start, since what these sites had was passed over until now.
   store.replicas[session.id] = newReplica();
   store.save();
   await shareSignIns(session);

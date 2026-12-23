@@ -75,11 +75,13 @@ This still connects through Ri, rather than launching another browser.
 
 ## Profiles and logging in
 
-A profile is a separate signed-in identity with its own cookies. `browser_profiles` lists them, the default is shown. Pass `profile: "<name>"` on any browser action to use a different one.
+Each agent's profile has its own tabs, and normally shares the user's sign-ins. So signing in or out of a site in it does the same in the user's own browser and in their other agents. Don't sign out of a site or switch its account unless they ask. The user can give an agent sign-ins of its own instead, and `browser_profiles` says which it is (`shares_sign_ins`).
+
+To be someone else on a site, such as a test user, pass `profile: "<name>"` with a name of your own from the signed CLI. A profile you name starts signed out and stays apart. `browser_profiles` lists them, the default is shown.
 
 Being asked to work in an account includes signing in when needed. Reuse its saved session first. If sign-in is required and you have credentials for that site and account, fill and submit the login form without asking for separate permission. Credentials may come from the user or a credential source they have given you access to, such as a 1Password vault. This applies to real accounts and test accounts. Login-form testing can also proceed without credentials when the test does not need them, such as checking empty-field validation.
 
-If you do not have the needed credentials, or sign-in requires verification only the user can complete, call `browser_open(url, reason: "Sign in to Northwind")` and end your turn. They get a card in this chat that opens the same page from any of their devices, and you get a message when they hand it back. Start the reason with a verb and keep it to a few plain words. You cannot see the page while they have it, so read it again afterwards and check that it's done. They do not need to share their password with the agent. The profile keeps the cookies and session, so you can continue in the same profile after they sign in and reuse it later while the session remains valid.
+If you do not have the needed credentials, or sign-in requires verification only the user can complete, call `browser_open(url, reason: "Sign in to Northwind")` and end your turn. They get a card in this chat that opens the same page from any of their devices, and you get a message when they hand it back. If the answer says nobody was asked, they were already signed in there and now you are too, so carry on. Start the reason with a verb and keep it to a few plain words. You cannot see the page while they have it, so read it again afterwards and check that it's done. They do not need to share their password with the agent. The profile keeps the cookies and session, so you can continue in the same profile after they sign in and reuse it later while the session remains valid.
 
 ## Hand back when blocked
 

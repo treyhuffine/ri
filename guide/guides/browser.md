@@ -42,7 +42,7 @@ Agents that were already signed in somewhere before Ri shared sign-ins keep the 
 
 Sign-ins stay on the computer you made them on. If your Home runs on another computer, your own browser in the desktop app has its own. To sign your agents in, choose **Main chat** or an agent in the switcher and sign in there, from any device. The sites you've been to are one list everywhere.
 
-They aren't in your [backups](/docs/guides/backups). A few sites, such as a bank, allow only one browser at a time and sign out the others. If an agent needs a site like that, give it its own sign-ins.
+They aren't in your [backups](/docs/guides/backups). A few sites, such as some banks, tie a sign-in to one browser. They can still ask an agent to sign in.
 
 ## When you and an agent use the same page
 
