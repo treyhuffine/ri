@@ -1,8 +1,7 @@
 /**
  * The strip on top of the message box (docs/send-later.md): Up next keeps its
  * own rounded top and lists only what will arrive, so a paused repeat isn't
- * there. Real composer. Progress and live tasks sit above this strip
- * without adding another tab to the composer.
+ * there. Progress and live tasks scroll with the conversation.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';

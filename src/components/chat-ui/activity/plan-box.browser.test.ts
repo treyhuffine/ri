@@ -93,22 +93,40 @@ const box = '[data-slot="plan-box"]';
 
 const toggle = (page: Page) => page.getByRole('button', { name: /^Progress/ });
 
-it('opens expanded outside the log and stays put while the conversation scrolls', async () => {
+it('follows the loader, scrolls away with the conversation and returns with Scroll to latest', async () => {
   const page = await open('running&history&state=stopped');
   try {
+    const panel = page.getByRole('log').locator(box);
     const progress = toggle(page);
     expect(await progress.getAttribute('aria-expanded')).toBe('true');
     expect(await progress.innerText()).toContain('3 of 6 steps done');
-    expect(await page.getByRole('log').locator(box).count()).toBe(0);
-    const position = await progress.boundingBox();
+    expect(await panel.evaluate(el => !!el.previousElementSibling?.querySelector('.animate-bounce'))).toBe(true);
     const log = page.locator('[role=log] > div').first();
-    const initial = await log.evaluate(el => el.scrollTop);
-    await page.mouse.move(300, 180);
+    const composer = await page.getByTestId('composer').boundingBox();
+    const inView = () => panel.evaluate(el => el.getBoundingClientRect().top < el.closest('[role=log]')!.getBoundingClientRect().bottom);
+    expect(await inView()).toBe(true);
+    // Scrolling over the checklist itself must also reach earlier messages.
+    await panel.locator('[aria-current="step"]').hover();
     await page.mouse.wheel(0, -500);
-    await expect.poll(() => log.evaluate(el => el.scrollTop)).toBeLessThan(initial - 300);
-    await page.getByRole('button', { name: 'Scroll to latest' }).waitFor();
-    expect(await progress.boundingBox()).toEqual(position);
+    await expect.poll(inView).toBe(false);
+    const latest = page.getByRole('button', { name: 'Scroll to latest' });
+    await latest.waitFor();
     const top = await log.evaluate(el => el.scrollTop);
+    await page.evaluate('window.advance()');
+    await expect.poll(() => panel.locator('[aria-current="step"]').innerText()).toContain('Fold in what the reviews find');
+    expect(await log.evaluate(el => el.scrollTop)).toBe(top);
+    expect(await page.getByTestId('composer').boundingBox()).toEqual(composer);
+    await latest.click();
+    await expect.poll(() => log.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    expect(await inView()).toBe(true);
+    expect(await page.locator(box).count()).toBe(1);
+  } finally { await page.close(); }
+});
+
+it('preserves the fold through step updates and starts a new chat expanded', async () => {
+  const page = await open('running&history&state=stopped');
+  try {
+    const progress = toggle(page);
     await progress.click();
     expect(await progress.getAttribute('aria-expanded')).toBe('false');
     expect(await page.locator(box).getByRole('list').count()).toBe(0);
@@ -118,7 +136,6 @@ it('opens expanded outside the log and stays put while the conversation scrolls'
     expect(await progress.getAttribute('aria-expanded')).toBe('false');
     await progress.press('Enter');
     await page.locator('[aria-current="step"]').waitFor();
-    expect(await log.evaluate(el => el.scrollTop)).toBe(top);
     await progress.click();
     await page.evaluate('window.switchChat()');
     await expect.poll(() => toggle(page).getAttribute('aria-expanded')).toBe('true');

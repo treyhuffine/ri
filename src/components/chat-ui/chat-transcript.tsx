@@ -62,6 +62,8 @@ export interface ChatTranscriptProps {
   voiceSentIds?: ReadonlySet<string>;
   scrollClassName?: string;
   before?: ReactNode;
+  /** Live work following the latest activity, inside the conversation scroller. */
+  after?: ReactNode;
   eventHeader?: (event: Pick<ChatEventDTO, 'id' | 'source'>) => ReactNode;
   eventFooter?: (event: Pick<ChatEventDTO, 'id' | 'source'>) => ReactNode;
   /**
@@ -75,7 +77,7 @@ export interface ChatTranscriptProps {
 }
 
 /** The same event grouping, paging, scroll anchoring and renderer for every execution audience. */
-export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, eventHeader, eventFooter, newSince = null, readerMemberId = null }: ChatTranscriptProps) {
+export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, after, eventHeader, eventFooter, newSince = null, readerMemberId = null }: ChatTranscriptProps) {
   hot('render ChatTranscript');
   const { density } = useTranscriptDensity();
 
@@ -299,6 +301,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
         })}
 
         {isRunning && <ThinkingState since={thinkingSince} />}
+        {after}
         <ScrollOnSend sessionId={session.id} ready={!isLoading} trigger={latestUserEventId} />
       </ConversationContent>
       {isLoadingOlder && (
@@ -350,7 +353,7 @@ const OPEN_SETTLE_MS = 2_000;
  * so no frame shows it anywhere else. A person who scrolls up meanwhile
  * releases the library's lock, and the hold leaves them there.
  *
- * Viewport changes (for example, expanding Progress) still need that
+ * Viewport changes (for example, a growing message box) still need that
  * adjustment after opening. The library only observes the content.
  * Streaming growth after that, sends (`ScrollOnSend`) and the Scroll to
  * latest button keep their smooth behavior: those still go through the
@@ -379,7 +382,7 @@ function OpenAtLatest({ sessionId, ready }: { sessionId: string; ready: boolean 
     const scroller = scrollRef.current;
     const content = contentRef.current;
     if (!scroller || !content) return;
-    // When Progress closes the browser can clamp scrollTop down *before*
+    // When the viewport grows the browser can clamp scrollTop down *before*
     // ResizeObserver runs. A scroll that still ends at the bottom is not
     // the reader scrolling up. Mark it before the library handles it.
     const onScroll = () => {

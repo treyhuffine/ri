@@ -42,5 +42,5 @@ export function planInstructions(harness: HarnessId): string {
   if (!plan) return '';
   return '**Keep a plan the person can follow.** When a request takes three or more steps, list them before you start. ' +
     'Mark each step in progress when you start it and done when you finish it. ' +
-    `The steps appear in Progress above the message box. Skip it for questions and quick changes. ${plan.tools}`;
+    `The steps appear under Progress in the chat. Skip it for questions and quick changes. ${plan.tools}`;
 }

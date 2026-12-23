@@ -15,9 +15,9 @@ import { cn } from '@/lib/utils';
 import { BackgroundTasksSheet, elapsedSince, StopButton, taskName, useNow } from './background-tasks-sheet';
 import { planBoxModel } from './plan-box-model';
 
-/** Pinned below the scrolling conversation. Only the checklist folds away.
+/** At the end of the conversation. Only the checklist folds away.
  * Live work keeps its own controls, even when the agent has no plan. */
-export function PlanBox({ sessionId, isRunning, className }: { sessionId: string; isRunning: boolean; className?: string }) {
+export function PlanBox({ sessionId, isRunning }: { sessionId: string; isRunning: boolean }) {
   const plan = usePlan(sessionId);
   const work = useLiveBackgroundTasks(sessionId);
   const { data: runtime } = useRuntimeStatus(sessionId);
@@ -45,31 +45,31 @@ export function PlanBox({ sessionId, isRunning, className }: { sessionId: string
   return (
     <>
       {model && (
-        <div className={cn('min-h-0 flex flex-col', className, keyboardOpen && 'hidden')}>
-          <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-col px-3 pb-1.5 sm:px-5 sm:pb-2">
-            <section data-slot="plan-box" aria-label="Work in this chat" className="@container flex min-h-0 max-h-[min(32dvh,19rem)] flex-col border-t border-border px-0.5 pt-px text-(--t2)">
-              {model.steps.length > 0 && <Progress steps={model.steps} hidden={keyboardOpen} />}
-              {hasTasks && (
-                <div className={cn('overflow-y-auto overscroll-contain py-1.5', model.steps.length > 0 && 'max-h-[14dvh] shrink-0')}>
-                  {model.subagents.length > 0 && (
-                    <section aria-label="Subagents">
-                      {model.subagents.map((task) => <TaskRow key={task.taskId} icon={Bot} task={task} now={now} onOpen={show} />)}
-                    </section>
-                  )}
-                  {model.commands.length > 0 && (
-                    <section aria-label="Background commands">
-                      {model.commands.map((task) => (
-                        <TaskRow key={task.taskId} icon={Terminal} task={task} now={now} onOpen={show}>
-                          <StopButton sessionId={sessionId} taskId={task.taskId} providerType={task.providerType} quiet />
-                        </TaskRow>
-                      ))}
-                    </section>
-                  )}
-                </div>
+        <section
+          data-slot="plan-box"
+          aria-label="Work in this chat"
+          className={cn('@container -mt-1.5 flex max-h-[min(32dvh,19rem)] shrink-0 flex-col text-(--t2)', keyboardOpen && 'hidden')}
+        >
+          {model.steps.length > 0 && <Progress steps={model.steps} hidden={keyboardOpen} />}
+          {hasTasks && (
+            <div className={cn('overflow-y-auto py-1.5', model.steps.length > 0 && 'max-h-[14dvh] shrink-0')}>
+              {model.subagents.length > 0 && (
+                <section aria-label="Subagents">
+                  {model.subagents.map((task) => <TaskRow key={task.taskId} icon={Bot} task={task} now={now} onOpen={show} />)}
+                </section>
               )}
-            </section>
-          </div>
-        </div>
+              {model.commands.length > 0 && (
+                <section aria-label="Background commands">
+                  {model.commands.map((task) => (
+                    <TaskRow key={task.taskId} icon={Terminal} task={task} now={now} onOpen={show}>
+                      <StopButton sessionId={sessionId} taskId={task.taskId} providerType={task.providerType} quiet />
+                    </TaskRow>
+                  ))}
+                </section>
+              )}
+            </div>
+          )}
+        </section>
       )}
       <BackgroundTasksSheet
         open={open}
@@ -117,7 +117,7 @@ function Progress({ steps, hidden }: { steps: PlanStep[]; hidden: boolean }) {
         )}
       </InlineAction>
       {expanded && (
-        <ol ref={list} className="relative flex flex-col gap-1 overflow-y-auto overscroll-contain pb-1.5 pl-5 text-[12.5px] leading-[19px] pointer-coarse:gap-1.5 pointer-coarse:text-[13px]">
+        <ol ref={list} className="relative flex flex-col gap-1 overflow-y-auto pb-1.5 pl-5 text-[12.5px] leading-[19px] pointer-coarse:gap-1.5 pointer-coarse:text-[13px]">
           {steps.map(step => <StepRow key={step.id} step={step} />)}
         </ol>
       )}
