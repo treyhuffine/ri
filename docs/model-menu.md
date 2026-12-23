@@ -42,7 +42,7 @@ Migration 0054 adds only the two nullable preference columns. It scans no transc
 
 ## Layout and selection
 
-In a chat, the menu lines up with the button's right edge, because the button sits at the right of the composer. In New chat, schedules, the heartbeat and Send to chat it centers on the row that holds the button (`rowRef` on `ModelControl`), so it stays with its window whichever side the button is on. In New chat that row is the footer, which puts the menu directly under the window.
+On a computer the menu centers on the row that holds its button (`rowRef` on `ComposerProviderMenu` and `ModelControl`), not on the button. The menu is wider than many of the places it opens from, so lining it up with one edge of the button sends it over whatever is next door: the sidebar in a chat with a side panel open, the page behind the New chat window. In a chat the row is the composer's controls. In New chat it is the footer, which puts the menu directly under the window.
 
 On a computer the providers, the list and the picked model's effort sit side by side, with speed below. ⌘1 to ⌘9 pick from the list and close. On a phone there is one list, and a pick swaps it for that model's effort with the current level marked. Back returns to the list as it was. The current model's effort and speed stay at the bottom of the phone's list. A touch-first device keeps the keyboard down until search is tapped.
 

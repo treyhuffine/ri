@@ -34,7 +34,7 @@ beforeAll(async () => {
     }
     createRoot(document.getElementById('root')).render(
       <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}>
-        <main className="bg-background text-foreground p-4" style={{paddingTop:params.has('main')?0:560,width:900,height:740,display:'flex',flexDirection:'column'}}>{params.has('main')?<HarnessChat/>:<Chat/>}</main><Toaster/>
+        <main className="bg-background text-foreground p-4" style={{paddingTop:params.has('main')?0:560,marginLeft:+(params.get('left')??0),width:+(params.get('width')??900),height:740,display:'flex',flexDirection:'column'}}>{params.has('main')?<HarnessChat/>:<Chat/>}</main><Toaster/>
       </WorkContext></TipProvider></QueryClientProvider>);
   `, [{ name: 'no-router', setup(build) {
     build.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'no-router' }));
@@ -53,8 +53,8 @@ const CATALOGS: Record<string, { models: ReturnType<typeof model>[]; enabled: st
 };
 
 /** Opens the composer with a message typed. `saves` answers the model change. */
-async function open(query: string, saves: { change?: () => Promise<boolean>; list?: () => Promise<void> } = {}): Promise<Page> {
-  const page = await fixture.browser.newPage({ viewport: { width: 1000, height: 760 } });
+async function open(query: string, saves: { change?: () => Promise<boolean>; list?: () => Promise<void> } = {}, width = 1000): Promise<Page> {
+  const page = await fixture.browser.newPage({ viewport: { width, height: 760 } });
   const log = (entry: unknown[]) => page.evaluate(item => { (window as unknown as { __log: unknown[] }).__log.push(item); }, entry);
   await page.route('**/api/trpc/**', async route => {
     const request = route.request(), url = new URL(request.url());
@@ -99,6 +99,34 @@ const pick = async (page: Page, name: string) => {
 const send = (page: Page) => page.getByRole('button', { name: 'Send message', exact: true }).click();
 const log = (page: Page) => page.evaluate(() => (window as unknown as { __log: unknown[][] }).__log);
 const box = (page: Page) => page.locator('.ProseMirror').innerText();
+
+it.each([
+  ['a chat between the sidebar and a side panel', 252, 618],
+  ['a wide chat', 252, 1254],
+])('centers the model menu on the composer in %s', async (_name, left, width) => {
+  const page = await open(`left=${left}&width=${width}`, {}, 1506);
+  try {
+    await expect.poll(async () => {
+      const [row, menu] = [(await page.locator('[data-composer-controls]').boundingBox())!, (await page.locator('[data-slot="popover-content"]').boundingBox())!];
+      return {
+        centered: Math.abs(row.x + row.width / 2 - (menu.x + menu.width / 2)) <= 1,
+        // A chat narrower than the menu lets it out evenly, never far over the sidebar.
+        overChat: menu.x >= left - 16 && menu.x + menu.width <= left + width + 16,
+        nearButton: row.y - (menu.y + menu.height) >= 0 && row.y - (menu.y + menu.height) <= 8,
+      };
+    }).toEqual({ centered: true, overChat: true, nearButton: true });
+  } finally { await page.close(); }
+});
+
+it('keeps the model menu on screen from a narrow chat at the edge', async () => {
+  const page = await open('left=1106&width=400', {}, 1506);
+  try {
+    await expect.poll(async () => {
+      const menu = (await page.locator('[data-slot="popover-content"]').boundingBox())!;
+      return menu.x >= 0 && menu.x + menu.width <= 1506;
+    }).toBe(true);
+  } finally { await page.close(); }
+});
 
 it('sends once the chat is on the model just picked', async () => {
   let release = () => {};

@@ -19,10 +19,10 @@ beforeAll(async () => {
     client.setQueryData(trpc.email.accounts.queryKey(),[{id:'account',provider:'google',label:'Alex'}]);
     client.setQueryData(['coordination-targets','','','chat'],[]);
     const initial={id:'draft',sessionId:'chat',revision:1,status:'draft',connectionId:'account',fromLabel:'Alex',to:'hello@example.com',cc:'',bcc:'',subject:'Review',body:'A short email',error:null,sentAt:null,createdAt:'2026-11-20',updatedAt:'2026-11-20'};
-    function App(){const touch=useTouchFirst();return <main className="bg-background text-foreground p-2">
+    function App(){const touch=useTouchFirst();const row=React.useRef(null);return <main className="bg-background text-foreground p-2">
       <CopyMessageButton text="A message" eventId="event" sessionId="chat" alwaysVisible/>
       <EmailComposer id="draft" sessionId="chat" initial={initial}/>
-      <ModelControl size={touch?'touch':'compact'} selection={{harness:'claude',model:'opus'}} label="Opus" effort="medium" serviceTier="fast" onChange={()=>{}} onEffortChange={()=>{}}/>
+      <div ref={row}><ModelControl rowRef={row} size={touch?'touch':'compact'} selection={{harness:'claude',model:'opus'}} label="Opus" effort="medium" serviceTier="fast" onChange={()=>{}} onEffortChange={()=>{}}/></div>
     </main>}
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TipProvider><App/></TipProvider></QueryClientProvider>);
   `, [{ name: 'model-catalog', setup(build) {
