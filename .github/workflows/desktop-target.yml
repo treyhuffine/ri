@@ -122,14 +122,15 @@ jobs:
         run: |
           mkdir -p release/qualification
           pnpm desktop:package ${{ inputs.speech && '--with-speech' || '' }}
-      # The runtime alone, and the app with the same runtime inside. As tar files,
-      # since an artifact on its own loses links and permissions.
+      # The runtime alone, and the app with the same runtime inside. dist goes
+      # with the app: the companion walkthrough opens a second copy of Ri from
+      # it. As tar files, since an artifact on its own loses links and permissions.
       - name: Pack them for the jobs that try them out
         shell: bash # stops when tar fails, not only zstd
         run: |
           mkdir -p "$RUNNER_TEMP/ri-package"
           tar -cf - release/ri-runtime-*/ | zstd -q -T0 -3 -o "$RUNNER_TEMP/ri-package/runtime.tar.zst"
-          tar -cf - "${{ inputs.package }}" | zstd -q -T0 -3 -o "$RUNNER_TEMP/ri-package/app.tar.zst"
+          tar -cf - "${{ inputs.package }}" dist | zstd -q -T0 -3 -o "$RUNNER_TEMP/ri-package/app.tar.zst"
           ls -lh "$RUNNER_TEMP/ri-package"
       - uses: actions/upload-artifact@v4
         with:

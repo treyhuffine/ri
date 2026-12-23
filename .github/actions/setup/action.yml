@@ -6,7 +6,7 @@ inputs:
     description: Also install the test Chromium and WebKit
     default: 'false'
   display:
-    description: Also give a Linux job what a desktop has, a virtual display, the libraries an app needs and the login session every one of them runs in. Without the session a window's menu bar comes late and moves the page.
+    description: Also give a Linux job what a desktop has, a virtual display, the libraries an app needs and the login session every one of them runs in.
     default: 'false'
   save-packages:
     description: Save the downloaded packages for later runs. One job per computer does, since saving takes minutes on a Mac and the jobs that wait for this one would wait for that too.
