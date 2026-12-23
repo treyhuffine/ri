@@ -23,13 +23,15 @@ import type { Locator, Page } from 'playwright-core';
 import { attachmentPath } from '@/lib/attachments/save';
 import type { Attachment } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
-import { detectBlocked, settleInterstitial, type BlockedSignal } from './read';
+import { untilOver, untilTaken, type AgentTurn } from './control';
+import { detectBlocked, settleInterstitial, type BlockedSignal, type Mark } from './read';
 import {
   drainNewDownloads,
   settleDownloads,
   getActivePage,
   baselineFor,
   rememberBaseline,
+  openPages,
   type BrowserSession,
   type DialogRecord,
 } from './runtime';
@@ -107,6 +109,8 @@ export interface EvaluateRecord {
 export interface ActOptions {
   /** Names spill files (the profile). */
   session?: string;
+  /** The agent's turn at the page. It ends early when the person takes over. */
+  turn?: AgentTurn;
   /** Called once per evaluate, success or failure, for the audit trail. */
   onEvaluate?: (record: EvaluateRecord) => void;
 }
@@ -149,6 +153,14 @@ export function resolveTyping(text: string, typing?: Typing): Typing {
   return typing ?? (text.length > FILL_OVER_CHARS ? 'fill' : 'keys');
 }
 
+/** Longer than any page needs to settle, and short enough that taking over never drags. */
+const acting = (turn: AgentTurn | undefined) => ({ timeout: 10_000, signal: turn?.over });
+
+/** By the time a page answers, the person may have it. */
+function stopIfOver(turn: AgentTurn | undefined): void {
+  if (turn?.over.aborted) throw turn.stopped();
+}
+
 function isMark(ref: string): boolean {
   return /^m\d+$/.test(ref);
 }
@@ -187,47 +199,47 @@ async function withStaleRefGuard<T>(ref: string, fn: () => Promise<T>): Promise<
  * keys, the field is cleared first (when it is a field), then each character
  * goes in as keydown, keypress/input, keyup, the way a person types.
  */
-async function typeInto(loc: Locator, text: string, typing?: Typing): Promise<void> {
+async function typeInto(loc: Locator, text: string, typing: Typing | undefined, turn: AgentTurn | undefined): Promise<void> {
   if (resolveTyping(text, typing) === 'fill') {
-    await loc.fill(text);
+    await loc.fill(text, { signal: turn?.over });
     return;
   }
   const isField = await loc.evaluate(
     (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || (el as HTMLElement).isContentEditable,
   );
   // Something that takes keys without being a field (a custom widget) has nothing to clear.
-  if (isField) await loc.clear();
-  await loc.pressSequentially(text, { delay: keyDelay(text.length) });
+  if (isField) await loc.clear(acting(turn));
+  await loc.pressSequentially(text, { delay: keyDelay(text.length), signal: turn?.over });
 }
 
-async function performRefAction(page: Page, input: ActInput): Promise<void> {
+async function performRefAction(page: Page, input: ActInput, turn: AgentTurn | undefined): Promise<void> {
   const ref = requireRef(input);
   const loc = locatorForRef(page, ref);
   await withStaleRefGuard(ref, async () => {
     switch (input.kind) {
       case 'click':
-        await loc.click();
+        await loc.click(acting(turn));
         return;
       case 'type':
-        await typeInto(loc, input.text ?? '', input.typing);
-        if (input.submit) await loc.press('Enter');
+        await typeInto(loc, input.text ?? '', input.typing, turn);
+        if (input.submit) await loc.press('Enter', { signal: turn?.over });
         return;
       case 'press':
         if (!input.key) throw new ActionError('invalid_params', "The 'press' action needs a key.");
-        await loc.press(input.key);
+        await loc.press(input.key, acting(turn));
         return;
       case 'hover':
-        await loc.hover();
+        await loc.hover(acting(turn));
         return;
       case 'select':
-        await loc.selectOption(input.values ?? []);
+        await loc.selectOption(input.values ?? [], acting(turn));
         return;
       case 'scroll':
-        await loc.scrollIntoViewIfNeeded();
+        await loc.scrollIntoViewIfNeeded(acting(turn));
         return;
       case 'upload': {
         if (!input.attachmentFile) throw new ActionError('invalid_params', "The 'upload' action needs an attachment.");
-        await loc.setInputFiles(attachmentPath(input.attachmentFile));
+        await loc.setInputFiles(attachmentPath(input.attachmentFile), { signal: turn?.over });
         return;
       }
       default:
@@ -236,7 +248,15 @@ async function performRefAction(page: Page, input: ActInput): Promise<void> {
   });
 }
 
-async function performMarkAction(page: Page, session: BrowserSession, input: ActInput): Promise<void> {
+/** The page has to answer the move first, so a click never lands on a stuck one after the person has it. */
+async function clickMark(page: Page, { x, y }: Mark, turn: AgentTurn | undefined): Promise<void> {
+  await page.mouse.move(x, y);
+  stopIfOver(turn);
+  await page.mouse.down();
+  await page.mouse.up();
+}
+
+async function performMarkAction(page: Page, session: BrowserSession, input: ActInput, turn: AgentTurn | undefined): Promise<void> {
   const ref = requireRef(input);
   const mark = session.marks.get(ref);
   if (!mark) {
@@ -247,16 +267,21 @@ async function performMarkAction(page: Page, session: BrowserSession, input: Act
   }
   switch (input.kind) {
     case 'click':
-      await page.mouse.click(mark.x, mark.y);
+      await clickMark(page, mark, turn);
       return;
     case 'hover':
       await page.mouse.move(mark.x, mark.y);
       return;
     case 'type': {
       const text = input.text ?? '';
-      await page.mouse.click(mark.x, mark.y);
-      if (resolveTyping(text, input.typing) === 'fill') await page.keyboard.insertText(text);
-      else await page.keyboard.type(text, { delay: keyDelay(text.length) });
+      await clickMark(page, mark, turn);
+      const letters = resolveTyping(text, input.typing) === 'fill' ? null : [...text];
+      stopIfOver(turn);
+      if (!letters) await page.keyboard.insertText(text);
+      for (const letter of letters ?? []) {
+        await page.keyboard.type(letter, { delay: keyDelay(text.length) });
+        stopIfOver(turn);
+      }
       if (input.submit) await page.keyboard.press('Enter');
       return;
     }
@@ -266,29 +291,28 @@ async function performMarkAction(page: Page, session: BrowserSession, input: Act
 }
 
 /** Every kind but evaluate (which runs inside its request guard, see runEvaluateStep). */
-async function applyAction(page: Page, session: BrowserSession, input: ActInput): Promise<void> {
+async function applyAction(page: Page, session: BrowserSession, input: ActInput, turn?: AgentTurn): Promise<void> {
+  stopIfOver(turn);
   switch (input.kind) {
-    case 'wait':
-      if (input.selector) {
-        await page.waitForSelector(input.selector, { timeout: input.ms ?? 15_000 });
-      } else if (input.waitFor) {
-        await page.waitForLoadState(input.waitFor, { timeout: input.ms ?? 15_000 });
-      } else {
-        await page.waitForTimeout(Math.max(0, Math.min(input.ms ?? 500, 30_000)));
-      }
+    case 'wait': {
+      const wait = input.selector ? page.waitForSelector(input.selector, { timeout: input.ms ?? 15_000 })
+        : input.waitFor ? page.waitForLoadState(input.waitFor, { timeout: input.ms ?? 15_000 })
+          : page.waitForTimeout(Math.max(0, Math.min(input.ms ?? 500, 30_000)));
+      await untilTaken<unknown>(turn, wait);
       return;
+    }
     case 'back':
-      await page.goBack({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      await page.goBack({ waitUntil: 'domcontentloaded', signal: turn?.over }).catch(() => {});
       return;
     case 'forward':
-      await page.goForward({ waitUntil: 'domcontentloaded' }).catch(() => {});
+      await page.goForward({ waitUntil: 'domcontentloaded', signal: turn?.over }).catch(() => {});
       return;
     case 'reload':
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.reload({ waitUntil: 'domcontentloaded', signal: turn?.over });
       return;
     case 'scroll':
       if (input.ref) {
-        await performRefAction(page, input);
+        await performRefAction(page, input, turn);
       } else {
         await page.mouse.wheel(0, input.ms ?? 600);
       }
@@ -297,9 +321,9 @@ async function applyAction(page: Page, session: BrowserSession, input: ActInput)
       throw new ActionError('invalid_params', 'evaluate runs through runEvaluateStep.');
     default:
       if (input.ref && isMark(input.ref)) {
-        await performMarkAction(page, session, input);
+        await performMarkAction(page, session, input, turn);
       } else {
-        await performRefAction(page, input);
+        await performRefAction(page, input, turn);
       }
   }
 }
@@ -320,7 +344,9 @@ async function runEvaluateStep(
   const guard = new EvaluateGuard(session.agent.context, page, origin);
   await guard.arm();
   try {
-    return { guard, value: await runScript(page, input.fn) };
+    stopIfOver(opts.turn);
+    // A script goes on clicking and typing whoever has the page, so they get it once it's done.
+    return { guard, value: await untilOver(opts.turn, runScript(page, input.fn)) };
   } catch (err) {
     await guard.disarm();
     opts.onEvaluate?.({
@@ -329,6 +355,7 @@ async function runEvaluateStep(
       requests: guard.report(),
       error: err instanceof Error ? err.message : String(err),
     });
+    if (opts.turn?.signal.aborted) throw opts.turn.stopped('The script had started, and didn\'t get to its end.');
     throw err;
   }
 }
@@ -369,7 +396,7 @@ function snapshotBefore(session: BrowserSession, page: Page): Before {
     urlBefore: page.url(),
     startedBefore: session.downloadsStarted,
     dialogsBefore: session.dialogsSeen,
-    pagesBefore: session.agent.context.pages().length,
+    pagesBefore: openPages(session).length,
   };
 }
 
@@ -380,12 +407,11 @@ async function observe(
   ref: string | undefined,
   spillName: string,
 ): Promise<Pick<ActResult, 'navigated' | 'pageState' | 'downloads' | 'dialog' | 'newTab' | 'blocked'>> {
-  const context = session.agent.context;
   const active0 = await getActivePage(session);
   await active0.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
 
   let newTab: ActResult['newTab'];
-  const pagesNow = context.pages();
+  const pagesNow = openPages(session);
   if (pagesNow.length > before.pagesBefore) {
     const opened = pagesNow[pagesNow.length - 1];
     await opened.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
@@ -427,6 +453,7 @@ async function observe(
 
 /** Perform one action, returning the new page state, downloads, dialogs, tabs. */
 export async function performAct(session: BrowserSession, input: ActInput, opts: ActOptions = {}): Promise<ActResult> {
+  const { turn } = opts;
   const page = await getActivePage(session);
   const before = snapshotBefore(session, page);
   const tracker = new ActivityTracker(session.agent.context, () => session.activePage).start();
@@ -441,12 +468,13 @@ export async function performAct(session: BrowserSession, input: ActInput, opts:
     if (input.kind === 'evaluate') {
       evaluated = await runEvaluateStep(session, page, input, opts);
     } else {
-      await applyAction(page, session, input);
+      await applyAction(page, session, input, turn);
     }
-    await settlePage(() => session.activePage, tracker, timingFor(input.kind));
+    const ran = `The ${input.kind} went through first, but its result wasn't read.`;
+    await untilTaken(turn, settlePage(() => session.activePage, tracker, timingFor(input.kind)), ran);
     const evalFields = evaluated ? await finishEvaluateStep(input, evaluated.guard, evaluated.value, opts) : {};
     evaluated = undefined;
-    const observed = await observe(session, before, input.ref, opts.session ?? 'agent');
+    const observed = await untilTaken(turn, observe(session, before, input.ref, opts.session ?? 'agent'), ran);
     return { ok: true, kind: input.kind, ...observed, ...evalFields };
   } finally {
     tracker.stop();
@@ -503,18 +531,24 @@ export async function performBatch(
   opts: ActOptions = {},
 ): Promise<BatchResult> {
   const context = session.agent.context;
+  const { turn } = opts;
   const before = snapshotBefore(session, await getActivePage(session));
   const tracker = new ActivityTracker(context, () => session.activePage).start();
 
   const results: BatchStepResult[] = [];
   let aborted: BatchResult['aborted'];
+  /** The person took over: say how far this got, since the agent can't look until they're done. */
+  const stopIfTaken = () => {
+    if (turn?.signal.aborted) throw turn.stopped(`${results.length} of ${steps.length} steps ran first.`, { steps: results });
+  };
 
   try {
     for (let i = 0; i < steps.length; i++) {
+      stopIfTaken();
       const step = steps[i];
       const page = await getActivePage(session);
       const stepUrlBefore = page.url();
-      const stepPagesBefore = context.pages().length;
+      const stepPagesBefore = openPages(session).length;
       await armMutationClock(page);
 
       session.dialogPolicy = step.acceptDialog ? 'accept' : 'dismiss';
@@ -522,12 +556,13 @@ export async function performBatch(
       let evaluated: { guard: EvaluateGuard; value: unknown } | undefined;
       try {
         if (step.kind === 'evaluate') evaluated = await runEvaluateStep(session, page, step, opts);
-        else await applyAction(page, session, step);
-        await settlePage(() => session.activePage, tracker, stepTiming(steps, i));
+        else await applyAction(page, session, step, turn);
+        await settlePage(() => session.activePage, tracker, stepTiming(steps, i), turn?.signal);
         const evalFields = evaluated ? await finishEvaluateStep(step, evaluated.guard, evaluated.value, opts) : {};
         evaluated = undefined;
         results.push({ kind: step.kind, ok: true, ...evalFields });
       } catch (err) {
+        stopIfTaken();
         results.push({ kind: step.kind, ok: false, error: err instanceof Error ? err.message : String(err) });
         aborted = { afterStep: i, reason: 'error' };
         break;
@@ -538,7 +573,7 @@ export async function performBatch(
       }
 
       await page.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
-      const pagesNow = context.pages();
+      const pagesNow = openPages(session);
       if (pagesNow.length > stepPagesBefore) session.activePage = pagesNow[pagesNow.length - 1];
       const activeNow = await getActivePage(session);
       if (activeNow.url() !== stepUrlBefore) {
@@ -553,7 +588,8 @@ export async function performBatch(
   // A batch reports the final state, not per-step navigation. The view diffs
   // against the agent's last look, so a suggestion a step opened is listed first.
   const lastRef = [...steps.slice(0, results.length)].reverse().find((s) => s.ref)?.ref;
-  const observed = await observe(session, before, lastRef, opts.session ?? 'agent');
+  stopIfTaken();
+  const observed = await untilTaken(turn, observe(session, before, lastRef, opts.session ?? 'agent'), `${results.length} of ${steps.length} steps ran first.`);
   return {
     ok: true,
     steps: results,

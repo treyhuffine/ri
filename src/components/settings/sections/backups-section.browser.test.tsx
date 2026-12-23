@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 const shots = process.env.RI_ARTIFACT_SCREENSHOTS ?? path.join(os.tmpdir(), 'ri-backups-section');
 
@@ -108,7 +109,7 @@ afterAll(async () => { await fixture?.close(); });
 
 async function open(params: Record<string, string> = {}, width = 680, theme = 'light'): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width, height: 900 } });
-  page.setDefaultTimeout(3000);
+  testTimeouts(page, 3000);
   page.on('pageerror', error => { throw error; });
   // Headless Chromium has no clipboard to grant, so keep what's copied.
   await page.addInitScript(() => {

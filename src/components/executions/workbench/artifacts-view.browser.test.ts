@@ -7,6 +7,7 @@ import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { chromium, type Browser } from 'playwright-core';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 const enabled = process.env.RI_ARTIFACT_BROWSER_TEST === '1';
 let browser: Browser;
@@ -81,7 +82,7 @@ afterAll(async () => { await browser?.close(); if (server) await new Promise<voi
 
 it.skipIf(!enabled)('loads on demand, deduplicates, pages across chats by itself, previews and returns, shares cache between chat tabs and narrows to one chat', async () => {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });
-  page.setDefaultTimeout(8000);
+  testTimeouts(page, 8000);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   try {
     const initial = lists.length;

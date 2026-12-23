@@ -38,6 +38,7 @@ vi.mock("@/lib/oauth/consent", () => ({
 }));
 import { OAUTH_PATHS } from "@/lib/oauth/issuer";
 import { HubConsent } from "@/app/oauth/authorize/hub-consent";
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 let html: string;
@@ -68,7 +69,7 @@ for (const theme of ["light", "dark"])
     const page = await fixture.browser.newPage({
       viewport: { width: 900, height: 1100 },
     });
-    page.setDefaultTimeout(5000);
+    testTimeouts(page, 5000);
     try {
       await page.goto(fixture.url);
       await page.setContent(

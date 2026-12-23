@@ -1,4 +1,4 @@
-import { backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
+import { browserHandedBack, browserRequest, backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, ModelFavorite, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
@@ -53,8 +53,18 @@ export class GalleryRuntime {
       this.events = [event('connection_request', { toolInput: CONNECTION_VIEW })];
       if (state === 'connected') this.events.push(connectionResponse('allowed'));
     }
+    if (example === 'browser-request') {
+      this.events = [browserRequest()];
+      if (state === 'handed-back') this.events.push(browserHandedBack());
+    }
     if (state === 'accepted') this.recordDecision('accepted');
   }
+  /** The browser opens beside the chat. Here there's no browser, so it comes straight back. */
+  browserOpened = () => {
+    if (this.events.length > 1) return;
+    this.events.push(browserHandedBack());
+    this.changed('Example browser opened and handed back. No site was visited');
+  };
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private queueSnapshot() { return { messages: [...this.queue.messages], limit: this.queue.limit }; }
   snapshot = () => this.revision;
@@ -158,7 +168,7 @@ export class GalleryRuntime {
       const label = id === SENDER_CHAT_ID
         ? this.state === 'long' ? 'Finish bounded full-date GEX runner and dated RUT input verification before the production handoff' : 'Prepare the runner handoff'
         : 'Review date handling';
-      return { id, permissionMode: this.example === 'permissions' && !this.autoMode ? 'ask' : 'auto_all', prePlanMode: null, type: this.example === 'chat-messages' ? 'execution' : 'coordinator', status: this.archived.has(id) ? 'archived' : 'active', harness: 'claude', execution: null, surfaceKind: null, workspaceId: ['chat-messages', 'html', 'add-menu'].includes(this.example) ? RECORD_ID : null, scratchPad: '', userId: 'local',
+      return { id, permissionMode: this.example === 'permissions' && !this.autoMode ? 'ask' : 'auto_all', prePlanMode: null, type: this.example === 'chat-messages' ? 'execution' : 'coordinator', status: this.archived.has(id) ? 'archived' : 'active', harness: 'claude', execution: null, surfaceKind: null, workspaceId: ['chat-messages', 'html', 'add-menu', 'browser-request'].includes(this.example) ? RECORD_ID : null, scratchPad: '', userId: 'local',
         // What each plan box example's agent said when it ended its turn, as its status line would.
         turnStatus: typeof planState(this.example, this.state)?.needsYou === 'boolean' ? { line: planState(this.example, this.state)!.needsYou ? 'Pick how all-day events should move' : 'Waiting on the work it started, nothing needed', needsYou: planState(this.example, this.state)!.needsYou, effort: null, unblocks: null, at: new Date().toISOString() } : null,
         label: this.example === 'chat-messages' ? label : this.example === 'coordination' && id === SENDER_CHAT_ID ? 'Review date handling across every market calendar before the next scheduled run and confirm all source dates against the bounded historical runner' : 'Gallery conversation', createdAt: NOW, updatedAt: NOW };
@@ -189,6 +199,13 @@ export class GalleryRuntime {
       return { resolved: ids, missing: [] };
     }
     if (path === 'integrations.statusGet') return { providers: [{ id: 'google', displayName: 'Google', configured: true, method: 'oauth2' }], connections: [], toolkits: [], redirectUri: 'https://example.com/callback' };
+    if (path === 'browserView.lendable') return { site: this.state === 'signed-in' ? 'northwind.example' : null };
+    if (path === 'browserView.lend') {
+      this.events.push(browserHandedBack('lent'));
+      this.changed('Example sign-in used. No site was visited');
+      return { profile: 'gallery', name: 'Planning', workspaceId: RECORD_ID };
+    }
+    if (path === 'browserView.openRequest') return { profile: 'gallery', name: 'Planning', workspaceId: RECORD_ID };
     if (path === 'integrations.requestsEventIdPost') {
       const outcome = body.action === 'decline' ? 'declined' : 'allowed';
       this.events.push(connectionResponse(outcome));

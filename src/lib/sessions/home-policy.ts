@@ -3,6 +3,7 @@ import { DEFAULT_HARNESS } from '@/lib/harness/registry';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
 /** Contextual launch policy. Worktree preparation and execution records stay shared. */
 import type { ChatSessionWithExecution, EffortLevel, WorkerCommandActor, WorkspaceRecord } from '@/db/types';
+import { forgetChat } from '@/lib/browser/control';
 import * as q from '@/lib/db/queries';
 import { authorizeTeamActorExecution } from '@/lib/home/execution-authority';
 import { resolveStartSelection, type StartOverride } from '@/lib/harness/start-selection';
@@ -113,6 +114,7 @@ export async function retireChatForHome(id: string): Promise<boolean> {
     if (!result.closed && (shared || !result.queued)) throw new q.TeamChatError('unavailable', result.error ?? 'The harness could not stop. This chat remains open so you can retry.');
     if (shared) await (await import('@/lib/team/ai/chat')).stopTeamAiWork({ chatId: id }, 'This shared chat was closed.');
     (await import('@/lib/workers/undelivered')).withdrawChatQueue(id, 'This chat was closed before it was delivered.');
+    forgetChat(id);
     q.archiveChatSession(id);
     return !shared;
   } finally { release(); await wakeHomeChatQueues([id]); }

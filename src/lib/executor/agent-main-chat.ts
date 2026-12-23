@@ -15,6 +15,7 @@
  * Kept out of `adapter.ts` so it can be tested without spawning a harness.
  */
 
+import { agentBrowserProfile } from '@/lib/browser/agent-profile';
 import { INTEGRATION_LABELS } from '@/constants/integrations';
 import type { McpServerConfig, ProviderConfig } from '@agentex/agent';
 import type { WorkspaceRecord } from '@/db/types';
@@ -95,7 +96,7 @@ export async function prepareAgentMainChatSpawn(args: AgentMainChatSpawnArgs): P
   }
   // Same isolated per-workspace profile the agent's executions browse with.
   const browser = args.strictMcpIsolation && args.appBrowserEnabled && ws.browserEnabled
-    ? browserMcpServer(args.port, { profile: `ws-${ws.id}`, sessionId: args.chatSessionId })
+    ? browserMcpServer(args.port, { profile: agentBrowserProfile(ws.id), sessionId: args.chatSessionId })
     : null;
   if (browser) servers.push(browser);
 

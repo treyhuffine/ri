@@ -17,6 +17,7 @@ import { HOTKEYS } from '@/constants/commands';
 import { BesideFileView } from '@/components/chat-ui/artifacts/artifact-beside';
 import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
 import { ResultsBrowser } from '@/components/results/results-browser';
+import { BrowserView } from '@/components/browser/browser-view';
 
 /** Everything the workbench's views need, gathered once by the execution view. */
 export interface WorkbenchViewContext {
@@ -68,6 +69,8 @@ export function WorkbenchViewBody({ view, ctx, active = true }: { view: PanelVie
   }
 
   switch (view) {
+    case 'browser':
+      return active ? <BrowserView workspaceId={ctx.workspaceId ?? undefined} /> : null;
     case 'artifacts':
       return <ArtifactsView key={ctx.worktreeId} sessionId={ctx.sessionId} executionId={ctx.worktreeId === ctx.sessionId ? null : ctx.worktreeId} active={active} previewHost={ctx.besideHost} />;
     case 'run':

@@ -27,7 +27,7 @@ import { mcpCallContext } from '@/lib/actions/mcp-caller';
 import type { Action } from '@/lib/actions/types';
 import { isMcpTransport, mcpNotFound, riMcpHandler } from '@/lib/mcp/http-server';
 
-const SERVER_INSTRUCTIONS = `${APP_NAME} browser: typed tools to read and act on web pages through the agent browser. Read a page (browser_read), then act on the refs it returns (browser_act). If a result carries a "blocked" login or challenge signal, hand back to the user instead of trying to log in.`;
+const SERVER_INSTRUCTIONS = `${APP_NAME} browser: typed tools to read and act on web pages through the agent browser. Read a page (browser_read), then act on the refs it returns (browser_act). If a result carries a "blocked" login or challenge signal, see the notes on signing in below.`;
 
 function buildHandler(forcedProfile: string | null) {
   return riMcpHandler(
@@ -35,11 +35,11 @@ function buildHandler(forcedProfile: string | null) {
       for (const action of browserActions as unknown as Action[]) {
         registerActionTool(
           server, action,
-          async (input, { headers }) => {
+          async (input, { headers, signal }) => {
             // Lock the browsing identity so an execution cannot switch profiles.
             const scoped = forcedProfile ? { ...input, profile: forcedProfile } : input;
             // The calling chat (from the session credential), for the audit trail.
-            const envelope = await runAction(action.name, scoped, mcpCallContext(headers));
+            const envelope = await runAction(action.name, scoped, { ...mcpCallContext(headers), signal });
             return {
               content: [{ type: 'text' as const, text: JSON.stringify(envelope, null, 2) }],
               isError: !envelope.ok,

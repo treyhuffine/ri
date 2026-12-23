@@ -51,6 +51,7 @@ import { isTeamAuthority } from '@/lib/home/authority';
 import { SCRATCHPAD_BASE_MAX_LENGTH, SCRATCHPAD_MAX_LENGTH, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
 import { feedbackRouter } from '@/lib/feedback/router';
 import { searchIndexRouter } from '@/lib/embeddings/router';
+import { browserViewRouter } from '@/lib/browser/viewer-router';
 
 /** A run of days for the work view (docs/work-view.md). */
 const workRangeInput = z.object({
@@ -98,6 +99,7 @@ export const appRouter = router({
   coordination: coordinationRouter,
   feedback: feedbackRouter,
   searchIndex: searchIndexRouter,
+  browserView: browserViewRouter,
   filePreviews: filePreviewsRouter,
   artifacts: artifactsRouter,
   // A chat's queue of messages waiting for their turn (docs/message-queue.md).

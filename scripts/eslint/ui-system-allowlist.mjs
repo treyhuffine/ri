@@ -479,6 +479,20 @@ export const uiSystemAllowlist = [
     "reason": "File tree row keeps tree keyboard/selection and nested actions."
   },
   {
+    "id": "browser-files-FileRequest-input",
+    "file": "src/components/browser/browser-files.tsx",
+    "owner": "FileRequest",
+    "elements": [
+      "input"
+    ],
+    "attributes": {
+      "type": "file"
+    },
+    "maxMatches": 1,
+    "category": "transport",
+    "reason": "Native file picker for the page, not a product text field."
+  },
+  {
     "id": "feedback-panel-FeedbackPanel-input-38",
     "file": "src/components/feedback/feedback-panel.tsx",
     "owner": "FeedbackPanel",
@@ -669,5 +683,27 @@ export const uiSystemAllowlist = [
     "maxMatches": 1,
     "category": "transport",
     "reason": "Native file/hidden form transport, not a product text field."
+  },
+  {
+    "id": "browser-address-AddressField-input-53",
+    "file": "src/components/browser/browser-address.tsx",
+    "owner": "AddressField",
+    "elements": [
+      "input"
+    ],
+    "maxMatches": 1,
+    "category": "completion",
+    "reason": "The address bar draws its own capsule and owns its suggestion list, like a search field."
+  },
+  {
+    "id": "browser-page-BrowserPage-textarea-54",
+    "file": "src/components/browser/browser-page.tsx",
+    "owner": "BrowserPage",
+    "elements": [
+      "textarea"
+    ],
+    "maxMatches": 1,
+    "category": "transport",
+    "reason": "An unseen field that takes keys, composed text and pastes for the streamed page, as the terminal's does."
   }
 ];

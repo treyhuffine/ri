@@ -1,4 +1,3 @@
-import { preserveSystemContext } from '@/lib/db/queries';
 /**
  * Connecting accounts from chat (docs/connecting-from-chat.md). Three ways a Connect card appears,
  * all written by the server into the chat that needs it, never decided by the chat:
@@ -31,9 +30,7 @@ import {
 	setWorkspaceIntegrationScopes,
 } from '@/lib/db/queries';
 import * as executor from '@/lib/executor/adapter';
-import { healthCheckSession } from '@/lib/executor/health';
-import { isImportMirror } from '@/lib/import/mirror';
-import { dispatchSessionTurn } from '@/lib/sessions/deliver';
+import { wakeChat } from '@/lib/sessions/wake';
 import type { ActionOutcome, Connection, IntegrationRuntime } from '@integrations/engine';
 import { PROVIDER_CATALOG } from '@integrations/engine/providers';
 import { beginConnect, type BeginConnectResult } from './begin-connect';
@@ -69,10 +66,6 @@ type FailedOutcome = Extract<ActionOutcome, { ok: false }>;
 
 const REQUEST: ChatEventSource = 'connection_request';
 const RESPONSE: ChatEventSource = 'connection_response';
-
-/** How long a woken agent may wait for its running turn to end before the note goes in anyway. */
-const IDLE_WAIT_MS = 10 * 60_000;
-const IDLE_POLL_MS = 2_000;
 
 export type RequestConnectionResult =
   | { status: 'card_shown'; service: string; message: string }
@@ -827,51 +820,5 @@ async function resolveCard(
   const note = connectionNote(outcome, view, { accounts: accountLabels, forOtherAgent: view.onBehalf ? view.agent?.name ?? null : null });
   // New tools only reach a harness when its process restarts, so reload the asking chat before the
   // note, unless it was a decline or on another agent's behalf (nothing new for this chat).
-  wakeAgent(row.sessionId, note, { reload: outcome !== 'declined' && !view.onBehalf });
-}
-
-function deliverable(sessionId: string) {
-  const session = getChatSessionWithExecution(sessionId);
-  if (!session || session.status === 'archived' || isImportMirror(session)) return null;
-  return session;
-}
-
-/**
- * Tell the asking agent what happened. If its turn is still running, wait for it to end (bounded),
- * so the reload doesn't cut the turn off and the note starts a turn that has the new tools.
- */
-function wakeAgent(sessionId: string, note: string, opts: { reload: boolean }): void {
-  let preserved = false;
-  const preserveNote = () => {
-    if (preserved) return;
-    preserved = true;
-    preserveSystemContext(sessionId, note, note);
-  };
-  const go = async () => {
-    const session = deliverable(sessionId);
-    if (!session) return;
-    if (opts.reload) await executor.recycleWhenIdle(sessionId);
-    if (executor.hasUnconfirmedClose(sessionId)) {
-      // Keep the complete decision note visible and durable. Do not silently
-      // lose it in a refused fire-and-forget dispatch, or replay it later as
-      // unexpected work after Restart.
-      preserveNote();
-      return;
-    }
-    try {
-      await healthCheckSession(sessionId, { redispatchOrphans: false });
-    } catch (err) {
-      console.error(`[integrations] pre-dispatch health check failed for ${sessionId}:`, err);
-    }
-    dispatchSessionTurn(sessionId, session.executionId ?? null, note, { onFailure: preserveNote });
-  };
-  const started = Date.now();
-  const tick = () => {
-    if (executor.hasUnconfirmedClose(sessionId) || !executor.isRunning(sessionId) || Date.now() - started > IDLE_WAIT_MS) {
-      void go().catch((err) => { preserveNote(); console.error(`[integrations] waking ${sessionId} failed:`, err); });
-      return;
-    }
-    setTimeout(tick, IDLE_POLL_MS);
-  };
-  tick();
+  wakeChat(row.sessionId, note, { reload: outcome !== 'declined' && !view.onBehalf });
 }

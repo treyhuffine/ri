@@ -261,7 +261,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       const tabs = await listTabs(session);
       expect(tabs.length).toBeGreaterThanOrEqual(2);
       expect(tabs[tabs.length - 1].active).toBe(true);
-      selectTab(session, 0);
+      await selectTab(session, 0);
       expect((await listTabs(session))[0].active).toBe(true);
       await closeTab(session, tabs.length - 1);
     },

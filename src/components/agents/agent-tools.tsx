@@ -10,7 +10,7 @@ import { IconButton } from '@/components/system/icon-button';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useState, type ReactNode } from 'react';
-import { AppWindow, CornerDownRight, FolderTree, GitPullRequest, MessagesSquare, Settings2, X, type LucideIcon } from 'lucide-react';
+import { AppWindow, CornerDownRight, FolderTree, GitPullRequest, Globe, MessagesSquare, Settings2, X, type LucideIcon } from 'lucide-react';
 import { useStartedSummary } from '@/hooks/use-started-chats';
 import { StartedChatsView } from '@/components/executions/workbench/started-chats-view';
 import type { WorkspaceRecord } from '@/db/types';
@@ -20,6 +20,7 @@ import { AgentOverview } from './agent-overview';
 import { AgentFiles } from './agent-files';
 import { AgentPreview } from './agent-preview';
 import { AgentSetup } from './agent-setup';
+import { BrowserView } from '@/components/browser/browser-view';
 
 import { BesideFileTab, BesideFileView } from '@/components/chat-ui/artifacts/artifact-beside';
 import { PanelWindowControls, panelTabClass } from '@/components/executions/workbench/panel-strip';
@@ -42,6 +43,7 @@ export const AGENT_TOOL_TABS: ReadonlyArray<{ id: AgentTab; label: string; Icon:
   { id: 'started', label: 'Started chats', Icon: CornerDownRight },
   { id: 'files', label: 'Files', Icon: FolderTree },
   { id: 'preview', label: 'Preview', Icon: AppWindow },
+  { id: 'browser', label: 'Browser', Icon: Globe },
   { id: 'review', label: 'Code review', Icon: GitPullRequest },
   { id: 'setup', label: 'Setup', Icon: Settings2 },
 ];
@@ -109,7 +111,7 @@ export function AgentTools({
           <SegmentedList
             ariaLabel="Agent tools"
             size={tier === 'phone' ? 'touch' : 'compact'}
-            iconOnly={tier !== 'phone' && (width ?? 0) < 560}
+            iconOnly={tier !== 'phone' && (width ?? 0) < 650}
             options={tabs.map((t) => ({
               value: t.id,
               label: t.label,
@@ -245,6 +247,8 @@ export function AgentToolPanels({
         return <AgentFiles workspace={workspace} />;
       case 'preview':
         return <AgentPreview workspace={workspace} active={tab === 'preview'} onOpenSetup={() => onSelectTab('setup')} />;
+      case 'browser':
+        return toolActive && tab === 'browser' ? <BrowserView workspaceId={workspace.id} /> : null;
       case 'review':
         return canReview ? <ReviewTool scope={'agent:' + workspace.id} place={workspace.id} owner={{ workspaceId: workspace.id }} active={toolActive && tab === id} onAddToChat={onAddToChat} /> : null;
       case 'setup':

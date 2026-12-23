@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 beforeAll(async () => {
@@ -110,7 +111,7 @@ let manyLabels = false;
 
 async function screen(width: number, theme: string, changed: ChangedFile[] = twoFiles, tall: boolean | typeof tallFile = false) {
   const page = await fixture.browser.newPage({ viewport: { width, height: 820 }, hasTouch: width < 768 });
-  page.setDefaultTimeout(4000);
+  testTimeouts(page, 4000);
   const submitted: unknown[] = [];
   const loaded: string[] = [];
   const edits: unknown[] = [];

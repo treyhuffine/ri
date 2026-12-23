@@ -10,6 +10,7 @@
 @import './dev/execution-chat/diagnostic.css';
 @import './pair/pairing.css';
 @import '../components/apps/app-status.css';
+@import '../components/browser/browser.css';
 @import '../components/calendar/calendar-event.css';
 @import '../components/calendar/calendar-modal.css';
 @import '../components/calendar/work/work-stats.css';

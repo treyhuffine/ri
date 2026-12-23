@@ -19,6 +19,9 @@ import type { AgentPane } from './agent-view';
 import { Tip } from '@/components/ui/tip';
 import { WorkbenchToggles } from '@/components/executions/workbench/workbench-toggles';
 
+/** Shorter names for the phone's one row of tabs, where all of them fit at 375px. Each keeps its full name for a screen reader. */
+const PHONE_LABEL: Partial<Record<AgentPane, string>> = { browser: 'Web', review: 'PRs' };
+
 /** Home-relative display of an absolute path, the way a shell prompt shows it. */
 function displayPath(path: string): string {
   const home = path.match(/^\/(?:Users|home)\/[^/]+/)?.[0];
@@ -124,8 +127,8 @@ export function AgentHeader({
               { value: 'chat', label: AGENT_PANE_LABEL },
               ...tabsForPane.map(({ id, label }) => ({
                 value: id,
-                label: id === 'review' ? 'PRs' : label,
-                ariaLabel: id === 'review' ? label : undefined,
+                label: PHONE_LABEL[id] ?? label,
+                ariaLabel: PHONE_LABEL[id] ? label : undefined,
                 // What wants you, else what's running: a phone has no room for the pills above.
                 ...(id === 'overview'
                   ? {

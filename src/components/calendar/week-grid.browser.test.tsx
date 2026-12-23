@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 
@@ -58,7 +59,7 @@ afterAll(async () => {
 
 async function open(theme: 'light' | 'dark'): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 860 } });
-  page.setDefaultTimeout(5000);
+  testTimeouts(page, 5000);
   // 8:51 on Tuesday morning, local time.
   await page.clock.install({ time: new Date(2026, 11, 8, 8, 51) });
   await page.goto(`${fixture.url}/?theme=${theme}`);

@@ -38,6 +38,7 @@ import {
   renderContentFocusPrompt,
 } from '@/lib/coordinator/harness-surface';
 import { resolveCoordinatorName } from '@/lib/coordinator/name';
+import { agentBrowserProfile } from '@/lib/browser/agent-profile';
 import { isBrowserEnabled } from '@/lib/browser/config';
 import { BROWSER_CONNECTION_INSTRUCTIONS } from '@/lib/browser/instructions';
 import { listUsableReferenceFolders } from '@/lib/reference-folders/resolve';
@@ -470,7 +471,7 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
       // forced by the browser MCP route, the execution cannot switch it.
       const browserOn = isBrowserEnabled() && (workspace ? workspace.browserEnabled : true);
       if (browserOn && args.surfaceKind !== 'result_review') {
-        const profile = args.workspaceId ? `ws-${args.workspaceId}` : 'execution';
+        const profile = agentBrowserProfile(args.workspaceId);
         const browser = browserMcpServer(undefined, { profile, sessionId: args.chatSessionId });
         if (browser) servers.push(browser);
       }

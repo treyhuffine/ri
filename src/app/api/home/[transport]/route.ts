@@ -78,11 +78,11 @@ async function handle(request: Request) {
         if (resultNames.has(action.name) && !visibleResultNames.has(action.name)) continue;
         registerActionTool(
           server, action,
-          async (input, { headers }) => {
+          async (input, { headers, signal }) => {
             // Which chat and which key called, as the proxy validated them. The
             // home's own sessions use the home's own key, so their folder paths
             // are the home's (mcp-caller.ts).
-            const envelope = await runAction(action.name, input, mcpCallContext(headers, { allowMissing: ['report_result', 'report_result_review'].includes(action.name) }));
+            const envelope = await runAction(action.name, input, { ...mcpCallContext(headers, { allowMissing: ['report_result', 'report_result_review'].includes(action.name) }), signal });
             return {
               content: [{ type: 'text', text: JSON.stringify(envelope, null, 2) }],
               isError: !envelope.ok,

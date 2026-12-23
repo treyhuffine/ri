@@ -20,6 +20,7 @@
  */
 
 import { ActionError } from '@/lib/actions/types';
+import { forgetChat } from '@/lib/browser/control';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -789,6 +790,7 @@ async function archiveAdmitted(
   // successful removal may cancel the members' queued requests as archived.
   await policy.stop();
   for (const id of reapSessionIds) (await import('@/lib/workers/undelivered')).withdrawChatQueue(id, 'This execution was archived before delivery.');
+  for (const id of reapSessionIds) forgetChat(id);
 
   // Archiving the execution cascades to all its chats (docs/executions-spec
   // §5). The worktree lives on the execution, so this is the right unit to

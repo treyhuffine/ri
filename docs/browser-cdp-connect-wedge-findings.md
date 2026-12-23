@@ -16,6 +16,8 @@ Then shipped the two high-value, driver-preserving fixes:
 
 Regression coverage lives in `src/lib/browser/connect-wedge.test.ts` (hermetic, runs in `pnpm test`): it reproduces the stall, asserts the bounded connect surfaces it fast, and covers `respondsWithin` for the resolve / reject / never-settle cases. Verified with `pnpm ts`, `pnpm lint`, the full `pnpm test` suite, and the real-browser `pnpm test:browser` lifecycle suite.
 
+**Found later (2026-12-22):** a tab whose site hasn't answered stalls the connect for as long as it waits, since Playwright waits for every tab's first page. That fits this incident: a fresh launch reopened the same tabs and hung the same way. `src/lib/browser/waiting-tabs.ts` now gets those tabs out of the way first, and the relaunch starts without a window so no tab can block it. See "A tab that won't open" in `shared-home-browser.md`.
+
 **Deferred:** Fix 3 (reduce connect-time target surface) still needs the `DEBUG=pw:protocol` trace below to confirm the reCAPTCHA-iframe-target hypothesis before it is worth doing; fix 1 already makes a stall non-fatal. Fix 4 (raw CDP as a narrow fallback) stays available for pure request-replay jobs and was intentionally not made the main driver.
 
 ---

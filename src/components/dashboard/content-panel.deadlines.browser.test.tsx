@@ -22,7 +22,7 @@ beforeAll(async () => {
         import{useSyncExternalStore}from'react';let active='chat';const listeners=new Set();
         export const useDashboard=()=>({panelATab:useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>active),panelBTab:'notes',theme:'light',filesInFront:{},expandedPanel:null,setPanelTab:(_,tab)=>{active=tab;listeners.forEach(fn=>fn())},setFocusedPanel:()=>{}});`,
       '@/components/code-review/review-tool': `export const ReviewTool=()=>null;`,
-      '@/components/home/home-context': `export const useHomeContext=()=>({home:{kind:location.search.includes('team')?'team':'personal'},capabilities:{},viewer:{}});`,
+      '@/components/home/home-context': `export const useHomeContext=()=>({home:{kind:location.search.includes('team')?'team':'personal'},capabilities:{},viewer:{}});export const useOptionalHomeContext=useHomeContext;`,
       '@/hooks/use-tasks': `
         import{useSyncExternalStore}from'react';let data=[{daysUntil:-1},{daysUntil:0},{daysUntil:1}];const listeners=new Set();
         window.setDeadlineDays=days=>{data=days.map(daysUntil=>({daysUntil}));listeners.forEach(fn=>fn())};
@@ -30,7 +30,7 @@ beforeAll(async () => {
         export const useDeadlines=(_,opts)=>{window.deadlineEnabled=opts.enabled;const rows=useSyncExternalStore(fn=>{listeners.add(fn);return()=>listeners.delete(fn)},()=>data);return{data:opts.enabled?rows:undefined}};`,
       '@/hooks/use-stream': `export const useNeedsYourCall=()=>false;`,
       '@/hooks/use-element-width': `export const useElementWidth=()=>[()=>{},480];`,
-      '@/components/chat-ui/artifacts/artifact-preview-provider': `export const useBesidePreview=()=>null;export const useBesideRegion=()=>{};`,
+      '@/components/chat-ui/artifacts/artifact-preview-provider': `export const useArtifactPreview=()=>null;export const useBesidePreview=()=>null;export const useBesideRegion=()=>{};`,
       '@/components/chat-ui/artifacts/artifact-beside': `export const BesideFileTab=()=>null;export const BesideFileView=()=>null;`,
       '@/components/chat/main-chat-content': `import React from'react';export const PersonalMainChatContent=()=> <p>Main chat</p>;`,
       '@/components/deck/deck-container': `import React from'react';export const DeckContainer=()=> <p>Deck tasks</p>;`,

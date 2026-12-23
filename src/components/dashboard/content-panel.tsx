@@ -8,7 +8,7 @@ import { SegmentedRoot, SegmentedList, SegmentedPanel } from "@/components/syste
 
 import { Button } from '@/components/system/button';
 import {
-  GitPullRequest, Layers, ChevronDown, Users, SquareTerminal, Maximize2, Minimize2,
+  GitPullRequest, Layers, ChevronDown, Users, SquareTerminal, Maximize2, Minimize2, Globe,
 } from 'lucide-react';
 import { ReviewTool } from '@/components/code-review/review-tool';
 import { referencePull } from '@/lib/client/code-review';
@@ -28,6 +28,7 @@ import { TeamCoordinatorChat } from '@/components/team/team-coordinator-chat';
 import { TeamBoard } from '@/components/team/team-board';
 import { TeamNotes } from '@/components/team/team-notes';
 import { HomeTerminal } from '@/components/dashboard/home-terminal';
+import { BrowserView } from '@/components/browser/browser-view';
 import { useHomeContext } from '@/components/home/home-context';
 import { openTaskBoard } from '@/lib/client/task-board';
 import { TASK_VIEW_KEY } from '@/components/tasks/task-view';
@@ -55,6 +56,7 @@ const MORE_TABS: { id: MorePanelTab; label: string; icon: typeof Users }[] = [
   { id: 'people', label: 'Contacts', icon: Users },
   // Shells on the box the home runs on, opening in its home folder.
   { id: 'terminal', label: 'Terminal', icon: SquareTerminal },
+  { id: 'browser', label: 'Browser', icon: Globe },
 ];
 
 const MORE_TAB_IDS = new Set<string>(MORE_TABS.map(t => t.id));
@@ -64,8 +66,9 @@ const MORE_TAB_IDS = new Set<string>(MORE_TABS.map(t => t.id));
 // Who you're talking to, past chats, and New. The main chat acts through
 // MCP only: the Skills / MCP switch that sat here was retired on 2026-10-05.
 
-function MoreTabContent({ tab }: { tab: MorePanelTab }) {
+function MoreTabContent({ tab, active }: { tab: MorePanelTab; active: boolean }) {
   if (tab === 'terminal') return <HomeTerminal />;
+  if (tab === 'browser') return active ? <BrowserView /> : null;
   const tabInfo = MORE_TABS.find(t => t.id === tab);
   if (!tabInfo) return null;
   const Icon = tabInfo.icon;
@@ -307,7 +310,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
                 else setPanelTab(to, 'chat');
                 referencePull(pull, () => document.querySelector('[data-home-panel="' + to + '"]'));
               }} />}
-              {isMoreTab && activeTab !== 'review' && <MoreTabContent tab={activeTab as MorePanelTab} />}
+              {isMoreTab && activeTab !== 'review' && <MoreTabContent tab={activeTab as MorePanelTab} active={!fileShown && !!width} />}
             </div>
           </SegmentedPanel>
           {fileHere && fileHost && (

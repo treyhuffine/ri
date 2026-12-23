@@ -14,6 +14,7 @@ import {
   GitBranch,
   GitCompareArrows,
   GitPullRequest,
+  Globe,
   ListTodo,
   Loader2,
   NotebookPen,
@@ -222,6 +223,7 @@ export function ToolsList({
         'Every change in this worktree, from every chat, against the base branch',
       )}
       {row('files', <FileText size={15} />, 'Files', touch ? null : <Kbd aria-hidden>{HOTKEYS.goToFile.label}</Kbd>)}
+      {row('browser', <Globe size={15} />, 'Browser', null, 'The page the agent is on, with the sites it\'s signed in to')}
       {terminal && <TerminalToolsRow {...terminal} touch={touch} />}
       {canReview && row('review', <GitPullRequest size={15} />, 'Code review', null)}
       {hasResults && row('results', <FileCheck2 size={15} />, 'Results', null, 'What this chat has handed off to you')}
@@ -428,6 +430,7 @@ export function ToolsBox(props: ToolsListProps) {
           <ToolsMini onClick={() => onShow('artifacts')} icon={<Files size={16} />} label="Artifacts" />
           <ToolsMini onClick={() => onShow('changes')} icon={<GitCompareArrows size={16} />} label={diffStats?.files ? `Changes · ${filesLabel(diffStats.files)}` : 'Changes'} badge={diffStats?.files ? 'bg-amber-500' : undefined} />
           <ToolsMini onClick={() => onShow('files')} icon={<FileText size={16} />} label="Files" />
+          <ToolsMini onClick={() => onShow('browser')} icon={<Globe size={16} />} label="Browser" />
           {terminal && <TerminalToolsMini {...terminal} />}
           {props.canReview && <ToolsMini onClick={() => onShow('review')} icon={<GitPullRequest size={16} />} label="Code review" />}
           {props.hasResults && <ToolsMini onClick={() => onShow('results')} icon={<FileCheck2 size={16} />} label="Results" />}

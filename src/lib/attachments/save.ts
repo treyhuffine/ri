@@ -22,7 +22,7 @@ import { atomicWriteFileAsync } from '@/lib/config/atomic-write';
 import { uuidv7 } from 'uuidv7';
 import { ensureAttachmentsDir, getAttachmentsDir, getWorkDir } from '@/lib/config/paths';
 import type { Attachment } from '@/db/types';
-import { heicToJpeg, isHeic } from './heic';
+import { heicToJpeg, isHeic, isHeicFile } from './heic';
 import { extForFile, resolveMime } from './mime';
 
 export interface SaveAttachmentInput {
@@ -80,6 +80,25 @@ export async function saveAttachment(input: SaveAttachmentInput): Promise<Attach
   locks.set(receipt, work);
   try { return await work; }
   finally { if (locks.get(receipt) === work) locks.delete(receipt); }
+}
+
+/** Take over a file that's already on disk, whatever its size. It moves here, or goes away if it can't. */
+export async function saveAttachmentFile(file: string, name: string): Promise<Attachment> {
+  try {
+    if (await isHeicFile(file)) return await saveAttachment({ data: await fs.readFile(/* turbopackIgnore: true */ file), originalName: name });
+    const originalName = name.trim() || 'file';
+    const mimeType = resolveMime(null, originalName);
+    const { size } = await fs.stat(/* turbopackIgnore: true */ file);
+    const fileName = `${uuidv7()}.${extForFile(mimeType, originalName)}`;
+    const stored = path.join(/* turbopackIgnore: true */ ensureAttachmentsDir(), fileName);
+    await fs.rename(file, stored).catch(async error => {
+      if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+      // From another disk, so nobody sees half of it under its own name.
+      await fs.copyFile(file, `${stored}.tmp`);
+      await fs.rename(`${stored}.tmp`, stored);
+    });
+    return { fileName, originalName, mimeType, size, uploadedAt: new Date().toISOString() };
+  } finally { await fs.rm(/* turbopackIgnore: true */ file, { force: true }); }
 }
 
 const HEIC_MIMES = new Set(['image/heic', 'image/heif']);

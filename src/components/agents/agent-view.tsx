@@ -244,9 +244,9 @@ export function AgentView({
     selectTab(next);
   }, [openTools, selectTab]);
   useWorkbenchViewRequests(!homeScope && width ? 'agent:' + workspaceId : null, ({ view }) => {
-    if (view !== 'review') return;
-    if (narrow) selectPane('review');
-    else showToolFromBox('review');
+    if (view !== 'review' && view !== 'browser') return;
+    if (narrow) selectPane(view);
+    else showToolFromBox(view);
   });
   const addPullToChat = (pull: PrMentionItem) => {
     if (narrow) selectPane('chat');

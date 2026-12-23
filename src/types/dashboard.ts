@@ -5,8 +5,8 @@ export type Theme = 'dark' | 'light';
 export type ThemePreference = 'system' | Theme;
 export type WorkMode = 'light' | 'deep' | null;
 /** Tabs in the agent view's tools panel (docs/agents-view-spec.md Phase 7). The terminal is a drawer, not a tab (§10). */
-export type AgentTab = 'overview' | 'started' | 'files' | 'preview' | 'review' | 'setup';
-export const AGENT_TABS: readonly AgentTab[] = ['overview', 'started', 'files', 'preview', 'review', 'setup'];
+export type AgentTab = 'overview' | 'started' | 'files' | 'preview' | 'browser' | 'review' | 'setup';
+export const AGENT_TABS: readonly AgentTab[] = ['overview', 'started', 'files', 'preview', 'browser', 'review', 'setup'];
 
 /**
  * What fills the main area: Home (the deck and chat panels), an agent's
@@ -24,7 +24,7 @@ export type ActiveView =
   | { kind: 'skill'; ref: string };
 
 export type PanelTab = 'deck' | 'chat' | 'tasks' | 'stream' | 'notes';
-export type MorePanelTab = 'areas' | 'people' | 'terminal' | 'review';
+export type MorePanelTab = 'areas' | 'people' | 'terminal' | 'browser' | 'review';
 export type AnyPanelTab = PanelTab | MorePanelTab;
 export type PanelId = 'a' | 'b';
 

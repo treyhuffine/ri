@@ -7,6 +7,7 @@ import { decodeChatMessageReceipt } from '@/lib/sessions/chat-message';
 
 import { MCP_TOOL_RESULT_EVENTS } from '@/lib/mcp-apps/metadata';
 import { MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
+import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT } from '@/lib/browser/request-events';
 import {
 	Conversation,
 	ConversationContent,
@@ -545,13 +546,14 @@ function ScrollOnSend({ sessionId, ready, trigger }: { sessionId: string; ready:
  * …). The set is open-ended — Claude Code / agentex add new subtypes freely
  * — so a denylist is endless whack-a-mole. We allowlist instead: render only
  * subtypes that carry genuine user value: a connected app's interactive
- * result, and a server's form and how it ended. Anything not
+ * result, a server's form and how it ended, and an agent asking the person
+ * into its browser and getting it back. Anything not
  * listed is dropped from the transcript but kept in `chat_events` (raw) for
  * debugging. If we later want to surface, say, a compaction boundary, it
  * should get a purpose-built styled affordance — not a raw divider — so add
  * it here only alongside that.
  */
-const RENDERABLE_SYSTEM_SUBTYPES = new Set<string>([...MCP_TOOL_RESULT_EVENTS, MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT]);
+const RENDERABLE_SYSTEM_SUBTYPES = new Set<string>([...MCP_TOOL_RESULT_EVENTS, MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT, BROWSER_REQUEST_EVENT, BROWSER_HANDED_BACK_EVENT]);
 
 /**
  * Drop transcript noise:
