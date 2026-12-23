@@ -69,7 +69,7 @@ export function connectionResponse(outcome: string) {
   return event('connection_response', { id: 'connection-answer', toolIsError: outcome === 'declined', toolInput: { requestEventId: 'connection_request-example', outcome, providerId: 'google', label: 'Gmail', account: 'sam@example.com', toolkitIds: ['gmail'] }, content: outcome === 'declined' ? 'Not now' : 'Access granted' });
 }
 
-export const browserRequest = () => event('system', { id: 'browser-request-example', role: 'system', content: BROWSER_REQUEST_EVENT, raw: { profile: 'gallery', workspaceId: RECORD_ID, reason: 'Sign in to Northwind', site: 'northwind.example', tabId: null } satisfies BrowserRequestView });
+export const browserRequest = () => event('system', { id: 'browser-request-example', role: 'system', content: BROWSER_REQUEST_EVENT, raw: { profile: 'gallery', workspaceId: RECORD_ID, reason: 'Sign in to Northwind', site: 'northwind.example', tabId: null, everywhere: true } satisfies BrowserRequestView });
 export const browserHandedBack = (how: BrowserHandedBackView['how'] = 'done') => event('system', { id: 'browser-handed-back', role: 'system', content: BROWSER_HANDED_BACK_EVENT, raw: { requestId: 'browser-request-example', how } satisfies BrowserHandedBackView });
 
 const HANDOFF_BASE = {

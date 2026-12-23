@@ -48,6 +48,8 @@ import { assertAgentMayRead, askPerson, endAgentTurns, untilTaken, withAgentTurn
 import { browserIdentity, chatBrowserProfile } from '@/lib/browser/profiles';
 import { flushBrowserHistory } from '@/lib/browser/history';
 import { agentName, showBrowserRequest } from '@/lib/browser/hand-back';
+import { asksToSignIn } from '@/lib/browser/request-events';
+import { sharesSignIns, useYoursInstead } from '@/lib/browser/sign-ins/home';
 import { lastPersonMessageAt } from '@/lib/db/queries';
 import { readPage, type ReadResult } from '@/lib/browser/read';
 import { performAct, performBatch, type ActInput, type ActOptions } from '@/lib/browser/act';
@@ -228,6 +230,10 @@ export const browser_read_action = defineAction({
     let result: ReadResult;
     if (url) {
       result = await withBrowser(ctx, profile, 'my tab', async (session, turn) => {
+        await goto(url, session, turn);
+        const first = await untilTaken(turn, read(session), 'The page opened, but it wasn\'t read.');
+        // It kept a sign-in of its own here that's over, and the person has one.
+        if (first.blocked?.kind !== 'login' || !(await useYoursInstead(session, first.url).catch(() => false))) return first;
         await goto(url, session, turn);
         return untilTaken(turn, read(session), 'The page opened, but it wasn\'t read.');
       });
@@ -416,7 +422,7 @@ function askForPerson(ctx: ActionContext, profile: string, reason: string, url: 
   const { chat, name } = callerOf(ctx);
   if (!chat) return false;
   const id = showBrowserRequest(chat, {
-    profile, reason, workspaceId: browserIdentity(profile).workspaceId, site: siteOf(url), tabId,
+    profile, reason, workspaceId: browserIdentity(profile).workspaceId, site: siteOf(url), tabId, everywhere: asksToSignIn(reason) && sharesSignIns(profile),
   });
   if (!id) return false;
   askPerson(profile, { id, chat, name, reason });
@@ -431,7 +437,7 @@ function siteOf(url: string): string | null {
 export const browser_profiles_action = defineAction({
   name: 'browser_profiles',
   description:
-    'List the agent browser profiles. Each profile is a separate logged-in identity with its own cookie jar. The default is this chat\'s own, or "agent" from a terminal. Pass profile=<name> to any browser action to use a different one, and open a new one with browser_open profile=<name> to log into it. "agent" is the person\'s own browser, signed in as them everywhere they are, so use it from an agent\'s chat only when they ask you to. For one of their sign-ins, call browser_open with a reason: they can sign in there, or let your browser use theirs.',
+    'List the agent browser profiles. Each profile is a separate logged-in identity with its own cookie jar. The default is this chat\'s own, or "agent" from a terminal. Pass profile=<name> to any browser action to use a different one, and open a new one with browser_open profile=<name> to log into it. "agent" is the person\'s own browser, with their tabs, so use it from an agent\'s chat only when they ask you to. An agent\'s own browser is signed in to the same sites, unless they gave that agent sign-ins of its own. Any other name starts signed out and stays apart.',
   params: {},
   handler: (ctx) => {
     return { default: profileFor(ctx, undefined), profiles: listBrowserProfiles() };

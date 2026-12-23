@@ -1,18 +1,18 @@
 ---
 title: Browser
-description: Browse in Ri, see the page an agent is on, and sign in once for all of it.
+description: Browse in Ri, see the page an agent is on, and sign in once for all your agents.
 ---
 
 Some work only happens on a website, and some of it needs you: a password, a code sent to your phone, a choice that's yours to make. Browser shows you the very page your agent is on, so you can do that part and let it carry on.
 
-It's a browser for you too. Keep your own tabs beside a chat, and sign in to a site once instead of on every device. Turn it on in **Settings**, under **Browser**.
+It's a browser for you too. Keep your own tabs beside a chat. Sign in to a site once, and every agent is signed in as well. Turn it on in **Settings**, under **Browser**.
 
 ## Open it
 
 - **Beside a chat:** choose **Browser** in the chat's **Tools**. An agent's page has it too. Both show that agent's browser.
 - **From your Home:** choose **Browser** in a panel's **More** menu, or in **More** on your phone. That's your own browser.
 
-Each agent has a browser of its own, with its own sign-ins, apart from yours. The name at the top right says whose browser you're looking at. Choose it to switch to another. In a narrow panel it's in the three-dot menu, and on a phone it's under the tabs.
+Each agent has a browser of its own, with its own tabs, so agents don't get in each other's way or in yours. They share your sign-ins. The name at the top right says whose browser you're looking at. Choose it to switch to another. In a narrow panel it's in the three-dot menu, and on a phone it's under the tabs.
 
 An agent's browser runs on your Home's computer, so it keeps working when your laptop is closed. Your phone and your other computers show it and send it your clicks and typing.
 
@@ -26,15 +26,23 @@ If an agent reaches something only you can do, a card appears in its chat: "Sign
 
 If you leave without handing back, nothing is lost. The agent waits, and the card opens the same page again. If you change your mind, choose **Not now**.
 
-If you're already signed in to that site yourself, the card also offers a button like **Use my northwind.com sign-in**. Choose it and there's nothing to type: the agent's browser is signed in as you, for that whole site and no other, and it carries on. To take it back, open that agent's browser and choose **Stop using my sign-in here** in the three-dot menu. You stay signed in.
-
 ## Sign in once
 
-Sign in to a site in your own browser and you're signed in everywhere you use it: the desktop app on each of your computers, your phone, and your main chat's browser on your Home. The sites you've been to are shared the same way. Tabs stay with the computer you opened them on.
+Sign in to a site once and all your agents are signed in, along with your main chat. It doesn't matter where you do it: in your own browser, or on the page an agent asked about. It works like one browser, so signing out signs you out everywhere too.
 
-It works like one browser, so signing out signs you out everywhere too, including for an agent using your sign-in. Your main chat browses signed in as you. An agent's own browser only gets a sign-in of yours when you choose that button, and it uses your browser only if you ask it to.
+That means an agent can act as you on any site you've signed in to. If you don't want your agents on a site, don't sign in to it in Ri.
 
-Your sign-ins go between your own computers and your Home, and nowhere else. They aren't in your [backups](/docs/guides/backups). Some sites remember the device as well, such as a bank, and ask you to sign in on each one.
+### Use a different account for one agent
+
+Say a project has its own account on a service you use yourself. Open the agent's **Setup**, and under **Browser** turn on **Its own sign-ins**. The agent starts signed out, and you sign it in to the account it should use. What you sign in to there stays with that agent, and your own sign-ins stay out of it. Turn it off again and the agent goes back to yours.
+
+Agents that were already signed in somewhere before Ri shared sign-ins keep the account they had there.
+
+### On more than one computer
+
+Sign-ins stay on the computer you made them on. If your Home runs on another computer, your own browser in the desktop app has its own. To sign your agents in, choose **Main chat** or an agent in the switcher and sign in there, from any device. The sites you've been to are one list everywhere.
+
+They aren't in your [backups](/docs/guides/backups). A few sites remember the browser as well, such as a bank, and may ask you to sign in for each agent.
 
 ## When you and an agent use the same page
 

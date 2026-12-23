@@ -119,9 +119,11 @@ A Home older than the app, or an app older than the Home, has the pictures. `has
 
 ## One set of sign-ins
 
-A person signs in to a site once, wherever they are. With a browser of their own on a laptop and one on the Home, that has to be made true.
+A person signs in to a site once, and every agent is signed in. That's the default because it's what people expect of a browser, and because asking again for each agent bought little: agents run on the Home as the person, so separate sign-ins were never a lock. The cost is that a page that tricks an agent can act on any site the person is signed in to. The way to keep agents off a site is not to sign in to it here.
 
-The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its owner only, under `.config`, which backups leave out). Every browser that shares it is a replica: the person's Chromium on the Home, each desktop app, and an agent's browser for the sites it was lent. They all run the same code (`sign-ins/replica.ts`): say what changed since last time, hear what others changed. The record is on disk before the Home says it has a change, because the laptop forgets it then. A laptop keeps only hashes of what it already told the Home, not the values.
+Every browser is still its own Chromium with its own tabs. One browser for everyone would be simpler, but whoever has the page has the whole browser ("Who has the page"), so each agent would stop all the others.
+
+The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its owner only, under `.config`, which backups leave out). It isn't encrypted. Every browser that shares it is a replica: the person's Chromium on the Home, every agent's, and the desktop app's on the same computer. They all run the same code (`sign-ins/replica.ts`): say what changed since last time, hear what others changed. The record is on disk before the Home says it has a change, because the app forgets it then. The app keeps only hashes of what it already told the Home, not the values.
 
 **What's shared:** cookies, `localStorage` items that look like a sign-in, and Firebase's keys in IndexedDB. **What isn't:** cookies that belong to a bot check or to analytics, which are tied to one browser and would get the other one blocked; Ri's own, on any address; and sites on this computer or a private network, by address or by a name like `nas` or `wiki.internal`.
 
@@ -129,19 +131,43 @@ The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its own
 
 **Before a page loads.** That same habit would sign people out everywhere: an app that just opened has lost the cookies that end with it, and the first page it asked for would come back with a stranger's. So the desktop app makes no page until it has heard from the Home once, for five seconds at most. The Home's browser reopens its own tabs before anyone can stop it, so tabs on a site where they signed in or out elsewhere since are stopped and fetched again. Signing out is a change like any other, so it signs them out everywhere, as it does with one browser. Cookies that end with the browser come back from the record after a restart, as they do in a browser that restores its tabs.
 
-**How they travel.** `GET /api/browser/sign-ins` is a stream that says only that something changed. `POST` is the exchange, and carries where they've been as well, so the address field offers the same pages everywhere. Only a person's own device key gets in: not a cookie, a chat's credential, another computer's key, an AI client's or anyone in a team. On the laptop only the app's main process calls it, so no page ever holds them, Ri's included.
+**How they travel.** `GET /api/browser/sign-ins` is a stream that says only that something changed. `POST` is the exchange, and carries where they've been as well, so the address field offers the same pages everywhere. Only a person's own device key gets in: not a cookie, a chat's credential, another computer's key, an AI client's or anyone in a team. In the app only its main process calls it, so no page ever holds them, Ri's included.
 
 **Reading a site's storage** means being on that site. One hidden page per browser does it, with every request answered empty, so the site never sees a visit and none of its code runs.
 
-**How often.** The desktop app says so a second and a half after a change, and once more before it quits, for three seconds at most, with what it already knows first, so signing out and quitting right away still signs them out everywhere. The Home looks every 5 seconds while a desktop is listening or an agent shares, else once a minute.
+**How often.** The desktop app says so a second and a half after a change, and once more before it quits, for three seconds at most, with what it already knows first, so signing out and quitting right away still signs them out everywhere. The Home looks every 5 seconds while another browser is open to share with, else once a minute.
 
-### Use my sign-in
+### Whose sign-ins an agent has
 
-An agent that asks for a sign-in usually asks for one the person already has. If they do, the card and the notice over the page offer it: **Use my northwind.com sign-in**. The site is on the button because it's the whole of it, which can be more than the page the agent asked about. The agent's browser gets that one site, the page loads again and the chat carries on. It's lent, not copied: it stays current, and **Stop using my sign-in here** under More takes it back. While it's lent it's one sign-in, so the agent is told not to sign out there. An agent's browser never gets one without that press. A chat can still name the person's browser itself, as before (see "Whose browser"): it's told to only when they ask, and the audit log says when it did. That's trust, not a lock.
+`whoseSignIns` in `sign-ins/home.ts` decides, and everything asks it.
+
+- **The person's.** Every agent, and a chat with no agent.
+- **Its own.** An agent whose **Its own sign-ins** is on (`workspaces.own_sign_ins`), for a different account. Turning it on signs that browser out here only, never at the site, which would end the person's too. Turning it off clears what it had and gives it the person's. Both happen right away in an open browser, and when it next opens in a closed one. Only the person can change it, not an agent.
+- **Apart.** A profile an agent names itself (`ri agent browser_open` with a `profile`), to be someone else for a while, such as testing a sign-up. The agent is told that signing in or out in its normal browser does it for the person too.
+
+A team has no Browser, so nothing is shared there.
+
+**The card says so.** A request to sign in ends with "This signs in all your agents". It's the one moment the person might want a different account, so it's the one place it's said. The view carries it as `everywhere`.
+
+**Agents from before.** Until December 2026 each agent had sign-ins of its own, some for other accounts. Nothing may change who an agent acts as without the person knowing, so on its first look an agent keeps the sites it already has a session on (`kept` in the record). It gets the person's everywhere else. Sites give strangers sessions too, so some kept sites were never signed in to. Two things end that for a site:
+
+- The site asks it to sign in, and the person has session cookies there that it doesn't. It gets theirs and reads the page again, and nobody is asked.
+- It asks the person, and they sign it in and hand the page back. That's a new sign-in, so everyone gets it.
 
 ### What can still ask again
 
-A few sites tie a session to a device, a browser or an address, and may want a sign-in on each. An old Chromium without hidden targets shares only cookies.
+A few sites tie a session to a device, a browser or an address, and may want a sign-in on each. A site that replaces its session on every request can end it when two browsers use it in the same second, and then it asks once more. An old Chromium without hidden targets shares only cookies.
+
+### Later: more than one computer
+
+Sign-ins stay on the computer they were made on. The desktop app shares them with a Home on that computer only (`here` in `desktop/browser-sign-ins.ts`). With a Home elsewhere it sends the pages they visited and nothing else.
+
+The machinery works across computers, so this is a choice and not a limit. With a laptop and a Home elsewhere, agents run on the Home, so signing in on the laptop doesn't sign them in. The person signs in once more in the Home's browser, from any device. Sharing would save that second sign-in. Before turning it on:
+
+- Ask once on that computer, in plain words, and let them change it in **Settings**. Off until they say yes.
+- Encrypt the record on the Home, since it would hold everything they're signed in to on the laptop.
+- Try it with real accounts. Some sites end a session that shows up in two places, and that would sign them out on their laptop.
+- Find out whether anyone misses it. The second sign-in may be rare enough not to matter.
 
 ## The notice
 
@@ -170,7 +196,7 @@ No name or value of a shared sign-in is written anywhere but the record.
 
 `viewer-service.browser.test.ts` runs the service against a real Chromium and the pages that break one: boxes, pages that never finish, pages that stop answering, crashes. `browser-view.browser.test.ts` runs the real screen in one browser showing another, through the real socket with a network's delay on it, at desktop and phone size. `browser-actions.browser.test.ts` covers agents and the person taking turns. They need a Chromium (`src/test/fixtures/test-chromium.ts`).
 
-The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium. `sign-ins/sign-ins.test.ts` covers who wins, and `sign-ins/lend.integration.test.ts` a sign-in that's lent and taken back.
+The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium. `sign-ins/sign-ins.test.ts` covers who wins, and `sign-ins/agents.integration.test.ts` agents sharing them, having their own, and keeping the ones they had.
 
 ## What it can't do
 

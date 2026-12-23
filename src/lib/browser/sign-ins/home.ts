@@ -1,16 +1,20 @@
 /**
  * The Home's side of sharing sign-ins. The person's own browser here is kept
- * in step with the record, and so is an agent's, for the sites whose sign-in
- * the person let it use.
+ * in step with the record, and so is every agent's, unless the person gave
+ * that agent sign-ins of its own.
  */
 import type { CDPSession, Page } from 'playwright-core';
+import { getWorkspace } from '@/lib/db/queries';
+import { isTeamAuthority } from '@/lib/home/authority';
 import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
+import { AGENT_PREFIX, UNASSIGNED_PROFILE } from '../agent-profile';
 import { getDefaultProfile } from '../config';
-import type { BrowserSession } from '../runtime';
+import { sessionIfOpen, type BrowserSession } from '../runtime';
 import { createSignInJar, HIDDEN_PAGE, type HiddenPage, type SignInJar } from './jar';
-import { hostOfKey, isOver, readCookie } from './model';
+import { hostOfKey, isCookieKey, isOver, readCookie, type SignInKey } from './model';
 import { createReplica, newReplica, type Replica } from './replica';
+import { ensureRecord } from './record';
 import { exchangeSignIns, signInStore, watchSignIns, type SignInStore } from './store';
 
 /** While another browser shares them, a sign-in here should be there by the time they look. */
@@ -30,6 +34,20 @@ interface Shared {
   soon: () => void;
   stop: () => void;
 }
+
+/**
+ * Whose sign-ins a browser has. `yours`: the person's, as in their own browser.
+ * `own`: an agent they gave its own. `apart`: one an agent asked for by name,
+ * to be someone else in for a while.
+ */
+function whoseSignIns(profile: string): 'yours' | 'own' | 'apart' {
+  if (profile === getDefaultProfile() || (profile === UNASSIGNED_PROFILE && !isTeamAuthority())) return 'yours';
+  if (!profile.startsWith(AGENT_PREFIX) || isTeamAuthority()) return 'apart';
+  return getWorkspace(profile.slice(AGENT_PREFIX.length))?.ownSignIns ? 'own' : 'yours';
+}
+
+/** Signing in here signs the person in everywhere, in their own browser and every agent's. */
+export const sharesSignIns = (profile: string): boolean => whoseSignIns(profile) === 'yours';
 
 const shared = processState('browser.sign-ins', () => new Map<string, Shared>());
 /** Desktop apps listening right now. */
@@ -91,41 +109,74 @@ const inSite = (host: string, site: string) => host === site || host.endsWith(`.
 const SIGNS_OUT = /(log|sign)[-_]?(out|off)/i;
 
 /**
- * Tabs a browser reopened on a site where they signed in or out elsewhere
- * since. Those go out with last time's sign-in, and the site's answer to it
- * would count as the newest there is. So they're stopped, and fetched again
- * once it's right. The address only, never a form that was sent.
+ * Tabs that went out with a sign-in that's about to change: ones a browser
+ * just reopened, on a site where they signed in or out elsewhere since, or
+ * every one, when it's changing whose sign-ins it has. The site's answer would
+ * count as the newest there is. So they're stopped, and fetched again once
+ * it's right. The address only, never a form that was sent.
  */
-async function holdTabs(session: BrowserSession, store: SignInStore): Promise<() => Promise<unknown>> {
-  const known = store.replicas[session.id]?.rev ?? 0;
-  const moved = new Set([...store.entries].flatMap(([key, { rev }]) => (rev > known ? [hostOfKey(key)] : [])));
-  if (!moved.size) return async () => {};
+async function holdTabs(session: BrowserSession, affected: (host: string) => boolean): Promise<() => Promise<unknown>> {
   const pages = session.agent.context.pages().filter(page => page.url() !== HIDDEN_PAGE);
   const held = await Promise.all(pages.map(async page => {
     const cdp = await session.agent.context.newCDPSession(page);
     const { currentIndex, entries } = await cdp.send('Page.getNavigationHistory');
     const url = entries[currentIndex]?.url ?? '';
-    const site = /^https?:/.test(url) && siteOf(store, new URL(url).hostname);
     // Never waited for: a page that's slow to let go would hold the whole browser up.
-    if (!site || ![...moved].some(host => inSite(host, site))) return void cdp.detach().catch(() => {});
+    if (!/^https?:/.test(url) || !affected(new URL(url).hostname)) return void cdp.detach().catch(() => {});
     await cdp.send('Page.stopLoading');
-    return { cdp, url };
+    void cdp.detach().catch(() => {});
+    return { page, url };
   }).map(work => work.catch(() => undefined)));
+  // Waited for until they're there, or an agent going somewhere next would be told another page got in its way.
   return () => Promise.all(held.map(async tab => {
-    if (!tab) return;
-    if (!SIGNS_OUT.test(tab.url)) await tab.cdp.send('Page.navigate', { url: tab.url }).catch(() => {});
-    void tab.cdp.detach().catch(() => {});
+    if (tab && !SIGNS_OUT.test(tab.url)) await tab.page.goto(tab.url, { waitUntil: 'commit', timeout: OPENING_MS }).catch(() => {});
   }));
 }
 
-/** Call once a browser is open. Agents have sign-ins of their own, except where the person lent theirs. */
+/** On a site where something changed since this browser last looked. */
+function movedSince(store: SignInStore, profile: string): (host: string) => boolean {
+  const known = store.replicas[profile]?.rev ?? 0;
+  const moved = new Set([...store.entries].flatMap(([key, { rev }]) => (rev > known ? [hostOfKey(key)] : [])));
+  const siteFrom = moved.size ? sitesIn(store.entries) : null;
+  return host => { const site = siteFrom?.(host); return !!site && [...moved].some(other => inSite(other, site)); };
+}
+
+/** Call once a browser is open, and again when the person changes whose sign-ins it has. */
 export async function shareSignIns(session: BrowserSession, started = false): Promise<void> {
   shared.get(session.id)?.stop();
   const store = signInStore(getDefaultProfile());
   const mine = session.id === getDefaultProfile();
-  if (!mine && !store.lent[session.id]?.length) return;
-  const release = started ? await holdTabs(session, store) : null;
-  const allowed = (host: string) => mine || !!store.lent[session.id]?.some(site => inSite(host, site));
+  const whose = whoseSignIns(session.id);
+  const joined = store.replicas[session.id];
+  const shares = (host: string) => !store.kept[session.id]?.some(site => inSite(host, site));
+  if (whose !== 'yours') {
+    // It was signed in as the person until now. Signed out of here only: at the site, it would end theirs.
+    if (joined && whose === 'own') {
+      const release = await holdTabs(session, shares);
+      await forget(session, Object.keys(joined.marks), shares);
+      delete store.replicas[session.id];
+      delete store.kept[session.id];
+      store.save();
+      await release();
+    }
+    return;
+  }
+  let release: (() => Promise<unknown>) | null = null;
+  if (!mine) {
+    if (!joined) await within(ensureRecord(), OPENING_MS);
+    // They chose to have it signed in as them, so whoever it was before goes.
+    const chosen = session.id.startsWith(AGENT_PREFIX) && getWorkspace(session.id.slice(AGENT_PREFIX.length))?.ownSignIns === false;
+    if (chosen && (!joined || store.kept[session.id])) {
+      release = await holdTabs(session, () => true);
+      await forget(session, Object.keys(joined?.marks ?? {}), () => true);
+      delete store.kept[session.id];
+      delete store.replicas[session.id];
+    } else if (!joined) {
+      const sites = await signedInSites(session, store);
+      if (sites.length) store.kept[session.id] = sites;
+    }
+  }
+  if (started && !release) { const moved = movedSince(store, session.id); release = await holdTabs(session, host => shares(host) && moved(host)); }
 
   const cdp: CDPSession = await session.agent.browser.newBrowserCDPSession();
   const jar = createSignInJar({
@@ -134,14 +185,14 @@ export async function shareSignIns(session: BrowserSession, started = false): Pr
       write: cookies => cdp.send('Storage.setCookies', { cookies: cookies as never }),
     },
     page: () => hiddenPage(session),
-    skip: host => !allowed(host),
+    skip: host => !shares(host),
   });
   const replica = createReplica({
     jar, state: (store.replicas[session.id] ??= newReplica()), save: store.save,
     upToDate: () => store.replicas[session.id]?.rev === store.rev,
     exchange: async request => {
       const answer = exchangeSignIns(store, request);
-      return mine ? answer : { ...answer, changes: answer.changes.filter(({ key }) => allowed(hostOfKey(key))) };
+      return store.kept[session.id] ? { ...answer, changes: answer.changes.filter(({ key }) => shares(hostOfKey(key))) } : answer;
     },
   });
 
@@ -214,78 +265,116 @@ export function listenToSignIns(tell: (state: { store: string; rev: number }) =>
   return () => { if (!over) { over = true; listening.count--; unwatch(); } };
 }
 
-// ── Lending one to an agent ─────────────────────────────────────────────────
+// ── Whose they are ──────────────────────────────────────────────────────────
+
+type Entries = Iterable<readonly [SignInKey, { value: string | null }]>;
 
 /**
  * The whole of a site, from one address of it. A browser never keeps a cookie
  * for all of `.com` or `.co.uk`, so the widest one there is marks where the
  * site begins.
  */
-export function siteOf(store: Pick<SignInStore, 'entries'>, host: string): string {
-  const parts = host.toLowerCase().replace(/^www\./, '').replace(/:\d+$/, '').split('.');
-  const wide = new Set([...store.entries].flatMap(([key, { value }]) => { const domain = value === null ? '' : readCookie(key, value)?.domain ?? ''; return domain.startsWith('.') ? [domain.slice(1)] : []; }));
-  for (let from = parts.length - 2; from > 0; from--) {
-    const parent = parts.slice(from).join('.');
-    if (wide.has(parent)) return parent;
-  }
-  return parts.join('.');
+function sitesIn(entries: Entries): (host: string) => string {
+  const wide = new Set([...entries].flatMap(([key, { value }]) => { const domain = value === null ? '' : readCookie(key, value)?.domain ?? ''; return domain.startsWith('.') ? [domain.slice(1)] : []; }));
+  return host => {
+    const parts = host.toLowerCase().replace(/^www\./, '').replace(/:\d+$/, '').split('.');
+    for (let from = parts.length - 2; from > 0; from--) {
+      const parent = parts.slice(from).join('.');
+      if (wide.has(parent)) return parent;
+    }
+    return parts.join('.');
+  };
 }
 
-/** The site the person looks signed in to at this address, or null. Every site leaves cookies. A session is one that scripts can't read. */
-export function signedInSite(host: string, now = Date.now()): string | null {
-  const store = signInStore(getDefaultProfile());
-  const site = siteOf(store, host);
-  const signedIn = [...store.entries].some(([key, { value }]) => {
-    if (value === null || !inSite(hostOfKey(key), site)) return false;
-    const cookie = readCookie(key, value);
-    return cookie ? cookie.httpOnly && !!cookie.value && !isOver(cookie.expires, now) : true;
+export const siteOf = (store: Pick<SignInStore, 'entries'>, host: string): string => sitesIn(store.entries)(host);
+
+/** The cookies a sign-in could be, by address. Scripts can't read a session. Sites give strangers one too, so having some isn't proof. */
+function sessionCookies(entries: Iterable<[SignInKey, string | null]>, now = Date.now()): Array<{ host: string; name: string }> {
+  return [...entries].flatMap(([key, value]) => {
+    const cookie = value !== null && isCookieKey(key) ? readCookie(key, value) : null;
+    return cookie?.httpOnly && cookie.value && !isOver(cookie.expires, now) ? [{ host: hostOfKey(key), name: cookie.name }] : [];
   });
-  return signedIn ? site : null;
 }
 
-/** Whether an agent's browser is using the person's sign-in on this page. */
-export function isLent(profile: string, url: string): boolean {
-  let host = '';
-  try { host = new URL(url).hostname; } catch { return false; }
-  return !!signInStore(getDefaultProfile()).lent[profile]?.some(site => inSite(host, site));
+/** Everything a browser has, whether it shares it or not. */
+async function wholeJar<T>(session: BrowserSession, work: (jar: SignInJar) => Promise<T>): Promise<T> {
+  const cdp = await session.agent.browser.newBrowserCDPSession();
+  try {
+    return await work(createSignInJar({
+      cookies: { read: async () => (await cdp.send('Storage.getCookies')).cookies as never, write: cookies => cdp.send('Storage.setCookies', { cookies: cookies as never }) },
+      page: () => hiddenPage(session),
+    }));
+  } finally { await cdp.detach().catch(() => {}); }
 }
 
-/** From here on the two are the same sign-in, so one signing out or renewing it reaches the other. */
-export async function lendSignIn(session: BrowserSession, site: string): Promise<void> {
-  const store = signInStore(getDefaultProfile());
-  await forgetSite(session, site);
-  store.lent[session.id] = [...new Set([...store.lent[session.id] ?? [], site])];
+/** Where an agent could be signed in as someone already, before it shares the person's. */
+async function signedInSites(session: BrowserSession, store: SignInStore): Promise<string[]> {
+  const { entries } = await wholeJar(session, jar => jar.read());
+  const site = sitesIn([...store.entries, ...[...entries].map(([key, value]) => [key, { value }] as const)]);
+  return [...new Set(sessionCookies(entries).map(({ host }) => site(host)))];
+}
+
+/** Start clean, in this browser only: a sign-in made of two halves is none. `known` names what pages keep, which can't be listed. */
+async function forget(session: BrowserSession, known: SignInKey[], where: (host: string) => boolean): Promise<void> {
+  await wholeJar(session, async jar => {
+    const { entries } = await jar.read();
+    const gone = [...entries.keys(), ...known.filter(key => !isCookieKey(key))].filter(key => where(hostOfKey(key)));
+    await jar.write(new Map(gone.map(key => [key, null])));
+  });
+}
+
+const keptSite = (profile: string, url: string) => {
+  try { const { hostname } = new URL(url); return signInStore(getDefaultProfile()).kept[profile]?.find(site => inSite(hostname, site)); } catch { return undefined; }
+};
+
+/** Everything a browser has for one site is the person's from here on. */
+async function noLongerKept(session: BrowserSession, store: SignInStore, site: string): Promise<void> {
+  const left = store.kept[session.id].filter(other => other !== site);
+  if (left.length) store.kept[session.id] = left; else delete store.kept[session.id];
   // Read from the start, since what this site had was passed over until now.
   store.replicas[session.id] = newReplica();
   store.save();
   await shareSignIns(session);
 }
 
-export async function takeBackSignIn(session: BrowserSession, url: string): Promise<void> {
+/**
+ * A site asked an agent to sign in, on one it kept its own sign-in for. When
+ * the person has more there than it does, its own is over, and it gets theirs.
+ * A page can ask for a password for another reason, so that alone isn't enough.
+ */
+export async function useYoursInstead(session: BrowserSession, url: string): Promise<boolean> {
+  const site = keptSite(session.id, url);
+  if (!site) return false;
   const store = signInStore(getDefaultProfile());
-  const { hostname } = new URL(url);
-  const sites = (store.lent[session.id] ?? []).filter(site => inSite(hostname, site));
-  if (!sites.length) return;
-  // Stopped first, so its going away here isn't taken for signing out.
+  const names = (entries: Iterable<[SignInKey, string | null]>) => new Set(sessionCookies(entries).filter(({ host }) => inSite(host, site)).map(({ name }) => name));
+  const its = names((await wholeJar(session, jar => jar.read())).entries);
+  if ([...names([...store.entries].map(([key, { value }]) => [key, value]))].every(name => its.has(name))) return false;
   shared.get(session.id)?.stop();
-  const left = (store.lent[session.id] ?? []).filter(site => !sites.includes(site));
-  if (left.length) store.lent[session.id] = left; else delete store.lent[session.id];
-  store.replicas[session.id] = newReplica();
-  if (!left.length) delete store.replicas[session.id];
-  store.save();
-  for (const site of sites) await forgetSite(session, site, [...store.entries.keys()]);
-  await shareSignIns(session);
+  await forget(session, [...store.entries.keys()], host => inSite(host, site));
+  await noLongerKept(session, store, site);
+  return true;
 }
 
-/** Start clean: a sign-in made of two halves is none. */
-async function forgetSite(session: BrowserSession, site: string, known: string[] = []): Promise<void> {
-  const cdp = await session.agent.browser.newBrowserCDPSession();
-  try {
-    const jar = createSignInJar({
-      cookies: { read: async () => (await cdp.send('Storage.getCookies')).cookies as never, write: cookies => cdp.send('Storage.setCookies', { cookies: cookies as never }) },
-      page: () => hiddenPage(session), skip: host => !inSite(host, site),
-    });
-    const { entries } = await jar.read();
-    await jar.write(new Map([...entries.keys(), ...known.filter(key => !key.startsWith('c') && inSite(hostOfKey(key), site))].map(key => [key, null])));
-  } finally { await cdp.detach().catch(() => {}); }
+/** The person signed an agent in because it asked, on a site it had kept to itself. That's a new sign-in, so everyone gets it. */
+export async function shareNewSignIn(profile: string, host: string): Promise<void> {
+  const session = sessionIfOpen(profile);
+  const site = keptSite(profile, `https://${host}`);
+  if (!session || !site) return;
+  const store = signInStore(getDefaultProfile());
+  const here = (key: SignInKey) => inSite(hostOfKey(key), site);
+  const { entries } = await wholeJar(session, jar => {
+    for (const page of session.agent.context.pages()) jar.touch(page.url());
+    return jar.read();
+  });
+  const gone = [...store.entries].filter(([key, { value }]) => value !== null && !entries.has(key)).map(([key]) => [key, null] as const);
+  const changes = [...gone, ...entries].filter(([key]) => here(key)).map(([key, value]) => ({ key, value, age: 0 }));
+  shared.get(profile)?.stop();
+  exchangeSignIns(store, { store: store.id, seen: store.rev, from: null, changes });
+  await noLongerKept(session, store, site);
+}
+
+/** The person chose whose sign-ins an agent has. One that isn't open finds out when it next opens. */
+export async function signInsChanged(profile: string): Promise<void> {
+  const session = sessionIfOpen(profile);
+  if (session?.agent.browser.isConnected()) await shareSignIns(session).catch(error => console.warn('[browser] Whose sign-ins these are could not be changed:', error instanceof Error ? error.message : error));
 }

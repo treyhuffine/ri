@@ -111,9 +111,9 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     if (root) fs.rmSync(root, { recursive: true, force: true });
   });
 
-  /** With `link`, another app opened that one, and Ri with it. */
-  async function openApp(link = '') {
-    const env: NodeJS.ProcessEnv = { ...process.env, LINK: link, ROOT: root, HOME_ORIGIN: homeOrigin, SITE_PORT: String(site.port) };
+  /** With `link`, another app opened that one, and Ri with it. `here` is off for a Home on another computer. */
+  async function openApp(link = '', here = true) {
+    const env: NodeJS.ProcessEnv = { ...process.env, LINK: link, HERE: here ? '1' : '', ROOT: root, HOME_ORIGIN: homeOrigin, SITE_PORT: String(site.port) };
     delete env.ELECTRON_RUN_AS_NODE;
     app = spawn(createRequire(import.meta.url)('electron') as string, [path.join(root, 'main.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
     for (const output of [app.stdout!, app.stderr!]) output.on('data', data => { if (process.env.RI_BROWSER_ELECTRON_LOG) fs.appendFileSync(process.env.RI_BROWSER_ELECTRON_LOG, data); });
@@ -232,6 +232,21 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     await sooner(() => atHome('www.contoso.example/'), nobody);
     expect(await inApp('www.contoso.example/')).toBe(nobody);
   }, 60_000);
+
+  it('keeps sign-ins to itself with a Home on another computer, and still says where they\'ve been', async () => {
+    await quitApp();
+    expect(await atHome('app.northwind.example/?in=Robin')).toBe(as('Robin'));
+    await settleSignIns('agent');
+    const before = signInStore('agent').rev;
+    await openApp('', false);
+    expect(await inApp('app.northwind.example/away')).toBe(nobody);
+    expect(await inApp('www.lucerne.example/?in=Kim')).toBe(as('Kim'));
+    await vi.waitFor(() => expect(listBrowserHistory('agent', 'lucerne').length).toBe(1), { timeout: 15_000 });
+    await quitApp();
+    expect([...signInStore('agent').entries.keys()].filter(key => hostOfKey(key).endsWith('lucerne.example'))).toEqual([]);
+    expect(signInStore('agent').rev).toBe(before);
+    await openApp();
+  }, 60_000);
 });
 
 const DRIVER = `
@@ -253,7 +268,7 @@ app.whenReady().then(async () => {
     tell: event => { if (event.type === 'state') state = event.state; }, visited: (url, title, from) => signIns.visited(url, title, from) });
   const browsing = pane.connect('home');
   const ses = window.webContents.session;
-  const start = () => signIns.start({ ...browsing, origin: HOME_ORIGIN, request: (endpoint, init) => ses.fetch(HOME_ORIGIN + endpoint, { ...init, headers: { ...init.headers, authorization: 'Bearer the-key' } }) });
+  const start = () => signIns.start({ ...browsing, origin: HOME_ORIGIN, here: !!process.env.HERE, request: (endpoint, init) => ses.fetch(HOME_ORIGIN + endpoint, { ...init, headers: { ...init.headers, authorization: 'Bearer the-key' } }) });
   pane.holdPages(start());
   if (process.env.LINK) pane.openLink(process.env.LINK);
   await pane.handle({ type: 'place', view: 'v', rect: { x: 0, y: 80, width: 600, height: 500 }, covered: false, engaged: false });

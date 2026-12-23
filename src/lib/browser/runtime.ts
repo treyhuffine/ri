@@ -363,6 +363,9 @@ async function openSession(key: string, opts: OpenOptions): Promise<BrowserSessi
   return session;
 }
 
+/** The browser, if it's open. Nothing is opened to find out. */
+export const sessionIfOpen = (id: string): BrowserSession | undefined => sessions.get(id);
+
 /** Every tab, in the order the browser has them. */
 export function openPages(session: BrowserSession): Page[] {
   return session.agent.context.pages().filter((page) => !session.untabbed.has(page) && page.url() !== HIDDEN_PAGE);

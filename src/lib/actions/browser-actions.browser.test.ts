@@ -106,7 +106,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     const opened = await result('browser_open', { reason: 'Sign in to Northwind' });
     expect(opened).toMatchObject({ asked: true, url: `${site.origin}/login`, next: expect.stringContaining('End your turn') });
     const card = listRecentChatEvents(chat)[0];
-    expect(browserRequestView(card.raw)).toEqual({ profile, workspaceId: profile.slice(3), reason: 'Sign in to Northwind', site: new URL(site.origin).host, tabId: screen.state!.activeTabId });
+    expect(browserRequestView(card.raw)).toEqual({ profile, workspaceId: profile.slice(3), reason: 'Sign in to Northwind', site: new URL(site.origin).host, tabId: screen.state!.activeTabId, everywhere: true });
     await screen.until('the request', view => view.state!.control.state === 'asked');
     expect(screen.state!.control).toMatchObject({ name: 'Planning', reason: 'Sign in to Northwind' });
     expect(await screen.click(100, 44)).toBe(true);

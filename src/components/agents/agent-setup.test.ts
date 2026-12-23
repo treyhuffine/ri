@@ -35,7 +35,7 @@ vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: null }) }));
 vi.mock('@/lib/trpc/client', () => ({ trpc: { gh: { statusGet: { queryKey: () => ['test-gh-status'] } }, worktreesFolder: { settings: { queryOptions: () => ({ queryKey: ['test-worktrees-folder'] }) } } }, trpcClient: { gh: { statusGet: { query: vi.fn() } } } }));
 vi.mock('@/lib/attachments/client', () => ({ uploadAttachment: vi.fn() }));
 vi.mock('@/components/system/confirm-dialog', () => ({ useConfirm: () => fixtures.confirm }));
-vi.mock('@/components/ui/switch', () => ({ Switch: () => null }));
+vi.mock('@/components/ui/switch', () => ({ Switch: ({ checked, onCheckedChange }: { checked: boolean; onCheckedChange: (on: boolean) => void }) => createElement('input', { type: 'checkbox', checked, onChange: () => onCheckedChange(!checked) }) }));
 vi.mock('@/components/shared/emoji-picker', () => ({ EmojiPicker: ({ children }: { children: ReactNode }) => children }));
 vi.mock('@/components/chat-ui/handoffs/reviewer-selection', () => ({ ReviewerSelection: () => null }));
 vi.mock('@/components/workspaces/workspace-integrations-section', () => ({ WorkspaceIntegrationsSection: () => null }));
@@ -140,6 +140,18 @@ describe('Agent handoff and review preferences', () => {
     await edit('A forged configuration change');
     await save();
     expect(fixtures.write).not.toHaveBeenCalled();
+  });
+  it('gives an agent sign-ins of its own with one switch, and only while it may browse', async () => {
+    const toggle = (label: string) => [...container.querySelectorAll('label')].find(element => element.textContent!.includes(label))?.querySelector('input');
+    const press = (label: string) => act(async () => mountedProps<{ onChange: () => void }>(toggle(label)!).onChange());
+    await render();
+    expect(mountedProps<{ checked: boolean }>(toggle('Its own sign-ins')!).checked).toBe(false);
+    await press('Its own sign-ins');
+    await save();
+    expect(fixtures.write.mock.calls.at(-1)![0]).toEqual({ id: 'test-agent', ownSignIns: true });
+    await acknowledge();
+    await press('Let this agent use the browser');
+    expect(toggle('Its own sign-ins')).toBeUndefined();
   });
   it('explains scoped inheritance and keeps general instructions separate', async () => {
     fixtures.workspace = workspace({ workResultGuidance: null });

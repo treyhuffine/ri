@@ -6,7 +6,7 @@ import { getBrowserProfileDir } from '@/lib/config/paths';
 import { cookieKey, cookieValue, differs, markOf, readCookie, sharedCookie, signInsOf, siteKey, type JarCookie } from './model';
 import { createReplica, newReplica, type Jar, type SignInRequest } from './replica';
 import { exchangeSignIns, signInStore, type SignInStore } from './store';
-import { signedInSite, siteOf } from './home';
+import { siteOf } from './home';
 
 let root: string;
 let clock: number;
@@ -381,12 +381,11 @@ describe('the record on the Home', () => {
     expect([saved.id, saved.rev, saved.entries.length]).toEqual([store.id, store.rev, 1]);
   });
 
-  it('knows a whole site from one of its addresses, and whether the person is signed in there', async () => {
+  it('knows a whole site from one of its addresses', async () => {
     const store = signInStore('agent');
     const desk = browser(store);
     desk.set(SID, cookie('guest', 'x', { domain: 'shop.example', httpOnly: false }), cookie('sid', 'x', { domain: 'www.alone.co.example' }));
     await desk.sync();
     expect([siteOf(store, 'app.northwind.example'), siteOf(store, 'www.shop.example'), siteOf(store, 'other.example:8443')]).toEqual(['northwind.example', 'shop.example', 'other.example']);
-    expect([signedInSite('app.northwind.example'), signedInSite('shop.example'), signedInSite('alone.co.example'), signedInSite('other.example')]).toEqual(['northwind.example', null, 'alone.co.example', null]);
   });
 });

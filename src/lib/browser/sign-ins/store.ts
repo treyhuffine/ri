@@ -26,10 +26,10 @@ export interface SignInStore {
   id: string;
   rev: number;
   entries: Map<SignInKey, Stored>;
-  /** What each browser on this computer last agreed on: the person's own, and an agent's that uses some of its sign-ins. */
+  /** What each browser on this computer last agreed on: the person's own, and every agent's that shares its sign-ins. */
   replicas: Record<string, ReplicaState>;
-  /** The sites whose sign-in the person let an agent's browser use. */
-  lent: Record<string, string[]>;
+  /** The sites an agent was signed in to by itself before it shared these. It goes on as whoever it is there. */
+  kept: Record<string, string[]>;
   listeners: Set<() => void>;
   /** Write it down soon. */
   save: () => void;
@@ -60,8 +60,8 @@ export function signInStore(profile: string): SignInStore {
         clearTimeout(timer);
         timer = null;
         if (Date.now() - pruned > PRUNE_MS) { pruned = Date.now(); prune(opened); }
-        const { id, rev, entries, replicas, lent } = opened;
-        const text = JSON.stringify({ version: 1, id, rev, lent, replicas, entries: [...entries].map(([key, { value, rev, at }]) => [key, value, rev, at]) });
+        const { id, rev, entries, replicas, kept } = opened;
+        const text = JSON.stringify({ version: 1, id, rev, kept, replicas, entries: [...entries].map(([key, { value, rev, at }]) => [key, value, rev, at]) });
         writing = writing.catch(() => {}).then(() => atomicWriteFileAsync(untraced(file), text));
       }
       return writing;
@@ -82,13 +82,13 @@ export function signInStore(profile: string): SignInStore {
 
 function open(file: string): Omit<SignInStore, 'listeners' | 'save' | 'flush'> {
   try {
-    const saved = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, 'utf8')) as { id: string; rev: number; lent?: SignInStore['lent']; replicas?: SignInStore['replicas']; entries: Array<[string, string | null, number, number]> };
+    const saved = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, 'utf8')) as { id: string; rev: number; kept?: SignInStore['kept']; replicas?: SignInStore['replicas']; entries: Array<[string, string | null, number, number]> };
     if (typeof saved.id !== 'string' || !Number.isSafeInteger(saved.rev)) throw new Error('Not a record of sign-ins');
-    return { id: saved.id, rev: saved.rev, lent: saved.lent ?? {}, replicas: saved.replicas ?? {}, entries: new Map(saved.entries.map(([key, value, rev, at]) => [key, { value, rev, at }])) };
+    return { id: saved.id, rev: saved.rev, kept: saved.kept ?? {}, replicas: saved.replicas ?? {}, entries: new Map(saved.entries.map(([key, value, rev, at]) => [key, { value, rev, at }])) };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[browser] Sign-ins could not be read, so they start again from the browsers that have them.');
     // A new name makes every browser compare all it has, instead of trusting marks made against the old one.
-    return { id: randomUUID(), rev: 0, lent: {}, replicas: {}, entries: new Map() };
+    return { id: randomUUID(), rev: 0, kept: {}, replicas: {}, entries: new Map() };
   }
 }
 

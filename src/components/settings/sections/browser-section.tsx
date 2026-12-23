@@ -144,7 +144,7 @@ export function BrowserSection() {
           <div>
             <p className="text-sm font-medium text-foreground">Agent browser</p>
             <p className="text-[11px] text-muted-foreground/60">
-              Let the agent read and act on web pages, using sites you sign into once.
+              Let your agents read and act on web pages. Sign in to a site once, and they all are.
             </p>
           </div>
         </div>
@@ -240,8 +240,8 @@ export function BrowserSection() {
               </IconButton>
             </div>
             <p className="mt-1 text-[11px] text-muted-foreground/60">
-              Open the browser to sign into a site once. The session is saved to a dedicated agent
-              profile, separate from your personal browser, and reused later.
+              Sign in to a site once, and all your agents are signed in. This browser is separate from
+              the one you use every day.
             </p>
             <div className="mt-2.5 flex gap-2">
               <Button
