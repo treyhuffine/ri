@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { trpc } from '@/lib/trpc/client';
 import type { RouterOutputs } from '@/lib/trpc/router';
 import type { PrRef } from '@/lib/executions/pr-link';
+import type { PullOwner } from '@/lib/github/review/types';
 
 export type ReviewDetail = NonNullable<RouterOutputs['codeReview']['pull']>;
 const api = trpc.codeReview;
@@ -50,6 +51,11 @@ export function usePullInbox(enabled: boolean) {
   return { ...live, data: latest };
 }
 
+/** The pull requests this chat or agent made. */
+export function useOwnPulls(owner: PullOwner | undefined, enabled: boolean) {
+  return useQuery({ ...api.own.queryOptions(owner ?? { sessionId: '' }), enabled: enabled && !!owner, ...refresh, staleTime: 15_000 });
+}
+
 export function usePullDetail({ repo, number }: PrRef, enabled: boolean, viewer?: string) {
   const qc = useQueryClient();
   const saved = useQuery({ ...api.pull.queryOptions({ repo, number, viewer, saved: true }), enabled, ...snapshot });
@@ -90,6 +96,7 @@ export function usePullFile(detail: ReviewDetail, path: string) {
 
 export function refreshCodeReview(qc: QueryClient) {
   void qc.invalidateQueries(api.attached.pathFilter());
+  void qc.invalidateQueries(api.own.pathFilter());
   void qc.invalidateQueries(api.inbox.pathFilter());
   void qc.invalidateQueries(api.pull.pathFilter());
   void qc.invalidateQueries(api.comments.pathFilter());

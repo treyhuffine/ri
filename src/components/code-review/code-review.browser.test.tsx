@@ -19,6 +19,7 @@ beforeAll(async () => {
     import { refreshCodeReview } from '@/hooks/use-code-review';
     import { chatPullLink, setPullLinks, requestPull } from '@/lib/client/pull-navigation';
     window.setPullLinks = setPullLinks;
+    window.requestPull = requestPull;
     document.addEventListener('click', e => {
       const ref = chatPullLink(e);
       if (ref) requestPull('home', ref);
@@ -39,6 +40,11 @@ beforeAll(async () => {
         window.addEventListener('chat-pr', found);
         return () => window.removeEventListener('chat-pr', found);
       }, []);
+      // ?beside: beside a chat, which can be left and come back to.
+      const [here, setHere] = React.useState(true);
+      React.useEffect(() => { window.setHere = setHere; }, []);
+      if (location.search.includes('beside')) return here && <CodeReview active scope="chat-1" place="chat-1" owner={{ sessionId: 'chat-1' }}
+        onAddToChat={() => {}} />;
       return <CodeReview active initialUrl={chat.url} initialPending={chat.pending} onAddToChat={pull => document.body.dataset.draft=pull.url} />;
     }
     createRoot(document.getElementById('root')).render(<QueryClientProvider client={getQueryClient()}>
@@ -126,6 +132,12 @@ async function screen(width: number, theme: string, changed: ChangedFile[] = two
     if (op === 'file') loaded.push(input.path);
     if (op === 'edit') edits.push(route.request().postDataJSON());
     const data = op === 'inbox' ? { viewer, authored: [3,4,5,6,7,8].map(pr), requested: [pr(1),pr(2)] } :
+      op === 'own' ? [
+        { repo: 'acme/site', number: 12, url: 'https://github.com/acme/site/pull/12', state: 'UNKNOWN' },
+        { ...pr(9), repo: 'acme/tool', url: 'https://github.com/acme/tool/pull/9', title: 'Ship the reminder', state: 'MERGED' },
+        // Saved before it was reopened. The person's own list has it open.
+        { ...pr(5), state: 'UNKNOWN' },
+      ] :
       op === 'pull' ? { viewer, pull: pushed ?
         { ...pr(input.number), headSha: 'c'.repeat(40), title: 'Updated title' } : { ...pr(input.number), ...github.status }, chats: input.number === 1 ? [{
         sessionId: 'chat', type: 'execution', status: 'active', source: 'created', label: 'Keep the selected day',
@@ -214,6 +226,62 @@ it('waits for the chat\'s own PR instead of selecting the first in the list', as
     await page.evaluate(() => window.dispatchEvent(new Event('chat-pr')));
     await page.getByRole('heading', { name: titles[4] }).waitFor();
     expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('lists the pull requests of the chat it is beside, and everyone else\'s only when asked', async () => {
+  const { page, errors } = await screen(510, 'dark&beside');
+  try {
+    const rows = () => page.locator('[data-code-review] section button[aria-current], [data-code-review] section button').allTextContents();
+    await page.getByRole('heading', { name: 'This chat' }).waitFor();
+    // Open first, then the latest. One Ri has never read goes by its number.
+    await expect.poll(rows).toEqual([expect.stringContaining(titles[4]), expect.stringContaining('Ship the reminder'), 'site #12']);
+    await page.getByRole('img', { name: 'Merged' }).waitFor();
+    expect(await page.getByRole('heading', { name: 'Needs my review' }).count()).toBe(0);
+    if (process.env.REVIEW_SCREENSHOTS) await page.screenshot({ path: process.env.REVIEW_SCREENSHOTS + '/this-chat.png' });
+    // Search looks through everything.
+    await page.getByRole('searchbox').fill('failed downloads');
+    await expect.poll(rows).toEqual([expect.stringContaining(titles[1])]);
+    await page.getByRole('searchbox').fill('');
+    await page.getByRole('button', { name: 'Show all pull requests' }).click();
+    await page.getByRole('heading', { name: 'Needs my review' }).waitFor();
+    // The chat's own is there once, not again under Authored by me.
+    expect(await page.getByRole('button', { name: titles[4] }).count()).toBe(1);
+    await page.getByRole('button', { name: 'Show only this chat' }).click();
+    await expect.poll(() => page.getByRole('heading', { name: 'Needs my review' }).count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally { await page.close(); }
+});
+
+it('comes back to the pull request you had open beside a chat, or to its list after Back', async () => {
+  const { page } = await screen(510, 'light&beside');
+  const leave = async () => { await page.evaluate('window.setHere(false)'); await page.evaluate('window.setHere(true)'); };
+  try {
+    await page.evaluate('window.requestPull("chat-1", { repo: "acme/planner", number: 2, url: "https://github.com/acme/planner/pull/2" })');
+    await page.getByRole('heading', { name: titles[1] }).waitFor();
+    await leave();
+    await page.getByRole('heading', { name: titles[1] }).waitFor();
+    await page.getByRole('button', { name: 'Back to pull requests' }).click();
+    await page.getByRole('heading', { name: 'This chat' }).waitFor();
+    await leave();
+    await page.getByRole('button', { name: 'Ship the reminder' }).waitFor();
+    // The sidebar asks for the whole list, even over an open pull request.
+    await page.getByRole('button', { name: titles[4] }).click();
+    await page.getByRole('heading', { name: titles[4] }).waitFor();
+    await page.evaluate('window.requestPull("chat-1", null)');
+    await page.getByRole('heading', { name: 'Needs my review' }).waitFor();
+    await page.getByRole('heading', { name: 'Authored by me' }).waitFor();
+  } finally { await page.close(); }
+});
+
+it('opens the chat\'s own pull request in a wide panel, not the first one waiting for a review', async () => {
+  const { page } = await screen(1360, 'light&beside');
+  try {
+    await page.getByRole('heading', { name: titles[4] }).waitFor();
+    // The whole list has room beside it, so asking for it leaves the pull request open.
+    await page.evaluate('window.requestPull("chat-1", null)');
+    await page.getByRole('heading', { name: 'Needs my review' }).waitFor();
+    expect(await page.getByRole('heading', { name: titles[4] }).count()).toBe(1);
   } finally { await page.close(); }
 });
 

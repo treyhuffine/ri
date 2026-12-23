@@ -39,8 +39,10 @@ it('opens a pull request in a Home with pages of handoffs, and finds the chat be
   // As in a Home whose handoffs are older than Code review.
   getRawDb().prepare('DELETE FROM pull_request_chats').run();
 
-  const { pull } = await import('./code-review');
+  const { pull, own } = await import('./code-review');
   const opened = await pull(ref, true);
   expect(opened?.pull).toMatchObject({ number: 7, body: 'description' });
   expect(opened?.chats).toMatchObject([{ sessionId: first, source: 'handoff' }]);
+  // Saved while open and in none of the person's lists since, so Ri can't say it still is.
+  expect(await own({ sessionId: first })).toMatchObject([{ number: 7, title: 'Add tests', state: 'UNKNOWN' }]);
 });

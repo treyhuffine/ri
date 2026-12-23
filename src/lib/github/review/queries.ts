@@ -6,7 +6,8 @@ import {
   workResults, workspaces, workspaceSetups,
 } from '@/lib/db/schema';
 import { pullRequestRefs, type PrRef } from '@/lib/executions/pr-link';
-import type { PullDetails, PullSummary, Section } from './types';
+import { githubPullUrl } from '../remote';
+import type { OwnPull, PullDetails, PullOwner, PullSummary, Section } from './types';
 
 type Key = Pick<PrRef, 'repo' | 'number'>;
 function pullId(viewer: string, ref: Key) {
@@ -126,6 +127,23 @@ export function chatChanges(sessionId: string) {
   return getDb().select({ repo: links.repo, number: links.number })
     .from(links).where(eq(links.sessionId, sessionId))
     .orderBy(desc(links.createdAt), desc(links.id)).limit(50).all();
+}
+
+/** The pull requests a chat or an agent created or handed off, in no order. */
+export function ownPulls(viewer: string, owner: PullOwner): OwnPull[] {
+  const chat = 'sessionId' in owner ? getDb().select({ executionId: chatSessions.executionId })
+    .from(chatSessions).where(eq(chatSessions.id, owner.sessionId)).get() : null;
+  const within = 'workspaceId' in owner ? eq(chatSessions.workspaceId, owner.workspaceId)
+    : chat?.executionId ? eq(chatSessions.executionId, chat.executionId) : eq(chatSessions.id, owner.sessionId);
+  return getDb().selectDistinct({ repo: links.repo, number: links.number, summary: pulls.summary, section: pulls.section })
+    .from(links).innerJoin(chatSessions, eq(chatSessions.id, links.sessionId))
+    .leftJoin(pulls, eq(pulls.id, sql`${viewer} || ':' || ${links.repo} || '#' || ${links.number}`))
+    .where(within).all().map(({ repo, number, summary, section }) => {
+      if (!summary) return { repo, number, url: githubPullUrl(repo, number), state: 'UNKNOWN' };
+      const { title, author, avatar, updatedAt, draft, state } = summary;
+      return { repo: summary.repo, number, url: summary.url, title, author, avatar, updatedAt, draft,
+        state: state === 'OPEN' && !section ? 'UNKNOWN' : state };
+    });
 }
 
 export function reviewFolders() {

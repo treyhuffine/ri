@@ -21,6 +21,18 @@ export interface PullSummary extends PrRef {
   checks: string | null;
 }
 
+/** The chat (every tab of it) or the agent a list of pull requests is for. */
+export type PullOwner = { sessionId: string } | { workspaceId: string };
+
+/**
+ * A pull request a chat or agent created or handed off, with what Ri last read
+ * about it. Nothing is known of one Ri has never read, and `UNKNOWN` is one
+ * that was open then and has left the person's lists since.
+ */
+export type OwnPull = PrRef & Partial<Pick<PullSummary, 'title' | 'author' | 'avatar' | 'updatedAt' | 'draft'>> & {
+  state: PullSummary['state'] | 'UNKNOWN';
+};
+
 /** What decides whether a pull request can merge right now, read with its head commit. */
 export interface PullGate {
   /** The newest run of each check. `id` changes when a check runs again. */
