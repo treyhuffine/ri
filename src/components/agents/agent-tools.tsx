@@ -246,7 +246,7 @@ export function AgentToolPanels({
       case 'preview':
         return <AgentPreview workspace={workspace} active={tab === 'preview'} onOpenSetup={() => onSelectTab('setup')} />;
       case 'review':
-        return canReview ? <ReviewTool scope={'agent:' + workspace.id} active={toolActive && tab === id} onAddToChat={onAddToChat} /> : null;
+        return canReview ? <ReviewTool scope={'agent:' + workspace.id} place={workspace.id} owner={{ workspaceId: workspace.id }} active={toolActive && tab === id} onAddToChat={onAddToChat} /> : null;
       case 'setup':
         return <AgentSetup workspace={workspace} />;
     }

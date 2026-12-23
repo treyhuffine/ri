@@ -432,6 +432,8 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     hasResults,
     review: canReview ? {
       scope: session.id,
+      owner: { sessionId: session.id },
+      place: worktreeId,
       initialUrl: chatPull.pr?.url,
       initialPending: chatPull.pending,
       onAddToChat: pull => {
