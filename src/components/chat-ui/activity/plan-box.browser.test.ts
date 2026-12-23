@@ -46,6 +46,8 @@ beforeAll(async () => {
       client.setQueryData(['session','chat-a','events'],[...events,next]);
       client.setQueryData(['session','chat-a','plan'],shown(next));
     };
+    // The agent's next message. A person's own message scrolls to the end by itself.
+    window.landReply=()=>client.setQueryData(['session','chat-a','events'],prev=>[...prev,{sessionId:'chat-a',id:'reply',createdAt:ago(0),role:'assistant',source:'agent',content:'Done. '.repeat(400),attachments:[]}]);
     // The work finished, and the home closed its checklist.
     window.closePlan=()=>client.setQueryData(['session','chat-a','plan'],shown(null));
     const root=createRoot(document.getElementById('root'));
@@ -93,22 +95,162 @@ const box = '[data-slot="plan-box"]';
 
 const toggle = (page: Page) => page.getByRole('button', { name: /^Progress/ });
 
-it('opens expanded outside the log and stays put while the conversation scrolls', async () => {
+it('follows the loader, scrolls away with the conversation and returns with Scroll to latest', async () => {
   const page = await open('running&history&state=stopped');
   try {
+    const panel = page.getByRole('log').locator(box);
     const progress = toggle(page);
     expect(await progress.getAttribute('aria-expanded')).toBe('true');
     expect(await progress.innerText()).toContain('3 of 6 steps done');
-    expect(await page.getByRole('log').locator(box).count()).toBe(0);
-    const position = await progress.boundingBox();
+    expect(await panel.evaluate(el => !!el.previousElementSibling?.querySelector('.animate-bounce'))).toBe(true);
     const log = page.locator('[role=log] > div').first();
-    const initial = await log.evaluate(el => el.scrollTop);
-    await page.mouse.move(300, 180);
+    const composer = await page.getByTestId('composer').boundingBox();
+    const inView = () => panel.evaluate(el => el.getBoundingClientRect().top < el.closest('[role=log]')!.getBoundingClientRect().bottom);
+    expect(await inView()).toBe(true);
+    // Scrolling over the checklist itself must also reach earlier messages.
+    await panel.locator('[aria-current="step"]').hover();
     await page.mouse.wheel(0, -500);
-    await expect.poll(() => log.evaluate(el => el.scrollTop)).toBeLessThan(initial - 300);
-    await page.getByRole('button', { name: 'Scroll to latest' }).waitFor();
-    expect(await progress.boundingBox()).toEqual(position);
+    await expect.poll(inView).toBe(false);
+    const latest = page.getByRole('button', { name: 'Scroll to latest' });
+    await latest.waitFor();
     const top = await log.evaluate(el => el.scrollTop);
+    await page.evaluate('window.advance()');
+    await expect.poll(() => panel.locator('[aria-current="step"]').innerText()).toContain('Fold in what the reviews find');
+    expect(await log.evaluate(el => el.scrollTop)).toBe(top);
+    expect(await page.getByTestId('composer').boundingBox()).toEqual(composer);
+    await latest.click();
+    await expect.poll(() => log.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThanOrEqual(1);
+    expect(await inView()).toBe(true);
+    expect(await page.locator(box).count()).toBe(1);
+  } finally { await page.close(); }
+});
+
+/** Longer than the transcript holds its end in place after a chat opens (`OPEN_SETTLE_MS`). */
+const SETTLED_MS = 2_300;
+const scroller = (page: Page) => page.locator('[role=log] > div').first();
+const fromEnd = (page: Page) => scroller(page).evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+/** Scrolls up until the end is this far below the view, and lets the scroll settle. */
+async function readFromAbove(page: Page, distance: number) {
+  await page.waitForTimeout(SETTLED_MS);
+  await scroller(page).evaluate((el, d) => { el.scrollTop = el.scrollHeight - el.clientHeight - d; }, distance);
+  await page.waitForTimeout(200);
+  return scroller(page).evaluate(el => el.scrollTop);
+}
+async function setKeyboard(page: Page, open: boolean) {
+  await page.evaluate((open) => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: innerHeight - (open ? 330 : 0) });
+    visualViewport!.dispatchEvent(new Event('resize'));
+  }, open);
+}
+
+// Each of these shortens the conversation so its end lands just below the
+// reader, which the scroll library takes for the reader coming back down.
+it('leaves a reader who scrolled up in place when Progress clears or folds and a reply lands', async () => {
+  for (const change of ['clears', 'folds'] as const) {
+    const page = await open('running&history&state=stopped');
+    try {
+      const shrinksBy = await page.locator(change === 'clears' ? box : `${box} ol`).evaluate(el => (el as HTMLElement).offsetHeight);
+      const top = await readFromAbove(page, shrinksBy + 30);
+      if (change === 'clears') {
+        await page.evaluate('window.closePlan()');
+        await page.locator(box).waitFor({ state: 'detached' });
+      } else {
+        // By its name: Scroll to latest floats over the middle of the row, and
+        // Playwright would scroll the chat itself to reach a covered spot.
+        await toggle(page).click({ position: { x: 30, y: 8 } });
+        await page.locator(`${box} ol`).waitFor({ state: 'detached' });
+        expect(await scroller(page).evaluate(el => el.scrollTop), 'the click itself').toBe(top);
+      }
+      expect(await fromEnd(page), change).toBeLessThan(70);
+      await page.waitForTimeout(200);
+      await page.evaluate('window.landReply()');
+      // Not following: the reply is below, a click away.
+      await page.getByRole('button', { name: 'Scroll to latest' }).waitFor({ timeout: 5_000 });
+      await page.waitForTimeout(800);
+      expect(await scroller(page).evaluate(el => el.scrollTop), change).toBe(top);
+    } finally { await page.close(); }
+  }
+}, 30_000);
+
+it('leaves a reader who scrolled up in place when the phone keyboard opens and closes', async () => {
+  const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  try {
+    await page.goto(`${fixture.url}/?running&history&state=stopped`);
+    const height = await page.locator(box).evaluate(el => (el as HTMLElement).offsetHeight);
+    const top = await readFromAbove(page, height + 30);
+    await page.getByTestId('composer').focus();
+    await setKeyboard(page, true);
+    await page.locator(box).waitFor({ state: 'hidden' });
+    await page.waitForTimeout(200);
+    await setKeyboard(page, false);
+    await page.locator(box).waitFor();
+    await page.waitForTimeout(800);
+    expect(await scroller(page).evaluate(el => el.scrollTop)).toBe(top);
+  } finally { await page.close(); }
+});
+
+it('keeps following replies for a reader at the end as Progress folds and clears', async () => {
+  const page = await open('running&history&state=stopped');
+  try {
+    // Scrolled up and came back: being away once doesn't stick.
+    await readFromAbove(page, 300);
+    await page.getByRole('button', { name: 'Scroll to latest' }).click();
+    await expect.poll(() => fromEnd(page)).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(200);
+    await toggle(page).click();
+    await page.locator(`${box} ol`).waitFor({ state: 'detached' });
+    await page.evaluate('window.closePlan()');
+    await page.locator(box).waitFor({ state: 'detached' });
+    await page.waitForTimeout(200);
+    await page.evaluate('window.landReply()');
+    await page.locator('[data-event-id="reply"]').waitFor();
+    await expect.poll(() => fromEnd(page), { timeout: 5_000 }).toBeLessThanOrEqual(1);
+  } finally { await page.close(); }
+});
+
+it('shows steps, live tasks and Stop together on a phone held sideways', async () => {
+  const page = await fixture.browser.newPage({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true });
+  try {
+    await page.goto(`${fixture.url}/?running&history`);
+    await page.locator(box).waitFor();
+    const shown = await page.locator(box).evaluate(panel => {
+      const onScreen = (el: Element) => {
+        const { left, top, width, height } = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(left + width / 2, top + height / 2);
+        return !!hit && (el.contains(hit) || hit.contains(el) && !hit.contains(panel));
+      };
+      return {
+        current: onScreen(panel.querySelector('[aria-current="step"]')!),
+        steps: [...panel.querySelectorAll('ol li')].filter(onScreen).length,
+        stop: onScreen([...panel.querySelectorAll('button')].find(button => button.textContent === 'Stop')!),
+      };
+    });
+    expect(shown).toMatchObject({ current: true, stop: true });
+    expect(shown.steps).toBeGreaterThanOrEqual(3);
+  } finally { await page.close(); }
+});
+
+it('keeps the ticking timers out of what a screen reader announces', async () => {
+  const page = await open('running');
+  try {
+    const ticks = await page.getByRole('log').evaluate((log) => new Promise<{ all: number; announced: number }>((resolve) => {
+      const texts: Element[] = [];
+      const seen = new MutationObserver(changes => texts.push(...changes.map(change => change.target instanceof Element ? change.target : change.target.parentElement!)));
+      seen.observe(log, { subtree: true, childList: true, characterData: true });
+      setTimeout(() => {
+        seen.disconnect();
+        resolve({ all: texts.length, announced: texts.filter(el => el.closest('[aria-live], [role=log]')?.getAttribute('aria-live') !== 'off').length });
+      }, 2_500);
+    }));
+    expect(ticks.all).toBeGreaterThan(0);
+    expect(ticks.announced).toBe(0);
+  } finally { await page.close(); }
+});
+
+it('preserves the fold through step updates and starts a new chat expanded', async () => {
+  const page = await open('running&history&state=stopped');
+  try {
+    const progress = toggle(page);
     await progress.click();
     expect(await progress.getAttribute('aria-expanded')).toBe('false');
     expect(await page.locator(box).getByRole('list').count()).toBe(0);
@@ -118,7 +260,6 @@ it('opens expanded outside the log and stays put while the conversation scrolls'
     expect(await progress.getAttribute('aria-expanded')).toBe('false');
     await progress.press('Enter');
     await page.locator('[aria-current="step"]').waitFor();
-    expect(await log.evaluate(el => el.scrollTop)).toBe(top);
     await progress.click();
     await page.evaluate('window.switchChat()');
     await expect.poll(() => toggle(page).getAttribute('aria-expanded')).toBe('true');
@@ -252,18 +393,14 @@ it('opens a subagent beside the chat, leaving the chat readable', async () => {
 
 it('steps aside for the phone keyboard and restores the chosen expansion', async () => {
   const page = await fixture.browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-  const keyboard = (open: boolean) => page.evaluate((open) => {
-    Object.defineProperty(visualViewport, 'height', { configurable: true, value: innerHeight - (open ? 330 : 0) });
-    visualViewport!.dispatchEvent(new Event('resize'));
-  }, open);
   try {
     await page.goto(`${fixture.url}/?running&state=stopped&many`);
     for (const expanded of [true, false]) {
       if (!expanded) await toggle(page).tap();
       await page.getByTestId('composer').focus();
-      await keyboard(true);
+      await setKeyboard(page, true);
       await page.locator(box).waitFor({ state: 'hidden', timeout: 2000 });
-      await keyboard(false);
+      await setKeyboard(page, false);
       await page.locator(box).waitFor();
       expect(await toggle(page).getAttribute('aria-expanded')).toBe(String(expanded));
     }

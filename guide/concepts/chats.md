@@ -71,7 +71,7 @@ Phones have less room, so a chat keeps the conversation in focus with one top ba
 
 - **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
 - **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and **Results** in a sheet.
-- **One row for status.** Git changes, **Up next**, active collaboration with other chats and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. The agent’s checklist stays above that row. Questions, permission prompts and send approvals still open right above the box so you never miss one.
+- **One row for status.** Git changes, **Up next**, active collaboration with other chats and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Questions, permission prompts and send approvals still open right above the box so you never miss one.
 - **More room while typing.** While the keyboard is up, Progress, the status pills and the bottom bar step aside so you can read the conversation you're answering. When you close the keyboard, Progress returns as you left it, expanded or folded. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
 
 ## Knowing where it stands
@@ -100,7 +100,9 @@ To change a chat's read state, keep it in the rail or rename it, open the three-
 
 ## Work still going
 
-When the agent shares a checklist, **Progress** shows where it is, even while you read earlier messages. It opens above the message box with the steps expanded. A check marks a finished step, a dot marks the current step and an empty circle marks one still to come. Select **Progress** to hide the steps or show them again.
+When the agent shares a checklist, **Progress** opens with the steps expanded at the end of the conversation. It scrolls away as you read earlier messages. Select the down arrow to return to the latest activity.
+
+A check marks a finished step, a dot marks the current step and an empty circle marks one still to come. Select **Progress** to hide the steps or show them again.
 
 The checklist lasts as long as the work does. It stays while the agent works, while it waits for your answer or approval, and while subagents it started are running. Answering, approving or sending directions keeps the same checklist, folded if you folded it. When the agent finishes and needs nothing from you, the checklist clears. Your next request then shows only its own steps.
 

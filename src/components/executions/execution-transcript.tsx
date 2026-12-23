@@ -18,9 +18,8 @@ interface ExecutionTranscriptProps {
   /** Event ids that this client sent via voice — drives the badge under user messages. */
   voiceSentIds?: ReadonlySet<string>;
   /**
-   * Shared by the scroller and Progress. Padding here keeps content clear
-   * of something floating over the transcript (the tools box) while the
-   * scrollbar stays at the column's far right edge.
+   * Padding on the scroller keeps the content clear of the tools box
+   * while the scrollbar stays at the far right edge of the column.
    */
   scrollClassName?: string;
 }
@@ -55,8 +54,8 @@ export function ExecutionTranscript({ session, workspace, isRunning, voiceSentId
         newSince={newSince}
         readerMemberId={readerMemberId}
         before={<SetupCard session={session} workspace={workspace} />}
+        after={<PlanBox key={session.id} sessionId={session.id} isRunning={isRunning} />}
       />
-      <PlanBox key={session.id} sessionId={session.id} isRunning={isRunning} className={scrollClassName} />
     </>
   );
 }

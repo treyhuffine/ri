@@ -220,7 +220,7 @@ it('leaves you where you scrolled to while the chat settles', async () => {
   }
 });
 
-it('keeps the latest message visible when Progress opens after the chat has settled', async () => {
+it('keeps the latest message visible when the message box resizes after the chat has settled', async () => {
   const page = await openPage();
   try {
     await pauseOpeningClock(page);
@@ -239,7 +239,7 @@ it('keeps the latest message visible when Progress opens after the chat has sett
   }
 });
 
-it('keeps a reader who scrolled up in place as Progress closes and the next reply arrives', async () => {
+it('keeps a reader who scrolled up in place as the message box shrinks and the next reply arrives', async () => {
   const page = await openPage();
   try {
     await pauseOpeningClock(page);
@@ -259,7 +259,7 @@ it('keeps a reader who scrolled up in place as Progress closes and the next repl
   } finally { await page.close(); }
 });
 
-it('still follows the next reply smoothly after Progress collapses and closes', async () => {
+it('still follows the next reply smoothly after the space below the transcript shrinks', async () => {
   const page = await openPage();
   try {
     await render(page, { session: 'a', bar: 145 });

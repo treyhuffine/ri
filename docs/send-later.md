@@ -378,9 +378,8 @@ Edit (opens it in the Schedules window) and Delete (Cancel check-in for one
 time).
 
 Up next keeps its own rounded top on the message box. Progress and live
-tasks sit above it, outside the scrolling conversation (docs/chat-sessions.md,
-"The plan box"). Pinned in
-`composer-strips.browser.test.ts`.
+tasks scroll with the conversation (docs/chat-sessions.md, "The plan box").
+`composer-strips.browser.test.ts` checks the shape of Up next.
 
 ### The fold
 

@@ -749,12 +749,10 @@ function Example() {
 const root = document.getElementById('root')!;
 createRoot(root).render(<QueryClientProvider client={client}><ThemeProvider attribute="class" forcedTheme={config.theme} enableSystem={false}><TipProvider><ConfirmProvider><ArtifactPreviewProvider><ChatCapabilities.Provider value={{ deliveryReceipts: false }}><Example /></ChatCapabilities.Provider></ArtifactPreviewProvider></ConfirmProvider></TipProvider></ThemeProvider></QueryClientProvider>);
 
-/** Progress stays below the scrolling transcript, as it does in a chat. */
 function BackgroundActivityExample() {
   const { data: events } = useSessionEvents(CHAT_ID);
   const running = !!planState(__GALLERY_EXAMPLE__, config.state)?.running;
   return <div className="flex h-[560px] flex-col rounded-xl border border-border">
-    <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={running} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} />
-    <PlanBox sessionId={CHAT_ID} isRunning={running} />
+    <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={running} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} after={<PlanBox sessionId={CHAT_ID} isRunning={running} />} />
   </div>;
 }
