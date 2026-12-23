@@ -1,7 +1,7 @@
 /** An agent's browser tools while a person uses the same page, in a real Chromium. */
 import fs from 'node:fs';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
+import { DESKTOP_SIZE, startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { browserControl, setBrowserHandBack, TAKE_OVER_MS } from '@/lib/browser/control';
@@ -276,6 +276,8 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     later(60_000);
     await runBrowserCommand(screen.id, screen.key, { kind: 'go', address: `${site.origin}/report` });
     await screen.until('the report\'s page', view => view.tab?.title === 'Report' && !view.state!.loading);
+    // The agent had it at another size. They click what they see once it's back at theirs.
+    await screen.until('a picture at their size', view => view.frames.at(-1)?.width === DESKTOP_SIZE.width);
     await screen.click(60, 44);
     await new Promise(resolve => setTimeout(resolve, 300));
     later(30_000);

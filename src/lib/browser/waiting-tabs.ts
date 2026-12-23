@@ -12,6 +12,7 @@ import WebSocket from 'ws';
 /** Most sites have answered by now. One that hasn't only has to be asked again. */
 const WAIT_MS = 2_000;
 const ANSWER_MS = 1_000;
+const LOOK_MS = 250;
 
 interface Devtools {
   send: (method: string, params?: object, sessionId?: string) => Promise<Answer>;
@@ -69,13 +70,13 @@ function within<T>(work: Promise<T>, ms: number): Promise<T> {
  * bringing tabs back, so this goes on until what it returns is called: once
  * connected, when they load their sites after all.
  */
-export async function holdWaitingTabs(endpoint: string): Promise<() => void> {
+export async function holdWaitingTabs(endpoint: string, justStarted: boolean): Promise<() => void> {
   const browser = await openDevtools(endpoint).catch(() => null);
   if (!browser) return () => {};
   const tabs = new Map<string, Promise<(() => void) | null>>();
   let connected = false;
   const hold = ({ targetId, type }: { targetId: string; type: string }) => {
-    if (type === 'page' && !tabs.has(targetId)) tabs.set(targetId, holdIfWaiting(browser, targetId, () => connected).catch(() => null));
+    if (type === 'page' && !tabs.has(targetId)) tabs.set(targetId, holdIfWaiting(browser, targetId, justStarted, () => connected).catch(() => null));
   };
   browser.on('', (method, params) => { if (method === 'Target.targetCreated') hold(params.targetInfo); });
   await within(browser.send('Target.setDiscoverTargets', { discover: true }), ANSWER_MS).catch(() => {});
@@ -89,16 +90,22 @@ export async function holdWaitingTabs(endpoint: string): Promise<() => void> {
   };
 }
 
-async function holdIfWaiting(browser: Devtools, targetId: string, isOver: () => boolean): Promise<(() => void) | null> {
+async function holdIfWaiting(browser: Devtools, targetId: string, justStarted: boolean, isOver: () => boolean): Promise<(() => void) | null> {
   const { sessionId } = await within(browser.send('Target.attachToTarget', { targetId, flatten: true }), ANSWER_MS);
   const send = (method: string, params?: object) => browser.send(method, params, sessionId);
-  // A tab has no address of its own until its first page is there.
-  const isWaiting = async () => {
-    const { frameTree } = await within(send('Page.getFrameTree'), WAIT_MS);
-    return frameTree.frame.url === '' || frameTree.frame.url === ':';
-  };
-  for (const until = Date.now() + WAIT_MS; !isOver() && await isWaiting(); await pause(50)) {
+  // Until its first page is there, a tab either has no address of its own or says nothing at all.
+  const look = () => within(send('Page.getFrameTree'), LOOK_MS).then(
+    ({ frameTree }) => (['', ':'].includes(frameTree.frame.url) ? 'waiting' : 'there'),
+    () => 'silent',
+  );
+  // On Linux, tabs behind the front one don't begin to load until something wants them.
+  if (justStarted) void send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+  for (const until = Date.now() + WAIT_MS; !isOver(); await pause(50)) {
+    const tab = await look();
+    if (tab === 'there') return null;
     if (Date.now() < until) continue;
+    // A busy page is silent too, and in a browser that was already open it may hold something of theirs.
+    if (isOver() || (tab === 'silent' && !justStarted)) return null;
     const { targetInfo } = await within(send('Target.getTargetInfo', { targetId }), ANSWER_MS);
     const { currentIndex, entries } = await within(send('Page.getNavigationHistory'), ANSWER_MS);
     browser.on(sessionId, (method, params) => {
@@ -112,7 +119,7 @@ async function holdIfWaiting(browser: Devtools, targetId: string, isOver: () => 
     // A tab a page just opened has nothing in its history to load again.
     const known = entries[currentIndex]?.url === targetInfo.url;
     await within(known ? send('Page.reload') : send('Page.navigate', { url: targetInfo.url }), ANSWER_MS).catch(() => {});
-    for (const answered = Date.now() + ANSWER_MS; await isWaiting() && Date.now() < answered;) await pause(20);
+    for (const answered = Date.now() + ANSWER_MS; await look() !== 'there' && Date.now() < answered;) await pause(20);
     await within(send('Fetch.disable'), ANSWER_MS);
     return () => {
       void send('Network.setBypassServiceWorker', { bypass: false }).catch(() => {});

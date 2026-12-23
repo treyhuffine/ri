@@ -347,8 +347,8 @@ export function connectWithTimeout(endpoint: string, timeoutMs = CONNECT_TIMEOUT
 }
 
 /** Connect with every tab in place, including one whose site never answers. */
-async function connect(endpoint: string): Promise<{ browser: Browser; askAgain: () => void }> {
-  const askAgain = await holdWaitingTabs(endpoint);
+async function connect(endpoint: string, justStarted: boolean): Promise<{ browser: Browser; askAgain: () => void }> {
+  const askAgain = await holdWaitingTabs(endpoint, justStarted);
   try {
     return { browser: await connectWithTimeout(endpoint), askAgain };
   } catch (error) {
@@ -377,7 +377,7 @@ async function reopenTabs(context: BrowserContext): Promise<void> {
 export async function openOrConnect(opts: OpenOptions = {}): Promise<AgentBrowser> {
   const running = await getRunningEndpoint(opts.profile);
   const endpoint = running ?? (await launch(opts));
-  const connected = await connect(endpoint).catch(() => null);
+  const connected = await connect(endpoint, !running).catch(() => null);
   let browser = connected?.browser;
   if (!browser) {
     browser = await connectWithTimeout(await launch({ ...opts, startWindowless: true })).catch(() => {

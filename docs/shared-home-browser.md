@@ -56,7 +56,7 @@ What the person downloads is kept, and isn't reported to the agent as its own.
 
 ## A tab that won't open
 
-A browser starts with last time's tabs, and one of those sites may not answer: a VPN that's off, a server that's down. Playwright connects only once every tab has shown its first page, so that one site used to keep a person out of all of them until Ri gave up and started the browser again. A tab that hasn't shown anything within two seconds is now given an empty page at its own address, which keeps its place and its Back and Forward history, and asks its site again once the connection is made (`waiting-tabs.ts`).
+A browser starts with last time's tabs, and one of those sites may not answer: a VPN that's off, a server that's down. Playwright connects only once every tab has shown its first page, so that one site used to keep a person out of all of them until Ri gave up and started the browser again. A tab that hasn't shown anything within two seconds is now given an empty page at its own address, which keeps its place and its Back and Forward history, and asks its site again once the connection is made (`waiting-tabs.ts`). A browser that just started may still be bringing tabs back, so this goes on until Ri is connected. On Linux it doesn't load the ones behind until something wants them, and one that hasn't begun says nothing at all, so there no answer counts as waiting too. In a browser that was already open, no answer can be a busy page with something of theirs in it, and that one is left alone.
 
 A page that's stuck for good can still block the connection. Then the browser starts again without a window, is connected to, and gets its tabs back after that.
 

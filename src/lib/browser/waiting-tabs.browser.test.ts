@@ -64,7 +64,7 @@ describe.skipIf(!chromium)('a browser with a tab that won\'t open', () => {
     forgetSession(profile);
     const endpoint = (await getRunningEndpoint(profile))!;
     // As when a browser is still bringing last time's tabs back.
-    const askAgain = await holdWaitingTabs(endpoint);
+    const askAgain = await holdWaitingTabs(endpoint, true);
     const devtools = await openDevtools(endpoint);
     await devtools.send('Target.createTarget', { url: `${site.origin}/slow` });
     devtools.close();
