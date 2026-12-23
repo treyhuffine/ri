@@ -5,7 +5,7 @@ import type { InferSelectModel, InferInsertModel } from 'drizzle-orm';
 import type { HarnessId } from '@/lib/harness/registry';
 import type {
   pullRequests, pullRequestChats,
-  pullRequestWatches, userState, scratchpad, executionScratchpads, messageScratchpads, harnessSettings, harnessOperations, areas, stream, tasks, taskCompletions, taskStatusChanges, notes, decks, apiKeys, home, devices, deviceGrants, members, teamGrants, teamConnections, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks,
+  pullRequestWatches, turnChanges, restoreOperations, userState, scratchpad, executionScratchpads, messageScratchpads, harnessSettings, harnessOperations, areas, stream, tasks, taskCompletions, taskStatusChanges, notes, decks, apiKeys, home, devices, deviceGrants, members, teamGrants, teamConnections, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks,
   teamActivity, memberPreferences, memberChatViews, memberExecutionViews, workspaces, referenceFolders, executions, executionTasks, executionReviews, chatSessions, externalSessionImports, chatEvents, queuedMessages, chatRefs, agentCoordinationRequests, agentCoordinationDeliveries,
   triggers, runs, previewTargets, entityVersions, workResults, workResultTasks, workResultDecisions, workResultAiReviews,
   notificationChannels, webPushSubscriptions, notificationDeliveries,
@@ -415,6 +415,9 @@ export type UpdatePreviewTargetInput = Partial<Omit<CreatePreviewTargetInput, 'c
 export type PullRequestRecord = InferSelectModel<typeof pullRequests>;
 export type PullRequestChatRecord = InferSelectModel<typeof pullRequestChats>;
 export type PullRequestWatchRecord = InferSelectModel<typeof pullRequestWatches>;
+export type TurnChangesRecord = InferSelectModel<typeof turnChanges>;
+export type RestoreOperationRecord = InferSelectModel<typeof restoreOperations>;
+export type CreateRestoreOperationInput = Omit<InferInsertModel<typeof restoreOperations>, 'createdAt' | 'updatedAt' | 'result' | 'conversation' | 'toldAt'>;
 export type CreatePullRequestWatchInput = Omit<InferInsertModel<typeof pullRequestWatches>, 'createdAt' | 'updatedAt' | 'outcome'>;
 export type ChatSessionRecord = InferSelectModel<typeof chatSessions>;
 export type CreateChatSessionInput = PolicyOptional<Omit<InferInsertModel<typeof chatSessions>, 'id'>, 'status' | 'permissionMode'>;

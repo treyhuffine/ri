@@ -18,8 +18,10 @@
  * enough: this holds for as long as the operation runs.
  */
 
-import { getActiveTransfer, getChatSession, getDevice } from '@/lib/db/queries';
+import { getActiveTransfer, getChatSession, getDevice, getExecution } from '@/lib/db/queries';
 import { failure } from '@/lib/server/operation';
+import { anyReserved, assertNotReserved, FolderReservedError } from '@/lib/turn-snapshots/reservations';
+import { canonicalPath } from '@/lib/turn-snapshots/roots';
 
 /** The device the execution is moving to, while its source still has it. */
 export function movingTo(executionId: string | null | undefined): string | null {
@@ -39,6 +41,12 @@ export class ExecutionMovingError extends Error {
     super(movingMessage(to));
     this.name = 'ExecutionMovingError';
   }
+}
+
+/** What a refused change answers with: its work is moving, or its files are being restored. Null for any other error. */
+export function refusedChange(error: unknown): { error: string; code: string; message: string } | null {
+  if (error instanceof ExecutionMovingError || error instanceof FolderReservedError) return { error: error.code, code: error.code, message: error.message };
+  return null;
 }
 
 /** A 409 that says so. */
@@ -88,6 +96,10 @@ export function admitChange(executionId: string | null | undefined, what: string
   if (!executionId) return () => {};
   const to = movingTo(executionId);
   if (to) throw new ExecutionMovingError(to);
+  if (anyReserved()) {
+    const folder = getExecution(executionId)?.worktreePath;
+    if (folder) assertNotReserved([canonicalPath(folder)]);
+  }
   return register(executionId, { what, kind: 'change' });
 }
 
@@ -100,7 +112,8 @@ export async function whileAdmitted(chatSessionId: string, what: string, run: ()
   try {
     release = admitChange(getChatSession(chatSessionId)?.executionId, what);
   } catch (err) {
-    if (err instanceof ExecutionMovingError) return Response.json({ error: 'moving', code: 'moving', message: err.message }, { status: 409 });
+    const refused = refusedChange(err);
+    if (refused) return Response.json(refused, { status: 409 });
     throw err;
   }
   try {
@@ -116,7 +129,8 @@ export async function whileOperationAdmitted<T>(chatSessionId: string, what: str
   try {
     release = admitChange(getChatSession(chatSessionId)?.executionId, what);
   } catch (err) {
-    if (err instanceof ExecutionMovingError) return failure({ error: 'moving', code: 'moving', message: err.message }, 409);
+    const refused = refusedChange(err);
+    if (refused) return failure(refused, 409);
     throw err;
   }
   try { return await run(); } finally { release(); }

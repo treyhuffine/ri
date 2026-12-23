@@ -40,7 +40,9 @@ import {
   getHome,
   recordNativeSession,
 } from '@/lib/db/queries';
-import { publishBackgroundTaskActivity, publishPendingInput, publishRuntime, publishSessionTitle } from '@/lib/realtime/bus';
+import { recordTurnChanges } from '@/lib/turn-changes/queries';
+import { turnWindowSchema } from '@/lib/turn-snapshots/types';
+import { publishTurnChanges, publishBackgroundTaskActivity, publishPendingInput, publishRuntime, publishSessionTitle } from '@/lib/realtime/bus';
 import { queueNeedsInput } from '@/lib/notifications/emit';
 import { recordRunTelemetry } from '@/lib/runs/event-hooks';
 import { finishRunInTransaction } from '@/lib/runs/finish';
@@ -192,6 +194,9 @@ export function applyRunnerSignal(
         }
       });
       return;
+    case 'turn_window':
+      recordWindow(chatSessionId, signal.window, after, null);
+      return;
     case 'own_turn_started':
       // A normal turn clears this at message admission. An autonomous turn
       // has no message, but starts with the same clean status.
@@ -327,8 +332,27 @@ function applyWorkerEvent(deviceId: string, event: WorkerEvent, after: AfterComm
     applyRunnerSignal(event.chatSessionId, { ...signal, runId }, after, { deviceId, eventPosition: event.position });
     return;
   }
+  if (signal.type === 'turn_window') {
+    // What happened there happened, even once the chat has moved on.
+    recordWindow(event.chatSessionId, signal.window, after, { deviceId, generation: event.generation ?? null });
+    return;
+  }
   if (historyOnly) return;
   applyRunnerSignal(event.chatSessionId, signal, after, { deviceId, eventPosition: event.position });
+}
+
+/** What a device saw of a turn's folders. `from` is a connected device, whose words are checked first. */
+function recordWindow(chatSessionId: string, reported: unknown, after: AfterCommit, from: { deviceId: string; generation: number | null } | null): void {
+  const window = turnWindowSchema.safeParse(reported);
+  if (!window.success) {
+    console.warn(`[turn-changes] couldn't read what was reported about a turn of ${chatSessionId}:`, window.error.message);
+    return;
+  }
+  const placement = chatPlacement(chatSessionId);
+  const deviceId = from?.deviceId ?? getHome()?.hostDeviceId;
+  if (!deviceId || !getChatSession(chatSessionId)) return;
+  const place = { deviceId, executionId: placement?.executionId ?? null, generation: from ? from.generation : placement?.generation ?? null };
+  if (recordTurnChanges(chatSessionId, place, window.data)) after.tasks.push(() => publishTurnChanges(chatSessionId));
 }
 
 function turnOutcome(signal: Extract<RunnerSignal, { type: 'turn_result' }>) {

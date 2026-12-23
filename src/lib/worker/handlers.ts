@@ -26,7 +26,7 @@ import { harnessDefinition } from '@/lib/harness/registry';
 import { ExecutorError } from '@/lib/runner/errors';
 import * as runner from '@/lib/runner/local-runner';
 import type { SessionSpec } from '@/lib/runner/types';
-import { HOME_ADDRESS_SCHEME, type OpenHereRequest, type ReviewCheckoutRequest, type ReadAgentFolderRequest, type ReadExecutionRequest, type SendPayload, type WorkerCommand, type WorkerCommandAckBody, type WriteExecutionRequest } from '@/lib/workers/protocol';
+import { HOME_ADDRESS_SCHEME, type OpenHereRequest, type ReviewCheckoutRequest, type ReadAgentFolderRequest, type ReadExecutionRequest, type SendPayload, type TurnSnapshotsRequest, type WorkerCommand, type WorkerCommandAckBody, type WriteExecutionRequest } from '@/lib/workers/protocol';
 import { readExecution, type ExecutionLocation } from '@/lib/workspaces/execution-reads';
 import { writeExecution, writeFolder } from '@/lib/workspaces/execution-writes';
 import { readAgentFolder } from '@/lib/workspaces/agent-folder-reads';
@@ -279,6 +279,17 @@ export function executionRequests(options: { journal: CommandJournal; homeId: st
       }
       const location = locate(request);
       return location ? writeExecution(location, request.write) : notPrepared;
+    }
+    if (kind === 'turn_snapshots') {
+      const { executionId, generation, op } = payload as TurnSnapshotsRequest;
+      if (op.op === 'plan' || op.op === 'apply' || op.op === 'rewind') {
+        const newest = journal.highestGeneration(executionId);
+        if (journal.released(executionId, generation) || (newest !== null && generation < newest)) {
+          return { status: 409, body: { error: 'moved', message: 'This execution no longer runs on this device.' } };
+        }
+      }
+      const { answerSnapshotOp } = await import('@/lib/turn-snapshots/device');
+      return { status: 200, body: await answerSnapshotOp(op) };
     }
     if (kind === 'github') {
       const { workspaceId, request } = payload as { workspaceId: string; request: GithubRequest };

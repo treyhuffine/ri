@@ -66,9 +66,12 @@ export function release(id: string): void {
   current?.settle();
 }
 
+/** Whether any folder here is held at all, which is almost never. */
+export const anyReserved = (): boolean => held.size > 0;
+
 /** Refuse a change to a reserved folder. */
 export function assertNotReserved(paths: readonly string[]): void {
-  const current = held.size === 0 ? null : reservationOver(paths);
+  const current = reservationOver(paths);
   if (current) throw new FolderReservedError(current.stuck);
 }
 

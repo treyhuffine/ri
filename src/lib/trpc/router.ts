@@ -45,6 +45,7 @@ import { filePreviewsRouter } from '@/lib/files/router';
 import { artifactsRouter } from '@/lib/sessions/artifacts-router';
 import { messageQueueRouter } from '@/lib/sessions/message-queue-router';
 import { messageRecallRouter } from '@/lib/sessions/message-recall-router';
+import { turnChangesRouter } from '@/lib/turn-changes/router';
 import { startedChatsRouter } from '@/lib/sessions/started-chats-router';
 import { resolveHomeExecutionChoices } from '@/lib/home/execution-choices';
 import { isTeamAuthority } from '@/lib/home/authority';
@@ -106,6 +107,7 @@ export const appRouter = router({
   messageQueue: messageQueueRouter,
   messageRecall: messageRecallRouter,
   startedChats: startedChatsRouter,
+  turnChanges: turnChangesRouter,
   email: emailRouter,
   externalAi: externalAiRouter,
   chatSources: chatSourcesRouter,
