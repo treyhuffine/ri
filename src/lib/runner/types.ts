@@ -17,6 +17,7 @@ import type { BackgroundTaskFacts } from '@/lib/executor/background-task-event';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExecutionEnvironment, ExpectedAgentFolders } from './environment';
 import type { PendingInput } from './pending';
+import type { TurnWindowReport } from '@/lib/turn-snapshots/types';
 
 /** Everything a runner needs to start or resume one chat's harness session. Plain JSON. */
 export interface SessionSpec {
@@ -193,7 +194,12 @@ export type RunnerSignal =
    * this turn from what it said before, and two turns with the same harness
    * `turnId` apart across harness restarts.
    */
-  | { type: 'own_turn_ended'; turnId: string; startedAt: string; reason: string };
+  | { type: 'own_turn_ended'; turnId: string; startedAt: string; reason: string }
+  /**
+   * What the chat's folders looked like around a turn, as far as this device
+   * knows by now (docs/turn-changes-and-restore.md). Always the whole window.
+   */
+  | { type: 'turn_window'; window: TurnWindowReport };
 
 /** Where chat events go: inserted, or replacing a cumulative provider part. */
 export interface EventWriter {

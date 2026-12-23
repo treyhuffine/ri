@@ -87,6 +87,8 @@ import type {
   StopReport,
 } from './types';
 import { processState } from '@/lib/process-state';
+import { FolderReservedError } from '@/lib/turn-snapshots/reservations';
+import { beforeTurn, harnessClosed, streamTurnEnded, streamTurnStarted, turnAccepted, turnEnded, turnNotSent, warmUp, type SessionFolders } from '@/lib/turn-snapshots/windows';
 
 const state = runnerState;
 
@@ -161,7 +163,8 @@ function trackTurnBoundary(chatSessionId: string, event: StreamEvent, live: bool
   const type = (event as { type?: string }).type;
   if (type === 'turn_start') {
     state.openStreamTurns.add(chatSessionId);
-    const { trigger, raw } = event as { trigger?: string; raw?: { command_uuid?: unknown } };
+    const { trigger, raw, turnId } = event as { trigger?: string; raw?: { command_uuid?: unknown }; turnId?: unknown };
+    if (live) streamTurnStarted(chatSessionId, typeof turnId === 'string' && turnId ? turnId : null, trigger === 'resume', state.sessionInfo.get(chatSessionId)?.folders);
     if (live && trigger === 'resume') report(chatSessionId, { type: 'own_turn_started' });
     const commandUuid = typeof raw?.command_uuid === 'string' ? raw.command_uuid : null;
     const sends = state.sendRuns.get(chatSessionId);
@@ -179,6 +182,7 @@ function trackTurnBoundary(chatSessionId: string, event: StreamEvent, live: bool
     // `turn_result`. The home still needs its end: that turn may be the one
     // that needs the person (docs/chat-sessions.md, "Pings at the end of a turn").
     const { turnId, reason } = event as { turnId?: unknown; reason?: unknown };
+    if (live) streamTurnEnded(chatSessionId);
     reportOwnTurnEnded(chatSessionId, opener, typeof turnId === 'string' ? turnId : '', typeof reason === 'string' ? reason : 'result');
   } else return;
   refreshRunning(chatSessionId);
@@ -415,6 +419,7 @@ export function invalidateHarnessSession(chatSessionId: string): void {
   state.sessionInfo.delete(chatSessionId);
   state.lastActivityAt.delete(chatSessionId);
   state.sessionInventories.delete(chatSessionId);
+  harnessClosed(chatSessionId);
   clearBackgroundTasks(chatSessionId);
   clearStreamTurn(chatSessionId);
 }
@@ -633,6 +638,7 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
   let result: Promise<unknown>;
   let commandUuid: string;
   try {
+    if (!live) warmUp(sessionFolders(req.spec!));
     const handle = live ?? (await startSessionOnce(req.spec!, req.admission));
     // Starting a session can take a while: the sender may have given up
     // meanwhile. The session stays, for the next message.
@@ -654,6 +660,11 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
       ? [currentStanding, currentInfo?.messagePreamble].filter(Boolean).join('\n\n') || null
       : null;
     const instructions = [fallbackInstructions, currentInfo?.conversationInstructions].filter(Boolean).join('\n\n') || null;
+    // The last thing before the message: a picture of the folders, taken when
+    // nothing this turn does can be in it yet (docs/turn-changes-and-restore.md).
+    // Everything that could refuse the send is checked again after it.
+    await beforeTurn(chatSessionId, { turnId: req.turnId, sourceEventId: req.sourceEventId ?? null, runId: req.runId }, currentInfo?.folders)
+      .catch((error: unknown) => { throw error instanceof FolderReservedError ? new ExecutorError('invalid_state', error.message) : error; });
     const selected = await resolveSelectedSkills(req.message,
       { cwd: currentInfo?.cwd ?? cwd!, harness, skillDirs: currentInfo?.skillDirs, inventory: state.sessionInventories.get(chatSessionId), selectedSkillNames: req.selectedSkillNames });
     assertNotInterrupted();
@@ -669,12 +680,14 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
     result = sent.result;
     // A harness that names no message still has its sends kept apart.
     commandUuid = sent.uuid ?? `turn:${req.turnId}`;
+    turnAccepted(chatSessionId, req.turnId, sent.uuid ?? null);
     // Before the turn's output can be stamped: a turn it opens is its run's.
     const sends = state.sendRuns.get(chatSessionId);
     if (sends) state.sendRuns.set(chatSessionId, new Map([...sends].map(([key, value]) => [key === provisional ? commandUuid : key, value])));
     report(chatSessionId, { type: 'producing_run', runId: producingRun(chatSessionId) });
     if (req.runId) report(chatSessionId, { type: 'input_accepted', runId: req.runId, producingRunId: producingRun(chatSessionId), deliveryIds: req.coordinationDeliveryIds });
   } catch (err) {
+    turnNotSent(chatSessionId, req.turnId);
     forgetSend(chatSessionId, `turn:${req.turnId}`);
     _endActiveDispatch(chatSessionId, ref);
     throw err;
@@ -715,6 +728,7 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
 }
 
 function finishTurn(req: SendRequest, ref: DispatchLifecycleRef, error: string | null, commandUuid: string, summary: string | null = null, stopped = false): void {
+  turnEnded(req.chatSessionId, req.turnId, error !== null ? 'failed' : stopped ? 'stopped' : 'completed');
   forgetSend(req.chatSessionId, commandUuid);
   report(req.chatSessionId, { type: 'producing_run', runId: producingRun(req.chatSessionId) });
   _endActiveDispatch(req.chatSessionId, ref);
@@ -759,6 +773,23 @@ function startSessionOnce(spec: SessionSpec, admission?: () => boolean | Promise
 /** A reference folder as this device resolved it, for the prompt block and the flags. */
 function asReferenceFolder(ref: EnvironmentReference) {
   return { alias: ref.alias, absolutePath: ref.path!, description: ref.description, git: null, readOnly: ref.readOnly ?? null };
+}
+
+/**
+ * The folders this chat's turns are pictured in: its own and the linked ones
+ * agents may change. Only an execution has any. A main chat runs in the app's
+ * folder or must not write, and a reviewer only reads.
+ */
+function sessionFolders(spec: SessionSpec): SessionFolders | null {
+  if (spec.sessionType !== 'execution' || spec.readOnlyReview) return null;
+  const references = spec.agentFolders ? resolveAgentFolders(spec.agentFolders).references : spec.environment?.references ?? [];
+  return {
+    harness: spec.harness,
+    roots: [
+      { path: spec.cwd, label: null },
+      ...references.flatMap((ref) => (ref.state === 'ready' && ref.path && !ref.readOnly ? [{ path: ref.path, label: ref.alias }] : [])),
+    ],
+  };
 }
 
 /** Spawn the harness for a spec. The home decided what it needs; this adds what only this device knows. */
@@ -964,6 +995,7 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
     conversationInstructions: spec.conversationInstructions,
     requiresMessageSnapshot: spec.harness === 'antigravity' && !!spec.nativeSessionId,
     readOnlyReview: spec.readOnlyReview ?? null,
+    folders: sessionFolders(spec),
   });
   if (spec.title) void syncRunnerTitleSnapshot(chatSessionId, handle, spec.title, (signal) => report(chatSessionId, signal)).catch(() => {});
   state.lastActivityAt.set(chatSessionId, Date.now());
@@ -1301,6 +1333,7 @@ async function closeSession(chatSessionId: string, snapshot?: CloseSnapshot, pre
   state.inflightCount.delete(chatSessionId);
   state.activeDispatchCount.delete(chatSessionId);
   setRunning(chatSessionId, false);
+  harnessClosed(chatSessionId);
   clearBackgroundTasks(chatSessionId);
   clearStreamTurn(chatSessionId);
   clearSessionInstructions(chatSessionId);

@@ -153,7 +153,7 @@ async function filesInTheWay(worktree: string, from: string, to: string): Promis
 /** Never offered for inclusion, and never included: local setup and secrets. */
 const ALWAYS_LOCAL = ['.ri.local.json', '.env', '.env.*', '*.pem', '*.key', 'id_rsa*', '.npmrc', '.netrc'];
 
-function localOnlyMatcher(filesToCopy: readonly string[]): (file: string) => boolean {
+export function localOnlyMatcher(filesToCopy: readonly string[]): (file: string) => boolean {
   const patterns = expandFilesToCopyPatterns([...ALWAYS_LOCAL, ...filesToCopy]);
   const matchers = patterns.map((p) => picomatch(p, { dot: true }));
   return (file) => matchers.some((m) => m(file));
