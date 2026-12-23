@@ -36,13 +36,13 @@ That means an agent can act as you on any site you've signed in to. If you don't
 
 Say a project has its own account on a service you use yourself. Open the agent's **Setup**, and under **Browser** turn on **Its own sign-ins**. The agent starts signed out, and you sign it in to the account it should use. What you sign in to there stays with that agent, and your own sign-ins stay out of it. Turn it off again and the agent goes back to yours.
 
-Agents that were already signed in somewhere before Ri shared sign-ins keep the account they had there.
+Agents that were already signed in somewhere before Ri shared sign-ins keep the account they had there. To give one yours instead, ask it to sign in to that site.
 
 ### On more than one computer
 
 Sign-ins stay on the computer you made them on. If your Home runs on another computer, your own browser in the desktop app has its own. To sign your agents in, choose **Main chat** or an agent in the switcher and sign in there, from any device. The sites you've been to are one list everywhere.
 
-They aren't in your [backups](/docs/guides/backups). A few sites remember the browser as well, such as a bank, and may ask you to sign in for each agent.
+They aren't in your [backups](/docs/guides/backups). A few sites, such as a bank, allow only one browser at a time and sign out the others. If an agent needs a site like that, give it its own sign-ins.
 
 ## When you and an agent use the same page
 

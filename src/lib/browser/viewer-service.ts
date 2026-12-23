@@ -20,7 +20,6 @@ import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } fro
 import { browserFor, browserIdentity, listBrowserIdentities, type BrowserIdentity } from './profiles';
 import { answerDialog, getActivePage, getSession, isClosing, openerOf, openPages, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
-import { shareNewSignIn } from './sign-ins/home';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
 import { addUpload, discardUpload, uploadedFiles } from './uploads';
 import { readPageIcon } from './viewer-icon';
@@ -763,12 +762,7 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
       drive(viewer);
       return { accepted: true };
     }
-    case 'hand-back': {
-      const asked = command.request ? readBrowserRequest(command.request)?.view : null;
-      if (asked?.everywhere && asked.site) await within(shareNewSignIn(profile, asked.site), 5_000).catch(() => {});
-      handBackBrowser(profile, command.request);
-      return { accepted: true };
-    }
+    case 'hand-back': handBackBrowser(profile, command.request); return { accepted: true };
     case 'dismiss-request': dismissBrowserRequest(profile, command.request); return { accepted: true };
     case 'clear-history': await clearBrowserHistory(profile); session.downloads.clear(); publish(room); return { accepted: true };
     case 'cancel-download': await session.downloads.cancel(command.id); return { accepted: true };

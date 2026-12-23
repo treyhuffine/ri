@@ -450,7 +450,7 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
                 <span className="block text-[11px] text-muted-foreground/60">
                   {form.ownSignIns
                     ? 'It doesn\'t use yours. What you sign in to in its browser stays with this agent.'
-                    : 'It\'s signed in wherever you are. Turn this on to give it a different account.'}
+                    : 'It uses yours. Turn this on to give it a different account.'}
                 </span>
               </span>
               <Switch checked={form.ownSignIns} onCheckedChange={(on) => set('ownSignIns', on)} className="mt-0.5" />

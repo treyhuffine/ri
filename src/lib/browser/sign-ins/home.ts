@@ -12,7 +12,7 @@ import { AGENT_PREFIX, UNASSIGNED_PROFILE } from '../agent-profile';
 import { getDefaultProfile } from '../config';
 import { sessionIfOpen, type BrowserSession } from '../runtime';
 import { createSignInJar, HIDDEN_PAGE, type HiddenPage, type SignInJar } from './jar';
-import { hostOfKey, isCookieKey, isOver, readCookie, type SignInKey } from './model';
+import { hostOfKey, isCookieKey, isOver, looksLikeSignIn, readCookie, type SignInKey } from './model';
 import { createReplica, newReplica, type Replica } from './replica';
 import { ensureRecord } from './record';
 import { exchangeSignIns, signInStore, watchSignIns, type SignInStore } from './store';
@@ -274,7 +274,7 @@ type Entries = Iterable<readonly [SignInKey, { value: string | null }]>;
  * for all of `.com` or `.co.uk`, so the widest one there is marks where the
  * site begins.
  */
-function sitesIn(entries: Entries): (host: string) => string {
+export function sitesIn(entries: Entries): (host: string) => string {
   const wide = new Set([...entries].flatMap(([key, { value }]) => { const domain = value === null ? '' : readCookie(key, value)?.domain ?? ''; return domain.startsWith('.') ? [domain.slice(1)] : []; }));
   return host => {
     const parts = host.toLowerCase().replace(/^www\./, '').replace(/:\d+$/, '').split('.');
@@ -286,24 +286,23 @@ function sitesIn(entries: Entries): (host: string) => string {
   };
 }
 
-export const siteOf = (store: Pick<SignInStore, 'entries'>, host: string): string => sitesIn(store.entries)(host);
-
-/** The cookies a sign-in could be, by address. Scripts can't read a session. Sites give strangers one too, so having some isn't proof. */
-function sessionCookies(entries: Iterable<[SignInKey, string | null]>, now = Date.now()): Array<{ host: string; name: string }> {
-  return [...entries].flatMap(([key, value]) => {
-    const cookie = value !== null && isCookieKey(key) ? readCookie(key, value) : null;
-    return cookie?.httpOnly && cookie.value && !isOver(cookie.expires, now) ? [{ host: hostOfKey(key), name: cookie.name }] : [];
-  });
+/** Sites give strangers a session too, so this can say yes when nobody is signed in. What a site keeps in its pages was picked for looking like a sign-in already. */
+function couldBeSignIn(key: SignInKey, value: string | null, now = Date.now()): boolean {
+  if (value === null || !isCookieKey(key)) return value !== null;
+  const cookie = readCookie(key, value);
+  return !!cookie?.value && !isOver(cookie.expires, now) && (cookie.httpOnly || looksLikeSignIn(cookie.name, cookie.value));
 }
 
-/** Everything a browser has, whether it shares it or not. */
+/** Everything a browser has, whether it shares it or not, with what the sites it's on keep in their pages. */
 async function wholeJar<T>(session: BrowserSession, work: (jar: SignInJar) => Promise<T>): Promise<T> {
   const cdp = await session.agent.browser.newBrowserCDPSession();
   try {
-    return await work(createSignInJar({
+    const jar = createSignInJar({
       cookies: { read: async () => (await cdp.send('Storage.getCookies')).cookies as never, write: cookies => cdp.send('Storage.setCookies', { cookies: cookies as never }) },
       page: () => hiddenPage(session),
-    }));
+    });
+    for (const page of session.agent.context.pages()) jar.touch(page.url());
+    return await work(jar);
   } finally { await cdp.detach().catch(() => {}); }
 }
 
@@ -311,7 +310,7 @@ async function wholeJar<T>(session: BrowserSession, work: (jar: SignInJar) => Pr
 async function signedInSites(session: BrowserSession, store: SignInStore): Promise<string[]> {
   const { entries } = await wholeJar(session, jar => jar.read());
   const site = sitesIn([...store.entries, ...[...entries].map(([key, value]) => [key, { value }] as const)]);
-  return [...new Set(sessionCookies(entries).map(({ host }) => site(host)))];
+  return [...new Set([...entries].filter(([key, value]) => couldBeSignIn(key, value)).map(([key]) => site(hostOfKey(key))))];
 }
 
 /** Start clean, in this browser only: a sign-in made of two halves is none. `known` names what pages keep, which can't be listed. */
@@ -323,54 +322,29 @@ async function forget(session: BrowserSession, known: SignInKey[], where: (host:
   });
 }
 
-const keptSite = (profile: string, url: string) => {
-  try { const { hostname } = new URL(url); return signInStore(getDefaultProfile()).kept[profile]?.find(site => inSite(hostname, site)); } catch { return undefined; }
-};
-
-/** Everything a browser has for one site is the person's from here on. */
-async function noLongerKept(session: BrowserSession, store: SignInStore, site: string): Promise<void> {
+/**
+ * An agent is asking to be signed in. Where it had kept an account of its own,
+ * that one is over, and from here on it has what the person has. True when
+ * they could be signed in there, so it looks again before anyone is asked.
+ */
+export async function takeYours(session: BrowserSession, url: string): Promise<boolean> {
+  const store = signInStore(getDefaultProfile());
+  const { hostname } = new URL(url);
+  const site = store.kept[session.id]?.find(site => inSite(hostname, site));
+  if (!site) return false;
+  const here = (host: string) => inSite(host, site);
+  const theirs = [...store.entries].some(([key, { value }]) => here(hostOfKey(key)) && couldBeSignIn(key, value));
+  shared.get(session.id)?.stop();
+  const release = await holdTabs(session, here);
+  await forget(session, [...store.entries.keys()], here);
   const left = store.kept[session.id].filter(other => other !== site);
   if (left.length) store.kept[session.id] = left; else delete store.kept[session.id];
   // Read from the start, since what this site had was passed over until now.
   store.replicas[session.id] = newReplica();
   store.save();
   await shareSignIns(session);
-}
-
-/**
- * A site asked an agent to sign in, on one it kept its own sign-in for. When
- * the person has more there than it does, its own is over, and it gets theirs.
- * A page can ask for a password for another reason, so that alone isn't enough.
- */
-export async function useYoursInstead(session: BrowserSession, url: string): Promise<boolean> {
-  const site = keptSite(session.id, url);
-  if (!site) return false;
-  const store = signInStore(getDefaultProfile());
-  const names = (entries: Iterable<[SignInKey, string | null]>) => new Set(sessionCookies(entries).filter(({ host }) => inSite(host, site)).map(({ name }) => name));
-  const its = names((await wholeJar(session, jar => jar.read())).entries);
-  if ([...names([...store.entries].map(([key, { value }]) => [key, value]))].every(name => its.has(name))) return false;
-  shared.get(session.id)?.stop();
-  await forget(session, [...store.entries.keys()], host => inSite(host, site));
-  await noLongerKept(session, store, site);
-  return true;
-}
-
-/** The person signed an agent in because it asked, on a site it had kept to itself. That's a new sign-in, so everyone gets it. */
-export async function shareNewSignIn(profile: string, host: string): Promise<void> {
-  const session = sessionIfOpen(profile);
-  const site = keptSite(profile, `https://${host}`);
-  if (!session || !site) return;
-  const store = signInStore(getDefaultProfile());
-  const here = (key: SignInKey) => inSite(hostOfKey(key), site);
-  const { entries } = await wholeJar(session, jar => {
-    for (const page of session.agent.context.pages()) jar.touch(page.url());
-    return jar.read();
-  });
-  const gone = [...store.entries].filter(([key, { value }]) => value !== null && !entries.has(key)).map(([key]) => [key, null] as const);
-  const changes = [...gone, ...entries].filter(([key]) => here(key)).map(([key, value]) => ({ key, value, age: 0 }));
-  shared.get(profile)?.stop();
-  exchangeSignIns(store, { store: store.id, seen: store.rev, from: null, changes });
-  await noLongerKept(session, store, site);
+  await release();
+  return theirs;
 }
 
 /** The person chose whose sign-ins an agent has. One that isn't open finds out when it next opens. */

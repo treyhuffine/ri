@@ -49,7 +49,7 @@ import { browserIdentity, chatBrowserProfile } from '@/lib/browser/profiles';
 import { flushBrowserHistory } from '@/lib/browser/history';
 import { agentName, showBrowserRequest } from '@/lib/browser/hand-back';
 import { asksToSignIn } from '@/lib/browser/request-events';
-import { sharesSignIns, useYoursInstead } from '@/lib/browser/sign-ins/home';
+import { sharesSignIns, takeYours } from '@/lib/browser/sign-ins/home';
 import { lastPersonMessageAt } from '@/lib/db/queries';
 import { readPage, type ReadResult } from '@/lib/browser/read';
 import { performAct, performBatch, type ActInput, type ActOptions } from '@/lib/browser/act';
@@ -231,10 +231,6 @@ export const browser_read_action = defineAction({
     if (url) {
       result = await withBrowser(ctx, profile, 'my tab', async (session, turn) => {
         await goto(url, session, turn);
-        const first = await untilTaken(turn, read(session), 'The page opened, but it wasn\'t read.');
-        // It kept a sign-in of its own here that's over, and the person has one.
-        if (first.blocked?.kind !== 'login' || !(await useYoursInstead(session, first.url).catch(() => false))) return first;
-        await goto(url, session, turn);
         return untilTaken(turn, read(session), 'The page opened, but it wasn\'t read.');
       });
     } else {
@@ -401,6 +397,7 @@ export const browser_open_action = defineAction({
       const page = await getActivePage(session);
       sawTab(session, chatOf(ctx) ?? null);
       const url = page.url();
+      if (reason && asksToSignIn(reason) && sharesSignIns(profile) && await takeYours(session, url).catch(() => false)) return { url: page.url(), asked: false, taken: true };
       const tabId = reason ? await targetIdOf(session, page).catch(() => null) : null;
       return { url, asked: reason ? askForPerson(ctx, profile, reason, url, tabId) : null };
     });
@@ -409,7 +406,9 @@ export const browser_open_action = defineAction({
       ok: true, opened: true, profile, headless, url: opened.url,
       ...(opened.asked === null ? {} : {
         asked: opened.asked,
-        next: opened.asked
+        next: 'taken' in opened
+          ? 'Nobody was asked. You had an account of your own on this site from before, and now you have the person\'s sign-in there instead. Read the page again. If it still wants a sign-in, ask again and they get a card. If the work needs the account you had, tell them.'
+          : opened.asked
           ? 'The person has a card in this chat that opens the page. End your turn now. You get a message when they hand it back.'
           : 'No card could be shown for this caller. Tell the person what you need and that they can open Browser to do it.',
       }),
@@ -440,7 +439,8 @@ export const browser_profiles_action = defineAction({
     'List the agent browser profiles. Each profile is a separate logged-in identity with its own cookie jar. The default is this chat\'s own, or "agent" from a terminal. Pass profile=<name> to any browser action to use a different one, and open a new one with browser_open profile=<name> to log into it. "agent" is the person\'s own browser, with their tabs, so use it from an agent\'s chat only when they ask you to. An agent\'s own browser is signed in to the same sites, unless they gave that agent sign-ins of its own. Any other name starts signed out and stays apart.',
   params: {},
   handler: (ctx) => {
-    return { default: profileFor(ctx, undefined), profiles: listBrowserProfiles() };
+    const profile = profileFor(ctx, undefined);
+    return { default: profile, shares_sign_ins: sharesSignIns(profile), profiles: listBrowserProfiles() };
   },
 });
 

@@ -38,7 +38,7 @@ export function browserHandedBackView(raw: unknown): BrowserHandedBackView {
   return { requestId: text(value?.requestId), how: value?.how === 'idle' ? 'idle' : 'done' };
 }
 
-export const asksToSignIn = (reason: string): boolean => /^(sign|log)[\s-]?in\b/i.test(reason.trim());
+export const asksToSignIn = (reason: string): boolean => /^(please\s+)?(sign|log)[\s-]?in(to)?\b/i.test(reason.trim());
 
 /** "Planning needs you to sign in to Northwind", from a reason that starts with a verb as asked, or the reason as it is. */
 export function needsYou(reason: string): string {

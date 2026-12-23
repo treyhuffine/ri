@@ -130,8 +130,13 @@ describe.skipIf(!RUN)('sign-ins shared with agents', () => {
     expect(await at('agent', 'www.northwind.example/')).toBe('Robin');
   }, 90_000);
 
-  it('leaves an agent as whoever it already was, until the site asks it to sign in', async () => {
+  /** What an agent does at a page that wants a sign-in. */
+  const ask = async (profile: string, url: string) => {
     const { runAction } = await import('@/lib/actions/dispatch');
+    return runAction('browser_open', { url, profile, reason: 'Sign in to Northwind', headless: true }, { remote: false });
+  };
+
+  it('leaves an agent as whoever it already was, until it asks to be signed in', async () => {
     expect(await at('agent', 'www.northwind.example/?in=Robin')).toBe('Robin');
     expect(await at('agent', 'www.fabrikam.example/?in=Robin')).toBe('Robin');
     const agent = await fromBefore('Support', 'app.northwind.example/?in=Support');
@@ -139,29 +144,31 @@ describe.skipIf(!RUN)('sign-ins shared with agents', () => {
     expect(await at(agent, 'app.fabrikam.example/')).toBe('Robin');
     await new Promise(resolve => setTimeout(resolve, 6_000));
     expect(await at('agent', 'app.northwind.example/')).toBe('Robin');
-    // A password box alone doesn't make it the person's.
-    const { useYoursInstead } = await import('./home');
-    const session = await getSession({ profile: agent, headless: true });
-    expect(await useYoursInstead(session, 'http://app.northwind.example/settings')).toBe(false);
-    expect(await at(agent, 'app.northwind.example/')).toBe('Support');
-    // Its own is over. It reads the page and is in, without anyone being asked.
+    // Its own is over. It asks, and is in without the person being bothered.
     expect(await at(agent, 'app.northwind.example/out')).toBe('nobody');
-    const read = await runAction('browser_read', { url: 'http://app.northwind.example/', profile: agent }, { remote: false });
-    expect(read).toMatchObject({ ok: true, result: { title: 'Robin' } });
+    expect(await ask(agent, 'http://app.northwind.example/')).toMatchObject({ ok: true, result: { asked: false, next: expect.stringContaining('Nobody was asked') } });
+    expect(await at(agent, 'app.northwind.example/')).toBe('Robin');
+    // What its old account kept in the page went with it.
+    expect(await (await open(agent)).evaluate(() => localStorage.getItem('auth_token'))).toBeNull();
     expect(await at('agent', 'app.northwind.example/')).toBe('Robin');
   }, 90_000);
 
-  it('gives everyone the sign-in the person made because an agent asked, even where it used to have its own', async () => {
-    const { shareNewSignIn } = await import('./home');
+  it('signs everyone in when the person does it because an agent asked, and nobody out when they don\'t', async () => {
     const agent = await fromBefore('Research', 'app.wingtip.example/');
     expect(await at('agent', 'www.wingtip.example/')).toBe('nobody');
-    // It has a visitor's session there, which can't be told from a sign-in, so at first it stays its own.
-    expect(await at(agent, 'app.wingtip.example/?in=Robin')).toBe('Robin');
-    await new Promise(resolve => setTimeout(resolve, 6_000));
-    expect(await at('agent', 'www.wingtip.example/')).toBe('nobody');
-    await shareNewSignIn(agent, 'app.wingtip.example');
-    await soon('agent', 'www.wingtip.example/', 'Robin');
-    expect(await at(agent, 'www.wingtip.example/')).toBe('Robin');
+    // It has a visitor's session there, and so does the person. That can't be told from a sign-in, so it looks again first.
+    expect(await ask(agent, 'http://app.wingtip.example/')).toMatchObject({ result: { asked: false, next: expect.stringContaining('ask again') } });
+    // This time it's for them. Nobody can be shown a card here, and that's what it says.
+    expect(await ask(agent, 'http://app.wingtip.example/')).toMatchObject({ result: { asked: false, next: expect.stringContaining('No card') } });
+    // They hand it back without signing in, and do it in their own browser later. The visitor the agent was doesn't undo that.
+    expect(await at('agent', 'www.wingtip.example/?in=Robin')).toBe('Robin');
+    await soon(agent, 'app.wingtip.example/', 'Robin');
+    expect(await at('agent', 'www.wingtip.example/')).toBe('Robin');
+    // Next time they do it on the agent's page.
+    expect(await at('agent', 'www.wingtip.example/out')).toBe('nobody');
+    await soon(agent, 'app.wingtip.example/', 'nobody');
+    expect(await at(agent, 'app.wingtip.example/?in=Sam')).toBe('Sam');
+    await soon('agent', 'www.wingtip.example/', 'Sam');
   }, 90_000);
 
   it.each([['signed out', null, 'nobody'], ['signed in as someone new', 'Sam', 'Sam']])('isn\'t undone by a tab it reopens, when they %s elsewhere meanwhile', async (_what, sid, shown) => {

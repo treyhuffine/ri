@@ -82,8 +82,10 @@ export function signInStore(profile: string): SignInStore {
 
 function open(file: string): Omit<SignInStore, 'listeners' | 'save' | 'flush'> {
   try {
-    const saved = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, 'utf8')) as { id: string; rev: number; kept?: SignInStore['kept']; replicas?: SignInStore['replicas']; entries: Array<[string, string | null, number, number]> };
+    const saved = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, 'utf8')) as { id: string; rev: number; kept?: SignInStore['kept']; lent?: Record<string, string[]>; replicas?: SignInStore['replicas']; entries: Array<[string, string | null, number, number]> };
     if (typeof saved.id !== 'string' || !Number.isSafeInteger(saved.rev)) throw new Error('Not a record of sign-ins');
+    // Written for a day in December 2026, when an agent shared one site and kept the rest. It starts over, or the rest would count as the person's.
+    for (const agent of Object.keys(saved.lent ?? {})) delete saved.replicas?.[agent];
     return { id: saved.id, rev: saved.rev, kept: saved.kept ?? {}, replicas: saved.replicas ?? {}, entries: new Map(saved.entries.map(([key, value, rev, at]) => [key, { value, rev, at }])) };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.warn('[browser] Sign-ins could not be read, so they start again from the browsers that have them.');

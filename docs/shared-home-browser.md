@@ -149,14 +149,17 @@ A team has no Browser, so nothing is shared there.
 
 **The card says so.** A request to sign in ends with "This signs in all your agents". It's the one moment the person might want a different account, so it's the one place it's said. The view carries it as `everywhere`.
 
-**Agents from before.** Until December 2026 each agent had sign-ins of its own, some for other accounts. Nothing may change who an agent acts as without the person knowing, so on its first look an agent keeps the sites it already has a session on (`kept` in the record). It gets the person's everywhere else. Sites give strangers sessions too, so some kept sites were never signed in to. Two things end that for a site:
+**Agents from before.** Until December 2026 each agent had sign-ins of its own, some for other accounts. Nothing may change who an agent acts as behind their back, so on its first look an agent keeps the sites it could be signed in to already (`kept` in the record). It gets the person's everywhere else. Sites give strangers sessions too, so some kept sites were never signed in to, and nothing can tell from the outside.
 
-- The site asks it to sign in, and the person has session cookies there that it doesn't. It gets theirs and reads the page again, and nobody is asked.
-- It asks the person, and they sign it in and hand the page back. That's a new sign-in, so everyone gets it.
+So one thing ends it: the agent asks to be signed in there (`takeYours`). It knows better than any cookie whether it's signed in, whether the site shows a login page or a 404. Its own is cleared and it gets what the person has. If they could be signed in there, it's told to look again and nobody is asked. If that wasn't enough, it asks again, and then the card is for a sign-in like any other, shared from the moment they make it. The agent is told its account changed, so it can say so when the work needed the old one.
+
+An earlier version guessed from cookies whether an agent's session was over, and shared its cookies when the person handed the page back. Handing back without signing in then signed them out everywhere, and one extra cookie could swap a working account. Don't bring the guessing back.
+
+What's kept is found by cookies, and by what the open tabs' sites keep in their pages. A sign-in that lives only in a page's storage, on a site that isn't open during that first look, is missed and becomes the person's.
 
 ### What can still ask again
 
-A few sites tie a session to a device, a browser or an address, and may want a sign-in on each. A site that replaces its session on every request can end it when two browsers use it in the same second, and then it asks once more. An old Chromium without hidden targets shares only cookies.
+A few sites tie a session to a device, a browser or an address, and may want a sign-in on each. The newest sign-in is the shared one, so a site that allows only one of them signs the others out, and an agent that needs it is better off with its own. A site that replaces its session on every request can end it when two browsers use it in the same second, and then it asks once more. An old Chromium without hidden targets shares only cookies.
 
 ### Later: more than one computer
 

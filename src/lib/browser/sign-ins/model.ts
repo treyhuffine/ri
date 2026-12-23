@@ -132,6 +132,7 @@ export function sharedOrigin(url: string): string | null {
 /** Sites keep drafts, layouts and caches here too, which each browser should have to itself. */
 const SIGN_IN_NAME = /auth|token|session|\bsess|\bsid\b|login|logged|signed|user|account|identity|credential|jwt|oidc|msal|okta|cognito|amplify|supabase|^sb-|clerk|persist:/i;
 const TOKEN = /(?<![\w-])eyJ[\w-]{10,}\.[\w-]{10,}\./;
+export const looksLikeSignIn = (name: string, value: string): boolean => SIGN_IN_NAME.test(name) || TOKEN.test(value);
 
 export interface SiteData { items: Record<string, string>; firebase: Record<string, string> }
 
@@ -145,7 +146,7 @@ export function signInsOf(origin: string, data: SiteData): Map<SignInKey, string
     kept.set(key, value);
   };
   for (const [name, value] of Object.entries(data.firebase)) keep(siteKey('firebase', origin, name), value);
-  for (const [name, value] of Object.entries(data.items)) if (SIGN_IN_NAME.test(name) || TOKEN.test(value)) keep(siteKey('item', origin, name), value);
+  for (const [name, value] of Object.entries(data.items)) if (looksLikeSignIn(name, value)) keep(siteKey('item', origin, name), value);
   return kept;
 }
 

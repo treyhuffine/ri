@@ -21,6 +21,8 @@ beforeAll(async () => {
     window.asked=[];window.opened=[];
     const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
     client.setQueryData(['session','chat'],{id:'chat',workspaceId});
+    window.itsOwn=on=>client.setQueryData(['workspaces',asked],{id:asked,ownSignIns:on});
+    if(asked)window.itsOwn(null);
     let events=[request];
     client.setQueryData(['session','chat','events'],events);
     window.add=(event)=>{events=[...events,{role:'system',...event}];client.setQueryData(['session','chat','events'],events)};
@@ -145,6 +147,9 @@ it('says when the sign-in is for all their agents, whole on a phone and over the
       });
       expect(Math.min(reason, needs)).toBeGreaterThan(120);
       expect(wide).toBeLessThanOrEqual(width);
+      // Reading that can make them give this agent its own, and then it's for this one only.
+      await page.evaluate(() => (window as unknown as { itsOwn: (on: boolean) => void }).itsOwn(true));
+      await page.getByText('On northwind.example. Hand it back when you\'re done.').waitFor();
     } finally { await page.close(); }
   }
 }, 60_000);
