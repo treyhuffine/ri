@@ -343,7 +343,7 @@ async function capture(unit: SnapshotUnit, options: CaptureOptions): Promise<Tak
   }
 
   const files = (await storeGitOk(['write-tree'], call)).toString('utf8').trim();
-  const manifest: Manifest = { format: FORMAT, kind: unit.kind, prefix: unit.prefix, git: position };
+  const manifest: Manifest = { format: FORMAT, kind: unit.kind, prefix: unit.prefix, git: position, modes: config.includes('core.filemode=true') };
   const listing = [...uncovered].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([file, reason]) => `${reason} ${file}`).join('\0');
   const store = { gitDir, signal, durable: options.durable };
   const [uncoveredId, manifestId] = await Promise.all([listing, JSON.stringify(manifest)].map(async (input) =>
@@ -432,6 +432,8 @@ interface Manifest {
   /** The captured folder within the paths' starting point. */
   prefix: string;
   git: GitPosition | null;
+  /** The disk keeps the executable bit, so a difference in it means something. */
+  modes: boolean;
 }
 
 export interface OpenedSnapshot {
@@ -498,6 +500,17 @@ export async function filesIn(store: string, id: string, files: readonly string[
       const [mode, type, blob] = line.slice(0, tab).split(' ') as [string, string, string];
       if (type === 'blob') found.set(line.slice(tab + 1), stateOf(mode, blob)!);
     }
+  }
+  return found;
+}
+
+/** Which of these folders a snapshot has files in. */
+export async function foldersIn(store: string, id: string, folders: readonly string[]): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (let i = 0; i < folders.length; i += 500) {
+    const out = await storeGit(['ls-tree', '-z', '-d', '--name-only', '--full-tree', `${id}:files`, '--', ...folders.slice(i, i + 500)], { gitDir: storeDir(store) });
+    if (out.code !== 0) throw new SnapshotGoneError();
+    for (const folder of zeroList(out.stdout)) found.add(folder);
   }
   return found;
 }

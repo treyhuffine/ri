@@ -1,0 +1,276 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { runnerState } from '@/lib/runner/live-state';
+import { assertNotReserved } from './reservations';
+import { applyRestore, planRestore, restoreStatus } from './restore';
+import { ask, at, base, conflicts, everything, files, folder, git, gitState, put, repo, restore, text, turn, inTemporaryFolder } from './restore-test-kit';
+import type { RestoreStep } from './restore-types';
+import { storeDir } from './store';
+
+inTemporaryFolder();
+
+const WORK = `
+  printf 'one\\nchanged\\n' > src/a.ts
+  rm kept.txt
+  mkdir -p made/deep; echo new > made/deep/new.ts
+  printf '\\000\\001' > pic.bin
+  chmod +x src/b.ts
+  ln -s src/a.ts link`;
+
+describe('restoring to before a turn', () => {
+  it('puts back edits, deletes, adds, binary files, links and the executable bit, and leaves everything else and Git alone', async () => {
+    repo();
+    put('src/a.ts', 'one\nmine, uncommitted\n');
+    put('staged.txt', 'staged\n');
+    git(folder, 'add', 'staged.txt', 'src/a.ts');
+    put('staged.txt', 'staged, then edited\n');
+    put('untracked.txt', 'mine\n');
+    put('.env', 'SECRET=1\n');
+    put('ignored/cache', 'cache\n');
+    const before = everything();
+    const step = await turn(WORK);
+    // Somebody's own work since, in files the chat never touched.
+    put('later.txt', 'later\n');
+    put('.env', 'SECRET=2\n');
+    const state = gitState();
+    const request = ask(step);
+    const plan = await planRestore(request);
+    expect(plan).toMatchObject({ status: 'ready', blockers: [], unknownTurns: 0 });
+    expect(files(plan)).toEqual({ 'src/a.ts': 'write', 'src/b.ts': 'write', 'kept.txt': 'create', 'made/deep/new.ts': 'delete', 'pic.bin': 'delete', link: 'delete' });
+    expect(plan.roots[0]!.files.filter((file) => file.staged).map((file) => file.path)).toEqual(['src/a.ts']);
+    expect(plan.roots[0]!.kept).toEqual({ count: 1, examples: ['later.txt'] });
+    // Looking changes nothing.
+    expect(everything()['made/deep/new.ts']).toBeDefined();
+
+    const result = await restore(request);
+    expect(result).toMatchObject({ state: 'done', problem: null, fileCount: 6, files: [] });
+    expect(everything()).toEqual({ ...before, 'later.txt': everything()['later.txt'], '.env': everything()['.env'] });
+    expect(text('later.txt')).toBe('later\n');
+    expect(text('.env')).toBe('SECRET=2\n');
+    expect(gitState()).toBe(state);
+    expect(() => assertNotReserved([folder])).not.toThrow();
+  });
+
+  it('undoes itself the same way', async () => {
+    repo();
+    const step = await turn(WORK);
+    const after = everything();
+    const result = await restore(ask(step));
+    expect(result.step).not.toBeNull();
+    expect((await restore(ask(result.step!))).state).toBe('done');
+    expect(everything()).toEqual(after);
+  });
+
+  it('goes back past several turns and an earlier restore, keeping what was edited in between only when it can', async () => {
+    repo();
+    const before = everything();
+    const one = await turn("echo 1 > src/a.ts; echo x > x.txt");
+    const two = await turn("echo 2 > src/a.ts; rm x.txt; echo 2 > y.txt");
+    const undone = await restore(ask(two));
+    expect(text('src/a.ts')).toBe('1\n');
+    const three = await turn("echo 3 > src/a.ts");
+    expect((await restore(ask(one, two, undone.step!, three))).state).toBe('done');
+    expect(everything()).toEqual(before);
+  });
+
+  it('works in a folder without Git, and across a linked folder', async () => {
+    put('notes.md', 'notes\n');
+    const linked = path.join(base, 'linked');
+    fs.mkdirSync(linked);
+    fs.writeFileSync(path.join(linked, 'data.csv'), 'a,b\n');
+    const before = [everything(), everything(linked)];
+    const step = await turn('echo changed > notes.md; echo more >> ../linked/data.csv; echo n > ../linked/new', [folder, linked]);
+    const plan = await planRestore(ask(step));
+    expect(plan.roots.map((root) => [root.label, root.kind, root.fileCount])).toEqual([[null, 'folder', 1], ['linked', 'folder', 2]]);
+    expect((await restore(ask(step))).state).toBe('done');
+    expect([everything(), everything(linked)]).toEqual(before);
+  });
+
+  it('lets a file and a folder trade places', async () => {
+    put('thing', 'a file\n');
+    put('other/inner.txt', 'inside\n');
+    const before = everything();
+    const step = await turn('rm thing; mkdir thing; echo in > thing/file; rm -r other; echo now a file > other');
+    expect((await restore(ask(step))).state).toBe('done');
+    expect(everything()).toEqual(before);
+  });
+
+  it('tells names apart that differ only in their case', async () => {
+    repo();
+    const before = everything();
+    const one = await turn('rm src/a.ts');
+    const two = await turn('echo other > src/A.ts');
+    const request = ask(one, two);
+    expect(files(await planRestore(request))).toEqual({ 'src/A.ts': 'delete', 'src/a.ts': 'create' });
+    const result = await restore(request);
+    expect(everything()).toEqual(before);
+    // And the other way. The name can keep its capitals on a Mac, which Git doesn't notice there.
+    await restore(ask(result.step!));
+    expect(text('src/A.ts')).toBe('other\n');
+  });
+
+  it('keeps commits, and says so', async () => {
+    repo();
+    const step = await turn(() => {
+      put('src/a.ts', 'committed\n');
+      git(folder, 'commit', '-qam', 'by the turn');
+    });
+    const head = git(folder, 'rev-parse', 'HEAD');
+    const request = ask(step);
+    expect((await planRestore(request)).roots[0]).toMatchObject({ commitsStay: true, fileCount: 1 });
+    await restore(request);
+    expect(git(folder, 'rev-parse', 'HEAD')).toBe(head);
+    expect(text('src/a.ts')).toBe('one\ntwo\n');
+    expect(git(folder, 'status', '--porcelain')).toBe('M src/a.ts');
+  });
+
+  it('answers a repeat with the first result, and has nothing to do the second time', async () => {
+    repo();
+    const step = await turn(WORK);
+    const request = ask(step);
+    const plan = await planRestore(request);
+    const [one, two] = await Promise.all([applyRestore(request, plan.hash, false), applyRestore(request, plan.hash, false)]);
+    expect(one).toEqual(two);
+    put('src/a.ts', 'edited since\n');
+    expect(await applyRestore(request, plan.hash, false)).toEqual(one);
+    expect(text('src/a.ts')).toBe('edited since\n');
+    put('src/a.ts', 'one\ntwo\n');
+    expect((await planRestore(ask(step))).status).toBe('nothing');
+  });
+});
+
+describe('what it refuses', () => {
+  it('leaves files somebody else changed, and restores the rest only when told to', async () => {
+    repo();
+    put('env.local', 'x');
+    const step = await turn(`${WORK}; echo theirs > shared.txt`);
+    put('src/a.ts', 'one\nchanged\nand mine\n');
+    put('shared.txt', 'edited by me\n');
+    const request = ask(step);
+    const plan = await planRestore(request);
+    expect(plan.status).toBe('partial');
+    expect(conflicts(plan)).toEqual({ 'src/a.ts': 'changed_since', 'shared.txt': 'changed_since' });
+    expect(await applyRestore(request, plan.hash, false)).toMatchObject({ ok: false, refused: 'needs_choice' });
+    expect(fs.existsSync(at('pic.bin'))).toBe(true);
+    expect((await restore(request, true)).state).toBe('done');
+    expect(text('src/a.ts')).toBe('one\nchanged\nand mine\n');
+    expect(text('shared.txt')).toBe('edited by me\n');
+    expect(fs.existsSync(at('pic.bin'))).toBe(false);
+  });
+
+  it('notices an edit made between two of the chat\'s turns', async () => {
+    repo();
+    const one = await turn('echo 1 > src/a.ts');
+    put('src/a.ts', '1\nmine\n');
+    const two = await turn('echo 2 >> src/a.ts');
+    expect(conflicts(await planRestore(ask(one, two)))).toEqual({ 'src/a.ts': 'changed_between' });
+    // Before the second turn is before the edit's end, so that one is fine.
+    expect((await planRestore(ask(two))).status).toBe('ready');
+  });
+
+  it('never deletes or replaces what the pictures don\'t cover', async () => {
+    repo();
+    put('ignored/data', 'mine\n');
+    const step = await turn(() => {
+      // It stops being ignored, so it shows up after the turn without being made by it.
+      put('.gitignore', '.env\n');
+      put('key.txt', 'new\n');
+    });
+    const plan = await planRestore(ask(step));
+    expect(conflicts(plan)['ignored/data']).toBe('not_covered_before');
+    expect(files(plan)).toEqual({ '.gitignore': 'write', 'key.txt': 'delete' });
+    await restore(ask(step), true);
+    expect(text('ignored/data')).toBe('mine\n');
+  });
+
+  it('won\'t write through a link, over something unknown, or where it isn\'t allowed', async () => {
+    repo();
+    put('gone/one.txt', '1\n');
+    put('blocked/two.txt', '2\n');
+    put('locked/three.txt', '3\n');
+    put('stay/four.txt', '4\n');
+    const outside = path.join(base, 'outside');
+    fs.mkdirSync(outside);
+    const step = await turn('rm -r gone blocked; rm locked/three.txt stay/four.txt');
+    fs.symlinkSync(outside, at('gone'));
+    put('.git/info/exclude', 'unknown\n');
+    put('blocked/two.txt/unknown', 'mine\n');
+    put('blocked/two.txt/known', 'mine too\n');
+    fs.chmodSync(at('locked'), 0o500);
+    const request = ask(step);
+    const plan = await planRestore(request);
+    expect(conflicts(plan)).toEqual({ 'gone/one.txt': 'link_in_path', 'blocked/two.txt': 'in_the_way', 'locked/three.txt': 'no_permission' });
+    await restore(request, true);
+    expect(fs.readdirSync(outside)).toEqual([]);
+    expect(text('blocked/two.txt/unknown')).toBe('mine\n');
+    expect(text('stay/four.txt')).toBe('4\n');
+  });
+
+  it('refuses a plan the folder has moved on from, and writes nothing', async () => {
+    repo();
+    const step = await turn(WORK);
+    const request = ask(step);
+    const { hash } = await planRestore(request);
+    put('pic.bin', 'edited after looking');
+    const before = everything();
+    const answer = await applyRestore(request, hash, true);
+    expect(answer).toMatchObject({ ok: false, refused: 'stale' });
+    expect(!answer.ok && conflicts(answer.plan)).toEqual({ 'pic.bin': 'changed_since' });
+    expect(everything()).toEqual(before);
+    expect(await restoreStatus(request.id)).toBeNull();
+    // Something it doesn't touch isn't a reason to ask again.
+    const next = await planRestore(request);
+    put('unrelated.txt', 'x');
+    expect(await applyRestore(request, next.hash, true)).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ['another branch', 'branch_changed', () => { git(folder, 'checkout', '-qb', 'other'); }],
+    ['a rewritten one', 'history_rewritten', () => { git(folder, 'commit', '-q', '--amend', '--allow-empty', '-m', 'rewritten'); }],
+    ['a merge in progress', 'unfinished_operation', () => { fs.writeFileSync(at('.git/MERGE_HEAD'), `${git(folder, 'rev-parse', 'HEAD')}\n`); }],
+    ['a repository made again', 'folder_replaced', () => { fs.renameSync(at('.git'), path.join(base, 'old-git')); }],
+    ['no folder', 'folder_missing', () => { fs.renameSync(folder, path.join(base, 'moved')); fs.mkdirSync(folder); fs.rmdirSync(folder); }],
+  ])('stops on %s', async (_, problem, change) => {
+    repo();
+    const step = await turn(WORK);
+    change();
+    const plan = await planRestore(ask(step));
+    expect(plan).toMatchObject({ status: 'blocked', roots: [{ problem, fileCount: 0 }] });
+    expect(await applyRestore(ask(step), plan.hash, true)).toMatchObject({ ok: false, refused: 'blocked' });
+  });
+
+  it('stops when the turn itself switched branches, or its pictures are missing or gone', async () => {
+    repo();
+    const switched = await turn(() => { git(folder, 'checkout', '-qb', 'made'); put('src/a.ts', 'x\n'); });
+    expect((await planRestore(ask(switched))).roots[0]!.problem).toBe('turn_switched_branch');
+    const step = await turn('echo 1 > n1');
+    const later = await turn('echo 2 > n2');
+    const without = (each: RestoreStep): RestoreStep => ({ ...each, roots: each.roots.map((root) => ({ ...root, before: null })) });
+    expect(await planRestore(ask(without(step)))).toMatchObject({ status: 'blocked', roots: [{ problem: 'no_pictures' }] });
+    // A later turn without pictures keeps its changes, and that has to be chosen.
+    const plan = await planRestore(ask(step, without(later)));
+    expect(plan).toMatchObject({ status: 'partial', unknownTurns: 1 });
+    expect(files(plan)).toEqual({ n1: 'delete' });
+    fs.rmSync(storeDir(step.roots[0]!.store), { recursive: true });
+    expect((await planRestore(ask(step))).roots[0]!.problem).toBe('pictures_gone');
+  });
+
+  it('waits for nobody: a chat at work in an overlapping folder, or another restore, stops it', async () => {
+    repo();
+    const step = await turn(WORK);
+    const request = ask(step);
+    const { hash } = await planRestore(request);
+    const info = { folders: { harness: 'claude', roots: [{ path: at('src'), label: null }] } };
+    runnerState.sessionInfo.set('other', info as never);
+    runnerState.runningSessions.add('other');
+    try {
+      const plan = await planRestore(request);
+      expect(plan).toMatchObject({ status: 'blocked', blockers: [{ kind: 'chat', chatSessionId: 'other', doing: 'working' }] });
+      expect(await applyRestore(request, hash, true)).toMatchObject({ ok: false, refused: 'blocked' });
+    } finally {
+      runnerState.runningSessions.delete('other');
+    }
+    expect(await applyRestore(request, hash, true)).toMatchObject({ ok: true });
+  });
+});

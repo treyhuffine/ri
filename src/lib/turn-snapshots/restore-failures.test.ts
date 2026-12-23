@@ -1,0 +1,163 @@
+import fs from 'node:fs';
+import { uuidv7 } from 'uuidv7';
+import { describe, expect, it, vi } from 'vitest';
+import { _resetReservations, assertNotReserved, reservationOver } from './reservations';
+import { _forgetRunning, activeRestores, applyRestore, planRestore, recoverRestores, restoreStatus, settleRestore } from './restore';
+import { ask, at, everything, folder, put, repo, restore, sh, text, turn, inTemporaryFolder } from './restore-test-kit';
+import type { RestoreRequest, RestoreResult } from './restore-types';
+
+inTemporaryFolder();
+
+const MUTATIONS = ['unlink', 'rmdir', 'mkdir', 'symlink', 'open', 'rename'] as const;
+
+/** Run `act` with the nth write to the folder going wrong. Returns whether there was an nth. */
+async function failAt(n: number, wrong: () => Promise<never>, act: () => Promise<void>): Promise<boolean> {
+  let count = 0;
+  let hit = false;
+  for (const name of MUTATIONS) {
+    const real = fs.promises[name] as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(fs.promises, name).mockImplementation((async (...args: unknown[]) => {
+      // Links name their target first, and the link second.
+      const place = String(name === 'symlink' ? args[1] : args[0]);
+      if (place.startsWith(`${folder}/`) && !hit && !(name === 'open' && args[1] !== 'wx') && ++count === n) {
+        hit = true;
+        return wrong();
+      }
+      return real.apply(fs.promises, args);
+    }) as never);
+  }
+  try {
+    await act();
+  } finally {
+    for (const name of MUTATIONS) vi.mocked(fs.promises[name]).mockRestore();
+  }
+  return hit;
+}
+
+describe('when something goes wrong', () => {
+  const SMALL = "echo 2 > src/a.ts; rm kept.txt; mkdir made; echo new > made/new.ts; ln -s x link; rm old; echo f > old2; chmod +x src/b.ts";
+  async function ready(): Promise<{ request: RestoreRequest; hash: string; now: Record<string, string> }> {
+    repo();
+    fs.symlinkSync('kept.txt', at('old'));
+    const request = ask(await turn(SMALL));
+    return { request, hash: (await planRestore(request)).hash, now: everything() };
+  }
+
+  it('puts every file back when any single write fails', async () => {
+    const { request, hash, now } = await ready();
+    let n = 0;
+    for (;;) {
+      const each = { ...request, id: uuidv7() };
+      let result: RestoreResult | undefined;
+      const hit = await failAt(++n, () => Promise.reject(Object.assign(new Error('EIO'), { code: n % 2 ? 'EIO' : 'ENOSPC' })), async () => {
+        const answer = await applyRestore(each, hash, false);
+        result = answer.ok ? answer.result : undefined;
+      });
+      if (!hit) {
+        expect(result!.state).toBe('done');
+        break;
+      }
+      // A folder that can't be removed isn't worth undoing a restore over.
+      if (result!.state === 'done') {
+        await restore(ask(result!.step!));
+        sh('mkdir -p made');
+        continue;
+      }
+      expect([n, result!.state]).toEqual([n, 'put_back']);
+      expect(result!.problem).toBeTruthy();
+      expect([n, everything()]).toEqual([n, now]);
+      expect(reservationOver([folder])).toBeNull();
+    }
+    expect(n).toBeGreaterThan(8);
+  }, 60_000);
+
+  it('puts every file back at the next start when it dies at any write', async () => {
+    const { request, hash, now } = await ready();
+    let n = 0;
+    for (;;) {
+      const each = { ...request, id: uuidv7() };
+      const never = new Promise<never>(() => {});
+      let died!: () => void;
+      const death = new Promise<void>((resolve) => { died = resolve; });
+      let finished = false;
+      const hit = await failAt(++n, () => { died(); return never; }, async () => {
+        await Promise.race([death, applyRestore(each, hash, false).then(() => { finished = true; })]);
+      });
+      if (!hit) {
+        expect(finished).toBe(true);
+        break;
+      }
+      expect((await restoreStatus(each.id))!.state).toBe('applying');
+      expect(activeRestores()).toContain(each.id);
+      _forgetRunning();
+      _resetReservations();
+      await recoverRestores();
+      expect([n, await restoreStatus(each.id)]).toMatchObject([n, { state: 'put_back', problem: 'Ri stopped before it finished.' }]);
+      expect([n, everything()]).toEqual([n, now]);
+      expect(reservationOver([folder])).toBeNull();
+    }
+    expect(n).toBeGreaterThan(8);
+  }, 60_000);
+
+  it('stops when a file changes as it gets to it, keeping that edit and putting the others back', async () => {
+    const { request, hash, now } = await ready();
+    let result!: RestoreResult;
+    await failAt(4, async () => {
+      put('src/a.ts', 'typed just now\n');
+      throw new Error('and then this');
+    }, async () => {
+      const answer = await applyRestore(request, hash, false);
+      if (answer.ok) result = answer.result;
+    });
+    expect(result.state).toBe('put_back');
+    expect(result.files.find((file) => file.path === 'src/a.ts')).toMatchObject({ state: 'changed_by_someone' });
+    expect(everything()).toEqual({ ...now, 'src/a.ts': everything()['src/a.ts'] });
+    expect(text('src/a.ts')).toBe('typed just now\n');
+  });
+
+  it('asks a person when it can\'t put a file back, holds the folder until they answer, and can try again', async () => {
+    const { request, hash, now } = await ready();
+    // Every write from here fails, so nothing can go back either.
+    const rename = vi.spyOn(fs.promises, 'rename').mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+    const symlink = vi.spyOn(fs.promises, 'symlink').mockRejectedValue(Object.assign(new Error('EACCES'), { code: 'EACCES' }));
+    const answer = await applyRestore(request, hash, false);
+    expect(answer).toMatchObject({ ok: true, result: { state: 'needs_attention', problem: "Ri isn't allowed to write one of the files." } });
+    expect(answer.ok && answer.result.files.some((file) => file.state === 'failed')).toBe(true);
+    expect(() => assertNotReserved([at('src')])).toThrow(/didn't finish/);
+    // A restart keeps holding it.
+    _resetReservations();
+    await recoverRestores();
+    expect(() => assertNotReserved([folder])).toThrow(/didn't finish/);
+    expect((await settleRestore(request.id, 'put_back'))!.state).toBe('needs_attention');
+    rename.mockRestore();
+    symlink.mockRestore();
+    expect((await settleRestore(request.id, 'put_back'))!.state).toBe('put_back');
+    expect(everything()).toEqual(now);
+    expect(() => assertNotReserved([folder])).not.toThrow();
+  });
+
+  it('can be left as it is instead, and undone later', async () => {
+    const { request, hash, now } = await ready();
+    vi.spyOn(fs.promises, 'rename').mockRejectedValue(new Error('no'));
+    vi.spyOn(fs.promises, 'symlink').mockRejectedValue(new Error('no'));
+    await applyRestore(request, hash, false);
+    vi.mocked(fs.promises.rename).mockRestore();
+    vi.mocked(fs.promises.symlink).mockRestore();
+    const kept = await settleRestore(request.id, 'keep');
+    expect(kept!.state).toBe('kept');
+    expect(() => assertNotReserved([folder])).not.toThrow();
+    expect((await restore(ask(kept!.step!))).state).toBe('done');
+    expect(everything()).toEqual(now);
+  });
+
+  it('says so when a restored file is changed again right away', async () => {
+    const { request, hash } = await ready();
+    const real = fs.promises.rename.bind(fs.promises);
+    vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      await real(from, to);
+      if (String(to).endsWith('a.ts')) fs.writeFileSync(at('src/a.ts'), 'a watcher rewrote it\n');
+    });
+    const answer = await applyRestore(request, hash, false);
+    expect(answer).toMatchObject({ ok: true, result: { state: 'done', files: [{ path: 'src/a.ts', state: 'changed_by_someone' }] } });
+  });
+});

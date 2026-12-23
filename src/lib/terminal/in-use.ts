@@ -8,7 +8,7 @@
  */
 import path from 'node:path';
 
-interface Terminal { exited: boolean; shell: string; listeners: Set<unknown>; proc: { process: string } }
+interface Terminal { exited: boolean; cwd: string; shell: string; listeners: Set<unknown>; proc: { process: string } }
 
 function runningCommand(terminal: Terminal) {
   // The foreground process, which is the shell itself when it's idle. Linux
@@ -17,8 +17,17 @@ function runningCommand(terminal: Terminal) {
   catch { return false; }
 }
 
+const terminals = () => (globalThis as { __ptyRegistry?: { terminals: Map<string, Terminal> } }).__ptyRegistry;
+
+/** The commands running in terminals opened in a folder `inside` accepts, by name. An idle shell runs none. */
+export function runningCommandsIn(inside: (cwd: string) => boolean): string[] {
+  return [...(terminals()?.terminals.values() ?? [])]
+    .filter((terminal) => !terminal.exited && runningCommand(terminal) && inside(terminal.cwd))
+    .map((terminal) => path.basename(/* turbopackIgnore: true */ terminal.proc.process));
+}
+
 export function terminalsInUse(): number {
-  const registry = (globalThis as { __ptyRegistry?: { terminals: Map<string, Terminal> } }).__ptyRegistry;
+  const registry = terminals();
   if (!registry) return 0;
   let inUse = 0;
   for (const terminal of registry.terminals.values()) {
