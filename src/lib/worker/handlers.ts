@@ -94,7 +94,8 @@ export type GitPayload =
   | { op: 'push'; workspaceId?: string }
   | { op: 'pull_base'; strategy: 'merge' | 'rebase'; workspaceId: string; baseBranch?: string | null }
   | { op: 'pull_upstream'; strategy: 'merge' | 'rebase'; workspaceId: string }
-  | { op: 'archive_worktree'; force: boolean; teardownCommand: string | null; workspaceId: string };
+  /** `branchName` is missing from a home older than this. */
+  | { op: 'archive_worktree'; force: boolean; teardownCommand: string | null; workspaceId: string; branchName?: string | null };
 
 /** Stopping everything an execution runs here, for a transfer (P4.2). */
 export interface QuiescePayload {
@@ -747,7 +748,7 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
             // from their terminal or their earlier Ri was already in.
             if (worktree === source || journal.madeWorktree(executionId!) !== worktree) return { state: 'delivered', result: { removed: false } };
             await archiveSessionWorktree({
-              session: { worktreePath: worktree },
+              session: { worktreePath: worktree, branchName: payload.branchName },
               teardownCommand: payload.teardownCommand,
               sourceCheckoutPath: source,
               force: payload.force,
