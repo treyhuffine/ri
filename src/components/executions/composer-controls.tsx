@@ -1,18 +1,19 @@
 'use client';
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 
 /** The main action keeps its place. Mode text gives way before the model name. */
-export function ComposerControls({ touch, children }: {
+export function ComposerControls({ rowRef, touch, children }: {
+  /** The row itself, which the model menu centers on. */
+  rowRef: RefObject<HTMLDivElement | null>;
   touch: boolean;
   children: (modeIconOnly: boolean) => ReactNode;
 }) {
-  const row = useRef<HTMLDivElement>(null);
   const modeChrome = useRef(0);
   const [modeIconOnly, setModeIconOnly] = useState(false);
 
   useLayoutEffect(() => {
-    const el = row.current!;
+    const el = rowRef.current!;
     const mode = el.querySelector<HTMLElement>('[data-composer-mode]');
     const label = mode?.querySelector<HTMLElement>('.ri-chip-label');
     const model = el.querySelector<HTMLElement>('[data-composer-model]');
@@ -36,7 +37,7 @@ export function ComposerControls({ touch, children }: {
     return () => observer.disconnect();
   });
 
-  return <div ref={row} data-composer-controls className="flex flex-nowrap items-center gap-1 px-1.5 pb-1.5">
+  return <div ref={rowRef} data-composer-controls className="flex flex-nowrap items-center gap-1 px-1.5 pb-1.5">
     {children(touch && modeIconOnly)}
   </div>;
 }

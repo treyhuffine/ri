@@ -149,6 +149,7 @@ async function openModelMenu(page: Page) {
     const el = document.querySelector('[data-slot="popover-content"], .ri-launch-picker') as HTMLElement;
     const box = el.getBoundingClientRect();
     const button = document.querySelector('button[aria-label^="Model and settings"]')!.getBoundingClientRect();
+    const panel = document.querySelector('[role="dialog"]')!.getBoundingClientRect();
     let hits = 0;
     const samples = 10;
     for (let x = 0; x < samples; x += 1) {
@@ -161,6 +162,7 @@ async function openModelMenu(page: Page) {
       reachable: hits / (samples * samples),
       drawer: el.classList.contains('ri-launch-picker'),
       insideViewport: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+      withinPanelSides: box.left >= panel.left && box.right <= panel.right,
       height: box.height,
       gap: Math.min(Math.abs(box.top - button.bottom), Math.abs(button.top - box.bottom)),
     };
@@ -182,6 +184,8 @@ describe('the model menu shows whole', () => {
       expect(menu.insideViewport).toBe(true);
       if (menu.drawer) expect(menu.height).toBeGreaterThan(viewport.height * 0.9);
       else expect(menu.gap).toBeLessThan(12);
+      // The side panel is narrower than the menu, so only the window can hold it.
+      if (!query && !menu.drawer) expect(menu.withinPanelSides).toBe(true);
       expect(menu.height).toBeGreaterThan(100);
     } finally { await page.close(); }
   });

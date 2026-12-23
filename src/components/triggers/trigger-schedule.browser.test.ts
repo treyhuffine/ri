@@ -72,7 +72,7 @@ beforeAll(async () => {
     export const useWorkspaces=()=>({data:[{id:'agent-id',name:'Briefing agent',emoji:null}]});
     export const useUserState=()=>({data:{defaultHarness:'codex',defaultModel:'gpt-5.5'}});
     export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const harnessModelsQueryOptions=(harness,options={})=>({queryKey:["fixture-models",harness,options.catalog],enabled:options.enabled,queryFn:async()=>{const result=useHarnessModels(harness,options);return {...result.data,models:result.models,enabledModelIds:result.data?.enabledModelIds??result.models.map(row=>row.id)}}}); export const useHarnessModels=()=>({models:[{id:'gpt-5.5',label:'GPT-5.5'}]});
-    export const ModelControl=()=>null;
+    export {ModelControl} from './src/components/workspaces/launcher/model-controls';
     export const EffortControl=()=>null;
   `;
   const bundle = await build({
@@ -244,6 +244,24 @@ it('creates a one-time job using the calendar and time picker, and fits a narrow
       name: 'One-time briefing', description: null, kind: 'at', runAt: '2030-10-20T15:30:00.000Z',
       cronExpression: null, intervalSeconds: null, timezone: 'America/Denver', workspaceId: 'agent-id',
     })]);
+  } finally { await page.close(); }
+});
+
+it('opens the model menu inside the window', async () => {
+  const page = await open('?modal');
+  try {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.getByRole('button', { name: 'Open schedules' }).click();
+    await page.getByRole('button', { name: /Briefing 1\b/ }).first().click();
+    await page.getByRole('button', { name: /^Model and settings:/ }).click();
+    const menu = page.locator('[data-slot="popover-content"]');
+    await expect.poll(async () => {
+      const [window, box] = [(await page.getByRole('dialog').first().boundingBox())!, (await menu.boundingBox())!];
+      return box.x >= window.x && box.x + box.width <= window.x + window.width;
+    }).toBe(true);
+    // Nothing in the form covers or clips it.
+    await expect.poll(() => menu.evaluate(el => { const box = el.getBoundingClientRect(); return getComputedStyle(el).opacity === '1' && [[0.02, 0.02], [0.98, 0.02], [0.5, 0.5], [0.02, 0.98], [0.98, 0.98]].every(([x, y]) => el.contains(document.elementFromPoint(box.left + box.width * x, box.top + box.height * y))); })).toBe(true);
+    if (process.env.RI_SCHEDULE_SCREENSHOT) await page.screenshot({ path: process.env.RI_SCHEDULE_SCREENSHOT });
   } finally { await page.close(); }
 });
 

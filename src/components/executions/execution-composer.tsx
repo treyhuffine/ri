@@ -284,6 +284,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Whether ⌘I comes to this composer, when there's more than one on screen.
     const [hotkeyTarget, setHotkeyTarget] = useState(true);
     const editorRef = useRef<ChatInputEditorHandle | null>(null);
+    const controlsRow = useRef<HTMLDivElement>(null);
 
     // The chat's message queue (docs/message-queue.md). While it works, the
     // send key queues and ⌘↩ sends now. A team's shared chat queues turns
@@ -1148,7 +1149,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               model mid-record meaningfully), so we hide them and surface
               auto-send labeled clearly so the user knows what hitting
               Stop will do. */}
-            <ComposerControls touch={touchFirst}>{modeIconOnly => <>
+            <ComposerControls rowRef={controlsRow} touch={touchFirst}>{modeIconOnly => <>
               {voiceActive ? (
                 // Push everything to the right so the recording cluster
                 // (Auto-send + X + stop) reads as one unit. Auto-send sits
@@ -1187,6 +1188,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
                   {/* Model, effort, variant and speed share one menu. */}
                   <ComposerProviderMenu
+                    rowRef={controlsRow}
                     // A pick belongs to the chat it was made in.
                     key={sessionId}
                     size={touchFirst ? "touch" : "compact"}

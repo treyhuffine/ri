@@ -42,6 +42,8 @@ Migration 0054 adds only the two nullable preference columns. It scans no transc
 
 ## Layout and selection
 
+On a computer the menu centers on the row that holds its button (`rowRef` on `ComposerProviderMenu` and `ModelControl`), not on the button. The menu is wider than many of the places it opens from, so lining it up with one edge of the button sends it over whatever is next door: the sidebar in a chat with a side panel open, the page behind the New chat window. In a chat the row is the composer's controls. In New chat it is the footer, which puts the menu directly under the window.
+
 On a computer the providers, the list and the picked model's effort sit side by side, with speed below. ⌘1 to ⌘9 pick from the list and close. On a phone there is one list, and a pick swaps it for that model's effort with the current level marked. Back returns to the list as it was. The current model's effort and speed stay at the bottom of the phone's list. A touch-first device keeps the keyboard down until search is tapped.
 
 A pick stays however the menu closes: Done, ×, Escape, a click outside or a number. Choosing an effort sets it and closes, and a model with no effort levels closes at once. The close button is × until something changed and Done after that, so it never reads as cancel. To undo a pick, pick the old model again.

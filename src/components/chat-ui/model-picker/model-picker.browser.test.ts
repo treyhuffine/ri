@@ -45,7 +45,7 @@ beforeAll(async () => {
   const real = path.resolve('src/lib/trpc/client.ts');
   const bundle = await build({
     stdin: { resolveDir: process.cwd(), loader: 'tsx', contents: `
-      import React, {useState} from 'react';
+      import React, {useRef,useState} from 'react';
       import {createRoot} from 'react-dom/client';
       import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
       import {Dialog} from 'radix-ui';
@@ -60,7 +60,9 @@ beforeAll(async () => {
       const params = new URLSearchParams(location.search);
       document.documentElement.classList.toggle('dark',params.has('dark'));
       const LABELS = {sol:'6.1 Sol',astra:'6 Astra',luna:'6 Luna',opus:'Opus',grok:'Grok',modes:'Model with modes','gemini-0':'Gemini 0','codex-3':'Older Codex 3'};
+      const ROW = {display:'flex',width:'100%'};
       function Chat() {
+        const row = useRef(null);
         const [open,setOpen] = useState(false);
         const [chat,setChat] = useState({model:params.get('model')??'sol',effort:'high',serviceTier:'default',modelVariant:null});
         const [sent,setSent] = useState([]);
@@ -68,27 +70,29 @@ beforeAll(async () => {
         const fixed = !params.has('fixed');
         return <>
           {params.has('suggestions') && <ChatInputEditor ariaLabel="Draft" submitOnEnter={false} slashCommands={[{id:'review',name:'review',description:'Review the diff',source:'installed-user',userInvocable:true,available:true,execution:{kind:'provider-slash',provider:'codex',commandText:'/review'}}]} mentionFiles={[]} />}
-          <ComposerProviderMenu size={params.has('touch')?'touch':'compact'} open={open} onOpenChange={setOpen}
+          <div ref={row} style={{...ROW,justifyContent:'flex-end'}}><ComposerProviderMenu rowRef={row} size={params.has('touch')?'touch':'compact'} open={open} onOpenChange={setOpen}
             currentProvider={params.get('provider')??'codex'} model={chat.model} fallbackLabel={LABELS[chat.model]??chat.model} effort={chat.effort} serviceTier={chat.serviceTier} variant={chat.modelVariant}
             onChange={change=>{setSent(list=>[...list,change]);setChat(current=>({...current,...change}));}}
             onSwitchProvider={params.has('no-switch')?undefined:next=>setSwitched(list=>[...list,next])}
-            canChangeModel={fixed} canChangeEffort={fixed} canChangeVariant={fixed} running={params.has('busy')} isEmpty={params.has('empty')} />
+            canChangeModel={fixed} canChangeEffort={fixed} canChangeVariant={fixed} running={params.has('busy')} isEmpty={params.has('empty')} /></div>
           <output hidden aria-label="Sent">{JSON.stringify(sent)}</output>
           <output hidden aria-label="Switched">{JSON.stringify(switched)}</output>
         </>;
       }
       function Launch() {
+        const row = useRef(null);
         const [launch,setLaunch] = useState({harness:'codex',model:'sol',effort:'high',variant:null});
         return <Dialog.Root open><Dialog.Content aria-label="New chat" aria-describedby={undefined} style={{position:'fixed',top:100,left:0,width:'min(600px,100vw)',padding:24}}>
           <Dialog.Title>New chat</Dialog.Title>
-          <ModelControl selection={launch} label={LABELS[launch.model]??launch.model} effort={launch.effort} serviceTier={launch.serviceTier} rememberedEfforts={{claude:'max'}} onChange={setLaunch} onEffortChange={effort=>setLaunch(current=>({...current,effort}))}/>
+          <div ref={row} style={ROW}><ModelControl rowRef={row} selection={launch} label={LABELS[launch.model]??launch.model} effort={launch.effort} serviceTier={launch.serviceTier} rememberedEfforts={{claude:'max'}} onChange={setLaunch} onEffortChange={effort=>setLaunch(current=>({...current,effort}))}/></div>
           <output hidden aria-label="Launch">{JSON.stringify(launch)}</output>
         </Dialog.Content></Dialog.Root>;
       }
       function Schedule() {
+        const row = useRef(null);
         const [schedule,setSchedule] = useState({provider:'codex',model:null,effort:null,serviceTier:null});
         const [changes,setChanges] = useState([]);
-        return <><RunsOnPicker value={schedule} onChange={change=>{setChanges(list=>[...list,change]);setSchedule(current=>({...current,...change}))}}/><output hidden aria-label="Schedule">{JSON.stringify(changes)}</output></>;
+        return <><div ref={row} style={ROW}><RunsOnPicker rowRef={row} value={schedule} onChange={change=>{setChanges(list=>[...list,change]);setSchedule(current=>({...current,...change}))}}/></div><output hidden aria-label="Schedule">{JSON.stringify(changes)}</output></>;
       }
       function App() {
         const settings = useSettingsStore();

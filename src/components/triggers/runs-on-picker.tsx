@@ -11,7 +11,7 @@
  * resets model and effort on a provider switch that doesn't restate them.
  */
 
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import {
   effortForModel,
@@ -40,11 +40,14 @@ export interface RunsOnChange {
 }
 
 export function RunsOnPicker({
+  rowRef,
   value,
   onChange,
   disabled,
   error,
 }: {
+  /** The full-width row this sits in, which the model menu centers on. */
+  rowRef: RefObject<HTMLElement | null>;
   value: RunsOnValue;
   onChange: (change: RunsOnChange) => void;
   disabled?: boolean;
@@ -79,6 +82,7 @@ export function RunsOnPicker({
           {findProvider(provider)?.name ?? provider}
         </span>
         <ModelControl
+          rowRef={rowRef}
           selection={{ harness: provider, model: model ?? '' }}
           label={selectedModelOption?.label ?? model ?? 'Default model'}
           rememberedEfforts={efforts}
