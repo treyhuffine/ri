@@ -10,6 +10,13 @@ import { acknowledgeBrowserFrame, sendBrowserInput, streamBrowserView } from '@/
 import type { SoundPackets } from '@/lib/browser/sound';
 import type { BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewPoint, BrowserViewSize, BrowserViewState, BrowserViewTarget } from '@/lib/browser/viewer-contract';
 
+/** Done with these browsers. Closed after each test, or a file with thirty tests ends with thirty of them running. */
+export async function closeBrowsers(profiles: Set<string>): Promise<void> {
+  const names = [...profiles];
+  profiles.clear();
+  await Promise.all(names.map(async name => { await closeBrowser(name).catch(() => {}); forgetSession(name); }));
+}
+
 export function startBrowserHome(chromium: string): { root: string; stop: (...profiles: string[]) => Promise<void> } {
   const previous = process.env[APP_ROOT_ENV];
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ri-browser-view-')));
@@ -18,7 +25,7 @@ export function startBrowserHome(chromium: string): { root: string; stop: (...pr
   return {
     root,
     async stop(...profiles) {
-      for (const profile of profiles) { await closeBrowser(profile).catch(() => {}); forgetSession(profile); }
+      await closeBrowsers(new Set(profiles));
       if (previous === undefined) delete process.env[APP_ROOT_ENV]; else process.env[APP_ROOT_ENV] = previous;
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },

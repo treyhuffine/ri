@@ -28,8 +28,9 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
   }, BROWSER_SETUP_MS);
   afterEach(async () => {
     await Promise.all(pages.splice(0).map(page => page.context().close()));
+    await view.closeBrowsers();
     expect(view.complaints.splice(0)).toEqual([]);
-  });
+  }, 30_000);
   afterAll(async () => { await view?.close(); await site?.close(); }, 60_000);
 
   const surface = (page: Page) => page.locator('.ri-browser-page');

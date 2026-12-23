@@ -7,7 +7,7 @@ import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { attachmentPath } from '@/lib/attachments/save';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { DESKTOP_SIZE, startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
+import { closeBrowsers, DESKTOP_SIZE, startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { browserControl, setBrowserHandBack, withAgentTurn } from './control';
@@ -29,7 +29,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     site = await startTestSite();
     setBrowserHandBack(() => {});
   });
-  afterEach(async () => { await Promise.all(screens.splice(0).map(screen => screen.leave())); });
+  afterEach(async () => { await Promise.all(screens.splice(0).map(screen => screen.leave())); await closeBrowsers(profiles); }, 30_000);
   afterAll(async () => { await home.stop(...profiles); await site.close(); });
 
   async function open(profile: string, path?: string, options: ConstructorParameters<typeof TestScreen>[0] = {}): Promise<TestScreen> {

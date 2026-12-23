@@ -14,7 +14,7 @@ import { writeAuthConfig } from '@/lib/auth/config-file';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { listBrowserProfiles } from '@/lib/browser/config';
 import { forgetSession, getActivePage, getSession } from '@/lib/browser/runtime';
-import { closeBrowser } from '@/lib/browser/session';
+import { closeBrowser, isBrowserOpen } from '@/lib/browser/session';
 import { browserViewRouter } from '@/lib/browser/viewer-router';
 import { router, viewerProcedure } from '@/lib/trpc/init';
 import { createWebSocketContext } from '@/lib/trpc/ws-auth';
@@ -48,6 +48,8 @@ export interface BrowserViewPage {
   complaints: string[];
   /** Drop every connection, as a phone losing its signal does. */
   drop: () => void;
+  /** Close the ones it opened, after each test, or thirty tests end with thirty of them running. */
+  closeBrowsers: () => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -116,13 +118,21 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
       return page;
     },
     async remote(profile) { return getActivePage(await getSession({ profile })); },
+    async closeBrowsers() {
+      // Every one it has, not only those a test asked for: the switcher opens others.
+      await Promise.all(listBrowserProfiles().map(async ({ name }) => {
+        if (!await isBrowserOpen(name).catch(() => false)) return;
+        await closeBrowser(name).catch(() => {});
+        forgetSession(name);
+      }));
+    },
     async close() {
       await browser.close();
       await runtime.close();
       network.drop();
       server.closeAllConnections();
       await Promise.all([new Promise(resolve => network.server.close(resolve)), new Promise(resolve => server.close(resolve))]);
-      // Every one it has, not only those a test asked for: the switcher opens others.
+      // Any that didn't answer above.
       for (const { name } of listBrowserProfiles()) { await closeBrowser(name).catch(() => {}); forgetSession(name); }
       identity.resetHomeIdentityCache();
       await home.cleanup();
