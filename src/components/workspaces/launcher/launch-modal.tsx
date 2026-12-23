@@ -244,6 +244,7 @@ function LaunchModalInner({
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editorRef = useRef<ChatInputEditorHandle>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
 
   // ─── Sticky per-workspace settings ──────────────────────────
   // Read lazily off the workspace so switching the workspace chip swaps in
@@ -924,7 +925,7 @@ function LaunchModalInner({
             </div>
 
             {/* Footer — controls + Start */}
-            <div data-launcher-footer="" className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-muted/25 px-3 py-2 max-md:flex-nowrap max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            <div ref={footerRef} data-launcher-footer="" className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-muted/25 px-3 py-2 max-md:flex-nowrap max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
               {!drawer && <ComposerAddMenu
                 editor={editorRef}
                 mentions={<ComposerMentionRows editor={editorRef} agents={mentionAgents.length > 0} />}
@@ -941,6 +942,7 @@ function LaunchModalInner({
               ) : (
                 <>
                   <ModelControl
+                    rowRef={footerRef}
                     size={touch ? "touch" : "compact"}
                     className="max-md:min-w-0 max-md:shrink max-md:gap-1.5 max-md:px-3"
                     selection={selection}

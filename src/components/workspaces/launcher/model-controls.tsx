@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import { focusModelPickerOnOpen, ModelChipLabel } from '@/components/chat-ui/model-picker/model-chip';
 import { HarnessModelPicker } from '@/components/chat-ui/model-picker/harness-model-picker';
 import { ModelProviderSetup } from '@/components/chat-ui/model-picker/model-provider-setup';
@@ -33,9 +33,14 @@ export interface LaunchHarnessSelection {
  * yet, so any provider is a plain pick.
  */
 export function ModelControl({
-  size = 'compact', className, selection, label, variant = null, effort = null, serviceTier,
+  rowRef, size = 'compact', className, selection, label, variant = null, effort = null, serviceTier,
   rememberedEfforts, onChange, onEffortChange, disabled,
 }: {
+  /**
+   * The full-width row this button sits in. The menu centers on it, so it stays
+   * with the window it belongs to whichever side of the row the button is on.
+   */
+  rowRef: RefObject<HTMLElement | null>;
   size?: 'compact' | 'touch';
   className?: string;
   selection: ModelSelection;
@@ -90,7 +95,7 @@ export function ModelControl({
       onOpenChange={draft.setOpen}
       title="Models"
       hideHeader
-      align="end"
+      anchorRef={rowRef}
       className="w-[min(640px,calc(100vw-1rem))] overflow-hidden p-0"
       // The picker scrolls its own lists. A second scroller here would leave its footer out of reach.
       style={{ maxHeight: 'none' }}

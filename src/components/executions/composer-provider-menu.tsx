@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import { focusModelPickerOnOpen, ModelChipLabel } from '@/components/chat-ui/model-picker/model-chip';
 import { HarnessModelPicker } from '@/components/chat-ui/model-picker/harness-model-picker';
 import { ModelProviderSetup } from '@/components/chat-ui/model-picker/model-provider-setup';
@@ -8,7 +8,7 @@ import { useModelDraft, type ModelChoice, type PickedSettings } from '@/componen
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import { ChipButton } from '@/components/system/chip-button';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
+import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import { Tip } from '@/components/ui/tip';
 import type { EffortLevel } from '@/db/types';
 import { useHarnessModels } from '@/hooks/use-harness-models';
@@ -28,6 +28,11 @@ export interface ChatModelChange {
 }
 
 interface ComposerProviderMenuProps {
+  /**
+   * The composer's control row. The menu centers on it, so it stays over the
+   * chat when a side panel leaves the chat narrower than the menu.
+   */
+  rowRef: RefObject<HTMLElement | null>;
   size?: 'compact' | 'touch';
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -70,7 +75,7 @@ interface ComposerProviderMenuProps {
  * to lose and is replaced without asking.
  */
 export function ComposerProviderMenu({
-  size = 'compact', open, onOpenChange, currentProvider, model, fallbackLabel, variant = null, effort = null, serviceTier = null,
+  rowRef, size = 'compact', open, onOpenChange, currentProvider, model, fallbackLabel, variant = null, effort = null, serviceTier = null,
   onChange, onSwitchProvider, canChangeModel = true, canChangeEffort = true, canChangeVariant = true,
   running = false, isEmpty = false, switching, disabled,
 }: ComposerProviderMenuProps) {
@@ -152,7 +157,8 @@ export function ComposerProviderMenu({
           </ChipButton>
         </Tip>
       </PopoverTrigger>
-      <PopoverContent padding="none" align="end" sideOffset={6} collisionPadding={8} className="w-[min(640px,calc(100vw-1rem))] overflow-hidden" onOpenAutoFocus={focusModelPickerOnOpen}>
+      <PopoverAnchor virtualRef={rowRef as RefObject<HTMLElement>} />
+      <PopoverContent padding="none" sideOffset={6} collisionPadding={8} className="w-[min(640px,calc(100vw-1rem))] overflow-hidden" onOpenAutoFocus={focusModelPickerOnOpen}>
         <HarnessModelPicker
           saved={saved}
           draft={draft}

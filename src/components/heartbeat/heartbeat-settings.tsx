@@ -13,7 +13,7 @@ import { Button } from '@/components/system/button';
  * See docs/heartbeat-spec.md §7.
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Loader2, Play } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
@@ -87,6 +87,7 @@ function HeartbeatSettingsBody({
   compact: boolean;
   onNavigate: () => void;
 }) {
+  const runsOnRow = useRef<HTMLDivElement>(null);
   const update = useUpdateHeartbeat();
   const checkIn = useCheckInNow();
   const { data: userState } = useUserState();
@@ -204,9 +205,10 @@ function HeartbeatSettingsBody({
               </Button>
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-2">
+          <div ref={runsOnRow} className="flex flex-wrap items-center gap-2">
             <span className="w-14 shrink-0 text-[12px] text-muted-foreground">Runs on</span>
             <RunsOnPicker
+              rowRef={runsOnRow}
               value={{ provider: config.provider, model: config.model, effort: config.effort, serviceTier: config.serviceTier }}
               onChange={(change) => save(change)}
               disabled={update.isPending}
