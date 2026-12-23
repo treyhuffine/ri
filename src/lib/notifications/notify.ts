@@ -12,7 +12,6 @@
  * at least once: a crash after the provider accepted a message and before the row is marked
  * sent sends it again.
  */
-import { setImmediate } from 'node:timers/promises';
 import {
   listNotificationChannels,
   getNotificationChannel,
@@ -28,6 +27,7 @@ import { render } from './render';
 import { resolveAdapter as defaultResolveAdapter } from './adapters/registry';
 import type { NotificationChannelAdapter, NotificationEvent } from './types';
 import { trimNotificationBacklog } from './backlog';
+import { yieldToRequests } from '@/lib/utils/yield-to-requests';
 import { notificationBacklogSince, NOTIFICATION_MAX_PENDING, NOTIFICATION_EXPIRED_REASON } from './backlog-policy';
 
 export interface NotifyOptions {
@@ -149,7 +149,7 @@ export async function drainPendingNotifications(
   const resolveAdapter = opts.deps?.resolveAdapter ?? defaultResolveAdapter;
   const cutoff = new Date(Date.now() - (opts.olderThanMs ?? STRANDED_AFTER_MS)).toISOString();
   const attempts = await Promise.all(listNotificationChannels().map(async channel => {
-    await setImmediate();
+    await yieldToRequests();
     await trimNotificationBacklog(channel);
     const current = getNotificationChannel(channel.id);
     if (!current?.enabled || current.kind === 'in_app') return 0;

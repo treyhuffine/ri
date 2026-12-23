@@ -121,7 +121,7 @@ export function Thread({ thread, detail, disabled, inline }: Pick<DiscussionProp
     {thread.replies.map(post => <div key={post.id} className="border-l border-border pl-4"><Post post={post} /></div>)}
     {thread.kind === 'line' && (reply ?
       <CommentForm detail={detail} replyTo={thread.id} cancel={() => setReply(false)} disabled={disabled} /> :
-      <InlineAction onClick={() => setReply(true)} className="inline-flex items-center gap-1"><Reply size={14} />Reply</InlineAction>)}
+      <InlineAction purpose="body" onClick={() => setReply(true)} className="inline-flex items-center gap-1"><Reply size={14} />Reply</InlineAction>)}
   </article>;
 }
 

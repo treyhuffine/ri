@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { execSync } from 'node:child_process';
 import type { WorkspaceRecord } from '@/db/types';
-import { archiveSessionWorktree, createWorktreeForSession, openWorktreeHandle, preflightArchiveSessionWorktree } from './index';
+import { archiveSessionWorktree, createWorktreeForSession, openWorktreeHandle, preflightArchiveSessionWorktree, runWorktreeScript } from './index';
+import { isLeftoverWorktree } from './leftover-worktree';
 import { uncommittedFilesOf } from './uncommitted-files';
 
 /**
@@ -35,7 +36,8 @@ const ws = {
 
 let n = 0;
 async function worktree(): Promise<{ path: string; branch: string }> {
-  const id = `0190a1b2-c3d4-7e5f-8a9b-${String(++n).padStart(12, '0')}`;
+  // The folder is named by six digits of the id, so each gets its own even when an earlier test leaves one behind.
+  const id = `0190a1b2-c3d4-7e5f-8a9b-${String(++n).padStart(6, '0').repeat(2)}`;
   const wt = await createWorktreeForSession({ ws, sessionId: id, sessionLabel: `archive ${n}` });
   return { path: wt.path, branch: sh(wt.path, 'git branch --show-current') };
 }
@@ -46,7 +48,21 @@ beforeAll(() => {
   sh(ROOT, `git clone -q ${ORIGIN} clone`);
   fs.writeFileSync(path.join(CLONE, 'README.md'), '# app\n');
   sh(CLONE, 'git add -A && git commit -qm init && git push -q origin main');
+  fs.appendFileSync(path.join(CLONE, '.git', 'info', 'exclude'), 'node_modules\n');
 });
+
+/** Writes into node_modules the way an install does. It ends by itself, so a failed test can't leave it running for good. */
+const INSTALL = 'i=0; while [ $i -lt 5000 ]; do mkdir -p node_modules/p$((i % 40)) && echo x > node_modules/p$((i % 40))/$i; i=$((i + 1)); done';
+const until = async (ready: () => boolean) => {
+  for (let i = 0; i < 200 && !ready(); i++) await new Promise((r) => setTimeout(r, 25));
+  expect(ready()).toBe(true);
+};
+/** Commit an agentex `archive` script, which runs after git's checks and right before it removes the worktree. */
+function beforeRemoval(wt: { path: string }, archive: string) {
+  fs.writeFileSync(path.join(wt.path, 'agentex.workspace.json'), JSON.stringify({ scripts: { archive } }));
+  sh(wt.path, 'git add -A && git commit -qm hook');
+}
+const recordOf = (wt: { path: string }) => path.join(CLONE, '.git', 'worktrees', path.basename(wt.path));
 
 describe('archiveSessionWorktree', () => {
   it('archives committed work that was never pushed, and the branch keeps it', async () => {
@@ -171,5 +187,127 @@ describe('archiveSessionWorktree', () => {
     const wt = await worktree();
     sh(CLONE, `git worktree remove --force ${JSON.stringify(wt.path)}`);
     await expect(archiveSessionWorktree({ session: { worktreePath: wt.path }, sourceCheckoutPath: CLONE })).resolves.toBeUndefined();
+  });
+
+  // Seen twice in a real home: a chat archived seconds after it opened, while
+  // `yarn install` ran. git dropped its record of the worktree, left the
+  // folder behind ("Directory not empty"), and the chat could never be archived.
+  it('stops a setup script that is still running, and everything it started, before removing the worktree', async () => {
+    const wt = await worktree();
+    const setup = runWorktreeScript({ command: `sh -c '${INSTALL}' & wait`, worktreePath: wt.path, sourceCheckoutPath: CLONE });
+    await until(() => fs.existsSync(path.join(wt.path, 'node_modules', 'p39')));
+
+    await archiveSessionWorktree({ session: { worktreePath: wt.path }, sourceCheckoutPath: CLONE });
+
+    expect(await setup).toMatchObject({ ok: false, stopped: true });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(fs.existsSync(wt.path)).toBe(false);
+    expect(fs.existsSync(recordOf(wt))).toBe(false);
+    expect(sh(CLONE, `git rev-parse refs/heads/${wt.branch}`)).toBeTruthy();
+  });
+
+  it('leaves the setup script running when the archive is refused', async () => {
+    const wt = await worktree();
+    fs.writeFileSync(path.join(wt.path, 'notes.md'), 'draft\n');
+    const setup = runWorktreeScript({ command: 'sleep 0.5; echo done', worktreePath: wt.path, sourceCheckoutPath: CLONE });
+
+    await expect(archiveSessionWorktree({ session: { worktreePath: wt.path }, sourceCheckoutPath: CLONE })).rejects.toMatchObject({ name: 'DirtyWorktreeError' });
+
+    expect(await setup).toEqual({ ok: true, exitCode: 0, output: 'done\n' });
+  });
+
+  it('finishes the removal when git drops its record and leaves the folder', async () => {
+    const wt = await worktree();
+    beforeRemoval(wt, 'rm -rf "$(git rev-parse --absolute-git-dir)"');
+
+    await archiveSessionWorktree({ session: { worktreePath: wt.path }, sourceCheckoutPath: CLONE });
+
+    expect(fs.existsSync(wt.path)).toBe(false);
+  });
+
+  it('keeps the folder when the removal fails and git still has its record', async () => {
+    const wt = await worktree();
+    beforeRemoval(wt, 'mv .git moved-git; exit 1');
+
+    await expect(archiveSessionWorktree({ session: { worktreePath: wt.path }, sourceCheckoutPath: CLONE })).rejects.toThrow();
+
+    expect(fs.existsSync(path.join(wt.path, 'README.md'))).toBe(true);
+  });
+
+  it('asks about uncommitted files in a worktree whose .git is gone', async () => {
+    const wt = await worktree();
+    fs.writeFileSync(path.join(wt.path, 'notes.md'), 'draft\n');
+    fs.rmSync(path.join(wt.path, '.git'));
+    const session = { worktreePath: wt.path, branchName: wt.branch };
+
+    for (const refuse of [preflightArchiveSessionWorktree, archiveSessionWorktree]) {
+      const err = await refuse({ session, sourceCheckoutPath: CLONE }).catch((e: unknown) => e);
+      expect(uncommittedFilesOf(err)?.files).toEqual([{ path: 'notes.md', change: 'untracked' }]);
+    }
+    fs.rmSync(path.join(wt.path, 'notes.md'));
+    await archiveSessionWorktree({ session, sourceCheckoutPath: CLONE });
+    expect(fs.existsSync(wt.path)).toBe(false);
+    expect(fs.existsSync(recordOf(wt))).toBe(false);
+  });
+
+  it('asks about what setup writes in a forgotten worktree as it is stopped', async () => {
+    const wt = await worktree();
+    const setup = runWorktreeScript({ command: `trap 'echo draft > notes.md; exit 0' TERM; mkdir -p node_modules && touch node_modules/ready; sleep 20 & wait`, worktreePath: wt.path, sourceCheckoutPath: CLONE });
+    await until(() => fs.existsSync(path.join(wt.path, 'node_modules', 'ready')));
+    fs.rmSync(recordOf(wt), { recursive: true });
+
+    const err = await archiveSessionWorktree({ session: { worktreePath: wt.path, branchName: wt.branch }, sourceCheckoutPath: CLONE }).catch((e: unknown) => e);
+
+    expect(uncommittedFilesOf(err)?.files).toEqual([{ path: 'notes.md', change: 'untracked' }]);
+    expect(await setup).toMatchObject({ ok: false, stopped: true });
+  });
+
+  it('archives a worktree git has already forgotten, when its branch has everything in it', async () => {
+    const wt = await worktree();
+    fs.writeFileSync(path.join(wt.path, 'feature.ts'), 'export const x = 1;\n');
+    sh(wt.path, 'git add -A && git commit -qm feature');
+    const head = sh(wt.path, 'git rev-parse HEAD');
+    fs.mkdirSync(path.join(wt.path, 'node_modules'));
+    fs.writeFileSync(path.join(wt.path, 'node_modules', 'x.js'), '');
+    // What the removal that stopped partway leaves: some files gone, and no record.
+    fs.rmSync(path.join(wt.path, 'README.md'));
+    fs.rmSync(recordOf(wt), { recursive: true });
+    const session = { worktreePath: wt.path, branchName: wt.branch };
+
+    await preflightArchiveSessionWorktree({ session, sourceCheckoutPath: CLONE });
+    await archiveSessionWorktree({ session, sourceCheckoutPath: CLONE });
+
+    expect(fs.existsSync(wt.path)).toBe(false);
+    expect(sh(CLONE, `git rev-parse refs/heads/${wt.branch}`)).toBe(head);
+  });
+
+  it('names what a forgotten worktree holds that its branch does not, then removes it when confirmed', async () => {
+    const wt = await worktree();
+    fs.writeFileSync(path.join(wt.path, 'README.md'), '# edited\n');
+    fs.writeFileSync(path.join(wt.path, 'notes.md'), 'draft\n');
+    fs.rmSync(recordOf(wt), { recursive: true });
+    const session = { worktreePath: wt.path, branchName: wt.branch };
+
+    for (const refuse of [preflightArchiveSessionWorktree, archiveSessionWorktree]) {
+      const err = await refuse({ session, sourceCheckoutPath: CLONE }).catch((e: unknown) => e);
+      expect((err as Error).name).toBe('DirtyWorktreeError');
+      expect(uncommittedFilesOf(err)).toEqual({ files: [{ path: 'notes.md', change: 'untracked' }, { path: 'README.md', change: 'changed' }], omitted: 0 });
+    }
+    // Without its branch to compare with, every file counts.
+    const unknown = await archiveSessionWorktree({ session: { worktreePath: wt.path }, sourceCheckoutPath: CLONE }).catch((e: unknown) => e);
+    expect(uncommittedFilesOf(unknown)?.files.map((f) => f.path)).toEqual(['notes.md', 'README.md']);
+    expect(fs.readFileSync(path.join(wt.path, 'notes.md'), 'utf8')).toBe('draft\n');
+
+    await archiveSessionWorktree({ session, sourceCheckoutPath: CLONE, force: true });
+    expect(fs.existsSync(wt.path)).toBe(false);
+  });
+
+  it('never takes a worktree of a repository that moved for a forgotten one', async () => {
+    const wt = await worktree();
+    expect(await isLeftoverWorktree(wt.path, CLONE)).toBe(false);
+    fs.writeFileSync(path.join(wt.path, '.git'), `gitdir: ${path.join(ROOT, 'moved', '.git', 'worktrees', path.basename(wt.path))}\n`);
+    expect(await isLeftoverWorktree(wt.path, CLONE)).toBe(false);
+    await expect(preflightArchiveSessionWorktree({ session: { worktreePath: wt.path }, sourceCheckoutPath: CLONE })).rejects.toThrow();
+    expect(fs.existsSync(path.join(wt.path, 'README.md'))).toBe(true);
   });
 });

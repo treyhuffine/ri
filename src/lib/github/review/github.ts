@@ -31,6 +31,8 @@ function ghFailure(stderr: string | undefined, code?: string) {
   }
   if (/HTTP 404|Could not resolve to a/i.test(stderr ?? '')) return new GithubError('missing', 'GitHub could not find this pull request. Check the link and account access.');
   if (/rate limit/i.test(stderr ?? '')) return new GithubError('rate_limit', 'GitHub’s rate limit was reached. Try again later.');
+  // Also right for a write, which may have arrived: they see that first.
+  if (/HTTP 5\d\d/.test(stderr ?? '')) return new GithubError('other', 'GitHub didn’t answer in time. Refresh and try again.');
   // execFile's error.message includes the command and possibly review text.
   return new GithubError('other', stderr?.trim().split('\n')[0]?.slice(0, 300) || 'Could not reach GitHub. Try again.');
 }
@@ -90,9 +92,11 @@ async function graphql<T>(viewer: string, query: string, args: string[]) {
   return data as T;
 }
 
+// GitHub gives up on a request after about ten seconds. A person with many
+// open pull requests reaches that at 100 a page, and 50 takes about half as long.
 const searchQuery = `query($q:String!, $cursor:String) {
   viewer { login }
-  search(query:$q, type:ISSUE, first:100, after:$cursor) {
+  search(query:$q, type:ISSUE, first:50, after:$cursor) {
     pageInfo { endCursor hasNextPage }
     nodes { ... on PullRequest {
       repository { nameWithOwner } number title author { login avatarUrl(size: 64) } updatedAt state isDraft
