@@ -7,11 +7,11 @@ import path from 'node:path';
 import { uuidv7 } from 'uuidv7';
 import { afterEach, beforeEach, vi } from 'vitest';
 import { runnerState } from '@/lib/runner/live-state';
-import { _resetReservations } from './reservations';
-import { _forgetRunning, applyRestore, planRestore } from './restore';
-import type { RestorePlan, RestoreRequest, RestoreResult, RestoreStep } from './restore-types';
-import { resolveUnits } from './roots';
-import { captureUnit } from './store';
+import { _resetReservations } from '@/lib/turn-snapshots/reservations';
+import { _forgetRunning, applyRestore, planRestore } from '@/lib/turn-snapshots/restore';
+import type { RestorePlan, RestoreRequest, RestoreResult, RestoreStep } from '@/lib/turn-snapshots/restore-types';
+import { resolveUnits } from '@/lib/turn-snapshots/roots';
+import { captureUnit } from '@/lib/turn-snapshots/store';
 
 /** The person's folder, and the throwaway one around it. New for every test. */
 export let base: string;

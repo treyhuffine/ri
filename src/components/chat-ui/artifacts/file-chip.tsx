@@ -58,6 +58,8 @@ interface FileChipProps {
   diff?: EditDiff | null;
   /** Override the displayed label (defaults to the path basename). */
   label?: string;
+  /** Show it in place instead, as a turn's own list does. */
+  onOpen?: () => void;
   /** The chat whose tool named the file. With it, a file only read opens in the shared preview. */
   sessionId?: string;
   className?: string;
@@ -74,7 +76,7 @@ interface FileChipProps {
  * them. It isn't one of the chat's cards, so Previous and Next don't walk
  * every file the agent read, only from this one through the shared files.
  */
-export function FileChip({ path, diff, label, sessionId, className }: FileChipProps) {
+export function FileChip({ path, diff, label, onOpen, sessionId, className }: FileChipProps) {
   const name = label ?? basename(path);
   const hasDiff = !!diff && diff.lines.length > 0;
   const open = useArtifactPreview();
@@ -86,7 +88,8 @@ export function FileChip({ path, diff, label, sessionId, className }: FileChipPr
       data-artifact-card={preview ? '' : undefined}
       onClick={(e) => {
         e.stopPropagation();
-        if (preview) open(preview, e.currentTarget);
+        if (onOpen) onOpen();
+        else if (preview) open(preview, e.currentTarget);
         else dispatchOpenFile(path, e.currentTarget);
       }}
       className={cn("inline-flex max-w-full items-center gap-1.5", "", "", className)}

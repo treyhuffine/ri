@@ -3,7 +3,7 @@ import { uuidv7 } from 'uuidv7';
 import { describe, expect, it, vi } from 'vitest';
 import { _resetReservations, assertNotReserved, reservationOver } from './reservations';
 import { _forgetRunning, activeRestores, applyRestore, planRestore, recoverRestores, restoreStatus, settleRestore } from './restore';
-import { ask, at, everything, folder, put, repo, restore, sh, text, turn, inTemporaryFolder } from './restore-test-kit';
+import { ask, at, everything, folder, put, repo, restore, sh, text, turn, inTemporaryFolder } from '@/test/fixtures/restore-folders';
 import type { RestoreRequest, RestoreResult } from './restore-types';
 
 inTemporaryFolder();

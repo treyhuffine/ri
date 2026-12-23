@@ -122,7 +122,10 @@ export function listTurnChanges(sessionId: string, limit: number): TurnChangesLi
   const restores = store.latestRestores(sessionId, limit);
   for (const row of restores) if (!row.result || row.result.state === 'applying') void reconcile(sessionId, row);
   const undone = new Set(restores.filter((row) => row.result?.state === 'done').map((row) => row.undoes));
-  return { turns: rows.slice(0, limit).map(turnView), restores: restores.map((row) => restoreView(row, undone)), more: rows.length > limit };
+  return {
+    turns: rows.slice(0, limit).map(turnView), restores: restores.map((row) => restoreView(row, undone)), more: rows.length > limit,
+    canRestore: !executionResourcePolicy({ chatId: sessionId, operation: 'editFiles' }).refusal,
+  };
 }
 
 function folderOf(sessionId: string, turnId: string, unit: string) {
@@ -165,17 +168,21 @@ const turnStep = ({ id, report }: TurnChangesRecord): RestoreStep => ({
 });
 
 /** The chosen turn and all the chat did after it, or the one restore being undone. */
-function stepsFor(place: Place, aim: Aim): { steps: RestoreStep[]; boundary: NativeBoundary; startedLate: boolean } {
+function stepsFor(place: Place, aim: Aim): { steps: RestoreStep[]; boundary: NativeBoundary } {
   const elsewhere = (row: Pick<TurnChangesRecord, 'deviceId' | 'generation'>) => row.deviceId !== place.deviceId || row.generation !== place.generation;
   const nowhere: NativeBoundary = { nativeSessionId: null, nativeTurnId: null, nativeMessageId: null };
   if ('undoes' in aim) {
     const row = store.getRestore(place.sessionId, aim.undoes);
     if (!row?.result?.step) throw new ActionError('not_found', "That restore can't be undone.");
     if (elsewhere(row)) throw new ActionError('unsupported', 'This chat has moved to another device since that restore.');
-    return { steps: [row.result.step], boundary: nowhere, startedLate: false };
+    return { steps: [row.result.step], boundary: nowhere };
   }
   const from = store.getTurnChanges(place.sessionId, aim.turnId);
   if (!from) throw new ActionError('not_found', "This turn's changes aren't kept any more.");
+  // Its first picture is from after it began, so nothing says how the files were before.
+  if (from.report.roots.some((root) => taken(root.before)?.when === 'after_start')) {
+    throw new ActionError('unsupported', 'The agent started this turn by itself, before Ri could look at the files. Restore to before an earlier turn instead.');
+  }
   const turns = store.turnChangesSince(place.sessionId, from.heardAt, MAX_STEPS + 1);
   const restores = store.restoresSince(place.sessionId, from.heardAt, MAX_STEPS + 1);
   if (turns.length + restores.length > MAX_STEPS) throw new ActionError('unsupported', 'Too much has happened in this chat since that turn.');
@@ -186,7 +193,7 @@ function stepsFor(place: Place, aim: Aim): { steps: RestoreStep[]; boundary: Nat
   ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map(({ step }) => step);
   const { report } = from;
   return {
-    steps, startedLate: report.roots.some((root) => taken(root.before)?.when === 'after_start'),
+    steps,
     boundary: { nativeSessionId: report.nativeSessionId, nativeTurnId: report.nativeTurnIds[0] ?? null, nativeMessageId: report.turns[0]?.nativeMessageId ?? null },
   };
 }
@@ -209,12 +216,12 @@ const named = (blocker: RestoreBlocker): BlockerView => {
   return { ...blocker, chatName: chat?.execution?.label ?? chat?.label ?? null };
 };
 
-function previewOf(place: Place, requestId: string, plan: RestorePlan, extra: RestoreBlocker[], conversation: RewindSupport, startedLate: boolean): RestorePreview {
+function previewOf(place: Place, requestId: string, plan: RestorePlan, extra: RestoreBlocker[], conversation: RewindSupport): RestorePreview {
   const { blockers, ...rest } = plan;
   const all = [...extra, ...blockers];
   return {
     requestId, plan: { ...rest, status: extra.length > 0 && plan.status !== 'nothing' ? 'blocked' : plan.status },
-    blockers: all.map(named), conversation, startedLate,
+    blockers: all.map(named), conversation,
     harness: q.getChatSession(place.sessionId)!.harness as RestorePreview['harness'],
     queued: q.listQueuedMessages(place.sessionId).length,
   };
@@ -225,13 +232,13 @@ const CANT_REWIND: RewindSupport = { supported: false, reason: 'harness' };
 export async function previewRestore(sessionId: string, aim: Aim): Promise<RestorePreview> {
   allow(sessionId, 'editFiles');
   const place = placeOf(sessionId);
-  const { steps, boundary, startedLate } = stepsFor(place, aim);
+  const { steps, boundary } = stepsFor(place, aim);
   const request: RestoreRequest = { id: uuidv7(), chatSessionId: sessionId, steps };
   const [plan, conversation] = await Promise.all([
     ask(place, { op: 'plan', request }),
     'undoes' in aim ? CANT_REWIND : ask(place, { op: 'can_rewind', chatSessionId: sessionId, boundary }).catch(() => CANT_REWIND),
   ]);
-  return previewOf(place, request.id, plan, homeBlockers(place, steps), conversation, startedLate);
+  return previewOf(place, request.id, plan, homeBlockers(place, steps), conversation);
 }
 
 // ─── Doing it ─────────────────────────────────────────────────
@@ -260,14 +267,14 @@ export async function restore(input: RestoreInput): Promise<RestoreOutcome> {
   const place = placeOf(sessionId);
   const earlier = store.getRestore(sessionId, requestId);
   if (input.files && earlier?.result && earlier.result.state !== 'applying') return { ok: true, files: view(sessionId, requestId), conversation: earlier.conversation };
-  const { steps, boundary, startedLate } = stepsFor(place, aim);
+  const { steps, boundary } = stepsFor(place, aim);
   const wantsConversation = input.conversation && 'turnId' in aim;
   if (!input.files) return { ok: true, files: null, conversation: wantsConversation ? await rewindAlone(place, aim.turnId, boundary) : null };
 
   const extra = homeBlockers(place, steps);
   const request: RestoreRequest = { id: requestId, chatSessionId: sessionId, steps };
   const refuse = (refused: Extract<RestoreOutcome, { ok: false }>['refused'], plan: RestorePlan): RestoreOutcome =>
-    ({ ok: false, refused, preview: previewOf(place, requestId, plan, extra, CANT_REWIND, startedLate) });
+    ({ ok: false, refused, preview: previewOf(place, requestId, plan, extra, CANT_REWIND) });
   if (extra.length > 0) return refuse('blocked', await ask(place, { op: 'plan', request }));
   // From here no move, Git operation or edit from the app starts on this chat.
   let release: () => void;
@@ -389,9 +396,9 @@ async function rewind(place: Place, boundary: NativeBoundary): Promise<Conversat
 async function rewindAlone(place: Place, turnId: string, boundary: NativeBoundary): Promise<ConversationOutcome> {
   const conversation = await rewind(place, boundary);
   if (conversation.status !== 'rewound') return conversation;
-  const { sessionId, isHome: _, ...where } = place;
+  const { sessionId, deviceId, executionId, generation } = place;
   const id = uuidv7();
-  store.createRestore({ id, sessionId, ...where, heardAt: new Date().toISOString(), turnId, undoes: null, memberId: executionRequestKey()?.memberId ?? null });
+  store.createRestore({ id, sessionId, deviceId, executionId, generation, heardAt: new Date().toISOString(), turnId, undoes: null, memberId: executionRequestKey()?.memberId ?? null });
   store.updateRestore(id, { conversation });
   finish(sessionId, id, { state: 'done', problem: null, fileCount: 0, files: [], step: null });
   return conversation;

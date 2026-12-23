@@ -23,6 +23,7 @@ import { pageStream } from '@/lib/realtime/page-stream';
 import { integrationApprovalsKey } from '@/hooks/use-integration-approvals';
 import { refreshResultOperationEvent } from '@/components/chat-ui/handoffs/presentation';
 import { messageQueueKey, type QueuedMessage, type QueueSnapshot } from '@/hooks/use-message-queue';
+import { invalidateTurnChanges } from '@/hooks/use-turn-changes';
 
 /**
  * Subscribes to the session's frames and folds every frame into
@@ -34,6 +35,7 @@ import { messageQueueKey, type QueuedMessage, type QueueSnapshot } from '@/hooks
  *   - `pending_input`→ replaces `['session', id, 'pending-input']`
  *   - `integration_approvals` → replaces `['session', id, 'integration-approvals']`
  *   - `queue`        → replaces the chat's message queue (`messageQueueKey`)
+ *   - `turn_changes` → a turn's changes or a restore moved on, so they're read again
  *
  * Replaces the three independent polls (3s/2s/1.5s) those caches used
  * to drive. Snapshot fetches still fire on mount + window focus as a
@@ -248,8 +250,9 @@ export function useSessionStream(sessionId: string | null): void {
       void queryClient.invalidateQueries({ queryKey: planKey });
       queryClient.invalidateQueries({ queryKey: deliveriesKey });
       queryClient.invalidateQueries({ queryKey: transferKey });
-      // Queue changes aren't replayed either.
+      // Queue changes aren't replayed either, and nor are turn changes.
       queryClient.invalidateQueries({ queryKey: queueKey });
+      invalidateTurnChanges(queryClient, sessionId);
     };
 
     // The transcript read afresh, then acknowledged to the page stream once
@@ -282,6 +285,7 @@ export function useSessionStream(sessionId: string | null): void {
       delivery: handleDelivery,
       transfer: handleTransfer,
       queue: handleQueue,
+      turn_changes: () => invalidateTurnChanges(queryClient, sessionId),
       runtime: handleRuntime,
       background_tasks: handleBackgroundTasks,
       pending_input: handlePendingInput,

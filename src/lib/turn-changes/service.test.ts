@@ -229,6 +229,24 @@ describe('restoring to before a turn', () => {
     await expect(api.preview({ sessionId: chat, aim: { turnId } })).rejects.toThrow('moved to another device');
   });
 
+  it('has no before for a turn the harness started by itself, and goes back past it from an earlier one', async () => {
+    const { turnId } = await say('echo asked > asked.txt');
+    const windows = await import('@/lib/turn-snapshots/windows');
+    const folders = { harness: 'claude', roots: [{ path: folder, label: null }] };
+    windows.streamTurnStarted(chat, 'by-itself', true, folders);
+    await until(async () => (await list()).turns.length === 2, 'the picture just after it began');
+    fs.writeFileSync(at('woken.txt'), 'woken\n');
+    windows.streamTurnEnded(chat);
+    await until(async () => (await list()).turns[0]!.state === 'closed', 'it to settle');
+    const [woken] = (await list()).turns;
+    expect(woken).toMatchObject({ byItself: true, folders: [{ startedLate: true, changes: { files: 1 } }] });
+    await expect(api.preview({ sessionId: chat, aim: { turnId: woken!.id } })).rejects.toMatchObject({ code: 'PRECONDITION_FAILED', message: expect.stringContaining('started this turn by itself') });
+
+    const preview = await api.preview({ sessionId: chat, aim: { turnId } });
+    expect(await go(preview, { turnId })).toMatchObject({ ok: true, files: { state: 'done', fileCount: 2 } });
+    expect(fs.readdirSync(folder).sort()).toEqual(['.git', 'a.txt', 'mine.txt']);
+  });
+
   it('holds everything else off the folder until a person settles one that got stuck', async () => {
     const { turnId } = await say('echo changed > a.txt; rm mine.txt');
     const preview = await api.preview({ sessionId: chat, aim: { turnId } });

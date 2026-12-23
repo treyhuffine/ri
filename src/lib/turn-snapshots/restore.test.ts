@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { runnerState } from '@/lib/runner/live-state';
 import { assertNotReserved } from './reservations';
 import { applyRestore, planRestore, restoreStatus } from './restore';
-import { ask, at, base, conflicts, everything, files, folder, git, gitState, put, repo, restore, text, turn, inTemporaryFolder } from './restore-test-kit';
+import { ask, at, base, conflicts, everything, files, folder, git, gitState, put, repo, restore, text, turn, inTemporaryFolder } from '@/test/fixtures/restore-folders';
 import type { RestoreStep } from './restore-types';
 import { storeDir } from './store';
 

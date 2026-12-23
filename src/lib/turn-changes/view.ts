@@ -11,7 +11,7 @@ export interface TurnFolderView {
   label: string | null;
   /** Why there's nothing to show, when a picture is missing. */
   missing: SnapshotProblem | null;
-  /** The first picture was taken just after the turn began, so its first moments may be missing. */
+  /** The first picture was taken just after the turn began, so its first moments may be missing and there's no restoring to before it. */
   startedLate: boolean;
   /** What wasn't looked at, by why, at the end of the turn. */
   uncovered: Partial<Record<UncoveredReason, number>>;
@@ -56,6 +56,8 @@ export interface TurnChangesList {
   restores: RestoreView[];
   /** There are older ones than asked for. */
   more: boolean;
+  /** The person looking may change the chat's files. */
+  canRestore: boolean;
 }
 
 /** A chat, or anything else, that has to stop first. Named for the person where the home knows a name. */
@@ -70,7 +72,6 @@ export interface RestorePreview {
   conversation: RewindSupport;
   /** Messages waiting to be sent to this chat, which will go ahead after. */
   queued: number;
-  startedLate: boolean;
 }
 
 /** The chat's transcript row for a restore. Its `raw` names the restore. */

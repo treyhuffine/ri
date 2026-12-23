@@ -34,9 +34,12 @@ import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { ActivityGroup } from '@/components/chat-ui/activity/activity-group';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
 import { LimitLine } from '@/components/chat-ui/activity/limit-line';
+import { TurnChangesProvider } from '@/components/chat-ui/turn-changes/context';
+import { TurnChanges } from '@/components/chat-ui/turn-changes/turn-changes';
+import { FILES_RESTORED_EVENT, type TurnChangesList } from '@/lib/turn-changes/view';
 import { TurnFilesFooter } from '@/components/chat-ui/artifacts/file-chip';
 import { ThinkingState } from '@/components/executions/thinking-state';
-import { buildTranscriptNodes, handoffPlacements } from '@/components/chat-ui/activity/transcript-grouping';
+import { buildTranscriptNodes, handoffPlacements, placeTurnChanges } from '@/components/chat-ui/activity/transcript-grouping';
 import { newMessagesAnchor } from '@/components/chat-ui/activity/new-messages';
 import { NewMessagesDivider } from '@/components/chat-ui/activity/new-messages-divider';
 
@@ -75,10 +78,12 @@ export interface ChatTranscriptProps {
   newSince?: string | null;
   /** The member reading a team chat, whose own messages aren't news. Null in a personal Home. */
   readerMemberId?: string | null;
+  /** What each turn changed in the chat's folders, and its restores (`useTurnChanges`). */
+  changes?: TurnChangesList;
 }
 
 /** The same event grouping, paging, scroll anchoring and renderer for every execution audience. */
-export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, after, eventHeader, eventFooter, newSince = null, readerMemberId = null }: ChatTranscriptProps) {
+export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, after, eventHeader, eventFooter, newSince = null, readerMemberId = null, changes }: ChatTranscriptProps) {
   hot('render ChatTranscript');
   const { density } = useTranscriptDensity();
 
@@ -151,6 +156,10 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
   // Condensed (default) folds each completed turn's intermediate activity
   // into a collapsible summary; `full` renders every event. Recomputes
   // when the live turn finishes (isRunning) so it collapses on completion.
+  const changesAfter = useMemo(
+    () => placeTurnChanges(rawEvents ?? [], new Set(renderEvents.map((event) => event.id)), changes?.turns ?? []),
+    [rawEvents, renderEvents, changes],
+  );
   const nodes = useMemo(
     () => buildTranscriptNodes(renderEvents, {
       isRunning,
@@ -158,8 +167,9 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
       // Turn-level aggregates (the file footer) must account for work a
       // subagent did, even though those events render inside their launch row.
       nestedByParentCallId: subagentEventsByCallId,
+      changesAfter,
     }),
-    [renderEvents, isRunning, density, subagentEventsByCallId],
+    [renderEvents, isRunning, density, subagentEventsByCallId, changesAfter],
   );
 
   // Each handoff card's fold, summary and next step depend on what came after it.
@@ -222,6 +232,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
 
   return (
     <BackgroundTasksByCallContext.Provider value={taskByCall}>
+    <TurnChangesProvider sessionId={session.id} list={changes}>
     <Conversation data-chat-links="" className="flex-1 min-h-0" initial="instant">
       <ConversationContent className="gap-3 px-3.5 pt-3 pb-6 sm:px-5 sm:pt-4 sm:pb-8 max-w-3xl mx-auto" scrollClassName={scrollClassName}>
         <OpenAtLatest sessionId={session.id} ready={!isLoading} />
@@ -263,6 +274,9 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
           }
           if (node.kind === 'files') {
             return <TurnFilesFooter key={node.id} files={node.files} />;
+          }
+          if (node.kind === 'changes') {
+            return <TurnChanges key={node.id} turn={node.turn} reported={node.reported} />;
           }
           const event = node.event;
           const idx = eventIndex.get(event.id) ?? -1;
@@ -321,6 +335,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
         <ConversationScrollButton className="static" />
       </div>
     </Conversation>
+    </TurnChangesProvider>
     </BackgroundTasksByCallContext.Provider>
   );
 }
@@ -553,7 +568,7 @@ function ScrollOnSend({ sessionId, ready, trigger }: { sessionId: string; ready:
  * should get a purpose-built styled affordance — not a raw divider — so add
  * it here only alongside that.
  */
-const RENDERABLE_SYSTEM_SUBTYPES = new Set<string>([...MCP_TOOL_RESULT_EVENTS, MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT, BROWSER_REQUEST_EVENT, BROWSER_HANDED_BACK_EVENT]);
+const RENDERABLE_SYSTEM_SUBTYPES = new Set<string>([...MCP_TOOL_RESULT_EVENTS, MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT, BROWSER_REQUEST_EVENT, BROWSER_HANDED_BACK_EVENT, FILES_RESTORED_EVENT]);
 
 /**
  * Drop transcript noise:
