@@ -12,7 +12,7 @@ import { canCapture, loadCapture, microphoneProblem, startCapture, type Capture 
 import { MAX_RECORDING_SECONDS } from '@/lib/voice/contract';
 import { Recording } from '@/lib/voice/recording';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 type VoiceProvider = 'local' | 'groq' | 'web' | null;
 
@@ -27,13 +27,13 @@ export type CaptureMode = 'live' | 'media-recorder' | 'web-speech' | null;
 
 // ─── State machine ──────────────────────────────────────────────
 // Single source of truth for the recording lifecycle.
-//   idle → starting → recording → stopping → transcribing → idle, or → failed
-// `stopping` is the moment after Stop: the microphone handing over its last
-// sound, or the browser finishing recognition. It reads as transcribing, so
-// nothing looks idle between Stop and the transcript. `failed` holds the
-// recording until the person tries it again or discards it. Cancel works
-// from every state and ends in idle with nothing published.
-type VoiceStatus = 'idle' | 'starting' | 'recording' | 'stopping' | 'transcribing' | 'failed';
+//   idle → starting → recording → transcribing → idle, or → failed
+// `transcribing` starts at Stop, while the microphone hands over its last
+// sound or the browser finishes recognition, so nothing looks idle between
+// Stop and the transcript. `failed` holds the recording until the person
+// tries it again or discards it. Cancel works from every state and ends in
+// idle with nothing published.
+type VoiceStatus = 'idle' | 'starting' | 'recording' | 'transcribing' | 'failed';
 
 export interface ProviderStatus {
   local: { available: boolean; configured: boolean; managedModels?: string[]; modelProblems?: Record<string, string>; reason?: string };
@@ -118,17 +118,53 @@ const PROVIDERS_KEY = trpc.transcribe.status.queryKey({});
 const PROVIDERS_FRESH_MS = 60_000;
 const RECORDING_LIMIT_MS = MAX_RECORDING_SECONDS * 1000;
 const LAST_MINUTE_MS = RECORDING_LIMIT_MS - 60_000;
+const LONGEST = `That’s ${MAX_RECORDING_SECONDS / 60} minutes, the longest a recording can be. Start another to say more.`;
 /** How often getting the model ready is worth asking for. It stays ready for five minutes. */
 const PREPARE_EVERY_MS = 60_000;
 let preparedAt = 0;
 
-/** A finished recording that isn't text yet. `problem`: why not, once it's been tried. */
-interface Kept { again: (signal: AbortSignal) => Promise<string>; recording: Recording | null; problem: string | null }
-/** The ones said in chats that aren't on screen. Like any recording, they live as long as the page. */
-const kept = new Map<string, Kept>();
-
 /** Why a recording couldn't be transcribed, for the person. */
 const problemText = (problem: unknown) => problem instanceof TypeError ? 'Ri couldn’t be reached.' : apiErrorText(problem);
+
+/** What a recording said. `ending`: why it ended, when the person didn't end it. */
+interface Said { text: string; ending?: string }
+/** A recording that's over, until it's text. One attempt at a time, whoever is waiting for it. */
+class Finished {
+  /** Why it isn't text, once it's been tried. */
+  problem: string | null = null;
+  /** The person ended it, and hasn't left since. Otherwise its words are theirs to read before they're sent. */
+  complete = true;
+  private attempt: Promise<Said> | null;
+
+  constructor(first: Promise<Said>, private readonly again: () => Promise<Said>, readonly drop: () => void) { this.attempt = this.watch(first); }
+
+  /** The attempt under way, or another. */
+  words(): Promise<Said> { return this.attempt ??= this.watch(this.again()); }
+
+  private watch(attempt: Promise<Said>): Promise<Said> {
+    this.problem = null;
+    const watched = attempt.catch((error) => { this.attempt = null; this.problem = problemText(error); throw error; });
+    watched.catch(() => {}); // Nobody may be there to hear it.
+    return watched;
+  }
+}
+/** The ones said in chats that aren't on screen. Like any recording, they live as long as the page. */
+const kept = new Map<string, Finished>();
+const forget = (chat: string) => { kept.delete(chat); retainActiveInput(kept, kept.size > 0, false); };
+/** Its words go in the chat's draft as soon as they're there. */
+function keep(chat: string, finished: Finished, save: SaveWords): void {
+  finished.complete = false;
+  kept.set(chat, finished);
+  retainActiveInput(kept, true, false);
+  if (!finished.problem) finished.words().then(({ text }) => { if (kept.get(chat) === finished && (!text || save(chat, text))) forget(chat); }, () => {});
+}
+/** Stops listening, and to it. */
+function dropRecognition(recognition: SpeechRecognition): void {
+  recognition.onstart = recognition.onresult = recognition.onend = recognition.onerror = null;
+  recognition.abort();
+}
+/** Puts words in the draft of a chat that isn't on screen. False when they couldn't be saved. */
+type SaveWords = (chat: string, text: string) => boolean;
 
 async function uploadRecording(sound: Blob, name: string, voiceModel: string, signal: AbortSignal): Promise<string> {
   const form = new FormData();
@@ -141,8 +177,11 @@ async function uploadRecording(sound: Blob, name: string, voiceModel: string, si
   return answer.text ?? '';
 }
 
-/** `chat`: whose box this is. A finished recording stays with its chat until it's text. */
-export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVoiceInputReturn {
+/**
+ * `chat`: whose box this is. What's said in it stays with it. When the box
+ * moves on before the words are there, `save` puts them in that chat's draft.
+ */
+export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?: SaveWords): UseVoiceInputReturn {
   const serverSpeech = usePersonalServices();
   const queryClient = useQueryClient();
   const { data: userState } = useUserState();
@@ -155,8 +194,6 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
   const statusRef = useRef<VoiceStatus>('idle');
   const mountedRef = useRef(true);
   const generationRef = useRef(0);
-  const transcriptionRef = useRef<AbortController | null>(null);
-  const stopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [status, _unsafeSetStatus] = useState<VoiceStatus>('idle');
   const setVoiceStatus = useCallback((next: VoiceStatus) => {
     if (!mountedRef.current) return;
@@ -165,7 +202,11 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
     _unsafeSetStatus(next);
   }, []);
 
-  const [transcript, setTranscript] = useState('');
+  const [said, setSaid] = useState<{ chat?: string; text: string }>({ text: '' });
+  // Words that arrive as the box moves on aren't for the chat it moved to.
+  const transcript = said.chat === chat ? said.text : '';
+  const saveRef = useRef(save);
+  saveRef.current = save;
   const [provider, setProvider] = useState<VoiceProvider>(null);
   const [captureMode, setCaptureMode] = useState<CaptureMode>(null);
   const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null);
@@ -175,29 +216,26 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
   const [liveText, setLiveText] = useState('');
   const [live, setLive] = useState<boolean | null>(null);
   const [nearLimit, setNearLimit] = useState(false);
-  const [failed, showFailed] = useState<string | null>(null);
-  const failedRef = useRef<string | null>(null);
-  const setFailed = useCallback((problem: string | null) => { failedRef.current = problem; showFailed(problem); }, []);
+  const [failed, setFailed] = useState<string | null>(null);
   const isSupported = captureMode !== null;
 
   const captureRef = useRef<Pick<Capture, 'stop' | 'cancel'> | null>(null);
   const recordingRef = useRef<Recording | null>(null);
-  /** Transcribes the finished recording that's kept, once more. */
-  const retryRef = useRef<((signal: AbortSignal) => Promise<string>) | null>(null);
+  const finishedRef = useRef<Finished | null>(null);
   const limitTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  /** Ends the recording under way, as Stop does. */
+  const endRef = useRef<(() => void) | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const voiceModelRef = useRef(voiceModel);
   voiceModelRef.current = voiceModel;
 
   // Web Speech API refs (fallback)
   const recognitionRef = useRef<SpeechRecognition | null>(null);
-  /** This recognition's final results by index, published together when it ends. */
-  const webResultsRef = useRef<string[]>([]);
 
   // Derived booleans — public API stays the same
   const isRecording = status === 'starting' || status === 'recording';
-  const isTranscribing = status === 'stopping' || status === 'transcribing';
+  const isTranscribing = status === 'transcribing';
 
   // Probe provider availability on mount
   useEffect(() => {
@@ -332,16 +370,13 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
   // and stop events asynchronously, including after a component unmounts.
   const discardCapture = useCallback(() => {
     generationRef.current += 1;
-    transcriptionRef.current?.abort();
-    transcriptionRef.current = null;
+    finishedRef.current?.drop();
+    finishedRef.current = null;
     for (const timer of limitTimersRef.current.splice(0)) clearTimeout(timer);
     captureRef.current?.cancel();
     captureRef.current = null;
     recordingRef.current?.cancel();
     recordingRef.current = null;
-    retryRef.current = null;
-    if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
-    stopTimerRef.current = null;
     const recorder = mediaRecorderRef.current;
     mediaRecorderRef.current = null;
     if (recorder) {
@@ -351,13 +386,7 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
     }
     const recognition = recognitionRef.current;
     recognitionRef.current = null;
-    if (recognition) {
-      recognition.onresult = null;
-      recognition.onend = null;
-      recognition.onerror = null;
-      recognition.abort();
-    }
-    webResultsRef.current = [];
+    if (recognition) dropRecognition(recognition);
     streamRef.current?.getTracks().forEach(track => track.stop());
     streamRef.current = null;
   }, []);
@@ -365,37 +394,34 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
   // ─── From sound to words ────────────────────────────────────
 
   /** Waits for a finished recording's words. Keeps the recording if they can't be had. */
-  const transcribe = useCallback(async (work: (signal: AbortSignal) => Promise<string>, again: (signal: AbortSignal) => Promise<string>, complete: boolean, ending?: string) => {
-    const generation = generationRef.current;
-    const current = () => mountedRef.current && generationRef.current === generation;
+  const transcribe = useCallback(async (finished: Finished) => {
+    const current = () => mountedRef.current && finishedRef.current === finished;
+    finishedRef.current = finished;
     setVoiceStatus('transcribing');
     setFailed(null);
-    const transcription = new AbortController();
-    transcriptionRef.current = transcription;
-    retryRef.current = again;
     try {
-      const text = await work(transcription.signal);
+      const { text, ending } = await finished.words();
       if (!current()) return;
-      recordingRef.current = null;
-      retryRef.current = null;
-      setTranscriptComplete(complete);
-      if (text) setTranscript(prev => prev ? `${prev} ${text}` : text);
+      finishedRef.current = null;
+      setTranscriptComplete(finished.complete && !ending);
+      if (text) setSaid((prev) => ({ chat, text: prev.text && prev.chat === chat ? `${prev.text} ${text}` : text }));
       setError(ending ?? (text ? null : 'No words were heard. Check your microphone and try again.'));
+      setLiveText('');
       setVoiceStatus('idle');
-    } catch (problem) {
+    } catch {
       if (!current()) return;
-      setFailed(problemText(problem));
+      setFailed(finished.problem);
+      setLiveText('');
       setVoiceStatus('failed');
-    } finally {
-      if (transcriptionRef.current === transcription) transcriptionRef.current = null;
-      if (current()) setLiveText('');
     }
-  }, [setVoiceStatus, setFailed]);
+  }, [chat, setVoiceStatus]);
 
   const retryRecording = useCallback(() => {
-    const again = retryRef.current;
+    const finished = finishedRef.current;
+    if (!finished || getStatus() !== 'failed') return;
     // They chose this one, so its words are theirs to read before they're sent.
-    if (again && getStatus() === 'failed') void transcribe(again, again, false);
+    finished.complete = false;
+    void transcribe(finished);
   }, [transcribe, getStatus]);
 
   /** Ends a recording at the longest one can be, and says it's close. */
@@ -410,19 +436,22 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
   // ─── A model in Ri: the sound goes to it as it's made ───────
 
   /** Stops the microphone, then waits for the words. `ending` says why, when the person didn't stop it. */
-  const finishLive = useCallback(async (ending?: string) => {
+  const finishLive = useCallback((ending?: string, problem?: Error) => {
     const capture = captureRef.current;
     const recording = recordingRef.current;
     if (!capture || !recording || getStatus() !== 'recording') return;
-    const generation = generationRef.current;
-    setVoiceStatus('stopping');
-    unwatchLimit();
-    await capture.stop();
-    if (generationRef.current !== generation) return;
     captureRef.current = null;
+    recordingRef.current = null;
+    unwatchLimit();
     setStream(null);
-    void transcribe(() => recording.finish(), () => recording.retry(), !ending, ending);
-  }, [getStatus, setVoiceStatus, unwatchLimit, transcribe]);
+    if (problem) capture.cancel();
+    const words = problem ? Promise.reject(problem) : capture.stop().then(() => recording.finish());
+    void transcribe(new Finished(
+      words.then((text) => ({ text, ending })),
+      () => recording.retry().then((text) => ({ text })),
+      () => { capture.cancel(); recording.cancel(); },
+    ));
+  }, [getStatus, unwatchLimit, transcribe]);
 
   const startLive = useCallback(async () => {
     if (getStatus() !== 'idle') return;
@@ -439,8 +468,8 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
     try {
       const capture = await startCapture({
         signal: starting.signal,
-        onSound: (sound) => recordingRef.current?.add(sound),
-        onLost: () => void finishLive('The microphone stopped. What you said until then is here.'),
+        onSound: (sound) => recording?.add(sound),
+        onLost: () => finishLive('The microphone stopped. What you said until then is here.'),
       });
       if (!current()) { capture.cancel(); return; }
       captureRef.current = capture;
@@ -450,23 +479,14 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
         upload: (sound, signal) => uploadRecording(sound, 'recording.wav', model, signal),
         onText: (text) => { if (current()) setLiveText(text); },
         onLive: (now) => { if (current()) setLive(now); },
-        onProblem: (problem) => {
-          // Better now than after they've said it all. What they did say is kept.
-          if (!current() || getStatus() !== 'recording') return;
-          captureRef.current?.cancel();
-          captureRef.current = null;
-          unwatchLimit();
-          setStream(null);
-          setLiveText('');
-          retryRef.current = () => recording!.retry();
-          setFailed(problemText(problem));
-          setVoiceStatus('failed');
-        },
+        // Better now than after they've said it all. What they did say is kept.
+        onProblem: (problem) => { if (current()) finishLive(undefined, problem); },
       });
       recordingRef.current = recording;
+      endRef.current = finishLive;
       setStream(capture.stream);
       setVoiceStatus('recording');
-      watchLimit(() => void finishLive(`That’s ${MAX_RECORDING_SECONDS / 60} minutes, the longest a recording can be. Start another to say more.`));
+      watchLimit(() => finishLive(LONGEST));
     } catch (problem) {
       if (!current()) return;
       captureRef.current?.cancel();
@@ -474,7 +494,7 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
       setVoiceStatus('idle');
       setError(microphoneProblem(problem));
     }
-  }, [getStatus, setVoiceStatus, setFailed, finishLive, watchLimit, unwatchLimit]);
+  }, [getStatus, setVoiceStatus, finishLive, watchLimit]);
 
   // ─── Groq, or a speech service of their own: record, then send it ──
   const startServerTranscription = useCallback(async () => {
@@ -505,39 +525,45 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
       const mimeType = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus'].find(type => MediaRecorder.isTypeSupported(type));
       const recorder = new MediaRecorder(mic, mimeType ? { mimeType } : undefined);
       mediaRecorderRef.current = recorder;
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
 
-      recorder.ondataavailable = (e) => {
-        if (current() && e.data.size > 0) chunks.push(e.data);
-      };
-
-      recorder.onstop = () => {
-        if (!current()) return;
-        const blob = new Blob(chunks, { type: recorder.mimeType });
-        chunks.length = 0;
-        mediaRecorderRef.current = null;
-        if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
-        stopTimerRef.current = null;
-        unwatchLimit();
-        // Not from Stop: the microphone went away, or the time was up.
-        const complete = getStatus() === 'stopping';
-
-        // Kill the mic — we own it, not LiveWaveform
-        stopMic();
-
-        // stopping → transcribe. A cancel never gets here: it detaches this
-        // handler before the recorder stops.
-        if (blob.size === 0) {
-          setVoiceStatus('idle');
-          return;
-        }
+      const over = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
+      const transcription = new AbortController();
+      const send = async () => {
+        await over;
+        transcription.signal.throwIfAborted();
+        const sound = new Blob(chunks, { type: recorder.mimeType });
         const extension = recorder.mimeType.includes('mp4') ? 'm4a' : recorder.mimeType.includes('ogg') ? 'ogg' : 'webm';
-        const work = (signal: AbortSignal) => uploadRecording(blob, `recording.${extension}`, selectedModel, signal);
-        void transcribe(work, work, complete, complete ? undefined : 'The recording stopped by itself. What you said until then is here.');
+        return sound.size ? uploadRecording(sound, `recording.${extension}`, selectedModel, transcription.signal) : '';
       };
+      /** `ending` says why it's over, when the person didn't stop it. */
+      const finish = (ending?: string) => {
+        if (!current() || getStatus() !== 'recording') return;
+        mediaRecorderRef.current = null;
+        streamRef.current = null; // The recorder still needs it for a moment. It's turned off below.
+        setStream(null);
+        unwatchLimit();
+        const stop = () => { if (recorder.state !== 'inactive') recorder.stop(); };
+        let flushed: ReturnType<typeof setTimeout> | undefined;
+        if (recorder.state === 'recording') {
+          // Flush buffered audio, then stop once it has come through.
+          recorder.requestData();
+          flushed = setTimeout(stop, 500);
+        }
+        void over.then(() => mic.getTracks().forEach((track) => track.stop()));
+        void transcribe(new Finished(
+          send().then((text) => ({ text, ending })),
+          () => send().then((text) => ({ text })),
+          () => { transcription.abort(); clearTimeout(flushed); stop(); mic.getTracks().forEach((track) => track.stop()); },
+        ));
+      };
+      endRef.current = finish;
+      // Not from Stop: the microphone went away.
+      void over.then(() => finish('The recording stopped by itself. What you said until then is here.'));
 
       recorder.start(250);
       setVoiceStatus('recording');
-      watchLimit(() => { if (recorder.state === 'recording') recorder.stop(); });
+      watchLimit(() => finish(LONGEST));
     } catch (err) {
       if (!current()) return;
       stopMic();
@@ -545,28 +571,6 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
       setError(microphoneProblem(err));
     }
   }, [stopMic, setVoiceStatus, getStatus, transcribe, watchLimit, unwatchLimit]);
-
-  const stopServerTranscription = useCallback(() => {
-    if (getStatus() !== 'recording') return;
-    setVoiceStatus('stopping');
-
-    const recorder = mediaRecorderRef.current;
-    if (recorder?.state === 'recording') {
-      // Flush buffered audio, then stop after pipeline drains
-      recorder.requestData();
-      // Capture this specific recorder — don't use the ref in the timeout,
-      // or a quick start→stop→start could stop the wrong recorder
-      stopTimerRef.current = setTimeout(() => {
-        stopTimerRef.current = null;
-        if (recorder.state === 'recording') {
-          recorder.stop();
-        }
-      }, 500);
-    } else {
-      stopMic();
-      setVoiceStatus('idle');
-    }
-  }, [stopMic, setVoiceStatus, getStatus]);
 
   // Cancel both recording and transcription. A late result cannot append to a
   // newer recording or change its lifecycle state.
@@ -594,69 +598,57 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
 
     setError(null);
     setLive(false);
-    if (recognitionRef.current) recognitionRef.current.abort();
-
     const recognition = new Ctor();
     recognition.continuous = true;
     recognition.interimResults = false;
     recognition.lang = 'en-US';
 
-    webResultsRef.current = [];
-
     // Final results are kept by index (a result can be delivered again as it
     // settles) and published only when recognition ends, so a draft or
     // auto-send gets the whole transcript once, never a piece of it.
+    const results: string[] = [];
     recognition.onresult = (event: SpeechRecognitionEvent) => {
-      if (!current()) return;
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) webResultsRef.current[i] = event.results[i][0].transcript.trim();
+        if (event.results[i].isFinal) results[i] = event.results[i][0].transcript.trim();
       }
     };
 
     // Ends after Stop, on its own after a long silence, or with a problem.
     // Any way, the words so far are the transcript, but only Stop means the
     // person is done.
-    const end = (problem?: string) => {
-      recognition.onresult = null;
-      recognition.onend = null;
-      recognition.onerror = null;
+    const over = new Promise<string | undefined>((resolve) => {
+      recognition.onend = () => resolve(undefined);
+      recognition.onerror = (event: Event) => {
+        const code = (event as Event & { error?: string }).error;
+        console.error('[Voice] Web Speech error:', event);
+        resolve(code === 'not-allowed' || code === 'service-not-allowed' ? microphoneProblem(new DOMException('', 'NotAllowedError'))
+          : code === 'no-speech' ? 'No words were heard. Check your microphone and try again.'
+          : code === 'network' ? 'Your browser couldn’t reach its speech service.'
+          : 'Your browser’s speech recognition stopped working.');
+      };
+    });
+    const finish = (byItself: boolean) => {
+      if (!current() || !['starting', 'recording'].includes(getStatus())) return;
       recognitionRef.current = null;
-      const text = webResultsRef.current.filter(Boolean).join(' ');
-      webResultsRef.current = [];
-      const complete = !problem && getStatus() === 'stopping';
-      setTranscriptComplete(complete);
-      if (text) setTranscript(prev => prev ? `${prev} ${text}` : text);
-      if (text && !complete) setError(`${problem ?? 'Your browser stopped listening.'} What you said until then is here.`);
-      else if (problem) setError(problem);
-      setVoiceStatus('idle');
+      // The browser's last results arrive before its end.
+      if (!byItself) recognition.stop();
+      const words = over.then((problem) => {
+        const text = results.filter(Boolean).join(' ');
+        const why = problem ?? (byItself ? 'Your browser stopped listening.' : undefined);
+        return { text, ending: text && why ? `${why} What you said until then is here.` : problem };
+      });
+      void transcribe(new Finished(words, () => words, () => dropRecognition(recognition)));
     };
-    recognition.onend = () => { if (current()) end(); };
+    void over.then(() => finish(true));
+    endRef.current = () => finish(false);
 
-    recognition.onerror = (event: Event) => {
-      if (!current()) return;
-      // abort() fires an 'aborted' error — that's intentional cancel, not a real error
-      const code = (event as Event & { error?: string }).error;
-      if (code === 'aborted') return;
-      console.error('[Voice] Web Speech error:', event);
-      end(code === 'not-allowed' || code === 'service-not-allowed' ? microphoneProblem(new DOMException('', 'NotAllowedError'))
-        : code === 'no-speech' ? 'No words were heard. Check your microphone and try again.'
-        : code === 'network' ? 'Your browser couldn’t reach its speech service.'
-        : 'Your browser’s speech recognition stopped working.');
-    };
-
+    // It may be asking whether it can use the microphone until then.
+    recognition.onstart = () => { if (current() && getStatus() === 'starting') setVoiceStatus('recording'); };
     recognitionRef.current = recognition;
-    try { recognition.start(); setVoiceStatus('recording'); }
+    setVoiceStatus('starting');
+    try { recognition.start(); }
     catch { recognitionRef.current = null; setError('Could not start browser speech recognition'); setVoiceStatus('idle'); }
-  }, [setVoiceStatus, getStatus]);
-
-  // Stop listening and wait for the browser's last results. They arrive
-  // before its end event, which publishes the transcript.
-  const stopWeb = useCallback(() => {
-    const recognition = recognitionRef.current;
-    if (!recognition || getStatus() !== 'recording') return;
-    setVoiceStatus('stopping');
-    recognition.stop();
-  }, [setVoiceStatus, getStatus]);
+  }, [setVoiceStatus, getStatus, transcribe]);
 
   // ─── Unified controls ────────────────────────────────────
 
@@ -674,14 +666,8 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
   const stopRecording = useCallback(() => {
     // Nothing has been said yet.
     if (getStatus() === 'starting') { cancelRecording(); return; }
-    if (recognitionRef.current) {
-      stopWeb();
-    } else if (captureRef.current) {
-      void finishLive();
-    } else {
-      stopServerTranscription();
-    }
-  }, [stopServerTranscription, finishLive, stopWeb, cancelRecording, getStatus]);
+    endRef.current?.();
+  }, [cancelRecording, getStatus]);
 
   // Small, and only once for the page.
   useEffect(() => { if (captureMode === 'live') void loadCapture().catch(() => {}); }, [captureMode]);
@@ -701,34 +687,34 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
     }
   }, [isRecording, startRecording, stopRecording]);
 
-  const clearTranscript = useCallback(() => setTranscript(''), []);
+  const setTranscript = useCallback((text: string) => setSaid({ chat, text }), [chat]);
+  const clearTranscript = useCallback(() => setTranscript(''), [setTranscript]);
   const clearError = useCallback(() => setError(null), []);
 
-  useEffect(() => { mountedRef.current = true; }, []);
+  useLayoutEffect(() => { mountedRef.current = true; }, []);
   // A box moves from chat to chat, and closes with the view it's in. That ends
-  // what's being said. What was already finished waits for its chat to come
-  // back, and is read before it's sent. Declared before the cleanup below, so
-  // it goes first when the box closes.
-  useEffect(() => {
+  // what's being said. What was already finished waits for its chat, in its
+  // draft once there are words, and is read before it's sent. The editor swaps
+  // drafts in the same step, so no words can arrive in between and be lost.
+  useLayoutEffect(() => {
     const waiting = chat && kept.get(chat);
     if (waiting) {
-      kept.delete(chat);
-      recordingRef.current = waiting.recording;
-      retryRef.current = waiting.again;
-      if (waiting.problem) { setFailed(waiting.problem); setVoiceStatus('failed'); }
-      else void transcribe(waiting.again, waiting.again, false);
-      retainActiveInput(kept, kept.size > 0);
+      forget(chat);
+      if (waiting.problem) { finishedRef.current = waiting; setFailed(waiting.problem); setVoiceStatus('failed'); }
+      else void transcribe(waiting);
     }
     return () => {
-      const again = retryRef.current;
-      if (chat && again && ['transcribing', 'failed'].includes(getStatus())) {
-        kept.set(chat, { again, recording: recordingRef.current, problem: failedRef.current });
-        recordingRef.current = null; // So it isn't dropped with the rest.
-        retainActiveInput(kept, true);
+      const finished = finishedRef.current;
+      if (chat && finished && saveRef.current) {
+        finishedRef.current = null; // So it isn't dropped with the rest.
+        keep(chat, finished, saveRef.current);
       }
       cancelRecording();
     };
-  }, [chat, cancelRecording, getStatus, setFailed, setVoiceStatus, transcribe]);
+  }, [chat, cancelRecording, setVoiceStatus, transcribe]);
+  useEffect(() => {
+    if (said.text && said.chat && said.chat !== chat && saveRef.current?.(said.chat, said.text)) setSaid({ text: '' });
+  }, [said, chat]);
 
   // Cleanup on unmount
   useEffect(() => {

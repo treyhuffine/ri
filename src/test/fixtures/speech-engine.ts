@@ -35,6 +35,8 @@ interface Behavior {
   /** Milliseconds of computing per second of sound. */
   pace: number;
   streaming: boolean;
+  /** Says it runs on a graphics chip. */
+  gpu: boolean;
   /** Names words by their place (one, two, three), for sound that has been through a real microphone path. */
   count: boolean;
   /** Stops listening after this many seconds of sound, unless silence comes first (as Parakeet V3 can). */
@@ -68,7 +70,7 @@ export class TranscribeModel {
     await new Promise((ready) => setTimeout(ready, behavior().loadMs));
     return new TranscribeModel();
   }
-  device = { description: 'stand-in', deviceType: 'cpu' };
+  get device() { return { description: 'stand-in', deviceType: behavior().gpu ? 'gpu' : 'cpu' }; }
   get capabilities() { return { supportsStreaming: behavior().streaming }; }
   supports() { return true; }
   createSession() {
@@ -110,7 +112,7 @@ export class TranscribeModel {
 export function fakeEngine(folder: string): FakeEngine {
   fs.mkdirSync(folder, { recursive: true });
   const at = (name: string) => path.join(folder, name);
-  let behavior: Behavior = { crash: null, hang: null, refuse: null, loadMs: 0, pace: 0, streaming: true, count: false, stopsAfter: null };
+  let behavior: Behavior = { crash: null, hang: null, refuse: null, loadMs: 0, pace: 0, streaming: true, gpu: false, count: false, stopsAfter: null };
   const behave = (how: Partial<Behavior>) => { behavior = { ...behavior, ...how }; fs.writeFileSync(at('behavior.json'), JSON.stringify(behavior)); };
   behave({});
   fs.writeFileSync(at('log'), '');

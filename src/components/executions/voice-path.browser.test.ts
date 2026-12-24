@@ -251,6 +251,29 @@ describe('the message box', () => {
     } finally { await context.close(); }
   }, 40_000);
 
+  it('puts the words in the draft of a chat left right after Stop', async () => {
+    const { page, context } = await home.open({ model: LIVE, sound });
+    try {
+      await editor(page).click();
+      await page.keyboard.type('Please');
+      await mic(page).click();
+      await expect.poll(() => spoken(page), slow).toMatch(/^one two/);
+      await stop(page).click();
+      await page.evaluate(() => window.voicePath.chat('chat-two'));
+      await mic(page).waitFor();
+      await editor(page).click();
+      await page.keyboard.type('Elsewhere');
+      await page.waitForTimeout(2_000);
+      expect(await draft(page)).toBe('Elsewhere');
+      await page.evaluate(() => window.voicePath.chat('chat-one'));
+      await expect.poll(() => draft(page), slow).toMatch(/^Please one two/);
+      await page.waitForTimeout(500);
+      expect((await draft(page)).match(/one/g)).toHaveLength(1);
+      // Auto-send is on, and still nothing goes that they haven't seen.
+      expect(await sent(page)).toEqual([]);
+    } finally { await context.close(); }
+  }, 40_000);
+
   it('waits for the end with a model that can’t show words as they come', async () => {
     const { page, context } = await home.open({ model: MANY, autoSend: false, sound });
     try {

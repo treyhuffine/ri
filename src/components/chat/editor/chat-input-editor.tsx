@@ -1043,8 +1043,9 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     }), [writeDraftSync, draftDoc, editorHasPendingChip]);
 
     // Final flush on unmount so a debounced save in flight isn't lost
-    // when the editor tears down (page nav, parent unmount).
-    useEffect(() => {
+    // when the editor tears down (page nav, parent unmount). At once, since
+    // spoken words that arrive later are added to what's saved here.
+    useLayoutEffect(() => {
       return () => {
         if (draftSaveTimerRef.current) {
           clearTimeout(draftSaveTimerRef.current);

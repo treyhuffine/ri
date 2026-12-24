@@ -96,6 +96,8 @@ void acceptance('voice-smoke', async (fixture) => {
     document.querySelector('[data-voice-words]')?.textContent?.includes(phrase) ? 'yes' : document.querySelector('[role=dialog]')?.textContent?.includes('come when you stop') ? 'no' : null
   ), reached, { timeout: 90_000 }).then((found) => found.jsonValue())) === 'yes';
   await live('circumnavigation');
+  // Even the slowest computers show some before they fall behind.
+  assert((await words.textContent({ timeout: 1_000 }))?.trim(), 'No words appeared while speaking');
   assert.equal(await text.inputValue(), 'Typed first.', 'Live words stay out of the draft until they are final');
   await text.press('End');
   await page.keyboard.type(' And while speaking.');

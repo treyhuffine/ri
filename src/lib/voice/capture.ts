@@ -18,13 +18,15 @@ export interface Capture {
   cancel: () => void;
 }
 
+/** Past this, a recording asks for it again in its own way. */
+const LOAD_MS = 10_000;
 let code: Promise<string> | undefined;
 /**
  * Gets the audio thread's code ahead of time, and keeps it. Otherwise a slow
  * connection would hold up the recording of someone who's already speaking.
  */
 export function loadCapture(): Promise<string> {
-  return code ??= fetch(WORKLET).then(async (answer) => {
+  return code ??= fetch(WORKLET, { signal: AbortSignal.timeout(LOAD_MS) }).then(async (answer) => {
     if (!answer.ok) throw new Error(`The recorder couldn’t be loaded (${answer.status}).`);
     return URL.createObjectURL(await answer.blob());
   }).catch((error) => { code = undefined; throw error; });
@@ -60,7 +62,7 @@ export async function startCapture({ signal, onSound, onLost }: { signal: AbortS
     // Whatever happens before the recording starts, nobody is left with an open microphone:
     // canceling while the browser is asking, or the audio thread failing to load.
     asked.then((mic) => { if (over) mic.getTracks().forEach((track) => track.stop()); else stream = mic; }, () => {});
-    const [mic] = await Promise.all([asked, loadCapture().catch(() => WORKLET).then((from) => context.audioWorklet.addModule(from))]);
+    const [mic] = await Promise.all([asked, loadCapture().then((from) => context.audioWorklet.addModule(from)).catch(() => context.audioWorklet.addModule(WORKLET))]);
     signal.throwIfAborted();
     let finished: () => void;
     const allSent = new Promise<void>((resolve) => { finished = resolve; });

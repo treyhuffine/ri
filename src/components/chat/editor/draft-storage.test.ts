@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { draftStorageAction } from './draft-storage';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { addToChatDraft, DRAFT_STORAGE_PREFIX, draftStorageAction, restoreChatDraft, saveChatDraft } from './draft-storage';
 
 describe('draftStorageAction', () => {
   // The regression this whole module exists for: a freshly-mounted editor
@@ -31,5 +31,37 @@ describe('draftStorageAction', () => {
     expect(
       draftStorageAction({ isEmpty: false, hydrated: true }),
     ).toBe('save');
+  });
+});
+
+describe('addToChatDraft', () => {
+  const store = new Map<string, string>();
+  const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value); }, removeItem: (key: string) => { store.delete(key); } };
+  const team = { homeId: 'team', viewerId: 'viewer' };
+  afterEach(() => { store.clear(); vi.unstubAllGlobals(); });
+  const text = (...words: string[]) => ({ type: 'paragraph', content: words.map((word) => ({ type: 'text', text: word })) });
+
+  it('goes after what’s there, or starts a draft', () => {
+    vi.stubGlobal('window', { localStorage: storage });
+    expect(addToChatDraft('one', 'first words', null, true)).toBe(true);
+    expect(restoreChatDraft(storage, 'exec:one', null, true)).toEqual({ type: 'doc', content: [text('first words')] });
+    addToChatDraft('one', 'and more', null, true);
+    expect(restoreChatDraft(storage, 'exec:one', null, true)).toEqual({ type: 'doc', content: [text('first words', ' and more')] });
+    // After a list, on a line of its own. After an empty line, in it.
+    const list = { type: 'bulletList', content: [] };
+    saveChatDraft('two', { type: 'doc', content: [list] }, null);
+    addToChatDraft('two', 'below', null, true);
+    expect(restoreChatDraft(storage, 'exec:two', null, true)).toEqual({ type: 'doc', content: [list, text('below')] });
+    saveChatDraft('three', { type: 'doc', content: [{ type: 'paragraph' }] }, null);
+    addToChatDraft('three', 'in it', null, true);
+    expect(restoreChatDraft(storage, 'exec:three', null, true)).toEqual({ type: 'doc', content: [text('in it')] });
+  });
+
+  it('stays with whoever said it, and says when it couldn’t be saved', () => {
+    vi.stubGlobal('window', { localStorage: storage });
+    addToChatDraft('one', 'for the team', team, false);
+    expect([...store.keys()]).toEqual([`${DRAFT_STORAGE_PREFIX}team:viewer:exec:one`]);
+    vi.stubGlobal('window', { localStorage: { ...storage, setItem: () => { throw new Error('full'); } } });
+    expect(addToChatDraft('one', 'lost?', null, true)).toBe(false);
   });
 });

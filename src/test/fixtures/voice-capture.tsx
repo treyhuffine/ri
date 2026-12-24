@@ -86,7 +86,8 @@ class FakeRecognition {
   onend: (() => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   constructor() { recognitions.push(this); }
-  start() { results.length = 0; window.voiceFixture.recognitions += 1; }
+  onstart: (() => void) | null = null;
+  start() { results.length = 0; window.voiceFixture.recognitions += 1; setTimeout(() => this.onstart?.()); }
   stop() { /* The browser finishes on its own time: the test calls end(). */ }
   abort() { window.voiceFixture.aborted += 1; this.onerror?.({ error: 'aborted' }); this.onend?.(); }
 }

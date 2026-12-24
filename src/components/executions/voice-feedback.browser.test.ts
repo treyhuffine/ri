@@ -338,11 +338,11 @@ describe('chat composer', () => {
         const idle = await box(card);
         await page.getByRole('button', { name: 'Voice input', exact: true }).click();
         await page.getByRole('button', { name: 'Stop recording', exact: true }).waitFor();
+        // Browser speech has no waveform to draw, so it says it's listening.
+        await card.getByRole('status').filter({ hasText: 'Listening…' }).waitFor();
         await check();
         const listening = await box(card);
         expect(listening).toEqual(idle);
-        // Browser speech has no waveform to draw, so it says it's listening.
-        expect(await card.getByRole('status').filter({ hasText: 'Listening…' }).isVisible()).toBe(true);
         // The composer sits on the screen's bottom edge in the app, so the
         // status line under it has to keep its height too.
         const block = card.locator('xpath=..');

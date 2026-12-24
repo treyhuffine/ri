@@ -23,7 +23,7 @@ beforeEach(() => {
   recognizer = make();
   health.mockClear();
 });
-afterEach(() => { recognizer.stop(); fs.rmSync(root, { recursive: true, force: true }); });
+afterEach(() => { vi.restoreAllMocks(); recognizer.stop(); fs.rmSync(root, { recursive: true, force: true }); });
 
 function listen(model: typeof LIVE | typeof OTHER = LIVE, vocabulary: string[] = []) {
   const texts: string[] = [];
@@ -149,16 +149,43 @@ describe('live dictation', () => {
   it('takes small steps only once this computer has shown it’s fast enough', async () => {
     await speak();
     fake.behave({ pace: 200 });
-    await recognizer.transcribe(LIVE, seconds(1, 2));
+    await recognizer.transcribe(LIVE, seconds(1, 2, 3, 4, 5));
     await speak();
     fake.behave({ pace: 0 });
-    await recognizer.transcribe(LIVE, seconds(1, 2));
+    await recognizer.transcribe(LIVE, seconds(1, 2, 3, 4, 5));
     await speak();
     expect(opened()).toEqual(['open 3120', 'open 3120', 'open 1040']);
   });
 
+  it('starts with the smallest steps on a graphics chip', async () => {
+    fake.behave({ gpu: true });
+    await speak();
+    expect(opened()).toEqual(['open 560']);
+  });
+
+  it('doesn’t judge this computer for long by a moment it was busy', async () => {
+    const goneOver = async () => {
+      const before = fake.log().length;
+      const { dictation } = listen();
+      dictation.push(seconds(1, 2, 3, 4, 5));
+      await dictation.finish();
+      return fake.log().slice(before).includes('run 5');
+    };
+    fake.behave({ pace: 400 });
+    await recognizer.transcribe(LIVE, seconds(1, 2, 3, 4, 5));
+    fake.behave({ pace: 0 });
+    // Going over it again would take two seconds, by what's known. That's what would show it wrong.
+    await expect(goneOver()).resolves.toBe(false);
+    const now = Date.now;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + 11 * 60_000);
+    await expect(goneOver()).resolves.toBe(true);
+    clock.mockRestore();
+    // And now it's known to be fast.
+    await expect(goneOver()).resolves.toBe(true);
+  }, 15_000);
+
   it('takes wide steps after falling behind with small ones', async () => {
-    await recognizer.transcribe(LIVE, seconds(1, 2));
+    await recognizer.transcribe(LIVE, seconds(1, 2, 3, 4, 5));
     await tooFast();
     await expect(speak()).resolves.toEqual([true]);
     expect(opened()).toEqual(['open 1040', 'open 3120']);

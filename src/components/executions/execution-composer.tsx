@@ -6,7 +6,7 @@ import { MenuAction } from '@/components/system/menu-action';
 import { IconButton } from '@/components/system/icon-button';
 import { ComposerControls } from './composer-controls';
 import { ChipButton } from '@/components/system/chip-button';
-import { useHomeStorageScope } from '@/components/home/home-context';
+import { useHomeDocumentScope, useHomeStorageScope, useOptionalHomeContext } from '@/components/home/home-context';
 
 import {
   type ReactNode,
@@ -24,6 +24,7 @@ import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import { LiveWaveform } from '@/components/ui/live-waveform';
+import { addToChatDraft } from '@/components/chat/editor/draft-storage';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { useConversationAudience } from '@/hooks/use-conversation-audience';
 import { useTouchFirst } from '@/hooks/use-touch-first';
@@ -381,7 +382,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const storageScope = useHomeStorageScope();
     const { data: userState } = useUserState();
     const updateUserState = useUpdateUserState();
-    const voice = useVoiceInput(undefined, sessionId || undefined);
+    const homeScope = useHomeDocumentScope();
+    const personalDrafts = useOptionalHomeContext()?.capabilities.privatePlanning ?? !homeScope;
+    const voice = useVoiceInput(undefined, sessionId || undefined, (chat, text) => addToChatDraft(chat, text, homeScope, personalDrafts));
     const clearVoiceError = voice.clearError;
     const autoSend = userState?.voiceAutoSend ?? true;
     const updateSession = useUpdateSession();

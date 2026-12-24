@@ -118,6 +118,7 @@ async function main() {
     const errors = wordErrorRate(SPOKEN, first.text);
     assert(errors <= WORST, `${(errors * 100).toFixed(1)}% of the words were wrong: ${first.text}`);
     for (const [index, now] of first.texts.entries()) if (index) assert(now.text.startsWith(first.texts[index - 1].text), 'Live text only ever grows');
+    assert(first.spoken, 'No words came while it was still listening');
     report.live = { keptUp: first.live, firstWordsMs: Math.round(first.texts[0]?.at ?? -1), wordsBeforeStop: first.spoken?.text.split(' ').length ?? 0, finishMs: first.finishMs, wordErrors: +(errors * 100).toFixed(1), memoryMb: memoryMb(helper()!) };
 
     // Crash it for real, halfway through a recording. Nothing said is lost.

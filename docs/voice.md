@@ -92,9 +92,10 @@ comes from the recording instead. That happens when
 Live text is read in steps, each with some sound before and after it. Small
 steps show words sooner. Wide ones take under a third of the computing. The
 recognizer takes the smallest step that this computer, by its last measured
-speed, can manage in 70% of its time, and a wide one until it has measured
-that. If it falls behind anyway, the next recordings take the wide step, and
-after that no live words, for an hour. It may only have been busy.
+speed, can manage in 70% of its time. Until it has measured that, it starts
+small on a graphics chip and wide on a processor. If it falls behind anyway, the next recordings take the wide step, and
+after that no live words, for an hour. It may only have been busy, so a slow
+measurement is dropped after ten minutes too.
 
 A second person speaking at the same time isn't live. Their text comes when
 they stop, and the first person gives up live words for it if it has to.
@@ -123,10 +124,12 @@ file still uploading, the message goes once that's done, unless the person
 goes back to the box or the upload fails.
 
 A box moves between chats, and closes with its view. That ends a recording
-still going. One that's finished stays with the chat it was said in
-(`kept` in `use-voice-input.ts`): coming back shows its words, or why it
-failed and the offer to try again. It's never sent by itself after that, and
-it goes with the page. Quick Capture works the same way when it's closed.
+still going. One that's finished stays with the chat it was said in (`kept` in
+`use-voice-input.ts`), and its words go at the end of that chat's saved draft
+when they come. Coming back sooner takes up the same attempt, never a new one.
+If it failed, coming back shows why and offers to try again. It's never sent
+by itself after that. Until it's text it goes with the page, so leaving the
+page asks first. Hiding the window doesn't. Quick Capture keeps its own.
 
 **Files** (`decoder.ts`, `assets/audio-decoder/`). FFmpeg's audio parts, built
 to one WebAssembly file that runs everywhere Node does, in a process of its

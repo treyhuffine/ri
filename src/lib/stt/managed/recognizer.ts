@@ -36,6 +36,10 @@ const WINDOWS = {
 };
 /** The most of its time a computer may be expected to spend on live text. */
 const SPARE = 0.7;
+/** How long a slow measurement counts. This computer may only have been busy. A fast one can't be a fluke. */
+const SPEED_MS = 10 * 60_000;
+/** Shorter sound takes longer for each second of it, so it says little about longer sound. */
+const MEASURED_MS = 5_000;
 /** How long a window this computer fell behind with isn't tried again. It may only have been busy. */
 const FELL_BEHIND_MS = 60 * 60_000;
 /** The most audio handed over in one step, so catching up never holds the engine for long. */
@@ -194,7 +198,7 @@ export class Recognizer {
   /** The windows, counted from the smallest, that this computer fell behind with. */
   private readonly behind = new Map<SpeechModelId, { windows: number; at: number }>();
   /** Time to transcribe a second of audio, as measured here. */
-  private readonly speed = new Map<SpeechModelId, number>();
+  private readonly speed = new Map<SpeechModelId, { perSecond: number; at: number }>();
 
   private readonly stepTimeout: number;
 
@@ -397,7 +401,7 @@ export class Recognizer {
       // Reading a stretch again can fail without losing the rest.
       const unlessOver = (error: unknown) => { if (error instanceof EngineStopped || job.abort.signal.aborted) throw error; return []; };
       const reply = await read(pcm);
-      if (audioMs >= 2_000) this.speed.set(job.model, (reply.ms / audioMs) * 1000);
+      if (audioMs >= MEASURED_MS) this.speed.set(job.model, { perSecond: (reply.ms / audioMs) * 1000, at: Date.now() });
       const text = reply.words
         ? (await readWithoutGaps(pcm, reply.words, (sound) => read(sound).then((again) => again.words ?? [], unlessOver))).map((word) => word.text).join('')
         : reply.text;
@@ -421,7 +425,12 @@ export class Recognizer {
     const behind = this.behind.get(model);
     return behind && Date.now() - behind.at < FELL_BEHIND_MS ? behind.windows : 0;
   }
-  private perSecond(model: SpeechModelId): number { return this.speed.get(model) ?? (this.ready?.gpu ? 30 : 120); }
+  /** Milliseconds to read a second of sound. */
+  private perSecond(model: SpeechModelId): number {
+    const usual = this.ready?.gpu ? 30 : 120;
+    const speed = this.speed.get(model);
+    return speed && (speed.perSecond <= usual || Date.now() - speed.at < SPEED_MS) ? speed.perSecond : usual;
+  }
 
   private async compute<Op extends keyof EngineRequests>(model: SpeechModelId, op: Op, input: EngineRequests[Op], deadlineMs: number, signal?: AbortSignal): Promise<EngineReply> {
     await this.use(model);
