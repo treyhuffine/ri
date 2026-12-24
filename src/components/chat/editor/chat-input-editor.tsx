@@ -64,7 +64,7 @@ import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import type { Attachment } from '@/db/types';
 import { cancelDictation, DictationExtension, finishDictation, showDictation, startDictation } from './dictation';
 import { FileChipNode, FILE_CHIP_NAME, type FileChipAttrs } from './file-chip-node';
-import { fileChipCount, hasPendingFileChip, type ProseMirrorJSONNode } from './pending-uploads';
+import { fileChipCount, hasPendingFileChip, withoutPendingFiles, type ProseMirrorJSONNode } from './pending-uploads';
 import {
   draftStorageAction,
   scopedDraftKey, draftIdentity, encodeChatDraft, restoreChatDraft,
@@ -609,13 +609,14 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     const hydratedKeysRef = useRef<Set<string>>(new Set());
 
     const editorHasPendingChip = useCallback((ed: Editor): boolean => {
-      // A pending chip serializes as a spinner with no fileName —
-      // restoring it would strand the user with a stuck placeholder, and
-      // sending would silently drop the file. Drafts skip while pending;
-      // the composer disables Send while pending. Shared pure helper so
-      // the same predicate is unit-tested in `pending-uploads.test.ts`.
+      // A pending chip serializes as a spinner with no fileName, so
+      // sending would silently drop the file. The composer disables Send
+      // while pending. Shared pure helper so the same predicate is
+      // unit-tested in `pending-uploads.test.ts`.
       return hasPendingFileChip(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME);
     }, []);
+    /** What to keep of the draft, or null when that's nothing. */
+    const draftDoc = useCallback((ed: Editor) => ed.isEmpty ? null : withoutPendingFiles(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME), []);
 
     // Handle one recall keypress. Returns true when it swapped the doc
     // (consuming the key), false to let the arrow move the caret normally.
@@ -704,23 +705,20 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           }
           return;
         }
-        const action = draftStorageAction({
-          isEmpty: ed.isEmpty,
-          hasPendingChip: editorHasPendingChip(ed),
-          hydrated: hydratedKeysRef.current.has(key),
-        });
+        const doc = draftDoc(ed);
+        const action = draftStorageAction({ isEmpty: !doc, hydrated: hydratedKeysRef.current.has(key) });
         if (action === 'skip') return;
         try {
           if (action === 'remove') {
             window.localStorage.removeItem(storageKey);
           } else {
-            window.localStorage.setItem(storageKey, encodeChatDraft(key, ed.getJSON()));
+            window.localStorage.setItem(storageKey, encodeChatDraft(key, doc));
           }
         } catch {
           // Quota exceeded / storage disabled / SSR — drop silently.
         }
       },
-      [editorHasPendingChip],
+      [draftDoc],
     );
 
     const triggerDraftSave = useCallback(() => {
@@ -732,11 +730,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       // the draft. The pre-navigation draft is already stashed and is what
       // `writeDraftSync` flushes on a mid-recall key switch / unmount.
       if (historyIndexRef.current !== null) return;
-      const action = draftStorageAction({
-        isEmpty: ed.isEmpty,
-        hasPendingChip: editorHasPendingChip(ed),
-        hydrated: hydratedKeysRef.current.has(key),
-      });
+      const action = draftStorageAction({ isEmpty: !draftDoc(ed), hydrated: hydratedKeysRef.current.has(key) });
       // Pre-hydration empty `onUpdate` (the populate-time race) → leave
       // storage untouched so the restore effect can still read the draft.
       if (action === 'skip') return;
@@ -768,7 +762,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         if (!liveKey) return;
         writeDraftSync(liveKey);
       }, DRAFT_SAVE_DEBOUNCE_MS);
-    }, [writeDraftSync, editorHasPendingChip]);
+    }, [writeDraftSync, draftDoc]);
 
     /**
      * Core upload path. Inserts a pending placeholder chip with a
@@ -1041,12 +1035,12 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       if (!key) return ed.isEmpty;
       if (!hydratedKeysRef.current.has(key)) return false;
       writeDraftSync(key);
-      const doc = historyIndexRef.current !== null ? historyStashRef.current?.doc : ed.isEmpty ? undefined : ed.getJSON();
+      const doc = historyIndexRef.current !== null ? historyStashRef.current?.doc : draftDoc(ed);
       try {
         const retained = window.localStorage.getItem(`${DRAFT_STORAGE_PREFIX}${key}`);
         return doc ? retained === encodeChatDraft(key, doc) : retained === null;
       } catch { return false; }
-    }), [writeDraftSync, editorHasPendingChip]);
+    }), [writeDraftSync, draftDoc, editorHasPendingChip]);
 
     // Final flush on unmount so a debounced save in flight isn't lost
     // when the editor tears down (page nav, parent unmount).

@@ -118,6 +118,11 @@ const LAST_MINUTE_MS = RECORDING_LIMIT_MS - 60_000;
 const PREPARE_EVERY_MS = 60_000;
 let preparedAt = 0;
 
+/** A finished recording that isn't text yet. `problem`: why not, once it's been tried. */
+interface Kept { again: (signal: AbortSignal) => Promise<string>; recording: Recording | null; problem: string | null }
+/** The ones said in chats that aren't on screen. Like any recording, they live as long as the page. */
+const kept = new Map<string, Kept>();
+
 /** Why a recording couldn't be transcribed, for the person. */
 const problemText = (problem: unknown) => problem instanceof TypeError ? 'Ri couldn’t be reached.' : apiErrorText(problem);
 
@@ -132,7 +137,8 @@ async function uploadRecording(sound: Blob, name: string, voiceModel: string, si
   return answer.text ?? '';
 }
 
-export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn {
+/** `chat`: whose box this is. A finished recording stays with its chat until it's text. */
+export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVoiceInputReturn {
   const serverSpeech = usePersonalServices();
   const queryClient = useQueryClient();
   const { data: userState } = useUserState();
@@ -165,7 +171,9 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
   const [liveText, setLiveText] = useState('');
   const [live, setLive] = useState<boolean | null>(null);
   const [nearLimit, setNearLimit] = useState(false);
-  const [failed, setFailed] = useState<string | null>(null);
+  const [failed, showFailed] = useState<string | null>(null);
+  const failedRef = useRef<string | null>(null);
+  const setFailed = useCallback((problem: string | null) => { failedRef.current = problem; showFailed(problem); }, []);
   const isSupported = captureMode !== null;
 
   const captureRef = useRef<Pick<Capture, 'stop' | 'cancel'> | null>(null);
@@ -360,6 +368,7 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     setFailed(null);
     const transcription = new AbortController();
     transcriptionRef.current = transcription;
+    retryRef.current = again;
     try {
       const text = await work(transcription.signal);
       if (!current()) return;
@@ -371,14 +380,13 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
       setVoiceStatus('idle');
     } catch (problem) {
       if (!current()) return;
-      retryRef.current = again;
       setFailed(problemText(problem));
       setVoiceStatus('failed');
     } finally {
       if (transcriptionRef.current === transcription) transcriptionRef.current = null;
       if (current()) setLiveText('');
     }
-  }, [setVoiceStatus]);
+  }, [setVoiceStatus, setFailed]);
 
   const retryRecording = useCallback(() => {
     const again = retryRef.current;
@@ -457,11 +465,12 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
       watchLimit(() => void finishLive(`That’s ${MAX_RECORDING_SECONDS / 60} minutes, the longest a recording can be. Start another to say more.`));
     } catch (problem) {
       if (!current()) return;
+      captureRef.current?.cancel();
       captureRef.current = null;
       setVoiceStatus('idle');
       setError(microphoneProblem(problem));
     }
-  }, [getStatus, setVoiceStatus, finishLive, watchLimit, unwatchLimit]);
+  }, [getStatus, setVoiceStatus, setFailed, finishLive, watchLimit, unwatchLimit]);
 
   // ─── Groq, or a speech service of their own: record, then send it ──
   const startServerTranscription = useCallback(async () => {
@@ -559,15 +568,16 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
   // newer recording or change its lifecycle state.
   // Handles both server-side (MediaRecorder) and Web Speech paths.
   const cancelRecording = useCallback(() => {
-    const s = getStatus();
-    if (s === 'idle') return;
+    // What it said was about something that's over.
+    setError(null);
+    if (getStatus() === 'idle') return;
     discardCapture();
     setStream(null);
     setLiveText('');
     setNearLimit(false);
     setFailed(null);
     setVoiceStatus('idle');
-  }, [discardCapture, setVoiceStatus, getStatus]);
+  }, [discardCapture, setVoiceStatus, setFailed, getStatus]);
 
   // ─── Web Speech API fallback ─────────────────────────────
 
@@ -599,34 +609,35 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
       }
     };
 
-    // Ends after Stop, or on its own after a long silence. Either way the
-    // words so far are the transcript, but the browser giving up on a pause
-    // isn't the person being done.
-    recognition.onend = () => {
-      if (!current()) return;
+    // Ends after Stop, on its own after a long silence, or with a problem.
+    // Any way, the words so far are the transcript, but only Stop means the
+    // person is done.
+    const end = (problem?: string) => {
+      recognition.onresult = null;
+      recognition.onend = null;
+      recognition.onerror = null;
       recognitionRef.current = null;
       const text = webResultsRef.current.filter(Boolean).join(' ');
       webResultsRef.current = [];
-      const complete = getStatus() === 'stopping';
+      const complete = !problem && getStatus() === 'stopping';
       setTranscriptComplete(complete);
       if (text) setTranscript(prev => prev ? `${prev} ${text}` : text);
-      if (text && !complete) setError('Your browser stopped listening. What you said until then is here.');
+      if (text && !complete) setError(`${problem ?? 'Your browser stopped listening.'} What you said until then is here.`);
+      else if (problem) setError(problem);
       setVoiceStatus('idle');
     };
+    recognition.onend = () => { if (current()) end(); };
 
     recognition.onerror = (event: Event) => {
       if (!current()) return;
       // abort() fires an 'aborted' error — that's intentional cancel, not a real error
-      if ((event as Event & { error?: string }).error === 'aborted') return;
+      const code = (event as Event & { error?: string }).error;
+      if (code === 'aborted') return;
       console.error('[Voice] Web Speech error:', event);
-      // A failed recognition publishes nothing: its end event follows the error.
-      recognition.onresult = null;
-      recognition.onend = null;
-      recognition.onerror = null;
-      webResultsRef.current = [];
-      setError('Speech recognition error');
-      setVoiceStatus('idle');
-      recognitionRef.current = null;
+      end(code === 'not-allowed' || code === 'service-not-allowed' ? microphoneProblem(new DOMException('', 'NotAllowedError'))
+        : code === 'no-speech' ? 'No words were heard. Check your microphone and try again.'
+        : code === 'network' ? 'Your browser couldn’t reach its speech service.'
+        : 'Your browser’s speech recognition stopped working.');
     };
 
     recognitionRef.current = recognition;
@@ -686,9 +697,34 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
   const clearTranscript = useCallback(() => setTranscript(''), []);
   const clearError = useCallback(() => setError(null), []);
 
+  useEffect(() => { mountedRef.current = true; }, []);
+  // A box moves from chat to chat, and closes with the view it's in. That ends
+  // what's being said. What was already finished waits for its chat to come
+  // back, and is read before it's sent. Declared before the cleanup below, so
+  // it goes first when the box closes.
+  useEffect(() => {
+    const waiting = chat && kept.get(chat);
+    if (waiting) {
+      kept.delete(chat);
+      recordingRef.current = waiting.recording;
+      retryRef.current = waiting.again;
+      if (waiting.problem) { setFailed(waiting.problem); setVoiceStatus('failed'); }
+      else void transcribe(waiting.again, waiting.again, false);
+      retainActiveInput(kept, kept.size > 0);
+    }
+    return () => {
+      const again = retryRef.current;
+      if (chat && again && ['transcribing', 'failed'].includes(getStatus())) {
+        kept.set(chat, { again, recording: recordingRef.current, problem: failedRef.current });
+        recordingRef.current = null; // So it isn't dropped with the rest.
+        retainActiveInput(kept, true);
+      }
+      cancelRecording();
+    };
+  }, [chat, cancelRecording, getStatus, setFailed, setVoiceStatus, transcribe]);
+
   // Cleanup on unmount
   useEffect(() => {
-    mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       discardCapture();

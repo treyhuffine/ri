@@ -88,16 +88,16 @@ export function restoreChatDraft(storage: Pick<Storage, 'getItem' | 'setItem' | 
  *
  * - not hydrated         → 'skip'   (don't touch storage while populating)
  * - hydrated + empty      → 'remove' (user cleared it / message was sent)
- * - chip still uploading  → 'skip'   (a restored spinner would be stuck)
  * - otherwise             → 'save'
+ *
+ * What's saved leaves out files still on their way up (`draftDoc`): a
+ * restored spinner would be stuck, and the words around it still matter.
  */
 export function draftStorageAction(state: {
   isEmpty: boolean;
-  hasPendingChip: boolean;
   hydrated: boolean;
 }): DraftStorageAction {
   if (!state.hydrated) return 'skip';
   if (state.isEmpty) return 'remove';
-  if (state.hasPendingChip) return 'skip';
   return 'save';
 }

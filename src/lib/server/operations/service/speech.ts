@@ -10,7 +10,7 @@ import { z as rpcZ } from 'zod/v4';
 const command = z.discriminatedUnion('action', [
   // Without a model: install the one with the most languages, or remove them all.
   z.object({ action: z.enum(['install', 'uninstall']), model: z.enum(SPEECH_MODEL_IDS).optional() }).strict(),
-  z.object({ action: z.literal('cancel') }).strict(),
+  z.object({ action: z.enum(['cancel', 'remove-old']) }).strict(),
   z.object({
     action: z.literal('configure'), enabled: z.boolean().optional(), cloudFallback: z.boolean().optional(),
     spellings: z.array(z.object({ word: z.string().trim().min(1).max(50), heardAs: z.array(z.string().trim().min(1).max(50)).max(8).default([]) }).strict()).max(MAX_SPELLINGS).optional(),
@@ -27,6 +27,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
     const manager = managedSpeech();
     if (value.action === 'install') return reply(manager.install(value.model ?? DEFAULT_VOICE_MODEL));
     if (value.action === 'cancel') return reply(await manager.cancel());
+    if (value.action === 'remove-old') return reply(await manager.removeOld());
     if (value.action === 'uninstall') return reply(await manager.uninstall(value.model));
     if (value.action === 'configure') {
       const { enabled, cloudFallback, spellings } = value;

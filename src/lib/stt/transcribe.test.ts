@@ -61,12 +61,15 @@ it('says which models are here, and why local speech can’t be used', async () 
   await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: false, managedModels: [], reason: expect.stringContaining('Download a model') } });
 });
 
-it('goes on with the other model when one can’t be started', async () => {
-  mock.preferences = { enabled: true, cloudFallback: true };
-  const status = has(ENGLISH, V3); status.models[1].error = 'It’s damaged.'; mock.status = status;
+it('goes on with the model that works, but never puts English in for the one that knows other languages', async () => {
+  mock.preferences.enabled = true;
+  const broken = (at: number) => { const status = has(ENGLISH, V3); status.models[at].error = 'It’s damaged.'; return status; };
+  mock.status = broken(0);
   const { getProviderStatus, pickProvider } = await import('./transcribe');
-  await expect(pickProvider()).resolves.toBe(ENGLISH);
-  await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: true, modelProblems: { [V3]: 'It’s damaged.' } } });
+  await expect(pickProvider()).resolves.toBe(V3);
+  await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: true, modelProblems: { [ENGLISH]: 'It’s damaged.' } } });
+  mock.status = broken(1);
+  await expect(pickProvider()).rejects.toThrow('It’s damaged.');
 });
 
 it('says a new model is needed, wherever the sound came from', async () => {

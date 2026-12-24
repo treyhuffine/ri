@@ -59,7 +59,7 @@ export function ManagedSpeechSettings({ selected, onSelect }: { selected: string
         <span className="min-w-0 flex-1 basis-60">{data.needsNewModel
           ? 'Ri has a new speech engine that shows words as you speak, and your model was made for the old one. Download one below to go on speaking. The old one is removed once the new one is in place.'
           : 'A model for the speech engine Ri used before is still here, and nothing uses it.'}</span>
-        <Button disabled={busy || downloading} onClick={() => void action({ action: 'uninstall' })} variant="secondary" size="sm">Remove the old model</Button>
+        <Button disabled={busy || downloading} onClick={() => void action({ action: 'remove-old' })} variant="secondary" size="sm">Remove the old model</Button>
       </Callout>}
       {!data.helperAvailable && <p className="text-xs text-muted-foreground">{data.unavailable ?? 'This build does not include the local speech engine.'} You can use your own speech service, set up under Runtime setup, or let Groq transcribe below.</p>}
       {data.helperAvailable && <ul className="divide-y divide-border rounded-md border border-border">

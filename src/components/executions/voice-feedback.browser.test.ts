@@ -167,7 +167,7 @@ describe('chat composer', () => {
     } finally { await close(); }
   });
 
-  it('publishes nothing from browser speech canceled after Stop, or after an error', async () => {
+  it('publishes nothing from browser speech canceled after Stop, and what it heard before an error', async () => {
     const { page, close } = await open({ model: BROWSER, autoSend: false });
     try {
       await page.getByRole('button', { name: 'Voice input', exact: true }).click();
@@ -183,8 +183,8 @@ describe('chat composer', () => {
       await page.getByRole('button', { name: 'Voice input', exact: true }).click();
       await page.evaluate(() => window.voiceFixture.say(0, 'half a'));
       await page.evaluate(() => window.voiceFixture.fail('network'));
-      await page.getByRole('alert').filter({ hasText: 'Speech recognition error' }).waitFor();
-      expect(await draft(page)).toBe('');
+      await page.getByText('Your browser couldn’t reach its speech service. What you said until then is here.').waitFor();
+      expect(await draft(page)).toBe('half a');
       expect(await sent(page)).toEqual([]);
     } finally { await close(); }
   });
@@ -204,6 +204,31 @@ describe('chat composer', () => {
       await page.getByRole('button', { name: 'Send message' }).click();
       await expect.poll(() => sent(page)).toHaveLength(1);
       await reason.waitFor({ state: 'detached' });
+    } finally { await close(); }
+  });
+
+  it('keeps a recording that failed with its chat, and says so without still saying Transcribing…', async () => {
+    const { page, held, close } = await open({ model: PARAKEET, autoSend: false });
+    const failed = page.locator('[data-voice-failed]');
+    try {
+      await editor(page).click();
+      await page.keyboard.type('Note:');
+      await page.getByRole('button', { name: 'Voice input', exact: true }).click();
+      await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+      await expect.poll(() => held.length).toBe(1);
+      await held[0]!.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Speech recognition is busy."}' });
+      await failed.waitFor();
+      expect(await draft(page)).toBe('Note:');
+
+      await page.evaluate(() => window.voiceFixture.chat('another'));
+      await failed.waitFor({ state: 'detached' });
+      expect(await draft(page)).toBe('');
+      await page.evaluate(() => window.voiceFixture.chat('chat-voice'));
+      await failed.getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(() => draft(page)).toBe('Note: Transcribing…');
+      await expect.poll(() => held.length).toBe(2);
+      await answer(held[1]!, 'water the ferns');
+      await expect.poll(() => draft(page)).toBe('Note: water the ferns');
     } finally { await close(); }
   });
 
@@ -262,6 +287,18 @@ describe('chat composer', () => {
       expect((await sent(page))[0]!.text).toContain('[[file:0190.png]]');
       await page.waitForTimeout(300);
       expect(await sent(page)).toHaveLength(1);
+    } finally { await close(); }
+  });
+
+  it('still has the words when the person changes chats before the photo is up', async () => {
+    const { page, held, close } = await open({ model: PARAKEET });
+    try {
+      await speakOverUpload(page, held);
+      await page.evaluate(() => window.voiceFixture.chat('another'));
+      await expect.poll(() => draft(page)).toBe('');
+      await page.evaluate(() => window.voiceFixture.chat('chat-voice'));
+      await expect.poll(() => draft(page)).toBe('file this receipt');
+      expect(await sent(page)).toEqual([]);
     } finally { await close(); }
   });
 
@@ -406,11 +443,33 @@ describe('Quick Capture', () => {
       await failed.waitFor();
       await page.keyboard.press('Escape');
       await failed.waitFor({ state: 'detached' });
-      await page.getByRole('button', { name: 'Open capture' }).click();
+      await page.evaluate(() => window.voiceFixture.capture(true));
       await failed.getByRole('button', { name: 'Try again' }).click();
       await expect.poll(() => held.length).toBe(2);
+      // Closed again while it's on its way: the words are there when it's next open.
+      await page.keyboard.press('Escape');
+      await text(page).waitFor({ state: 'detached' });
       await answer(held[1]!, 'the gate code is on the fridge');
+      await page.waitForTimeout(200);
+      await page.evaluate(() => window.voiceFixture.capture(true));
       await expect.poll(() => text(page).inputValue()).toBe('the gate code is on the fridge');
+    } finally { await close(); }
+  });
+
+  it('turns the microphone off however it’s closed', async () => {
+    const { page, close } = await open({ surface: 'capture', model: PARAKEET });
+    const microphones = () => page.evaluate(() => window.voiceFixture.microphones());
+    try {
+      await ready(page);
+      for (const shut of [() => page.keyboard.press('Escape'), () => page.evaluate(() => window.voiceFixture.capture(false))]) {
+        await page.getByRole('button', { name: 'Voice capture' }).click();
+        await expect.poll(microphones).toBe(1);
+        await shut();
+        await expect.poll(microphones).toBe(0);
+        await page.evaluate(() => window.voiceFixture.capture(true));
+        await ready(page);
+        expect(await panel(page).count()).toBe(0);
+      }
     } finally { await close(); }
   });
 });

@@ -22,6 +22,12 @@ declare global {
       sent: { text: string; viaVoice?: boolean }[];
       recognitions: number;
       aborted: number;
+      /** How many microphones are on. */
+      microphones(): number;
+      /** Opens or closes Quick Capture from outside it, as its shortcut does. */
+      capture(open: boolean): void;
+      /** Moves the message box to another chat. */
+      chat(id: string): void;
       /** Deliver final results to the running recognition, from `index`. */
       say(index: number, ...texts: string[]): void;
       /** The browser ends recognition (after Stop, or on its own). */
@@ -52,6 +58,7 @@ class FakeRecorder {
   }
 }
 Object.assign(window, { MediaRecorder: FakeRecorder });
+const tracks: MediaStreamTrack[] = [];
 Object.defineProperty(navigator, 'mediaDevices', {
   configurable: true,
   value: {
@@ -61,6 +68,7 @@ Object.defineProperty(navigator, 'mediaDevices', {
       const out = audio.createMediaStreamDestination();
       tone.connect(out);
       tone.start();
+      tracks.push(...out.stream.getTracks());
       return out.stream;
     },
   },
@@ -88,6 +96,9 @@ window.voiceFixture = {
   sent: [],
   recognitions: 0,
   aborted: 0,
+  microphones: () => tracks.filter((track) => track.readyState === 'live').length,
+  capture() {},
+  chat() {},
   say(index, ...texts) {
     texts.forEach((transcript, offset) => { results[index + offset] = { 0: { transcript }, isFinal: true, length: 1 }; });
     running()?.onresult?.({ resultIndex: index, results });
@@ -112,7 +123,21 @@ const activity: WorkActivity = {
 
 function Capture() {
   const [open, setOpen] = React.useState(true);
-  return <><button className="fixed top-0 right-0" onClick={() => setOpen(true)}>Open capture</button><QuickCaptureModal open={open} onOpenChange={setOpen} /></>;
+  React.useEffect(() => { window.voiceFixture.capture = setOpen; }, []);
+  return <QuickCaptureModal open={open} onOpenChange={setOpen} />;
+}
+function Composer() {
+  const [chat, setChat] = React.useState('chat-voice');
+  React.useEffect(() => { window.voiceFixture.chat = setChat; }, []);
+  return <ExecutionComposer
+    sessionId={chat}
+    autoFocus={false}
+    permissionMode="auto_all"
+    harness="claude"
+    model="opus"
+    effort="medium"
+    onSend={(text, opts) => { window.voiceFixture.sent.push({ text, viaVoice: opts?.viaVoice }); }}
+  />;
 }
 createRoot(document.getElementById('root')!).render(
   <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}><ArtifactPreviewProvider>
@@ -121,15 +146,7 @@ createRoot(document.getElementById('root')!).render(
       <input aria-label="Elsewhere" className="fixed top-0 left-0" />
       {surface === 'capture'
         ? <Capture />
-        : <ExecutionComposer
-            sessionId="chat-voice"
-            autoFocus={false}
-            permissionMode="auto_all"
-            harness="claude"
-            model="opus"
-            effort="medium"
-            onSend={(text, opts) => { window.voiceFixture.sent.push({ text, viaVoice: opts?.viaVoice }); }}
-          />}
+        : <Composer />}
     </main>
   </ArtifactPreviewProvider></WorkContext></TipProvider></QueryClientProvider>,
 );

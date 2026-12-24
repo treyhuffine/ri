@@ -26,11 +26,11 @@ Tap the microphone and speak. With Parakeet Unified English your words appear in
 
 Tap stop when you're done. You see **Transcribing…** or **Finishing…** until the final words are in. They can differ a little from the preview, because Ri reads the whole recording once more to get them right. To stop and send in one step, press Enter.
 
-**Cancel** stays in the same place the whole time. Tap it while recording or transcribing and nothing you said is kept or sent. Opening another chat cancels too, so your words never land in the wrong one.
+**Cancel** stays in the same place the whole time. Tap it while recording or transcribing and nothing you said is kept or sent. Opening another chat while you speak cancels too, so your words never land in the wrong one. Once you've tapped stop, they wait for you in the chat you said them in.
 
 A recording can be 20 minutes long. Ri warns you in the last minute, then stops and keeps what you said.
 
-With auto-send on, Ri sends everything in the box, what you typed and what you said, once. If a recording ends without you, because the microphone was unplugged or the 20 minutes ran out, your words wait in the box for you to check.
+With auto-send on, Ri sends everything in the box, what you typed and what you said, once. If a recording ends without you, because the microphone was unplugged, your browser stopped listening or the 20 minutes ran out, your words wait in the box for you to check. If a photo or file is still uploading, Ri waits for it and sends everything together.
 
 ## When something goes wrong
 
@@ -42,9 +42,9 @@ If the computer can't keep up while you speak, the preview stops and your words 
 
 Local speech keeps your audio on your computer. Under **Speech on this computer**, click **Download** beside the model you want. There's nothing else to install. You can pause a download and carry on later, and Ri checks the file before using it. Have about 1 GB of disk free for each model.
 
-It works on Macs, Linux and Windows PCs with an Intel or AMD processor. Macs with Apple silicon are fastest, since they use the graphics part of the chip. Others use the processor, so an older computer may show your words only when you stop. The model leaves memory after five quiet minutes.
+It works on Macs, Linux and Windows PCs with an Intel or AMD processor. Macs with Apple silicon are fastest, since they use the graphics part of the chip. Others use the processor, so an older computer may show your words only when you stop, and can take as long as you spoke to write them down. The model leaves memory after five quiet minutes.
 
-If Settings says Ri has a new speech engine, download a model again. The one you have was made for the old engine. Ri removes it once the new one is in place.
+If Settings says Ri has a new speech engine, download a model again. The one you have was made for the old engine. Ri removes it once the new one is in place, or you can remove it there.
 
 **Allow automatic Groq fallback** sends audio to Groq when you haven't chosen a model and local speech can't be used, if you've set a Groq key. A model you picked yourself never switches to another.
 

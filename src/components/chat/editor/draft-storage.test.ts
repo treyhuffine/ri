@@ -8,7 +8,7 @@ describe('draftStorageAction', () => {
   // draft right before reading it back, and a page reload would lose it.
   it('does NOT delete the draft before the editor has hydrated', () => {
     expect(
-      draftStorageAction({ isEmpty: true, hasPendingChip: false, hydrated: false }),
+      draftStorageAction({ isEmpty: true, hydrated: false }),
     ).toBe('skip');
   });
 
@@ -16,36 +16,20 @@ describe('draftStorageAction', () => {
     // Defensive: nothing should touch storage during the populate window,
     // even if some transaction reports content.
     expect(
-      draftStorageAction({ isEmpty: false, hasPendingChip: false, hydrated: false }),
+      draftStorageAction({ isEmpty: false, hydrated: false }),
     ).toBe('skip');
   });
 
   it('removes the draft when a hydrated editor is genuinely empty', () => {
     // User cleared the text, or the message was just sent (clear()).
     expect(
-      draftStorageAction({ isEmpty: true, hasPendingChip: false, hydrated: true }),
+      draftStorageAction({ isEmpty: true, hydrated: true }),
     ).toBe('remove');
   });
 
   it('saves a hydrated editor that has content', () => {
     expect(
-      draftStorageAction({ isEmpty: false, hasPendingChip: false, hydrated: true }),
+      draftStorageAction({ isEmpty: false, hydrated: true }),
     ).toBe('save');
-  });
-
-  it('skips saving while a chip is still uploading', () => {
-    // A pending chip serializes as a spinner with no fileName; restoring
-    // it later would strand the user with a stuck placeholder.
-    expect(
-      draftStorageAction({ isEmpty: false, hasPendingChip: true, hydrated: true }),
-    ).toBe('skip');
-  });
-
-  it('an empty hydrated editor removes even if a (phantom) pending flag is set', () => {
-    // Empty takes precedence — there is no content (pending or otherwise)
-    // worth keeping, so the slot should be cleared.
-    expect(
-      draftStorageAction({ isEmpty: true, hasPendingChip: true, hydrated: true }),
-    ).toBe('remove');
   });
 });

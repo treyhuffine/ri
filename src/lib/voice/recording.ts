@@ -46,7 +46,13 @@ export class Recording {
   private link: 'opening' | 'open' | 'lost' = 'opening';
   private readonly subscription: { unsubscribe: () => void };
   private readonly abort = new AbortController();
-  private readonly done = Promise.withResolvers<string>();
+  /** By hand: browsers from before 2024 have no `Promise.withResolvers`. */
+  private readonly done = (() => {
+    let resolve!: (text: string | Promise<string>) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<string>((ok, no) => { resolve = ok; reject = no; });
+    return { promise, resolve, reject };
+  })();
   private text?: Promise<string>;
 
   constructor(private readonly options: RecordingOptions) {

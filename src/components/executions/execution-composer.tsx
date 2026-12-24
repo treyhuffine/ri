@@ -381,7 +381,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const storageScope = useHomeStorageScope();
     const { data: userState } = useUserState();
     const updateUserState = useUpdateUserState();
-    const voice = useVoiceInput();
+    const voice = useVoiceInput(undefined, sessionId || undefined);
     const clearVoiceError = voice.clearError;
     const autoSend = userState?.voiceAutoSend ?? true;
     const updateSession = useUpdateSession();
@@ -845,7 +845,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     }, [voice.isRecording]);
     // With no words to show yet, their place says they're coming.
     const placeText = voice.liveText || (voice.isTranscribing ? 'Transcribing…' : '');
-    useLayoutEffect(() => { if (voiceActive) editorRef.current?.dictation.show(placeText); }, [voiceActive, placeText]);
+    useLayoutEffect(() => { if (voiceActive || failed) editorRef.current?.dictation.show(voiceActive ? placeText : ''); }, [voiceActive, failed, placeText]);
     useLayoutEffect(() => {
       if (!transcript || voiceActive) return;
       clearTranscript();
@@ -868,8 +868,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const engage = () => { readOnEngage(); setSendWhenUploaded(null); };
     // Canceled, or nothing was heard. After a failure its place is kept for the next try.
     useLayoutEffect(() => { if (!voiceActive && !failed && !transcript) editorRef.current?.dictation.cancel(); }, [voiceActive, failed, transcript]);
-    // This box can move on to another chat. Words spoken for one never land in the next.
-    useEffect(() => cancelRecording, [sessionId, cancelRecording]);
 
     /** Enter ends a recording and sends once its words are in. */
     const handleSubmitKey = (key: SubmitKey) => {

@@ -35,9 +35,12 @@ to use, so the voice procedures refuse a team (`src/lib/voice/router.ts`).
   the same 101 clips. A longer recording keeps its streamed text. It's the
   same model both times, and nothing rewrites the words afterwards except the
   person's own list.
+- **English never stands in for V3.** When V3 can't be used and nothing was
+  chosen, Ri says what's wrong with it, or uses Groq if that's allowed.
 - **Nothing downloads by itself.** The old engine's model files can't be read
   by the new one. A Home that had them is told so in Voice settings
-  (`needsNewModel`), and they're removed once a new model is in place.
+  (`needsNewModel`). They're removed once a new model is in place, or by the
+  person (`removeOld`).
 - **Apple silicon uses the GPU, everything else the processor.** The Linux
   and Windows builds come with a 43 MB Vulkan library. Ri hasn't been tested
   with it on a real graphics card, so packaging leaves it out
@@ -82,7 +85,10 @@ comes from the recording instead. That happens when
 - a finished dictation has waited 5 seconds, or a file 60.
 
 A second person speaking at the same time isn't live. Their text comes when
-they stop.
+they stop, and the first person gives up live words for it if it has to.
+
+Each model has its own health (`manager.ts`). One that's damaged, or a
+download that failed or is paused, never turns off one that works.
 
 **The helper** (`engine.ts`). A Node process running the native engine and
 nothing else, with none of Ri's environment or keys. Every request has a
@@ -98,13 +104,23 @@ anywhere, and the finished words go in once, where that place has moved to.
 With auto-send on, the message goes once, with what was typed and said, after
 the finished words are in. Cancel ends all of it, and nothing that arrives
 later is used. A recording that ended without the person (a lost microphone,
-the 20 minute limit) or that they had to retry waits in the box to be read.
+the 20 minute limit, browser speech that stopped by itself) or that they had
+to retry waits in the box to be read, with the reason under it. Auto-send
+never moves the keyboard: someone typing in another field stays there. With a
+file still uploading, the message goes once that's done, unless the person
+goes back to the box or the upload fails.
+
+A box moves between chats, and closes with its view. That ends a recording
+still going. One that's finished stays with the chat it was said in
+(`kept` in `use-voice-input.ts`): coming back shows its words, or why it
+failed and the offer to try again. It's never sent by itself after that, and
+it goes with the page. Quick Capture works the same way when it's closed.
 
 **Files** (`decoder.ts`, `assets/audio-decoder/`). FFmpeg's audio parts, built
 to one WebAssembly file that runs everywhere Node does, in a process of its
 own with a time and a size limit. It reads M4A, MP3, Ogg, WebM, WAV, FLAC,
-AIFF, CAF, AMR and WMA, and matched FFmpeg itself to about 105 dB on 16 of 17
-test files. Files can be an hour long. They're cut where it's quiet into
+AIFF, CAF, AMR and WMA. One recording saved 17 ways gave the same words each
+time. Files can be an hour long. They're cut where it's quiet into
 pieces of up to five minutes, since memory grows with the length of a piece.
 
 **Names and terms** (`spelling.ts`). The person's list, up to 100, with how
@@ -167,6 +183,41 @@ counts recordings missing a fifth or more of their words.
 | 70 single English sentences (LibriSpeech) | 2.51% | 2.00% | 1.87% |
 | 70 English dictations of several sentences, 22 min | 9.34%, 6 lost | 1.52%, 0 lost | 1.40%, 0 lost |
 | 70 German sentences (FLEURS) | 11.03%, 2 lost | 6.03%, 0 lost | |
+| 70 Spanish sentences (FLEURS) | 3.74%, 0 lost | 3.26%, 0 lost | |
+| 67 French sentences (FLEURS) | 9.40%, 0 lost | 7.47%, 0 lost | |
+
+From a WAV file to its text, the median of three rounds:
+
+| | Before | V3 now | Unified English |
+|---|---|---|---|
+| 5 seconds, engine not running | 1500 ms | 295 ms | 279 ms |
+| 5 seconds | 220 ms | 131 ms | 122 ms |
+| 30 seconds | 1327 ms | 512 ms | 450 ms |
+| 9 minutes | 26.2 s | 8.8 s | 8.0 s |
+| The helper's own memory, after 5 seconds | 1.7 GB | 0.24 GB | 0.19 GB |
+| After 9 minutes | 1.9 GB | 0.34 GB | 0.32 GB |
+
+The new engine also maps the model file, 0.7 GB more in memory that macOS can
+take back. These need the graphics chip to be free: with other work on it,
+the same steps took up to ten times as long.
+
+Speaking 27 seconds to Unified English (`desktop/voice-engine-smoke.ts`), no
+word wrong anywhere. The runners are virtual machines with four cores, of
+which the helper uses two, so most computers do better:
+
+| | First words | Text after Stop | Live to the end | 27 s from a file | Memory |
+|---|---|---|---|---|---|
+| Mac mini, M4 | 1.7 s | 0.5 s | Yes | 0.6 s | 0.25 GB and the model |
+| Linux x64 runner | 2.3 s | 1.7 s | Yes | 4.0 s | 1.2 GB |
+| Windows x64 runner | 2.6 s | 5.6 s | No | 5.5 s | 1.1 GB |
+| Linux arm64 runner | 2.6 s | 8.0 s | No | 8.0 s | 1.1 GB |
+| Intel Mac runner, 2018 | 5.8 s | 36 s | No | 30 s | 1.1 GB |
+
+The first words include loading the model. "No" means live words stopped
+partway and the text came after Stop.
+
+A 20 minute recording on the Mac mini stayed live throughout, only ever added
+words, was done 0.3 s after Stop, and left the helper at 0.29 GB.
 
 ## Checks
 
@@ -174,8 +225,8 @@ counts recordings missing a fifth or more of their words.
   path (a real browser, microphone, WebSocket and editor, with a stand-in
   engine) is `voice-path.browser.test.ts`.
 - `desktop/voice-engine-smoke.ts` runs both real models from a package or
-  this checkout: live at speaking speed, a crash mid-recording, cancel, and
-  its times and memory. `voice.yml` runs it on all five platforms when speech
+  this checkout: live at speaking speed, a crash and a freeze
+  mid-recording, cancel, and its times and memory. `voice.yml` runs it on all five platforms when speech
   code changes. The desktop, alpha and release builds run it on what they
   packaged.
 - `desktop/voice-smoke.ts` speaks a recording into the packaged app.
@@ -187,5 +238,6 @@ None of these is a real voice, a real microphone or a phone.
 ## Later
 
 - Vulkan on Linux and Windows, once it's been tested on real graphics cards.
+- Live words in larger steps on computers that fall behind now.
 - Windows on ARM, once there's a build of the engine for it.
 - Live text for more languages needs a model that streams them.

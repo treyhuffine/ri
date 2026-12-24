@@ -67,13 +67,15 @@ function managedStatus() {
 /**
  * Pick the first available STT provider. Returns a full model ID. For audio
  * that could be in any language, so a downloaded model that knows more of
- * them comes first.
+ * them comes first, and an English one never stands in for it.
  */
 export async function pickProvider(): Promise<string> {
   const managed = speechPreferences().enabled ? managedStatus() : undefined;
-  if (await isLocalAvailable()) return effectiveVoiceModel(null, managed?.managedModels.filter((id) => !managed.modelProblems[id]));
+  const model = effectiveVoiceModel(null, managed?.managedModels);
+  const problem = managed?.modelProblems[model];
+  if (!problem && await isLocalAvailable()) return model;
   if (GROQ_API_KEY && speechPreferences().cloudFallback) return 'groq/whisper-large-v3-turbo';
-  throw new Error(managed?.reason ?? 'No local speech provider available. Choose Groq explicitly or allow automatic Groq fallback in Voice settings.');
+  throw new Error(problem ?? managed?.reason ?? 'No local speech provider available. Choose Groq explicitly or allow automatic Groq fallback in Voice settings.');
 }
 
 /**

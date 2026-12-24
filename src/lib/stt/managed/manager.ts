@@ -271,6 +271,16 @@ export class ManagedSpeech {
     } finally { this.removing = false; release(); }
   }
 
+  /** Removes the old engine's model, and nothing of the new ones. */
+  async removeOld() {
+    if (this.busy || this.removing) throw new Error('Wait for the current local speech operation before removing it');
+    this.claim();
+    await this.removeRetired();
+    // With no other model here, there's no local speech to have on. Downloading one turns it on.
+    if (!Object.values(SPEECH_MODELS).some(installed)) atomicWriteFile(speechPaths().settings, JSON.stringify({ ...speechPreferences(), enabled: false }));
+    return this.status();
+  }
+
   /** The model's file, checked: by size and date, and by hash when the date changed since it was verified. */
   private async usableFile(model: SpeechModel): Promise<string> {
     const paths = speechModelPaths(model);

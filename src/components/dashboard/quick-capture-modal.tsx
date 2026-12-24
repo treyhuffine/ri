@@ -99,6 +99,10 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
   }, [voice, text, edit]);
 
   useEffect(() => { if (!open) { setDragging(false); dragDepth.current = 0; } }, [open]);
+  // Closing ends a recording, whichever way it's closed. One that's already
+  // finished still joins the draft, or is kept to be tried again.
+  const { failed, isTranscribing, cancelRecording } = voice;
+  useEffect(() => { if (!open && !failed && !isTranscribing) cancelRecording(); }, [open, failed, isTranscribing, cancelRecording]);
   useEffect(() => {
     if (!open) return;
     // A file dropped on the dimmed area must not navigate the browser away.
@@ -121,7 +125,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
 
   const discard = async () => {
     if (submitting.current) return;
-    voice.cancelRecording(); voice.clearTranscript(); voice.clearError();
+    voice.cancelRecording(); voice.clearTranscript();
     if (await draft.discard()) { setInputError(undefined); setSavedRemotely(false); }
   };
 
@@ -168,17 +172,12 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
     }
   };
 
-  const handleOpenChange = (next: boolean) => {
-    // Closing ends a recording, but one that was said to be kept is kept until it's text or discarded.
-    if (!next && !voice.failed) voice.cancelRecording();
-    onOpenChange(next);
-  };
   const hasFiles = (event: React.DragEvent) => Array.from(event.dataTransfer.types).includes('Files');
   const recoveryDisabled = busy || hasDraft || activeVoice || !!voice.transcript;
   // The voice row under the text says what the mic is doing.
   const placeholder = images.length ? 'Add a note for these images (optional)' : "What's on your mind?";
 
-  return <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
+  return <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 z-50" />
       <DialogPrimitive.Content placement="custom" padding="none" data-slot="dialog-content"

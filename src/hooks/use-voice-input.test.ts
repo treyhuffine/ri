@@ -90,15 +90,15 @@ const local = 'local/parakeet-tdt-0.6b-v3';
 const groq = 'groq/whisper-large-v3-turbo';
 const web = 'web/speech-recognition';
 
-function Harness({ model = local }: { model?: string }) {
-  const value = useVoiceInput(model === 'none' ? undefined : model);
+function Harness({ model = local, chat }: { model?: string; chat?: string }) {
+  const value = useVoiceInput(model === 'none' ? undefined : model, chat);
   useLayoutEffect(() => { voice = value; });
   return null;
 }
 
-async function mount(model = local) {
+async function mount(model = local, chat?: string) {
   root ??= createRoot(document.createElement('div'));
-  await act(async () => { root!.render(createElement(QueryClientProvider, { client: queries }, createElement(Harness, { model }))); });
+  await act(async () => { root!.render(createElement(QueryClientProvider, { client: queries }, createElement(Harness, { model, chat }))); });
 }
 async function start() { await act(async () => { voice.startRecording(); }); }
 async function finish() {
@@ -383,6 +383,60 @@ describe('a model in Ri', () => {
     expect(voice).toMatchObject({ nearLimit: false, isRecording: false, transcript: 'so much', transcriptComplete: false, error: expect.stringContaining('20 minutes') });
   });
 
+  it('turns the microphone off when the recording can’t begin', async () => {
+    const { voiceTRPCClient } = await import('@/lib/trpc/client');
+    const listen = vi.spyOn(voiceTRPCClient.voice.listen, 'subscribe').mockImplementation(() => { throw new Error('no'); });
+    await mount(english); await start();
+    expect(voice).toMatchObject({ isRecording: false, error: expect.any(String) });
+    expect(mic.cancelled).toBe(1);
+    listen.mockRestore();
+  });
+
+  it('keeps a finished recording for the chat it was said in', async () => {
+    await mount(english, 'one'); await start(); await say({ type: 'ready' });
+    client.upload.mockRejectedValueOnce(new Error('Groq error 500'));
+    await act(async () => { mic.onSound(new Int16Array(1600)); live.on!.onError(new Error('closed')); voice.stopRecording(); });
+    expect(voice.failed).toBe('Groq error 500');
+    await mount(english, 'two');
+    expect(voice).toMatchObject({ failed: null, isTranscribing: false, error: null });
+    // It would still go with the page, so closing that asks first.
+    expect(hasActiveInput()).toBe(true);
+    await start(); await say({ type: 'ready' });
+    // Back again, even after the box was closed. What was being said in the other chat is over.
+    await act(async () => { root!.unmount(); root = undefined; });
+    await mount(english, 'one');
+    expect(voice).toMatchObject({ failed: 'Groq error 500', isRecording: false });
+    await act(async () => { voice.retryRecording(); });
+    expect(((client.upload.mock.calls.at(-1)![1] as FormData).get('file') as File).size).toBe(44 + 3200);
+    expect(voice).toMatchObject({ failed: null, transcript: 'recognized words', transcriptComplete: false });
+    await act(async () => { voice.clearTranscript(); });
+    await mount(english, 'two');
+    expect(voice).toMatchObject({ failed: null, transcript: '' });
+    expect(hasActiveInput()).toBe(false);
+  });
+
+  it('has the words ready in a chat left right after Stop, and leaves sending to the person', async () => {
+    await mount(english, 'one'); await start(); await say({ type: 'ready' });
+    await act(async () => { mic.onSound(new Int16Array(1600)); });
+    await act(async () => { voice.stopRecording(); });
+    expect(voice.isTranscribing).toBe(true);
+    await mount(english, 'two');
+    expect(voice).toMatchObject({ isTranscribing: false, transcript: '' });
+    await mount(english, 'one');
+    expect(voice).toMatchObject({ transcript: 'recognized words', transcriptComplete: false, failed: null });
+    expect(hasActiveInput()).toBe(false);
+  });
+
+  it('forgets why a recording ended once the box moves on', async () => {
+    await mount(english, 'one'); await start(); await say({ type: 'ready' });
+    await act(async () => { mic.onLost(); });
+    await say({ type: 'done', text: 'half a thought' });
+    await act(async () => { voice.clearTranscript(); });
+    expect(voice.error).toContain('microphone stopped');
+    await mount(english, 'two');
+    expect(voice.error).toBeNull();
+  });
+
   it('says what to do about the microphone', async () => {
     mic.refuse = Object.assign(new Error('no'), { name: 'NotAllowedError' });
     await mount(english); await start();
@@ -458,12 +512,24 @@ describe('browser speech', () => {
     expect(hasActiveInput()).toBe(false);
   });
 
-  it('publishes nothing from a failed recognition', async () => {
+  it('keeps what was heard before recognition failed, for the person to read', async () => {
     await mount(web); await start();
-    await act(async () => { recognition().say(0, 'half a'); recognition().onerror?.({ error: 'network' }); recognition().onend?.(); });
-    expect(voice.error).toBe('Speech recognition error');
-    expect(voice.transcript).toBe('');
+    await act(async () => { recognition().say(0, 'half a'); const failed = recognition(); failed.onerror?.({ error: 'network' }); failed.onend?.(); });
+    expect(voice).toMatchObject({ transcript: 'half a', transcriptComplete: false, error: 'Your browser couldn’t reach its speech service. What you said until then is here.' });
     expect(voice.isRecording || voice.isTranscribing).toBe(false);
+    // After Stop as well: the end of it may be missing.
+    await act(async () => { voice.clearTranscript(); }); await start();
+    await act(async () => { recognition().say(0, 'and then'); voice.stopRecording(); recognition().onerror?.({ error: 'network' }); });
+    expect(voice).toMatchObject({ transcript: 'and then', transcriptComplete: false });
+  });
+
+  it('says why when nothing was heard', async () => {
+    await mount(web);
+    for (const [error, why] of [['not-allowed', 'isn’t allowed to use the microphone'], ['no-speech', 'No words were heard'], ['bad-grammar', 'stopped working']]) {
+      await start();
+      await act(async () => { recognition().onerror?.({ error }); });
+      expect(voice).toMatchObject({ transcript: '', error: expect.stringContaining(why) });
+    }
   });
 });
 

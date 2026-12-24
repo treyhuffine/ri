@@ -56,8 +56,9 @@ export function startDictation(editor: Editor): void {
   editor.view.dispatch(editor.state.tr.setMeta(key, { at: editor.state.selection.to, words } satisfies Place).setMeta('addToHistory', false));
 }
 
-/** All the words so far. */
+/** All the words so far. For a recording that waited in another chat's box, that starts a new place. */
 export function showDictation(editor: Editor, text: string): void {
+  if (!key.getState(editor.state)) startDictation(editor);
   const place = key.getState(editor.state);
   if (!place || place.words.textContent === text) return;
   const { words } = place;

@@ -183,8 +183,14 @@ describe('a model from the engine Ri used before', () => {
   });
   it('can be removed by someone who doesn’t want a new one', async () => {
     expect(manager.configure({ enabled: false })).toMatchObject({ oldModel: true, needsNewModel: false });
-    expect(await manager.uninstall()).toMatchObject({ oldModel: false, enabled: false });
+    expect(await manager.removeOld()).toMatchObject({ oldModel: false, enabled: false });
     expect(fs.existsSync(old())).toBe(false);
+  });
+  it('goes without touching what’s here of a new one', async () => {
+    const { staging } = speechModelPaths(SPEECH_MODELS[LIVE]);
+    fs.mkdirSync(staging, { recursive: true });
+    fs.writeFileSync(path.join(staging, `${SPEECH_MODELS[LIVE].file.name}.part`), 'mo');
+    expect(await manager.removeOld()).toMatchObject({ oldModel: false, models: [{ id: LIVE, partial: true }, { id: MANY }] });
   });
 });
 
