@@ -91,6 +91,10 @@ jobs:
         run: |
           pnpm ts
           node desktop/native-probe.mjs
+      # Three of the desktop tests draw a page.
+      - name: Install the test browser
+        if: runner.os != 'Windows'
+        run: pnpm exec playwright-core install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
       - name: Check desktop contracts
         if: runner.os != 'Windows'
         run: pnpm desktop:test
