@@ -216,11 +216,10 @@ export async function isRunningHidden(profile?: string): Promise<boolean | null>
   return version ? /HeadlessChrome/.test(version['User-Agent'] ?? '') : null;
 }
 
-/** The tab last in front, by DevTools id, so reconnecting lands on the page someone was using. */
-export async function frontTabId(profile?: string): Promise<string | null> {
-  // DevTools lists the most recently used first.
+/** Tabs by DevTools id, the one last in front first, so reconnecting lands on the page someone was using. */
+export async function tabsByUse(profile?: string): Promise<string[]> {
   const targets = await devtools<Array<{ id: string; type: string; url: string }>>(profile, 'list');
-  return targets?.find(target => target.type === 'page' && target.url !== HIDDEN_PAGE)?.id ?? null;
+  return (targets ?? []).filter(target => target.type === 'page' && target.url !== HIDDEN_PAGE).map(({ id }) => id);
 }
 
 async function devtools<T>(profile: string | undefined, path: 'version' | 'list'): Promise<T | null> {

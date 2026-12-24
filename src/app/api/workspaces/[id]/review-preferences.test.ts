@@ -11,8 +11,8 @@ import { getWorkResultCapabilities, setWorkResultCapabilities } from '@/lib/work
 
 const recycle = vi.hoisted(() => vi.fn());
 const reconcile = vi.hoisted(() => vi.fn());
-const signInsChanged = vi.hoisted(() => vi.fn());
-vi.mock('@/lib/browser/sign-ins/home', () => ({ signInsChanged }));
+const leaveOtherBrowser = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/browser/runtime', () => ({ leaveOtherBrowser }));
 vi.mock('@/lib/work-results/automatic', () => ({ reconcileAutomaticWorkResultReviewPreferences: reconcile }));
 vi.mock('@/lib/executor/adapter', () => ({ recycleWorkspaceSessions: recycle, recycleAgentMainChats: recycle }));
 import { PATCH } from './route';
@@ -28,7 +28,7 @@ beforeEach(() => {
   writeAuthConfig({ localToken: 'review-prefs-test' });
   recycle.mockClear();
   reconcile.mockClear();
-  signInsChanged.mockClear();
+  leaveOtherBrowser.mockClear();
 });
 afterEach(() => { resetDb(); vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: true }); });
 
@@ -74,13 +74,13 @@ describe('explicit agent review preference settings', () => {
     expect(getWorkspace(ws.id)!.ownSignIns).toBeNull();
     await patch(ws.id, { ownSignIns: false });
     await patch(ws.id, { name: 'Renamed' });
-    expect(signInsChanged).not.toHaveBeenCalled();
+    expect(leaveOtherBrowser).not.toHaveBeenCalled();
     expect((await patch(ws.id, { ownSignIns: true })).status).toBe(200);
     expect(getWorkspace(ws.id)!.ownSignIns).toBe(true);
     await patch(ws.id, { ownSignIns: true });
-    expect(signInsChanged).toHaveBeenCalledExactlyOnceWith(`ws-${ws.id}`);
+    expect(leaveOtherBrowser).toHaveBeenCalledExactlyOnceWith(`ws-${ws.id}`);
     await patch(ws.id, { ownSignIns: false });
-    expect(signInsChanged).toHaveBeenCalledTimes(2);
+    expect(leaveOtherBrowser).toHaveBeenCalledTimes(2);
   });
 
   it('rejects malformed preferences before committing any other fields', async () => {

@@ -1755,9 +1755,9 @@ export const workspaces = sqliteTable(
     // `isBrowserEnabled()`): a workspace execution browses only when both the
     // app and this workspace allow it. See docs/browser-capability-proposal.md.
     browserEnabled: integer({ mode: 'boolean' }).notNull(),
-    // Its browser has sign-ins of its own, for a different account from the
-    // person's. Null means never chosen, which is theirs: they sign in once and
-    // every agent is signed in (docs/shared-home-browser.md, "One set of sign-ins").
+    // It has a separate browser, for a different account from the person's.
+    // Null means never chosen, which is theirs: they sign in once and every
+    // agent is signed in (docs/shared-home-browser.md, "One browser for everyone").
     ownSignIns: integer({ mode: 'boolean' }),
     status: text({ enum: ['active', 'archived'] }).notNull(),
     archivedAt: text(),

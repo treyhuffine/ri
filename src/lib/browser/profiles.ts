@@ -1,5 +1,6 @@
 /** Whose browser is whose, by the names the person knows them by. */
 import { getChatSession, getWorkspace, listWorkspaces } from '@/lib/db/queries';
+import { isTeamAuthority } from '@/lib/home/authority';
 import { getDefaultProfile, listBrowserProfiles, resolveProfile } from './config';
 import { AGENT_PREFIX, agentBrowserProfile, UNASSIGNED_PROFILE } from './agent-profile';
 
@@ -11,6 +12,22 @@ export interface BrowserIdentity {
 }
 
 export const YOUR_BROWSER = 'Your browser';
+
+/**
+ * The browser a profile's tabs are open in, by the profile folder it runs on.
+ * The person and their agents share one, so a sign-in there is everyone's. An
+ * agent they gave sign-ins of its own has a separate one, and so does any
+ * other name.
+ */
+export function browserOf(profile: string): string {
+  if (isTeamAuthority()) return profile;
+  if (profile === UNASSIGNED_PROFILE) return getDefaultProfile();
+  if (!profile.startsWith(AGENT_PREFIX)) return profile;
+  return getWorkspace(profile.slice(AGENT_PREFIX.length))?.ownSignIns ? profile : getDefaultProfile();
+}
+
+/** Whether signing in here signs in the person and their other agents too. */
+export const sharesSignIns = (profile: string): boolean => !isTeamAuthority() && browserOf(profile) === getDefaultProfile();
 
 export function browserIdentity(profile: string): BrowserIdentity {
   if (profile === getDefaultProfile()) return { profile, name: YOUR_BROWSER, workspaceId: null };

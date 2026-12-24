@@ -125,8 +125,8 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
       reconcileAutomaticWorkResultReviewPreferences(id);
     }
     if ((body.ownSignIns ?? false) !== (before.ownSignIns ?? false) && 'ownSignIns' in body) {
-      const { signInsChanged } = await import('@/lib/browser/sign-ins/home');
-      await signInsChanged(agentBrowserProfile(id));
+      const { leaveOtherBrowser } = await import('@/lib/browser/runtime');
+      await leaveOtherBrowser(agentBrowserProfile(id));
     }
     // Session config is fixed at spawn (the browser changes the tool set, the
     // instructions and folder are read at spawn), so recycle live sessions to

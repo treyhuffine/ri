@@ -32,6 +32,7 @@ import {
   baselineFor,
   rememberBaseline,
   openPages,
+  settledPages,
   type BrowserSession,
   type DialogRecord,
 } from './runtime';
@@ -411,7 +412,7 @@ async function observe(
   await active0.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
 
   let newTab: ActResult['newTab'];
-  const pagesNow = openPages(session);
+  const pagesNow = await settledPages(session);
   if (pagesNow.length > before.pagesBefore) {
     const opened = pagesNow[pagesNow.length - 1];
     await opened.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
@@ -573,7 +574,7 @@ export async function performBatch(
       }
 
       await page.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
-      const pagesNow = openPages(session);
+      const pagesNow = await settledPages(session);
       if (pagesNow.length > stepPagesBefore) session.activePage = pagesNow[pagesNow.length - 1];
       const activeNow = await getActivePage(session);
       if (activeNow.url() !== stepUrlBefore) {

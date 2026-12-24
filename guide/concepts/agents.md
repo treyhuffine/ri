@@ -51,11 +51,11 @@ Each agent has its own main chat, which coordinates that agent's work. Talk to i
 
 Agents can read and act on web pages with the agent browser, a Chromium browser on your Home's computer. Turn it on in **Settings**, under **Browser**. Sign in to a site once and all your agents are signed in, until you sign out. To see it from any device, open [Browser](/docs/guides/browser).
 
-When you ask an agent to work in an account, it can sign in as part of that work. It uses the saved session or credentials for that account that you've given it, including through a password vault it can access. It doesn't ask for separate login permission. If it lacks the credentials or needs verification only you can complete, a card in the chat opens the page for you. Sign in, hand it back, and the agent continues with the saved session. If you're already signed in there in your own Ri browser, the card offers to use your sign-in instead. You don't need to share your password. It can also test login forms, including with test accounts.
+When you ask an agent to work in an account, it can sign in as part of that work. It uses the saved session or credentials for that account that you've given it, including through a password vault it can access. It doesn't ask for separate login permission. If it lacks the credentials or needs verification only you can complete, a card in the chat opens the page for you. Sign in, hand it back, and the agent continues with the saved session. You don't need to share your password. It can also test login forms, including with test accounts.
 
 The agent can try CAPTCHAs and other verification steps through the page's normal controls. If it can't complete one or the site blocks the browser, it asks for your help.
 
-Each agent has its own tabs and shares your sign-ins. If an agent needs a different account, turn on **Its own sign-ins** in its Setup. To keep an agent off the web, turn off **Let this agent use the browser** there.
+Your agents work in one browser with you, each in its own tabs. If an agent needs a different account, turn on **Its own sign-ins** in its Setup, and it gets a separate browser. To keep an agent off the web, turn off **Let this agent use the browser** there.
 
 ## Archiving an agent
 

@@ -9,16 +9,16 @@ It's a browser for you too. Keep your own tabs beside a chat. Sign in to a site 
 
 ## Open it
 
-- **Beside a chat:** choose **Browser** in the chat's **Tools**. An agent's page has it too. Both show that agent's browser.
-- **From your Home:** choose **Browser** in a panel's **More** menu, or in **More** on your phone. That's your own browser.
+- **Beside a chat:** choose **Browser** in the chat's **Tools**. An agent's page has it too. Both show that agent's tabs.
+- **From your Home:** choose **Browser** in a panel's **More** menu, or in **More** on your phone. Those are your own tabs.
 
-Each agent has a browser of its own, with its own tabs, so agents don't get in each other's way or in yours. They share your sign-ins. The name at the top right says whose browser you're looking at. Choose it to switch to another. In a narrow panel it's in the three-dot menu, and on a phone it's under the tabs.
+Think of it as one browser that you and your agents share. Everyone has their own tabs, so agents can work at the same time without getting in each other's way or in yours. The name at the top right says whose tabs you're looking at. Choose it to switch. In a narrow panel it's in the three-dot menu, and on a phone it's under the tabs.
 
-An agent's browser runs on your Home's computer, so it keeps working when your laptop is closed. Your phone and your other computers show it and send it your clicks and typing.
+The browser runs on your Home's computer, so it keeps working when your laptop is closed. Your phone and your other computers show it and send it your clicks and typing.
 
-In the [desktop app](/docs/getting-started/install), your own browser runs right on the computer you're using, so pages feel the way they do in any browser. Your tabs are there again the next time you open Ri, and if a page has changes you haven't saved, Ri asks before it quits. Your main chat browses on your Home, and there the switcher has **Main chat** too, so you can see its page. On your phone and on the web, you and your main chat share one browser.
+In the [desktop app](/docs/getting-started/install), your own browser runs right on the computer you're using, so pages feel the way they do in any browser. Your tabs are there again the next time you open Ri, and if a page has changes you haven't saved, Ri asks before it quits. Your main chat browses on your Home, and there the switcher has **Main chat** too, so you can see its page. On your phone and on the web, you and your main chat share the same tabs.
 
-Closing the view leaves the browser and its tabs as they are. An agent's work never opens the view or moves you from what you're doing.
+Closing the view leaves the tabs as they are. When an agent hasn't browsed for a while, its tabs are put away, and they open again when they're needed. An agent's work never opens the view or moves you from what you're doing.
 
 ## When an agent needs you
 
@@ -28,27 +28,27 @@ If you leave without handing back, nothing is lost. The agent waits, and the car
 
 ## Sign in once
 
-Sign in to a site once and all your agents are signed in, along with your main chat. It doesn't matter where you do it: in your own browser, or on the page an agent asked about. It works like one browser, so signing out signs you out everywhere too.
+Sign in to a site once and all your agents are signed in, along with your main chat. It doesn't matter where you do it: in your own tabs, or on the page an agent asked about. It's one browser, so signing out signs you out everywhere too.
 
 That means an agent can act as you on any site you've signed in to. If you don't want your agents on a site, don't sign in to it in Ri.
 
 ### Use a different account for one agent
 
-Say a project has its own account on a service you use yourself. Open the agent's **Setup**, and under **Browser** turn on **Its own sign-ins**. The agent starts signed out, and you sign it in to the account it should use. What you sign in to there stays with that agent, and your own sign-ins stay out of it. Turn it off again and the agent goes back to yours.
+Say a project has its own account on a service you use yourself. Open the agent's **Setup**, and under **Browser** turn on **Its own sign-ins**. The agent gets a separate browser that starts signed out, and you sign it in to the account it should use. What you sign in to there stays with that agent, and your own sign-ins stay out of it. Turn it off again and the agent comes back to yours. Ri keeps the other one in case you want it again.
 
-Agents that were already signed in somewhere before Ri shared sign-ins keep the account they had there. To give one yours instead, ask it to sign in to that site.
+Each agent used to have a separate browser. If one had an account of its own somewhere, turn this on and it has that account back.
 
 ### On more than one computer
 
 Sign-ins stay on the computer you made them on. If your Home runs on another computer, your own browser in the desktop app has its own. To sign your agents in, choose **Main chat** or an agent in the switcher and sign in there, from any device. The sites you've been to are one list everywhere.
 
-They aren't in your [backups](/docs/guides/backups). A few sites, such as some banks, tie a sign-in to one browser. They can still ask an agent to sign in.
+They aren't in your [backups](/docs/guides/backups). A few sites, such as some banks, tie a sign-in to one browser. If you signed in to one in the desktop app, it can still ask an agent to sign in.
 
 ## When you and an agent use the same page
 
 While nobody else is using the page, just click and type.
 
-While an agent is using it, you're watching. Choose **Take over** and it stops after the step it's on. **Hand back** lets it go on, and so does sending it a message. If you took over and then stopped for three minutes, the page goes back by itself. You can look at other tabs too. The agent goes back to its own.
+While an agent is using it, you're watching. Choose **Take over** and it stops after the step it's on. Your other agents carry on. **Hand back** lets it go on, and so does sending it a message. If you took over and then stopped for three minutes, the page goes back by itself. You can look at other tabs too. The agent goes back to its own.
 
 ## Getting around
 

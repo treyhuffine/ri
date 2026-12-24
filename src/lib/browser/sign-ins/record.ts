@@ -9,6 +9,6 @@ import { signInStore } from './store';
 export async function ensureRecord(): Promise<void> {
   const profile = getDefaultProfile();
   const store = signInStore(profile);
-  if (store.replicas[profile]?.store === store.id || !fs.existsSync(/* turbopackIgnore: true */ getBrowserProfileDir(profile))) return;
+  if (store.replica?.store === store.id || !fs.existsSync(/* turbopackIgnore: true */ getBrowserProfileDir(profile))) return;
   await getSession({ profile, headless: true }).catch(error => console.warn('[browser] Sign-ins could not be read:', error instanceof Error ? error.message : error));
 }

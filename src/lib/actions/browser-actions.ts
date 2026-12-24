@@ -5,10 +5,12 @@
  * Small, stable surface: two verbs the agent drives (`browser_read`,
  * `browser_act`) plus operational actions. See docs/browser-capability-proposal.md.
  *
- * Profiles: a `profile` is a separate logged-in identity (its own cookie jar).
- * Every action takes an optional `profile`. A chat's calls default to its own
- * agent's browser, the one the person sees beside it, and a terminal's to
- * "agent", the person's. `browser_profiles` lists them.
+ * Profiles: a `profile` says whose tabs. Every action takes an optional
+ * `profile`. A chat's calls default to its own agent's, the ones the person
+ * sees beside it, and a terminal's to "agent", the person's. Those are all in
+ * one browser, signed in to the same sites. An agent given sign-ins of its own
+ * and any other name each have a separate one (`browserOf`).
+ * `browser_profiles` lists them.
  *
  * Trust is the login scope (proposal §6): every act, `evaluate` included, runs
  * for any caller within what the profile is signed into. What is recorded is
@@ -40,16 +42,16 @@ import {
   returnToTab,
   sawTab,
   targetIdOf,
+  usedByOthers,
   type BrowserSession,
   type TabInfo,
 } from '@/lib/browser/runtime';
 import { isBrowserOpen, isRunningHidden } from '@/lib/browser/session';
 import { assertAgentMayRead, askPerson, endAgentTurns, untilTaken, withAgentTurn, type AgentTurn, type BrowserCaller } from '@/lib/browser/control';
-import { browserIdentity, chatBrowserProfile } from '@/lib/browser/profiles';
+import { browserIdentity, browserOf, chatBrowserProfile, sharesSignIns } from '@/lib/browser/profiles';
 import { flushBrowserHistory } from '@/lib/browser/history';
 import { agentName, showBrowserRequest } from '@/lib/browser/hand-back';
 import { asksToSignIn } from '@/lib/browser/request-events';
-import { sharesSignIns, takeYours } from '@/lib/browser/sign-ins/home';
 import { lastPersonMessageAt } from '@/lib/db/queries';
 import { readPage, type ReadResult } from '@/lib/browser/read';
 import { performAct, performBatch, type ActInput, type ActOptions } from '@/lib/browser/act';
@@ -75,7 +77,7 @@ const actKind = z.enum([
 const waitFor = z.enum(['load', 'domcontentloaded', 'networkidle']);
 const typing = z.enum(['keys', 'fill']);
 const profileParam = z.string().optional().describe(
-  'Signed-in browser identity. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one.',
+  'Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one.',
 );
 
 /** The fields shared by a single act and a batch step (minus the kind). */
@@ -387,7 +389,10 @@ export const browser_open_action = defineAction({
     // The person comes to the page through the app, so asking them in needs no window here.
     const headless = input.headless ?? (reason ? getHeadlessDefault() : false);
     const opened = await withAgentTurn(profile, callerOf(ctx), async (turn) => {
-      if (input.headless === false && (await isRunningHidden(profile))) await stopBrowser(profile);
+      if (input.headless === false && (await isRunningHidden(browserOf(profile)))) {
+        if (usedByOthers(browserOf(profile), profile)) throw new ActionError('conflict', 'Someone else is using this browser, and opening it in a window would close their pages.', 'Go on without a window, or try again later.');
+        await stopBrowser(profile);
+      }
       const session = await getSession({ profile, headless });
       await answerDialog(session, false);
       // Asking the person in is about the page this chat is on, not whichever one is in front.
@@ -397,7 +402,6 @@ export const browser_open_action = defineAction({
       const page = await getActivePage(session);
       sawTab(session, chatOf(ctx) ?? null);
       const url = page.url();
-      if (reason && asksToSignIn(reason) && sharesSignIns(profile) && await takeYours(session, target ? [url, target] : [url]).catch(() => false)) return { url: page.url(), asked: false, taken: true };
       const tabId = reason ? await targetIdOf(session, page).catch(() => null) : null;
       return { url, asked: reason ? askForPerson(ctx, profile, reason, url, tabId) : null };
     });
@@ -406,9 +410,7 @@ export const browser_open_action = defineAction({
       ok: true, opened: true, profile, headless, url: opened.url,
       ...(opened.asked === null ? {} : {
         asked: opened.asked,
-        next: 'taken' in opened
-          ? 'Nobody was asked. You may have had an account of your own on this site from before, and now you have the person\'s sign-in there instead. Open the page you needed again. If it still wants a sign-in, ask again and they get a card. If the work needs the account you had, tell them.'
-          : opened.asked
+        next: opened.asked
           ? 'The person has a card in this chat that opens the page. End your turn now. You get a message when they hand it back.'
           : 'No card could be shown for this caller. Tell the person what you need and that they can open Browser to do it.',
       }),
@@ -436,18 +438,18 @@ function siteOf(url: string): string | null {
 export const browser_profiles_action = defineAction({
   name: 'browser_profiles',
   description:
-    'List the agent browser profiles. Each profile is a separate logged-in identity with its own cookie jar. The default is this chat\'s own, or "agent" from a terminal. Pass profile=<name> to any browser action to use a different one, and open a new one with browser_open profile=<name> to log into it. "agent" is the person\'s own browser, with their tabs, so use it from an agent\'s chat only when they ask you to. An agent\'s own browser is signed in to the same sites, unless they gave that agent sign-ins of its own. Any other name starts signed out and stays apart.',
+    'List the browser profiles. A profile has its own tabs, and nobody else\'s calls touch them. The default is this chat\'s own, or "agent" from a terminal. The person\'s profile ("agent") and their agents\' are open in one browser, so they\'re signed in to the same sites (shares_sign_ins). An agent they gave sign-ins of its own has a separate browser. Pass profile=<name> to any browser action to use a different one: a name of your own opens a separate browser that starts signed out. "agent" has the person\'s own tabs, so use it from an agent\'s chat only when they ask you to.',
   params: {},
   handler: (ctx) => {
     const profile = profileFor(ctx, undefined);
-    return { default: profile, shares_sign_ins: sharesSignIns(profile), profiles: listBrowserProfiles() };
+    return { default: profile, shares_sign_ins: sharesSignIns(profile), profiles: listBrowserProfiles().map((known) => ({ ...known, shares_sign_ins: sharesSignIns(known.name) })) };
   },
 });
 
 export const browser_import_cookies_action = defineAction({
   name: 'browser_import_cookies',
   description:
-    'macOS only, trusted local callers only. Copy a domain\'s cookies from your everyday Chrome or Brave into an agent profile, so it is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the browser to copy into) to this chat\'s own, or "agent" from a terminal.',
+    'macOS only, trusted local callers only. Copy a domain\'s cookies from your everyday Chrome or Brave into a profile\'s browser, so everyone who uses that browser is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the browser to copy into) to this chat\'s own, or "agent" from a terminal.',
   mutating: true,
   params: {
     domain: z.string().min(1),
@@ -485,7 +487,7 @@ export const browser_status_action = defineAction({
     audit_limit: z.number().int().positive().max(200).optional(),
   },
   handler: async (ctx, input) => {
-    const open = await isBrowserOpen(profileFor(ctx, input.profile));
+    const open = await isBrowserOpen(browserOf(profileFor(ctx, input.profile)));
     return {
       enabled: isBrowserEnabled(),
       open,
@@ -499,7 +501,7 @@ export const browser_status_action = defineAction({
 export const browser_close_action = defineAction({
   name: 'browser_close',
   description:
-    'Stop the agent browser and every tab in the profile. The kill switch, not routine cleanup after browsing. Connecting to an open browser or opening another tab does not require this tool. Idempotent: closing when nothing is open is a no-op. profile selects which one to close (default: this chat\'s own, or "agent" from a terminal).',
+    'Close every tab in the profile, and the browser with them unless others are using it. The kill switch, not routine cleanup after browsing. The tabs open again next time. Connecting to an open browser or opening another tab does not require this tool. Idempotent: closing when nothing is open is a no-op. profile selects which one to close (default: this chat\'s own, or "agent" from a terminal).',
   mutating: true,
   params: {
     profile: profileParam,
@@ -509,7 +511,8 @@ export const browser_close_action = defineAction({
     // It stops anything stuck, so it never waits its turn. An agent still can't close it on the person.
     if (chatOf(ctx) && isBrowserEnabled()) assertAgentMayRead(profile, callerOf(ctx));
     endAgentTurns(profile);
-    const result = await stopBrowser(profile);
+    // An agent closes its own tabs. The person can stop the browser itself, whoever is in it.
+    const result = await stopBrowser(profile, { whole: !chatOf(ctx) && browserOf(profile) === profile });
     appendAudit({ action: 'browser_close', session: profile, detail: `closed=${result.closed}` });
     return result;
   },

@@ -1,6 +1,6 @@
 /**
  * What a sign-in is made of, as plain keys and values two browsers can
- * compare (docs/shared-home-browser.md, "One set of sign-ins"). The desktop
+ * compare (docs/shared-home-browser.md, "Sign-ins in the desktop app"). The desktop
  * app bundles this too, so nothing here may reach the server or the database.
  *
  * A key names one cookie, one `localStorage` item or one Firebase sign-in.
@@ -132,7 +132,6 @@ export function sharedOrigin(url: string): string | null {
 /** Sites keep drafts, layouts and caches here too, which each browser should have to itself. */
 const SIGN_IN_NAME = /auth|token|session|\bsess|\bsid\b|login|logged|signed|user|account|identity|credential|jwt|oidc|msal|okta|cognito|amplify|supabase|^sb-|clerk|persist:/i;
 const TOKEN = /(?<![\w-])eyJ[\w-]{10,}\.[\w-]{10,}\./;
-export const looksLikeSignIn = (name: string, value: string): boolean => SIGN_IN_NAME.test(name) || TOKEN.test(value);
 
 export interface SiteData { items: Record<string, string>; firebase: Record<string, string> }
 
@@ -146,7 +145,7 @@ export function signInsOf(origin: string, data: SiteData): Map<SignInKey, string
     kept.set(key, value);
   };
   for (const [name, value] of Object.entries(data.firebase)) keep(siteKey('firebase', origin, name), value);
-  for (const [name, value] of Object.entries(data.items)) if (looksLikeSignIn(name, value)) keep(siteKey('item', origin, name), value);
+  for (const [name, value] of Object.entries(data.items)) if (SIGN_IN_NAME.test(name) || TOKEN.test(value)) keep(siteKey('item', origin, name), value);
   return kept;
 }
 
@@ -157,3 +156,6 @@ export function acceptable(key: SignInKey, value: string | null): boolean {
   const cookie = readCookie(key, value ?? '["",null]');
   return !!cookie && sharedCookie(cookie);
 }
+
+/** Fetching a page like this again would sign them out of what they just signed in to. */
+export const SIGNS_OUT = /(log|sign)[-_]?(out|off)/i;

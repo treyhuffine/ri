@@ -6,7 +6,6 @@ import { getBrowserProfileDir } from '@/lib/config/paths';
 import { cookieKey, cookieValue, differs, markOf, readCookie, sharedCookie, signInsOf, siteKey, type JarCookie } from './model';
 import { createReplica, newReplica, type Jar, type SignInRequest } from './replica';
 import { exchangeSignIns, signInStore, type SignInStore } from './store';
-import { sitesIn } from './home';
 
 let root: string;
 let clock: number;
@@ -381,20 +380,11 @@ describe('the record on the Home', () => {
     expect([saved.id, saved.rev, saved.entries.length]).toEqual([store.id, store.rev, 1]);
   });
 
-  it('starts an agent over that was only lent one site, so the rest of what it has never counts as the person\'s', () => {
+  it('still knows what the browser last agreed on when it was written with the ones it lent to', () => {
     const file = path.join(getBrowserProfileDir('lent-before'), 'ri-sign-ins.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const agreed = { store: 'one', rev: 3, marks: {}, untold: {} };
-    fs.writeFileSync(file, JSON.stringify({ version: 1, id: 'one', rev: 3, lent: { 'ws-1': ['northwind.example'] }, replicas: { agent: agreed, 'ws-1': agreed }, entries: [] }));
-    expect(signInStore('lent-before')).toMatchObject({ id: 'one', kept: {}, replicas: { agent: agreed } });
-    expect(signInStore('lent-before').replicas).not.toHaveProperty('ws-1');
-  });
-
-  it('knows a whole site from one of its addresses', async () => {
-    const store = signInStore('agent');
-    const desk = browser(store);
-    desk.set(SID, cookie('guest', 'x', { domain: 'shop.example', httpOnly: false }), cookie('sid', 'x', { domain: 'www.alone.co.example' }));
-    await desk.sync();
-    expect(['app.northwind.example', 'www.shop.example', 'other.example:8443'].map(sitesIn(store.entries))).toEqual(['northwind.example', 'shop.example', 'other.example']);
+    fs.writeFileSync(file, JSON.stringify({ version: 1, id: 'one', rev: 3, lent: { 'ws-1': ['northwind.example'] }, replicas: { 'lent-before': agreed, 'ws-1': { ...agreed, rev: 1 } }, entries: [] }));
+    expect(signInStore('lent-before')).toMatchObject({ id: 'one', rev: 3, replica: agreed });
   });
 });

@@ -17,8 +17,8 @@ import { getHeadlessDefault, isBrowserEnabled, requireBrowser } from './config';
 import { agentIsRunning, askPerson, browserControl, dismissBrowserRequest, handBackBrowser, personInput, personWasLast, takeBrowser, watchBrowserControl } from './control';
 import { agentName, readBrowserRequest } from './hand-back';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
-import { browserFor, browserIdentity, listBrowserIdentities, type BrowserIdentity } from './profiles';
-import { answerDialog, getActivePage, getSession, isClosing, openerOf, openPages, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
+import { browserFor, browserIdentity, browserOf, listBrowserIdentities, type BrowserIdentity } from './profiles';
+import { answerDialog, getActivePage, getSession, isClosing, isOpen as sessionIsOpen, newTab, openerOf, openPages, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
 import { addUpload, discardUpload, uploadedFiles } from './uploads';
@@ -137,8 +137,10 @@ interface Room {
   buttons: number;
   /** When the person last clicked or pressed a key on the page in front. Zero once it goes somewhere else. */
   clickedAt: number;
-  /** Tabs that click opened, and the page it was on. Noted at once: a slow site's tab is ready much later. */
-  opened: Map<string, Page>;
+  /** The same, for a click that asks for a tab behind. */
+  clickedBehindAt: number;
+  /** Tabs those clicks opened, and the page they were on. Noted at once: a slow site's tab is ready much later. */
+  opened: Map<string, { page: Page; behind: boolean }>;
   /** The pages being listened to. Null for one that can't be. */
   sounds: Map<Page, PageSound | null>;
   keys: Map<string, Extract<BrowserViewInput, { kind: 'key' }> & { mac: boolean }>;
@@ -170,16 +172,20 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
   const session = await getSession({ profile: identity.profile, headless: getHeadlessDefault() });
   const { browser } = session.agent;
   const room: Room = {
-    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), clickedFrom: tabId => room.opened.get(tabId) ?? null, downloading: () => publish(room) }, viewers: new Set(), driver: null, front: null, tabs: [],
-    titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, clickedAt: 0, opened: new Map(), sounds: new Map(), keys: new Map(),
+    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), clickedFrom: tabId => room.opened.get(tabId) ?? null, downloading: () => publish(room), ended: () => closeRoom(room) }, viewers: new Set(), driver: null, front: null, tabs: [],
+    titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, clickedAt: 0, clickedBehindAt: 0, opened: new Map(), sounds: new Map(), keys: new Map(),
     timer: null, stopWatching: () => {}, syncing: null, stale: false, closed: false,
   };
   session.view = room.view;
   touchSession(session);
   room.stopWatching = watchBrowserControl(identity.profile, { changed: room.view.changed, prepare: () => letAgentUse(room) });
   browser.once('disconnected', () => void lost(room));
-  room.browserCdp.on('Target.targetCreated', ({ targetInfo: { targetId, type } }) => {
-    if (type === 'page' && room.front && Date.now() - room.clickedAt < CLICKED_MS && personWasLast(identity.profile)) room.opened.set(targetId, room.front.page);
+  room.browserCdp.on('Target.targetCreated', ({ targetInfo: { targetId, type, openerId } }) => {
+    const { front } = room;
+    // Others open tabs in this browser too. Only a click for one behind has no page it's from.
+    if (type !== 'page' || !front || (openerId && openerId !== front.tabId) || !personWasLast(identity.profile)) return;
+    const behind = room.clickedBehindAt > room.clickedAt;
+    if (Date.now() - Math.max(room.clickedAt, room.clickedBehindAt) < CLICKED_MS) room.opened.set(targetId, { page: front.page, behind });
   });
   room.browserCdp.on('Target.targetDestroyed', ({ targetId }) => { room.opened.delete(targetId); });
   await room.browserCdp.send('Target.setDiscoverTargets', { discover: true });
@@ -204,7 +210,7 @@ function tick(room: Room): void {
   if (!isBrowserEnabled()) return closeRoom(room);
   const front = room.front;
   // A page that's still waiting for its site can't answer, and isn't stuck.
-  if (front && !front.crashed && !room.session.pendingDialog && !room.session.waiting.has(front.page)) {
+  if (front && !front.crashed && !room.session.pendingDialog && !room.session.browser.waiting.has(front.page)) {
     if (front.asked === null) {
       front.asked = Date.now();
       const answered = () => { front.asked = null; };
@@ -249,7 +255,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   const cdp = await within(room.session.agent.context.newCDPSession(page), 5_000);
   if (room.closed || page.isClosed()) { void cdp.detach().catch(() => {}); return; }
   const front: Front = {
-    page, tabId, cdp, size: null, loading: room.session.waiting.has(page), crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, again: null, checking: false, shot: null, cut: () => {}, wasCut: false, taking: Promise.resolve(), click: null, sent: Promise.resolve(), held: [], list: null,
+    page, tabId, cdp, size: null, loading: room.session.browser.waiting.has(page), crashed: false, canGoBack: false, canGoForward: false, last: null, asked: null, timer: null, again: null, checking: false, shot: null, cut: () => {}, wasCut: false, taking: Promise.resolve(), click: null, sent: Promise.resolve(), held: [], list: null,
     stopChoosing: () => {},
   };
   room.front = front;
@@ -278,7 +284,7 @@ async function bringForward(room: Room, page: Page, tabId: string): Promise<void
   });
   cdp.on('Page.frameStartedLoading', ({ frameId }) => { if (mine(frameId)) loading(true); });
   cdp.on('Page.frameStoppedLoading', ({ frameId }) => { if (mine(frameId)) loading(false); });
-  cdp.on('Page.frameNavigated', ({ frame }) => { if (mine(frame.id)) { front.crashed = false; lookAgain(room, front); room.session.chooser = undefined; if (room.sounds.get(page) === null) room.sounds.delete(page); room.clickedAt = 0; readTrail(room, front); publish(room); } });
+  cdp.on('Page.frameNavigated', ({ frame }) => { if (mine(frame.id)) { front.crashed = false; lookAgain(room, front); room.session.chooser = undefined; if (room.sounds.get(page) === null) room.sounds.delete(page); room.clickedAt = room.clickedBehindAt = 0; readTrail(room, front); publish(room); } });
   cdp.on('Page.navigatedWithinDocument', ({ frameId }) => { if (mine(frameId)) { readTrail(room, front); publish(room); } });
   cdp.on('Page.javascriptDialogClosed', () => { if (mine()) { front.asked = null; room.session.pendingDialog = undefined; publish(room); } });
   cdp.on('Inspector.targetCrashed', () => { if (mine()) { front.crashed = true; publish(room); } });
@@ -428,7 +434,7 @@ const isPlaying = (room: Room) => [...room.sounds.values()].some(sound => sound?
 /** Hear a page from when it's first used. One that's left for another tab plays on, as it would in any browser. */
 function listen(room: Room, page: Page): void {
   // One with a window plays out of the Home itself.
-  if (!room.session.hidden || room.sounds.has(page) || room.driver?.sound === 'none') return;
+  if (!room.session.browser.hidden || room.sounds.has(page) || room.driver?.sound === 'none') return;
   const pending: PageSound = { playing: () => false, stop: () => {} };
   room.sounds.set(page, pending);
   const heard = (sound: SoundPackets) => {
@@ -501,7 +507,7 @@ function fail(viewer: Viewer, error: unknown): void {
 async function lost(room: Room): Promise<void> {
   if (room.closed) return;
   // One that's closing can go on answering for a moment.
-  if (!isClosing(room.identity.profile) && await isBrowserOpen(room.identity.profile).catch(() => false)) {
+  if (!isClosing(room.identity.profile) && await isBrowserOpen(browserOf(room.identity.profile)).catch(() => false)) {
     for (const viewer of room.viewers) fail(viewer, new ActionError('conflict', 'Reconnecting to the browser.'));
   }
   closeRoom(room);
@@ -519,7 +525,7 @@ function closeRoom(room: Room): void {
   room.stopWatching();
   void room.browserCdp.detach().catch(() => {});
   if (room.session.view === room.view) room.session.view = undefined;
-  if (room.session.agent.browser.isConnected()) touchSession(room.session);
+  if (sessionIsOpen(room.session)) touchSession(room.session);
   for (const viewer of room.viewers) viewer.wake();
 }
 
@@ -712,7 +718,11 @@ async function caughtUp(room: Room): Promise<void> {
 
 function dispatch(room: Room, front: Front, event: BrowserViewInput, mac: boolean): Promise<unknown> {
   if (event.kind === 'text') return tell(front, 'Input.insertText', { text: event.text });
-  if (event.kind !== 'wheel' && event.action === 'down' && !(event.kind === 'key' && event.key === 'Escape')) room.clickedAt = opensBehind(event, mac, HOME_IS_MAC) ? 0 : Date.now();
+  if (event.kind !== 'wheel' && event.action === 'down' && !(event.kind === 'key' && event.key === 'Escape')) {
+    const behind = opensBehind(event, mac, HOME_IS_MAC);
+    room.clickedAt = behind ? 0 : Date.now();
+    room.clickedBehindAt = behind ? Date.now() : 0;
+  }
   if (event.kind === 'key') {
     const held = event.code || event.key;
     if (event.action === 'down') room.keys.set(held, { ...event, mac });
@@ -828,8 +838,8 @@ async function step(front: Front, way: 'back' | 'forward'): Promise<void> {
 async function openTab(room: Room, address: string | null): Promise<Page> {
   const { session } = room;
   // Ri makes this one, however soon after a click on the page.
-  room.clickedAt = 0;
-  const page = await within(session.agent.context.newPage(), 10_000);
+  room.clickedAt = room.clickedBehindAt = 0;
+  const page = await within(newTab(session), 10_000);
   session.activePage = page;
   if (address) {
     await sync(room);
@@ -1075,7 +1085,7 @@ export async function openBrowserRequest(eventId: string): Promise<BrowserIdenti
 
 /** The person or an agent may have moved to another tab since. One that isn't open comes back on the tab it was closed on. */
 async function showRequestedTab({ profile, tabId, site }: BrowserRequestView): Promise<void> {
-  if (agentIsRunning(profile) || !(await isBrowserOpen(profile))) return;
+  if (agentIsRunning(profile) || !(await isBrowserOpen(browserOf(profile)))) return;
   const session = await getSession({ profile, headless: getHeadlessDefault() });
   const open = openPages(session).filter(page => !page.isClosed());
   const ids = await Promise.all(open.map(page => within(targetIdOf(session, page), 2_000).catch(() => null)));
