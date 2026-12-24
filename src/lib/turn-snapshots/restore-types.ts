@@ -17,6 +17,12 @@ export const restoreStepSchema = z.object({
     gitBefore: gitPositionSchema.nullable(),
     gitAfter: gitPositionSchema.nullable(),
   })).max(32),
+  /**
+   * What other chats at work in the same folders meanwhile saw change, by
+   * their own pictures. A file in both could be theirs. One with no picture
+   * could have changed anything.
+   */
+  others: z.array(place.pick({ store: true, path: true }).extend({ before: snapshotId.nullable(), after: snapshotId.nullable() })).max(200).optional(),
 });
 export type RestoreStep = z.infer<typeof restoreStepSchema>;
 
@@ -34,6 +40,8 @@ export const CONFLICT_REASONS = [
   'changed_since',
   /** Somebody else changed it between two of the chat's turns. */
   'changed_between',
+  /** Another chat was at work in the folder during the turn, and this changed while it was. */
+  'other_chat',
   /** It wasn't in the picture before the turn, so Ri can't say it was absent. */
   'not_covered_before',
   /** It left the picture, so Ri can't say what the chat left. */
@@ -42,6 +50,8 @@ export const CONFLICT_REASONS = [
   'in_the_way',
   /** One of its folders is a link now. */
   'link_in_path',
+  /** The same file goes by a name with other capitals now, so removing this one would remove both. */
+  'name_case',
   'no_permission',
 ] as const;
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
@@ -82,6 +92,8 @@ export const planRootSchema = place.extend({
   conflicts: z.array(conflictSchema).max(SHOWN_FILES),
   /** Changes made since the turn that aren't this chat's, which stay. */
   kept: z.object({ count: z.number().int(), examples: z.array(z.string()).max(5) }),
+  /** Files the pictures leave out that were there before the turn and aren't now. Nothing here can bring them back. */
+  lost: z.object({ count: z.number().int(), examples: z.array(z.string()).max(5) }),
   /** Commits were made since. They stay, and restored files show as uncommitted. */
   commitsStay: z.boolean(),
 });

@@ -7,12 +7,27 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { startHomeServer, type HomeServer } from '@/test/fixtures/home-server';
 import { setUpAgentOn } from '@/test/fixtures/setups';
 import { startWorkerProcess, type WorkerProcess } from '@/test/fixtures/worker-process';
 import { WORKER_PROTOCOL } from '@/lib/workers/protocol';
+
+/** Answers the laptop sent that never arrived. */
+const lost = vi.hoisted(() => ({ on: false, count: 0 }));
+vi.mock('@/lib/workers/hub', async (load) => {
+  const hub = await load<typeof import('@/lib/workers/hub')>();
+  return {
+    ...hub,
+    requestWorker: async (...args: Parameters<typeof hub.requestWorker>) => {
+      const answer = await hub.requestWorker(...args);
+      if (!lost.on || (args[2] as { op?: { op?: string } }).op?.op !== 'apply') return answer;
+      lost.count++;
+      return new Promise(() => {});
+    },
+  };
+});
 
 let home: TestHome;
 let server: HomeServer;
@@ -106,6 +121,15 @@ it('shows and restores what a turn on the laptop changed there, and says when th
   expect(fs.readFileSync(path.join(worktree, 'README.md'), 'utf8')).toBe('# demo\n');
   expect(fs.existsSync(path.join(worktree, 'made.txt'))).toBe(false);
   expect(fs.existsSync(path.join(home.root, '.work', 'turn-snapshots', 'home', 'stores'))).toBe(false);
+
+  // The laptop undoes that, and its answer never arrives, so it's asked how it went.
+  service._watch.everyMs = 200;
+  lost.on = true;
+  const undo = await service.previewRestore(chat.id, { undoes: preview.requestId });
+  expect(await service.restore({ ...input, requestId: undo.requestId, aim: { undoes: preview.requestId }, planHash: undo.plan.hash })).toMatchObject({ ok: true, files: { state: 'done', fileCount: 2 } });
+  expect(lost.count).toBe(1);
+  lost.on = false;
+  expect(fs.readFileSync(path.join(worktree, 'README.md'), 'utf8')).toBe('changed\n');
 
   await worker!.stop();
   worker = null;

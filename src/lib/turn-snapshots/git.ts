@@ -138,11 +138,12 @@ export function storeGit(args: string[], call: StoreCall): Promise<GitOutput> {
 }
 
 /** The same, failing on anything but success. */
-export async function storeGitOk(args: string[], call: StoreCall): Promise<Buffer> {
+export async function storeGitOutput(args: string[], call: StoreCall): Promise<GitOutput> {
   const result = await storeGit(args, call);
   if (result.code !== 0) throw new SnapshotError('git_failed', `git ${args[0]}: ${result.stderr.slice(0, 500)}`);
-  return result.stdout;
+  return result;
 }
+export const storeGitOk = async (args: string[], call: StoreCall): Promise<Buffer> => (await storeGitOutput(args, call)).stdout;
 
 /** Entries of a `-z` listing. */
 export function zeroList(out: Buffer): string[] {

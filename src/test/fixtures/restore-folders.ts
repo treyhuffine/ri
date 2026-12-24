@@ -75,13 +75,13 @@ export function everything(dir = folder): Record<string, string> {
 export const gitState = () => [git(folder, 'rev-parse', 'HEAD'), git(folder, 'for-each-ref'), git(folder, 'symbolic-ref', '-q', 'HEAD'), git(folder, 'ls-files', '-s'), git(folder, 'stash', 'list')].join('\n');
 
 /** Take the pictures a turn would, around some work. */
-export async function turn(work: string | (() => void), where: string[] = [folder]): Promise<RestoreStep> {
+export async function turn(work: string | (() => void | Promise<unknown>), where: string[] = [folder]): Promise<RestoreStep> {
   const { units } = await resolveUnits(where.map((each, i) => ({ path: each, label: i ? path.basename(each) : null })));
   const id = uuidv7();
   const take = (name: 'before' | 'after') => Promise.all(units.map((unit) => captureUnit(unit, { ref: `refs/ri/turns/${id}/${unit.unit}/${name}`, when: name === 'before' ? 'before_turn' : 'after_turn' })));
   const before = await take('before');
   if (typeof work === 'string') sh(work);
-  else work();
+  else await work();
   const after = await take('after');
   return {
     id, kind: 'turn',

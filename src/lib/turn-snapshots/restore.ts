@@ -12,68 +12,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { processState } from '@/lib/process-state';
-import { writeFileAtomic } from '@/lib/worker/durable-file';
 import { markStuck, release, reserve } from './reservations';
-import { buildPlan, foldersOf, requestPaths, sameState, type Entry } from './restore-plan';
-import { SHOWN_FILES, type PlanRoot, type RestoreAnswer, type RestorePlan, type RestoreRequest, type RestoreResult, type RestoreStep } from './restore-types';
+import { _forgetUnsaved, allJournals, forgetJournal, readJournal, saveIfPossible, saveJournal, saveTheRest, type Entry, type Journal, type JournalRoot } from './restore-journal';
+import { buildPlan, foldersOf, requestPaths, sameState } from './restore-plan';
+import { SHOWN_FILES, type RestoreAnswer, type RestorePlan, type RestoreRequest, type RestoreResult, type RestoreStep } from './restore-types';
 import { KEEP_MS } from './retention';
-import { canonicalPath, type SnapshotUnit } from './roots';
-import { captureUnit, fileOnDisk, filesIn, foldersIn, readBlob, snapshotsDir, type FileState } from './store';
-import type { GitPosition } from './types';
+import { canonicalPath } from './roots';
+import { captureUnit, fileOnDisk, filesIn, foldersIn, readBlob, type FileState } from './store';
 import { settleTurnsOver, writersOver } from './writers';
 
-interface JournalRoot {
-  place: Pick<PlanRoot, 'unit' | 'store' | 'path' | 'label' | 'kind'>;
-  /** Canonical, and everything a write needs to find a file again after a restart. */
-  unit: SnapshotUnit;
-  modes: boolean;
-  /** The picture being restored, which says which folders belong. */
-  target: string;
-  /** The folder right before: where a failed restore returns to. */
-  before: { id: string; git: GitPosition | null };
-  after: { id: string; git: GitPosition | null } | null;
-  entries: Entry[];
-}
-interface Journal {
-  v: 1;
-  id: string;
-  chatSessionId: string;
-  startedAt: string;
-  state: RestoreResult['state'] | 'putting_back';
-  problem: string | null;
-  roots: JournalRoot[];
-  /** Files it had begun to change when it failed, by position. Null when a crash left that unknown. */
-  started: number[] | null;
-  files: RestoreResult['files'];
-}
-
 const running = processState('turn-snapshots.restores', () => new Map<string, Promise<unknown>>());
-
-const restoresDir = () => path.join(/* turbopackIgnore: true */ snapshotsDir(), 'restores');
-const ID = /^[0-9a-f-]{36}$/;
-const journalFile = (id: string) => {
-  if (!ID.test(id)) throw new Error('Not a restore id.');
-  return path.join(/* turbopackIgnore: true */ restoresDir(), `${id}.json`);
-};
-
-const save = (journal: Journal) => writeFileAtomic(journalFile(journal.id), JSON.stringify(journal));
-/** Putting files back goes on without a record, on a full disk above all. The one on disk makes the next start do it again. */
-function saveIfPossible(journal: Journal): void {
-  try {
-    save(journal);
-  } catch (error) {
-    console.error(`[turn-snapshots] couldn't record restore ${journal.id}:`, error);
-  }
-}
-
-function read(id: string): Journal | null {
-  try {
-    return JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ journalFile(id), 'utf8')) as Journal;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-    throw error;
-  }
-}
 
 /** One restore, or one decision about it, at a time. A repeat joins it. */
 function once<T>(id: string, work: () => Promise<T>): Promise<T> {
@@ -94,14 +42,16 @@ export async function planRestore(request: RestoreRequest): Promise<RestorePlan>
 }
 
 export async function restoreStatus(id: string): Promise<RestoreResult | null> {
-  const journal = read(id);
-  return journal ? resultOf(journal) : null;
+  const journal = readJournal(id);
+  if (journal) return resultOf(journal);
+  // Still checking the folder. Nothing is written yet, and may be in a moment.
+  return running.has(id) ? { state: 'applying', problem: null, fileCount: 0, files: [], step: null } : null;
 }
 
 /** Restore what `planHash` describes, or say why not and write nothing. */
 export function applyRestore(request: RestoreRequest, planHash: string, acceptPartial: boolean): Promise<RestoreAnswer> {
   return once(request.id, async () => {
-    const earlier = read(request.id);
+    const earlier = readJournal(request.id);
     // Asked again after an answer was lost: the first one stands.
     if (earlier) return { ok: true, result: resultOf(earlier) };
     const paths = requestPaths(request);
@@ -127,7 +77,8 @@ export function applyRestore(request: RestoreRequest, planHash: string, acceptPa
       for (const root of journal.roots) for (const entry of root.entries) {
         for (const state of [entry.to, entry.from]) if (state) await readBlob(root.unit.store, state.id);
       }
-      save(journal);
+      saveTheRest();
+      saveJournal(journal);
       await carryOut(journal);
       return { ok: true, result: resultOf(journal) };
     } finally {
@@ -179,7 +130,7 @@ async function carryOut(journal: Journal): Promise<void> {
     }
     journal.files = journal.files.slice(0, SHOWN_FILES);
     // If this can't be written, the next start would undo it. So undo it now.
-    save({ ...journal, state: 'done' });
+    saveJournal({ ...journal, state: 'done' });
     journal.state = 'done';
   } catch (error) {
     console.warn(`[turn-snapshots] restore ${journal.id} stopped, putting files back:`, error);
@@ -326,11 +277,12 @@ async function arrive(id: string, root: JournalRoot, file: Swap, want: FileState
     if (want.mode === '120000') await fs.promises.symlink(/* turbopackIgnore: true */ bytes, /* turbopackIgnore: true */ beside);
     else {
       const old = file.expect && file.expect.mode !== '120000' ? (await fs.promises.stat(/* turbopackIgnore: true */ place)).mode & 0o777 : null;
-      const handle = await fs.promises.open(/* turbopackIgnore: true */ beside, 'wx', want.mode === '100755' ? 0o777 : 0o666);
+      // One that was private is never readable by others, not even while it's written.
+      const handle = await fs.promises.open(/* turbopackIgnore: true */ beside, 'wx', old !== null ? 0o600 : want.mode === '100755' ? 0o777 : 0o666);
       try {
         await handle.writeFile(bytes);
-        // The permissions it had, with only the executable bit as pictured.
-        if (old !== null && root.modes) await handle.chmod(want.mode === '100755' ? old | ((old & 0o444) >> 2) : old & ~0o111);
+        // The permissions it had, with only the executable bit as pictured, where pictures say anything about it.
+        if (old !== null) await handle.chmod(!root.modes ? old : want.mode === '100755' ? old | ((old & 0o444) >> 2) : old & ~0o111);
         await handle.sync();
       } finally {
         await handle.close();
@@ -375,36 +327,22 @@ const pathsOf = (journal: Journal) => journal.roots.map((root) => root.unit.path
 /** A person's answer to a restore that needs attention: try again to put its files back, or leave them as they are. */
 export function settleRestore(id: string, choice: 'put_back' | 'keep'): Promise<RestoreResult | null> {
   return once(id, async () => {
-    const journal = read(id);
+    const journal = readJournal(id);
     if (journal?.state !== 'needs_attention') return journal ? resultOf(journal) : null;
     if (choice === 'put_back') {
       if (writersOver(pathsOf(journal), id).length > 0) return resultOf(journal);
       await putBack(journal, null);
     } else {
       await closingPictures(journal);
+      for (const root of journal.roots) {
+        const states = await Promise.all(root.entries.map((entry) => stateOf(root, entry.path).catch(() => 'other' as const)));
+        root.stayed = root.entries.filter((entry, i) => { const now = states[i]!; return now !== 'other' && sameState(now, entry.from, root.modes); }).map((entry) => entry.path);
+      }
       journal.state = 'kept';
-      save(journal);
+      saveJournal(journal);
     }
     letGo(id, journal);
     return resultOf(journal);
-  });
-}
-
-function journals(): Journal[] {
-  let names: string[];
-  try {
-    names = fs.readdirSync(/* turbopackIgnore: true */ restoresDir());
-  } catch {
-    return [];
-  }
-  return names.flatMap((name) => {
-    const id = name.endsWith('.json') ? name.slice(0, -5) : '';
-    try {
-      return ID.test(id) ? [read(id)!] : [];
-    } catch (error) {
-      console.error(`[turn-snapshots] couldn't read the journal of restore ${id}:`, error);
-      return [];
-    }
   });
 }
 
@@ -414,7 +352,7 @@ function journals(): Journal[] {
  * can run in them.
  */
 export async function recoverRestores(): Promise<void> {
-  for (const journal of journals()) {
+  for (const journal of allJournals()) {
     if (journal.state === 'done' || journal.state === 'put_back' || journal.state === 'kept') continue;
     reserve(journal.id, pathsOf(journal), journal.state === 'needs_attention');
     if (journal.state === 'needs_attention') continue;
@@ -424,7 +362,7 @@ export async function recoverRestores(): Promise<void> {
       } catch (error) {
         console.error(`[turn-snapshots] couldn't put back restore ${journal.id}:`, error);
         journal.state = 'needs_attention';
-        save(journal);
+        saveJournal(journal);
       }
       letGo(journal.id, journal);
     });
@@ -434,9 +372,12 @@ export async function recoverRestores(): Promise<void> {
 /** Restores whose pictures must be kept whatever their age, after dropping the records of old finished ones. */
 export function activeRestores(now = Date.now()): Set<string> {
   const active = new Set<string>(running.keys());
-  for (const journal of journals()) {
+  try {
+    saveTheRest();
+  } catch { /* Still no room. The next restore, or the next cleanup, tries again. */ }
+  for (const journal of allJournals()) {
     if (journal.state === 'applying' || journal.state === 'putting_back' || journal.state === 'needs_attention') active.add(journal.id);
-    else if (now - Date.parse(journal.startedAt) > KEEP_MS) fs.rmSync(/* turbopackIgnore: true */ journalFile(journal.id), { force: true });
+    else if (now - Date.parse(journal.startedAt) > KEEP_MS) forgetJournal(journal.id);
   }
   return active;
 }
@@ -444,4 +385,5 @@ export function activeRestores(now = Date.now()): Set<string> {
 /** For tests: forget what was running, as a crash would. */
 export function _forgetRunning(): void {
   running.clear();
+  _forgetUnsaved();
 }

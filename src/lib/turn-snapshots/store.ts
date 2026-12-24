@@ -17,7 +17,7 @@ import { processState } from '@/lib/process-state';
 import { localOnlyMatcher } from '@/lib/transfer/git-checkpoint';
 import { HEAVY_DIRS } from '@/lib/workspaces/walk-folder';
 import { SnapshotError, SnapshotGoneError } from './errors';
-import { plainEnv, readUserGit, readUserGitText, runGit, storeGit, storeGitOk, zeroList, type StoreCall } from './git';
+import { plainEnv, readUserGit, readUserGitText, runGit, storeGit, storeGitOk, storeGitOutput, zeroList, type StoreCall } from './git';
 import { withLock } from './locks';
 import type { SnapshotUnit } from './roots';
 import { seedPack } from './seed-pack';
@@ -163,7 +163,12 @@ function summarizeUncovered(entries: ReadonlyMap<string, UncoveredReason>, prefi
 
 // ─── Taking a picture ─────────────────────────────────────────
 
-/** How Git should treat the folder's names and modes: as the person's repository does, or as its disk does. */
+/**
+ * How Git should treat the folder's names and modes: as the person's
+ * repository does, or else as its disk does. Case is always the disk's: told
+ * otherwise, Git takes a file renamed only in its capitals for two files, and
+ * removing one removes both.
+ */
 async function workConfig(unit: SnapshotUnit, signal?: AbortSignal): Promise<string[]> {
   const values = new Map<string, string>([
     ['core.filemode', String(process.platform !== 'win32')],
@@ -172,15 +177,16 @@ async function workConfig(unit: SnapshotUnit, signal?: AbortSignal): Promise<str
     ['core.precomposeunicode', String(process.platform === 'darwin')],
   ]);
   // Read as Git reads it for them, with their own global ignore file.
-  const out = await readUserGit(unit.top, ['config', '-z', '--type=path', '--get-regexp', '^core\\.(filemode|symlinks|ignorecase|precomposeunicode|excludesfile)$'], signal);
+  const out = await readUserGit(unit.top, ['config', '-z', '--type=path', '--get-regexp', '^core\\.(filemode|symlinks|precomposeunicode|excludesfile)$'], signal);
   for (const line of zeroList(out ?? Buffer.alloc(0))) {
     const at = line.indexOf('\n');
-    if (at > 0 && (unit.kind === 'git' || line.startsWith('core.excludesfile\n'))) values.set(line.slice(0, at), line.slice(at + 1));
+    if (at > 0 && (unit.kind === 'git' || line.startsWith('core.excludesfile\n')) && !line.startsWith('core.ignorecase\n')) values.set(line.slice(0, at), line.slice(at + 1));
   }
   return [...values].flatMap(([name, value]) => ['-c', `${name}=${value}`]);
 }
 
-function ignoresCase(folder: string): boolean {
+/** Whether the disk a folder is on takes `Name` and `name` for one file. */
+export function ignoresCase(folder: string): boolean {
   const name = path.basename(folder);
   const flipped = name === name.toLowerCase() ? name.toUpperCase() : name.toLowerCase();
   if (flipped === name) return process.platform === 'darwin' || process.platform === 'win32';
@@ -269,8 +275,20 @@ const REF = /^refs\/ri\/(turns|restores)\/[A-Za-z0-9-]{1,64}\/[0-9a-f]{16}\/[a-z
 /** Take one picture of a folder. Rejects with a `SnapshotError` and publishes nothing when it can't. */
 export async function captureUnit(unit: SnapshotUnit, options: CaptureOptions): Promise<TakenSnapshot> {
   if (!REF.test(options.ref)) throw new Error('Not a snapshot ref.');
-  return withLock(`unit:${unit.unit}`, 'exclusive', () => withLock(`store:${unit.store}`, 'shared', () => capture(unit, options)));
+  return withLock(`unit:${unit.unit}`, 'exclusive', () => withLock(`store:${unit.store}`, 'shared', async () => {
+    try {
+      return await capture(unit, options);
+    } catch (error) {
+      if (!(error instanceof SnapshotError) || error.reason !== 'git_failed' || !BROKEN_INDEX.test(error.message)) throw error;
+      // The index is only a head start. One that a stop left damaged, or
+      // naming content that was cleaned up since, is made again from the folder.
+      await fs.promises.rm(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ storeDir(unit.store), 'ri-index', unit.unit), { force: true });
+      return capture(unit, options);
+    }
+  }));
 }
+/** What Git says about an index it can't read, or one naming objects that aren't there. */
+const BROKEN_INDEX = /invalid object|error building trees|cache entry has null|index file (corrupt|smaller)|bad (index file )?(signature|version|sha1)|unable to read (tree|sha1|[0-9a-f]{40})/i;
 
 const identityOf = async (folder: string) => {
   const stat = await fs.promises.stat(/* turbopackIgnore: true */ folder);
@@ -303,6 +321,7 @@ async function capture(unit: SnapshotUnit, options: CaptureOptions): Promise<Tak
 
   const uncovered = new Map<string, UncoveredReason>();
   const unreadable = new Set<string>();
+  const closed = new Set<string>();
   const forced = await trackedDespiteIgnore(unit, call, excludes, here);
   let pending: string[] = [];
   let retries = 0;
@@ -311,7 +330,11 @@ async function capture(unit: SnapshotUnit, options: CaptureOptions): Promise<Tak
     await storeGit(['update-index', '-q', '--refresh'], call);
     const listed = new Map<string, Listed>();
     if (pass === 0) for (const file of forced) listed.set(file, { fresh: true, tracked: true });
-    for (const entry of zeroList(await storeGitOk(['ls-files', '-z', '-t', '-o', '-m', '-d', ...excludes, ...here], call))) {
+    const { stdout, stderr } = await storeGitOutput(['ls-files', '-z', '-t', '-o', '-m', '-d', ...excludes, ...here], call);
+    // Git leaves out a folder it can't open and only mentions it. Nothing
+    // says what's in there, which isn't the same as nothing being there.
+    for (const [, folder] of stderr.matchAll(/^warning: could not open directory '(.+?)\/?': /gm)) closed.add(`${folder}/`);
+    for (const entry of zeroList(stdout)) {
       const file = entry.slice(2);
       const fresh = entry.startsWith('? ');
       listed.set(file, { fresh: fresh && (listed.get(file)?.fresh ?? true), tracked: listed.get(file)?.tracked ?? false });
@@ -338,6 +361,7 @@ async function capture(unit: SnapshotUnit, options: CaptureOptions): Promise<Tak
     }
   }
   for (const file of pending) uncovered.set(file, 'changing');
+  for (const folder of closed) uncovered.set(folder, 'unreadable');
   for (const file of zeroList(await storeGitOk(['ls-files', '-z', '-o', '-i', '--directory', ...excludes, ...here], call))) {
     if (!uncovered.has(file)) uncovered.set(file, 'ignored');
   }
@@ -385,6 +409,9 @@ async function classify(
   }
   if (files.length > limits.files) throw new SnapshotError('too_many_files');
   const stats = await lstatAll(unit.top, files, signal);
+  // A folder that became a link: what's behind it belongs somewhere else.
+  const parents = new Set(files.flatMap((file) => file.split('/').slice(0, -1).map((_, i, parts) => parts.slice(0, i + 1).join('/'))));
+  const links = [...await lstatAll(unit.top, [...parents], signal)].flatMap(([folder, stat]) => (typeof stat !== 'string' && stat.isSymbolicLink() ? [`${folder}/`] : []));
   const maybeSecret = files.filter((file) => listed.get(file)!.fresh && !listed.get(file)!.tracked && looksSecret(file));
   const tracked = maybeSecret.length > 0 ? await trackedBy(unit, maybeSecret, signal) : new Set<string>();
   const secret = new Set(maybeSecret.filter((file) => !tracked.has(file)));
@@ -398,7 +425,8 @@ async function classify(
       uncovered.set(file, reason);
       if (!fresh) remove.push(file);
     };
-    if (typeof stat === 'string') {
+    if (links.length > 0 && links.some((folder) => file.startsWith(folder))) { if (!fresh) remove.push(file); }
+    else if (typeof stat === 'string') {
       if (stat === 'ENOENT' || stat === 'ENOTDIR') { if (!fresh) remove.push(file); }
       else leaveOut('unreadable');
     } else if (stat.isDirectory()) { if (!fresh) remove.push(file); }
@@ -504,6 +532,13 @@ export async function filesIn(store: string, id: string, files: readonly string[
   return found;
 }
 
+/** Every path in a snapshot. */
+export async function namesIn(store: string, id: string): Promise<string[]> {
+  const out = await storeGit(['ls-tree', '-r', '-z', '--name-only', '--full-tree', `${id}:files`], { gitDir: storeDir(store) });
+  if (out.code !== 0) throw new SnapshotGoneError();
+  return zeroList(out.stdout);
+}
+
 /** Which of these folders a snapshot has files in. */
 export async function foldersIn(store: string, id: string, folders: readonly string[]): Promise<Set<string>> {
   const found = new Set<string>();
@@ -579,6 +614,14 @@ export async function describeChanges(store: string, beforeId: string, afterId: 
       };
     }),
   };
+}
+
+/** One of the files `describeChanges` lists, line by line, by the names it has there. */
+export async function describeFile(store: string, beforeId: string, afterId: string, file: string, oldFile = file): Promise<FileDiff> {
+  const { manifest: { prefix } } = await openSnapshot(store, afterId);
+  const [from, to] = [oldFile, file].map((name) => (prefix ? `${prefix}/${name}` : name)) as [string, string];
+  const [before, after] = await Promise.all([filesIn(store, beforeId, [from]), filesIn(store, afterId, [to])]);
+  return diffBlobs(store, before.get(from)?.id ?? null, after.get(to)?.id ?? null);
 }
 
 /** `--raw --numstat -z`: every raw record first, then every count. */

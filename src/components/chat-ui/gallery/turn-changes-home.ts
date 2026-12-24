@@ -19,7 +19,7 @@ const folder = (files: ChangedFile[], more: Partial<TurnChangesView['folders'][n
 });
 const turn = (id: string, at: number, folders: TurnChangesView['folders'], more: Partial<TurnChangesView> = {}): TurnChangesView => ({
   id, anchorEventId: `${id}-end`, state: 'closed', end: 'finished', startedAt: minutesAgo(at), endedAt: minutesAgo(at - 3),
-  byItself: false, backgroundTasks: 0, shared: false, folders, ...more,
+  messages: [`${id}-ask`], byItself: false, backgroundTasks: 0, shared: false, folders, ...more,
 });
 
 const FIRST = [changed('src/calendar/week-view.tsx', 'modified', 4, 2), changed('src/calendar/local-day.ts', 'added', 6, 0), changed('src/calendar/utc-day.ts', 'deleted', 0, 5)];
@@ -102,7 +102,7 @@ export class TurnChangesHome {
       conversation: this.state === 'conversation' ? { supported: true, stopsBackgroundTasks: false } : { supported: false, reason: 'harness' },
       plan: {
         hash: String(this.refusals).padStart(64, '0'), status: blockers.length > 0 ? 'blocked' : partial ? 'partial' : 'ready', unknownTurns: 0,
-        roots: [{ unit: UNIT, store: UNIT, path: '/example/app', label: null, kind: 'git', problem: null, fileCount: going.length, files: going, conflictCount: conflicts.length, conflicts, kept: { count: partial ? 2 : 0, examples: [] }, commitsStay: partial }],
+        roots: [{ unit: UNIT, store: UNIT, path: '/example/app', label: null, kind: 'git', problem: null, fileCount: going.length, files: going, conflictCount: conflicts.length, conflicts, kept: { count: partial ? 2 : 0, examples: [] }, lost: { count: 0, examples: [] }, commitsStay: partial }],
       },
     };
   }

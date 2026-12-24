@@ -276,10 +276,15 @@ export function buildTranscriptNodes(
   const addChanges = (turns: TurnChangesView[], reported: TurnFileEdit[]) => {
     turns.forEach((turn, index) => nodes.push({ kind: 'changes', id: `changes:${turn.id}`, turn, reported: index === turns.length - 1 ? reported : [] }));
   };
+  // A message sent while the agent works joins the turn under way, so the
+  // files of every stretch but the last are in the one list after it.
+  const listedLater = new Set([...(opts.changesAfter?.values() ?? [])].flat().filter(({ folders }) => folders.some(({ changes }) => changes)).flatMap(({ messages }) => messages.slice(0, -1)));
+  let after: string | null = null;
   let i = 0;
   while (i < events.length) {
     const e = events[i];
     if (e.source === 'user') {
+      after = e.id;
       nodes.push({ kind: 'event', event: e });
       // A turn that ended before the agent said anything.
       addChanges(opts.changesAfter?.get(e.id) ?? [], []);
@@ -297,7 +302,7 @@ export function buildTranscriptNodes(
       else appendCollapsed(nodes, part);
       const reported = inline ? [] : aggregateTurnFiles(part, opts.nestedByParentCallId);
       if (changes.length > 0) addChanges(changes, reported);
-      else if (reported.length > 0) nodes.push({ kind: 'files', id: `files:${part[0]?.id ?? ''}`, files: reported });
+      else if (reported.length > 0 && !(after && listedLater.has(after))) nodes.push({ kind: 'files', id: `files:${part[0]?.id ?? ''}`, files: reported });
     }
     i = j;
   }

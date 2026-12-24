@@ -66,10 +66,12 @@ async function sizeOf(store: string): Promise<{ bytes: number; loose: number }> 
 }
 
 /** Pack a store and drop what nothing names. Steps aside for a capture, and is safe to stop at any point. */
-async function tidy(store: string, refs: KeptRef[]): Promise<void> {
+async function tidy(store: string): Promise<void> {
   const stop = new AbortController();
   await withLock(`store:${store}`, 'exclusive', async () => {
     const gitDir = storeDir(store);
+    // Looked at again now that nobody else can add one: a turn may have begun meanwhile.
+    const refs = await refsOf(store);
     const indexes = path.join(/* turbopackIgnore: true */ gitDir, 'ri-index');
     const used = new Set(refs.map((ref) => ref.unit));
     const units = (await fs.promises.readdir(/* turbopackIgnore: true */ indexes).catch(() => [])).filter((name) => /^[0-9a-f]{16}$/.test(name));
@@ -112,7 +114,7 @@ export async function cleanUpSnapshots(options: { now?: number; keepMs?: number;
     const old = refs.filter((ref) => now - ref.madeAt > keepMs && !(ref.kind === 'restores' && active.has(ref.owner)));
     await drop(store, old);
     const size = await sizeOf(store);
-    if (old.length > 0 || size.loose > LOOSE_OBJECTS || kept.get(store)!.length === 0) await tidy(store, kept.get(store)!);
+    if (old.length > 0 || size.loose > LOOSE_OBJECTS || kept.get(store)!.length === 0) await tidy(store);
     if (listStores().includes(store)) sizes.set(store, (await sizeOf(store)).bytes);
   }
   const total = () => [...sizes.values()].reduce((sum, each) => sum + each, 0);
@@ -125,7 +127,7 @@ export async function cleanUpSnapshots(options: { now?: number; keepMs?: number;
       const gone = kept.get(store)!.filter((ref) => ref.kind === 'turns' && ref.madeAt <= cutoff);
       if (gone.length === 0) continue;
       await drop(store, gone);
-      await tidy(store, kept.get(store)!);
+      await tidy(store);
       if (listStores().includes(store)) sizes.set(store, (await sizeOf(store)).bytes);
       else sizes.delete(store);
     }

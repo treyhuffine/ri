@@ -55,6 +55,7 @@ export function leftOutText(uncovered: TurnFolderView['uncovered']): string | nu
 /** What to know before trusting a turn's list. */
 export function turnNotes(turn: TurnChangesView): string[] {
   return [
+    ...(turn.messages.length > 1 ? [`The agent was still working when ${turn.messages.length === 2 ? 'the later message' : 'later messages'} came, so this covers ${count(turn.messages.length, 'message')}. Restoring goes back to before the first.`] : []),
     ...(turn.shared ? ['Another chat was working in the same folder during this turn, so some of these changes may be from that chat.'] : []),
     ...(turn.backgroundTasks > 0 ? [`${count(turn.backgroundTasks, 'background task was', 'background tasks were')} still running when the turn ended. Later changes from ${turn.backgroundTasks === 1 ? 'it' : 'them'} aren't in this list.`] : []),
     ...(turn.folders.some((folder) => folder.startedLate) ? ["The agent started this turn by itself, so its first moments may be missing and it can't be restored to before. Restore to before an earlier turn instead."] : []),
@@ -73,10 +74,12 @@ export const ACTION: Record<PlannedFile['action'], string> = { write: 'Put back'
 export const CONFLICT: Record<ConflictReason, string> = {
   changed_since: "Changed since the chat's last turn",
   changed_between: "Also changed by something else between this chat's turns",
+  other_chat: 'Another chat was working here at the same time, so this may be its change',
   not_covered_before: "Ri didn't record it before the turn",
   not_covered_after: "Ri didn't record what the chat left in it",
   in_the_way: 'Something else is in its place now',
   link_in_path: 'One of its folders is a link now',
+  name_case: 'Its older name differs only by capitals, and this disk keeps one file for both',
   no_permission: "Ri isn't allowed to change it",
 };
 
@@ -111,20 +114,31 @@ export function blockersTitle(blockers: readonly BlockerView[]): string {
   return blockers.some((blocker) => blocker.kind === 'chat' || blocker.kind === 'terminal') ? `Stop ${these} first, or wait` : `Wait for ${these} to finish`;
 }
 
-export interface PlanTotals { files: number; conflicts: number; staged: boolean; commits: boolean; kept: number }
+/** "a, b and 3 more", for names worth naming. */
+function listed(names: readonly string[], total: number): string {
+  const more = total - names.length;
+  const all = more > 0 ? [...names, `${more.toLocaleString()} more`] : [...names];
+  return all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
+}
+
+export interface PlanTotals { files: number; conflicts: number; staged: boolean; commits: boolean; kept: number; lost: { count: number; examples: string[] } }
 export function planTotals({ plan }: RestorePreview): PlanTotals {
   const sum = (of: (root: RestorePreview['plan']['roots'][number]) => number) => plan.roots.reduce((n, root) => n + of(root), 0);
   return {
     files: sum((root) => root.fileCount), conflicts: sum((root) => root.conflictCount), kept: sum((root) => root.kept.count),
+    lost: { count: sum((root) => root.lost.count), examples: plan.roots.flatMap((root) => root.lost.examples).slice(0, 5) },
     staged: plan.roots.some((root) => root.files.some((file) => file.staged)), commits: plan.roots.some((root) => root.commitsStay),
   };
 }
 
-/** What a restore leaves alone, and what happens after it. */
-export function planNotes(preview: RestorePreview): string[] {
+/** What a restore takes along, what it leaves alone and what happens after it. `messages` is how many the chosen turn covers, and 0 for an undo. */
+export function planNotes(preview: RestorePreview, messages = 1): string[] {
   const totals = planTotals(preview);
   return [
+    ...(messages > 0 && totals.files > 0 ? ['Ri sees what changed, not who changed it. Edits you made to these files while the agent was working go back too.'] : []),
+    ...(messages > 1 ? [`This turn covers ${count(messages, 'message')}, because the agent was still working when ${messages === 2 ? 'the later one' : 'later ones'} came. Files go back to before the first.`] : []),
     ...(totals.kept > 0 ? [`${count(totals.kept, 'other change', 'other changes')} made since then ${totals.kept === 1 ? 'stays' : 'stay'} as ${totals.kept === 1 ? 'it is' : 'they are'}.`] : []),
+    ...(totals.lost.count > 0 ? [`${count(totals.lost.count, 'thing')} Ri doesn't record ${totals.lost.count === 1 ? 'is' : 'are'} gone since then and can't come back this way: ${listed(totals.lost.examples, totals.lost.count)}.`] : []),
     ...(totals.commits ? ['Commits stay. Restored files show up as uncommitted changes.'] : []),
     ...(totals.staged ? ['Staged changes stay staged.'] : []),
     ...(preview.plan.unknownTurns > 0 ? [`Ri has no full record of ${count(preview.plan.unknownTurns, 'later turn')}, so changes from ${preview.plan.unknownTurns === 1 ? 'it' : 'them'} stay.`] : []),

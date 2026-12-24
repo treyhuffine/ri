@@ -202,6 +202,36 @@ describe('taking a picture of a Git folder', () => {
     ]);
   });
 
+  it('follows a folder that became a link, without looking behind it', async () => {
+    repo();
+    const shared = path.join(base, 'shared');
+    fs.mkdirSync(shared);
+    fs.writeFileSync(path.join(shared, 'a.ts'), 'something else by the same name\n');
+    const unit = await unitOf();
+    const before = await take(unit);
+    fs.rmSync(at('src'), { recursive: true });
+    fs.symlinkSync('../shared', at('src'));
+    expect(await changed(unit, before, await take(unit))).toEqual({ src: 'added', 'src/a.ts': 'deleted' });
+  });
+
+  it('starts its index over when a stop or a cleanup left it broken', async () => {
+    repo();
+    const unit = await unitOf();
+    const before = await take(unit);
+    const index = path.join(storeDir(unit.store), 'ri-index', unit.unit);
+    fs.truncateSync(index, 40);
+    put('kept.txt', 'changed\n');
+    expect(await changed(unit, before, await take(unit))).toEqual({ 'kept.txt': 'modified' });
+    // Cut off after the index had new content, and before anything named it.
+    put('new.txt', 'only the index knows this one\n');
+    await take(unit);
+    const store = { cwd: storeDir(unit.store), encoding: 'utf8' as const };
+    execFileSync('git', ['update-ref', '-d', `refs/ri/index/${unit.unit}`], store);
+    execFileSync('git', ['update-ref', '-d', `refs/ri/turns/w${n}/${unit.unit}/after`], store);
+    execFileSync('git', ['prune', '--expire=now'], store);
+    expect(await changed(unit, before, await take(unit))).toEqual({ 'kept.txt': 'modified', 'new.txt': 'added' });
+  });
+
   it('stores a symlink as a link and never reads through it', async () => {
     repo();
     const outside = path.join(base, 'outside');

@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import type { CreateRestoreOperationInput, RestoreOperationRecord, TurnChangesRecord } from '@/db/types';
 import { getDb } from '@/lib/db';
 import { chatEvents, executionPlacements, executions, restoreOperations as restores, turnChanges as turns } from '@/lib/db/schema';
@@ -21,10 +21,15 @@ export function turnChangesSince(sessionId: string, heardAt: string, limit: numb
     .orderBy(turns.heardAt, turns.id).limit(limit).all();
 }
 
-/** The last thing the chat itself added. A message somebody sent meanwhile isn't part of the turn that ended. */
-function lastAgentEvent(sessionId: string): string | null {
+/**
+ * The last thing the chat itself added, or the message that began the turn
+ * when it ended before adding anything. A message somebody sent meanwhile
+ * isn't part of the turn that ended.
+ */
+function lastEventOf(sessionId: string, startedAt: string | null): string | null {
+  const its = ne(chatEvents.source, 'user');
   return getDb().select({ id: chatEvents.id }).from(chatEvents)
-    .where(and(eq(chatEvents.sessionId, sessionId), ne(chatEvents.source, 'user')))
+    .where(and(eq(chatEvents.sessionId, sessionId), startedAt ? or(its, lte(chatEvents.createdAt, startedAt)) : its))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id)).limit(1).get()?.id ?? null;
 }
 
@@ -34,11 +39,11 @@ function lastAgentEvent(sessionId: string): string | null {
  */
 export function recordTurnChanges(sessionId: string, place: { deviceId: string; executionId: string | null; generation: number | null }, report: TurnWindowReport): boolean {
   const db = getDb();
-  const known = db.select({ sessionId: turns.sessionId, deviceId: turns.deviceId, report: turns.report, anchorEventId: turns.anchorEventId })
+  const known = db.select({ sessionId: turns.sessionId, deviceId: turns.deviceId, report: turns.report, anchorEventId: turns.anchorEventId, heardAt: turns.heardAt })
     .from(turns).where(eq(turns.id, report.id)).get();
   if (known && (known.sessionId !== sessionId || known.deviceId !== place.deviceId || known.report.revision >= report.revision)) return false;
   // Where it shows is settled when it ends, before anything else can be said.
-  const anchorEventId = known?.anchorEventId ?? (report.state === 'open' ? null : lastAgentEvent(sessionId));
+  const anchorEventId = known?.anchorEventId ?? (report.state === 'open' ? null : lastEventOf(sessionId, known?.heardAt ?? null));
   if (known) db.update(turns).set({ report, anchorEventId }).where(eq(turns.id, report.id)).run();
   else db.insert(turns).values({ id: report.id, sessionId, ...place, heardAt: new Date().toISOString(), anchorEventId, report }).run();
   return true;
@@ -73,6 +78,11 @@ export function forgetRestore(id: string): void {
   getDb().delete(restores).where(and(eq(restores.id, id), isNull(restores.result))).run();
 }
 
+/** The message that told the harness about some restores never reached it, so the next one says it again. */
+export function restoresNotTold(sessionId: string, since: string): void {
+  getDb().update(restores).set({ toldAt: null }).where(and(eq(restores.sessionId, sessionId), gte(restores.toldAt, since))).run();
+}
+
 /** Restores that changed files and that the chat's harness hasn't been told about. */
 export function untoldRestores(sessionId: string): RestoreOperationRecord[] {
   return getDb().select().from(restores)
@@ -90,13 +100,13 @@ export interface PlacedFolder {
   settingUp: boolean;
 }
 
-/** The folder of every chat placed on a device. */
-export function foldersOn(deviceId: string): PlacedFolder[] {
+/** The folder of every execution on a device. One that was never placed anywhere is on the home's own. */
+export function foldersOn(deviceId: string, isHome: boolean): PlacedFolder[] {
+  const here = eq(executionPlacements.deviceId, deviceId);
   return getDb().select({
     executionId: executions.id, label: executions.label, script: executions.setupScriptStatus,
     path: sql<string | null>`coalesce(${executionPlacements.worktreePath}, ${executions.worktreePath})`,
-  }).from(executionPlacements).innerJoin(executions, eq(executions.id, executionPlacements.executionId))
-    .where(and(eq(executionPlacements.deviceId, deviceId), isNull(executionPlacements.endedAt))).all()
+  }).from(executions).leftJoin(executionPlacements, and(eq(executionPlacements.executionId, executions.id), isNull(executionPlacements.endedAt)))
+    .where(isHome ? or(here, isNull(executionPlacements.id)) : here).all()
     .flatMap(({ path, script, ...row }) => (path ? [{ ...row, path, settingUp: script === 'running' }] : []));
 }
-

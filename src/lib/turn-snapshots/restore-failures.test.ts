@@ -1,9 +1,10 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { uuidv7 } from 'uuidv7';
 import { describe, expect, it, vi } from 'vitest';
 import { _resetReservations, assertNotReserved, reservationOver } from './reservations';
 import { _forgetRunning, activeRestores, applyRestore, planRestore, recoverRestores, restoreStatus, settleRestore } from './restore';
-import { ask, at, everything, folder, put, repo, restore, sh, text, turn, inTemporaryFolder } from '@/test/fixtures/restore-folders';
+import { ask, at, base, conflicts, everything, files, folder, put, repo, restore, sh, text, turn, inTemporaryFolder } from '@/test/fixtures/restore-folders';
 import type { RestoreRequest, RestoreResult } from './restore-types';
 
 inTemporaryFolder();
@@ -159,5 +160,48 @@ describe('when something goes wrong', () => {
     });
     const answer = await applyRestore(request, hash, false);
     expect(answer).toMatchObject({ ok: true, result: { state: 'done', files: [{ path: 'src/a.ts', state: 'changed_by_someone' }] } });
+    // That edit was never the restore's, so undoing it leaves that be.
+    vi.mocked(fs.promises.rename).mockRestore();
+    const undo = await planRestore(ask((answer as { result: RestoreResult }).result.step!));
+    expect(conflicts(undo)).toEqual({ 'src/a.ts': 'changed_since' });
+  });
+
+  it('counts only what it wrote as its own, whatever else happened before a person settled it', async () => {
+    const { request, hash } = await ready();
+    vi.spyOn(fs.promises, 'rename').mockRejectedValue(new Error('no'));
+    vi.spyOn(fs.promises, 'symlink').mockRejectedValue(new Error('no'));
+    await applyRestore(request, hash, false);
+    vi.mocked(fs.promises.rename).mockRestore();
+    vi.mocked(fs.promises.symlink).mockRestore();
+    put('mine.txt', 'written while it waited\n');
+    put('src/b.ts', 'and this\n');
+    const kept = await settleRestore(request.id, 'keep');
+    const undo = ask(kept!.step!);
+    const touched = [...Object.keys(files(await planRestore(undo))), ...Object.keys(conflicts(await planRestore(undo)))];
+    expect(touched).not.toContain('mine.txt');
+    await restore(undo, true);
+    expect(text('mine.txt')).toBe('written while it waited\n');
+    expect(text('src/b.ts')).toBe('and this\n');
+  });
+
+  it('starts no other restore until how the last one ended is on disk', async () => {
+    const { request, hash, now } = await ready();
+    const journals = path.join(base, 'work', 'turn-snapshots', 'home', 'restores');
+    vi.spyOn(fs.promises, 'symlink').mockImplementationOnce(async () => {
+      fs.chmodSync(journals, 0o500);
+      throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+    });
+    expect(await applyRestore(request, hash, false)).toMatchObject({ ok: true, result: { state: 'put_back', problem: 'The disk is full.' } });
+    vi.mocked(fs.promises.symlink).mockRestore();
+    const again = { ...request, id: uuidv7() };
+    await expect(applyRestore(again, hash, false)).rejects.toThrow();
+    expect(everything()).toEqual(now);
+    fs.chmodSync(journals, 0o700);
+    expect((await applyRestore(again, hash, false))).toMatchObject({ ok: true, result: { state: 'done' } });
+    const restored = everything();
+    _forgetRunning();
+    _resetReservations();
+    await recoverRestores();
+    expect(everything()).toEqual(restored);
   });
 });

@@ -15,7 +15,7 @@ import { FolderReservedError } from './reservations';
 import { activeRestores, applyRestore, planRestore, recoverRestores, restoreStatus, settleRestore } from './restore';
 import { restoreRequestSchema, type RestoreAnswer, type RestorePlan, type RestoreResult } from './restore-types';
 import { cleanUpSnapshots } from './retention';
-import { describeChanges, diffBlobs, filesIn, type FileDiff } from './store';
+import { describeChanges, describeFile, diffBlobs, type FileDiff } from './store';
 import { snapshotId, type ChangedFile } from './types';
 import { recoverWindows } from './windows';
 
@@ -67,11 +67,7 @@ async function run(op: SnapshotOp): Promise<SnapshotAnswers[keyof SnapshotAnswer
       const { files, uncounted } = await describeChanges(op.store, op.before, op.after);
       return { files: files.slice(0, LISTED_FILES), total: files.length, uncounted };
     }
-    case 'file': {
-      const old = op.oldPath ?? op.path;
-      const [before, after] = await Promise.all([filesIn(op.store, op.before, [old]), filesIn(op.store, op.after, [op.path])]);
-      return diffBlobs(op.store, before.get(old)?.id ?? null, after.get(op.path)?.id ?? null);
-    }
+    case 'file': return describeFile(op.store, op.before, op.after, op.path, op.oldPath);
     case 'contents': return diffBlobs(op.store, op.before, op.after);
     case 'plan': return planRestore(op.request);
     case 'apply': return applyRestore(op.request, op.planHash, op.acceptPartial);

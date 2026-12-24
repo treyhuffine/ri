@@ -13,7 +13,7 @@ export interface TurnFolderView {
   missing: SnapshotProblem | null;
   /** The first picture was taken just after the turn began, so its first moments may be missing and there's no restoring to before it. */
   startedLate: boolean;
-  /** What wasn't looked at, by why, at the end of the turn. */
+  /** What wasn't looked at, by why, on either side of the turn. */
   uncovered: Partial<Record<UncoveredReason, number>>;
   changes: { files: number; additions: number; deletions: number; uncounted: boolean; first: ChangedFile[] } | null;
 }
@@ -26,6 +26,8 @@ export interface TurnChangesView {
   end: 'finished' | 'stopped' | 'failed' | 'closed' | 'interrupted' | null;
   startedAt: string;
   endedAt: string | null;
+  /** The messages it covers, by event. More than one when some came while the agent was still working. */
+  messages: string[];
   /** Nobody sent a message: the harness started it. */
   byItself: boolean;
   backgroundTasks: number;

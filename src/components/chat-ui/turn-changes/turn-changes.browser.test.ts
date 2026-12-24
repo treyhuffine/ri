@@ -38,7 +38,8 @@ beforeAll(async () => {
         try{
           if(!op.path.startsWith('turnChanges.'))throw new Error('not here: '+op.path);
           window.asked.push({path:op.path,input:op.input});
-          observer.next({result:{data:home.invoke(op.path,op.input,()=>{})}});observer.complete();
+          const answer=()=>{observer.next({result:{data:home.invoke(op.path,op.input,()=>{})}});observer.complete();};
+          if(window.hold&&op.type==='mutation')window.answer=answer;else answer();
         }catch(error){observer.error(error);}
       });
       export const trpcClient=createTRPCClient({links:[link]});
@@ -79,9 +80,9 @@ describe("a turn's changes", () => {
     const page = await open('incomplete');
     const turn = page.locator('[data-turn-changes="two"]');
     expect(await turn.innerText()).toBe('Changes not recorded');
-    expect(await turn.getByRole('button').count()).toBe(0);
-    await turn.getByText('Changes not recorded').hover();
-    await page.getByRole('tooltip').getByText('Looking at the folder took too long.').waitFor();
+    expect(await turn.getByRole('button', { name: RESTORE }).count()).toBe(0);
+    await turn.getByRole('button', { name: 'Changes not recorded' }).click();
+    await turn.getByText('Looking at the folder took too long.').waitFor();
     await page.close();
   });
 
@@ -139,6 +140,35 @@ describe('a restore', () => {
     expect(await dialog(page).getByRole('button', { name: /^Restore/ }).count()).toBe(0);
     await dialog(page).getByRole('button', { name: 'Check again' }).click();
     await dialog(page).getByRole('button', { name: 'Restore 4 files' }).waitFor();
+    await page.close();
+  });
+
+  it('looks at the files again every time it opens, for the same turn too', async () => {
+    const page = await open('busy');
+    const button = page.locator('[data-turn-changes="one"]').getByRole('button', { name: RESTORE });
+    await button.click();
+    await dialog(page).getByText('Stop these first, or wait').waitFor();
+    await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+    await dialog(page).waitFor({ state: 'detached' });
+    await button.click();
+    await dialog(page).getByRole('button', { name: 'Restore 4 files' }).waitFor();
+    expect(await asked(page, 'turnChanges.preview')).toHaveLength(2);
+    await page.close();
+  });
+
+  it('says how it went when the dialog was closed meanwhile', async () => {
+    const page = await open('stale');
+    await page.locator('[data-turn-changes="one"]').getByRole('button', { name: RESTORE }).click();
+    await dialog(page).getByRole('button', { name: 'Restore 4 files' }).waitFor();
+    // The home answers only once the dialog is gone.
+    await page.evaluate(() => { (window as unknown as { hold: boolean }).hold = true; });
+    await dialog(page).getByRole('button', { name: 'Restore 4 files' }).click();
+    await dialog(page).getByText('Restoring…').waitFor();
+    await dialog(page).getByRole('button', { name: 'Cancel' }).click();
+    await dialog(page).waitFor({ state: 'detached' });
+    await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
+    await page.getByText('Nothing was restored').waitFor();
+    await page.getByText('Something changed since you opened this.').waitFor();
     await page.close();
   });
 

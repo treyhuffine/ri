@@ -29,7 +29,7 @@ export function TurnChangesProvider({ sessionId, list, children }: { sessionId: 
   return (
     <Context.Provider value={value}>
       {children}
-      {asked && <RestoreDialog key={`${sessionId}:${asked.n}`} sessionId={sessionId} aim={asked.aim} list={list} open={open} onOpenChange={setOpen} onUndo={(id) => openRestore({ undoes: id })} />}
+      {asked && <RestoreDialog key={`${sessionId}:${asked.n}`} sessionId={sessionId} aim={asked.aim} visit={asked.n} list={list} open={open} onOpenChange={setOpen} onUndo={(id) => openRestore({ undoes: id })} />}
     </Context.Provider>
   );
 }

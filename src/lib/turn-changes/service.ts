@@ -20,8 +20,8 @@ import { publishTurnChanges } from '@/lib/realtime/bus';
 import { admitChange, busyWith, movingTo, refusedChange } from '@/lib/transfer/moving';
 import { answerSnapshotOp, type SnapshotAnswer, type SnapshotAnswers, type SnapshotOp } from '@/lib/turn-snapshots/device';
 import type { RestoreBlocker, RestorePlan, RestoreRequest, RestoreResult, RestoreStep } from '@/lib/turn-snapshots/restore-types';
-import { overlaps } from '@/lib/turn-snapshots/roots';
-import { TURN_SNAPSHOTS_CAPABILITY, type SnapshotState, type TurnRoot } from '@/lib/turn-snapshots/types';
+import { canonicalPath, overlaps } from '@/lib/turn-snapshots/roots';
+import { TURN_SNAPSHOTS_CAPABILITY, type SnapshotState, type TurnRoot, type UncoveredReason, type UncoveredSummary } from '@/lib/turn-snapshots/types';
 import { requestWorker, WorkerRequestError, WorkerUnavailableError } from '@/lib/workers/hub';
 import { executionResourcePolicy } from '@/lib/workspaces/access';
 import * as store from './queries';
@@ -95,13 +95,22 @@ async function ask<K extends keyof SnapshotAnswers>(place: Place, op: Extract<Sn
 const taken = (state: SnapshotState | null) => (state?.status === 'taken' ? state : null);
 const missing = (root: TurnRoot) => (root.before.status === 'unavailable' ? root.before.reason : root.after?.status === 'unavailable' ? root.after.reason : null);
 
+/** By reason, on whichever side had more: a secret the turn deleted is left out of the list too. */
+function leftOut(root: TurnRoot): UncoveredSummary['counts'] {
+  const [before, after] = [root.before, root.after].map((state) => Object.entries(taken(state)?.uncovered.counts ?? {}) as [UncoveredReason, number][]);
+  const most: UncoveredSummary['counts'] = Object.fromEntries(before!);
+  for (const [reason, n] of after!) most[reason] = Math.max(n, most[reason] ?? 0);
+  return most;
+}
+
 function turnView({ report, ...row }: TurnChangesRecord): TurnChangesView {
   return {
     id: row.id, anchorEventId: row.anchorEventId, state: report.state, end: report.end, startedAt: report.startedAt, endedAt: report.endedAt,
+    messages: report.turns.flatMap((turn) => (turn.sourceEventId ? [turn.sourceEventId] : [])),
     byItself: report.openedBy === 'harness', backgroundTasks: report.backgroundTasks, shared: report.sharedWith.length > 0,
     folders: report.roots.map((root) => ({
       unit: root.unit, label: root.label, missing: missing(root), startedLate: taken(root.before)?.when === 'after_start',
-      uncovered: taken(root.after)?.uncovered.counts ?? {},
+      uncovered: leftOut(root),
       changes: root.changes && { ...root.changes, first: root.changes.first.slice(0, NAMED_FILES) },
     })),
   };
@@ -120,7 +129,7 @@ export function listTurnChanges(sessionId: string, limit: number): TurnChangesLi
   allow(sessionId, 'inspectFiles');
   const rows = store.latestTurnChanges(sessionId, limit + 1);
   const restores = store.latestRestores(sessionId, limit);
-  for (const row of restores) if (!row.result || row.result.state === 'applying') void reconcile(sessionId, row);
+  for (const row of restores) if (!row.result || row.result.state === 'applying') reconcile(sessionId, row);
   const undone = new Set(restores.filter((row) => row.result?.state === 'done').map((row) => row.undoes));
   return {
     turns: rows.slice(0, limit).map(turnView), restores: restores.map((row) => restoreView(row, undone)), more: rows.length > limit,
@@ -128,12 +137,14 @@ export function listTurnChanges(sessionId: string, limit: number): TurnChangesLi
   };
 }
 
-function folderOf(sessionId: string, turnId: string, unit: string) {
+function folderOf(sessionId: string, turnId: string, unit: string, orLater = false) {
   allow(sessionId, 'inspectFiles');
   const row = store.getTurnChanges(sessionId, turnId);
-  const root = row?.report.roots.find((each) => each.unit === unit);
-  if (!row || !root) throw new ActionError('not_found', "These changes aren't kept any more.");
-  return { place: recordedAt(sessionId, row), root, before: taken(root.before), after: taken(root.after) };
+  for (const each of row ? [row, ...(orLater ? store.turnChangesSince(sessionId, row.heardAt, MAX_STEPS) : [])] : []) {
+    const root = each.report.roots.find((one) => one.unit === unit);
+    if (root) return { place: recordedAt(sessionId, each), root, before: taken(root.before), after: taken(root.after) };
+  }
+  throw new ActionError('not_found', "These changes aren't kept any more.");
 }
 
 export async function turnFiles(sessionId: string, turnId: string, unit: string) {
@@ -148,9 +159,13 @@ export async function turnFile(sessionId: string, turnId: string, unit: string, 
   return ask(place, { op: 'file', store: root.store, before: before.id, after: after.id, ...file });
 }
 
-/** A file as it is now beside what restoring would put there. Only contents a preview named, from the same folder's store. */
+/**
+ * A file as it is now beside what restoring would put there. Only contents a
+ * preview named, from the same folder's store. A folder linked after the turn
+ * is in a later one.
+ */
 export async function restoreFile(sessionId: string, unit: string, turnId: string, contents: { now: string | null; to: string | null }) {
-  const { place, root } = folderOf(sessionId, turnId, unit);
+  const { place, root } = folderOf(sessionId, turnId, unit, true);
   return ask(place, { op: 'contents', store: root.store, before: contents.now, after: contents.to });
 }
 
@@ -158,9 +173,29 @@ export async function restoreFile(sessionId: string, unit: string, turnId: strin
 
 type Aim = { turnId: string } | { undoes: string };
 
-const turnStep = ({ id, report }: TurnChangesRecord): RestoreStep => ({
-  id, kind: 'turn',
-  roots: report.roots.filter((root) => !/^0+$/.test(root.unit)).map((root) => ({
+/** Stands where a folder has no picture and so no store. */
+const NO_UNIT = '0'.repeat(16);
+
+/** Turns looked at in each other chat. One further back leaves the overlap unknown, which is never read as nothing. */
+const MAX_THEIRS = 200;
+
+/** What the other chats at work in these folders during a turn saw change meanwhile. A file in both could be theirs. */
+function othersDuring({ report, deviceId }: TurnChangesRecord): RestoreStep['others'] {
+  const until = report.endedAt ?? new Date().toISOString();
+  const unknown = (path: string) => ({ store: NO_UNIT, path, before: null, after: null });
+  const others = report.sharedWith.flatMap((chat) => {
+    const theirs = store.latestTurnChanges(chat, MAX_THEIRS)
+      .filter((row) => row.deviceId === deviceId && row.report.startedAt <= until && (row.report.endedAt ?? until) >= report.startedAt)
+      .flatMap((row) => row.report.roots.filter((root) => report.roots.some((mine) => overlaps(mine.path, root.path))))
+      .map((root) => ({ store: root.store, path: root.path, before: taken(root.before)?.id ?? null, after: taken(root.after)?.id ?? null }));
+    return theirs.length > 0 ? theirs : report.roots.slice(0, 1).map((root) => unknown(root.path));
+  });
+  return others.length > MAX_THEIRS ? others.slice(0, 1).map((other) => unknown(other.path)) : others;
+}
+
+const turnStep = (row: TurnChangesRecord): RestoreStep => ({
+  id: row.id, kind: 'turn', others: othersDuring(row),
+  roots: row.report.roots.filter((root) => root.unit !== NO_UNIT).map((root) => ({
     unit: root.unit, store: root.store, path: root.path, label: root.label, kind: root.kind,
     before: taken(root.before)?.id ?? null, after: taken(root.after)?.id ?? null,
     gitBefore: taken(root.before)?.git ?? null, gitAfter: taken(root.after)?.git ?? null,
@@ -202,10 +237,13 @@ function stepsFor(place: Place, aim: Aim): { steps: RestoreStep[]; boundary: Nat
 function homeBlockers(place: Place, steps: readonly RestoreStep[]): RestoreBlocker[] {
   const paths = steps.flatMap((step) => step.roots.map((root) => root.path));
   const blockers: RestoreBlocker[] = [];
-  for (const folder of store.foldersOn(place.deviceId)) {
-    if (!paths.some((path) => overlaps(path, folder.path))) continue;
+  for (const folder of store.foldersOn(place.deviceId, place.isHome)) {
     const what = busyWith(folder.executionId) ?? (folder.settingUp ? 'running its setup script' : movingTo(folder.executionId) ? 'moving to another device' : null);
-    if (what) blockers.push({ kind: 'operation', what: folder.label ? `${folder.label}: ${what}` : what });
+    if (!what) continue;
+    // Real paths are what the pictures have, and only the device itself can work one out.
+    const real = place.isHome ? canonicalPath(folder.path) : folder.path;
+    if (folder.executionId !== place.executionId && !paths.some((path) => overlaps(path, real))) continue;
+    blockers.push({ kind: 'operation', what: folder.label ? `${folder.label}: ${what}` : what });
   }
   return blockers;
 }
@@ -259,11 +297,21 @@ export type RestoreOutcome =
   /** Nothing was changed. */
   | { ok: false; refused: 'stale' | 'blocked' | 'nothing' | 'needs_choice'; preview: RestorePreview };
 
-const running = processState('turn-changes.restores', () => new Set<string>());
+const running = processState('turn-changes.restores', () => new Map<string, Promise<unknown>>());
 
-export async function restore(input: RestoreInput): Promise<RestoreOutcome> {
+/** Asked again while the first is still going, after a lost connection above all, is the same restore. */
+export function restore(input: RestoreInput): Promise<RestoreOutcome> {
+  allow(input.sessionId, 'editFiles');
+  const key = `${input.sessionId}/${input.requestId}`;
+  const current = running.get(key) as Promise<RestoreOutcome> | undefined;
+  if (current) return current;
+  const next = restoreOnce(input).finally(() => running.delete(key));
+  running.set(key, next);
+  return next;
+}
+
+async function restoreOnce(input: RestoreInput): Promise<RestoreOutcome> {
   const { sessionId, requestId, aim } = input;
-  allow(sessionId, 'editFiles');
   const place = placeOf(sessionId);
   const earlier = store.getRestore(sessionId, requestId);
   if (input.files && earlier?.result && earlier.result.state !== 'applying') return { ok: true, files: view(sessionId, requestId), conversation: earlier.conversation };
@@ -284,7 +332,6 @@ export async function restore(input: RestoreInput): Promise<RestoreOutcome> {
     if (refusedChange(error)) throw new ActionError('conflict', (error as Error).message);
     throw error;
   }
-  running.add(requestId);
   try {
     // Written first: whatever happens next, the home knows to ask how it went.
     store.createRestore({
@@ -294,7 +341,7 @@ export async function restore(input: RestoreInput): Promise<RestoreOutcome> {
     publishTurnChanges(sessionId);
     let answer: SnapshotAnswers['apply'];
     try {
-      answer = await ask(place, { op: 'apply', request, planHash: input.planHash, acceptPartial: input.acceptPartial }, APPLY_MS);
+      answer = await apply(place, { op: 'apply', request, planHash: input.planHash, acceptPartial: input.acceptPartial });
     } catch (error) {
       // Refused, or failed before the first write, leaves nothing to keep. No
       // answer leaves the row, and the device is asked again later.
@@ -317,9 +364,35 @@ export async function restore(input: RestoreInput): Promise<RestoreOutcome> {
     }
     return { ok: true, files: view(sessionId, requestId), conversation };
   } finally {
-    running.delete(requestId);
     release();
   }
+}
+
+/** How often a restore on another device is asked how it's going. Shorter in tests. */
+export const _watch = processState('turn-changes.watch', () => ({ everyMs: 10_000 }));
+
+/**
+ * Do it, where the folder is. A connected device's answer can be lost on the
+ * way, when its Ri restarts above all, and waiting for one that never comes
+ * would hold the chat. So it's also asked how it's going.
+ */
+async function apply(place: Place, op: Extract<SnapshotOp, { op: 'apply' }>): Promise<SnapshotAnswers['apply']> {
+  const answer = ask(place, op, APPLY_MS);
+  if (place.isHome) return answer;
+  let over = false;
+  const lost = (async () => {
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, _watch.everyMs).unref?.());
+      if (over) return answer;
+      // Null is a device that isn't doing it and never began.
+      const result = await ask(place, { op: 'status', id: op.request.id }).catch(() => undefined);
+      if (result === null) throw new ActionError('conflict', 'Nothing was restored. Look again and try once more.');
+      if (result && result.state !== 'applying') return { ok: true as const, result };
+    }
+  })();
+  lost.catch(() => {});
+  answer.catch(() => {});
+  return Promise.race([answer, lost]).finally(() => { over = true; });
 }
 
 function view(sessionId: string, id: string): RestoreView | null {
@@ -349,9 +422,13 @@ async function settleUnknown(sessionId: string, id: string, place: Place): Promi
 }
 
 /** A restore whose end the home missed: its own restart, or a device that went away. */
-async function reconcile(sessionId: string, row: RestoreOperationRecord): Promise<void> {
-  if (running.has(row.id)) return;
-  running.add(row.id);
+function reconcile(sessionId: string, row: RestoreOperationRecord): void {
+  const key = `${sessionId}/${row.id}`;
+  if (running.has(key)) return;
+  running.set(key, lookAgain(sessionId, row).finally(() => running.delete(key)));
+}
+
+async function lookAgain(sessionId: string, row: RestoreOperationRecord): Promise<void> {
   try {
     const before = JSON.stringify(row.result);
     const result = await ask(recordedAt(sessionId, row), { op: 'status', id: row.id });
@@ -361,8 +438,6 @@ async function reconcile(sessionId: string, row: RestoreOperationRecord): Promis
     } else if (JSON.stringify(result) !== before) finish(sessionId, row.id, result);
   } catch {
     // Its device isn't here. The next look asks again.
-  } finally {
-    running.delete(row.id);
   }
 }
 

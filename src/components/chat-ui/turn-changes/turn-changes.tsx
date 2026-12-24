@@ -9,7 +9,6 @@ import { FileChip, TurnFilesFooter } from '@/components/chat-ui/artifacts/file-c
 import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
 import { InlineAction } from '@/components/system/inline-action';
-import { Tip } from '@/components/ui/tip';
 import { useTurnFile, useTurnFiles } from '@/hooks/use-turn-changes';
 import { apiErrorText } from '@/lib/api/client';
 import { dispatchOpenFile } from '@/lib/entity-refs/open-file-event';
@@ -50,11 +49,15 @@ export function TurnChanges({ turn, reported }: { turn: TurnChangesView; reporte
       : problems.map(({ folder, problem }) => (folder.label ? `${folder.label}: ${problem}` : problem)).join(' ');
     const label = problems.length > 0 ? (reported.length > 0 ? 'As the agent reported' : 'Changes not recorded') : 'As the agent reported';
     return (
-      <div data-turn-changes={turn.id} className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-        <TurnFilesFooter files={reported} />
-        <Tip label={why}>
-          <span tabIndex={0} className="cursor-default text-[10.5px] text-muted-foreground/70 underline decoration-dotted underline-offset-2">{label}</span>
-        </Tip>
+      <div data-turn-changes={turn.id} className="space-y-1 text-[10.5px] text-muted-foreground/70">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+          <TurnFilesFooter files={reported} />
+          <InlineAction type="button" onClick={() => setOpen((was) => !was)} aria-expanded={open} className="inline-flex items-center gap-1">
+            <ChevronRight size={11} className={cn('flex-shrink-0 transition-transform', open && 'rotate-90')} />
+            <span>{label}</span>
+          </InlineAction>
+        </div>
+        {open && <p className="pl-[15px] text-[11.5px] text-muted-foreground">{why}</p>}
       </div>
     );
   }

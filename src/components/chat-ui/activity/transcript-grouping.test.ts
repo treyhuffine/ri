@@ -313,7 +313,7 @@ describe('handoffs in the transcript', () => {
 });
 
 describe("where a turn's changes show", () => {
-  const turn = (id: string, anchorEventId: string | null, state: TurnChangesView['state'] = 'closed') => ({ id, anchorEventId, state }) as TurnChangesView;
+  const turn = (id: string, anchorEventId: string | null, state: TurnChangesView['state'] = 'closed', more: Partial<TurnChangesView> = {}) => ({ id, anchorEventId, state, messages: [], folders: [], ...more }) as unknown as TurnChangesView;
   const edit = (path: string) => ev('tool_call', { toolName: 'Write', toolInput: { file_path: path, content: 'x' } });
   /** As the transcript does: `result` rows end turns and are never on screen. */
   const show = (rows: ChatEventRecord[], turns: TurnChangesView[], density: 'condensed' | 'full' = 'condensed', isRunning = false) => {
@@ -341,6 +341,15 @@ describe("where a turn's changes show", () => {
     expect(show(rows, [turn('two', rows[6].id), turn('one', rows[3].id)])).toEqual(['user', 'group', 'agent', 'one(a.ts)', 'group', 'agent', 'two(b.ts)']);
     // The finished turn keeps its changes while the next one runs.
     expect(show(rows.slice(0, 5), [turn('one', rows[3].id)], 'condensed', true)).toEqual(['user', 'tool_call', 'agent', 'one()', 'tool_call']);
+  });
+
+  it('lists a turn that several messages joined once, at its end', () => {
+    const rows = [ev('user'), edit('a.ts'), ev('user'), edit('b.ts'), ev('agent'), ev('result')];
+    const messages = [rows[0].id, rows[2].id];
+    const folder = (changes: unknown) => [{ changes }] as unknown as TurnChangesView['folders'];
+    expect(show(rows, [turn('one', rows[5].id, 'closed', { messages, folders: folder({ files: 2 }) })])).toEqual(['user', 'group', 'user', 'group', 'agent', 'one(b.ts)']);
+    // With no record to show, what the tools reported stays where it was.
+    expect(show(rows, [turn('one', rows[5].id, 'closed', { messages, folders: folder(null) })])).toEqual(['user', 'group', 'files', 'user', 'group', 'agent', 'one(b.ts)']);
   });
 
   it('comes after the handoff card, and shows for a turn stopped before it said anything', () => {

@@ -7,7 +7,7 @@
  * session stream's `turn_changes` frames say when to look again.
  */
 
-import { keepPreviousData, useMutation, useQuery, type QueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, type QueryClient, type UseMutationOptions } from '@tanstack/react-query';
 import { trpc, trpcClient } from '@/lib/trpc/client';
 import type { RouterInputs, RouterOutputs } from '@/lib/trpc/router';
 
@@ -39,6 +39,8 @@ export function useTurnChanges(sessionId: string, enabled: boolean, loadedMessag
     enabled,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
+    // How a restore ended is asked for again when nobody could say yet.
+    refetchInterval: (query) => (query.state.data?.restores.some(({ state }) => state === null || state === 'applying') ? 5_000 : false),
   });
 }
 
@@ -58,18 +60,22 @@ export function useRestoreFile(input: RouterInputs['turnChanges']['previewFile']
   return useQuery({ ...FIXED, queryKey: trpc.turnChanges.previewFile.queryKey(input), queryFn: ({ signal }) => trpcClient.turnChanges.previewFile.query(input, { signal }) });
 }
 
-/** What a restore would do to the files as they are right now. Read when the dialog opens, and never kept. */
-export function useRestorePreview(sessionId: string, aim: RestoreAim) {
+/**
+ * What a restore would do to the files as they are right now. Read each time
+ * the dialog opens, and never kept: `visit` is different every time, so an
+ * earlier answer can't be shown or agreed to again.
+ */
+export function useRestorePreview(sessionId: string, aim: RestoreAim, visit: number) {
   return useQuery({
-    queryKey: ['restore-preview', sessionId, aim],
+    queryKey: ['restore-preview', sessionId, aim, visit],
     queryFn: () => trpcClient.turnChanges.preview.mutate({ sessionId, aim }),
     staleTime: Infinity, gcTime: 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false,
   });
 }
 
-/** The home does the work and finishes it whether or not this screen is still open. */
-export function useRestore() {
-  return useMutation({ mutationFn: (input: RestoreRequestInput) => trpcClient.turnChanges.restore.mutate(input) });
+/** The home does the work and finishes it whether or not this screen is still open, and `after` hears of it either way. */
+export function useRestore(after: Pick<UseMutationOptions<RestoreAnswer, Error, RestoreRequestInput>, 'onSuccess' | 'onError' | 'onSettled'>) {
+  return useMutation({ ...after, mutationFn: (input: RestoreRequestInput) => trpcClient.turnChanges.restore.mutate(input) });
 }
 
 export function useSettleRestore() {

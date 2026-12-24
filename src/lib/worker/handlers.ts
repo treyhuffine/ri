@@ -43,6 +43,8 @@ import { reviewHere } from '@/lib/transfer/review';
 import { runGithub, type GithubRequest } from '@/lib/github/execution-github';
 import { pullBaseInto, pullUpstreamInto, pushExecutionBranch } from '@/lib/workspaces/branch-sync';
 import { looksLikeNonFastForward } from '@/lib/workspaces/git-errors';
+import { FolderReservedError, reservationOver } from '@/lib/turn-snapshots/reservations';
+import { canonicalPath } from '@/lib/turn-snapshots/roots';
 import { uncommittedFilesOf } from '@/lib/workspaces/uncommitted-files';
 import { fetchInputFiles, inputFilesDir, placeInputFiles } from './input-files';
 import { UnsupportedRequestError, type RequestHandler } from './run';
@@ -723,6 +725,9 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
       const executionId = command.target.executionId;
       const worktree = executionId ? journal.preparedWorktree(executionId) : null;
       if (!worktree || !fs.existsSync(worktree)) return { state: 'failed', error: "This execution's worktree isn't on this device." };
+      // Files being put back there come first (docs/turn-changes-and-restore.md).
+      const restoring = reservationOver([canonicalPath(worktree)]);
+      if (restoring) return { state: 'failed', error: new FolderReservedError(restoring.stuck).message };
       ctx.markStarted();
       try {
         switch (payload.op) {

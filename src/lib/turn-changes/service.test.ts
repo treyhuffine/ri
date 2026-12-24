@@ -44,14 +44,13 @@ beforeEach(async () => {
   git('commit', '-qm', 'first');
   const identity = await import('@/lib/home/identity');
   identity.resetHomeIdentityCache();
-  const own = identity.ensureHomeIdentity().home;
+  identity.ensureHomeIdentity();
   q = await import('@/lib/db/queries');
   const workspace = q.createWorkspace({ name: 'Project', cwd: folder, isGit: true, baseBranch: 'main', filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false });
   const created = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: 'Work' });
   chat = created.session.id;
   executionId = created.execution.id;
   q.updateExecution(executionId, { worktreePath: folder });
-  q.createPlacement({ executionId, deviceId: own.hostDeviceId, startReason: 'created', worktreePath: folder });
   fake = (await import('@/test/fixtures/fake-harness')).installFakeHarness('claude');
   // Each message is a shell script, run where the harness was started.
   fake.onTurn(async (turn) => {
@@ -121,6 +120,20 @@ describe('what a turn changed', () => {
     // Another chat's ids find nothing here.
     const other = q.createExecutionWithChat({ workspaceId: q.getExecution(executionId)!.workspaceId!, harness: 'claude', label: 'Other' }).session.id;
     await expect(api.files({ sessionId: other, turnId, unit: own!.unit })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('shows after the message, when the turn ended before the chat said anything', async () => {
+    const { recordTurnChanges, getTurnChanges } = await import('./queries');
+    await say('true');
+    const asked = q.insertChatEvent({ sessionId: chat, role: 'user', source: 'user', content: 'and now' })!;
+    const { report, deviceId } = (await import('./queries')).latestTurnChanges(chat, 1)[0]!;
+    const id = '01a2a55d-38d5-7dfd-82e7-e6fec9c37036';
+    const place = { deviceId, executionId, generation: 1 };
+    recordTurnChanges(chat, place, { ...report, id, revision: 1, state: 'open' });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    q.insertChatEvent({ sessionId: chat, role: 'user', source: 'user', content: 'sent meanwhile' });
+    recordTurnChanges(chat, place, { ...report, id, revision: 2, state: 'closed' });
+    expect(getTurnChanges(chat, id)!.anchorEventId).toBe(asked.id);
   });
 
   it('keeps one report whatever order they arrive in, and closes one its process never finished', async () => {
@@ -216,8 +229,59 @@ describe('restoring to before a turn', () => {
     expect(pulling).toMatchObject({ plan: { status: 'blocked' }, blockers: [{ kind: 'operation', what: 'Work: pulling the branch' }] });
     expect(await go(pulling, { turnId })).toMatchObject({ ok: false, refused: 'blocked' });
     release();
+    q.updateExecution(executionId, { setupScriptStatus: 'running' });
+    expect((await api.preview({ sessionId: chat, aim: { turnId } })).blockers).toEqual([{ kind: 'operation', what: 'Work: running its setup script' }]);
+    q.updateExecution(executionId, { setupScriptStatus: 'done' });
+    // Another chat's, in the same folder by another name.
+    const link = path.join(base, 'link');
+    fs.symlinkSync(folder, link);
+    const other = q.createExecutionWithChat({ workspaceId: q.getExecution(executionId)!.workspaceId!, harness: 'claude', label: 'Other' }).execution.id;
+    q.updateExecution(other, { worktreePath: link });
+    const theirs = admitChange(other, 'committing');
+    expect((await api.preview({ sessionId: chat, aim: { turnId } })).blockers).toEqual([{ kind: 'operation', what: 'Other: committing' }]);
+    theirs();
     expect(await go(pulling, { turnId })).toMatchObject({ ok: true });
   }, 60_000);
+
+  it('is one restore when it is asked for again before it ends', async () => {
+    const { turnId } = await say('echo changed > a.txt');
+    const preview = await api.preview({ sessionId: chat, aim: { turnId } });
+    const both = await Promise.all([go(preview, { turnId }), go(preview, { turnId })]);
+    expect(both).toEqual([both[0], both[0]]);
+    expect(both[0]).toMatchObject({ ok: true, files: { state: 'done', fileCount: 1 } });
+    expect((await list()).restores).toHaveLength(1);
+  });
+
+  it('tells the harness again when the message that said so was never delivered', async () => {
+    const { turnId } = await say('echo changed > a.txt');
+    await go(await api.preview({ sessionId: chat, aim: { turnId } }), { turnId });
+    const { restoreNote } = await import('./service');
+    const { restoresNotTold } = await import('./queries');
+    const sentAt = new Date().toISOString();
+    restoreNote(chat)!.told();
+    expect(restoreNote(chat)).toBeNull();
+    restoresNotTold(chat, new Date(Date.now() + 60_000).toISOString());
+    expect(restoreNote(chat)).toBeNull();
+    restoresNotTold(chat, sentAt);
+    expect(restoreNote(chat)!.text).toContain('put 1 file back');
+  });
+
+  it('shows a file from a folder that was linked after the turn', async () => {
+    const { turnId } = await say('echo changed > a.txt');
+    const later = await say('echo again > a.txt');
+    const { getTurnChanges } = await import('./queries');
+    const { getDb } = await import('@/lib/db');
+    const { turnChanges } = await import('@/lib/db/schema');
+    // As if the chat's own folder were one only the later turn had.
+    const row = getTurnChanges(chat, turnId)!;
+    getDb().update(turnChanges).set({ report: { ...row.report, roots: [] } }).run();
+    getDb().update(turnChanges).set({ report: row.report }).where((await import('drizzle-orm')).eq(turnChanges.id, later.turnId)).run();
+    const [root] = row.report.roots;
+    const content = (await api.preview({ sessionId: chat, aim: { turnId: later.turnId } })).plan.roots[0];
+    const shown = content?.files[0] ?? content?.conflicts[0];
+    const diff = await api.previewFile({ sessionId: chat, turnId, unit: root!.unit, now: null, to: shown!.path === 'a.txt' && 'to' in shown! ? shown!.to?.id ?? null : null });
+    expect(diff.hunks[0]!.lines.map((line) => line.text)).toEqual(['one', 'two']);
+  });
 
   it('is only for a person, and only on the device that has the folder', async () => {
     const { turnId } = await say('echo changed > a.txt');

@@ -1,15 +1,19 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { uuidv7 } from 'uuidv7';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { installRunnerSink } from '@/lib/runner/sink';
 import { runnerState } from '@/lib/runner/live-state';
 import type { RunnerSignal } from '@/lib/runner/types';
 import { _resetReservations, FolderReservedError, markStuck, release, reserve } from './reservations';
+import { withLock } from './locks';
 import { cleanUpSnapshots, listStores, madeAt } from './retention';
-import { openSnapshot, snapshotsDir } from './store';
+import { resolveUnits } from './roots';
+import { captureUnit, openSnapshot, snapshotsDir, storeDir } from './store';
 import type { TurnWindowReport } from './types';
-import { _resetWindows, beforeTurn, harnessClosed, hasOpenWindow, recoverWindows, streamTurnEnded, streamTurnStarted, turnAccepted, turnEnded, turnNotSent, whenSettled, type SessionFolders } from './windows';
+import { _budgets, _resetWindows, beforeTurn, harnessClosed, hasOpenWindow, recoverWindows, streamTurnEnded, streamTurnStarted, turnAccepted, turnEnded, turnNotSent, whenSettled, type SessionFolders } from './windows';
 
 let base: string;
 let folder: string;
@@ -109,6 +113,32 @@ describe('a turn', () => {
     turnEnded('chat', 't2', 'completed');
     await whenSettled('chat');
     expect(names(last('chat'))).toEqual(['added two.txt']);
+  });
+
+  it('gives up on a closing picture that takes too long, and says so on the turn it was for', async () => {
+    await beforeTurn('chat', turn('t1'), folders());
+    turnAccepted('chat', 't1', null);
+    put('one.txt', '1');
+    // The folder stays locked by another picture for as long as this test says.
+    let finish = () => {};
+    const held = withLock(`unit:${last('chat').roots[0]!.unit}`, 'exclusive', () => new Promise<void>((resolve) => { finish = resolve; }));
+    turnEnded('chat', 't1', 'completed');
+    _budgets({ baselineMs: 150 });
+    const started = Date.now();
+    await beforeTurn('chat', turn('t2'), folders());
+    expect(Date.now() - started).toBeLessThan(2_000);
+    turnAccepted('chat', 't2', null);
+    put('two.txt', '2');
+    finish();
+    await held;
+    turnEnded('chat', 't2', 'completed');
+    await whenSettled('chat');
+    const both = [...new Map(reports.get('chat')!.map((window) => [window.id, window])).values()];
+    expect(both.map((window) => [window.state, window.roots[0]!.before.status, window.roots[0]!.after])).toEqual([
+      ['closed', 'taken', { status: 'unavailable', reason: 'timed_out' }],
+      ['closed', 'unavailable', { status: 'unavailable', reason: 'no_start' }],
+    ]);
+    expect(fs.readdirSync(path.join(snapshotsDir(), 'open'))).toEqual([]);
   });
 
   it('is dropped when its message never reached the harness, unless another did', async () => {
@@ -246,8 +276,6 @@ describe('keeping and clearing up', () => {
     const first = await run('t1', 'one');
     const second = await run('t2', 'two');
     const root = second.roots[0]!;
-    const { captureUnit } = await import('./store');
-    const { resolveUnits } = await import('./roots');
     const unit = (await resolveUnits([{ path: folder, label: null }])).units[0]!;
     // Made long ago, by its id, and still needed.
     const oldRestore = '018c0000-0000-7000-8000-000000000001';
@@ -266,5 +294,20 @@ describe('keeping and clearing up', () => {
     await cleanUpSnapshots({ keepMs: -60_000 });
     expect(listStores()).toEqual([]);
     expect(names(await run('t4', 'four'))).toEqual(['modified a.txt']);
+  });
+
+  it('keeps a store that a turn began using while it was being cleared', async () => {
+    const { units: [unit] } = await resolveUnits([{ path: folder, label: null }]);
+    const old = '018c0000-0000-7000-8000-000000000001';
+    const taken = await captureUnit(unit!, { ref: `refs/ri/turns/${old}/${unit!.unit}/before`, when: 'before_turn' });
+    let free = () => {};
+    const held = withLock(`store:${unit!.store}`, 'shared', () => new Promise<void>((resolve) => { free = resolve; }));
+    const clearing = cleanUpSnapshots();
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: storeDir(unit!.store), encoding: 'utf8' });
+    for (const until = Date.now() + 5_000; Date.now() < until && git('for-each-ref', 'refs/ri/turns'); ) await new Promise((resolve) => setTimeout(resolve, 10));
+    git('update-ref', `refs/ri/turns/${uuidv7()}/${unit!.unit}/before`, taken.id);
+    free();
+    await Promise.all([held, clearing]);
+    await openSnapshot(unit!.store, taken.id);
   });
 });

@@ -48,15 +48,25 @@ interface Window {
   baseline: Promise<void>;
 }
 
+/** A turn that has ended, until what it changed is known. */
+interface Closing {
+  /** Its last pictures are taken or given up on, so the next turn can start. Only comparing is left. */
+  pictured: Promise<void>;
+  isPictured: boolean;
+  /** Stop waiting for them. One that comes later shows the wrong moment, and isn't kept. */
+  giveUp: () => void;
+  done: Promise<void>;
+}
+
 const state = processState('turn-snapshots.windows', () => ({
   open: new Map<string, Window>(),
-  closing: new Map<string, Promise<void>>(),
+  closing: new Map<string, Closing>(),
   /** Where each chat that has sent anything here works, canonical. */
   folders: new Map<string, string[]>(),
   budgets: { baselineMs: 10_000, endMs: 120_000 },
 }));
 
-/** How long a message waits for the picture before it. Longer, and the turn goes without one. */
+/** How long a message waits for the pictures before it. Longer, and the turn goes without one. */
 export const BASELINE_BUDGET_MS = 10_000;
 
 export function turnSnapshotsEnabled(): boolean {
@@ -66,7 +76,7 @@ export function turnSnapshotsEnabled(): boolean {
 // ─── Reporting ────────────────────────────────────────────────
 
 const openDir = () => path.join(/* turbopackIgnore: true */ snapshotsDir(), 'open');
-const openFile = (chatSessionId: string) => path.join(/* turbopackIgnore: true */ openDir(), `${encodeURIComponent(chatSessionId)}.json`);
+const openFile = ({ chatSessionId, report: { id } }: Window) => path.join(/* turbopackIgnore: true */ openDir(), `${encodeURIComponent(chatSessionId)}.${id}.json`);
 
 function report(window: Window): void {
   window.report.revision++;
@@ -74,10 +84,10 @@ function report(window: Window): void {
   try {
     // First, so a crash right after the home hears of a window still has
     // something here to close it from.
-    if (copy.state === 'closed') fs.rmSync(/* turbopackIgnore: true */ openFile(window.chatSessionId), { force: true });
+    if (copy.state === 'closed') fs.rmSync(/* turbopackIgnore: true */ openFile(window), { force: true });
     else {
       fs.mkdirSync(/* turbopackIgnore: true */ openDir(), { recursive: true, mode: 0o700 });
-      fs.writeFileSync(/* turbopackIgnore: true */ openFile(window.chatSessionId), JSON.stringify({ chatSessionId: window.chatSessionId, window: copy }), { mode: 0o600 });
+      fs.writeFileSync(/* turbopackIgnore: true */ openFile(window), JSON.stringify({ chatSessionId: window.chatSessionId, window: copy }), { mode: 0o600 });
     }
   } catch (error) {
     console.warn(`[turn-snapshots] couldn't note the turn of ${window.chatSessionId}:`, error);
@@ -126,7 +136,14 @@ export function recoverWindows(): number {
 
 // ─── Opening ──────────────────────────────────────────────────
 
-function start(chatSessionId: string, folders: SessionFolders, openedBy: TurnWindowReport['openedBy']): Window {
+/** What `work` answers, or null once `ms` have passed. It goes on either way. */
+function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), Math.max(0, ms)); });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}
+
+function start(chatSessionId: string, folders: SessionFolders, openedBy: TurnWindowReport['openedBy'], deadline = Date.now() + state.budgets.baselineMs): Window {
   const window: Window = {
     chatSessionId,
     report: {
@@ -148,7 +165,7 @@ function start(chatSessionId: string, folders: SessionFolders, openedBy: TurnWin
     share(other, chatSessionId);
   }
   state.open.set(chatSessionId, window);
-  window.baseline = takeBaseline(window, folders, openedBy === 'message' ? 'before_turn' : 'after_start').catch((error) => {
+  window.baseline = takeBaseline(window, folders, openedBy === 'message' ? 'before_turn' : 'after_start', deadline).catch((error) => {
     console.warn(`[turn-snapshots] no picture before the turn of ${chatSessionId}:`, error);
   });
   return window;
@@ -160,13 +177,13 @@ function share(window: Window, chatSessionId: string): void {
 }
 
 /** A picture, or why there isn't one. Past the budget the work goes on by itself, so the next picture is quick. */
-async function take(unit: SnapshotUnit, windowId: string, when: 'before_turn' | 'after_start' | 'after_turn', budgetMs: number): Promise<SnapshotState> {
+async function take(unit: SnapshotUnit, windowId: string, when: 'before_turn' | 'after_start' | 'after_turn', budgetMs: number, givenUp?: Promise<never>): Promise<SnapshotState> {
   const ref = `refs/ri/turns/${windowId}/${unit.unit}/${when === 'after_turn' ? 'after' : 'before'}`;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const picture = captureUnit(unit, { ref, when, signal: AbortSignal.timeout(Math.max(budgetMs, state.budgets.endMs)) });
   const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new SnapshotError('timed_out')), budgetMs); });
   try {
-    return await Promise.race([picture, late]);
+    return await Promise.race([picture, late, ...(givenUp ? [givenUp] : [])]);
   } catch (error) {
     // One that finishes after its moment has passed shows the wrong moment.
     void picture.then(() => deleteRefs(unit.store, [ref]), () => {}).catch(() => {});
@@ -178,9 +195,10 @@ async function take(unit: SnapshotUnit, windowId: string, when: 'before_turn' | 
   }
 }
 
-async function takeBaseline(window: Window, folders: SessionFolders, when: 'before_turn' | 'after_start'): Promise<void> {
-  const deadline = Date.now() + state.budgets.baselineMs;
-  const { units, refused } = await resolveUnits(folders.roots);
+async function takeBaseline(window: Window, folders: SessionFolders, when: 'before_turn' | 'after_start', deadline: number): Promise<void> {
+  // A drive that has stopped answering holds up even asking what a folder is.
+  const found = await within(resolveUnits(folders.roots), deadline - Date.now());
+  const { units, refused } = found ?? { units: [], refused: folders.roots.map((root) => ({ ...root, reason: 'timed_out' as const })) };
   window.units = units;
   const taken = await Promise.all(units.map((unit) => take(unit, window.report.id, when, Math.max(1, deadline - Date.now()))));
   const place = (label: string | null, folder: string) => ({ label: label?.slice(0, 200) ?? null, path: folder });
@@ -202,17 +220,23 @@ export async function beforeTurn(chatSessionId: string, turn: WindowTurn, folder
   if (!folders || folders.roots.length === 0) return;
   const paths = folders.roots.map((root) => canonicalPath(root.path));
   state.folders.set(chatSessionId, paths);
+  const { baselineMs } = state.budgets;
+  let waited = 0;
   for (;;) {
-    // The last turn's closing picture comes first, or this turn's work is in it.
     const closing = state.closing.get(chatSessionId);
-    if (closing) await closing;
-    // Joining a turn under way: nobody can be restoring beneath it.
-    else if (state.open.has(chatSessionId) || !reservationOver(paths)) break;
+    if (closing && !closing.isPictured) {
+      // The last turn's closing picture comes first, or this turn's work is
+      // in it. If it takes too long, that turn goes without one.
+      const from = Date.now();
+      await within(closing.pictured, baselineMs - waited);
+      waited += Date.now() - from;
+      if (!closing.isPictured) closing.giveUp();
+    } else if (state.open.has(chatSessionId) || !reservationOver(paths)) break; // Joining a turn under way: nobody can be restoring beneath it.
     else await whenNotReserved(paths);
   }
   // Nothing awaits between that check and the window opening.
   if (!turnSnapshotsEnabled()) return;
-  const window = state.open.get(chatSessionId) ?? start(chatSessionId, folders, 'message');
+  const window = state.open.get(chatSessionId) ?? start(chatSessionId, folders, 'message', Date.now() + Math.max(baselineMs - waited, baselineMs / 5));
   window.outstanding.add(turn.turnId);
   if (window.report.turns.length < 200) window.report.turns.push({ ...turn, nativeMessageId: null, outcome: null });
   await window.baseline;
@@ -298,30 +322,42 @@ function close(window: Window, end: NonNullable<TurnWindowReport['end']>): void 
   window.report.endedAt = new Date().toISOString();
   window.report.backgroundTasks = runnerState.backgroundTasks.get(chatSessionId)?.size ?? 0;
   report(window);
-  const closing = takeEnd(window).catch((error) => {
-    console.warn(`[turn-snapshots] couldn't finish the turn of ${chatSessionId}:`, error);
-  }).then(() => {
+  // One before it may still be comparing. Its answer comes first.
+  const earlier = state.closing.get(chatSessionId)?.done;
+  let refuse!: (reason: SnapshotError) => void;
+  const givenUp = new Promise<never>((_, reject) => { refuse = reject; });
+  givenUp.catch(() => {});
+  const failed = (error: unknown) => console.warn(`[turn-snapshots] couldn't finish the turn of ${chatSessionId}:`, error);
+  const pictured = takeEnd(window, givenUp).catch(failed).then(() => { closing.isPictured = true; });
+  const done = pictured.then(() => compare(window)).catch(failed).then(() => earlier).then(() => {
     window.report.state = 'closed';
     report(window);
     if (state.closing.get(chatSessionId) === closing) state.closing.delete(chatSessionId);
   });
+  const closing: Closing = {
+    pictured, done, isPictured: false,
+    giveUp: () => {
+      closing.isPictured = true;
+      refuse(new SnapshotError('timed_out'));
+    },
+  };
   state.closing.set(chatSessionId, closing);
 }
 
-async function takeEnd(window: Window): Promise<void> {
+async function takeEnd(window: Window, givenUp: Promise<never>): Promise<void> {
   await window.baseline;
   await Promise.all(window.units.map(async (unit) => {
     const root = window.report.roots.find((each) => each.unit === unit.unit);
-    if (!root) return;
-    if (root.before.status !== 'taken') {
-      root.after = { status: 'unavailable', reason: 'no_start' };
-      return;
-    }
-    root.after = { status: 'unavailable', reason: 'git_failed' };
-    root.after = await take(unit, window.report.id, 'after_turn', state.budgets.endMs);
-    if (root.after.status !== 'taken') return;
+    if (root?.before.status === 'taken') root.after = await take(unit, window.report.id, 'after_turn', state.budgets.endMs, givenUp);
+  }));
+}
+
+async function compare(window: Window): Promise<void> {
+  await Promise.all(window.report.roots.map(async (root) => {
+    root.after ??= { status: 'unavailable', reason: root.before.status === 'taken' ? 'git_failed' : 'no_start' };
+    if (root.before.status !== 'taken' || root.after.status !== 'taken') return;
     try {
-      root.changes = await summarizeChange(unit.store, root.before.id, root.after.id);
+      root.changes = await summarizeChange(root.store, root.before.id, root.after.id);
     } catch (error) {
       console.warn('[turn-snapshots] couldn\'t compare a turn\'s pictures:', error);
     }
@@ -342,7 +378,7 @@ export function hasOpenWindow(chatSessionId: string): boolean {
 
 /** When this chat's last turn has its closing picture. */
 export async function whenSettled(chatSessionId: string): Promise<void> {
-  for (let closing; (closing = state.closing.get(chatSessionId)); ) await closing;
+  for (let closing; (closing = state.closing.get(chatSessionId)); ) await closing.done;
 }
 
 /**
@@ -361,6 +397,8 @@ export function warmUp(folders: SessionFolders | null | undefined): void {
   })().catch(() => {});
 }
 
+/** For tests. */
+export const _budgets = (budgets: Partial<typeof state.budgets>) => { Object.assign(state.budgets, budgets); };
 /** For tests. */
 export function _resetWindows(budgets: Partial<typeof state.budgets> = {}): void {
   state.open.clear();

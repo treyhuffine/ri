@@ -169,6 +169,75 @@ describe('what it refuses', () => {
     expect((await planRestore(ask(two))).status).toBe('ready');
   });
 
+  it('leaves what another chat may have changed meanwhile, and everything when there\'s no telling', async () => {
+    repo();
+    let theirs!: RestoreStep;
+    const step = await turn(async () => {
+      put('src/a.ts', 'by this chat, before the other began\n');
+      theirs = await turn('echo theirs > src/b.ts; echo theirs > feature.ts');
+      put('notes.md', 'by this chat, after\n');
+    });
+    const others = theirs.roots.map(({ store, path: place, before, after }) => ({ store, path: place, before, after }));
+    const plan = await planRestore(ask({ ...step, others }));
+    expect(conflicts(plan)).toEqual({ 'src/b.ts': 'other_chat', 'feature.ts': 'other_chat' });
+    expect(files(plan)).toEqual({ 'src/a.ts': 'write', 'notes.md': 'delete' });
+    // One that works in a folder inside this one counts the same.
+    const inside = await turn('echo nested > src/b.ts', [at('src')]);
+    const nested = inside.roots.map(({ store, path: place, before, after }) => ({ store, path: place, before, after }));
+    expect(conflicts(await planRestore(ask({ ...step, others: nested })))['src/b.ts']).toBe('other_chat');
+    const unknown = await planRestore(ask({ ...step, others: [{ ...others[0]!, after: null }] }));
+    expect(unknown).toMatchObject({ status: 'blocked' });
+    expect(Object.values(conflicts(unknown)).every((reason) => reason === 'other_chat' || reason === 'changed_since')).toBe(true);
+  });
+
+  it('never removes a file whose name only changed its capitals, whatever the repository says about case', async () => {
+    repo();
+    git(folder, 'config', 'core.ignorecase', 'false');
+    const step = await turn('mv src/b.ts src/B.ts; mv src Src; echo new > made.txt');
+    const contents = () => Object.values(everything()).filter((value) => value !== 'folder').sort();
+    const before = contents().length;
+    await restore(ask(step));
+    expect(fs.existsSync(at('made.txt'))).toBe(false);
+    expect(contents()).toHaveLength(before - 1);
+    expect(text('src/b.ts')).toBe('b\n');
+    expect(text('src/a.ts')).toBe('one\ntwo\n');
+  });
+
+  it('keeps a file\'s permissions where the repository doesn\'t track them', async () => {
+    repo();
+    git(folder, 'config', 'core.filemode', 'false');
+    put('run.sh', 'echo 1\n');
+    put('private.txt', 'a\n');
+    fs.chmodSync(at('run.sh'), 0o755);
+    fs.chmodSync(at('private.txt'), 0o600);
+    const before = everything();
+    const step = await turn('echo echo 2 > run.sh; echo b > private.txt');
+    await restore(ask(step));
+    expect(everything()).toEqual(before);
+  });
+
+  it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)('never takes a folder it couldn\'t open for an empty one', async () => {
+    repo();
+    put('data/rows', 'years of it\n');
+    fs.chmodSync(at('data'), 0o000);
+    const step = await turn('chmod 755 data; echo x > made.txt');
+    const plan = await planRestore(ask(step));
+    expect(files(plan)).toEqual({ 'made.txt': 'delete' });
+    expect(conflicts(plan)).toEqual({ 'data/rows': 'not_covered_before' });
+    await restore(ask(step), true);
+    expect(text('data/rows')).toBe('years of it\n');
+  });
+
+  it('says what is gone that it never had a copy of', async () => {
+    repo();
+    put('.env', 'SECRET=1\n');
+    put('ignored/local.db', 'rows\n');
+    const step = await turn('echo changed > src/a.ts; rm -r .env ignored');
+    expect((await planRestore(ask(step))).roots[0]!.lost).toEqual({ count: 2, examples: ['.env', 'ignored/'] });
+    put('.env', 'SECRET=1\n');
+    expect((await planRestore(ask(step))).roots[0]!.lost).toEqual({ count: 1, examples: ['ignored/'] });
+  });
+
   it('never deletes or replaces what the pictures don\'t cover', async () => {
     repo();
     put('ignored/data', 'mine\n');

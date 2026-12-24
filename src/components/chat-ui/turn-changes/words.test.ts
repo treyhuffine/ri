@@ -8,7 +8,7 @@ import { blockersTitle, blockerText, CONFLICT, conversationLine, conversationTex
 const restore = (more: Partial<RestoreView>): RestoreView => ({ id: 'r', at: '2026-10-19T12:00:00Z', turnId: 't', undoes: null, state: 'done', problem: null, fileCount: 2, files: [], canUndo: true, conversation: null, ...more });
 const preview = (more: Partial<RestorePreview> = {}, root: Partial<RestorePreview['plan']['roots'][number]> = {}): RestorePreview => ({
   requestId: 'q', harness: 'codex', blockers: [], conversation: { supported: false, reason: 'harness' }, queued: 0,
-  plan: { hash: 'h', status: 'ready', unknownTurns: 0, roots: [{ unit: 'u', store: 's', path: '/p', label: null, kind: 'git', problem: null, fileCount: 1, files: [], conflictCount: 0, conflicts: [], kept: { count: 0, examples: [] }, commitsStay: false, ...root }] },
+  plan: { hash: 'h', status: 'ready', unknownTurns: 0, roots: [{ unit: 'u', store: 's', path: '/p', label: null, kind: 'git', problem: null, fileCount: 1, files: [], conflictCount: 0, conflicts: [], kept: { count: 0, examples: [] }, lost: { count: 0, examples: [] }, commitsStay: false, ...root }] },
   ...more,
 });
 
@@ -20,8 +20,9 @@ describe('what a turn says', () => {
   });
 
   it('never says a shared or unfinished turn was all the agent', () => {
-    const turn = { shared: true, backgroundTasks: 2, folders: [{ startedLate: true }] } as TurnChangesView;
+    const turn = { messages: ['a', 'b'], shared: true, backgroundTasks: 2, folders: [{ startedLate: true }] } as TurnChangesView;
     expect(turnNotes(turn)).toEqual([
+      'The agent was still working when the later message came, so this covers 2 messages. Restoring goes back to before the first.',
       expect.stringContaining('some of these changes may be from that chat'),
       expect.stringMatching(/^2 background tasks were still running/),
       expect.stringContaining('first moments may be missing'),
@@ -31,8 +32,11 @@ describe('what a turn says', () => {
 
 describe('what a restore says before it runs', () => {
   it('says what stays, and only when something does', () => {
-    expect(planNotes(preview())).toEqual([]);
-    expect(planNotes(preview({ queued: 1 }, { kept: { count: 1, examples: [] }, commitsStay: true, files: [{ path: 'a', action: 'write', from: null, to: null, staged: true }] }))).toEqual([
+    expect(planNotes(preview(), 0)).toEqual([]);
+    expect(planNotes(preview())).toEqual([expect.stringContaining('while the agent was working go back too')]);
+    expect(planNotes(preview(), 2)[1]).toMatch(/^This turn covers 2 messages/);
+    expect(planNotes(preview({}, { lost: { count: 3, examples: ['.env', 'local.db'] } }), 0)).toEqual(["3 things Ri doesn't record are gone since then and can't come back this way: .env, local.db and 1 more."]);
+    expect(planNotes(preview({ queued: 1 }, { kept: { count: 1, examples: [] }, commitsStay: true, files: [{ path: 'a', action: 'write', from: null, to: null, staged: true }] }), 0)).toEqual([
       '1 other change made since then stays as it is.', 'Commits stay. Restored files show up as uncommitted changes.', 'Staged changes stay staged.', '1 queued message will still be sent.',
     ]);
   });
