@@ -164,6 +164,22 @@ describe('live dictation', () => {
     expect(opened()).toEqual(['open 1040', 'open 3120']);
   }, 15_000);
 
+  it('takes a recording that was already waiting when wide steps became too much', async () => {
+    fake.behave({ pace: 1_100 });
+    const first = listen();
+    first.dictation.push(seconds(1, 2, 3, 4, 5, 6, 7, 8, 9, 10));
+    await until(() => first.texts.length);
+    void first.dictation.finish().catch(() => {});
+    const next = listen();
+    next.dictation.push(second(1));
+    await until(() => fake.log().includes('close'), 'It never gave up');
+    fake.behave({ pace: 0 });
+    first.dictation.cancel();
+    await until(() => next.texts.length);
+    await expect(next.dictation.finish()).resolves.toBe('word1');
+    expect(opened()).toEqual(['open 3120', 'open 3120']);
+  }, 15_000);
+
   it('gives up on live words when wide steps are too much as well, for an hour', async () => {
     await tooFast();
     await expect(speak()).resolves.toEqual([false]);

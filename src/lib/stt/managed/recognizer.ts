@@ -338,7 +338,7 @@ export class Recognizer {
     try {
       const windows = ready.gpu ? WINDOWS.gpu : WINDOWS.cpu;
       const fits = windows.findIndex(({ leftMs, chunkMs, rightMs }) => ((leftMs + chunkMs + rightMs) / chunkMs) * this.perSecond(dictation.model) <= SPARE * 1000);
-      dictation.window = Math.max(this.tooSmall(dictation.model), fits === -1 ? windows.length - 1 : fits);
+      dictation.window = Math.min(windows.length - 1, Math.max(this.tooSmall(dictation.model), fits === -1 ? windows.length : fits));
       await this.compute(dictation.model, 'open', windows[dictation.window], this.stepTimeout);
       dictation.setLive(true);
     } catch { await this.close(dictation); }
