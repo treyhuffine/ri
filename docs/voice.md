@@ -81,8 +81,15 @@ recording until it's done, so losing the stream never loses words: the text
 comes from the recording instead. That happens when
 
 - the helper crashes or stops answering (it's started again),
-- this computer can't keep up with live text (remembered until Ri restarts),
+- this computer can't keep up with live text,
 - a finished dictation has waited 5 seconds, or a file 60.
+
+Live text is read in steps, each with some sound before and after it. Small
+steps show words sooner. Wide ones take under a third of the computing. The
+recognizer takes the smallest step that this computer, by its last measured
+speed, can manage in 70% of its time, and a wide one until it has measured
+that. If it falls behind anyway, the next recordings take the wide step, and
+after that no live words, for an hour. It may only have been busy.
 
 A second person speaking at the same time isn't live. Their text comes when
 they stop, and the first person gives up live words for it if it has to.
@@ -158,12 +165,12 @@ one is whole. `RI_SPEECH_MODEL_FIXTURE` gives the checks a folder with both.
 
 ## Platforms
 
-| | Engine | Live window |
-|---|---|---|
-| macOS, Apple silicon | Metal | 560 ms, 560 ms ahead |
-| macOS, Intel | Processor | 1040 ms, 1040 ms ahead |
-| Linux x64 and arm64, glibc 2.27 or later | Processor | 1040 ms, 1040 ms ahead |
-| Windows x64 | Processor | 1040 ms, 1040 ms ahead |
+| | Engine | Small step | Wide step |
+|---|---|---|---|
+| macOS, Apple silicon | Metal | 0.56 s | 3.12 s |
+| macOS, Intel | Processor | 1.04 s | 3.12 s |
+| Linux x64 and arm64, glibc 2.27 or later | Processor | 1.04 s | 3.12 s |
+| Windows x64 | Processor | 1.04 s | 3.12 s |
 
 - **Windows on ARM and Linux with musl have no build.** Settings says so and
   offers the other choices. transcribe.cpp publishes no Windows ARM64
@@ -185,6 +192,17 @@ counts recordings missing a fifth or more of their words.
 | 70 German sentences (FLEURS) | 11.03%, 2 lost | 6.03%, 0 lost | |
 | 70 Spanish sentences (FLEURS) | 3.74%, 0 lost | 3.26%, 0 lost | |
 | 67 French sentences (FLEURS) | 9.40%, 0 lost | 7.47%, 0 lost | |
+
+The same English recordings as live text, before the last pass over the whole
+recording. "Computing" is how many times each second of sound is read, with
+what's around it:
+
+| Step (before, step, after) | Sentences | Dictations (35) | Computing |
+|---|---|---|---|
+| 5.6 s, 1.04 s, 1.04 s | 2.00% | 1.30% | 7.4 |
+| 5.6 s, 2.08 s, 1.04 s | 2.13% | 1.18% | 4.2 |
+| 2.8 s, 2.08 s, 1.04 s | 2.32% | 1.18% | 2.8 |
+| 2.8 s, 3.12 s, 1.04 s (the wide step) | 2.13% | 0.95% | 2.2 |
 
 From a WAV file to its text, the median of three rounds:
 
@@ -238,6 +256,5 @@ None of these is a real voice, a real microphone or a phone.
 ## Later
 
 - Vulkan on Linux and Windows, once it's been tested on real graphics cards.
-- Live words in larger steps on computers that fall behind now.
 - Windows on ARM, once there's a build of the engine for it.
 - Live text for more languages needs a model that streams them.

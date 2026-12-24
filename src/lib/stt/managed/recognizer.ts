@@ -23,11 +23,21 @@ import type { SpeechModelId } from './model';
 
 const IDLE_MS = 5 * 60_000;
 const CRASH_WINDOW_MS = 60_000;
-/** How much sound around each piece of live text the model sees. Smaller steps show words sooner and cost more. */
+/**
+ * How much sound each piece of live text is read with. A small step shows
+ * words sooner, but every step reads the sound around it again, so the wide
+ * one takes under a third of the computing. Both get as many words right
+ * (docs/voice.md).
+ */
+const WIDE = { leftMs: 2800, chunkMs: 3120, rightMs: 1040 };
 const WINDOWS = {
-  gpu: { leftMs: 5600, chunkMs: 560, rightMs: 560 },
-  cpu: { leftMs: 5600, chunkMs: 1040, rightMs: 1040 },
+  gpu: [{ leftMs: 5600, chunkMs: 560, rightMs: 560 }, WIDE],
+  cpu: [{ leftMs: 5600, chunkMs: 1040, rightMs: 1040 }, WIDE],
 };
+/** The most of its time a computer may be expected to spend on live text. */
+const SPARE = 0.7;
+/** How long a window this computer fell behind with isn't tried again. It may only have been busy. */
+const FELL_BEHIND_MS = 60 * 60_000;
 /** The most audio handed over in one step, so catching up never holds the engine for long. */
 const FEED_BYTES = 2 * BYTES_PER_SECOND;
 /** One step takes a fraction of a second. Past this the helper is stuck. */
@@ -83,6 +93,8 @@ export class Dictation {
   /** What the open stream has been given. */
   fed = 0;
   spentMs = 0;
+  /** Which of the WINDOWS its stream has. */
+  window = 0;
   text = '';
   live: boolean | undefined;
   finishing = false;
@@ -179,8 +191,8 @@ export class Recognizer {
   private idle?: NodeJS.Timeout;
   private patience?: NodeJS.Timeout;
   private crashes: number[] = [];
-  /** Models this computer can't keep up with live. */
-  private readonly slow = new Set<SpeechModelId>();
+  /** The windows, counted from the smallest, that this computer fell behind with. */
+  private readonly behind = new Map<SpeechModelId, { windows: number; at: number }>();
   /** Time to transcribe a second of audio, as measured here. */
   private readonly speed = new Map<SpeechModelId, number>();
 
@@ -218,7 +230,7 @@ export class Recognizer {
   listen(model: SpeechModelId, words: Words, events: DictationEvents): Dictation {
     const dictation = new Dictation(model, words, events, (changed) => this.changed(changed));
     // One stream at a time: a second recording isn't live, unless the first is over or just ending.
-    const live = this.options.streams(model) && !this.slow.has(model) && !this.waiting.some((other) => other.live !== false) && (!this.open || this.open.finishing || this.open.over);
+    const live = this.options.streams(model) && this.tooSmall(model) < WINDOWS.cpu.length && !this.waiting.some((other) => other.live !== false) && (!this.open || this.open.finishing || this.open.over);
     if (!live) { dictation.setLive(false); this.warm = model; }
     this.waiting.push(dictation);
     void this.drive();
@@ -324,7 +336,10 @@ export class Recognizer {
     }
     if (!ready.streaming) { this.fallBack(dictation); return; }
     try {
-      await this.compute(dictation.model, 'open', ready.gpu ? WINDOWS.gpu : WINDOWS.cpu, this.stepTimeout);
+      const windows = ready.gpu ? WINDOWS.gpu : WINDOWS.cpu;
+      const fits = windows.findIndex(({ leftMs, chunkMs, rightMs }) => ((leftMs + chunkMs + rightMs) / chunkMs) * this.perSecond(dictation.model) <= SPARE * 1000);
+      dictation.window = Math.max(this.tooSmall(dictation.model), fits === -1 ? windows.length - 1 : fits);
+      await this.compute(dictation.model, 'open', windows[dictation.window], this.stepTimeout);
       dictation.setLive(true);
     } catch { await this.close(dictation); }
   }
@@ -337,7 +352,7 @@ export class Recognizer {
     } catch { await this.close(dictation); return; }
     const fedMs = (dictation.fed / BYTES_PER_SECOND) * 1000;
     if (fedMs > 4_000 && dictation.spentMs > fedMs * 0.9 && dictation.waitingMs > BEHIND_MS) {
-      this.slow.add(dictation.model);
+      this.behind.set(dictation.model, { windows: dictation.window + 1, at: Date.now() });
       await this.close(dictation);
     }
   }
@@ -401,6 +416,11 @@ export class Recognizer {
     job.resolve(job.words.join(' '));
   }
 
+  /** How many windows, from the smallest, are too much for this computer. All of them: no live words. */
+  private tooSmall(model: SpeechModelId): number {
+    const behind = this.behind.get(model);
+    return behind && Date.now() - behind.at < FELL_BEHIND_MS ? behind.windows : 0;
+  }
   private perSecond(model: SpeechModelId): number { return this.speed.get(model) ?? (this.ready?.gpu ? 30 : 120); }
 
   private async compute<Op extends keyof EngineRequests>(model: SpeechModelId, op: Op, input: EngineRequests[Op], deadlineMs: number, signal?: AbortSignal): Promise<EngineReply> {

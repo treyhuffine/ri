@@ -128,17 +128,51 @@ describe('live dictation', () => {
     await expect(dictation.finish()).resolves.toBe('word1 word2 word3');
   });
 
-  it('gives up on live words when this computer can’t keep up, and doesn’t try again', async () => {
+  const opened = () => fake.log().filter((line) => line.startsWith('open'));
+  /** Speaks faster than the engine can listen, until it gives up on live words. */
+  async function tooFast() {
     fake.behave({ pace: 1_100 });
     const { dictation, lives } = listen();
     dictation.push(seconds(1, 2, 3, 4, 5, 6, 7, 8, 9, 10));
     await until(() => lives.at(-1) === false, 'It never gave up');
+    expect(lives).toEqual([true, false]);
     fake.behave({ pace: 0 });
     await expect(dictation.finish()).resolves.toMatch(/^word1 .* word10$/);
-    const next = listen();
-    expect(next.lives).toEqual([false]);
-    next.dictation.push(second(1));
-    await expect(next.dictation.finish()).resolves.toBe('word1');
+  }
+  async function speak() {
+    const { dictation, lives } = listen();
+    dictation.push(second(1));
+    await expect(dictation.finish()).resolves.toBe('word1');
+    return lives;
+  }
+
+  it('takes small steps only once this computer has shown it’s fast enough', async () => {
+    await speak();
+    fake.behave({ pace: 200 });
+    await recognizer.transcribe(LIVE, seconds(1, 2));
+    await speak();
+    fake.behave({ pace: 0 });
+    await recognizer.transcribe(LIVE, seconds(1, 2));
+    await speak();
+    expect(opened()).toEqual(['open 3120', 'open 3120', 'open 1040']);
+  });
+
+  it('takes wide steps after falling behind with small ones', async () => {
+    await recognizer.transcribe(LIVE, seconds(1, 2));
+    await tooFast();
+    await expect(speak()).resolves.toEqual([true]);
+    expect(opened()).toEqual(['open 1040', 'open 3120']);
+  }, 15_000);
+
+  it('gives up on live words when wide steps are too much as well, for an hour', async () => {
+    await tooFast();
+    await expect(speak()).resolves.toEqual([false]);
+    expect(opened()).toEqual(['open 3120']);
+    const now = Date.now;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + 61 * 60_000);
+    await expect(speak()).resolves.toEqual([true]);
+    clock.mockRestore();
+    expect(opened()).toEqual(['open 3120', 'open 1040']);
   }, 15_000);
 
   it('hears two people at once: the first one live, both in full, with one model', async () => {
@@ -226,9 +260,9 @@ describe('finished audio', () => {
     dictation.push(second(1));
     await expect(dictation.finish()).resolves.toBe('word1');
     await expect(file).resolves.toContain('word8');
-    const work = fake.log().filter((line) => line.startsWith('run') || line === 'open');
+    const work = fake.log().filter((line) => /^(run|open)/.test(line));
     expect(work).toHaveLength(4);
-    expect(work[1]).toBe('open');
+    expect(work[1]).toMatch(/^open/);
   }, 15_000);
 
   it('tries once more with a new helper after a crash, then says it failed', async () => {

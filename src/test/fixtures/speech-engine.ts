@@ -19,7 +19,7 @@ export const seconds = (...names: number[]) => Buffer.concat(names.map(second));
 
 export interface FakeEngine {
   file: string;
-  /** What happened, a line each: `load <model>`, `run <seconds> [spellings]`, `open`, `feed <seconds>`, `close`. */
+  /** What happened, a line each: `load <model>`, `run <seconds> [spellings]`, `open <step in ms>`, `feed <seconds>`, `close`. */
   log: () => string[];
   behave: (how: Partial<Behavior>) => void;
 }
@@ -88,8 +88,8 @@ export class TranscribeModel {
         }
         return { text: tokens.map((token) => token.text).join('').trim(), tokens };
       },
-      async stream() {
-        log('open'); meet('open');
+      async stream(options) {
+        log('open ' + options.family.chunkMs); meet('open');
         let heard = new Float32Array(0);
         return {
           get text() { const text = words(heard); return { committed: text, full: text }; },

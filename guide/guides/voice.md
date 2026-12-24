@@ -42,7 +42,7 @@ If the computer can't keep up while you speak, the preview stops and your words 
 
 Local speech keeps your audio on your computer. Under **Speech on this computer**, click **Download** beside the model you want. There's nothing else to install. You can pause a download and carry on later, and Ri checks the file before using it. Have about 1 GB of disk free for each model.
 
-It works on Macs, Linux and Windows PCs with an Intel or AMD processor. Macs with Apple silicon are fastest, since they use the graphics part of the chip. Others use the processor, so an older computer may show your words only when you stop, and can take as long as you spoke to write them down. The model leaves memory after five quiet minutes.
+It works on Macs, Linux and Windows PCs with an Intel or AMD processor. Macs with Apple silicon are fastest, since they use the graphics part of the chip. Others use the processor, so words arrive a few seconds behind you. An older computer may show them only when you stop, and can take as long as you spoke to write them down. The model leaves memory after five quiet minutes.
 
 If Settings says Ri has a new speech engine, download a model again. The one you have was made for the old engine. Ri removes it once the new one is in place, or you can remove it there.
 
