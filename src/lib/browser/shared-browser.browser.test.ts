@@ -15,7 +15,7 @@ import { performAct } from './act';
 import { browserControl, takeBrowser, withAgentTurn } from './control';
 import { listBrowserIdentities } from './profiles';
 import { getActivePage, getSession, isOpen, leaveOtherBrowser, listTabs, openPages, openTab, stopBrowser, touchSession, usedByOthers, type BrowserSession } from './runtime';
-import { getRunningEndpoint, isBrowserOpen } from './session';
+import { getRunningEndpoint, giveCookies, isBrowserOpen } from './session';
 import { captureSnapshot } from './snapshot';
 import { readTabs } from './tab-owners';
 import { runBrowserCommand } from './viewer-service';
@@ -27,6 +27,8 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
   let server: http.Server;
   let origin: string;
   const requests: string[] = [];
+  /** Pages whose sign-in ran out, and ones whose site is off. */
+  const expired = new Set<string>(), off = new Set<string>();
   const screens: TestScreen[] = [];
   const names: string[] = [];
 
@@ -35,6 +37,9 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     server = http.createServer((request, response) => {
       const url = new URL(request.url!, origin);
       requests.push(url.pathname);
+      if (off.has(url.pathname)) return void request.socket.destroy();
+      response.setHeader('cache-control', 'no-store');
+      if (expired.has(url.pathname)) return void response.writeHead(302, { location: '/login' }).end();
       const who = url.searchParams.get('in');
       if (who !== null) response.setHeader('set-cookie', `who=${who}; Path=/; HttpOnly; Max-Age=${who ? 86400 : 0}`);
       if (url.pathname.endsWith('.txt')) return void response.setHeader('content-disposition', 'attachment').end(url.pathname);
@@ -50,6 +55,8 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     await Promise.all([...names.splice(0), 'agent'].map(name => stopBrowser(name, { whole: true })));
     fs.rmSync(getBrowserProfilesDir(), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     configure({ idle: 0 });
+    expired.clear();
+    off.clear();
   });
   afterAll(async () => { await home.stop(); server.closeAllConnections(); server.close(); });
 
@@ -191,7 +198,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     // Everyone's come back with the browser.
     configure({ idle: 0 });
     expect(paths(await start(writing))).toEqual(['/write']);
-    expect(paths(await start(planning)).sort()).toEqual(['/first', '/second']);
+    expect(paths(await start(planning))).toEqual(['/first', '/second']);
     expect(paths(await start('agent'))).toContain('/person');
   }, 60_000);
 
@@ -203,7 +210,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     await openTab(await start(writing));
     await at(writing, '/last');
     const before = await start(writing);
-    const saved = () => vi.waitFor(() => expect(Object.fromEntries(Object.entries(readTabs('agent')).map(([owner, tabs]) => [owner, tabs.map(({ url, front }) => url.replace(origin, '') + (front ? ' *' : ''))])))
+    const saved = () => vi.waitFor(() => expect(Object.fromEntries(Object.entries(readTabs('agent').tabs).map(([owner, tabs]) => [owner, tabs.map(({ url, front }) => url.replace(origin, '') + (front ? ' *' : ''))])))
       .toEqual({ agent: ['/same *'], [planning]: ['/same *'], [writing]: ['/write', '/last *'] }), { timeout: 5_000 });
     await saved();
 
@@ -225,7 +232,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     await vi.waitFor(() => expect(again.agent.browser.isConnected()).toBe(false));
     const [first, person, plan] = await Promise.all([writing, 'agent', planning].map(start));
     expect(first).toBe(again);
-    expect(paths(first).sort()).toEqual(['/last', '/write']);
+    expect(paths(first)).toEqual(['/write', '/last']);
     expect([paths(person), paths(plan)]).toEqual([['/same'], ['/same']]);
     expect(usedByOthers('agent', 'agent')).toBe(true);
   }, 60_000);
@@ -276,9 +283,134 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     // Both still have theirs when it's back.
     expect(paths(await start(planning))).toEqual(['/plan']);
     expect(paths(await start(writing))).toEqual(['/write']);
+    // One asked for again before it's done closing opens once.
+    await stopBrowser(planning);
+    const stopped = start(planning).catch((error: Error) => error.message);
+    const [, again] = [stopBrowser(planning), start(planning)];
+    expect(await stopped).toBe('The browser was closed.');
+    expect(await start(planning)).toBe(await again);
+    expect((await again).agent.context.pages().map(page => page.url()).filter(url => url.startsWith(origin)).sort()).toEqual([`${origin}/plan`, `${origin}/write`]);
     // The person stops all of it.
     await stopBrowser('agent', { whole: true });
     expect(await isBrowserOpen('agent')).toBe(false);
+  }, 60_000);
+
+  it('closes the person\'s tabs without losing track of the agents\'', async () => {
+    const planning = makeAgent('Planning');
+    await at('agent', '/person');
+    await at(planning, '/plan');
+    const one = await start(planning);
+    // The main chat closes its tabs, which are the person's.
+    expect(await stopBrowser('agent')).toEqual({ closed: true });
+    expect(isOpen(one)).toBe(true);
+    expect(await start(planning)).toBe(one);
+    expect(one.agent.context.pages()).toHaveLength(1);
+    expect(await one.activePage.title()).toBe('nobody');
+    const back = await start('agent');
+    expect([back.agent === one.agent, paths(back), paths(one)]).toEqual([true, ['/person'], ['/plan']]);
+  }, 60_000);
+
+  it('connects again to a browser that stopped answering, with nothing left listening on the old connection', async () => {
+    const planning = makeAgent('Planning');
+    await at('agent', '/person');
+    const old = (await at(planning, '/plan')).context();
+    const one = await start(planning);
+    vi.spyOn(old, 'cookies').mockReturnValue(new Promise(() => {}));
+    expect(await start(planning)).toBe(one);
+    expect(one.agent.context).not.toBe(old);
+    expect(old.browser()!.isConnected()).toBe(false);
+    const person = await start('agent');
+    expect([paths(person), paths(one)]).toEqual([['/person'], ['/plan']]);
+    // Each new tab is given out once, to whoever it's for.
+    await openTab(one);
+    expect([paths(person), paths(one)]).toEqual([['/person'], ['/plan', 'about:blank']]);
+  }, 60_000);
+
+  it('opens the rest of an agent\'s tabs next time when it couldn\'t open them all', async () => {
+    const [planning, writing] = [makeAgent('Planning'), makeAgent('Writing')];
+    await at(writing, '/write');
+    await at(planning, '/first');
+    await openTab(await start(planning));
+    await at(planning, '/second');
+    await stopBrowser(planning);
+    const { cdp } = (await start(writing)).browser;
+    const send = cdp.send.bind(cdp) as (method: string, params?: object) => Promise<never>;
+    let asked = 0;
+    const failing = vi.spyOn(cdp, 'send').mockImplementation(((method: string, params?: object) => (method === 'Target.createTarget' && ++asked === 2 ? Promise.reject(new Error('No room')) : send(method, params))) as never);
+    await expect(start(planning)).rejects.toThrow('No room');
+    failing.mockRestore();
+    expect(paths(await start(planning)).sort()).toEqual(['/first', '/second']);
+  }, 60_000);
+
+  it('moves an agent that\'s given its own sign-ins while it\'s opening, and closes a browser nobody uses', async () => {
+    const [billing, writing] = [makeAgent('Billing', true), makeAgent('Writing')];
+    await at(billing, '/bill?in=Billing');
+    // From before it shared the person's, and Ri started again since.
+    startOver();
+    updateWorkspace(billing.slice(3), { ownSignIns: false });
+    await at(writing, '/write?in=Robin');
+    await vi.waitFor(async () => expect(await isBrowserOpen(billing)).toBe(false), { timeout: 10_000 });
+    expect(await (await at(billing, '/bill')).title()).toBe('Robin');
+    // Whoever changes it doesn't tell the browser first, and its next step finds out.
+    updateWorkspace(billing.slice(3), { ownSignIns: true });
+    expect(await (await at(billing, '/bill')).title()).toBe('Billing');
+    expect(paths(await start(writing))).toEqual(['/write?in=Robin']);
+  }, 60_000);
+
+  it('signs everyone in with cookies from another browser, without a tab of its own', async () => {
+    const planning = makeAgent('Planning');
+    const before = await at(planning, '/plan');
+    expect(await before.title()).toBe('nobody');
+    const tabs = before.context().pages().length;
+    await giveCookies('agent', [{ name: 'who', value: 'Robin', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false }]);
+    const page = await at(planning, '/plan');
+    expect(await page.title()).toBe('Robin');
+    expect(page.context().pages()).toHaveLength(tabs);
+    // The browser needn't be open.
+    await stopBrowser('agent', { whole: true });
+    await giveCookies('agent', [{ name: 'who', value: 'Sam', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false, expires: Math.floor(Date.now() / 1000) + 3600 }]);
+    expect(await (await at(planning, '/plan')).title()).toBe('Sam');
+    expect(paths(await start(planning))).toEqual(['/plan']);
+  }, 60_000);
+
+  it('gives the person back their own tab when its sign-in ran out while the browser was closed', async () => {
+    const planning = makeAgent('Planning');
+    await at('agent', '/person');
+    await openTab(await start('agent'));
+    await at('agent', '/dashboard');
+    // The agent has the very page theirs comes back on.
+    await at(planning, '/login');
+    await stopBrowser('agent', { whole: true });
+    expired.add('/dashboard');
+    expect(paths(await start(planning))).toEqual(['/login']);
+    const yours = await start('agent');
+    expect(paths(yours).sort()).toEqual(['/login', '/person']);
+  }, 60_000);
+
+  it('goes on trying the page a tab was on while its site is off', async () => {
+    const [planning, writing] = [makeAgent('Planning'), makeAgent('Writing')];
+    await at(writing, '/write');
+    await at(planning, '/plan');
+    await stopBrowser(planning);
+    off.add('/plan');
+    expect(paths(await start(planning))).not.toEqual(['/plan']);
+    await stopBrowser(planning);
+    off.clear();
+    const back = await start(planning);
+    expect(paths(back)).toEqual(['/plan']);
+    expect(await back.activePage.title()).toBe('nobody');
+  }, 60_000);
+
+  it('closes once nobody uses it, also after it crashed while the person was looking', async () => {
+    const planning = makeAgent('Planning');
+    configure({ idle: 1_500 });
+    const screen = await watch({});
+    await at(planning, '/plan');
+    process.kill(Number(fs.readFileSync(path.join(home.root, '.work', 'browser', 'agent.pid'), 'utf8')), 'SIGKILL');
+    await screen.done;
+    await start(planning);
+    expect(await isBrowserOpen('agent')).toBe(true);
+    await vi.waitFor(async () => expect(await isBrowserOpen('agent')).toBe(false), { timeout: 15_000 });
   }, 60_000);
 
   it('never asks a site to sign out again when an agent\'s tabs come back', async () => {

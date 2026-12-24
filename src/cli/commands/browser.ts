@@ -57,7 +57,7 @@ export function registerBrowserCommands(program: Command): void {
 
   browser
     .command('profiles')
-    .description('List the profiles (logged-in identities) the agent can use')
+    .description('List the profiles, and which share your sign-ins')
     .action(async () => {
       const env = await dispatchAction('browser_profiles', {});
       printEnvelope('Browser profiles', env);

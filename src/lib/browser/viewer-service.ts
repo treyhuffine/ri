@@ -17,8 +17,8 @@ import { getHeadlessDefault, isBrowserEnabled, requireBrowser } from './config';
 import { agentIsRunning, askPerson, browserControl, dismissBrowserRequest, handBackBrowser, personInput, personWasLast, takeBrowser, watchBrowserControl } from './control';
 import { agentName, readBrowserRequest } from './hand-back';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
-import { browserFor, browserIdentity, browserOf, listBrowserIdentities, type BrowserIdentity } from './profiles';
-import { answerDialog, getActivePage, getSession, isClosing, isOpen as sessionIsOpen, newTab, openerOf, openPages, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
+import { browserFor, browserIdentity, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity } from './profiles';
+import { addressOf, answerDialog, getActivePage, getSession, isClosing, newTab, openerOf, openPages, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
 import { addUpload, discardUpload, uploadedFiles } from './uploads';
@@ -119,6 +119,7 @@ interface Shot { data: string; width: number; height: number; spots: BrowserView
 
 interface Room {
   identity: BrowserIdentity;
+  sharesSignIns: boolean;
   session: BrowserSession;
   /** Speaks to the browser rather than a page. */
   browserCdp: CDPSession;
@@ -172,7 +173,7 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
   const session = await getSession({ profile: identity.profile, headless: getHeadlessDefault() });
   const { browser } = session.agent;
   const room: Room = {
-    identity, session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), clickedFrom: tabId => room.opened.get(tabId) ?? null, downloading: () => publish(room), ended: () => closeRoom(room) }, viewers: new Set(), driver: null, front: null, tabs: [],
+    identity, sharesSignIns: sharesSignIns(identity.profile), session, browserCdp: await browser.newBrowserCDPSession(), view: { changed: () => void sync(room), clickedFrom: tabId => room.opened.get(tabId) ?? null, downloading: () => publish(room), ended: () => closeRoom(room) }, viewers: new Set(), driver: null, front: null, tabs: [],
     titles: new Map(), icons: new Map(), iconOf: new Map(), published: '', state: null, frameId: 0, buttons: 0, clickedAt: 0, clickedBehindAt: 0, opened: new Map(), sounds: new Map(), keys: new Map(),
     timer: null, stopWatching: () => {}, syncing: null, stale: false, closed: false,
   };
@@ -463,6 +464,7 @@ function publish(room: Room): void {
   const state: BrowserViewState = {
     profile: room.identity.profile,
     name: room.identity.name,
+    sharesSignIns: room.sharesSignIns,
     tabs: room.tabs.filter(tab => !tab.page.isClosed()).map(({ id, page }) => {
       const known = room.titles.get(id);
       // A page that failed to load has Chromium's own address. The one it was meant for is the useful one.
@@ -525,7 +527,8 @@ function closeRoom(room: Room): void {
   room.stopWatching();
   void room.browserCdp.detach().catch(() => {});
   if (room.session.view === room.view) room.session.view = undefined;
-  if (sessionIsOpen(room.session)) touchSession(room.session);
+  // Also when its browser crashed. Nobody is looking at it any more, and it's kept for the next one.
+  touchSession(room.session);
   for (const viewer of room.viewers) viewer.wake();
 }
 
@@ -1079,18 +1082,25 @@ export async function openBrowserRequest(eventId: string): Promise<BrowserIdenti
   const { chat, view } = request;
   askPerson(view.profile, { id: eventId, chat, name: agentName(chat), reason: view.reason });
   // The browser opens either way. At worst they pick the tab themselves.
-  await showRequestedTab(view).catch(() => {});
+  const showing = showRequestedTab(view).catch(() => {});
+  // One that has to start takes a while, and the view they open says so.
+  if (await isBrowserOpen(browserOf(view.profile))) await showing;
   return browserIdentity(view.profile);
 }
 
-/** The person or an agent may have moved to another tab since. One that isn't open comes back on the tab it was closed on. */
+/**
+ * The person or an agent may have moved to another tab since, or it closed. In
+ * a browser it was given since, it was never open. Then its site is the way in.
+ */
 async function showRequestedTab({ profile, tabId, site }: BrowserRequestView): Promise<void> {
-  if (agentIsRunning(profile) || !(await isBrowserOpen(browserOf(profile)))) return;
+  if (agentIsRunning(profile)) return;
   const session = await getSession({ profile, headless: getHeadlessDefault() });
   const open = openPages(session).filter(page => !page.isClosed());
   const ids = await Promise.all(open.map(page => within(targetIdOf(session, page), 2_000).catch(() => null)));
-  const page = (tabId && open[ids.indexOf(tabId)]) || (site ? open.findLast(page => siteName(page.url()) === site) : undefined);
-  if (!page || agentIsRunning(profile)) return;
-  session.activePage = page;
+  const page = (tabId && open[ids.indexOf(tabId)]) || (site ? open.findLast(page => siteName(addressOf(session, page)) === site) : undefined);
+  if (agentIsRunning(profile) || !(page || site)) return;
+  if (!page && !isBlankPage(addressOf(session, session.activePage))) session.activePage = await within(newTab(session), 10_000);
+  if (page) session.activePage = page;
+  else void session.activePage.goto(browserAddress(site!), { waitUntil: 'commit' }).catch(() => { /* its site is away, and the tab says so */ });
   session.view?.changed();
 }

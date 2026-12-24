@@ -16,9 +16,9 @@ import type { CDPSession, Dialog, FileChooser, Page, Request } from 'playwright-
 import type { Attachment } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
 import { isBlankPage } from './address';
-import { getIdleCloseMs } from './config';
+import { getDefaultProfile, getIdleCloseMs, listBrowserProfiles } from './config';
 import type { AgentBrowser, OpenOptions } from './session';
-import { browserClosed, openOrConnect, closeBrowser, isRunningHidden, tabsByUse } from './session';
+import { browserClosed, openOrConnect, closeBrowser, isBrowserOpen, isRunningHidden, tabsByUse } from './session';
 import { closeCaptureToPages } from './sound';
 import type { Mark } from './read';
 import type { SnapshotBaseline } from './snapshot';
@@ -31,7 +31,7 @@ import { browserOf } from './profiles';
 import { pageMoved, settleSignIns, shareSignIns } from './sign-ins/home';
 import { HIDDEN_PAGE, type HiddenPage } from './sign-ins/jar';
 import { SIGNS_OUT } from './sign-ins/model';
-import { readTabs, tabFinder, writeTabs, type KeptTab, type KeptTabs } from './tab-owners';
+import { latest, readTabs, tabFinder, writeTabs, type KeptTab, type KeptTabs } from './tab-owners';
 import { sweepUploads } from './uploads';
 
 export interface DialogRecord {
@@ -77,11 +77,13 @@ export interface OpenBrowser {
   finding: Set<Promise<unknown>>;
   /** Tabs Ri has asked for, until the browser says which they are. */
   making: Set<Promise<string>>;
-  /** Whose the ones Ri opened are, by DevTools id. */
-  made: Map<string, Promise<BrowserSession>>;
+  /** Whose the ones Ri opened are, by DevTools id. Null for one that closed right away. */
+  made: Map<string, Promise<BrowserSession | null>>;
   downloads: DownloadWatch | null;
   /** Tabs whose site has been asked for a page and hasn't answered. They can't answer Ri meanwhile either. */
   waiting: WeakSet<Page>;
+  /** Where a tab was sent, until it gets there. */
+  sentTo: WeakMap<Page, string>;
   /** Pages we have already wired download + dialog handlers onto. */
   attached: WeakSet<Page>;
   /** Where sites are visited unseen, to read or place a sign-in (`sign-ins/home.ts`). Never a tab. */
@@ -100,6 +102,8 @@ export interface BrowserSession {
   browser: OpenBrowser;
   /** The connection to it. */
   agent: AgentBrowser;
+  /** Its tabs, in the order they opened. */
+  tabs: Set<Page>;
   /** The tab reads and acts operate on. */
   activePage: Page;
   /** The tab each chat last saw. The person can look at another meanwhile, and its refs are still for this one. */
@@ -161,6 +165,8 @@ const targetIds = processState('browser.target-ids', () => new WeakMap<Page, Pro
 
 /** An agent never closes its tabs, and a browser reopens the ones it had. Keep the latest. */
 const REOPENED_TABS = 10;
+/** A person misses one that's gone, and their main chat leaves some of its own among them. */
+const THEIR_REOPENED_TABS = 30;
 /** A tab that comes back should show its page by the time it's read, and a slow site doesn't hold anything up. */
 const COME_BACK_MS = 3_000;
 const SAVE_DELAY_MS = 300;
@@ -208,18 +214,25 @@ function attachPageHandlers(browser: OpenBrowser, page: Page, whose: Promise<Bro
     if (frame !== page.mainFrame()) return;
     const url = page.url();
     void whose.then((session) => { if (session) recordBrowserVisit(session.id, url, ''); });
+    if (!url.startsWith(FAILED)) browser.sentTo.delete(page);
     pageMoved(browser.profile, page);
     keepTabs(browser);
   });
   page.on('domcontentloaded', () => void visit());
 
   const asksForPage = (request: Request) => request.isNavigationRequest() && request.frame() === page.mainFrame();
-  page.on('request', (request) => { if (asksForPage(request)) browser.waiting.add(page); });
+  page.on('request', (request) => { if (asksForPage(request)) { browser.waiting.add(page); browser.sentTo.set(page, request.url()); } });
   page.on('response', (response) => { if (asksForPage(response.request())) browser.waiting.delete(page); });
   page.on('requestfailed', (request) => { if (asksForPage(request)) browser.waiting.delete(page); });
-  page.on('download', (download) => void whose.then((session) => { if (session) browser.downloads?.from(download.url(), download.suggestedFilename(), downloadsOf(session)); }));
+  // A file isn't somewhere to be. Asked for again, it would download again.
+  page.on('download', (download) => { browser.sentTo.delete(page); void whose.then((session) => { if (session) browser.downloads?.from(download.url(), download.suggestedFilename(), downloadsOf(session)); }); });
 
-  page.on('close', () => { browser.owners.get(page)?.view?.changed(); keepTabs(browser); });
+  page.on('close', () => {
+    const session = browser.owners.get(page);
+    session?.tabs.delete(page);
+    session?.view?.changed();
+    keepTabs(browser);
+  });
 
   page.on('dialog', async (dialog) => {
     const type = dialog.type();
@@ -247,9 +260,11 @@ function attachPageHandlers(browser: OpenBrowser, page: Page, whose: Promise<Bro
   });
 }
 
-/** How long a cached session's CDP channel gets to answer before we treat it as
- * dead and reconnect. Only ever paid in full on a wedged/half-dead transport. */
+/** How long a page gets to answer something nothing depends on. */
 const LIVENESS_PING_MS = 2_000;
+/** How long the whole browser gets before it's taken for dead and connected to
+ * again, which cuts off everyone in it. A busy computer can take seconds. */
+const DEAD_MS = 8_000;
 
 function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -283,7 +298,7 @@ async function isLive({ agent }: OpenBrowser): Promise<boolean> {
   // browser that has died or wedged. Confirm the CDP channel actually answers
   // under a short deadline before handing the cached connection back, otherwise the
   // next read/act call gets dispatched into a half-dead transport and hangs.
-  return respondsWithin(agent.context.cookies(), LIVENESS_PING_MS);
+  return respondsWithin(agent.context.cookies(), DEAD_MS);
 }
 
 /** Answer a box the person left open, before anything else can use the page. */
@@ -361,9 +376,22 @@ async function openSession(key: string, profile: string, opts: OpenOptions): Pro
 /** An agent was given sign-ins of its own, or the person's again. Its tabs stay behind, for when it's back in that browser. */
 export async function leaveOtherBrowser(id: string): Promise<void> {
   const session = sessions.get(id);
-  if (!session || session.browser.profile === browserOf(id)) return;
+  const from = session?.browser.profile;
+  if (!session || !from || from === browserOf(id)) return;
   endAgentTurns(id);
-  await stopBrowser(id);
+  // Not through `stopBrowser`, which waits for whoever is opening it, and that may be who's asking.
+  await (closing.get(from) ?? (usedByOthers(from, id) ? closeTabs(session) : stopWhole(from, id)));
+}
+
+/**
+ * An agent that shares the person's browser had one of its own before it did,
+ * and that can still be running. Nobody uses it now, and its sign-ins stay for
+ * if they give it its own again.
+ */
+async function closeUnused(): Promise<void> {
+  for (const { name } of listBrowserProfiles()) {
+    if (browserOf(name) !== name && (await isBrowserOpen(name))) await stopWhole(name);
+  }
 }
 
 /** Connect to the browser on a profile, starting it if it isn't running, and give everyone their tabs. */
@@ -371,20 +399,25 @@ async function openBrowser(opts: OpenOptions & { profile: string }): Promise<Ope
   const { profile } = opts;
   const known = browsers.get(profile);
   if (known && (await isLive(known))) return known;
-  if (known?.saveTimer) clearTimeout(known.saveTimer);
-  await known?.saving.catch(() => {});
+  if (known) {
+    if (known.saveTimer) clearTimeout(known.saveTimer);
+    await known.saving.catch(() => {});
+    // It may only have been slow. Left connected, it would go on hearing about tabs that aren't its any more.
+    await withTimeout(known.agent.browser.close(), LIVENESS_PING_MS).catch(() => {});
+  }
 
   const agent = await openOrConnect(opts);
   // Made again on a reconnect, since every page in it is a new one. Its sessions carry on.
   const browser: OpenBrowser = {
     profile, agent, cdp: await agent.browser.newBrowserCDPSession(), hidden: false, sessions: known?.sessions ?? new Map(), away: new Map(), returning: null, owners: new WeakMap(),
     finding: new Set(), making: new Set(), made: new Map(), downloads: null,
-    waiting: new WeakSet(), attached: new WeakSet(), untabbed: new WeakSet(), saving: Promise.resolve(),
+    waiting: new WeakSet(), sentTo: new WeakMap(), attached: new WeakSet(), untabbed: new WeakSet(), saving: Promise.resolve(),
   };
   browsers.set(profile, browser);
   for (const session of browser.sessions.values()) {
     session.browser = browser;
     session.agent = agent;
+    session.tabs.clear();
     session.pendingDialog = undefined;
     session.chooser = undefined;
     session.drop = undefined;
@@ -399,6 +432,7 @@ async function openBrowser(opts: OpenOptions & { profile: string }): Promise<Ope
     browser.hidden = (await isRunningHidden(profile)) ?? false;
     if (browser.hidden) await closeCaptureToPages(agent.context);
     agent.context.on('page', (page) => {
+      if (browsers.get(profile) !== browser) return;
       if (page.url() === HIDDEN_PAGE) { browser.untabbed.add(page); return; }
       const whose = opened(browser, page);
       attachPageHandlers(browser, page, whose);
@@ -410,7 +444,9 @@ async function openBrowser(opts: OpenOptions & { profile: string }): Promise<Ope
       // What was sent to pages long gone.
       void sweepUploads().catch(() => {});
       const main = browser.sessions.get(profile);
-      await Promise.all((main ? openPages(main).slice(0, -REOPENED_TABS) : []).map((page) => page.close().catch(() => {})));
+      const pages = main ? openPages(main) : [];
+      const kept = new Set(latest(pages, profile === getDefaultProfile() ? THEIR_REOPENED_TABS : REOPENED_TABS, (page) => page === main!.activePage));
+      await Promise.all(pages.filter((page) => !kept.has(page)).map((page) => page.close().catch(() => {})));
     }
   } finally {
     // Listened to first, so a tab that waits is known to.
@@ -418,25 +454,28 @@ async function openBrowser(opts: OpenOptions & { profile: string }): Promise<Ope
   }
   // Before anyone uses it, so a page they signed in to elsewhere opens signed in.
   await shareSignIns(browser, agent.launched).catch((error) => console.warn('[browser] Sign-ins could not be shared:', error instanceof Error ? error.message : error));
+  if (profile === getDefaultProfile()) void closeUnused().catch(() => {});
   return browser;
 }
 
 /** Every tab that's open already goes to whoever had it. */
 async function giveTabs(browser: OpenBrowser): Promise<void> {
   const { agent, profile } = browser;
-  const kept = readTabs(profile);
+  const { tabs: kept, alone } = readTabs(profile);
   const pages = allPages(browser);
   const [ids, used] = await Promise.all([
     Promise.all(pages.map((page) => withTimeout(targetIdOf(browser, page), LIVENESS_PING_MS).catch(() => null))),
     tabsByUse(profile),
   ]);
-  const find = tabFinder(kept, agent.launched);
+  // A page can come back at another address, such as its sign-in, where someone else had a tab.
+  const find = tabFinder(alone && agent.launched ? { [profile]: kept[profile] ?? [] } : kept, agent.launched, profile);
   const open = pages.map((page, index) => ({ page, id: ids[index], tab: find({ id: ids[index], url: page.url() }) }));
   if (agent.launched) {
     for (const each of open) each.tab ??= find({ id: each.id, url: each.page.url() }, true);
     browser.returning = find;
     setTimeout(() => { browser.returning = null; }, RETURNING_MS).unref?.();
   }
+  for (const { page, tab } of open) if (tab) browser.sentTo.set(page, tab.url);
   browser.away = new Map(Object.entries(kept));
   // The one its owner was on comes first, or else the one last in front.
   const lastUsed = ({ id, tab }: typeof open[number]) => { const at = used.indexOf(id ?? ''); return tab?.front ? -1 : at < 0 ? used.length : at; };
@@ -447,6 +486,18 @@ async function giveTabs(browser: OpenBrowser): Promise<void> {
     if (!seen.has(session)) session.activePage = page;
     seen.add(session);
     attachPageHandlers(browser, page, Promise.resolve(session));
+  }
+  // The browser lists them any which way, and they were in an order.
+  const order = Object.values(kept).flat().map(({ id }) => id);
+  const place = ({ tab }: typeof open[number]) => (tab ? order.indexOf(tab.id) : order.length);
+  for (const { page } of [...open].sort((a, b) => place(a) - place(b))) {
+    const tabs = browser.owners.get(page)?.tabs;
+    if (tabs?.delete(page)) tabs.add(page);
+  }
+  // A new one opens on its maker's own page, with a photo and offers. It would show on the way to the first site.
+  if (agent.launched && browser.hidden) {
+    const starts = pages.filter((page) => isBlankPage(page.url()) && !page.url().startsWith('about:'));
+    await Promise.all(starts.map((page) => withTimeout(page.goto('about:blank', { waitUntil: 'commit' }), LIVENESS_PING_MS).catch(() => {})));
   }
   keepTabs(browser);
 }
@@ -459,15 +510,20 @@ async function giveTabs(browser: OpenBrowser): Promise<void> {
 function giveTab(browser: OpenBrowser, page: Page, id: string): BrowserSession | null {
   if (id !== browser.profile && (browser.agent.launched || browserOf(id) !== browser.profile)) { void page.close().catch(() => {}); return null; }
   const session = browser.sessions.get(id) ?? newSession(browser, id, page);
-  browser.owners.set(page, session);
+  own(session, page);
   browser.away.delete(id);
   return session;
+}
+
+function own(session: BrowserSession, page: Page): void {
+  session.browser.owners.set(page, session);
+  session.tabs.add(page);
 }
 
 function newSession(browser: OpenBrowser, id: string, activePage: Page): BrowserSession {
   let front = activePage;
   const session: BrowserSession = {
-    id, browser, agent: browser.agent,
+    id, browser, agent: browser.agent, tabs: new Set(),
     get activePage() { return front; },
     set activePage(page) {
       front = page;
@@ -490,18 +546,21 @@ function newSession(browser: OpenBrowser, id: string, activePage: Page): Browser
 async function comeBack(browser: OpenBrowser, id: string): Promise<BrowserSession> {
   let session = browser.sessions.get(id);
   // Asking a site to sign out again would do it for everyone.
-  const tabs = (browser.away.get(id) ?? []).filter(({ url }) => !isBlankPage(url) && !SIGNS_OUT.test(url)).slice(-REOPENED_TABS);
-  browser.away.delete(id);
+  const tabs = latest((browser.away.get(id) ?? []).filter(({ url }) => !isBlankPage(url) && !SIGNS_OUT.test(url)), REOPENED_TABS, ({ front }) => !!front);
   if (session && !tabs.length && openPages(session).length) return session;
   let front: Promise<unknown> | null = null;
-  for (const tab of tabs.length ? tabs : [null]) {
+  for (const [index, tab] of (tabs.length ? tabs : [null]).entries()) {
     const page = await makePage(browser, (made) => session ??= newSession(browser, id, made));
+    // The rest are still put away, whatever goes wrong before they're open.
+    browser.away.set(id, tabs.slice(index + 1));
     if (!session) throw browserClosed();
+    if (tab) browser.sentTo.set(page, tab.url);
     const shown = tab && page.goto(tab.url, { waitUntil: 'commit' }).catch(() => { /* its site is away, and the tab says so */ });
     if (page !== session.activePage && !tab?.front && !session.activePage.isClosed()) continue;
     session.activePage = page;
     front = shown;
   }
+  browser.away.delete(id);
   keepTabs(browser);
   if (front) await withTimeout(front, COME_BACK_MS).catch(() => {});
   return session!;
@@ -510,24 +569,34 @@ async function comeBack(browser: OpenBrowser, id: string): Promise<BrowserSessio
 /**
  * A tab in a window of its own, for whoever `whose` says. Several use the
  * browser at once, and only the tab in front of its window runs at full speed.
+ * Where the person can see the browser, it opens behind what they're doing.
  */
 async function makePage(browser: OpenBrowser, whose: (page: Page) => BrowserSession): Promise<Page> {
-  let give!: (session: BrowserSession) => void;
-  const owner = new Promise<BrowserSession>((resolve) => { give = resolve; });
-  const asked = browser.cdp.send('Target.createTarget', { url: 'about:blank', newWindow: true }).then(({ targetId }) => {
+  let give!: (session: BrowserSession | null) => void;
+  const owner = new Promise<BrowserSession | null>((resolve) => { give = resolve; });
+  const asked = browser.cdp.send('Target.createTarget', { url: 'about:blank', newWindow: true, background: !browser.hidden }).then(({ targetId }) => {
     browser.made.set(targetId, owner);
     return targetId;
   });
   browser.making.add(asked);
-  const made = browser.agent.context.waitForEvent('page', { predicate: async (page) => await targetIdOf(browser, page) === await asked });
+  // Someone else's tab can close before it says which it is.
+  const made = browser.agent.context.waitForEvent('page', { predicate: async (page) => await targetIdOf(browser, page).catch(() => null) === await asked });
   made.catch(() => {});
-  const id = await asked.finally(() => browser.making.delete(asked));
-  const page = await made;
-  const session = whose(page);
-  browser.owners.set(page, session);
-  give(session);
-  page.once('close', () => browser.made.delete(id));
-  return page;
+  try {
+    const id = await asked.finally(() => browser.making.delete(asked));
+    const page = await made;
+    const session = whose(page);
+    own(session, page);
+    give(session);
+    page.once('close', () => browser.made.delete(id));
+    return page;
+  } catch (error) {
+    void asked.then((targetId) => browser.cdp.send('Target.closeTarget', { targetId })).catch(() => { /* it's gone already */ });
+    throw error;
+  } finally {
+    // Whoever waits to hear whose it is isn't left waiting.
+    give(null);
+  }
 }
 
 /** A blank tab of its own. */
@@ -540,9 +609,16 @@ export async function newTab(session: BrowserSession): Promise<Page> {
 
 const allPages = (browser: OpenBrowser): Page[] => browser.agent.context.pages().filter((page) => !browser.untabbed.has(page) && page.url() !== HIDDEN_PAGE);
 
-/** Its tabs, in the order the browser has them. */
-export function openPages(session: BrowserSession): Page[] {
-  return allPages(session.browser).filter((page) => session.browser.owners.get(page) === session);
+/** Its tabs that are open, in order. */
+export const openPages = (session: BrowserSession): Page[] => [...session.tabs].filter((page) => !page.isClosed());
+
+/** The page Chromium shows in place of one that didn't load. */
+const FAILED = 'chrome-error:';
+
+/** Where a tab is, or was sent when its site hasn't answered. */
+export function addressOf({ browser }: BrowserSession, page: Page): string {
+  const url = page.url();
+  return isBlankPage(url) || url.startsWith(FAILED) ? browser.sentTo.get(page) ?? url : url;
 }
 
 /** Whether it still has tabs, in a browser that's still there. */
@@ -574,7 +650,7 @@ async function opened(browser: OpenBrowser, page: Page): Promise<BrowserSession 
     session = giveTab(browser, page, owner);
     if (!session) return null;
   }
-  browser.owners.set(page, session);
+  own(session, page);
   keepTabs(browser);
   // A link that hides where it came from has no opener.
   const from = opener ?? (clicked?.behind ? null : clicked?.page);
@@ -600,7 +676,7 @@ function keepTabs(browser: OpenBrowser): void {
 async function tabsOf(session: BrowserSession): Promise<KeptTab[]> {
   const pages = openPages(session);
   const ids = await Promise.all(pages.map((page) => withTimeout(targetIdOf(session, page), LIVENESS_PING_MS).catch(() => '')));
-  return pages.map((page, index) => ({ id: ids[index], url: page.url(), ...(page === session.activePage ? { front: true } : {}) }));
+  return pages.map((page, index) => ({ id: ids[index], url: addressOf(session, page), ...(page === session.activePage ? { front: true } : {}) }));
 }
 
 function saveTabs(browser: OpenBrowser): Promise<void> {
@@ -609,7 +685,7 @@ function saveTabs(browser: OpenBrowser): Promise<void> {
   return browser.saving = browser.saving.catch(() => {}).then(async () => {
     if (browser.saved) return;
     const tabs: KeptTabs = Object.fromEntries(browser.away);
-    for (const [id, open] of await Promise.all([...browser.sessions].map(async ([id, session]) => [id, await tabsOf(session)] as const))) if (open.length) tabs[id] = open;
+    for (const [id, open] of await Promise.all([...browser.sessions].map(async ([id, session]) => [id, await tabsOf(session)] as const))) if (open.length) tabs[id] = [...(browser.away.get(id) ?? []), ...open];
     // One that went away took its pages with it, and they come back with it.
     if (browser.agent.browser.isConnected() && browsers.get(browser.profile) === browser) await writeTabs(browser.profile, tabs);
   });
@@ -659,6 +735,8 @@ export async function returnToTab(session: BrowserSession, chat: string | null, 
 export function touchSession(session: BrowserSession): void {
   if (session.idleTimer) clearTimeout(session.idleTimer);
   session.idleTimer = undefined;
+  // Its tabs were put away, and there's another by its name.
+  if (sessions.get(session.id) !== session) return;
   session.idle = false;
   // Someone is looking at it.
   if (session.view) return;
@@ -680,7 +758,7 @@ async function closeIdle(session: BrowserSession): Promise<void> {
   session.idle = true;
   const { browser, id } = session;
   if (!usedByOthers(browser.profile, id)) await stopWhole(browser.profile).catch(() => { /* best-effort */ });
-  else if (id !== browser.profile) await putAway(session).catch(() => { /* best-effort */ });
+  else if (id !== browser.profile) await putAway(id).catch(() => { /* best-effort */ });
 }
 
 /** Whether anyone else is using that browser. */
@@ -690,20 +768,30 @@ export function usedByOthers(profile: string, id: string): boolean {
 }
 
 /** Close a profile's tabs in a browser that others go on using. They open again when it's back. */
-function putAway(session: BrowserSession): Promise<{ closed: boolean }> {
+async function closeTabs(session: BrowserSession): Promise<{ closed: boolean }> {
   const { browser, id } = session;
+  const pages = openPages(session);
+  const [tabs] = await Promise.all([tabsOf(session), flushBrowserHistory(id).catch(() => {})]);
+  if (sessions.get(id) !== session) return { closed: false };
+  // It has none in a browser that started again since, and they're still put away.
+  if (tabs.length) browser.away.set(id, [...(browser.away.get(id) ?? []), ...tabs]);
+  dropSession(session);
+  session.view?.ended();
+  await withTimeout(Promise.all(pages.map((page) => page.close().catch(() => {}))), CLOSE_MS).catch(() => {});
+  await saveTabs(browser).catch(() => {});
+  return { closed: true };
+}
+
+/** The same, once whoever is still opening them has been told. Whoever wants them from now on waits until they're put away. */
+function putAway(id: string): Promise<{ closed: boolean }> {
   const pending = leaving.get(id);
   if (pending) return pending;
+  const before = opening.get(id);
+  if (before) before.closed = true;
   const work = (async () => {
-    const pages = openPages(session);
-    const [tabs] = await Promise.all([tabsOf(session), flushBrowserHistory(id).catch(() => {})]);
-    // It has none in a browser that started again since, and they're still put away.
-    if (tabs.length) browser.away.set(id, tabs);
-    forgetSession(id);
-    session.view?.ended();
-    await withTimeout(Promise.all(pages.map((page) => page.close().catch(() => {}))), CLOSE_MS).catch(() => {});
-    await saveTabs(browser).catch(() => {});
-    return { closed: true };
+    await before?.work.catch(() => {});
+    const session = sessions.get(id);
+    return session ? closeTabs(session) : { closed: false };
   })().finally(() => leaving.delete(id));
   leaving.set(id, work);
   return work;
@@ -716,18 +804,10 @@ function putAway(session: BrowserSession): Promise<{ closed: boolean }> {
  * gets a new one. `whole`: the browser goes whoever uses it.
  */
 export function stopBrowser(id: string, { whole = false } = {}): Promise<{ closed: boolean }> {
-  const session = sessions.get(id);
-  const profile = session?.browser.profile ?? browserOf(id);
+  const profile = sessions.get(id)?.browser.profile ?? browserOf(id);
   const pending = closing.get(profile) ?? (whole ? undefined : leaving.get(id));
   if (pending) return pending;
-  if (whole || !usedByOthers(profile, id)) return stopWhole(profile, id);
-  const before = opening.get(id);
-  if (before) before.closed = true;
-  return (async () => {
-    await before?.work.catch(() => {});
-    const open = sessions.get(id);
-    return open ? putAway(open) : { closed: false };
-  })();
+  return whole || !usedByOthers(profile, id) ? stopWhole(profile, id) : putAway(id);
 }
 
 /** `by`: who asked. Its own step goes on, and everyone else's ends here. */
@@ -745,6 +825,7 @@ function stopWhole(profile: string, by = profile): Promise<{ closed: boolean }> 
     // Chromium brings back what's open now, and only the person's own come back that way.
     const others = open.filter(({ id }) => id !== profile).flatMap(openPages);
     if (others.length < (browser ? allPages(browser).length : 0)) await withTimeout(Promise.all(others.map((page) => page.close().catch(() => {}))), LIVENESS_PING_MS).catch(() => {});
+    if (browser && others.every((page) => page.isClosed())) await writeTabs(profile, readTabs(profile).tabs, true).catch(() => {});
     const result = await closeBrowser(profile);
     await Promise.all(before.map((other) => other.work.catch(() => {})));
     forgetBrowser(profile);
@@ -837,13 +918,18 @@ export function setMarks(session: BrowserSession, marks: Mark[]): void {
   session.marks = new Map(marks.map((m) => [m.mark, m]));
 }
 
-/** Forget a session after its tabs or its browser are closed. */
+/** Forget a session after its tabs are closed, or everyone's with the browser it runs on. */
 export function forgetSession(id = 'agent'): void {
   if (browsers.has(id)) return forgetBrowser(id);
   const session = sessions.get(id);
-  if (session?.idleTimer) clearTimeout(session.idleTimer);
-  sessions.delete(id);
-  session?.browser.sessions.delete(id);
+  if (session) dropSession(session);
+}
+
+/** Only its own. The person's has the name of the browser everyone is in. */
+function dropSession(session: BrowserSession): void {
+  if (session.idleTimer) clearTimeout(session.idleTimer);
+  if (sessions.get(session.id) === session) sessions.delete(session.id);
+  if (session.browser.sessions.get(session.id) === session) session.browser.sessions.delete(session.id);
 }
 
 function forgetBrowser(profile: string): void {
@@ -851,5 +937,5 @@ function forgetBrowser(profile: string): void {
   if (!browser) return;
   browsers.delete(profile);
   if (browser.saveTimer) clearTimeout(browser.saveTimer);
-  for (const [id, session] of [...browser.sessions]) { forgetSession(id); session.view?.changed(); }
+  for (const session of [...browser.sessions.values()]) { dropSession(session); session.view?.changed(); }
 }

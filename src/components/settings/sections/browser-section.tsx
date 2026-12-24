@@ -9,6 +9,9 @@ import { Field } from '@/components/system/field';
 import { IconButton } from '@/components/system/icon-button';
 import { Button } from '@/components/system/button';
 import { Switch } from '@/components/ui/switch';
+import { openBrowser } from '@/components/browser/show-browser';
+import { useClientLocation } from '@/hooks/use-client-location';
+import { HERE, hasNativeBrowser } from '@/hooks/use-native-browser';
 import { apiErrorText } from '@/lib/api/client';
 import { trpcClient } from '@/lib/trpc/client';
 import { AlertCircle, CheckCircle2, Globe, LogIn, Power, RefreshCw } from 'lucide-react';
@@ -44,9 +47,8 @@ interface BrowserStatus {
 
 /**
  * Agent browser settings: enable the capability, pick which installed browser
- * to drive, sign into sites once (a headed window), and see recent activity.
- * The one human action is "Open agent browser" then logging in. Config persists
- * to the machine-local AuthConfig via `/api/browser`.
+ * to drive, go to the Browser to sign in to sites, and see recent activity.
+ * Config persists to the machine-local AuthConfig via `/api/browser`.
  */
 export function BrowserSection() {
   const [status, setStatus] = useState<BrowserStatus | null>(null);
@@ -97,21 +99,20 @@ export function BrowserSection() {
     }
   }, [profileInput, status, patch]);
 
-  const control = useCallback(
-    async (action: 'open' | 'stop') => {
-      setBusy(action);
-      setError(null);
-      try {
-        await trpcClient.browser.create.mutate({body: { action }});
-        await load();
-      } catch (e) {
-        setError(apiErrorText(e));
-      } finally {
-        setBusy(null);
-      }
-    },
-    [load],
-  );
+  const stop = useCallback(async () => {
+    setBusy('stop');
+    setError(null);
+    try {
+      await trpcClient.browser.create.mutate({body: { action: 'stop' }});
+      await load();
+    } catch (e) {
+      setError(apiErrorText(e));
+    } finally {
+      setBusy(null);
+    }
+  }, [load]);
+  // The app's own browser shares sign-ins only with agents on its computer.
+  const atHome = useClientLocation().kind === 'host';
 
   if (loading) {
     return <p className="text-sm text-muted-foreground/60">Loading browser settings…</p>;
@@ -202,7 +203,7 @@ export function BrowserSection() {
           <Card padding="md" >
             <p className="text-[11px] text-muted-foreground/60">Default profile</p>
             <p className="mt-1 text-[11px] text-muted-foreground/60">
-              The logged-in identity actions use when none is given. Letters, digits, underscore, or hyphen.
+              The browser you and your agents share. With another name, you all start signed out of everything. Letters, digits, underscore, or hyphen.
             </p>
             <Field
               value={profileInput}
@@ -245,21 +246,21 @@ export function BrowserSection() {
             </p>
             <div className="mt-2.5 flex gap-2">
               <Button
-                onClick={() => void control('open')}
+                onClick={() => openBrowser(atHome && hasNativeBrowser() ? HERE : config.defaultProfile)}
                 disabled={busy !== null || detected.length === 0}
                 variant="primary"
                 size="md"
                 className="flex items-center gap-1.5"
               >
                 <LogIn size={13} />
-                {busy === 'open' ? 'Opening…' : 'Open to sign in'}
+                Open Browser to sign in
               </Button>
               {open && (
                 <Button
-                  onClick={() => void control('stop')}
+                  onClick={() => void stop()}
                   disabled={busy !== null}
                   variant="secondary"
-                  size="sm"
+                  size="md"
                   className="flex items-center gap-1.5"
                 >
                   <Power size={13} />

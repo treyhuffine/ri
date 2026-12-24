@@ -466,8 +466,8 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
         if (integrations) servers.push(integrations);
       }
       // Agent browser, when the app allows it AND the workspace opted in (default
-      // on). Executions browse an ISOLATED per-workspace profile so an autonomous
-      // run cannot reach the user's logged-in default identity. The profile is
+      // on). Its chats have the agent's own profile: tabs apart from the person's,
+      // and the person's sign-ins unless they gave it its own. The profile is
       // forced by the browser MCP route, the execution cannot switch it.
       const browserOn = isBrowserEnabled() && (workspace ? workspace.browserEnabled : true);
       if (browserOn && args.surfaceKind !== 'result_review') {

@@ -247,6 +247,14 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     await runBrowserCommand(screen.id, screen.key, { kind: 'take-over' });
     await screen.until('the page it asked about again', view => view.state!.activeTabId === asked && view.state!.control.state === 'person');
     await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
+    // Closed since, or in a browser it never was in: its site is the way in.
+    later(60_000);
+    for (const { id } of screen.state!.tabs) await runBrowserCommand(screen.id, screen.key, { kind: 'close-tab', tabId: id });
+    await screen.until('nothing open', view => view.state!.tabs.length === 1 && view.state!.tabs[0].blank);
+    await openBrowserRequest(card.id);
+    await screen.until('its site', view => view.tab?.url === `${site.origin}/`);
+    expect(screen.state!.tabs).toHaveLength(1);
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
     await expect(openBrowserRequest('gone')).rejects.toThrow('That request is gone.');
   });
 

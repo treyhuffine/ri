@@ -64,6 +64,8 @@ export interface BrowserViewState {
   profile: string;
   /** "Your browser", or the agent's name. */
   name: string;
+  /** Signing in here signs in all their agents. */
+  sharesSignIns: boolean;
   tabs: BrowserViewTab[];
   activeTabId: string | null;
   canGoBack: boolean;

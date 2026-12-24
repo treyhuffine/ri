@@ -20,7 +20,7 @@ This is the test that matters: does the agent read and act on a site you are log
 
 1. **Start Ri.** `pnpm dev` (or `ri start`), then open the app.
 2. **Turn it on.** Settings, then Browser. Toggle it on and pick your browser (Brave).
-3. **Log in once.** Click "Open to sign in" (or run `ri browser login https://SITE`). A real browser window opens. Sign into a site you actually have, a paywalled news site or blog you subscribe to is the classic test. Close the window when done. Your login is saved to a dedicated agent profile, separate from your everyday browser.
+3. **Log in once.** Click "Open Browser to sign in", which brings up the Browser in Ri. (`ri browser login https://SITE` opens a window on this computer instead.) Sign into a site you actually have, a paywalled news site or blog you subscribe to is the classic test. Every agent is signed in then. This browser is separate from your everyday one.
 4. **Read behind the login.** Point the agent at a members-only page:
    ```bash
    ri agent browser_read https://SITE/members-only-article --mode text

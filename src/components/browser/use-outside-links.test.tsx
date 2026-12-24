@@ -3,7 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { DesktopBrowserEvent } from '@/lib/client/desktop-browser';
-import { ANYWHERE, showBrowser, usePickedBrowser } from './show-browser';
+import { ANYWHERE, OPEN_BROWSER, openBrowser, showBrowser, usePickedBrowser } from './show-browser';
 import { useOutsideLinks } from './use-outside-links';
 
 let root: Root;
@@ -59,4 +59,9 @@ it('turns whichever Browser is on screen to the person\'s own', async () => {
   expect(container.textContent).toBe('ws-planningits own');
   await act(async () => showBrowser(ANYWHERE, '@here'));
   expect(container.textContent).toBe('@here@here');
+  // From Settings, which asks for it to be brought up too.
+  const up = vi.fn();
+  window.addEventListener(OPEN_BROWSER, up, { once: true });
+  await act(async () => openBrowser('agent'));
+  expect([container.textContent, up.mock.calls.length]).toEqual(['agentagent', 1]);
 });

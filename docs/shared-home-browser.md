@@ -50,15 +50,15 @@ Groups of agents, such as work and personal, would be one more answer from `brow
 
 **Whose a new tab is.** The page that opened it says so, and whoever has that page gets it. Ri knows the ones it opens by their id. A tab opened with ⌘ or Ctrl held down has no opener, so that goes to the view the click was made in. Anything else is the person's.
 
-**A window per tab.** Every tab Ri opens is in a window of its own. Only the tab in front of its window runs at full speed. A Mac gives the ones behind it so little that on a busy computer they ran 25 times slower, which is just when several agents are at work.
+**A window per tab.** Every tab Ri opens is in a window of its own. Only the tab in front of its window runs at full speed. A Mac gives the ones behind it so little that on a busy computer they ran 25 times slower, which is just when several agents are at work. The browser has no window on screen unless someone at the computer asks for one (`ri browser open`, or `headless=false`). Then new tabs open behind what they're doing.
 
-**Coming back.** `ri-tabs.json` in the browser's folder notes who has which tabs. When Ri starts again and the browser never stopped, they're matched by id and nothing reloads. When the browser itself starts again, Chromium brings back its own tabs with their history, matched by address. The person keeps those. An agent's are closed, and opened by address when it next browses, so a browser that starts for one agent doesn't open everyone's pages. An address that signs out is never opened again, since that would do it for everyone.
+**Coming back.** `ri-tabs.json` in the browser's folder notes who has which tabs. When Ri starts again and the browser never stopped, they're matched by id, keep their order and nothing reloads. When the browser itself starts again, Chromium brings back its own tabs with their history. Ri closes everyone else's before it stops the browser, so those are all the person's, whatever address they come back at. After a crash they're matched by address instead. The person keeps theirs, up to the last 30. An agent's are closed, and opened by address when it next browses, so a browser that starts for one agent doesn't open everyone's pages. An address that signs out is never opened again, since that would do it for everyone. A tab whose site is off keeps the address it was sent to, so it works once the site is back.
 
 **When nobody browses.** An agent's tabs are put away after the idle time in Settings, while others go on. The browser closes when nobody has used it for that long.
 
 One Chromium also costs less. Eight pages took 1.7 GB in one and 4.9 GB in eight. The price is that a crash takes everyone's tabs at once, and they come back the same way.
 
-**Before this.** Until December 2026 each agent had a separate browser. Those folders are still there, and the switch opens them. Nothing is moved over: an agent that was signed in somewhere the person isn't asks once. For a short while sign-ins were copied between those browsers instead. It took rules for who wins, for agents with older accounts and for telling a visitor from a sign-in, all to act like one browser. Don't bring that back.
+**Before this.** Until December 2026 each agent had a separate browser. Those folders are still there, and the switch opens them. One that's still running when Ri updates is closed as soon as the shared browser opens. Nothing is moved over: an agent that was signed in somewhere the person isn't asks once. For a short while sign-ins were copied between those browsers instead. It took rules for who wins, for agents with older accounts and for telling a visitor from a sign-in, all to act like one browser. Don't bring that back.
 
 ## Who has the page
 

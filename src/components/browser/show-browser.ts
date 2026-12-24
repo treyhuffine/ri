@@ -22,6 +22,13 @@ export function showBrowser(beside: string | null, profile: string): void {
   window.dispatchEvent(new Event(EVENT_NAME));
 }
 
+/** Ask the dashboard to bring up the Browser, from somewhere it can't be shown, such as Settings. */
+export const OPEN_BROWSER = 'ri:open-browser';
+export function openBrowser(profile: string): void {
+  showBrowser(ANYWHERE, profile);
+  window.dispatchEvent(new Event(OPEN_BROWSER));
+}
+
 function shown(beside: string | null): string | null {
   return asked && (asked.beside === beside || asked.beside === ANYWHERE) && Date.now() - asked.at < TTL_MS ? asked.profile : null;
 }

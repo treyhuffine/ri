@@ -372,7 +372,7 @@ export const browser_tabs_action = defineAction({
 export const browser_open_action = defineAction({
   name: 'browser_open',
   description:
-    'Bring the person into the browser. Pass reason when you need them to do something there themselves, such as signing in with credentials you don\'t have, entering a code, or passing a check you couldn\'t: say it in a few plain words that start with a verb ("Sign in to Northwind"). They get a card in this chat that opens the same page you are on, from any of their devices. Then end your turn. You get a message when they hand the page back, and the sign-in is saved in this profile. If credentials for that site and account are available, sign in with browser_act instead, without asking for separate login permission. Login-form testing also uses browser_act. Without a reason this only connects to the browser, or opens it in a window on this computer (headless=false reopens a hidden one in a window, with its tabs). For ordinary browsing use browser_read or browser_tabs directly, which also connect automatically. profile selects which identity to open (default: this chat\'s own, or "agent" from a terminal).',
+    'Bring the person into the browser. Pass reason when you need them to do something there themselves, such as signing in with credentials you don\'t have, entering a code, or passing a check you couldn\'t: say it in a few plain words that start with a verb ("Sign in to Northwind"). They get a card in this chat that opens the same page you are on, from any of their devices. Then end your turn. You get a message when they hand the page back, and the sign-in is saved in this profile. If credentials for that site and account are available, sign in with browser_act instead, without asking for separate login permission. Login-form testing also uses browser_act. Without a reason this only connects to the browser. headless=false opens it in a window on the person\'s computer, with its tabs, which only someone sitting there can use. For ordinary browsing use browser_read or browser_tabs directly, which also connect automatically. profile selects which identity to open (default: this chat\'s own, or "agent" from a terminal).',
   mutating: true,
   params: {
     url: z.string().url().optional(),
@@ -386,11 +386,11 @@ export const browser_open_action = defineAction({
     const profile = profileFor(ctx, input.profile);
     const { url: target, reason } = input;
     if (target) assertNavigable(target);
-    // The person comes to the page through the app, so asking them in needs no window here.
-    const headless = input.headless ?? (reason ? getHeadlessDefault() : false);
+    // The person comes to the page through the app, so nothing needs a window here unless it's asked for.
+    const headless = input.headless ?? getHeadlessDefault();
     const opened = await withAgentTurn(profile, callerOf(ctx), async (turn) => {
       if (input.headless === false && (await isRunningHidden(browserOf(profile)))) {
-        if (usedByOthers(browserOf(profile), profile)) throw new ActionError('conflict', 'Someone else is using this browser, and opening it in a window would close their pages.', 'Go on without a window, or try again later.');
+        if (usedByOthers(browserOf(profile), profile)) throw new ActionError('conflict', 'Someone else is using this browser, and opening it in a window would close their pages. Sign in from Browser in Ri, or try again later.', 'Leave out headless, and it opens without a window.');
         await stopBrowser(profile);
       }
       const session = await getSession({ profile, headless });

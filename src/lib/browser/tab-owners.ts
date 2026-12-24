@@ -23,22 +23,31 @@ export type KeptTabs = Record<string, KeptTab[]>;
 
 const fileOf = (browser: string) => path.join(/* turbopackIgnore: true */ getBrowserProfileDir(browser), 'ri-tabs.json');
 
-export function readTabs(browser: string): KeptTabs {
+/** `alone`: everyone else's were closed before it was, so all it brings back is its own. */
+export function readTabs(browser: string): { tabs: KeptTabs; alone: boolean } {
   try {
-    const { tabs } = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ fileOf(browser), 'utf8')) as { tabs?: KeptTabs };
-    return Object.fromEntries(Object.entries(tabs ?? {}).map(([owner, kept]) => [owner, kept.filter(tab => typeof tab?.id === 'string' && typeof tab.url === 'string')]));
-  } catch { return {}; }
+    const { tabs, alone } = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ fileOf(browser), 'utf8')) as { tabs?: KeptTabs; alone?: boolean };
+    return {
+      tabs: Object.fromEntries(Object.entries(tabs ?? {}).map(([owner, kept]) => [owner, kept.filter(tab => typeof tab?.id === 'string' && typeof tab.url === 'string')])),
+      alone: alone === true,
+    };
+  } catch { return { tabs: {}, alone: false }; }
 }
 
-export const writeTabs = (browser: string, tabs: KeptTabs): Promise<void> => atomicWriteFileAsync(untraced(fileOf(browser)), JSON.stringify({ version: 1, tabs }));
+export const writeTabs = (browser: string, tabs: KeptTabs, alone = false): Promise<void> =>
+  atomicWriteFileAsync(untraced(fileOf(browser)), JSON.stringify({ version: 1, tabs, ...(alone ? { alone } : {}) }));
+
+/** The last few, and always the one in front. */
+export const latest = <T>(tabs: T[], most: number, inFront: (tab: T) => boolean): T[] => tabs.filter((tab, index) => index >= tabs.length - most || inFront(tab));
 
 /**
  * Finds whose the open tabs are. A browser that started again gave them all
  * new ids, so there it goes by the page. `loosely` goes by the site: one can
- * lead somewhere else on it than last time. Each kept tab is found once.
+ * lead somewhere else on it than last time. Each kept tab is found once, and
+ * `first`'s before anyone else's on the same page.
  */
-export function tabFinder(kept: KeptTabs, started: boolean): (open: { id: string | null; url: string }, loosely?: boolean) => KeptTab & { owner: string } | null {
-  const left = Object.entries(kept).flatMap(([owner, tabs]) => tabs.map(tab => ({ owner, ...tab })));
+export function tabFinder(kept: KeptTabs, started: boolean, first: string): (open: { id: string | null; url: string }, loosely?: boolean) => KeptTab & { owner: string } | null {
+  const left = Object.entries(kept).sort(([a], [b]) => Number(b === first) - Number(a === first)).flatMap(([owner, tabs]) => tabs.map(tab => ({ owner, ...tab })));
   return ({ id, url }, loosely = false) => {
     const site = loosely ? siteOf(url) : null;
     const at = left.findIndex(tab => (started ? (loosely ? site !== null && siteOf(tab.url) === site : tab.url === url) : tab.id === id));
