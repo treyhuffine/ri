@@ -79,7 +79,6 @@ export const CONFLICT: Record<ConflictReason, string> = {
   not_covered_after: "Ri didn't record what the chat left in it",
   in_the_way: 'Something else is in its place now',
   link_in_path: 'One of its folders is a link now',
-  name_case: 'Its older name differs only by capitals, and this disk keeps one file for both',
   no_permission: "Ri isn't allowed to change it",
 };
 

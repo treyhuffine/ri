@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { storeGit, storeGitOk } from './git';
+import { storeGitOk } from './git';
 import { withLock } from './locks';
 import { snapshotsDir, storeDir } from './store';
 
@@ -40,8 +40,9 @@ export function listStores(): string[] {
 }
 
 async function refsOf(store: string): Promise<KeptRef[]> {
-  const out = await storeGit(['for-each-ref', '--format=%(refname)', 'refs/ri/turns', 'refs/ri/restores'], { gitDir: storeDir(store) });
-  return out.stdout.toString('utf8').split('\n').filter(Boolean).map((name) => {
+  // A listing that failed must never read as an empty store, which is removed.
+  const out = await storeGitOk(['for-each-ref', '--format=%(refname)', 'refs/ri/turns', 'refs/ri/restores'], { gitDir: storeDir(store) });
+  return out.toString('utf8').split('\n').filter(Boolean).map((name) => {
     const [, , kind, owner, unit] = name.split('/') as [string, string, 'turns' | 'restores', string, string];
     return { store, name, kind, owner, unit, madeAt: madeAt(owner) };
   });
@@ -109,13 +110,18 @@ export async function cleanUpSnapshots(options: { now?: number; keepMs?: number;
     removed += gone.length;
   };
   for (const store of listStores()) {
-    const refs = await refsOf(store);
-    kept.set(store, refs);
-    const old = refs.filter((ref) => now - ref.madeAt > keepMs && !(ref.kind === 'restores' && active.has(ref.owner)));
-    await drop(store, old);
-    const size = await sizeOf(store);
-    if (old.length > 0 || size.loose > LOOSE_OBJECTS || kept.get(store)!.length === 0) await tidy(store);
-    if (listStores().includes(store)) sizes.set(store, (await sizeOf(store)).bytes);
+    try {
+      const refs = await refsOf(store);
+      kept.set(store, refs);
+      const old = refs.filter((ref) => now - ref.madeAt > keepMs && !(ref.kind === 'restores' && active.has(ref.owner)));
+      await drop(store, old);
+      const size = await sizeOf(store);
+      if (old.length > 0 || size.loose > LOOSE_OBJECTS || kept.get(store)!.length === 0) await tidy(store);
+      if (listStores().includes(store)) sizes.set(store, (await sizeOf(store)).bytes);
+    } catch (error) {
+      // One that can't be read is left alone, and doesn't keep the others from being cleared.
+      console.warn(`[turn-snapshots] couldn't clear out store ${store}:`, error);
+    }
   }
   const total = () => [...sizes.values()].reduce((sum, each) => sum + each, 0);
   // A quarter at a time: how much a window frees is only known once it's gone.

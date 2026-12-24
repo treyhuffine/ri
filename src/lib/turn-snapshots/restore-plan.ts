@@ -15,7 +15,7 @@ import { readUserGit, readUserGitText, zeroList } from './git';
 import { readJournal, type Entry } from './restore-journal';
 import { SHOWN_FILES, type ConflictReason, type PlanConflict, type PlanRoot, type RestoreBlocker, type RestorePlan, type RestoreRequest, type RestoreStep, type RootProblem } from './restore-types';
 import { canonicalPath, resolveUnits, type SnapshotUnit } from './roots';
-import { captureUnit, filesIn, ignoresCase, namesIn, openSnapshot, rawChanges, type FileState, type OpenedSnapshot } from './store';
+import { captureUnit, filesIn, filesUnder, ignoresCase, openSnapshot, rawChanges, type FileState, type OpenedSnapshot } from './store';
 import type { GitPosition } from './types';
 
 /** More than this and it isn't one turn's edits any more. */
@@ -63,11 +63,10 @@ async function load(step: RestoreStep, root: StepRoot): Promise<LoadedStep> {
     if (!journal) throw new SnapshotGoneError();
     const stayed = new Set(journal.stayed);
     const changes = new Map(journal.entries.filter((entry) => !stayed.has(entry.path)).map((entry) => [entry.path, { before: entry.from, after: entry.to }]));
-    if (ignoresCase(root.path)) await joinNames(root, changes);
     return { before, changes };
   }
   const [after, changes] = await Promise.all([openSnapshot(root.store, root.after!), rawChanges(root.store, root.before!, root.after!)]);
-  const theirs = await changedByOthers(step, folderAbove(root.path, before.manifest.prefix));
+  const theirs = await changedByOthers(step, root, folderAbove(root.path, before.manifest.prefix));
   return {
     before,
     changes: new Map(changes.map(({ path: file, ...change }) => {
@@ -78,44 +77,49 @@ async function load(step: RestoreStep, root: StepRoot): Promise<LoadedStep> {
   };
 }
 
-/**
- * On a disk that ignores case, a restore that removed `A.ts` and brought
- * `a.ts` back changed one file, and pictures of it since have one name.
- */
-async function joinNames(root: StepRoot, changes: Map<string, { before: FileState | null; after: FileState | null }>): Promise<void> {
-  const names = Map.groupBy(changes.keys(), (file) => file.toLowerCase());
-  const twins = [...names.values()].filter((group) => group.length > 1);
-  if (twins.length === 0) return;
-  const pictured = await filesIn(root.store, root.after!, twins.flat());
-  for (const group of twins) {
-    const states = group.map((file) => changes.get(file)!);
-    for (const file of group) changes.delete(file);
-    changes.set(group.find((file) => pictured.has(file)) ?? group[0]!, {
-      before: states.find((each) => each.before)?.before ?? null, after: states.find((each) => each.after)?.after ?? null,
-    });
-  }
-}
-
 /** Where paths start from, given a captured folder and its place within that. */
 const folderAbove = (folder: string, prefix: string) => (prefix ? path.resolve(/* turbopackIgnore: true */ folder, ...prefix.split('/').map(() => '..')) : folder);
 
-/** Files that also changed while another chat was at work here, from `top`, or that there's no telling. */
-async function changedByOthers(step: RestoreStep, top: string): Promise<Set<string> | 'unknown'> {
+/**
+ * Files another chat at work here meanwhile may have changed, from `top`, or
+ * that there's no telling. Its own two pictures miss what it changed and
+ * changed back, like a stash it took before this turn began and popped during
+ * it. So when it began first, what differs between the two first pictures
+ * counts too, and when it ended last, between the two last ones.
+ */
+async function changedByOthers(step: RestoreStep, root: StepRoot, top: string): Promise<Set<string> | 'unknown'> {
   const files = new Set<string>();
   for (const other of step.others ?? []) {
     if (!other.before || !other.after) return 'unknown';
     try {
       const { manifest } = await openSnapshot(other.store, other.after);
-      const theirTop = folderAbove(other.path, manifest.prefix);
-      for (const change of await rawChanges(other.store, other.before, other.after)) {
-        files.add(theirTop === top ? change.path : path.relative(top, path.join(/* turbopackIgnore: true */ theirTop, change.path)).split(path.sep).join('/'));
-      }
+      const place = { store: other.store, top: folderAbove(other.path, manifest.prefix) };
+      const theirs = { before: { ...place, id: other.before }, after: { ...place, id: other.after } };
+      const mine = { store: root.store, top };
+      // One of the two folders holds the other, and only the inner one is in both.
+      const shared = other.path.length > root.path.length ? other.path : root.path;
+      for (const [a, b] of [
+        [theirs.before, theirs.after],
+        ...(other.beganFirst ? [[theirs.before, { ...mine, id: root.before! }] as const] : []),
+        ...(other.endedLast ? [[{ ...mine, id: root.after! }, theirs.after] as const] : []),
+      ]) for (const file of await differing(a, b, shared)) files.add(fromTop(top, file));
     } catch (error) {
       if (error instanceof SnapshotGoneError) return 'unknown';
       throw error;
     }
   }
   return files;
+}
+
+const fromTop = (top: string, file: string) => path.relative(top, file).split(path.sep).join('/');
+
+/** Files in one folder that differ between two pictures, which can be of different folders around it. Full paths. */
+async function differing(a: { store: string; top: string; id: string }, b: { store: string; top: string; id: string }, folder: string): Promise<string[]> {
+  const full = (top: string, file: string) => path.join(/* turbopackIgnore: true */ top, file);
+  if (a.store === b.store && a.top === b.top) return (await rawChanges(a.store, a.id, b.id, fromTop(a.top, folder))).map((change) => full(a.top, change.path));
+  const [before, after] = await Promise.all([a, b].map(async ({ store, top, id }) =>
+    new Map([...await filesUnder(store, id, fromTop(top, folder))].map(([file, state]) => [full(top, file), state]))));
+  return [...new Set([...before!.keys(), ...after!.keys()])].filter((file) => !sameState(before!.get(file) ?? null, after!.get(file) ?? null, true));
 }
 
 async function planRoot(request: RestoreRequest, unitKey: string, options: { durable?: boolean }): Promise<{ root: WorkingRoot; unknown: Set<string> }> {
@@ -168,14 +172,15 @@ async function planRoot(request: RestoreRequest, unitKey: string, options: { dur
 
   const { entries, conflicts } = await followFiles(unit, loaded.map((each) => each.step), now);
   if (entries.length > MAX_RESTORE_FILES) return stop('too_many_files');
-  const placed = await checkPlaces(unit, entries, root.target!);
+  const placed = await checkPlaces(unit, entries);
   root.conflicts = [...conflicts, ...placed.conflicts].sort((a, b) => (a.path < b.path ? -1 : 1));
   const staged = unit.kind === 'git'
     ? new Set(zeroList((await readUserGit(unit.top, ['diff', '--cached', '--name-only', '--no-renames', '--no-ext-diff', '-z'])) ?? Buffer.alloc(0)))
     : new Set<string>();
   root.entries = placed.entries.map((entry) => ({ ...entry, staged: staged.has(entry.path) }));
-  const ours = new Set([...root.entries, ...root.conflicts].map((each) => each.path));
-  root.kept = (await rawChanges(unit.store, root.target!, now.id)).map((change) => change.path).filter((file) => !ours.has(file));
+  const oneFile = sameFile(unit);
+  const ours = new Set([...root.entries, ...root.conflicts].map((each) => oneFile(each.path)));
+  root.kept = (await rawChanges(unit.store, root.target!, now.id)).map((change) => change.path).filter((file) => !ours.has(oneFile(file)));
   root.lost = await lostSince(unit, loaded[0]!.step.before, now);
   return { root, unknown };
 }
@@ -189,32 +194,38 @@ async function lostSince(unit: SnapshotUnit, before: OpenedSnapshot, now: Opened
   return gone.filter((_, i) => missing[i]);
 }
 
+/** What two names of one file have in common. On a disk that ignores case, `A.ts` and `a.ts` are one file, whichever a picture calls it. */
+const sameFile = (unit: SnapshotUnit): ((file: string) => string) => (ignoresCase(unit.path) ? (file) => file.toLowerCase() : (file) => file);
+
 /**
  * Follow each file through the chat's own changes. `to` is what it held
  * before the first of them, `left` what the last one left in it.
  */
 async function followFiles(unit: SnapshotUnit, steps: LoadedStep[], now: OpenedSnapshot): Promise<{ entries: Entry[]; conflicts: PlanConflict[] }> {
-  const files = new Set(steps.flatMap((step) => [...step.changes.keys()]));
-  const nowFiles = await filesIn(unit.store, now.id, [...files]);
+  const names = Map.groupBy(new Set(steps.flatMap((step) => [...step.changes.keys()])), sameFile(unit));
+  const nowFiles = await filesIn(unit.store, now.id, [...names.values()].flat());
   const { modes } = now.manifest;
   const entries: Entry[] = [];
   const conflicts: PlanConflict[] = [];
-  for (const file of files) {
+  for (const group of names.values()) {
     let to: FileState | null = null;
     let left: FileState | null = null;
-    let seen = false;
+    let first: string | null = null;
     let reason: ConflictReason | null = null;
     for (const step of steps) {
-      const change = step.changes.get(file);
-      if (!change) continue;
-      reason ??= change.reason ?? null;
-      if (!seen) to = change.before;
-      else if (!sameState(change.before, left, modes)) reason ??= 'changed_between';
-      left = change.after;
-      seen = true;
+      const changes = group.flatMap((name) => { const change = step.changes.get(name); return change ? [{ name, ...change }] : []; });
+      if (changes.length === 0) continue;
+      const was = changes.find((change) => change.before);
+      reason ??= changes.find((change) => change.reason)?.reason ?? null;
+      if (first === null) to = was?.before ?? null;
+      else if (!sameState(was?.before ?? null, left, modes)) reason ??= 'changed_between';
+      left = changes.find((change) => change.after)?.after ?? null;
+      first ??= (was ?? changes[0]!).name;
     }
+    // Its name on disk, or the one it had.
+    const file = group.find((name) => nowFiles.has(name)) ?? first!;
     const current = nowFiles.get(file) ?? null;
-    if (now.uncovered.has(file)) reason ??= 'changed_since';
+    if (group.some((name) => now.uncovered.has(name))) reason ??= 'changed_since';
     else if (sameState(current, to, modes)) continue; // Already as it was.
     else if (!sameState(current, left, modes)) reason ??= 'changed_since';
     if (reason) conflicts.push({ path: file, reason, now: current, to });
@@ -227,30 +238,17 @@ async function followFiles(unit: SnapshotUnit, steps: LoadedStep[], now: OpenedS
  * Whether each file can go where it belongs: no link among its folders,
  * nothing there that the pictures don't know about, and leave to write.
  */
-async function checkPlaces(unit: SnapshotUnit, entries: Entry[], target: string): Promise<{ entries: Entry[]; conflicts: PlanConflict[] }> {
+async function checkPlaces(unit: SnapshotUnit, entries: Entry[]): Promise<{ entries: Entry[]; conflicts: PlanConflict[] }> {
   const conflicts: PlanConflict[] = [];
   const ok: Entry[] = [];
-  const refuse = (entry: Entry, reason: ConflictReason) => conflicts.push({ path: entry.path, reason, now: entry.from, to: entry.to });
   const leaving = new Set<string>();
-  const going = entries.filter((each) => !each.to);
-  // On a disk that ignores case, one file answers to both names.
-  const belongs = going.length > 0 && ignoresCase(unit.path) ? new Map((await namesIn(unit.store, target)).map((file) => [file.toLowerCase(), file])) : null;
-  const arriving = new Set(entries.filter((each) => each.to).map((each) => each.path));
-  for (const entry of going) {
-    const twin = belongs?.get(entry.path.toLowerCase());
-    const reason = twin && !arriving.has(twin) ? 'name_case' : await parentProblem(unit, entry.path, leaving);
-    if (reason) refuse(entry, reason);
+  for (const entry of [...entries.filter((each) => !each.to), ...entries.filter((each) => each.to)]) {
+    const reason = await parentProblem(unit, entry.path, leaving) ?? (entry.from ? null : await occupied(unit, entry.path, leaving));
+    if (reason) conflicts.push({ path: entry.path, reason, now: entry.from, to: entry.to });
     else {
       ok.push(entry);
-      leaving.add(entry.path);
+      if (!entry.to) leaving.add(entry.path);
     }
-  }
-  const leavingAnyCase = new Set([...leaving].map((file) => file.toLowerCase()));
-  for (const entry of entries.filter((each) => each.to)) {
-    const reason = await parentProblem(unit, entry.path, leaving)
-      ?? (entry.from ? null : await occupied(unit, entry.path, leaving, leavingAnyCase));
-    if (reason) refuse(entry, reason);
-    else ok.push(entry);
   }
   return { entries: ok, conflicts };
 }
@@ -287,12 +285,11 @@ async function parentProblem(unit: SnapshotUnit, file: string, leaving: Readonly
 }
 
 /** Something at a path the pictures say is free: ignored, too large, or a folder that isn't all leaving. */
-async function occupied(unit: SnapshotUnit, file: string, leaving: ReadonlySet<string>, leavingAnyCase: ReadonlySet<string>): Promise<ConflictReason | null> {
+async function occupied(unit: SnapshotUnit, file: string, leaving: ReadonlySet<string>): Promise<ConflictReason | null> {
   try {
     const stat = await lstat(onDisk(unit, file));
     if (!stat) return null;
-    // On a disk that ignores case, this is the same file under its other name.
-    if (!stat.isDirectory()) return leavingAnyCase.has(file.toLowerCase()) ? null : 'in_the_way';
+    if (!stat.isDirectory()) return 'in_the_way';
     let seen = 0;
     const walk = async (folder: string): Promise<boolean> => {
       for (const child of await fs.promises.readdir(/* turbopackIgnore: true */ onDisk(unit, folder), { withFileTypes: true })) {

@@ -296,6 +296,17 @@ describe('keeping and clearing up', () => {
     expect(names(await run('t4', 'four'))).toEqual(['modified a.txt']);
   });
 
+  it('keeps a store it can\'t list the pictures of', async () => {
+    const { units: [unit] } = await resolveUnits([{ path: folder, label: null }]);
+    const taken = await captureUnit(unit!, { ref: `refs/ri/turns/${uuidv7()}/${unit!.unit}/before`, when: 'before_turn' });
+    const refs = path.join(storeDir(unit!.store), 'HEAD');
+    const head = fs.readFileSync(refs);
+    fs.rmSync(refs);
+    expect(await cleanUpSnapshots()).toEqual({ removed: 0, bytes: 0 });
+    fs.writeFileSync(refs, head);
+    await openSnapshot(unit!.store, taken.id);
+  });
+
   it('keeps a store that a turn began using while it was being cleared', async () => {
     const { units: [unit] } = await resolveUnits([{ path: folder, label: null }]);
     const old = '018c0000-0000-7000-8000-000000000001';

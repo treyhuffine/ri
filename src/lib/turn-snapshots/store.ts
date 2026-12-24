@@ -504,9 +504,9 @@ const stateOf = (mode: string, id: string): FileState | null =>
   NOTHING.test(id) ? null : { id, mode: mode === '100755' || mode === '120000' ? mode : '100644' };
 
 /** Every path that differs, with no guess about renames: what a restore works from. */
-export async function rawChanges(store: string, beforeId: string, afterId: string): Promise<RawChange[]> {
+export async function rawChanges(store: string, beforeId: string, afterId: string, within = ''): Promise<RawChange[]> {
   if (beforeId === afterId) return [];
-  const out = await storeGit(['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', `${beforeId}:files`, `${afterId}:files`], { gitDir: storeDir(store) });
+  const out = await storeGit(['diff-tree', '-r', '-z', '--raw', '--no-renames', '--no-abbrev', `${beforeId}:files`, `${afterId}:files`, ...(within ? ['--', within] : [])], { gitDir: storeDir(store) });
   if (out.code !== 0) throw new SnapshotGoneError();
   const tokens = zeroList(out.stdout);
   const changes: RawChange[] = [];
@@ -520,23 +520,23 @@ export async function rawChanges(store: string, beforeId: string, afterId: strin
 /** The state of these paths in one snapshot. A path that isn't there isn't in the answer. */
 export async function filesIn(store: string, id: string, files: readonly string[]): Promise<Map<string, FileState>> {
   const found = new Map<string, FileState>();
-  for (let i = 0; i < files.length; i += 500) {
-    const out = await storeGit(['ls-tree', '-z', '--full-tree', `${id}:files`, '--', ...files.slice(i, i + 500)], { gitDir: storeDir(store) });
-    if (out.code !== 0) throw new SnapshotGoneError();
-    for (const line of zeroList(out.stdout)) {
-      const tab = line.indexOf('\t');
-      const [mode, type, blob] = line.slice(0, tab).split(' ') as [string, string, string];
-      if (type === 'blob') found.set(line.slice(tab + 1), stateOf(mode, blob)!);
-    }
-  }
+  for (let i = 0; i < files.length; i += 500) await listTree(store, [`${id}:files`, '--', ...files.slice(i, i + 500)], found);
   return found;
 }
 
-/** Every path in a snapshot. */
-export async function namesIn(store: string, id: string): Promise<string[]> {
-  const out = await storeGit(['ls-tree', '-r', '-z', '--name-only', '--full-tree', `${id}:files`], { gitDir: storeDir(store) });
+/** Every file a snapshot has in one folder. */
+export const filesUnder = (store: string, id: string, folder: string) =>
+  listTree(store, ['-r', `${id}:files`, ...(folder ? ['--', folder] : [])], new Map());
+
+async function listTree(store: string, args: string[], found: Map<string, FileState>): Promise<Map<string, FileState>> {
+  const out = await storeGit(['ls-tree', '-z', '--full-tree', ...args], { gitDir: storeDir(store) });
   if (out.code !== 0) throw new SnapshotGoneError();
-  return zeroList(out.stdout);
+  for (const line of zeroList(out.stdout)) {
+    const tab = line.indexOf('\t');
+    const [mode, type, blob] = line.slice(0, tab).split(' ') as [string, string, string];
+    if (type === 'blob') found.set(line.slice(tab + 1), stateOf(mode, blob)!);
+  }
+  return found;
 }
 
 /** Which of these folders a snapshot has files in. */

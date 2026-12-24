@@ -21,6 +21,7 @@ import { admitChange, busyWith, movingTo, refusedChange } from '@/lib/transfer/m
 import { answerSnapshotOp, type SnapshotAnswer, type SnapshotAnswers, type SnapshotOp } from '@/lib/turn-snapshots/device';
 import type { RestoreBlocker, RestorePlan, RestoreRequest, RestoreResult, RestoreStep } from '@/lib/turn-snapshots/restore-types';
 import { canonicalPath, overlaps } from '@/lib/turn-snapshots/roots';
+import { BASELINE_BUDGET_MS } from '@/lib/turn-snapshots/windows';
 import { TURN_SNAPSHOTS_CAPABILITY, type SnapshotState, type TurnRoot, type UncoveredReason, type UncoveredSummary } from '@/lib/turn-snapshots/types';
 import { requestWorker, WorkerRequestError, WorkerUnavailableError } from '@/lib/workers/hub';
 import { executionResourcePolicy } from '@/lib/workspaces/access';
@@ -182,12 +183,18 @@ const MAX_THEIRS = 200;
 /** What the other chats at work in these folders during a turn saw change meanwhile. A file in both could be theirs. */
 function othersDuring({ report, deviceId }: TurnChangesRecord): RestoreStep['others'] {
   const until = report.endedAt ?? new Date().toISOString();
-  const unknown = (path: string) => ({ store: NO_UNIT, path, before: null, after: null });
+  const unknown = (path: string) => ({ store: NO_UNIT, path, before: null, after: null, beganFirst: true, endedLast: true });
+  // By then this turn's first picture was done, or given up on.
+  const pictured = new Date(Date.parse(report.startedAt) + BASELINE_BUDGET_MS).toISOString();
   const others = report.sharedWith.flatMap((chat) => {
     const theirs = store.latestTurnChanges(chat, MAX_THEIRS)
       .filter((row) => row.deviceId === deviceId && row.report.startedAt <= until && (row.report.endedAt ?? until) >= report.startedAt)
-      .flatMap((row) => row.report.roots.filter((root) => report.roots.some((mine) => overlaps(mine.path, root.path))))
-      .map((root) => ({ store: root.store, path: root.path, before: taken(root.before)?.id ?? null, after: taken(root.after)?.id ?? null }));
+      .flatMap((row) => row.report.roots.filter((root) => report.roots.some((mine) => overlaps(mine.path, root.path))).map((root) => ({
+        store: root.store, path: root.path, before: taken(root.before)?.id ?? null, after: taken(root.after)?.id ?? null,
+        // A turn its harness started itself was at work before its own first picture too.
+        beganFirst: row.report.startedAt <= pictured || taken(root.before)?.when === 'after_start',
+        endedLast: (row.report.endedAt ?? until) >= until,
+      })));
     return theirs.length > 0 ? theirs : report.roots.slice(0, 1).map((root) => unknown(root.path));
   });
   return others.length > MAX_THEIRS ? others.slice(0, 1).map((other) => unknown(other.path)) : others;

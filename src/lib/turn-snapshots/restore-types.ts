@@ -22,7 +22,14 @@ export const restoreStepSchema = z.object({
    * their own pictures. A file in both could be theirs. One with no picture
    * could have changed anything.
    */
-  others: z.array(place.pick({ store: true, path: true }).extend({ before: snapshotId.nullable(), after: snapshotId.nullable() })).max(200).optional(),
+  others: z.array(place.pick({ store: true, path: true }).extend({
+    before: snapshotId.nullable(),
+    after: snapshotId.nullable(),
+    /** It may have been at work before this turn's first picture. */
+    beganFirst: z.boolean(),
+    /** Or after this turn's last one. */
+    endedLast: z.boolean(),
+  })).max(200).optional(),
 });
 export type RestoreStep = z.infer<typeof restoreStepSchema>;
 
@@ -50,8 +57,6 @@ export const CONFLICT_REASONS = [
   'in_the_way',
   /** One of its folders is a link now. */
   'link_in_path',
-  /** The same file goes by a name with other capitals now, so removing this one would remove both. */
-  'name_case',
   'no_permission',
 ] as const;
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];

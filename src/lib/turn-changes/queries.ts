@@ -73,9 +73,9 @@ export function updateRestore(id: string, patch: Partial<Pick<RestoreOperationRe
   getDb().update(restores).set(patch).where(eq(restores.id, id)).run();
 }
 
-/** One the device refused, so nothing happened. */
+/** One the device refused or never began, so nothing happened. Never one with an ending. */
 export function forgetRestore(id: string): void {
-  getDb().delete(restores).where(and(eq(restores.id, id), isNull(restores.result))).run();
+  getDb().delete(restores).where(and(eq(restores.id, id), or(isNull(restores.result), sql`json_extract(${restores.result}, '$.state') = 'applying'`))).run();
 }
 
 /** The message that told the harness about some restores never reached it, so the next one says it again. */

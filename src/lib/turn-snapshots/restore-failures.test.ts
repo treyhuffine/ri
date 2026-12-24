@@ -184,6 +184,44 @@ describe('when something goes wrong', () => {
     expect(text('src/b.ts')).toBe('and this\n');
   });
 
+  it('puts back around somebody\'s edit to a file that also changed its capitals', async () => {
+    repo();
+    const steps = [await turn('rm src/a.ts kept.txt'), await turn('echo again > src/A.ts')];
+    const request = ask(...steps);
+    const { hash } = await planRestore(request);
+    let died!: () => void;
+    const death = new Promise<void>((resolve) => { died = resolve; });
+    // Dies as it writes the last file, and the person saves the other one before Ri starts again.
+    vi.spyOn(fs.promises, 'rename').mockImplementation(() => { died(); return new Promise(() => {}); });
+    void applyRestore(request, hash, false);
+    await death;
+    vi.mocked(fs.promises.rename).mockRestore();
+    put('src/a.ts', 'typed since\n');
+    _forgetRunning();
+    _resetReservations();
+    await recoverRestores();
+    expect(text('src/a.ts')).toBe('typed since\n');
+    expect(fs.existsSync(at('kept.txt'))).toBe(false);
+  });
+
+  it('lets go of the folder when a full disk that kept an answer from being saved has room again', async () => {
+    const { request, hash } = await ready();
+    const journals = path.join(base, 'work', 'turn-snapshots', 'home', 'restores');
+    vi.spyOn(fs.promises, 'rename').mockRejectedValue(new Error('no'));
+    vi.spyOn(fs.promises, 'symlink').mockImplementation(async () => {
+      fs.chmodSync(journals, 0o500);
+      throw new Error('no');
+    });
+    expect(await applyRestore(request, hash, false)).toMatchObject({ ok: true, result: { state: 'needs_attention' } });
+    vi.mocked(fs.promises.rename).mockRestore();
+    vi.mocked(fs.promises.symlink).mockRestore();
+    await expect(settleRestore(request.id, 'keep')).rejects.toThrow();
+    expect(() => assertNotReserved([folder])).toThrow(/didn't finish/);
+    fs.chmodSync(journals, 0o700);
+    expect((await settleRestore(request.id, 'keep'))!.state).toBe('kept');
+    expect(() => assertNotReserved([folder])).not.toThrow();
+  });
+
   it('starts no other restore until how the last one ended is on disk', async () => {
     const { request, hash, now } = await ready();
     const journals = path.join(base, 'work', 'turn-snapshots', 'home', 'restores');

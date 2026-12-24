@@ -6,9 +6,13 @@ import { assertNotReserved } from './reservations';
 import { applyRestore, planRestore, restoreStatus } from './restore';
 import { ask, at, base, conflicts, everything, files, folder, git, gitState, put, repo, restore, text, turn, inTemporaryFolder } from '@/test/fixtures/restore-folders';
 import type { RestoreStep } from './restore-types';
-import { storeDir } from './store';
+import { ignoresCase, storeDir } from './store';
 
 inTemporaryFolder();
+
+/** What a chat that was also at work here saw, as another chat's restore is told. */
+const seen = (step: RestoreStep, when: { beganFirst?: boolean; endedLast?: boolean } = {}) =>
+  step.roots.map(({ store, path: place, before, after }) => ({ store, path: place, before, after, beganFirst: false, endedLast: false, ...when }));
 
 const WORK = `
   printf 'one\\nchanged\\n' > src/a.ts
@@ -96,16 +100,19 @@ describe('restoring to before a turn', () => {
     expect(everything()).toEqual(before);
   });
 
-  it('tells names apart that differ only in their case', async () => {
+  it('takes names that differ only in their case for one file where the disk does', async () => {
     repo();
     const before = everything();
+    const ignores = ignoresCase(folder);
     const one = await turn('rm src/a.ts');
     const two = await turn('echo other > src/A.ts');
     const request = ask(one, two);
-    expect(files(await planRestore(request))).toEqual({ 'src/A.ts': 'delete', 'src/a.ts': 'create' });
+    expect(files(await planRestore(request))).toEqual(ignores ? { 'src/A.ts': 'write' } : { 'src/A.ts': 'delete', 'src/a.ts': 'create' });
     const result = await restore(request);
-    expect(everything()).toEqual(before);
-    // And the other way. The name can keep its capitals on a Mac, which Git doesn't notice there.
+    // The name can keep its capitals on a Mac, which Git doesn't notice there.
+    if (ignores) expect(Object.values(everything()).sort()).toEqual(Object.values(before).sort());
+    else expect(everything()).toEqual(before);
+    expect(text('src/a.ts')).toBe('one\ntwo\n');
     await restore(ask(result.step!));
     expect(text('src/A.ts')).toBe('other\n');
   });
@@ -177,17 +184,104 @@ describe('what it refuses', () => {
       theirs = await turn('echo theirs > src/b.ts; echo theirs > feature.ts');
       put('notes.md', 'by this chat, after\n');
     });
-    const others = theirs.roots.map(({ store, path: place, before, after }) => ({ store, path: place, before, after }));
+    const others = seen(theirs);
     const plan = await planRestore(ask({ ...step, others }));
     expect(conflicts(plan)).toEqual({ 'src/b.ts': 'other_chat', 'feature.ts': 'other_chat' });
     expect(files(plan)).toEqual({ 'src/a.ts': 'write', 'notes.md': 'delete' });
     // One that works in a folder inside this one counts the same.
     const inside = await turn('echo nested > src/b.ts', [at('src')]);
-    const nested = inside.roots.map(({ store, path: place, before, after }) => ({ store, path: place, before, after }));
-    expect(conflicts(await planRestore(ask({ ...step, others: nested })))['src/b.ts']).toBe('other_chat');
+    expect(conflicts(await planRestore(ask({ ...step, others: seen(inside) })))['src/b.ts']).toBe('other_chat');
     const unknown = await planRestore(ask({ ...step, others: [{ ...others[0]!, after: null }] }));
     expect(unknown).toMatchObject({ status: 'blocked' });
     expect(Object.values(conflicts(unknown)).every((reason) => reason === 'other_chat' || reason === 'changed_since')).toBe(true);
+  });
+
+  it('counts what another chat changed and changed back, like a stash it popped during the turn', async () => {
+    repo();
+    put('src/b.ts', 'their work\n');
+    put('feature.ts', 'their new file\n');
+    git(folder, 'add', 'feature.ts');
+    const pop = () => { git(folder, 'stash', 'pop', '--index'); };
+    const caught = async (step: RestoreStep, theirs: RestoreStep, endedLast: boolean) => {
+      expect([text('src/b.ts'), text('feature.ts')]).toEqual(['their work\n', 'their new file\n']);
+      const plan = await planRestore(ask({ ...step, others: seen(theirs, { beganFirst: true, endedLast }) }));
+      expect(conflicts(plan)).toMatchObject({ 'src/b.ts': 'other_chat', 'feature.ts': 'other_chat' });
+      return plan;
+    };
+    // Theirs begins, stashes, and pops while this chat is at work. First it ends before this one does.
+    const popped = Promise.withResolvers<void>();
+    const theirsOver = Promise.withResolvers<void>();
+    let mine!: Promise<RestoreStep>;
+    const theirs = await turn(async () => {
+      git(folder, 'stash');
+      mine = turn(async () => { pop(); popped.resolve(); await theirsOver.promise; put('src/a.ts', 'by this chat\n'); });
+      await popped.promise;
+    });
+    theirsOver.resolve();
+    expect(files(await caught(await mine, theirs, false))).toEqual({ 'src/a.ts': 'write' });
+    // And then after it.
+    git(folder, 'checkout', 'src/a.ts');
+    let step!: RestoreStep;
+    const longer = await turn(async () => {
+      git(folder, 'stash');
+      step = await turn(pop);
+    });
+    await caught(step, longer, true);
+  });
+
+  it('sees another chat\'s work in a folder inside this one through its own pictures', async () => {
+    fs.rmSync(folder, { recursive: true });
+    fs.mkdirSync(at('inner'), { recursive: true });
+    put('mine.txt', 'mine\n');
+    put('inner/theirs.txt', 'their work\n');
+    let step!: RestoreStep;
+    const theirs = await turn(async () => {
+      put('inner/theirs.txt', 'set aside\n');
+      step = await turn(() => {
+        put('inner/theirs.txt', 'their work\n');
+        put('mine.txt', 'changed\n');
+      });
+    }, [at('inner')]);
+    const plan = await planRestore(ask({ ...step, others: seen(theirs, { beganFirst: true }) }));
+    expect(files(plan)).toEqual({ 'mine.txt': 'write' });
+    expect(conflicts(plan)).toEqual({ 'inner/theirs.txt': 'other_chat' });
+  });
+
+  it('follows a file through a change of capitals between turns, and never over somebody\'s edit', async () => {
+    repo();
+    const ignores = ignoresCase(folder);
+    const first = await turn('rm src/a.ts');
+    const second = await turn('echo again > src/A.ts');
+    for (let round = 0; round < 2; round++) {
+      const answer = await restore(ask(first, second));
+      expect([round, answer.state]).toEqual([round, 'done']);
+      expect(text('src/a.ts')).toBe('one\ntwo\n');
+      expect((await restore(ask(answer.step!))).state).toBe('done');
+      expect(text('src/A.ts')).toBe('again\n');
+    }
+    if (!ignores) return;
+    put('src/A.ts', 'mine now\n');
+    expect(conflicts(await planRestore(ask(first, second)))).toEqual({ [fs.readdirSync(at('src')).includes('A.ts') ? 'src/A.ts' : 'src/a.ts']: 'changed_since' });
+  });
+
+  it('removes a file made again after the person deleted it, whatever it was called', async () => {
+    repo();
+    const first = await turn('echo 1 > src/a.ts');
+    fs.rmSync(at('src/b.ts'));
+    const second = await turn('echo made > src/b.ts');
+    expect(files(await planRestore(ask(first, second)))).toEqual({ 'src/a.ts': 'write', 'src/b.ts': 'delete' });
+  });
+
+  it('puts a file back where an empty folder took its place, and never where one with something in it did', async () => {
+    repo();
+    const step = await turn('rm kept.txt src/a.ts; mkdir -p kept.txt/one/two kept.txt/three src/a.ts');
+    put('src/a.ts/mine', 'mine\n');
+    const plan = await planRestore(ask(step));
+    expect(files(plan)).toEqual({ 'kept.txt': 'create' });
+    expect(conflicts(plan)).toEqual({ 'src/a.ts': 'in_the_way' });
+    expect((await restore(ask(step), true)).state).toBe('done');
+    expect(text('kept.txt')).toBe('kept\n');
+    expect(text('src/a.ts/mine')).toBe('mine\n');
   });
 
   it('never removes a file whose name only changed its capitals, whatever the repository says about case', async () => {

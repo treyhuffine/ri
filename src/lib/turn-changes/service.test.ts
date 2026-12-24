@@ -243,6 +243,41 @@ describe('restoring to before a turn', () => {
     expect(await go(pulling, { turnId })).toMatchObject({ ok: true });
   }, 60_000);
 
+  it('leaves work another chat set aside before this turn and brought back during it', async () => {
+    const other = q.createExecutionWithChat({ workspaceId: q.getExecution(executionId)!.workspaceId!, harness: 'claude', label: 'Other' });
+    q.updateExecution(other.execution.id, { worktreePath: folder });
+    fs.writeFileSync(at('theirs.txt'), 'their work\n');
+    git('add', 'theirs.txt');
+    const aside = Promise.withResolvers<void>();
+    const back = Promise.withResolvers<void>();
+    fake.onTurn(async (turn) => {
+      if (turn.message.includes('OTHER')) {
+        git('stash');
+        aside.resolve();
+        await back.promise;
+      } else {
+        fs.writeFileSync(at('b.txt'), 'by this chat\n');
+        git('stash', 'pop', '--index');
+      }
+      await turn.say('Done.');
+    });
+    const { dispatch, close } = await import('@/lib/executor/adapter');
+    const event = q.insertChatEvent({ sessionId: other.session.id, role: 'user', source: 'user', content: 'OTHER' })!;
+    const sent = dispatch(other.session.id, 'OTHER', { sourceEventId: event.id, actor: { source: 'human' } });
+    await aside.promise;
+    const { turnId } = await say('go');
+    back.resolve();
+    await sent;
+    const store = await import('./queries');
+    await until(() => store.latestTurnChanges(other.session.id, 1)[0]?.report.state === 'closed', 'the other turn to settle');
+    const preview = await api.preview({ sessionId: chat, aim: { turnId } });
+    // The other chat was still at work when this one wrote its file, so there's no telling whose either is.
+    expect(preview.plan.roots[0]!.conflicts.map(({ path: file, reason }) => [file, reason])).toEqual([['b.txt', 'other_chat'], ['theirs.txt', 'other_chat']]);
+    expect(await go(preview, { turnId }, { acceptPartial: true })).toMatchObject({ ok: false, refused: 'blocked' });
+    expect(fs.readFileSync(at('theirs.txt'), 'utf8')).toBe('their work\n');
+    await close(other.session.id);
+  }, 60_000);
+
   it('is one restore when it is asked for again before it ends', async () => {
     const { turnId } = await say('echo changed > a.txt');
     const preview = await api.preview({ sessionId: chat, aim: { turnId } });
@@ -350,10 +385,14 @@ describe('restoring to before a turn', () => {
     // One the device never began is forgotten.
     const { uuidv7 } = await import('uuidv7');
     const ghost = uuidv7();
-    store.createRestore({ ...store.getRestore(chat, preview.requestId)!, id: ghost, heardAt: new Date().toISOString() });
-    store.updateRestore(ghost, { result: null });
-    await list();
-    await until(() => !store.getRestore(chat, ghost), 'the unknown restore to go');
+    // Whether or not it was heard to be starting.
+    for (const result of [null, { state: 'applying' as const, problem: null, fileCount: 0, files: [], step: null }]) {
+      store.createRestore({ ...store.getRestore(chat, preview.requestId)!, id: ghost, heardAt: new Date().toISOString() });
+      store.updateRestore(ghost, { result });
+      await list();
+      await until(() => !store.getRestore(chat, ghost), 'the unknown restore to go');
+    }
+    expect((await list()).restores).toHaveLength(1);
   }, 60_000);
 });
 

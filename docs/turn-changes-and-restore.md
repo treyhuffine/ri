@@ -49,7 +49,7 @@ Folders: the chat's working folder and its linked folders that agents may change
 | Empty folders, permissions other than the executable bit, ownership, extended attributes, hard links | Not captured |
 | Anything outside the declared folders | Not seen |
 
-Names follow the disk, not the repository's `core.ignorecase`. On a disk that ignores case, a file whose name only changed its capitals is one file, shows no change, and a restore leaves its name as it is.
+Names follow the disk, not the repository's `core.ignorecase`. On a disk that ignores case, a file whose name only changed its capitals is one file, shows no change, and a restore leaves its name as it is. A plan follows such names as one file, too.
 
 A root is refused whole when it is a drive, the home folder or a parent of it, over the file or size limits, missing, or when the disk is nearly full. The window records the reason.
 
@@ -62,7 +62,7 @@ A root is refused whole when it is a drive, the home folder or a parent of it, o
 - It is published by one atomic ref update after everything it names is written: `refs/ri/turns/<window>/<root>/<before|after>`. A crash earlier leaves unreferenced objects, which the next cleanup removes.
 - The first capture of a repository copies the objects of its current commit in one pack. On 100,000 files that is about 8 seconds instead of 52. The store never points at the person's object store, because their `git gc` could then empty it.
 - An index is only a head start. One that a stop left damaged, or naming content a cleanup removed, is deleted and made again from the folder.
-- **Retention.** 30 days, and 5 GB in total with the oldest windows removed first. It runs every six hours, under the store's exclusive lock, and reads the refs again inside it so a store a turn just began using is kept. The snapshots of a restore that is unfinished, or that can still be undone, are kept. Removing one makes its window say its details are no longer kept.
+- **Retention.** 30 days, and 5 GB in total with the oldest windows removed first. It runs every six hours, under the store's exclusive lock, and reads the refs again inside it so a store a turn just began using is kept. A store it can't read is left alone. The snapshots of a restore that is unfinished, or that can still be undone, are kept. Removing one makes its window say its details are no longer kept.
 
 ### Cost
 
@@ -93,13 +93,13 @@ The row is drawn at the end of its turn in the transcript, in place of the list 
 The plan compares three pictures for each path: before the turn, after the chat's last turn, and now.
 
 1. Follow the path through every window of the chat from the chosen turn on, and through every earlier restore. `origin` is its content before the first of those that changed it. `expected` is its content after the last.
-2. Now equals `origin`: nothing to do. Now equals `expected`: restore it. Anything else: somebody changed it since, which is a **conflict**. So is a file another chat's overlapping window also changed (`other_chat`), and every file when that chat's window has no usable pictures.
+2. Now equals `origin`: nothing to do. Now equals `expected`: restore it. Anything else: somebody changed it since, which is a **conflict**. So is a file another chat may have changed (`other_chat`): one that differs between that chat's own two pictures, between the two first pictures when it began first, or between the two last ones when it ended last. Together those also catch what it changed and changed back, like a stash it popped during this turn. When its window has no usable pictures, every file is.
 3. A path the chat did not change is never in the plan, so other people's edits, other chats' files and untracked files stay. The preview counts them.
 4. A file is only ever deleted when the picture before the turn proves it was absent. One that was ignored, too large or otherwise not captured then is a conflict.
 5. An earlier restore counts for exactly the files its journal lists. Undoing it, or restoring past it, never reaches a file that changed at the same time for another reason.
 6. Files that were left out of the pictures and are gone now (`.env`, an ignored database) are listed as lost, because a restore can't bring them back and a person should know before they rely on it.
 
-A plan also stops on a folder in the way of a file, a symlink in the path, a name that differs only by case, a missing root, an unfinished merge or rebase, a branch switched during or since the turn, and history rewritten since.
+A plan also stops on a folder in the way of a file, a symlink in the path, a missing root, an unfinished merge or rebase, a branch switched during or since the turn, and history rewritten since.
 
 **Commits, branches and staging are never changed.** A commit made in the turn stays, and the restored files show as uncommitted changes. Staged content stays staged, and the preview says when an affected file has some.
 
@@ -118,7 +118,7 @@ Ri cannot stop another editor or program. Each file is therefore read and compar
 1. Reserve the folders.
 2. Take a **recovery snapshot** of the folders as they are, and build the plan again from it. A different plan is refused as stale.
 3. Write the journal to disk: every path, what it holds now and what it should hold.
-4. Remove files, then the folders that leaves empty (never one the earlier picture has a file in), then write files. Each is written beside its target and renamed over it, keeping the permissions the file had apart from the executable bit. No parent may be a symlink.
+4. Remove files, then the folders that leaves empty (never one the earlier picture has a file in), then write files. An empty folder standing where a file belongs is removed first. Each is written beside its target and renamed over it, keeping the permissions the file had apart from the executable bit. No parent may be a symlink.
 5. Take a closing snapshot and check every path.
 
 Any failure puts back what was already changed. If the process dies, the next start does the same from the journal. If a file cannot be put back, or somebody changed it meanwhile, the restore becomes **needs attention**: each file's state is listed, new work in those folders waits, and the person can retry or keep the files as they are.

@@ -80,7 +80,7 @@ export function saveTheRest(): void {
 
 export function readJournal(id: string): Journal | null {
   const pending = unsaved.get(id);
-  if (pending) return pending;
+  if (pending) return structuredClone(pending);
   try {
     return JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ journalFile(id), 'utf8')) as Journal;
   } catch (error) {

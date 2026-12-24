@@ -212,18 +212,19 @@ interface Swap {
 const onDisk = (root: JournalRoot, file: string) => path.join(/* turbopackIgnore: true */ root.unit.top, file);
 const shown = (root: JournalRoot, file: string) => (root.unit.prefix && file.startsWith(`${root.unit.prefix}/`) ? file.slice(root.unit.prefix.length + 1) : file);
 
-/**
- * What a file holds, under exactly this name. On a disk that ignores case,
- * `Foo.ts` also answers for `foo.ts`, so when a restore covers both, the
- * names on disk decide which one it is.
- */
+/** What is at a file's place. Folders with nothing in them are nothing: a picture has none, so nobody would know why the file can't go there. */
 async function stateOf(root: JournalRoot, file: string): ReturnType<typeof fileOnDisk> {
-  const place = onDisk(root, file);
-  const state = await fileOnDisk(place);
-  if (!state || root.entries.filter((entry) => entry.path.toLowerCase() === file.toLowerCase()).length < 2) return state;
-  const folder = path.dirname(place);
-  const names = canonicalPath(folder) === folder ? await fs.promises.readdir(/* turbopackIgnore: true */ folder) : [];
-  return names.includes(path.basename(place)) ? state : null;
+  const state = await fileOnDisk(onDisk(root, file));
+  return state === 'other' && await emptyFolders(onDisk(root, file)) ? null : state;
+}
+
+/** This folder and the ones in it, innermost first, when there's nothing else in any of them. */
+async function emptyFolders(folder: string, found: string[] = []): Promise<string[] | null> {
+  const inside = await fs.promises.readdir(/* turbopackIgnore: true */ folder, { withFileTypes: true }).catch(() => null);
+  if (!inside || inside.some((each) => !each.isDirectory()) || found.length > SHOWN_FILES) return null;
+  for (const each of inside) if (!await emptyFolders(path.join(/* turbopackIgnore: true */ folder, each.name), found)) return null;
+  found.push(folder);
+  return found;
 }
 
 const temporary = (id: string, root: JournalRoot, file: string, index: number) =>
@@ -288,8 +289,9 @@ async function arrive(id: string, root: JournalRoot, file: Swap, want: FileState
         await handle.close();
       }
     }
-    // As late as it can be: the next line replaces it.
+    // As late as it can be: the last line here replaces it. A folder only goes while it's empty.
     await checkUnchanged(root, file);
+    if (!file.expect) for (const folder of await emptyFolders(place) ?? []) await fs.promises.rmdir(/* turbopackIgnore: true */ folder);
     await fs.promises.rename(/* turbopackIgnore: true */ beside, /* turbopackIgnore: true */ place);
   } catch (error) {
     await fs.promises.rm(/* turbopackIgnore: true */ beside, { force: true }).catch(() => {});
