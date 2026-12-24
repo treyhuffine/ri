@@ -33,6 +33,12 @@ export async function startHomeExecutionRuntime() {
   await step('reconciling result capabilities', async () => (await import('@/lib/work-results/runtime')).reconcileWorkResultCapabilities(), true);
   await step('settling interrupted runs', async () => (await import('@/lib/db/queries')).reapStaleRunningRuns());
   await step('resetting setup scripts', async () => (await import('@/lib/db/queries')).resetOrphanedSetupScripts());
+  await step('finishing interrupted restores and turns', async () => {
+    // What it finds is reported to the home like any turn.
+    (await import('@/lib/executor/home-sink')).installHomeSink();
+    await (await import('@/lib/turn-snapshots/device')).recoverSnapshots();
+  });
+  await step('starting snapshot cleanup', async () => void (await import('@/lib/turn-snapshots/device')).startSnapshotCleanup());
   void step('stopping leftover previews', async () => (await import('@/lib/preview/pid-store')).sweepOrphans());
   await step('registering preview providers', async () => { await import('@/lib/preview/providers'); });
   await step('starting preview cleanup', async () => (await import('@/lib/preview/service')).startIdleEvictLoop());

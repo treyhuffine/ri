@@ -3710,3 +3710,47 @@ export const pullRequestWatches = sqliteTable('pull_request_watches', {
   uniqueIndex('uniq_pull_request_watches_active').on(t.sessionId, t.repo, t.number).where(sql`outcome IS NULL`),
   index('idx_pull_request_watches_session').on(t.sessionId, t.createdAt),
 ]);
+
+/**
+ * What a chat's folders looked like on each side of a turn, as its device
+ * reported it (docs/turn-changes-and-restore.md). The pictures themselves
+ * stay on that device. This is what the home knows of them.
+ */
+export const turnChanges = sqliteTable('turn_changes', {
+  /** The window's own id, made on the device. */
+  id: text().primaryKey(),
+  ...timestamps,
+  sessionId: text().notNull().references(() => chatSessions.id, { onDelete: 'cascade' }),
+  /** Where the folders are. A later turn on another device can't be restored together with this one. */
+  deviceId: text().notNull(),
+  executionId: text(),
+  generation: integer(),
+  /** When the home first heard of it, to the millisecond: its place among the chat's turns and restores. */
+  heardAt: text().notNull(),
+  /** The last thing the chat said in it, which is where its changes show. */
+  anchorEventId: text(),
+  report: text({ mode: 'json' }).$type<import('@/lib/turn-snapshots/types').TurnWindowReport>().notNull(),
+}, (t) => [index('idx_turn_changes_session').on(t.sessionId, t.heardAt)]);
+
+/** A person putting a chat's files back to before a turn, or undoing that. */
+export const restoreOperations = sqliteTable('restore_operations', {
+  /** The request's id, which is what makes a repeat of it the same restore. */
+  id: text().primaryKey(),
+  ...timestamps,
+  sessionId: text().notNull().references(() => chatSessions.id, { onDelete: 'cascade' }),
+  deviceId: text().notNull(),
+  executionId: text(),
+  generation: integer(),
+  heardAt: text().notNull(),
+  /** The turn restored to before, or null when this undoes a restore. */
+  turnId: text(),
+  undoes: text(),
+  /** Who asked, in a team. */
+  memberId: text(),
+  /** Null until the device has said how it went. */
+  result: text({ mode: 'json' }).$type<import('@/lib/turn-snapshots/restore-types').RestoreResult>(),
+  /** What became of the conversation, when that was asked for too. */
+  conversation: text({ mode: 'json' }).$type<import('@/lib/harness/conversation-rewind').ConversationOutcome>(),
+  /** When the harness was told that files changed under it. */
+  toldAt: text(),
+}, (t) => [index('idx_restore_operations_session').on(t.sessionId, t.heardAt)]);

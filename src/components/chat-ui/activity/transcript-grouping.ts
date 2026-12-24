@@ -6,6 +6,7 @@ import { computeEditDiff } from '@/lib/executions/edit-diff';
 import { collectNestedEvents, isSubagentEvent, isSubagentLaunch } from '@/lib/executions/subagent';
 import { fileTargetPath, isPlumbingTool, isSubagentTool } from '@/lib/executions/tool-display';
 import { isProgressNote } from '@/lib/executions/progress-note';
+import type { TurnChangesView } from '@/lib/turn-changes/view';
 
 /** A file written/edited during a turn, with cumulative +/− across the turn. */
 export interface TurnFileEdit {
@@ -50,7 +51,10 @@ export type TranscriptNode =
       startedAt: string;
       endedAt: string;
     }
-  | { kind: 'files'; id: string; files: TurnFileEdit[] };
+  /** Files the agent's own tools say they wrote, for a turn Ri has no changes of. */
+  | { kind: 'files'; id: string; files: TurnFileEdit[] }
+  /** What changed in the chat's folders during a turn, and what the agent's tools say, for where that's all there is. */
+  | { kind: 'changes'; id: string; turn: TurnChangesView; reported: TurnFileEdit[] };
 
 /**
  * Aggregate the files written/edited in a turn (reads excluded), by path.
@@ -262,58 +266,79 @@ export function buildTranscriptNodes(
      * their launch row, not here.
      */
     nestedByParentCallId?: ReadonlyMap<string, ChatEventRecord[]>;
+    /** Turns with changes to show, by the event they show after (`placeTurnChanges`). */
+    changesAfter?: ReadonlyMap<string, TurnChangesView[]>;
   },
 ): TranscriptNode[] {
   events = placeHandoffsLast(events);
-  if (opts.density === 'full') {
-    return events.map((event) => ({ kind: 'event', event }));
-  }
 
   const nodes: TranscriptNode[] = [];
+  const addChanges = (turns: TurnChangesView[], reported: TurnFileEdit[]) => {
+    turns.forEach((turn, index) => nodes.push({ kind: 'changes', id: `changes:${turn.id}`, turn, reported: index === turns.length - 1 ? reported : [] }));
+  };
+  // A message sent while the agent works joins the turn under way, so the
+  // files of every stretch but the last are in the one list after it.
+  const listedLater = new Set([...(opts.changesAfter?.values() ?? [])].flat().filter(({ folders }) => folders.some(({ changes }) => changes)).flatMap(({ messages }) => messages.slice(0, -1)));
+  let after: string | null = null;
   let i = 0;
   while (i < events.length) {
     const e = events[i];
     if (e.source === 'user') {
+      after = e.id;
       nodes.push({ kind: 'event', event: e });
+      // A turn that ended before the agent said anything.
+      addChanges(opts.changesAfter?.get(e.id) ?? [], []);
       i++;
       continue;
     }
     // Gather a turn = contiguous run of non-user events.
     let j = i;
     while (j < events.length && events[j].source !== 'user') j++;
-    const turn = events.slice(i, j);
     const isLastTurn = j >= events.length;
-
-    if (isLastTurn && opts.isRunning) {
-      // Live turn — render inline, don't collapse yet.
-      for (const ev of turn) nodes.push({ kind: 'event', event: ev });
-      i = j;
-      continue;
+    // The live turn renders inline, and doesn't collapse yet.
+    const inline = opts.density === 'full' || (isLastTurn && opts.isRunning);
+    for (const { events: part, changes } of splitAtChanges(events.slice(i, j), opts.changesAfter)) {
+      if (inline) for (const event of part) nodes.push({ kind: 'event', event });
+      else appendCollapsed(nodes, part);
+      const reported = inline ? [] : aggregateTurnFiles(part, opts.nestedByParentCallId);
+      if (changes.length > 0) addChanges(changes, reported);
+      else if (reported.length > 0 && !(after && listedLater.has(after))) nodes.push({ kind: 'files', id: `files:${part[0]?.id ?? ''}`, files: reported });
     }
-
-    appendCollapsedTurn(nodes, turn, opts.nestedByParentCallId);
     i = j;
   }
   return nodes;
 }
 
-function appendCollapsedTurn(
-  nodes: TranscriptNode[],
-  turn: ChatEventRecord[],
-  nested?: ReadonlyMap<string, ChatEventRecord[]>,
-): void {
-  // Files written/edited this turn — rendered as a footer after the reply.
-  const files = aggregateTurnFiles(turn, nested);
-  const appendFilesFooter = () => {
-    if (files.length) nodes.push({ kind: 'files', id: `files:${turn[0]?.id ?? ''}`, files });
-  };
+/**
+ * One stretch between messages, cut where a turn's changes show. There's
+ * usually one, at the end. A harness that starts working again by itself
+ * makes several, and each shows its own.
+ */
+function splitAtChanges(turn: ChatEventRecord[], changesAfter?: ReadonlyMap<string, TurnChangesView[]>): { events: ChatEventRecord[]; changes: TurnChangesView[] }[] {
+  const parts: { events: ChatEventRecord[]; changes: TurnChangesView[] }[] = [];
+  let from = 0;
+  let held: TurnChangesView[] = [];
+  turn.forEach((event, index) => {
+    held.push(...(changesAfter?.get(event.id) ?? []));
+    // Handoffs were moved to the end, and the changes go after them there.
+    if (held.length === 0 || (index < turn.length - 1 && turn.slice(index + 1).every((next) => next.source === 'work_result'))) return;
+    parts.push({ events: turn.slice(from, index + 1), changes: held });
+    from = index + 1;
+    held = [];
+  });
+  if (from < turn.length) parts.push({ events: turn.slice(from), changes: [] });
+  return parts;
+}
 
-  // Fold each *contiguous run* of plumbing into its own group and leave every
-  // visible row (user, primary agent message, actionable rows) inline in
-  // place. One group per run — not one per turn — so that when a turn
-  // interleaves messages and work ("message → tools → message → tools"), each
-  // message stays anchored above the work it introduced instead of the whole
-  // turn's tools piling into a single blob out of order.
+/**
+ * Fold each *contiguous run* of plumbing into its own group and leave every
+ * visible row (user, primary agent message, actionable rows) inline in
+ * place. One group per run, not one per turn, so that when a turn
+ * interleaves messages and work ("message → tools → message → tools"), each
+ * message stays anchored above the work it introduced instead of the whole
+ * turn's tools piling into a single blob out of order.
+ */
+function appendCollapsed(nodes: TranscriptNode[], turn: ChatEventRecord[]): void {
   let k = 0;
   while (k < turn.length) {
     const ev = turn[k];
@@ -335,7 +360,29 @@ function appendCollapsedTurn(
     });
     k = m;
   }
-  appendFilesFooter();
+}
+
+/**
+ * Where each finished turn's changes show: after the last row on screen at or
+ * before the event the turn ended on, which is usually a `result` row nobody
+ * sees. `rows` are the loaded events and `shown` the ids of those with a row.
+ * A turn whose end isn't loaded has no place yet.
+ */
+export function placeTurnChanges(rows: readonly { id: string }[], shown: ReadonlySet<string>, turns: readonly TurnChangesView[]): Map<string, TurnChangesView[]> {
+  const ended = new Map<string, TurnChangesView[]>();
+  for (const turn of turns) {
+    if (turn.state !== 'closed' || !turn.anchorEventId) continue;
+    ended.set(turn.anchorEventId, [turn, ...(ended.get(turn.anchorEventId) ?? [])]);
+  }
+  const placed = new Map<string, TurnChangesView[]>();
+  if (ended.size === 0) return placed;
+  let last: string | null = null;
+  for (const { id } of rows) {
+    if (shown.has(id)) last = id;
+    const here = ended.get(id);
+    if (here && last) placed.set(last, [...(placed.get(last) ?? []), ...here]);
+  }
+  return placed;
 }
 
 /** Compact elapsed label for a group span, e.g. "7.4s", "2m 14s", "1h 5m". */

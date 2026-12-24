@@ -60,7 +60,7 @@ Next to the conversation, a panel shows what the chat is working with:
 | **Run** | The project's app process: start, stop or restart it, and see its output. |
 | **Preview** | The app running, in a browser view. |
 | **Artifacts** | Files the chat made for you, and files in your messages. When a chat has more than one tab, choose **This chat** or **All chats**. |
-| **Changes** | What it changed, file by file. |
+| **Changes** | Everything it changed so far, file by file. |
 | **Files** | The folder it works in. |
 
 **Code review** is available in your personal Home. **[Browser](/docs/guides/browser)** shows the page the chat's agent is on, and you can take over. **Results**, **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. The [scratchpad](/docs/concepts/scratchpad) is the same in every tab of the chat. Results lists the work this chat has [handed off to you](/docs/concepts/chats#when-a-chat-finishes-work), so you can read it without leaving the chat. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
@@ -79,6 +79,8 @@ Phones have less room, so a chat keeps the conversation in focus with one top ba
 A chat can have several tabs, each its own conversation in the same folder. On a computer, each tab shows what it's doing: an amber pulse while it waits on your answer, a green pulse while it works, and a blue ring while something it started keeps running. The bar at the top speaks for the whole chat, so it only speaks up when something is true for every tab, like the chat still setting up or its computer going offline. On a phone there are no tabs, so the line under the title says what the chat is doing. Once a turn is done, the time under its last message tells you how long ago that was.
 
 While a chat works, it writes you short notes as it goes: what it found and what it will do next. The notes stay in the conversation after the turn ends, and the steps between them fold into one line you can open. Click a file the chat read to look at it, beside the chat or large. Click a file it changed to see the change in **Files**.
+
+Under each turn, a line lists the files that changed while the agent worked. Open it to read the changes or to [put the files back](/docs/guides/turn-changes) to how they were before that turn.
 
 When a chat ends a turn, it writes one line under its title: what it did and what, if anything, it needs from you. A chip says how much of your time that takes: **Quick for you**, **Few min for you** or **Needs your time**. Sending it a new message clears the line. Status lines are a trial and on by default. Turn them off in **Settings**, under **General**.
 

@@ -54,6 +54,7 @@ export function openSessionFeed(
       case 'transfer': emit('transfer', { transfer: message.transfer }); break;
       case 'queue': emit('queue', { messages: message.messages, limit: message.limit }); break;
       case 'plan_closed': emit('plan_closed', {}); break;
+      case 'turn_changes': emit('turn_changes', {}); break;
       case 'session_updated': break;
       case 'device_updated': break;
     }

@@ -26,7 +26,7 @@ import { harnessDefinition } from '@/lib/harness/registry';
 import { ExecutorError } from '@/lib/runner/errors';
 import * as runner from '@/lib/runner/local-runner';
 import type { SessionSpec } from '@/lib/runner/types';
-import { HOME_ADDRESS_SCHEME, type OpenHereRequest, type ReviewCheckoutRequest, type ReadAgentFolderRequest, type ReadExecutionRequest, type SendPayload, type WorkerCommand, type WorkerCommandAckBody, type WriteExecutionRequest } from '@/lib/workers/protocol';
+import { HOME_ADDRESS_SCHEME, type OpenHereRequest, type ReviewCheckoutRequest, type ReadAgentFolderRequest, type ReadExecutionRequest, type SendPayload, type TurnSnapshotsRequest, type WorkerCommand, type WorkerCommandAckBody, type WriteExecutionRequest } from '@/lib/workers/protocol';
 import { readExecution, type ExecutionLocation } from '@/lib/workspaces/execution-reads';
 import { writeExecution, writeFolder } from '@/lib/workspaces/execution-writes';
 import { readAgentFolder } from '@/lib/workspaces/agent-folder-reads';
@@ -43,6 +43,8 @@ import { reviewHere } from '@/lib/transfer/review';
 import { runGithub, type GithubRequest } from '@/lib/github/execution-github';
 import { pullBaseInto, pullUpstreamInto, pushExecutionBranch } from '@/lib/workspaces/branch-sync';
 import { looksLikeNonFastForward } from '@/lib/workspaces/git-errors';
+import { FolderReservedError, reservationOver } from '@/lib/turn-snapshots/reservations';
+import { canonicalPath } from '@/lib/turn-snapshots/roots';
 import { uncommittedFilesOf } from '@/lib/workspaces/uncommitted-files';
 import { fetchInputFiles, inputFilesDir, placeInputFiles } from './input-files';
 import { UnsupportedRequestError, type RequestHandler } from './run';
@@ -279,6 +281,17 @@ export function executionRequests(options: { journal: CommandJournal; homeId: st
       }
       const location = locate(request);
       return location ? writeExecution(location, request.write) : notPrepared;
+    }
+    if (kind === 'turn_snapshots') {
+      const { executionId, generation, op } = payload as TurnSnapshotsRequest;
+      if (op.op === 'plan' || op.op === 'apply' || op.op === 'rewind') {
+        const newest = journal.highestGeneration(executionId);
+        if (journal.released(executionId, generation) || (newest !== null && generation < newest)) {
+          return { status: 409, body: { error: 'moved', message: 'This execution no longer runs on this device.' } };
+        }
+      }
+      const { answerSnapshotOp } = await import('@/lib/turn-snapshots/device');
+      return { status: 200, body: await answerSnapshotOp(op) };
     }
     if (kind === 'github') {
       const { workspaceId, request } = payload as { workspaceId: string; request: GithubRequest };
@@ -712,6 +725,9 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
       const executionId = command.target.executionId;
       const worktree = executionId ? journal.preparedWorktree(executionId) : null;
       if (!worktree || !fs.existsSync(worktree)) return { state: 'failed', error: "This execution's worktree isn't on this device." };
+      // Files being put back there come first (docs/turn-changes-and-restore.md).
+      const restoring = reservationOver([canonicalPath(worktree)]);
+      if (restoring) return { state: 'failed', error: new FolderReservedError(restoring.stuck).message };
       ctx.markStarted();
       try {
         switch (payload.op) {

@@ -70,6 +70,8 @@ export type SessionStreamMessage =
   | { kind: 'queue'; messages: unknown[]; limit: unknown }
   /** Its work finished and closed the checklist, so what Progress shows changed. */
   | { kind: 'plan_closed' }
+  /** What a turn changed in the chat's folders is known now, or a restore moved on. Read again. */
+  | { kind: 'turn_changes' }
   | GlobalSessionStreamMessage;
 
 type Listener = (message: SessionStreamMessage) => void;
@@ -161,6 +163,11 @@ export function publishRuntime(sessionId: string, running: boolean): void {
 /** A chat's work finished and closed its checklist (sessions/plan-close.ts). */
 export function publishPlanClosed(sessionId: string): void {
   publish(sessionChannel(sessionId), { kind: 'plan_closed' });
+}
+
+/** A turn's changes or a restore of this chat changed (lib/turn-changes). */
+export function publishTurnChanges(sessionId: string): void {
+  publish(sessionChannel(sessionId), { kind: 'turn_changes' });
 }
 
 /** A chat's queue changed: every screen showing the chat gets the whole queue. */

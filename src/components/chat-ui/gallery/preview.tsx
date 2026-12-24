@@ -34,6 +34,7 @@ import { EntityEditChip } from '@/components/chat-ui/edits/entity-edit-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
 import { PlanBox } from '@/components/chat-ui/activity/plan-box';
+import { useTurnChanges } from '@/hooks/use-turn-changes';
 import { useSessionEvents } from '@/hooks/use-execution';
 import { ChatTranscript } from '@/components/chat-ui/chat-transcript';
 import { ChatCapabilities } from '@/components/chat-ui/chat-capabilities';
@@ -747,6 +748,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'html' && <HtmlPreviewLink sessionId={CHAT_ID} path="review-plan.html">An interactive plan for the Friday review</HtmlPreviewLink>}
     {__GALLERY_EXAMPLE__ === 'handoffs' && <Handoffs />}
     {__GALLERY_EXAMPLE__ === 'new-messages' && <NewMessagesExample />}
+    {__GALLERY_EXAMPLE__ === 'turn-changes' && <TurnChangesExample />}
     {planState(__GALLERY_EXAMPLE__, config.state) && <BackgroundActivityExample />}
     {__GALLERY_EXAMPLE__ === 'activity' && !planState(__GALLERY_EXAMPLE__, config.state) && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
     {__GALLERY_EXAMPLE__ === 'connected-app' && <div className="h-[580px]"><ConnectedCompanion chatId={CHAT_ID}>{() => <div className="p-2"><p className="text-sm text-muted-foreground">The estimate is $960 for eight hours. Try changing the hours in the app.</p><ConnectedView captureId={DRAFT_ID} chatId={CHAT_ID} /></div>}</ConnectedCompanion></div>}
@@ -756,6 +758,14 @@ function Example() {
 
 const root = document.getElementById('root')!;
 createRoot(root).render(<QueryClientProvider client={client}><ThemeProvider attribute="class" forcedTheme={config.theme} enableSystem={false}><TipProvider><ConfirmProvider><ArtifactPreviewProvider><ChatCapabilities.Provider value={{ deliveryReceipts: false }}><Example /></ChatCapabilities.Provider></ArtifactPreviewProvider></ConfirmProvider></TipProvider></ThemeProvider></QueryClientProvider>);
+
+function TurnChangesExample() {
+  const { data: events } = useSessionEvents(CHAT_ID);
+  const { data: changes } = useTurnChanges(CHAT_ID, true, 2);
+  return <div className="flex h-[640px] flex-col rounded-xl border border-border">
+    <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} changes={changes} />
+  </div>;
+}
 
 function BackgroundActivityExample() {
   const { data: events } = useSessionEvents(CHAT_ID);
