@@ -82,7 +82,7 @@ export function ManagedSpeechSettings({ selected, onSelect }: { selected: string
                     {model.partial && <Button disabled={busy || downloading} onClick={() => void action({ action: 'uninstall', model: model.id })} variant="secondary" size="sm">Discard</Button>}
                   </>
                   : <>
-                    {!inUse && data.enabled && <Button disabled={pending} onClick={() => onSelect(model.id)} variant="primary" size="sm">Use</Button>}
+                    {!inUse && data.enabled && !model.error && <Button disabled={pending} onClick={() => onSelect(model.id)} variant="primary" size="sm">Use</Button>}
                     <Button disabled={busy || downloading} onClick={() => void action({ action: 'install', model: model.id })} variant="secondary" size="sm">Check and repair</Button>
                     <Button disabled={busy || downloading} onClick={() => setRemoving(model.id)} variant="secondary" size="sm">Remove</Button>
                   </>}
