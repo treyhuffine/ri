@@ -278,6 +278,8 @@ describe('the message box', () => {
     const { page, context } = await home.open({ model: MANY, autoSend: false, sound });
     try {
       await mic(page).click();
+      // It says so from the start, or it would look like nothing is being heard.
+      await page.getByText('Recording. Your words come when you stop.').waitFor(slow);
       await page.waitForTimeout(2_300);
       expect(await spoken(page)).toBe('');
       await stop(page).click();
@@ -287,6 +289,15 @@ describe('the message box', () => {
 });
 
 describe('Quick Capture', () => {
+  it('says when the words come only at the end', async () => {
+    const { page, context } = await home.open({ surface: 'capture', model: MANY, sound });
+    try {
+      await expect.poll(() => page.getByRole('textbox', { name: 'Quick capture' }).isEnabled(), slow).toBe(true);
+      await page.getByRole('button', { name: 'Voice capture' }).click();
+      await page.getByText('Recording. Your words come when you stop.').waitFor(slow);
+    } finally { await context.close(); }
+  }, 40_000);
+
   it('shows words under the draft on a phone, then adds the finished text after it', async () => {
     const { page, context } = await home.open({ surface: 'capture', model: LIVE, sound, width: 390 });
     try {
