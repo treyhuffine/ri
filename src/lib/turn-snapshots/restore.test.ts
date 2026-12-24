@@ -229,6 +229,33 @@ describe('what it refuses', () => {
     await caught(step, longer, true);
   });
 
+  it('only holds back the folder two chats share, when each has one of its own', async () => {
+    repo();
+    const linked = path.join(base, 'linked');
+    fs.mkdirSync(linked);
+    fs.writeFileSync(path.join(linked, 'notes.md'), 'notes\n');
+    fs.writeFileSync(path.join(linked, 'plan.md'), 'plan\n');
+    const own = path.join(base, 'theirs');
+    fs.mkdirSync(own);
+    let theirs!: RestoreStep;
+    const step = await turn(async () => {
+      put('src/a.ts', 'by this chat\n');
+      fs.writeFileSync(path.join(linked, 'plan.md'), 'by this chat\n');
+      theirs = await turn(() => {
+        fs.writeFileSync(path.join(own, 'x'), 'x');
+        fs.writeFileSync(path.join(linked, 'notes.md'), 'by the other\n');
+      }, [own, linked]);
+    }, [folder, linked]);
+    const others = seen(theirs);
+    const plan = await planRestore(ask({ ...step, others }));
+    expect(files(plan)).toEqual({ 'src/a.ts': 'write', 'plan.md': 'write' });
+    expect(conflicts(plan)).toEqual({ 'notes.md': 'other_chat' });
+    // No telling what it did there holds back all of that folder, and only that.
+    const unknown = await planRestore(ask({ ...step, others: others.map((other) => ({ ...other, after: null })) }));
+    expect(files(unknown)).toEqual({ 'src/a.ts': 'write' });
+    expect(conflicts(unknown)).toEqual({ 'notes.md': 'other_chat', 'plan.md': 'other_chat' });
+  });
+
   it('sees another chat\'s work in a folder inside this one through its own pictures', async () => {
     fs.rmSync(folder, { recursive: true });
     fs.mkdirSync(at('inner'), { recursive: true });

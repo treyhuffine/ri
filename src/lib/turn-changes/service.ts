@@ -183,7 +183,8 @@ const MAX_THEIRS = 200;
 /** What the other chats at work in these folders during a turn saw change meanwhile. A file in both could be theirs. */
 function othersDuring({ report, deviceId }: TurnChangesRecord): RestoreStep['others'] {
   const until = report.endedAt ?? new Date().toISOString();
-  const unknown = (path: string) => ({ store: NO_UNIT, path, before: null, after: null, beganFirst: true, endedLast: true });
+  // It could have been anywhere in these.
+  const unknown = report.roots.map((root) => ({ store: NO_UNIT, path: root.path, before: null, after: null, beganFirst: true, endedLast: true }));
   // By then this turn's first picture was done, or given up on.
   const pictured = new Date(Date.parse(report.startedAt) + BASELINE_BUDGET_MS).toISOString();
   const others = report.sharedWith.flatMap((chat) => {
@@ -195,9 +196,9 @@ function othersDuring({ report, deviceId }: TurnChangesRecord): RestoreStep['oth
         beganFirst: row.report.startedAt <= pictured || taken(root.before)?.when === 'after_start',
         endedLast: (row.report.endedAt ?? until) >= until,
       })));
-    return theirs.length > 0 ? theirs : report.roots.slice(0, 1).map((root) => unknown(root.path));
+    return theirs.length > 0 ? theirs : unknown;
   });
-  return others.length > MAX_THEIRS ? others.slice(0, 1).map((other) => unknown(other.path)) : others;
+  return others.length > MAX_THEIRS ? unknown : others;
 }
 
 const turnStep = (row: TurnChangesRecord): RestoreStep => ({

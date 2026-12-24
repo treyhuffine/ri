@@ -14,7 +14,7 @@ import { SnapshotGoneError } from './errors';
 import { readUserGit, readUserGitText, zeroList } from './git';
 import { readJournal, type Entry } from './restore-journal';
 import { SHOWN_FILES, type ConflictReason, type PlanConflict, type PlanRoot, type RestoreBlocker, type RestorePlan, type RestoreRequest, type RestoreStep, type RootProblem } from './restore-types';
-import { canonicalPath, resolveUnits, type SnapshotUnit } from './roots';
+import { canonicalPath, overlaps, resolveUnits, type SnapshotUnit } from './roots';
 import { captureUnit, filesIn, filesUnder, ignoresCase, openSnapshot, rawChanges, type FileState, type OpenedSnapshot } from './store';
 import type { GitPosition } from './types';
 
@@ -90,6 +90,8 @@ const folderAbove = (folder: string, prefix: string) => (prefix ? path.resolve(/
 async function changedByOthers(step: RestoreStep, root: StepRoot, top: string): Promise<Set<string> | 'unknown'> {
   const files = new Set<string>();
   for (const other of step.others ?? []) {
+    // The chats may only share a linked folder, and then this one is nobody else's.
+    if (!overlaps(other.path, root.path)) continue;
     if (!other.before || !other.after) return 'unknown';
     try {
       const { manifest } = await openSnapshot(other.store, other.after);
