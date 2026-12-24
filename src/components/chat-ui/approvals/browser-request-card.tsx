@@ -74,7 +74,7 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
         <Button variant={end ? 'ghost' : 'primary'} size="md" className="ml-auto" disabled={ask.isPending} onClick={open}>Open browser</Button>
       </Card>
       <Sheet open={over} onOpenChange={setOver}>
-        <SheetContent side="bottom" safeArea aria-describedby={undefined} onOpenAutoFocus={event => event.preventDefault()}>
+        <SheetContent side="bottom" aria-describedby={undefined} onOpenAutoFocus={event => event.preventDefault()}>
           <SheetHeader divider><SheetTitle>Browser</SheetTitle></SheetHeader>
           <div className="h-[80dvh]"><BrowserView profile={view.profile} /></div>
         </SheetContent>

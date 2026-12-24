@@ -231,6 +231,13 @@ html[data-ri-desktop='darwin'] [data-slot='sheet-content']:is([data-side='left']
 
 
 @layer base {
+  /* The page reaches every edge of the screen (viewportFit in app/layout.tsx),
+     so a phone on its side keeps clear of the camera cutout here. On html, not
+     body: an open dialog's scroll lock resets body's own padding. */
+  html {
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+  }
   * {
     @apply border-border outline-ring/50;
   }

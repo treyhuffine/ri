@@ -67,7 +67,7 @@ function AvailableCoordinationControls({
           <span>{pillLabel}</span>
         </StatusShelfPill>
         <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-          <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="max-h-[78dvh] flex flex-col gap-3">
+          <SheetContent side="bottom" showCloseButton={false} padding="md" className="max-h-[78dvh] flex flex-col gap-3">
             <SheetTitle className="sr-only">Chat collaboration</SheetTitle>
             <div aria-hidden className="mx-auto h-1 w-9 flex-shrink-0 rounded-full bg-muted-foreground/30" />
             <div className="flex flex-shrink-0 items-center justify-between gap-2 border-b border-border pb-2.5">

@@ -30,7 +30,7 @@ export function MobileToolsSheet({
 }: Omit<ToolsListProps, 'terminal' | 'touch'> & { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="max-h-[88dvh]">
+      <SheetContent side="bottom" showCloseButton={false} padding="md" className="max-h-[88dvh]">
         <SheetTitle className="sr-only">Tools</SheetTitle>
         <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-muted-foreground/30" />
         <div className="overflow-y-auto">
@@ -112,7 +112,7 @@ export function MobileDestination({ view, ctx, onShow, onBack, needsInput }: Mob
         </SegmentedPanel>
 
         {needsInput && (
-          <OverlaySurface kind="toast" padding="md" tone="warning" className="absolute inset-x-2.5 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 flex items-center gap-3">
+          <OverlaySurface kind="toast" padding="md" tone="warning" className="absolute inset-x-2.5 bottom-3 z-30 flex items-center gap-3">
             <span aria-hidden className="h-2 w-2 flex-shrink-0 animate-pulse rounded-full bg-amber-400" />
             <div className="min-w-0 flex-1">
               <div className="text-[12.5px] font-semibold text-amber-300">Needs input</div>
