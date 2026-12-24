@@ -153,7 +153,7 @@ export function conversationText(preview: RestorePreview, undoing: boolean): str
   if (conversation.supported || undoing) return `The conversation stays as it is. ${told}`;
   const name = harnessDefinition(preview.harness).name;
   const why = {
-    harness: `because Ri can't take a ${name} conversation back`,
+    harness: `because Ri can't take a conversation back in ${name}`,
     not_running: `because ${name} isn't running in this chat now`,
     no_boundary: `because ${name} has no marker for this turn`,
     other_conversation: `because this turn was in an earlier ${name} conversation`,

@@ -17,7 +17,7 @@ Your tasks, notes, chats and files live in one folder on the computer that runs 
 | `USER.md`, `SOUL.md`, `MEMORY.md` | What your assistant knows about you and itself. See [Your main chat](/docs/concepts/main-chat). |
 | `skills`, `skill-drafts` | Your [skills](/docs/concepts/skills). |
 | `.config` | This computer's keys and private settings. Never share it or copy it to another computer. |
-| `.work` | Scratch space, logs and the search model. Safe to lose. |
+| `.work` | Scratch space, logs, the search model and the records that let you [restore files to before a turn](/docs/guides/turn-changes). Safe to lose. |
 
 Agents' own folders, like your code repos, live wherever you put them, not in your Home. Chats' worktrees go in `.work` unless you choose another folder in **Settings**, under **This computer**. See [Where worktrees live](/docs/concepts/chats#where-worktrees-live).
 

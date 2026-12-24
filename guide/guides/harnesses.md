@@ -73,6 +73,8 @@ On a phone, the gauge beside Search shows the same thing in one small button. On
 | Connectors and the agent browser in chats | Yes | Yes | No | Yes, on OpenCode 2.3 or newer | No |
 | Asks you questions and permissions in Ri | Yes | Yes | No, it follows its own permission settings | Yes | No, it follows its own permission settings |
 | Change the model in a running chat | Yes | Yes | No | Yes | No |
+| [See what a turn changed](/docs/guides/turn-changes) and restore the files | Yes | Yes | Yes | Yes | Yes |
+| Take the conversation back too | No | No | No | No | No |
 
 Every harness gets your agents' standing instructions. Antigravity reads them when a chat starts, so changed instructions reach its next new chat.
 

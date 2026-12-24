@@ -24,7 +24,7 @@ The change list is what Ri **saw change in the folder during the turn**. It is n
 
 Runs on the device that runs the chat, in `src/lib/turn-snapshots/`, called by the runner. It uses no database, so the home and a worker run the same code.
 
-- **Before.** After every admission check and session start, right before the message is handed to the harness. The send waits for it, up to a budget (`BASELINE_BUDGET_MS`). Past the budget the message goes anyway, the window says `timed_out`, and restore is never offered for it.
+- **Before.** After every admission check and session start, right before the message is handed to the harness. The send waits for it, up to a budget (`BASELINE_BUDGET_MS`, 10 seconds, with a further short wait for the previous turn's closing picture). Past the budget the message goes anyway, the window says `timed_out`, and restore is never offered for it. The capture carries on, so the next one is quick.
 - **After.** When the last message and harness-opened turn in the window have ended, whether finished, stopped, failed or closed. The next message to the chat waits for this picture.
 - **Turns a harness starts itself** (Claude, when a background task ends). Ri hears about them only once they have begun, so the first picture is taken just after the start and labeled `after_start`. Its changes are shown with that label, and restore to before it is not offered.
 - **Background tasks still running at the end** are recorded on the window. What they write later belongs to no window.
@@ -44,8 +44,12 @@ Folders: the chat's working folder and its linked folders that agents may change
 | Files over 25 MB | Not captured, paths recorded |
 | Nested repositories and submodules | Not captured, paths recorded |
 | `node_modules` and other dependency or build folders in a folder without Git | Not captured, paths recorded |
+| A file being written the whole time a picture is taken | Not captured, recorded as `changing` |
+| A folder or file Ri isn't allowed to read | Not captured, recorded as `unreadable`. A folder it can't open is never taken for an empty one |
 | Empty folders, permissions other than the executable bit, ownership, extended attributes, hard links | Not captured |
 | Anything outside the declared folders | Not seen |
+
+Names follow the disk, not the repository's `core.ignorecase`. On a disk that ignores case, a file whose name only changed its capitals is one file, shows no change, and a restore leaves its name as it is.
 
 A root is refused whole when it is a drive, the home folder or a parent of it, over the file or size limits, missing, or when the disk is nearly full. The window records the reason.
 
@@ -56,8 +60,23 @@ A root is refused whole when it is a drive, the home folder or a parent of it, o
 - One bare Git store per repository (worktrees of one repository share it), or per folder without Git. It is a separate Git directory with its own index per root. The person's `.git` is only read: HEAD, index, branches, stashes, refs, hooks and ignore files are never written, and no repository is created in a folder.
 - A snapshot is one tree with three entries: `files`, `uncovered` (every path not captured and why) and `manifest.json`. Its id is the hash of all of it, so an unchanged folder adds nothing and a damaged object cannot pass for a good one.
 - It is published by one atomic ref update after everything it names is written: `refs/ri/turns/<window>/<root>/<before|after>`. A crash earlier leaves unreferenced objects, which the next cleanup removes.
-- The first capture of a repository copies the objects of its current commit in one pack. On 100,000 files that is about 7 seconds instead of 52. The store never points at the person's object store, because their `git gc` could then empty it.
-- **Retention.** 30 days, and a total size limit with the oldest windows removed first. The snapshots of a restore that is unfinished, or that can still be undone, are kept. Removing one makes its window say its details are no longer kept.
+- The first capture of a repository copies the objects of its current commit in one pack. On 100,000 files that is about 8 seconds instead of 52. The store never points at the person's object store, because their `git gc` could then empty it.
+- An index is only a head start. One that a stop left damaged, or naming content a cleanup removed, is deleted and made again from the folder.
+- **Retention.** 30 days, and 5 GB in total with the oldest windows removed first. It runs every six hours, under the store's exclusive lock, and reads the refs again inside it so a store a turn just began using is kept. The snapshots of a restore that is unfinished, or that can still be undone, are kept. Removing one makes its window say its details are no longer kept.
+
+### Cost
+
+Measured with the source on an external SSD, typical of a few runs:
+
+| | 100,000 files, 1 GB | 5,700 files |
+| --- | --- | --- |
+| First picture of a repository | 8 s, or 20 s when the files aren't in memory yet | 1.8 s |
+| Nothing changed | 0.7 to 1.0 s | 0.2 s |
+| One file changed | 1.0 to 1.4 s | 0.25 s |
+| Working out what changed | 50 ms | |
+| Kept on disk | 236 MB, the same after 25 more pictures | 25 MB |
+
+Git runs in processes of its own. The longest pause on the server's thread was 140 ms, during the first picture.
 
 ## Showing it
 
@@ -74,9 +93,11 @@ The row is drawn at the end of its turn in the transcript, in place of the list 
 The plan compares three pictures for each path: before the turn, after the chat's last turn, and now.
 
 1. Follow the path through every window of the chat from the chosen turn on, and through every earlier restore. `origin` is its content before the first of those that changed it. `expected` is its content after the last.
-2. Now equals `origin`: nothing to do. Now equals `expected`: restore it. Anything else: somebody changed it since, which is a **conflict**.
+2. Now equals `origin`: nothing to do. Now equals `expected`: restore it. Anything else: somebody changed it since, which is a **conflict**. So is a file another chat's overlapping window also changed (`other_chat`), and every file when that chat's window has no usable pictures.
 3. A path the chat did not change is never in the plan, so other people's edits, other chats' files and untracked files stay. The preview counts them.
 4. A file is only ever deleted when the picture before the turn proves it was absent. One that was ignored, too large or otherwise not captured then is a conflict.
+5. An earlier restore counts for exactly the files its journal lists. Undoing it, or restoring past it, never reaches a file that changed at the same time for another reason.
+6. Files that were left out of the pictures and are gone now (`.env`, an ignored database) are listed as lost, because a restore can't bring them back and a person should know before they rely on it.
 
 A plan also stops on a folder in the way of a file, a symlink in the path, a name that differs only by case, a missing root, an unfinished merge or rebase, a branch switched during or since the turn, and history rewritten since.
 
@@ -86,7 +107,9 @@ With conflicts the whole-folder restore is refused. The person can read each con
 
 ### Who else might be writing
 
-All of these must be quiet on every overlapping real path before a restore starts, or it is refused by name: chats working or waiting on an answer, background tasks, commands running in terminals, and Ri's own file, Git and move operations. The folders are then reserved on their device. While reserved, a message waits, and terminals and file edits are refused.
+All of these must be quiet on every overlapping real path before a restore starts, or it is refused by name: chats working or waiting on an answer, this chat's background tasks, commands running in chat terminals, setup scripts, and Ri's own file, Git and move operations. The folders are then reserved on their device. While reserved, a message waits (up to a minute, then it says why), and Ri's file edits and Git operations are refused.
+
+Not blockers, on purpose: a preview server the person started, a terminal waiting at its prompt, and typing into one during the restore. They are treated like any other program on the computer, and so is a second Ri using the same folder.
 
 Ri cannot stop another editor or program. Each file is therefore read and compared again immediately before it is replaced, and the picture is taken again after the preview. If anything in the plan is different, nothing is written and the person gets the new preview.
 
@@ -95,10 +118,12 @@ Ri cannot stop another editor or program. Each file is therefore read and compar
 1. Reserve the folders.
 2. Take a **recovery snapshot** of the folders as they are, and build the plan again from it. A different plan is refused as stale.
 3. Write the journal to disk: every path, what it holds now and what it should hold.
-4. Remove files, then write files. Each is written beside its target and renamed over it. No parent may be a symlink.
+4. Remove files, then the folders that leaves empty (never one the earlier picture has a file in), then write files. Each is written beside its target and renamed over it, keeping the permissions the file had apart from the executable bit. No parent may be a symlink.
 5. Take a closing snapshot and check every path.
 
 Any failure puts back what was already changed. If the process dies, the next start does the same from the journal. If a file cannot be put back, or somebody changed it meanwhile, the restore becomes **needs attention**: each file's state is listed, new work in those folders waits, and the person can retry or keep the files as they are.
+
+A connected device's answer can be lost, when its Ri restarts above all, so the home also asks it every ten seconds how the restore is going. A last state that couldn't be written to the journal is kept in memory, and no other restore starts until it is on disk.
 
 A finished restore can be undone the same way, with the same checks, from the recovery snapshot. The request id makes a repeated request return the first one's result.
 
@@ -110,11 +135,21 @@ The agentex release Ri uses has no conversation rewind for any harness, so today
 
 ## Support
 
-| | Turn changes | Restore files | Rewind conversation |
-| --- | --- | --- | --- |
-| Claude, Codex, Cursor, OpenCode, Antigravity | Yes | Yes | No, not in the current agentex |
-| Chat on this computer | Yes | Yes | |
-| Chat on a connected device | With Ri that has `turn-snapshots.v1`, while connected | Same | |
+| Harness | Turn changes | Restore files | Rewind conversation | How it was checked |
+| --- | --- | --- | --- | --- |
+| Claude Code 2.1 | Yes | Yes | No | The real program in the real app, against a scripted model |
+| Codex 0.177 | Yes | Yes | No | The same |
+| OpenCode 2.4 | Yes | Yes | No | The same |
+| Cursor, Antigravity | Yes | Yes | No | The shared turn path only. Not run against the real programs |
+
+Pictures are taken around the turn by Ri's runner, which is the same code for every harness.
+
+| Where the chat runs | Support |
+| --- | --- |
+| The Home's own computer (macOS, Linux) | Yes |
+| A connected computer | Yes, when its Ri has `turn-snapshots.v1` and is connected. An older one records nothing, so its chats show the older list |
+| Windows | The code runs there, and nothing has been checked on a real Windows computer |
+| Main chats, and chats on a note or task | Not recorded |
 
 ## Switching it off
 
