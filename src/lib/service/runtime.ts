@@ -22,12 +22,18 @@ export function installedRuntime(install = getRuntimeInstallDir()) {
   return { id, directory, repo: path.join(/* turbopackIgnore: true */ directory, 'server'), node: path.join(/* turbopackIgnore: true */ directory, 'node/bin/node'), launcher: path.join(/* turbopackIgnore: true */ install, 'launch') };
 }
 
-/** The Home's launcher, the one program its OS job runs. It never changes
- * between releases (docs/always-on-spec.md section 7.4): it starts the
+/** The Home's launcher, the one program its OS job runs. It doesn't come from
+ * a release (docs/always-on-spec.md section 7.4): it starts the
  * controller of the release the Home points at, starts the next one at once
  * when a controller hands over with exit code 75, and puts the previous
  * release back when a new one exits or hangs twice before it starts work.
- * The controller removes `activation/candidate` just before it starts work. */
+ * The controller removes `activation/candidate` just before it starts work.
+ *
+ * On a Mac it starts the controller on its own copy of the release's Node,
+ * `Ri` beside it (section 6.5). macOS remembers what the person let a program
+ * open by where that program is, and counts everything it starts as that
+ * program. A release's folder is new with every update, so without this macOS
+ * asked again after each one. */
 export function runtimeLauncherScript(install: string, base: string) {
   return `${LAUNCHER_HEADER}# Format 2. Written by src/lib/service/runtime.ts.
 home=${shellQuote(install)}
@@ -51,6 +57,13 @@ enter() {
   PATH="$runtime/node/bin:$launcher_path"; export PATH
   cd "$runtime/server"
 }
+copied() { cmp -s "$runtime/node/bin/node" "$home/Ri"; }
+copy() { { cp -c "$node" "$home/Ri.new" || cp "$node" "$home/Ri.new"; } && mv -f "$home/Ri.new" "$home/Ri"; }
+program() {
+  node="$runtime/node/bin/node"
+  [ "$(uname)" = Darwin ] || return 0
+  if copied || { copy 2>/dev/null && copied; }; then node="$home/Ri"; fi
+}
 if [ "\${1:-}" = cli ]; then
   shift
   resolve && enter || exit 1
@@ -65,7 +78,7 @@ while :; do
   resolve || exit 1
   candidate=
   if [ -f "$home/activation/candidate" ]; then IFS= read -r candidate < "$home/activation/candidate" || candidate=; fi
-  ( enter && RI_SERVICE_LAUNCHER=2 && export RI_SERVICE_LAUNCHER && exec "$runtime/node/bin/node" dist/service/main.cjs ) &
+  ( enter && RI_SERVICE_LAUNCHER=2 && export RI_SERVICE_LAUNCHER && program && exec "$node" dist/service/main.cjs ) &
   child=$!
   if [ -n "$candidate" ] && [ "$candidate" = "$release" ]; then
     deadline=$(( $(date +%s) + \${RI_ACTIVATION_DEADLINE_SECONDS:-300} ))
@@ -110,6 +123,8 @@ done
 `;
 }
 
+/** Write the launcher where it's missing or from an earlier Ri. One that's
+ * running carries on as it was until the OS next starts it. */
 export function writeRuntimeLauncher(install = getRuntimeInstallDir(), base = getRuntimeBaseDir()) {
   const launcher = path.join(/* turbopackIgnore: true */ install, 'launch');
   if (fs.existsSync(/* turbopackIgnore: true */ launcher) && !fs.readFileSync(/* turbopackIgnore: true */ launcher, 'utf8').startsWith(LAUNCHER_HEADER)) throw new Error('The launcher path belongs to another program');

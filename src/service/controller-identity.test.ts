@@ -11,7 +11,8 @@ import { createRequire } from 'node:module';
 import { fork, type ChildProcess } from 'node:child_process';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { serviceStatus } from '@/lib/service/client';
-import { canonical, getRuntimeInstallDir, servicePaths } from '@/lib/service/paths';
+import { canonical, getRuntimeBaseDir, getRuntimeInstallDir, servicePaths } from '@/lib/service/paths';
+import { runtimeLauncherScript } from '@/lib/service/runtime';
 import { storeDirectory } from '@/lib/service/store';
 
 const require = createRequire(import.meta.url);
@@ -92,8 +93,14 @@ it('leaves the switch to the launcher when it runs under one', async () => {
 
 it('keeps the Home when it is the selected release, so a handover can never loop', async () => {
   controllerFolder(selected);
+  const launcher = path.join(getRuntimeInstallDir(), 'launch');
+  const earlier = '#!/bin/sh\n# Ri stable runtime launcher\n# From an earlier Ri.\n';
+  fs.writeFileSync(launcher, earlier);
   const controller = run(selected);
   await until(async () => (await serviceStatus())?.phase === 'running');
+  // Up and working, it brings an earlier Ri's launcher up to date.
+  await until(() => fs.readFileSync(launcher, 'utf8') !== earlier);
+  expect(fs.readFileSync(launcher, 'utf8')).toBe(runtimeLauncherScript(getRuntimeInstallDir(), getRuntimeBaseDir()));
   const status = await serviceStatus();
   expect(status?.pid).toBe(controller.pid);
   expect(status?.repo).toBe(canonical(selected));

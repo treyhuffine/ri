@@ -24,7 +24,7 @@ import { assertNoLegacyWriters, ownedProcessIds } from '@/lib/service/processes'
 import { HANG_LIMIT_MS, HangDetector, memoryAction, PROBE_INTERVAL_MS, PROBE_TIMEOUT_MS, RestartTracker, serverMissing, type Memory } from '@/lib/service/supervisor';
 import { readStopped } from '@/lib/service/stopped';
 import { hasLoginSupervision } from '@/lib/service/install';
-import { installedRuntime } from '@/lib/service/runtime';
+import { installedRuntime, writeRuntimeLauncher } from '@/lib/service/runtime';
 import { emptyTrash, pruneReleases, writeHomeRecord } from '@/lib/service/store';
 import { activationPending, clearActivation, readActivation } from '@/lib/service/activation';
 import { isHomeSnapshot, pruneSnapshots } from '@/lib/service/snapshot';
@@ -649,6 +649,7 @@ async function refreshRole(force = false) {
     if (role.role === 'retired' || role.role === 'conflict') { status.phase = 'failed'; status.error = describeServiceRole(role) ?? 'Resolve the device role before starting.'; }
     else status.phase = 'running';
     if (role.role === 'worker') await awake.start();
+    refreshLauncher();
     return;
   }
   await startHome();
@@ -716,9 +717,19 @@ async function startHome() {
     if (!probe.ok) throw startupDiagnostics.readinessFailure(probe);
   }
   publish(); console.info(`[service] Ready at ${status.origin}`);
+  refreshLauncher();
   homeServing = true;
   await awake.start();
   scheduleHousekeeping();
+}
+
+/** An installation set up by an earlier Ri gets this one's launcher, from the
+ * next time the OS starts it. Only once this release works: until then the
+ * launcher that started it may still have to put the previous one back. */
+function refreshLauncher() {
+  if (!installedRuntime()) return;
+  try { writeRuntimeLauncher(); }
+  catch (error) { console.warn('[service] The launcher stays as it was:', error instanceof Error ? error.message : 'Failed'); }
 }
 
 /** A minute after the Home is up: delete releases and snapshots nothing uses. */

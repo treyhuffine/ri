@@ -44,6 +44,13 @@ function launch(env: Record<string, string> = {}) {
   const exit = new Promise<number | null>(resolve => child.once('exit', code => resolve(code)));
   return { child, exit };
 }
+/** The launcher asks `uname` what it's on. */
+function system(name: string) {
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'uname'), `#!/bin/sh\necho ${name}\n`, { mode: 0o755 });
+  return { PATH: `${bin}:${process.env.PATH}` };
+}
 const runs = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(line => line.split(' ')[0]) : [];
 const select = (id: string) => fs.writeFileSync(path.join(install, 'active-release'), `${id}\n`);
 
@@ -118,6 +125,38 @@ it('runs the CLI of the release the Home points at', async () => {
   const child = spawn('/bin/sh', [path.join(install, 'launch'), 'cli', 'status', '--json'], { env: { ...process.env, RI_TEST_LOG: log }, stdio: 'ignore' });
   expect(await new Promise(resolve => child.once('exit', resolve))).toBe(0);
   expect(fs.readFileSync(log, 'utf8').trim()).toBe('cli dist/cli/index.mjs status --json');
+});
+
+// macOS remembers what it let a program open by where the program is.
+it('on a Mac, starts every release from the same place', async () => {
+  const next = controller('next', `echo "at $0" >> "$RI_TEST_LOG"; ${startWork}; exit 0`);
+  const old = controller('old', `echo "at $0" >> "$RI_TEST_LOG"; printf '%s\\n' ${next} > "$RI_TEST_HOME/active-release"; exit 75`);
+  first(old);
+  expect(await launch(system('Darwin')).exit).toBe(0);
+  // Each release's own Node, at the one path.
+  expect(fs.readFileSync(log, 'utf8').trim().split('\n')).toEqual([
+    'old dist/service/main.cjs', `at ${path.join(install, 'Ri')}`, 'next dist/service/main.cjs', `at ${path.join(install, 'Ri')}`,
+  ]);
+  expect(fs.readdirSync(install)).not.toContain('Ri.new');
+});
+
+it('on a Mac, still starts the release when its Node cannot be copied', async () => {
+  const id = controller('only', `echo "at $0" >> "$RI_TEST_LOG"; exit 0`);
+  first(id);
+  // Something in the way that can't be replaced.
+  fs.mkdirSync(path.join(install, 'Ri/in-the-way'), { recursive: true });
+  fs.mkdirSync(path.join(install, 'Ri.new/in-the-way'), { recursive: true });
+  expect(await launch(system('Darwin')).exit).toBe(0);
+  expect(runs()).toEqual(['only', 'at']);
+  expect(fs.readFileSync(log, 'utf8')).toContain(`/releases/${id}/node/bin/node\n`);
+});
+
+it('anywhere else, starts the release where it is', async () => {
+  const id = controller('only', `echo "at $0" >> "$RI_TEST_LOG"; exit 0`);
+  first(id);
+  expect(await launch(system('Linux')).exit).toBe(0);
+  expect(fs.readFileSync(log, 'utf8')).toContain(`/releases/${id}/node/bin/node\n`);
+  expect(fs.readdirSync(install)).not.toContain('Ri');
 });
 
 it('force-stops a new release that ignores its stop, instead of waiting on it forever', async () => {
