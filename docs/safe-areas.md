@@ -34,13 +34,15 @@ and nothing changes.
 | Bottom of the page, tablet up | `HomeShell` |
 | Bottom of the page, phone | The tab bar (`HomePhoneBar`), which sits below everything else |
 | Side sheets | `overlay.css`, all four edges |
-| Bottom sheets | `safeArea` on `SheetContent` |
+| Bottom sheets | `.ri-sheet--bottom` in `overlay.css` |
 | Board and calendar windows | `.ri-dialog-window` in `overlay.css` |
 | New chat and its pickers | `--launcher-safe-bottom` in `launch-modal.css`, which drops to 0 while the keyboard covers the indicator |
 | Toasts | `src/components/system/toast.tsx` |
 
-Anything new that is `fixed` to an edge needs its inset. Anything inside the
-page above the tab bar doesn't: adding it there leaves the gap twice.
+New screens, sheets, dialogs and toasts get this for free. Only something `fixed`
+to the bottom by hand needs its own inset, and the `ui-system/screen-edges` lint
+rule rejects one without it. Anything inside the page above the tab bar doesn't
+need it: adding it there leaves the gap twice.
 
 ## Checking it
 

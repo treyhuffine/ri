@@ -83,6 +83,11 @@ function classStrings(context) {
 }
 // A capsule drawn by hand: fully round with side padding. Labels use StatusBadge, chips ChipButton.
 const handDrawnPill = tokens => tokens.some(token => baseUtility(token) === 'rounded-full') && tokens.some(token => /^p[xlrse]-/.test(baseUtility(token)));
+// Fixed to the bottom of the screen, where an iPhone's home indicator covers what
+// doesn't make room for it. Sheets make their own (docs/safe-areas.md).
+const ownsScreenEdge = new Set(['SheetFrame', 'SheetContent']);
+const coveredByHomeIndicator = tokens => tokens.some(token => baseUtility(token) === 'fixed')
+  && tokens.some(token => /^-?(?:bottom|inset-y)-/.test(baseUtility(token)) && !token.includes('env(safe-area-inset-bottom'));
 const uiSystem = {
   rules: {
     'native-controls': {
@@ -136,6 +141,18 @@ const uiSystem = {
           const attribute = attributesOf(node).get('className');
           if (!attribute) return;
           if (handDrawnPill(strings(attribute.value).flatMap(value => value.split(/\s+/)))) context.report({ node: attribute, messageId: 'pill' });
+        } };
+      },
+    },
+
+    'screen-edges': {
+      meta: { type: 'problem', schema: [], messages: { bottom: "Fixed to the bottom of the screen, where the iPhone's home indicator covers it. Use a sheet, dialog or toast, which make room for it, or bottom-[max(1rem,env(safe-area-inset-bottom))]. See docs/safe-areas.md." } },
+      create(context) {
+        const strings = classStrings(context);
+        return { JSXOpeningElement(node) {
+          const attribute = attributesOf(node).get('className');
+          if (!attribute || ownsScreenEdge.has(nameOf(node.name))) return;
+          if (coveredByHomeIndicator(strings(attribute.value).flatMap(value => value.split(/\s+/)))) context.report({ node: attribute, messageId: 'bottom' });
         } };
       },
     },

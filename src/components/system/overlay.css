@@ -389,6 +389,9 @@
 .ri-overlay--sheet.ri-overlay-inset--none[data-side='right'] { padding-right: env(safe-area-inset-right, 0px); }
 .ri-overlay--sheet.ri-overlay-inset--none[data-side='left'] { padding-left: env(safe-area-inset-left, 0px); }
 
+/* A bottom sheet always clears the home indicator. */
+.ri-sheet--bottom { padding-bottom: max(24px, env(safe-area-inset-bottom, 0px)); }
+
 /* The board and the calendar fill the window inside a margin, below the top bar
    from the tablet up. The margin grows where the screen's hardware needs more. */
 .ri-dialog-window {
@@ -410,7 +413,6 @@
 .ri-dialog-section--panel { padding: 12px 20px; }
 .ri-dialog-header.ri-dialog-section--panel { padding-block: 16px; }
 .ri-dialog-header--close { padding-inline-end: 48px; }
-.ri-sheet--safe-area { padding-bottom: max(24px, env(safe-area-inset-bottom, 0px)); }
 .ri-menu-action--indicator { padding-inline-end: 32px; }
 .ri-menu-label[class*='ri-tone--'] { color: var(--control-ink); }
 .ri-menu-surface[data-empty] { color: var(--t3); }

@@ -312,13 +312,13 @@ function PhoneBar(browser: BrowserControls) {
         </div>
       )}
       <Sheet open={downloadsOpen} onOpenChange={setDownloadsOpen}>
-        <SheetContent side="bottom" safeArea className="max-h-[80dvh]" aria-describedby={undefined}>
+        <SheetContent side="bottom" className="max-h-[80dvh]" aria-describedby={undefined}>
           <SheetHeader><SheetTitle>Downloads</SheetTitle></SheetHeader>
           <div className="min-h-0 overflow-y-auto px-2 pb-3"><DownloadList downloads={downloads} run={run} touch /></div>
         </SheetContent>
       </Sheet>
       <Sheet open={tabsOpen} onOpenChange={setTabsOpen}>
-        <SheetContent side="bottom" safeArea className="max-h-[80dvh]" aria-describedby={undefined}>
+        <SheetContent side="bottom" className="max-h-[80dvh]" aria-describedby={undefined}>
           <SheetHeader><SheetTitle>Tabs</SheetTitle></SheetHeader>
           <div className="min-h-0 overflow-y-auto px-2 pb-3">
             {state?.tabs.map(tab => (

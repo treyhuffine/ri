@@ -30,7 +30,7 @@ export function MobileToolsSheet({
 }: Omit<ToolsListProps, 'terminal' | 'touch'> & { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="max-h-[88dvh]">
+      <SheetContent side="bottom" showCloseButton={false} padding="md" className="max-h-[88dvh]">
         <SheetTitle className="sr-only">Tools</SheetTitle>
         <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-muted-foreground/30" />
         <div className="overflow-y-auto">

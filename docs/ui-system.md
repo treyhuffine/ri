@@ -241,6 +241,11 @@ a `className` with `rounded-full` and side padding (`px-`, `pl-`, `pr-`, `ps-`,
 shape. Dots and padded circles (`p-1`) stay as they are. A count on an icon's
 corner keeps its own round drawing with an inline disable that says so.
 
+`ui-system/screen-edges` rejects a `className` that is `fixed` with a `bottom-`
+or `inset-y-` that leaves out `env(safe-area-inset-bottom)`, since an iPhone's
+home indicator would cover it. Sheets, dialogs and toasts make room for it
+themselves (`docs/safe-areas.md`).
+
 | Category | Retained native role |
 | --- | --- |
 | primitive | Installed engines and system components implementing native hosts |

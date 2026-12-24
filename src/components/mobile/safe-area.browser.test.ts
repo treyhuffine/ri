@@ -38,7 +38,7 @@ beforeAll(async () => {
         ]}/></div>
       </HomeShell>
       <Sheet open={open==='right'||open==='left'||open==='bottom'}>
-        <SheetContent side={open==='right'||open==='left'?open:'bottom'} safeArea={open==='bottom'} showCloseButton={false} aria-describedby={undefined}>
+        <SheetContent side={open==='right'||open==='left'?open:'bottom'} showCloseButton={false} aria-describedby={undefined}>
           <SheetTitle>Sheet</SheetTitle><div style={fill}/><button>Last</button>
         </SheetContent>
       </Sheet>

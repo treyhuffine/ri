@@ -161,7 +161,7 @@ export function MobileChatSwitcher({
       </div>
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="max-h-[82dvh] flex flex-col">
+        <SheetContent side="bottom" showCloseButton={false} padding="md" className="max-h-[82dvh] flex flex-col">
           <SheetTitle className="sr-only">Switch chat</SheetTitle>
           <div aria-hidden className="mx-auto mb-3 h-1 w-9 flex-shrink-0 rounded-full bg-muted-foreground/30" />
 
