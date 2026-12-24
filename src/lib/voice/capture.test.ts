@@ -4,7 +4,7 @@
  * here. voice-path.browser.test.ts runs the real ones.
  */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { canCapture, microphoneProblem, startCapture } from './capture';
+import { canCapture, loadCapture, microphoneProblem, startCapture } from './capture';
 
 class Track extends EventTarget {
   readyState: 'live' | 'ended' = 'live';
@@ -52,6 +52,7 @@ beforeEach(() => {
   heard.length = 0; onLost.mockReset(); lock.release.mockClear();
   track = new Track(); answers = true;
   ask = vi.fn(async () => mic());
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('code', { headers: { 'content-type': 'text/javascript' } })));
   vi.stubGlobal('AudioContext', function () { return (context = new Context()); });
   vi.stubGlobal('AudioWorkletNode', function () { return (node = new Node()); });
   vi.stubGlobal('navigator', { mediaDevices: { getUserMedia: ask }, wakeLock: { request: vi.fn(async () => lock) } });
@@ -62,6 +63,24 @@ it('knows a browser that can’t do it', () => {
   expect(canCapture()).toBe(true);
   vi.stubGlobal('navigator', {});
   expect(canCapture()).toBe(false);
+});
+
+it('has the audio thread’s code ready before anyone speaks, and fetches it once', async () => {
+  const from = await loadCapture();
+  expect(from).toMatch(/^blob:/);
+  vi.mocked(fetch).mockClear();
+  await start();
+  expect(context.audioWorklet.addModule).toHaveBeenCalledWith(from);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('still records when that code couldn’t be fetched ahead, and tries again next time', async () => {
+  vi.resetModules();
+  const fresh = await import('./capture');
+  vi.mocked(fetch).mockResolvedValueOnce(new Response('', { status: 502 }));
+  await fresh.startCapture({ signal: new AbortController().signal, onSound: () => {}, onLost });
+  expect(context.audioWorklet.addModule).toHaveBeenCalledWith('/voice/capture-worklet.js');
+  await expect(fresh.loadCapture()).resolves.toMatch(/^blob:/);
 });
 
 it('hands over the sound, the last of it after Stop, then lets everything go', async () => {

@@ -93,6 +93,7 @@ const PER_COPY: Record<string, string> = {
   'src/lib/trpc/transport-state.ts:memoryMode': 'browser',
   'src/lib/trpc/transport-state.ts:status': 'browser',
   'src/lib/executions/pending-launch.ts:pending': 'browser',
+  'src/lib/voice/capture.ts:code': 'browser',
   // Open: copies can each hold the ledger and queue writes to the same
   // file. Move to processState when the work-view trial settles.
   'src/lib/work/ledger.ts:memory': 'open: should be process-wide',

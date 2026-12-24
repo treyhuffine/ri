@@ -8,7 +8,7 @@ import { effectiveVoiceModel, getVoiceProvider, VOICE_MODEL_MAP } from '@/consta
 import { useUserState } from '@/hooks/use-user-state';
 import { api, apiErrorText } from '@/lib/api/client';
 import { retainActiveInput } from '@/lib/client/active-input';
-import { canCapture, microphoneProblem, startCapture, type Capture } from '@/lib/voice/capture';
+import { canCapture, loadCapture, microphoneProblem, startCapture, type Capture } from '@/lib/voice/capture';
 import { MAX_RECORDING_SECONDS } from '@/lib/voice/contract';
 import { Recording } from '@/lib/voice/recording';
 import { useQueryClient } from '@tanstack/react-query';
@@ -42,8 +42,10 @@ export interface ProviderStatus {
 }
 
 export interface UseVoiceInputReturn {
-  /** Currently recording audio */
+  /** Currently recording audio, or about to */
   isRecording: boolean;
+  /** The microphone isn't on yet: the browser may be asking whether it can be. Nothing said now is heard. */
+  isStarting: boolean;
   /**
    * Stopped and waiting for the words: from Stop (the recorder's last audio,
    * or the browser finishing recognition) until the transcript arrives,
@@ -681,6 +683,9 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
     }
   }, [stopServerTranscription, finishLive, stopWeb, cancelRecording, getStatus]);
 
+  // Small, and only once for the page.
+  useEffect(() => { if (captureMode === 'live') void loadCapture().catch(() => {}); }, [captureMode]);
+
   const prepare = useCallback(() => {
     if (captureMode !== 'live' || getStatus() !== 'idle' || Date.now() - preparedAt < PREPARE_EVERY_MS) return;
     preparedAt = Date.now();
@@ -737,12 +742,13 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
 
   return {
     isRecording,
+    isStarting: status === 'starting',
     isTranscribing,
     transcript,
     transcriptComplete,
     liveText,
     live,
-    wordsLater: !isRecording || live !== false ? null : liveText ? 'Still recording. The rest of your words come when you stop.' : 'Recording. Your words come when you stop.',
+    wordsLater: status !== 'recording' || live !== false ? null : liveText ? 'Still recording. The rest of your words come when you stop.' : 'Recording. Your words come when you stop.',
     nearLimit,
     failed,
     retryRecording,

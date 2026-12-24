@@ -20,11 +20,12 @@ vi.mock('@/lib/trpc/client', () => ({
     prepare: { mutate: async (input: { model: string }) => { live.prepared.push(input.model); } },
   } },
 }));
-const mic = vi.hoisted(() => ({ available: true, onSound: (_sound: Int16Array) => {}, onLost: () => {}, stopped: 0, cancelled: 0, refuse: null as Error | null }));
+const mic = vi.hoisted(() => ({ available: true, onSound: (_sound: Int16Array) => {}, onLost: () => {}, stopped: 0, cancelled: 0, refuse: null as Error | null, allowed: null as Promise<void> | null }));
 vi.mock('@/lib/voice/capture', async (original) => ({
   ...await original<typeof import('@/lib/voice/capture')>(),
   canCapture: () => mic.available,
   startCapture: async (options: { onSound: typeof mic.onSound; onLost: typeof mic.onLost }) => {
+    await mic.allowed;
     if (mic.refuse) throw mic.refuse;
     Object.assign(mic, options);
     return { stream: 'microphone', stop: async () => { mic.stopped++; }, cancel: () => { mic.cancelled++; } };
@@ -288,6 +289,16 @@ describe('a model in Ri', () => {
   const english = 'local/parakeet-unified-en-0.6b';
   const say = (event: unknown) => act(async () => { live.on!.onData(event); });
   beforeEach(() => { managed(english, local); });
+
+  it('doesn’t call it recording until the microphone is on', async () => {
+    const asking = deferred<void>();
+    mic.allowed = asking.promise;
+    await mount(english); await start();
+    expect(voice).toMatchObject({ isRecording: true, isStarting: true, wordsLater: null, stream: null });
+    mic.allowed = null;
+    await act(async () => { asking.resolve(); });
+    expect(voice).toMatchObject({ isRecording: true, isStarting: false, stream: 'microphone' });
+  });
 
   it('shows words as they come, then the finished text once, and never records a file', async () => {
     await mount(english);

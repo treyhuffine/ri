@@ -61,6 +61,11 @@ for three seconds (unplugged, a phone call, a locked screen) ends the
 recording and keeps what was said. A browser without AudioWorklet records
 with MediaRecorder and uploads, as Groq always does.
 
+The audio thread's code is fetched when the box appears, not when someone taps
+the microphone, so a slow connection can't cost them their first words. Until
+the microphone is on, the box says "Starting the microphone". If live words
+stop or never start, it says they come on Stop.
+
 **Transport** (`recording.ts`, `listen.ts`, `contract.ts`). Sound goes as
 tRPC mutations and words come back on a subscription, on a WebSocket of their
 own with the page's own sign-in. Sends are numbered and one at a time, so a

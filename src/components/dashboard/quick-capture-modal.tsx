@@ -313,7 +313,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                   ? <p role="status" className="flex min-w-0 flex-1 items-center gap-2 text-sm text-foreground"><Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-muted-foreground" />Transcribing…</p>
                   : voice.stream
                     ? <LiveWaveform stream={voice.stream} active height={28} barColor="currentColor" className="min-w-0 flex-1 text-foreground" />
-                    : <p role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">Listening…</p>}
+                    : <p role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">{voice.isStarting ? 'Starting the microphone…' : 'Listening…'}</p>}
                 <Tip label={voice.isTranscribing ? 'Stop transcribing and discard it' : 'Discard this recording'}>
                   <Button
                     type="button"

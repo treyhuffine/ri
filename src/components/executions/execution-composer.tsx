@@ -928,7 +928,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Voice unavailability moves to a quiet muted mic button in the toolbar so
     // it never takes permanent lines below every chat box.
     const statusLine = voice.isRecording
-      ? voice.nearLimit ? 'Recording, and it ends by itself in less than a minute' : voice.wordsLater ?? 'Recording, tap stop when you’re done'
+      ? voice.isStarting ? 'Starting the microphone…' : voice.nearLimit ? 'Recording, and it ends by itself in less than a minute' : voice.wordsLater ?? 'Recording, tap stop when you’re done'
       : voice.isTranscribing
         ? null
         : voice.error
@@ -1089,7 +1089,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   sourceChatId={sessionId ?? undefined}
                   ref={editorRef}
                   placeholder={voiceActive
-                    ? voice.live ? 'Your words appear here as you speak' : 'Your words appear here when you stop'
+                    ? voice.live === null ? 'Your words appear here' : voice.live ? 'Your words appear here as you speak' : 'Your words appear here when you stop'
                     : armedRepeat
                     ? `Write the message to send ${describeRepeat(armedRepeat).toLowerCase()}`
                     : armedAt
@@ -1182,8 +1182,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     // Browser speech has no audio of its own to draw.
                     <span role="status" className="flex items-center gap-2 text-muted-foreground">
                       <Mic size={14} className="flex-shrink-0 animate-pulse text-destructive" aria-hidden />
-                      <span className="sr-only">Listening…</span>
-                      <span aria-hidden className="hidden @min-[100px]:inline">Listening…</span>
+                      <span className="sr-only">{voice.isStarting ? 'Starting the microphone…' : 'Listening…'}</span>
+                      <span aria-hidden className="hidden @min-[100px]:inline">{voice.isStarting ? 'Starting…' : 'Listening…'}</span>
                     </span>
                   )}
                 </div>
