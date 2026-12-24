@@ -103,7 +103,7 @@ describe('a restore', () => {
     await page.locator('[data-turn-changes="one"]').getByRole('button', { name: RESTORE }).click();
     const box = dialog(page);
     await box.getByText(/4 files go back to how they were before .* including changes from 1 later turn/).waitFor();
-    for (const said of ['Put back', 'Remove', 'Bring back', "Ri can't take a Claude Code conversation back"]) expect(await box.innerText()).toContain(said);
+    for (const said of ['Put back', 'Remove', 'Bring back', "Ri can't take a conversation back in Claude Code"]) expect(await box.innerText()).toContain(said);
     // Looking changes nothing.
     expect(await asked(page, 'turnChanges.restore')).toEqual([]);
     await box.getByRole('button', { name: 'Restore 4 files' }).click();

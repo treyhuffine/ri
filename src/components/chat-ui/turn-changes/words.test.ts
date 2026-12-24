@@ -42,7 +42,7 @@ describe('what a restore says before it runs', () => {
   });
 
   it('gives the reason the conversation stays, by the harness it runs on', () => {
-    expect(conversationText(preview(), false)).toBe("The conversation stays as it is, because Ri can't take a Codex conversation back. Your next message tells the agent that files were restored.");
+    expect(conversationText(preview(), false)).toBe("The conversation stays as it is, because Ri can't take a conversation back in Codex. Your next message tells the agent that files were restored.");
     expect(conversationText(preview(), true)).not.toContain('Codex');
     expect(conversationText(preview({ conversation: { supported: true, stopsBackgroundTasks: false } }), false)).not.toContain('because');
   });
