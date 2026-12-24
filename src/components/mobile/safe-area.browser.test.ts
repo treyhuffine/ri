@@ -1,7 +1,7 @@
 /**
  * What meets a screen edge keeps clear of the iPhone's home indicator and
- * camera cutout (docs/safe-areas.md): the tab bar, side and bottom sheets, the
- * board and calendar window, toasts, and the whole page on a phone on its side.
+ * camera cutout (docs/safe-areas.md): the tab bar, side and bottom sheets,
+ * dialogs, the board and calendar window, toasts, and the whole page on a phone on its side.
  * Real components and CSS, with the insets an iPhone reports.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -23,7 +23,7 @@ beforeAll(async () => {
     import {HomePhoneBar} from './src/components/mobile/mobile-tab-bar';
     import {ChatComposer} from './src/components/chat-ui/chat-composer';
     import {Sheet,SheetContent,SheetTitle} from './src/components/system/sheet';
-    import {Dialog,DialogPortal,DialogPrimitive,DialogTitle} from './src/components/system/dialog';
+    import {Dialog,DialogContent,DialogPortal,DialogPrimitive,DialogTitle} from './src/components/system/dialog';
     import {Toaster} from './src/components/system/toast';
     const open=new URLSearchParams(location.search).get('open');
     window.notify=()=>toast('Saved',{duration:Infinity});
@@ -45,6 +45,9 @@ beforeAll(async () => {
       <Dialog open={open==='window'}><DialogPortal><DialogPrimitive.Content placement="custom" padding="none" aria-describedby={undefined} className="ri-dialog-window">
         <DialogTitle>Board</DialogTitle>
       </DialogPrimitive.Content></DialogPortal></Dialog>
+      <Dialog open={open==='dialog'}><DialogContent size="wide" aria-describedby={undefined}>
+        <DialogTitle>Schedules</DialogTitle><div style={{height:2000,flexShrink:0}}/>
+      </DialogContent></Dialog>
       <Toaster position="bottom-left"/>
     </TipProvider>);
   `, [], { css: true });
@@ -111,6 +114,21 @@ it('keeps the board and calendar window and toasts clear of it', async () => {
     await page.locator('[data-sonner-toast]').waitFor();
     await expect.poll(async () => (await edges(page, '[data-sonner-toaster]')).bottom).toBe(50);
   } finally { await page.close(); }
+});
+
+it('grows a dialog’s margins to clear the home indicator and the camera', async () => {
+  const upright = await phone(UPRIGHT, IPHONE_UPRIGHT, 'dialog');
+  try {
+    expect(await edges(upright, '[data-slot="dialog-content"]')).toEqual({ left: 16, right: 16, bottom: 34 });
+  } finally { await upright.close(); }
+  const sideways = await phone(SIDEWAYS, IPHONE_SIDEWAYS, 'dialog');
+  try {
+    expect(await edges(sideways, '[data-slot="dialog-content"]')).toEqual({ left: 62, right: 62, bottom: 21 });
+  } finally { await sideways.close(); }
+  const plain = await phone(UPRIGHT, null, 'dialog');
+  try {
+    expect(await edges(plain, '[data-slot="dialog-content"]')).toEqual({ left: 16, right: 16, bottom: 16 });
+  } finally { await plain.close(); }
 });
 
 it('keeps the page and what opens over it out from under the camera when the phone is on its side', async () => {

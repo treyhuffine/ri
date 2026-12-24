@@ -84,11 +84,15 @@ describe('strict UI system lint', () => {
     '<div className="fixed inset-x-0 bottom-0">Bar</div>',
     '<div className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-4 md:bottom-4">Card</div>',
     `<div className={cn('fixed right-0', open && 'inset-y-0')}>Panel</div>`,
+    '<div className="fixed inset-x-0 bottom-0 pb-4">Bar</div>',
+    '<div className="fixed inset-x-0 bottom-0 pt-[env(safe-area-inset-bottom)]">Bar</div>',
   ])('rejects what the home indicator would cover: %s', async jsx => {
     expect((await messages(component(jsx))).map(value => value.ruleId)).toEqual(['ui-system/screen-edges']);
   });
   it.each([
     '<div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4">Card</div>',
+    '<div className="fixed inset-x-0 bottom-0 pb-[env(safe-area-inset-bottom)]">Bar</div>',
+    '<div className="fixed inset-y-0 right-0 py-[max(1rem,env(safe-area-inset-bottom))]">Panel</div>',
     '<div className="fixed inset-0 z-50" />',
     '<div className="absolute bottom-0" />',
     '<SheetFrame className="fixed top-0 right-0 bottom-0" />',

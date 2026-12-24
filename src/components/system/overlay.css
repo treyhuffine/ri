@@ -67,11 +67,14 @@
     display: flex;
     flex-direction: column;
     gap: 24px;
-    width: calc(100% - 32px);
+    /* Centered, so the wider of the two sides sets both margins. */
+    --dialog-margin-x: max(16px, env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+    --dialog-margin-y: max(16px, env(safe-area-inset-top, 0px), env(safe-area-inset-bottom, 0px));
+    width: calc(100% - 2 * var(--dialog-margin-x));
     min-height: 0;
   }
   .ri-dialog--center {
-    max-height: calc(100dvh - 32px);
+    max-height: calc(100dvh - 2 * var(--dialog-margin-y));
     inset: 0;
     margin: auto;
     height: fit-content;
@@ -89,7 +92,7 @@
     max-width: 960px;
   }
   .ri-dialog--full {
-    max-width: calc(100% - 32px);
+    max-width: calc(100% - 2 * var(--dialog-margin-x));
   }
   .ri-dialog--page {
     inset: 0;
@@ -288,7 +291,7 @@
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);
-    max-height: calc(100dvh - 32px);
+    max-height: calc(100dvh - 2 * var(--dialog-margin-y));
   }
 }
 
