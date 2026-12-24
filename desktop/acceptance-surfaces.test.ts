@@ -4,9 +4,9 @@ import { assertSameNativeWindow, clickClosingPage, describeWindow, settledWindow
 type App = Parameters<typeof settledWindowSnapshot>[0];
 
 /** Ri's one window as CI's Linux runner reported it: a 27 px menu bar above the content. */
-const shown = (content: number, { visible = true } = {}) => ({
-  id: 1, bounds: { x: 0, y: 22, width: 1280, height: 980 }, contentBounds: { x: 0, y: 49, width: 1280, height: content },
-  visible, minimized: false, viewer: { id: 2, target: 'viewer', url: 'about:blank' }, local: [],
+const shown = (content: number, { visible = true, menuBar = true, y = 49 } = {}) => ({
+  id: 1, bounds: { x: 0, y: 22, width: 1280, height: 980 }, contentBounds: { x: 0, y, width: 1280, height: content },
+  visible, minimized: false, menuBar, viewer: { id: 2, target: 'viewer', url: 'about:blank' }, local: [],
 });
 
 /** An app whose window passes through `states`, one per look, then stays at the last. */
@@ -21,6 +21,19 @@ it('takes the baseline once the window is shown and its menu bar has taken its p
   const settled = await settledWindowSnapshot(app(shown(980, { visible: false }), shown(980), shown(980), shown(980), shown(953), shown(953)), { quietMs: 1 });
   expect(settled.contentBounds.height).toBe(953);
   expect(settled.visible).toBe(true);
+});
+
+it('waits for a menu bar that has not appeared yet, however long the window holds still without it', async () => {
+  // A computer that has just started: shown, and filled by its content, for longer than the quiet time.
+  const bare = shown(980, { y: 22 });
+  const settled = await settledWindowSnapshot(app(bare, bare, bare, bare, bare, shown(953), shown(953)), { quietMs: 1 });
+  expect(settled.contentBounds).toEqual({ x: 0, y: 49, width: 1280, height: 953 });
+  await expect(settledWindowSnapshot(app(bare), { quietMs: 1, timeoutMs: 20 })).rejects.toThrow(/never settled: .*"menuBar":true/);
+});
+
+it('takes a window with no menu bar of its own, as on a Mac, as it is', async () => {
+  const mac = shown(980, { y: 22, menuBar: false });
+  expect((await settledWindowSnapshot(app(mac), { quietMs: 1 })).contentBounds.y).toBe(22);
 });
 
 it('says what the window was doing when it never holds still', async () => {

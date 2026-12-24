@@ -27,6 +27,8 @@ export async function nativeWindowSnapshot(app: WindowSource) {
   const windows = await app.evaluate(({ BrowserWindow, WebContentsView }) => BrowserWindow.getAllWindows().map(window => ({
     id: window.id, bounds: window.getBounds(), contentBounds: window.getContentBounds(),
     visible: window.isVisible(), minimized: window.isMinimized(),
+    // Windows and Linux draw the menu bar inside the window. A Mac's is the screen's.
+    menuBar: process.platform !== 'darwin' && window.isMenuBarVisible(),
     viewer: { id: window.webContents.id, target: window.webContents.getOrCreateDevToolsTargetId(), url: window.webContents.getURL() },
     local: window.contentView.children.filter(view => view instanceof WebContentsView && view.webContents !== window.webContents)
       .map(view => {
@@ -138,19 +140,23 @@ const inside = (inner: Rect, outer: Rect) => inner.x >= outer.x && inner.y >= ou
  * that start them. Under Xvfb on Linux a snapshot taken as the first renderer
  * appeared had the content below the menu bar but still the window's full
  * height, running 27 px past its bottom edge (980 tall, then 953), so the
- * window matched nothing it later became. A laid-out window's content lies
- * inside its frame, and it stays where it is for `quietMs` while shown.
+ * window matched nothing it later became. On a computer that has just started,
+ * the bar can take longer than `quietMs` to appear at all, with the content
+ * filling the window until it does. A laid-out window's content lies inside its
+ * frame and below its menu bar, and it stays where it is for `quietMs` while
+ * shown.
  */
 export async function settledWindowSnapshot(app: WindowSource, { quietMs = 500, timeoutMs = 30_000 } = {}): Promise<NativeWindowState> {
   const deadline = Date.now() + timeoutMs;
-  const ready = (state: NativeWindowState) => state.visible && !state.minimized && inside(state.contentBounds, state.bounds);
+  const ready = (state: NativeWindowState) => state.visible && !state.minimized && inside(state.contentBounds, state.bounds)
+    && (!state.menuBar || state.contentBounds.y > state.bounds.y);
   let last = await nativeWindowSnapshot(app);
   for (;;) {
     await pause(quietMs);
     const next = await nativeWindowSnapshot(app);
     if (ready(last) && ready(next) && isDeepStrictEqual(geometry(next), geometry(last))) return next;
     if (Date.now() >= deadline) {
-      throw new Error(`Ri's window never settled: ${JSON.stringify({ visible: next.visible, minimized: next.minimized, bounds: next.bounds, contentBounds: next.contentBounds })}`);
+      throw new Error(`Ri's window never settled: ${JSON.stringify({ visible: next.visible, minimized: next.minimized, menuBar: next.menuBar, bounds: next.bounds, contentBounds: next.contentBounds })}`);
     }
     last = next;
   }

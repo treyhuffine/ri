@@ -39,7 +39,9 @@ export function typeScriptConfigPath(outputDir: string, root = process.cwd()): s
 const nextConfig: NextConfig = {
   // Each build checks its own generated routes. Sharing one tsconfig lets
   // Next append every output folder, including stale routes from other builds.
-  typescript: { tsconfigPath: typeScriptConfigPath(distDir) },
+  // The desktop check's package build skips the types, since `pnpm ts` checks them beside it.
+  // On a Mac with too little memory for them, this pass took 28 of its 53 minutes.
+  typescript: { tsconfigPath: typeScriptConfigPath(distDir), ignoreBuildErrors: process.env.RI_SKIP_BUILD_TYPES === "1" },
   // Match the bounded multipart reader so attachments and app archives can
   // reach their handlers without the proxy truncating them at its 10 MiB default.
   experimental: { proxyClientMaxBodySize: 51 * 1024 * 1024 },

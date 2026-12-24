@@ -1,0 +1,41 @@
+name: Retry a desktop run that got no Mac
+# GitHub gives up on a job after about 15 minutes when it has no computer free,
+# and cancels it. That took a Mac from 3 of 14 nightly runs in December 2026,
+# and every job that needed that Mac's build with it. This asks again, up to
+# three times, and only for that reason: a run whose tests failed stays as it
+# is, and so does one someone cancelled, which ends as "cancelled" and not
+# "failure". Releases run the same jobs under their own name, so nothing here
+# ever repeats one.
+on:
+  workflow_run:
+    workflows: [Desktop and headless runtime]
+    types: [completed]
+permissions:
+  # To start the jobs again, and to read why GitHub ended them. This runs main's
+  # copy of this file and checks nothing out.
+  actions: write
+  checks: read
+jobs:
+  retry:
+    name: Ask for a Mac again
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Start the run's unfinished jobs again if GitHub had no computer for one
+        shell: bash
+        run: |
+          jobs=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | .id')
+          for job in $jobs; do
+            reason=$(gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message')
+            if [[ $reason == *"not acquired by Runner"* ]]; then
+              echo "GitHub had no computer for job $job. Starting the unfinished jobs again."
+              gh run rerun "$RUN" --failed
+              exit 0
+            fi
+          done
+          echo "Every job got a computer, so there is nothing to ask for again."

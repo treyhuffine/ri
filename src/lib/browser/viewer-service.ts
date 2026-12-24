@@ -444,7 +444,8 @@ function listen(room: Room, page: Page): void {
     }
     if (!room.state?.playing) publish(room);
   };
-  void within(listenToPage(page, randomUUID(), heard, () => { room.sounds.delete(page); }), 8_000).then(sound => {
+  // No time limit: on a busy computer it starts late, and nothing waits for it.
+  void listenToPage(page, randomUUID(), heard, () => { room.sounds.delete(page); }).then(sound => {
     if (room.closed || room.sounds.get(page) !== pending) return sound.stop();
     room.sounds.set(page, sound);
   }, () => { if (room.sounds.get(page) === pending) room.sounds.set(page, null); });

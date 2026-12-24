@@ -300,7 +300,8 @@ it.each(['manual', 'desktop', 'chat'])('does not let a delayed signed-out poll u
     await page.getByRole('button', { name: 'Close', exact: true }).click();
   }
   await expect.poll(() => page.locator('[data-chat-auth]').textContent()).toBe('connected');
-  expect(await page.getByRole('button', { name: /^Sign in required/ }).count()).toBe(0);
+  // The chat and the warning hear of it one after the other, not in the same paint.
+  await expect.poll(() => page.getByRole('button', { name: /^Sign in required/ }).count()).toBe(0);
   await page.evaluate('authFixture.hold=false;authFixture.pending.splice(0).forEach(resolve=>resolve())');
   await page.clock.runFor(100);
   expect(await page.locator('[data-chat-auth]').textContent()).toBe('connected');

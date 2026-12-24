@@ -1,14 +1,23 @@
 name: Desktop and headless runtime
-# The full run: the packaged app on all four platforms, with its walkthroughs.
-# It takes two to five hours, and most of its failures come from slow runners,
-# so pull requests wait on the quick checks in checks.yml instead. This runs
-# nightly on main, and by hand on any branch (Actions > Desktop and headless
-# runtime > Run workflow, or `gh workflow run desktop.yml --ref <branch>`).
+# The full run: every test, and the packaged app on all four platforms with its
+# walkthroughs. The Macs take over an hour and most failures come from slow
+# runners, so nothing merges on it: pull requests wait on the quick checks in
+# checks.yml instead. This runs nightly on main, and by hand on any branch
+# (Actions > Desktop and headless runtime > Run workflow, or `gh workflow run
+# desktop.yml --ref <branch>`, with `-f only=linux` for some of the computers).
+# After a failure, `gh run rerun <id> --failed` repeats only the jobs that
+# failed. When GitHub had no Mac for one, desktop-retry.yml does that itself.
 # The release workflow calls this same suite and waits for it before publishing
 # (docs/publishing.md).
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      only:
+        description: Which computers to run on
+        type: choice
+        options: [all, darwin, linux, darwin-arm64, darwin-x64, linux-x64, linux-arm64]
+        default: all
   schedule:
     - cron: '23 7 * * *'
 permissions:
@@ -25,18 +34,11 @@ jobs:
         # `speech` is whether the package includes the optional local speech
         # helper, and `no_speech` says why not where it doesn't. Ri offers the
         # other providers there (docs/desktop.md).
-        # `timeout` is the job's budget in minutes. The macOS runners take two
-        # to three times as long for the same steps (pnpm test took 27 minutes
-        # on Apple chips, 31 on Intel and 12 to 14 on Linux), and the Intel Mac
-        # spends about 8 minutes staging the runtime for each lifecycle smoke.
-        # Intel reached the OS supervision step after 75 minutes, with the
-        # packaged-app steps still to come. The Apple-chip runner has 7 GB of
-        # memory and the package build peaks at about 12 GB, so it swaps:
-        # building the package took 69 minutes in one run and 112 in the next
-        # (19 compiling, 74 in Next's TypeScript pass), against 12 on Intel.
-        # That run used all of 150 minutes before the packaged-app steps began.
-        # Intel finished the recovery smoke 134 minutes in, with ten packaged-app
-        # steps still to come. `smoke_minutes` limits each packaged-app step and
+        # `timeout` is each job's budget in minutes, and each platform has four
+        # jobs (desktop-target.yml). On Intel, the slowest, the tests take about
+        # 80 minutes, the build 30 and each half of the packaged-app steps 45
+        # to 50. The Apple-chip runner has 7 GB of memory, so building there
+        # swaps. `smoke_minutes` limits each packaged-app step and
         # `smokes_minutes` the step that runs three. A packaged first start that
         # copied the release took about 4 minutes on Apple chips and up to 14 on
         # Intel, against under a minute on Linux. One that finds it already
@@ -47,7 +49,7 @@ jobs:
             arch: arm64
             package: release/desktop/mac-arm64/Ri.app
             speech: true
-            timeout: 300
+            timeout: 150
             smoke_minutes: 40
             smokes_minutes: 60
           - os: macos-15-intel
@@ -56,7 +58,7 @@ jobs:
             package: release/desktop/mac/Ri.app
             speech: false
             no_speech: The speech helper's engine (onnxruntime) has no build for Intel Macs.
-            timeout: 300
+            timeout: 150
             smoke_minutes: 40
             smokes_minutes: 60
           - os: ubuntu-24.04
@@ -77,328 +79,16 @@ jobs:
             timeout: 90
             smoke_minutes: 15
             smokes_minutes: 30
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ matrix.timeout }}
-    env:
-      MACOSX_DEPLOYMENT_TARGET: '13.5'
-      # Every smoke starts new Homes, and each would download the 210 MB search
-      # model. The search smoke below runs it once, from a cache.
-      RI_SEARCH_MODEL_DOWNLOAD: 'off'
-    steps:
-      - uses: actions/checkout@v4
-      # pnpm 11 and newer install through pnpm/setup. Node and the store cache
-      # stay with setup-node, and the install runs below once the tools are in.
-      - uses: pnpm/setup@v3
-        with:
-          install: false
-          node-version-file: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '26.5.0'
-          cache: pnpm
-      - name: Verify the native target
-        env:
-          EXPECTED_PLATFORM: ${{ matrix.platform }}
-          EXPECTED_ARCH: ${{ matrix.arch }}
-        run: node -e 'const assert = require("node:assert/strict"); assert.equal(process.platform, process.env.EXPECTED_PLATFORM); assert.equal(process.arch, process.env.EXPECTED_ARCH); console.info(process.platform, process.arch, process.versions.node)'
-      - name: Install the pinned speech build tool
-        if: matrix.speech
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
-        with:
-          version: '0.10.3'
-          enable-cache: false
-      - name: Install Linux native window dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y xvfb xauth openbox libgtk-3-0 libnss3 libasound2t64
-      - run: pnpm install --frozen-lockfile
-      # The browser tests, and the phone web app smoke below, drive a real
-      # Chromium through playwright-core, and the composer's touch and menu
-      # tests WebKit too. The builds are cached for each OS, architecture and
-      # playwright-core version. Linux also needs their system libraries,
-      # which aren't cached.
-      - name: Find the test browsers' version
-        id: playwright
-        run: echo "version=$(pnpm exec playwright-core --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-      - name: Restore the test browsers
-        id: browser_cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.os == 'macOS' && '~/Library/Caches/ms-playwright' || '~/.cache/ms-playwright' }}
-          key: playwright-chromium-webkit-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
-      - name: Install the test browsers
-        if: steps.browser_cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright-core install chromium webkit
-      - name: Install the test browsers' system libraries
-        if: runner.os == 'Linux'
-        run: pnpm exec playwright-core install-deps chromium webkit
-      # Several tests run the app frame in Chromium's sandbox, as Ri does.
-      # Ubuntu 24.04 keeps unprivileged user namespaces, which that sandbox
-      # needs, behind AppArmor. This disposable runner allows them.
-      - name: Let the test Chromium use its sandbox
-        if: runner.os == 'Linux'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      - name: Point the browser tests at the test Chromium
-        run: node -e 'const fs = require("node:fs"); const file = require("playwright-core").chromium.executablePath(); if (!fs.existsSync(file)) throw new Error(`No test Chromium at ${file}`); fs.appendFileSync(process.env.GITHUB_ENV, `RI_REVIEW_CHROMIUM=${file}\n`)'
-      - run: pnpm ts
-        # The full app type graph exceeds Node's 2 GiB default on macOS runners.
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-      # Checks runs this suite on every pull request. Here the runners are two to three times
-      # slower, and each run timed out a different browser test (a 5 s wait, a 30 s test) on a
-      # different platform, which skipped every desktop step after it. A real failure fails all
-      # three tries.
-      # Intel's browser fixtures share limited CPU and memory. Keep every test,
-      # with two file workers so cold compilation does not crowd out interactions.
-      # Opening one page can take 7 seconds there, so a test that opens four needs more than the
-      # usual 30 seconds.
-      - run: pnpm test --retry=2 ${{ matrix.platform == 'darwin' && '--testTimeout=90000' || '' }} ${{ matrix.platform == 'darwin' && matrix.arch == 'x64' && '--maxWorkers=2' || '' }}
-      # The desktop suite's browser tests have the same short waits (a 5 s notification test timed
-      # out on the Intel Mac runner).
-      - run: pnpm desktop:test --retry=2
-      - name: Save local-page render checks
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ri-local-pages-${{ matrix.platform }}-${{ matrix.arch }}
-          path: ${{ runner.temp }}/ri-native-system/*.png
-          if-no-files-found: ignore
-          retention-days: 14
-      - run: pnpm --filter @integrations/engine test
-      # Includes a frozen helper for each native target, but never downloads a
-      # model or starts speech inference without the user's installation choice.
-      - name: Build the speech helper
-        if: matrix.speech
-        run: pnpm speech:build
-      - name: Leave the speech helper out of this package
-        if: ${{ !matrix.speech }}
-        env:
-          NO_SPEECH: ${{ matrix.no_speech }}
-        run: echo "::notice title=No local speech on ${{ matrix.platform }}/${{ matrix.arch }}::$NO_SPEECH So this package ships without it. Ri says so in Settings and transcribes with its other providers (docs/desktop.md)."
-      - name: Verify audio decoding boundaries
-        if: matrix.speech
-        run: .electron-demo/speech-build/venv/bin/python -m unittest discover -s desktop/speech -p 'test_*.py'
-      - name: Prepare verified speech sources and native inventory
-        id: speech_materials
-        if: matrix.speech
-        run: |
-          mkdir -p release/qualification
-          .electron-demo/speech-build/venv/bin/python desktop/speech/release_materials.py fetch
-          .electron-demo/speech-build/venv/bin/python desktop/speech/release_materials.py bundle --output release/ri-speech-sources.tar.gz
-          .electron-demo/speech-build/venv/bin/python desktop/speech/release_materials.py verify-bundle release/ri-speech-sources.tar.gz > release/qualification/speech-sources.json
-          .electron-demo/speech-build/venv/bin/python desktop/speech/native_inventory.py release/speech-helper --verify > release/qualification/speech-native-inventory.json
-      - name: Build the unsigned native package
-        env:
-          NODE_OPTIONS: --max-old-space-size=4096
-          RI_BUILD_MEMORY_LIMIT_GB: '16'
-        run: |
-          mkdir -p release/qualification
-          pnpm desktop:package ${{ matrix.speech && '--with-speech' || '' }}
-      - name: Select the packaged application
-        run: |
-          echo "RI_DESKTOP_PACKAGE=${{ matrix.package }}" >> "$GITHUB_ENV"
-          node -e 'const fs = require("node:fs"); const pkg = require("./package.json"); fs.appendFileSync(process.env.GITHUB_ENV, `RI_RUNTIME_PACKAGE=release/ri-runtime-${pkg.version}-${process.platform}-${process.arch}\n`)'
-      # Search by meaning's engine is native (onnxruntime). Run every local model
-      # through the package's own Node and engine build on every target. The
-      # Intel Mac has no build, and the smoke checks packaging kept none there.
-      - name: Cache the search models
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/ri-search-models
-          key: search-models-${{ hashFiles('src/lib/embeddings/local/model.ts') }}
-      - name: Qualify search by meaning in the package
-        env:
-          RI_SEARCH_MODEL_FIXTURE: ${{ runner.temp }}/ri-search-models
-        run: pnpm exec tsx desktop/search-smoke.ts "$RI_RUNTIME_PACKAGE"
-      - name: Qualify headless lifecycle and crash cleanup without OS installation
-        run: pnpm exec tsx desktop/service-lifecycle-smoke.ts "$RI_RUNTIME_PACKAGE" --report release/qualification/service-direct.json
-      - name: Prepare the disposable Linux account's user service manager
-        if: runner.os == 'Linux'
-        run: |
-          test "$GITHUB_ACTIONS" = true
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          account_uid=$(id -u)
-          sudo loginctl enable-linger "$USER"
-          sudo systemctl start "user@${account_uid}.service"
-          echo "XDG_RUNTIME_DIR=/run/user/${account_uid}" >> "$GITHUB_ENV"
-          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/${account_uid}/bus" >> "$GITHUB_ENV"
-      - name: Qualify real login supervision on the disposable CI account
-        id: os_supervision
-        # This exact opt-in is required in addition to hosted-runner identity.
-        # The harness refuses self-hosted CI and never installs OS jobs locally.
-        env:
-          RI_SERVICE_SMOKE_SUPERVISOR: install-test-job-on-disposable-github-hosted-account
-        run: pnpm exec tsx desktop/service-lifecycle-smoke.ts "$RI_RUNTIME_PACKAGE" --os-supervisor --report release/qualification/service-native.json
-      # launchd and systemd both write the controller's output to the fixture's
-      # service.log, which a failed run keeps and the upload below collects.
-      # systemd's own lines about the unit (starts, exits, restart limits) are
-      # in the journal. `--user-unit` matches the caller's own units, so it runs
-      # as this account: under sudo it looked for root's and found nothing.
-      - name: Save the test login job's journal
-        if: failure() && steps.os_supervision.outcome == 'failure' && runner.os == 'Linux'
-        run: |
-          {
-            echo "== The test unit's journal, read as $USER"
-            journalctl --user --no-pager -o short-precise --user-unit 'app.ri.service.*' 2>&1
-            echo "== Everything $USER's processes logged in the last hour, read as root"
-            sudo journalctl --no-pager -o short-precise _UID="$(id -u)" --since '1 hour ago' -n 5000 2>&1
-          } > "$RUNNER_TEMP/ri-service-journal.log" || true
-      - name: Exercise packaged macOS recovery
-        if: runner.os == 'macOS'
-        run: pnpm exec tsx desktop/recovery-smoke.ts
-      - name: Exercise Linux recovery in a virtual display
-        if: runner.os == 'Linux'
-        run: xvfb-run --auto-servernum pnpm exec tsx desktop/recovery-smoke.ts
-      # Every packaged acceptance Home below shares one install root, where this
-      # stages the release once. Each first start then finds it in the store, as
-      # a later Home on one computer does, instead of copying it again. The
-      # recovery smoke above keeps its own root, so it checks a first start
-      # from nothing.
-      - name: Stage the packaged release once for the acceptance Homes
-        timeout-minutes: ${{ matrix.smoke_minutes }}
-        run: |
-          root="$RUNNER_TEMP/ri-acceptance-install"
-          echo "RI_ACCEPTANCE_INSTALL_ROOT=$root" >> "$GITHUB_ENV"
-          RI_ACCEPTANCE_INSTALL_ROOT="$root" pnpm exec tsx desktop/stage-acceptance-release.ts
-      - name: Exercise Home selection and connected-device companion lifecycle
-        timeout-minutes: ${{ matrix.smoke_minutes }}
-        env:
-          TMPDIR: ${{ runner.temp }}/ri-acceptance
-        run: |
-          mkdir -p "$TMPDIR"
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run --auto-servernum pnpm desktop:companion-smoke
-            xvfb-run --auto-servernum pnpm desktop:version-smoke
-          else
-            pnpm desktop:companion-smoke
-            pnpm desktop:version-smoke
-          fi
-      - name: Exercise packaged shortcuts, editor navigation and downloads
-        timeout-minutes: ${{ matrix.smoke_minutes }}
-        env:
-          TMPDIR: ${{ runner.temp }}/ri-acceptance
-        run: |
-          mkdir -p "$TMPDIR"
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run --auto-servernum pnpm exec tsx desktop/interaction-smoke.ts
-          else
-            pnpm exec tsx desktop/interaction-smoke.ts
-          fi
-      - name: Exercise packaged endurance and recovery over three bounded cycles
-        timeout-minutes: ${{ matrix.smoke_minutes }}
-        env:
-          TMPDIR: ${{ runner.temp }}/ri-acceptance
-          RI_DESKTOP_ENDURANCE_CYCLES: '3'
-        run: |
-          mkdir -p "$TMPDIR"
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run --auto-servernum pnpm exec tsx desktop/endurance-smoke.ts
-          else
-            pnpm exec tsx desktop/endurance-smoke.ts
-          fi
-      - name: Exercise native and remote browser OAuth on the shared service
-        timeout-minutes: ${{ matrix.smoke_minutes }}
-        env:
-          TMPDIR: ${{ runner.temp }}/ri-acceptance
-        run: |
-          mkdir -p "$TMPDIR"
-          if [ "$RUNNER_OS" = Linux ]; then
-            # A real window manager makes minimize/restore observable under Xvfb.
-            xvfb-run --auto-servernum sh -ec '
-              openbox --sm-disable >/dev/null 2>&1 &
-              manager_pid=$!
-              trap "kill $manager_pid 2>/dev/null || true" EXIT
-              pnpm exec tsx desktop/oauth-smoke.ts
-            '
-          else
-            pnpm exec tsx desktop/oauth-smoke.ts
-          fi
-      - name: Exercise packaged notification routing with mocked OS presentation
-        timeout-minutes: ${{ matrix.smoke_minutes }}
-        env:
-          TMPDIR: ${{ runner.temp }}/ri-acceptance
-        run: |
-          mkdir -p "$TMPDIR"
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run --auto-servernum pnpm exec tsx desktop/notifications-smoke.ts
-          else
-            pnpm exec tsx desktop/notifications-smoke.ts
-          fi
-      - name: Exercise menu bar, global capture, login controls and availability
-        timeout-minutes: ${{ matrix.smokes_minutes }}
-        env:
-          TMPDIR: ${{ runner.temp }}/ri-acceptance
-        run: |
-          mkdir -p "$TMPDIR"
-          if [ "$RUNNER_OS" = Linux ]; then
-            # Xvfb supplies a display, while minimization needs a window manager.
-            xvfb-run --auto-servernum sh -ec '
-              openbox --sm-disable >/dev/null 2>&1 &
-              manager_pid=$!
-              trap "kill $manager_pid 2>/dev/null || true" EXIT
-              pnpm exec tsx desktop/background-smoke.ts
-              pnpm exec tsx desktop/native-features-smoke.ts
-              pnpm exec tsx desktop/capture-smoke.ts
-            '
-          else
-            pnpm exec tsx desktop/background-smoke.ts
-            pnpm exec tsx desktop/native-features-smoke.ts
-            pnpm exec tsx desktop/capture-smoke.ts
-          fi
-      - run: pnpm exec tsx desktop/update-smoke.ts "$RI_RUNTIME_PACKAGE"
-      - name: Exercise phone manifest and private-cache boundaries
-        run: pnpm exec tsx scripts/smoke-phone-web-app.ts
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ri-qualification-${{ matrix.platform }}-${{ matrix.arch }}
-          # Upload small reports and screenshots, not runtime copies or private
-          # fixture homes. Failed cleanup must not publish helper binaries. The
-          # service logs exist only when a lifecycle smoke failed, which keeps
-          # its disposable fixture for diagnosis. The fixture has no credentials.
-          path: |
-            release/qualification/*.json
-            ${{ runner.temp }}/ri-service-lifecycle-*/work/service.log
-            ${{ runner.temp }}/ri-service-lifecycle-*/work/service.log.previous
-            ${{ runner.temp }}/ri-service-journal.log
-            ${{ runner.temp }}/ri-acceptance/ri-version-smoke-*/report.json
-            ${{ runner.temp }}/ri-acceptance/ri-version-smoke-*/*.png
-            ${{ runner.temp }}/ri-acceptance/ri-companion-home-*/companion-report.json
-            ${{ runner.temp }}/ri-acceptance/ri-companion-home-*/*.png
-            ${{ runner.temp }}/ri-acceptance/ri-companion-worker-*/*.png
-            ${{ runner.temp }}/ri-acceptance/ri-interaction-smoke-*/report.json
-            ${{ runner.temp }}/ri-acceptance/ri-interaction-smoke-*/*.png
-            ${{ runner.temp }}/ri-acceptance/ri-oauth-smoke-*/report.json
-            ${{ runner.temp }}/ri-acceptance/ri-oauth-smoke-*/*.png
-            ${{ runner.temp }}/ri-acceptance/ri-endurance-smoke-*/report.json
-            ${{ runner.temp }}/ri-acceptance/ri-endurance-smoke-*/*.png
-            ${{ runner.temp }}/ri-acceptance/ri-notifications-smoke-*/report.json
-            ${{ runner.temp }}/ri-acceptance/ri-notifications-smoke-*/*.png
-            ${{ runner.temp }}/ri-acceptance/ri-background-smoke-*/report.json
-            ${{ runner.temp }}/ri-acceptance/ri-background-smoke-*/*.png
-            ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/report.json
-            ${{ runner.temp }}/ri-acceptance/ri-native-features-smoke-*/*.png
-            ${{ runner.temp }}/ri-acceptance/ri-capture-smoke-*/report.json
-            ${{ runner.temp }}/ri-acceptance/ri-capture-smoke-*/*.png
-          if-no-files-found: ignore
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        # Source/notice evidence only, never executable helper or app binaries.
-        # A separate publisher must review the final signed helper and pass
-        # release_materials.py verify-release with artifact-bound approval.
-        # A repository flag is not approval of these particular binary bytes.
-        if: ${{ !cancelled() && steps.speech_materials.outcome == 'success' }}
-        with:
-          name: ri-speech-source-evidence-${{ matrix.platform }}-${{ matrix.arch }}
-          path: |
-            release/ri-speech-sources.tar.gz
-            release/ri-speech-sources.tar.gz.sha256
-            release/speech-helper/native-inventory.json
-            release/speech-helper/build.json
-            desktop/speech/source-catalog.json
-            desktop/speech/NOTICES.md
-            desktop/speech/licenses/**
-          retention-days: 7
-      # Signing/notarization and public upload are separate publisher operations.
-      # This workflow never publishes an unsigned build as an eligible release.
+    uses: ./.github/workflows/desktop-target.yml
+    with:
+      # Every computer, except when a run by hand picked some.
+      wanted: ${{ !inputs.only || inputs.only == 'all' || startsWith(format('{0}-{1}', matrix.platform, matrix.arch), inputs.only) }}
+      os: ${{ matrix.os }}
+      platform: ${{ matrix.platform }}
+      arch: ${{ matrix.arch }}
+      package: ${{ matrix.package }}
+      speech: ${{ matrix.speech }}
+      no_speech: ${{ matrix.no_speech }}
+      timeout: ${{ matrix.timeout }}
+      smoke_minutes: ${{ matrix.smoke_minutes }}
+      smokes_minutes: ${{ matrix.smokes_minutes }}
