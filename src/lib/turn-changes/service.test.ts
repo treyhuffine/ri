@@ -278,6 +278,57 @@ describe('restoring to before a turn', () => {
     await close(other.session.id);
   }, 60_000);
 
+  it('doesn\'t take what a chat did before another one started for the other one\'s work', async () => {
+    const other = q.createExecutionWithChat({ workspaceId: q.getExecution(executionId)!.workspaceId!, harness: 'claude', label: 'Other' });
+    q.updateExecution(other.execution.id, { worktreePath: folder });
+    const [edited, joined] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    fake.onTurn(async (turn) => {
+      if (turn.message.includes('OTHER')) fs.writeFileSync(at('theirs.txt'), 'by the other\n');
+      else {
+        fs.writeFileSync(at('a.txt'), 'by this chat\n');
+        edited.resolve();
+        await joined.promise;
+      }
+      await turn.say('Done.');
+    });
+    const mine = say('go');
+    await edited.promise;
+    const { dispatch, close } = await import('@/lib/executor/adapter');
+    const event = q.insertChatEvent({ sessionId: other.session.id, role: 'user', source: 'user', content: 'OTHER' })!;
+    await dispatch(other.session.id, 'OTHER', { sourceEventId: event.id, actor: { source: 'human' } });
+    const store = await import('./queries');
+    await until(() => store.latestTurnChanges(other.session.id, 1)[0]?.report.state === 'closed', 'the other turn to settle');
+    joined.resolve();
+    const { turnId } = await mine;
+    // Both within seconds. The other one's first picture already had this chat's edit in it.
+    const { plan } = await api.preview({ sessionId: chat, aim: { turnId } });
+    expect(plan.roots[0]!.files.map((file) => file.path)).toEqual(['a.txt']);
+    expect(plan.roots[0]!.conflicts.map((file) => [file.path, file.reason])).toEqual([['theirs.txt', 'other_chat']]);
+    await close(other.session.id);
+  }, 60_000);
+
+  it('restores a linked folder only while agents may still change it', async () => {
+    const linked = path.join(base, 'notes');
+    fs.mkdirSync(linked);
+    const ref = q.createReferenceFolder({ workspaceId: q.getExecution(executionId)!.workspaceId!, alias: 'notes', path: linked });
+    const { turnId } = await say('echo changed > a.txt; echo new > ../notes/new.md');
+    const look = async () => (await api.preview({ sessionId: chat, aim: { turnId } })).plan.roots.map((root) => [root.label, root.problem, root.fileCount]);
+    expect(await look()).toEqual([[null, null, 1], ['notes', null, 1]]);
+    q.updateReferenceFolder(ref.id, { readOnly: true });
+    expect(await look()).toEqual([[null, null, 1], ['notes', 'not_linked', 0]]);
+  }, 60_000);
+
+  it('tells the harness about a restore that was still going when the message was sent', async () => {
+    const { turnId } = await say('echo changed > a.txt');
+    const preview = await api.preview({ sessionId: chat, aim: { turnId } });
+    const { reservationOver } = await import('@/lib/turn-snapshots/reservations');
+    const restoring = go(preview, { turnId });
+    await until(() => reservationOver([folder]), 'the restore to begin');
+    await say('true');
+    expect(await restoring).toMatchObject({ ok: true, files: { state: 'done' } });
+    expect(fake.latest().received.at(-1)).toContain('put 1 file back');
+  }, 60_000);
+
   it('is one restore when it is asked for again before it ends', async () => {
     const { turnId } = await say('echo changed > a.txt');
     const preview = await api.preview({ sessionId: chat, aim: { turnId } });

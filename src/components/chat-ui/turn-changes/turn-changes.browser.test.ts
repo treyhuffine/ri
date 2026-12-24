@@ -132,6 +132,19 @@ describe('a restore', () => {
     await page.close();
   });
 
+  it('can show every file it would touch, however many', async () => {
+    const page = await open('many');
+    await page.locator('[data-turn-changes="one"]').getByRole('button', { name: RESTORE }).click();
+    await dialog(page).getByRole('button', { name: 'Restore 501 files' }).waitFor();
+    const last = dialog(page).getByText('part-501.ts');
+    expect(await last.count()).toBe(0);
+    await dialog(page).getByRole('button', { name: 'Show 200 more of 301' }).click();
+    await dialog(page).getByRole('button', { name: 'Show 101 more of 101' }).click();
+    await last.waitFor();
+    expect(await dialog(page).getByRole('button', { name: /^Show \d+ more/ }).count()).toBe(0);
+    await page.close();
+  });
+
   it('cannot start while something else is working there', async () => {
     const page = await open('busy');
     await page.locator('[data-turn-changes="one"]').getByRole('button', { name: RESTORE }).click();

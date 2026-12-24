@@ -14,11 +14,11 @@ import path from 'node:path';
 import { processState } from '@/lib/process-state';
 import { markStuck, release, reserve } from './reservations';
 import { _forgetUnsaved, allJournals, forgetJournal, readJournal, saveIfPossible, saveJournal, saveTheRest, type Entry, type Journal, type JournalRoot } from './restore-journal';
-import { buildPlan, foldersOf, requestPaths, sameState } from './restore-plan';
+import { buildPlan, dropPictures, foldersOf, requestPaths, sameState, type WorkingRoot } from './restore-plan';
 import { SHOWN_FILES, type RestoreAnswer, type RestorePlan, type RestoreRequest, type RestoreResult, type RestoreStep } from './restore-types';
 import { KEEP_MS } from './retention';
 import { canonicalPath } from './roots';
-import { captureUnit, fileOnDisk, filesIn, foldersIn, readBlob, type FileState } from './store';
+import { captureUnit, fileOnDisk, filesIn, foldersIn, openBlobs, type BlobReader, type FileState } from './store';
 import { settleTurnsOver, writersOver } from './writers';
 
 const running = processState('turn-snapshots.restores', () => new Map<string, Promise<unknown>>());
@@ -35,10 +35,15 @@ function once<T>(id: string, work: () => Promise<T>): Promise<T> {
 // ─── Asking ───────────────────────────────────────────────────
 
 export async function planRestore(request: RestoreRequest): Promise<RestorePlan> {
-  const paths = requestPaths(request);
-  await settleTurnsOver(paths);
-  const { plan } = await buildPlan(request, writersOver(paths, request.id));
-  return plan;
+  await settleTurnsOver(requestPaths(request));
+  return (await look(request)).plan;
+}
+
+/** The plan as things stand. What it showed stays readable, and its pictures don't outlive it. */
+async function look(request: RestoreRequest) {
+  const made = await buildPlan(request, (paths) => writersOver(paths, request.id), { picture: 'preview' });
+  await dropPictures(request.id, made.roots, 'preview');
+  return made;
 }
 
 export async function restoreStatus(id: string): Promise<RestoreResult | null> {
@@ -54,18 +59,22 @@ export function applyRestore(request: RestoreRequest, planHash: string, acceptPa
     const earlier = readJournal(request.id);
     // Asked again after an answer was lost: the first one stands.
     if (earlier) return { ok: true, result: resultOf(earlier) };
-    const paths = requestPaths(request);
-    await settleTurnsOver(paths);
-    // Looking and reserving are one tick, so no turn starts in between.
+    await settleTurnsOver(requestPaths(request));
+    const { plan: seen, paths } = await look(request);
+    // Looking for writers and reserving are one tick, so no turn starts in between.
     const blockers = writersOver(paths, request.id);
-    if (blockers.length > 0) return { ok: false, refused: 'blocked', plan: (await buildPlan(request, blockers)).plan };
+    if (blockers.length > 0) return { ok: false, refused: 'blocked', plan: { ...seen, blockers, status: 'blocked' } };
+    if (seen.hash !== planHash) return { ok: false, refused: 'stale', plan: seen };
+    if (seen.status === 'nothing' || seen.status === 'blocked') return { ok: false, refused: seen.status, plan: seen };
+    if (seen.status === 'partial' && !acceptPartial) return { ok: false, refused: 'needs_choice', plan: seen };
     reserve(request.id, paths);
     let journal: Journal | null = null;
+    let pictured: WorkingRoot[] = [];
     try {
-      const { plan, roots } = await buildPlan(request, [], { durable: true });
+      // Again, now that nobody else can start here. It's what the folders can go back to.
+      const { plan, roots } = await buildPlan(request, () => [], { picture: 'before' });
+      pictured = roots;
       if (plan.hash !== planHash) return { ok: false, refused: 'stale', plan };
-      if (plan.status === 'nothing' || plan.status === 'blocked') return { ok: false, refused: plan.status, plan };
-      if (plan.status === 'partial' && !acceptPartial) return { ok: false, refused: 'needs_choice', plan };
       journal = {
         v: 1, id: request.id, chatSessionId: request.chatSessionId, startedAt: new Date().toISOString(), state: 'applying', problem: null, started: null, files: [],
         roots: roots.flatMap((root) => (root.problem || root.entries.length === 0 ? [] : [{
@@ -74,14 +83,17 @@ export function applyRestore(request: RestoreRequest, planHash: string, acceptPa
       };
       // Everything to be written, and everything that may have to be written
       // back, is read once first. A damaged copy stops it here.
-      for (const root of journal.roots) for (const entry of root.entries) {
-        for (const state of [entry.to, entry.from]) if (state) await readBlob(root.unit.store, state.id);
-      }
+      for (const root of journal.roots) await withBlobs(root, async (blobs) => {
+        for (const entry of root.entries) for (const state of [entry.to, entry.from]) if (state) await blobs.read(state.id);
+      });
       saveTheRest();
       saveJournal(journal);
+      pictured = [];
       await carryOut(journal);
       return { ok: true, result: resultOf(journal) };
     } finally {
+      // Stopped before there was anything to go back from.
+      await dropPictures(request.id, pictured, 'before');
       letGo(request.id, journal);
     }
   });
@@ -110,13 +122,22 @@ function numbered(journal: Journal): Array<{ root: JournalRoot; entry: Entry; in
   return journal.roots.flatMap((root) => root.entries.map((entry) => ({ root, entry, index: index++ })));
 }
 
+async function withBlobs<T>(root: JournalRoot, work: (blobs: BlobReader) => Promise<T>): Promise<T> {
+  const blobs = openBlobs(root.unit.store);
+  try {
+    return await work(blobs);
+  } finally {
+    blobs.close();
+  }
+}
+
 async function carryOut(journal: Journal): Promise<void> {
   const all = numbered(journal);
   const started = new Set<number>();
   try {
     for (const root of journal.roots) {
       const mine = all.filter((each) => each.root === root).map(({ entry, index }) => ({ path: entry.path, expect: entry.from, want: entry.to, index }));
-      await swap(journal.id, root, mine, root.target, started);
+      await withBlobs(root, (blobs) => swap(journal.id, root, mine, root.target, started, blobs));
     }
     await closingPictures(journal);
     // Written and then changed again by something else. The restore did its
@@ -173,27 +194,30 @@ async function putBack(journal: Journal, problem: string | null): Promise<void> 
         continue;
       }
       if (now !== 'other' && sameState(now, entry.from, root.modes)) say('as_it_was');
-      else if (now !== 'other' && sameState(now, entry.to, root.modes)) back.push({ path: entry.path, expect: entry.to, want: entry.from, index });
+      else if (now !== 'other' && sameState(now, entry.to, root.modes) && started(index)) back.push({ path: entry.path, expect: entry.to, want: entry.from, index });
       else {
         // Not touched by Ri, so whatever is there is somebody's own work and
-        // the right thing to leave. Touched, it's on top of a restored file.
+        // the right thing to leave, even when it's what Ri would have written.
+        // Touched, it's on top of a restored file.
         say('changed_by_someone');
         unsettled ||= started(index);
       }
     }
     // One at a time, so one that can't go back doesn't keep the others from it.
     const order = [...back.filter((each) => !each.want), ...back.filter((each) => each.want)];
-    for (const each of order) {
-      let state: RestoreResult['files'][number]['state'] = 'put_back';
-      try {
-        await swap(journal.id, root, [each], root.before.id, new Set());
-      } catch (error) {
-        console.warn(`[turn-snapshots] couldn't put a file back in restore ${journal.id}:`, error);
-        state = error instanceof ChangedMeanwhile ? 'changed_by_someone' : 'failed';
-        unsettled = true;
+    await withBlobs(root, async (blobs) => {
+      for (const each of order) {
+        let state: RestoreResult['files'][number]['state'] = 'put_back';
+        try {
+          await swap(journal.id, root, [each], root.before.id, new Set(), blobs);
+        } catch (error) {
+          console.warn(`[turn-snapshots] couldn't put a file back in restore ${journal.id}:`, error);
+          state = error instanceof ChangedMeanwhile ? 'changed_by_someone' : 'failed';
+          unsettled = true;
+        }
+        files.set(each.index, { path: shown(root, each.path), label: root.place.label, state });
       }
-      files.set(each.index, { path: shown(root, each.path), label: root.place.label, state });
-    }
+    });
   }
   journal.files = [...files.entries()].sort(([a], [b]) => a - b).map(([, file]) => file)
     .sort((a, b) => Number(settled(a.state)) - Number(settled(b.state))).slice(0, SHOWN_FILES);
@@ -235,7 +259,7 @@ const temporary = (id: string, root: JournalRoot, file: string, index: number) =
  * folders that leaves empty, then the ones arriving, so a file can take a
  * folder's place and the other way around.
  */
-async function swap(id: string, root: JournalRoot, files: Swap[], target: string, started: Set<number>): Promise<void> {
+async function swap(id: string, root: JournalRoot, files: Swap[], target: string, started: Set<number>, blobs: BlobReader): Promise<void> {
   // The folder named in the plan, still standing where it was.
   if (canonicalPath(root.unit.path) !== root.unit.path) throw new ChangedMeanwhile("The chat's folder was moved or replaced.");
   const leaving = files.filter((file) => !file.want);
@@ -246,7 +270,7 @@ async function swap(id: string, root: JournalRoot, files: Swap[], target: string
     await fs.promises.unlink(/* turbopackIgnore: true */ onDisk(root, file.path));
   }
   await removeEmptied(root, leaving.map((file) => file.path), target);
-  for (const file of files) if (file.want) await arrive(id, root, file, file.want, started);
+  for (const file of files) if (file.want) await arrive(id, root, file, file.want, started, blobs);
 }
 
 /** No link may stand among a file's folders, or the write would land somewhere else. */
@@ -267,8 +291,8 @@ async function checkUnchanged(root: JournalRoot, file: Swap): Promise<void> {
   if (now === 'other' || !sameState(now, file.expect, root.modes)) throw new ChangedMeanwhile(`${shown(root, file.path)} changed while files were being restored.`);
 }
 
-async function arrive(id: string, root: JournalRoot, file: Swap, want: FileState, started: Set<number>): Promise<void> {
-  const bytes = await readBlob(root.unit.store, want.id);
+async function arrive(id: string, root: JournalRoot, file: Swap, want: FileState, started: Set<number>, blobs: BlobReader): Promise<void> {
+  const bytes = await blobs.read(want.id);
   const place = onDisk(root, file.path);
   const beside = temporary(id, root, file.path, file.index);
   await checkUnchanged(root, file);

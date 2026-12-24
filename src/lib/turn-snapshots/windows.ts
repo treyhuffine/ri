@@ -20,7 +20,7 @@ import { reservationOver, whenNotReserved } from './reservations';
 import { deleteRefs, dropWindow } from './retention';
 import { canonicalPath, overlaps, resolveUnits, type DeclaredRoot, type SnapshotUnit } from './roots';
 import { captureUnit, snapshotsDir, storeDir, summarizeChange } from './store';
-import { turnWindowSchema, type SnapshotState, type TurnWindowReport } from './types';
+import { turnWindowSchema, type SnapshotProblem, type SnapshotState, type TurnWindowReport } from './types';
 
 /** The folders a live session may change, and what runs in them. */
 export interface SessionFolders {
@@ -197,8 +197,9 @@ async function take(unit: SnapshotUnit, windowId: string, when: 'before_turn' | 
 
 async function takeBaseline(window: Window, folders: SessionFolders, when: 'before_turn' | 'after_start', deadline: number): Promise<void> {
   // A drive that has stopped answering holds up even asking what a folder is.
-  const found = await within(resolveUnits(folders.roots), deadline - Date.now());
-  const { units, refused } = found ?? { units: [], refused: folders.roots.map((root) => ({ ...root, reason: 'timed_out' as const })) };
+  const none = (reason: SnapshotProblem) => ({ units: [], refused: folders.roots.map((root) => ({ ...root, reason })) });
+  const found = await within(resolveUnits(folders.roots).catch((error) => none(problemOf(error))), deadline - Date.now());
+  const { units, refused } = found ?? none('timed_out');
   window.units = units;
   const taken = await Promise.all(units.map((unit) => take(unit, window.report.id, when, Math.max(1, deadline - Date.now()))));
   const place = (label: string | null, folder: string) => ({ label: label?.slice(0, 200) ?? null, path: folder });

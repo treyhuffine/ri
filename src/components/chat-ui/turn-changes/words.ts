@@ -27,6 +27,7 @@ export const MISSING: Record<SnapshotProblem, string> = {
   low_disk: 'The computer was low on space.',
   no_permission: "Ri isn't allowed to read part of the folder.",
   git_failed: "Git couldn't read the folder.",
+  no_git: "Git isn't installed on the computer this chat runs on, and Ri needs it to record changes.",
   started_by_itself: 'The agent started this turn by itself, before Ri could look at the folder.',
   interrupted: 'Ri stopped before the turn ended.',
   no_start: 'Ri has no record of the folder from before the turn.',
@@ -77,6 +78,7 @@ export const CONFLICT: Record<ConflictReason, string> = {
   other_chat: 'Another chat was working here at the same time, so this may be its change',
   not_covered_before: "Ri didn't record it before the turn",
   not_covered_after: "Ri didn't record what the chat left in it",
+  only_copy: "It holds what another file had before, and that one can't go back",
   in_the_way: 'Something else is in its place now',
   link_in_path: 'One of its folders is a link now',
   no_permission: "Ri isn't allowed to change it",
@@ -85,11 +87,12 @@ export const CONFLICT: Record<ConflictReason, string> = {
 export const FOLDER_PROBLEM: Record<RootProblem, string> = {
   no_pictures: "Ri has no full record of this folder for these turns, so it can't restore it.",
   pictures_gone: 'What Ri recorded here has been cleaned up.',
+  not_linked: "This agent can't change this folder any more. Link it again, and let agents change it, to restore its files.",
   folder_missing: 'The folder is missing.',
   folder_replaced: 'Another folder has taken its place since.',
   cannot_picture: "Ri can't read all of this folder right now, so it can't check that restoring is safe.",
-  branch_changed: 'The folder is on another branch now. Switch back to restore.',
-  turn_switched_branch: "A turn switched branches here, so files can't be put back one by one.",
+  branch_changed: 'The folder is on a branch with different work now. Switch back to restore.',
+  turn_switched_branch: "A turn switched to a branch with different work here, so files can't be put back one by one.",
   history_rewritten: "Commits were rewritten or removed here since the turn, so files can't be put back safely.",
   unfinished_operation: 'Git is in the middle of a merge, rebase or similar here. Finish it first.',
   too_many_files: 'Too many files changed here to restore safely.',
@@ -120,13 +123,14 @@ function listed(names: readonly string[], total: number): string {
   return all.length < 2 ? all.join('') : `${all.slice(0, -1).join(', ')} and ${all.at(-1)}`;
 }
 
-export interface PlanTotals { files: number; conflicts: number; staged: boolean; commits: boolean; kept: number; lost: { count: number; examples: string[] } }
+export interface PlanTotals { files: number; conflicts: number; staged: boolean; commits: boolean; branches: string[]; kept: number; lost: { count: number; examples: string[] } }
 export function planTotals({ plan }: RestorePreview): PlanTotals {
   const sum = (of: (root: RestorePreview['plan']['roots'][number]) => number) => plan.roots.reduce((n, root) => n + of(root), 0);
   return {
     files: sum((root) => root.fileCount), conflicts: sum((root) => root.conflictCount), kept: sum((root) => root.kept.count),
     lost: { count: sum((root) => root.lost.count), examples: plan.roots.flatMap((root) => root.lost.examples).slice(0, 5) },
     staged: plan.roots.some((root) => root.files.some((file) => file.staged)), commits: plan.roots.some((root) => root.commitsStay),
+    branches: [...new Set(plan.roots.flatMap((root) => (root.branch ? [root.branch] : [])))],
   };
 }
 
@@ -138,6 +142,7 @@ export function planNotes(preview: RestorePreview, messages = 1): string[] {
     ...(messages > 1 ? [`This turn covers ${count(messages, 'message')}, because the agent was still working when ${messages === 2 ? 'the later one' : 'later ones'} came. Files go back to before the first.`] : []),
     ...(totals.kept > 0 ? [`${count(totals.kept, 'other change', 'other changes')} made since then ${totals.kept === 1 ? 'stays' : 'stay'} as ${totals.kept === 1 ? 'it is' : 'they are'}.`] : []),
     ...(totals.lost.count > 0 ? [`${count(totals.lost.count, 'thing')} Ri doesn't record ${totals.lost.count === 1 ? 'is' : 'are'} gone since then and can't come back this way: ${listed(totals.lost.examples, totals.lost.count)}.`] : []),
+    ...(totals.branches.length > 0 ? [`${totals.branches.length === 1 ? 'The branch' : 'The branches'} ${listed(totals.branches, totals.branches.length)} ${totals.branches.length === 1 ? 'stays' : 'stay'} checked out.`] : []),
     ...(totals.commits ? ['Commits stay. Restored files show up as uncommitted changes.'] : []),
     ...(totals.staged ? ['Staged changes stay staged.'] : []),
     ...(preview.plan.unknownTurns > 0 ? [`Ri has no full record of ${count(preview.plan.unknownTurns, 'later turn')}, so changes from ${preview.plan.unknownTurns === 1 ? 'it' : 'them'} stay.`] : []),

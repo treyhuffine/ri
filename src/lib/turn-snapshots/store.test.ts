@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { captureUnit, describeChanges, diffBlobs, filesIn, openSnapshot, rawChanges, readBlob, storeDir, type CaptureOptions } from './store';
+import { captureUnit, describeChanges, diffBlobs, filesIn, openSnapshot, openBlobs, rawChanges, storeDir, type CaptureOptions } from './store';
 import { resolveUnits, type SnapshotUnit } from './roots';
 import type { SnapshotError } from './errors';
 
@@ -64,6 +65,11 @@ afterEach(() => {
   }
   fs.rmSync(base, { recursive: true, force: true });
 });
+
+async function readBlob(store: string, id: string): Promise<Buffer> {
+  const blobs = openBlobs(store);
+  return blobs.read(id).finally(blobs.close);
+}
 
 describe('taking a picture of a Git folder', () => {
   it('sees shell edits, adds, deletes, renames, binary files and the executable bit, and leaves Git exactly as it was', async () => {
@@ -171,6 +177,27 @@ describe('taking a picture of a Git folder', () => {
     // Still followed after it's ignored, because it was covered before.
     fs.rmSync(at('late.tmp'));
     expect(await changed(unit, after, await take(unit))).toEqual({ 'late.tmp': 'deleted' });
+  });
+
+  it('stops recording a secret once the repository stops tracking it', async () => {
+    repo();
+    put('.env', 'TOKEN=old\n');
+    put('app/.env.local', 'TOKEN=old\n');
+    put('app/server.key', 'still tracked\n');
+    git(folder, 'add', '-f', '.env', 'app');
+    git(folder, 'commit', '-qm', 'oops');
+    const unit = await unitOf();
+    const before = await take(unit);
+    git(folder, 'rm', '-q', '--cached', '.env', 'app/.env.local');
+    fs.appendFileSync(at('.gitignore'), '.env\n');
+    put('.env', 'TOKEN=private\n');
+    put('app/.env.local', 'TOKEN=private\n');
+    const after = await take(unit);
+    expect(await changed(unit, before, after)).toEqual({ '.gitignore': 'modified', '.env': 'deleted:not_covered_after', 'app/.env.local': 'deleted:not_covered_after' });
+    expect([...(await filesIn(unit.store, after.id, ['.env', 'app/.env.local', 'app/server.key'])).keys()]).toEqual(['app/server.key']);
+    expect((await openSnapshot(unit.store, after.id)).uncovered.entries.get('app/.env.local')).toBe('secret');
+    put('.env', 'TOKEN=newer\n');
+    expect(await changed(unit, after, await take(unit))).toEqual({});
   });
 
   it('honors .git/info/exclude and the person\'s own global ignore file', async () => {
@@ -304,6 +331,39 @@ describe('taking a picture of a Git folder', () => {
   });
 });
 
+describe('reading files back', () => {
+  it('answers any number in a row, says when one is missing, damaged or too large, and goes on after', async () => {
+    const large = randomBytes(3 * 1024 * 1024);
+    put('large.bin', large);
+    put('empty', '');
+    put('small.txt', 'small\n');
+    const unit = await unitOf();
+    const files = await filesIn(unit.store, (await take(unit)).id, ['large.bin', 'empty', 'small.txt']);
+    const [big, empty, small] = ['large.bin', 'empty', 'small.txt'].map((name) => files.get(name)!.id) as [string, string, string];
+    const blobs = openBlobs(unit.store);
+    try {
+      for (let i = 0; i < 3; i++) {
+        expect((await blobs.read(big)).equals(large)).toBe(true);
+        expect((await blobs.read(empty)).length).toBe(0);
+        expect((await blobs.read(small)).toString()).toBe('small\n');
+      }
+      await expect(blobs.read('1'.repeat(40))).rejects.toThrow('damaged or gone');
+      expect((await blobs.read(small)).toString()).toBe('small\n');
+      const object = path.join(storeDir(unit.store), 'objects', small.slice(0, 2), small.slice(2));
+      fs.chmodSync(object, 0o600);
+      fs.writeFileSync(object, 'not an object');
+      await expect(blobs.read(small)).rejects.toThrow('damaged or gone');
+      expect((await blobs.read(empty)).length).toBe(0);
+    } finally {
+      blobs.close();
+    }
+    const strict = openBlobs(unit.store, 1024);
+    await expect(strict.read(big)).rejects.toThrow('damaged or gone');
+    expect((await strict.read(empty)).length).toBe(0);
+    strict.close();
+  });
+});
+
 describe('taking a picture of a folder without Git', () => {
   it('captures it without making a repository there, and leaves out dependency folders', async () => {
     put('notes/a.md', 'a');
@@ -344,6 +404,20 @@ describe('refusing', () => {
     expect(refs).toBe('');
     // And a refusal leaves nothing that stops the next one.
     fs.writeFileSync(path.join(storeDir(unit.store), 'ri-index', `${unit.unit}.lock`), '');
+    expect((await take(unit)).status).toBe('taken');
+  });
+
+  it('copies no more of a repository than it may store, and doesn\'t try again each time', async () => {
+    repo();
+    for (let i = 0; i < 3; i++) put(`big${i}.bin`, randomBytes(1024 * 1024));
+    git(folder, 'add', '-A');
+    git(folder, 'commit', '-qm', 'big');
+    const unit = await unitOf();
+    const stored = () => (fs.readdirSync(storeDir(unit.store), { recursive: true }) as string[]).reduce((sum, name) => sum + fs.statSync(path.join(storeDir(unit.store), name)).size, 0);
+    for (let i = 0; i < 2; i++) {
+      expect(await reason(take(unit, { limits: { newBytes: 1024 * 1024 } }))).toBe('too_large');
+      expect(stored()).toBeLessThan(100_000);
+    }
     expect((await take(unit)).status).toBe('taken');
   });
 

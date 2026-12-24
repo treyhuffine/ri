@@ -30,6 +30,7 @@ export const SNAPSHOT_PROBLEMS = [
   'low_disk',
   'no_permission',
   'git_failed',
+  'no_git',
   'started_by_itself',
   'interrupted',
   'no_start',
@@ -53,6 +54,8 @@ export const snapshotStateSchema = z.discriminatedUnion('status', [
     id: snapshotId,
     /** `after_start`: the harness began this turn by itself, so the picture is from just after. */
     when: z.enum(['before_turn', 'after_start', 'after_turn']),
+    /** When it was finished. */
+    at: z.string().max(40),
     git: gitPositionSchema.nullable(),
     uncovered: uncoveredSummarySchema,
   }),

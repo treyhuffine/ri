@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -13,6 +13,7 @@ import { invalidateTurnChanges, useRestore, useRestoreFile, useRestorePreview, t
 import { apiErrorText } from '@/lib/api/client';
 import { harnessDefinition } from '@/lib/harness/registry';
 import type { RestorePreview, RestoreView, TurnChangesList } from '@/lib/turn-changes/view';
+import { InlineAction } from '@/components/system/inline-action';
 import { DiffAnswerBody } from './file-diff';
 import { pictureTurn } from './picture-turn';
 import { RestoreTrouble } from './restore-trouble';
@@ -213,8 +214,7 @@ function Plan({ sessionId, preview, turnId, messages, undoing, what, onWhat }: {
           {files.map((root) => (
             <Fragment key={root.unit}>
               {heading(root)}
-              {root.files.map((file) => row('file', root, file.path, file.from, file.to, ACTION[file.action]))}
-              {root.fileCount > root.files.length && <DiffNote>And {(root.fileCount - root.files.length).toLocaleString()} more.</DiffNote>}
+              <Some items={root.files}>{(file) => row('file', root, file.path, file.from, file.to, ACTION[file.action])}</Some>
             </Fragment>
           ))}
         </div>
@@ -227,12 +227,14 @@ function Plan({ sessionId, preview, turnId, messages, undoing, what, onWhat }: {
             {conflicts.map((root) => (
               <Fragment key={root.unit}>
                 {heading(root)}
-                {root.conflicts.map((conflict) => (
-                  <div key={conflict.path} className="border-b border-border last:border-b-0">
-                    <div className="[&>*]:border-b-0">{row('conflict', root, conflict.path, conflict.now, conflict.to, '')}</div>
-                    <p className="px-3 pb-2 pl-[29px] text-[11px] text-muted-foreground">{CONFLICT[conflict.reason]}</p>
-                  </div>
-                ))}
+                <Some items={root.conflicts}>
+                  {(conflict) => (
+                    <div key={conflict.path} className="border-b border-border last:border-b-0">
+                      <div className="[&>*]:border-b-0">{row('conflict', root, conflict.path, conflict.now, conflict.to, '')}</div>
+                      <p className="px-3 pb-2 pl-[29px] text-[11px] text-muted-foreground">{CONFLICT[conflict.reason]}</p>
+                    </div>
+                  )}
+                </Some>
                 {root.conflictCount > root.conflicts.length && <DiffNote>And {(root.conflictCount - root.conflicts.length).toLocaleString()} more.</DiffNote>}
               </Fragment>
             ))}
@@ -247,6 +249,24 @@ function Plan({ sessionId, preview, turnId, messages, undoing, what, onWhat }: {
           <ChoiceRow selection="radio" value="conversation" title="The conversation only" description={`${harnessDefinition(preview.harness).name} forgets this turn and everything after it. Files stay as they are.${conversation.stopsBackgroundTasks ? ' Its background tasks may stop.' : ''}`} />
         </ChoiceGroup>
       ) : filesCanGo(preview) && <p className="text-muted-foreground">{conversationText(preview, undoing)}</p>}
+    </>
+  );
+}
+
+const AT_ONCE = 200;
+
+/** A long list, a part at a time, so all of it can be read before anything is restored. */
+function Some<T>({ items, children }: { items: readonly T[]; children: (item: T) => ReactNode }) {
+  const [shown, setShown] = useState(AT_ONCE);
+  const left = items.length - shown;
+  return (
+    <>
+      {items.slice(0, shown).map(children)}
+      {left > 0 && (
+        <div className="border-b border-border px-3 py-1.5">
+          <InlineAction type="button" onClick={() => setShown(shown + AT_ONCE)}>Show {Math.min(left, AT_ONCE).toLocaleString()} more of {left.toLocaleString()}</InlineAction>
+        </div>
+      )}
     </>
   );
 }

@@ -17,11 +17,12 @@ import { executionRequestKey } from '@/lib/home/execution-request';
 import type { ConversationOutcome, NativeBoundary, RewindSupport } from '@/lib/harness/conversation-rewind';
 import { processState } from '@/lib/process-state';
 import { publishTurnChanges } from '@/lib/realtime/bus';
+import { editableFoldersOn } from '@/lib/reference-folders/resolve';
 import { admitChange, busyWith, movingTo, refusedChange } from '@/lib/transfer/moving';
 import { answerSnapshotOp, type SnapshotAnswer, type SnapshotAnswers, type SnapshotOp } from '@/lib/turn-snapshots/device';
 import type { RestoreBlocker, RestorePlan, RestoreRequest, RestoreResult, RestoreStep } from '@/lib/turn-snapshots/restore-types';
 import { canonicalPath, overlaps } from '@/lib/turn-snapshots/roots';
-import { BASELINE_BUDGET_MS } from '@/lib/turn-snapshots/windows';
+import { RESERVATION_WAIT_MS } from '@/lib/turn-snapshots/reservations';
 import { TURN_SNAPSHOTS_CAPABILITY, type SnapshotState, type TurnRoot, type UncoveredReason, type UncoveredSummary } from '@/lib/turn-snapshots/types';
 import { requestWorker, WorkerRequestError, WorkerUnavailableError } from '@/lib/workers/hub';
 import { executionResourcePolicy } from '@/lib/workspaces/access';
@@ -185,17 +186,21 @@ function othersDuring({ report, deviceId }: TurnChangesRecord): RestoreStep['oth
   const until = report.endedAt ?? new Date().toISOString();
   // It could have been anywhere in these.
   const unknown = report.roots.map((root) => ({ store: NO_UNIT, path: root.path, before: null, after: null, beganFirst: true, endedLast: true }));
-  // By then this turn's first picture was done, or given up on.
-  const pictured = new Date(Date.parse(report.startedAt) + BASELINE_BUDGET_MS).toISOString();
   const others = report.sharedWith.flatMap((chat) => {
     const theirs = store.latestTurnChanges(chat, MAX_THEIRS)
       .filter((row) => row.deviceId === deviceId && row.report.startedAt <= until && (row.report.endedAt ?? until) >= report.startedAt)
-      .flatMap((row) => row.report.roots.filter((root) => report.roots.some((mine) => overlaps(mine.path, root.path))).map((root) => ({
-        store: root.store, path: root.path, before: taken(root.before)?.id ?? null, after: taken(root.after)?.id ?? null,
-        // A turn its harness started itself was at work before its own first picture too.
-        beganFirst: row.report.startedAt <= pictured || taken(root.before)?.when === 'after_start',
-        endedLast: (row.report.endedAt ?? until) >= until,
-      })));
+      .flatMap((row) => row.report.roots.flatMap((root) => {
+        const mine = report.roots.filter((each) => overlaps(each.path, root.path));
+        if (mine.length === 0) return [];
+        const theirs = taken(root.before);
+        return [{
+          store: root.store, path: root.path, before: theirs?.id ?? null, after: taken(root.after)?.id ?? null,
+          // A chat works from when its first picture is done. One its harness
+          // started by itself was at work before that, too.
+          beganFirst: !theirs || theirs.when === 'after_start' || mine.some((each) => theirs.at <= (taken(each.before)?.at ?? until)),
+          endedLast: (row.report.endedAt ?? until) >= until,
+        }];
+      }));
     return theirs.length > 0 ? theirs : unknown;
   });
   return others.length > MAX_THEIRS ? unknown : others;
@@ -242,8 +247,7 @@ function stepsFor(place: Place, aim: Aim): { steps: RestoreStep[]; boundary: Nat
 }
 
 /** What only the home knows is at work in these folders: other chats' Git operations and setup scripts, and moves. */
-function homeBlockers(place: Place, steps: readonly RestoreStep[]): RestoreBlocker[] {
-  const paths = steps.flatMap((step) => step.roots.map((root) => root.path));
+function homeBlockers(place: Place, paths: readonly string[]): RestoreBlocker[] {
   const blockers: RestoreBlocker[] = [];
   for (const folder of store.foldersOn(place.deviceId, place.isHome)) {
     const what = busyWith(folder.executionId) ?? (folder.settingUp ? 'running its setup script' : movingTo(folder.executionId) ? 'moving to another device' : null);
@@ -255,6 +259,13 @@ function homeBlockers(place: Place, steps: readonly RestoreStep[]): RestoreBlock
   }
   return blockers;
 }
+
+const everywhere = (steps: readonly RestoreStep[]) => steps.flatMap((step) => step.roots.map((root) => root.path));
+/** Only the folders it writes in have to be quiet. */
+const writtenIn = (plan: RestorePlan) => plan.roots.filter((root) => root.fileCount > 0).map((root) => root.path);
+
+const requestFor = (place: Place, id: string, steps: RestoreStep[]): RestoreRequest =>
+  ({ id, chatSessionId: place.sessionId, steps, linked: editableFoldersOn(q.getChatSession(place.sessionId)?.workspaceId ?? null, place.deviceId) });
 
 const named = (blocker: RestoreBlocker): BlockerView => {
   if (blocker.kind !== 'chat') return blocker;
@@ -279,12 +290,12 @@ export async function previewRestore(sessionId: string, aim: Aim): Promise<Resto
   allow(sessionId, 'editFiles');
   const place = placeOf(sessionId);
   const { steps, boundary } = stepsFor(place, aim);
-  const request: RestoreRequest = { id: uuidv7(), chatSessionId: sessionId, steps };
+  const request = requestFor(place, uuidv7(), steps);
   const [plan, conversation] = await Promise.all([
     ask(place, { op: 'plan', request }),
     'undoes' in aim ? CANT_REWIND : ask(place, { op: 'can_rewind', chatSessionId: sessionId, boundary }).catch(() => CANT_REWIND),
   ]);
-  return previewOf(place, request.id, plan, homeBlockers(place, steps), conversation);
+  return previewOf(place, request.id, plan, homeBlockers(place, writtenIn(plan)), conversation);
 }
 
 // ─── Doing it ─────────────────────────────────────────────────
@@ -306,6 +317,17 @@ export type RestoreOutcome =
   | { ok: false; refused: 'stale' | 'blocked' | 'nothing' | 'needs_choice'; preview: RestorePreview };
 
 const running = processState('turn-changes.restores', () => new Map<string, Promise<unknown>>());
+/** The restore each chat has going, for a message sent meanwhile. */
+const restoring = processState('turn-changes.restoring', () => new Map<string, Promise<unknown>>());
+
+/** When a restore this chat has going is over, so its next message can say what happened. Not for ever: the message has its own answer for one that hangs. */
+export async function whenRestored(sessionId: string): Promise<void> {
+  const current = restoring.get(sessionId);
+  if (!current) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([current.catch(() => {}), new Promise((resolve) => { timer = setTimeout(resolve, RESERVATION_WAIT_MS); })]);
+  clearTimeout(timer);
+}
 
 /** Asked again while the first is still going, after a lost connection above all, is the same restore. */
 export function restore(input: RestoreInput): Promise<RestoreOutcome> {
@@ -313,8 +335,12 @@ export function restore(input: RestoreInput): Promise<RestoreOutcome> {
   const key = `${input.sessionId}/${input.requestId}`;
   const current = running.get(key) as Promise<RestoreOutcome> | undefined;
   if (current) return current;
-  const next = restoreOnce(input).finally(() => running.delete(key));
+  const next = restoreOnce(input).finally(() => {
+    running.delete(key);
+    if (restoring.get(input.sessionId) === next) restoring.delete(input.sessionId);
+  });
   running.set(key, next);
+  restoring.set(input.sessionId, next);
   return next;
 }
 
@@ -327,11 +353,15 @@ async function restoreOnce(input: RestoreInput): Promise<RestoreOutcome> {
   const wantsConversation = input.conversation && 'turnId' in aim;
   if (!input.files) return { ok: true, files: null, conversation: wantsConversation ? await rewindAlone(place, aim.turnId, boundary) : null };
 
-  const extra = homeBlockers(place, steps);
-  const request: RestoreRequest = { id: requestId, chatSessionId: sessionId, steps };
+  const request = requestFor(place, requestId, steps);
+  let extra = homeBlockers(place, everywhere(steps));
   const refuse = (refused: Extract<RestoreOutcome, { ok: false }>['refused'], plan: RestorePlan): RestoreOutcome =>
     ({ ok: false, refused, preview: previewOf(place, requestId, plan, extra, CANT_REWIND) });
-  if (extra.length > 0) return refuse('blocked', await ask(place, { op: 'plan', request }));
+  if (extra.length > 0) {
+    const plan = await ask(place, { op: 'plan', request });
+    extra = homeBlockers(place, writtenIn(plan));
+    if (extra.length > 0) return refuse('blocked', plan);
+  }
   // From here no move, Git operation or edit from the app starts on this chat.
   let release: () => void;
   try {

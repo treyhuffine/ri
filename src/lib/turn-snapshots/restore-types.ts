@@ -39,6 +39,8 @@ export const restoreRequestSchema = z.object({
   chatSessionId: z.string().min(1).max(200),
   /** What to put back, oldest first: the chosen turn and everything the chat did after it. */
   steps: z.array(restoreStepSchema).min(1).max(1000),
+  /** The linked folders the chat may change now. One it may not any more isn't written to. */
+  linked: z.array(z.string().min(1).max(4096)).max(200),
 });
 export type RestoreRequest = z.infer<typeof restoreRequestSchema>;
 
@@ -53,6 +55,8 @@ export const CONFLICT_REASONS = [
   'not_covered_before',
   /** It left the picture, so Ri can't say what the chat left. */
   'not_covered_after',
+  /** It holds what a file had that can't go back, and nothing else would. */
+  'only_copy',
   /** Something the pictures don't hold is where it would go. */
   'in_the_way',
   /** One of its folders is a link now. */
@@ -62,7 +66,7 @@ export const CONFLICT_REASONS = [
 export type ConflictReason = (typeof CONFLICT_REASONS)[number];
 
 export const ROOT_PROBLEMS = [
-  'no_pictures', 'pictures_gone', 'folder_missing', 'folder_replaced', 'cannot_picture', 'branch_changed', 'turn_switched_branch', 'history_rewritten', 'unfinished_operation', 'too_many_files',
+  'no_pictures', 'pictures_gone', 'not_linked', 'folder_missing', 'folder_replaced', 'cannot_picture', 'branch_changed', 'turn_switched_branch', 'history_rewritten', 'unfinished_operation', 'too_many_files',
 ] as const;
 export type RootProblem = (typeof ROOT_PROBLEMS)[number];
 
@@ -86,13 +90,15 @@ export const conflictSchema = z.object({
 });
 export type PlanConflict = z.infer<typeof conflictSchema>;
 
-/** Lists shown to a person stop here. The counts, and what is restored, don't. */
+/** More than this and it isn't one turn's edits any more. Every one of them is in the plan, to be looked at first. */
+export const MAX_RESTORE_FILES = 5_000;
+/** Lists of files a restore doesn't write stop here. Their counts don't. */
 export const SHOWN_FILES = 500;
 
 export const planRootSchema = place.extend({
   problem: z.enum(ROOT_PROBLEMS).nullable(),
   fileCount: z.number().int(),
-  files: z.array(plannedFileSchema).max(SHOWN_FILES),
+  files: z.array(plannedFileSchema).max(MAX_RESTORE_FILES),
   conflictCount: z.number().int(),
   conflicts: z.array(conflictSchema).max(SHOWN_FILES),
   /** Changes made since the turn that aren't this chat's, which stay. */
@@ -101,6 +107,8 @@ export const planRootSchema = place.extend({
   lost: z.object({ count: z.number().int(), examples: z.array(z.string()).max(5) }),
   /** Commits were made since. They stay, and restored files show as uncommitted. */
   commitsStay: z.boolean(),
+  /** The branch it's on now, when that isn't the one it was on then. It stays there. */
+  branch: z.string().max(200).nullable(),
 });
 export type PlanRoot = z.infer<typeof planRootSchema>;
 

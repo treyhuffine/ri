@@ -88,7 +88,7 @@ export class TurnChangesHome {
 
   private preview(aim: { turnId?: string; undoes?: string }): RestorePreview {
     const planned = (path: string, action: PlannedFile['action'], n: number): PlannedFile => ({ path, action, staged: false, from: action === 'create' ? null : { id: content(n), mode: '100644' }, to: action === 'delete' ? null : { id: content(n + 1), mode: '100644' } });
-    const files = aim.turnId === 'one'
+    const files = this.state === 'many' ? Array.from({ length: 501 }, (_, i) => planned(`src/generated/part-${String(i + 1).padStart(3, '0')}.ts`, 'delete', 100 + i)) : aim.turnId === 'one'
       ? [planned('src/calendar/week-view.tsx', 'write', 10), planned('src/calendar/local-day.ts', 'delete', 20), planned('src/calendar/utc-day.ts', 'create', 30), planned('docs/calendar.md', 'write', 40)]
       : [planned('src/calendar/week-view.tsx', 'write', 10), planned('docs/calendar.md', 'write', 40)];
     const partial = this.state === 'conflicts';
@@ -102,7 +102,7 @@ export class TurnChangesHome {
       conversation: this.state === 'conversation' ? { supported: true, stopsBackgroundTasks: false } : { supported: false, reason: 'harness' },
       plan: {
         hash: String(this.refusals).padStart(64, '0'), status: blockers.length > 0 ? 'blocked' : partial ? 'partial' : 'ready', unknownTurns: 0,
-        roots: [{ unit: UNIT, store: UNIT, path: '/example/app', label: null, kind: 'git', problem: null, fileCount: going.length, files: going, conflictCount: conflicts.length, conflicts, kept: { count: partial ? 2 : 0, examples: [] }, lost: { count: 0, examples: [] }, commitsStay: partial }],
+        roots: [{ unit: UNIT, store: UNIT, path: '/example/app', label: null, kind: 'git', problem: null, fileCount: going.length, files: going, conflictCount: conflicts.length, conflicts, kept: { count: partial ? 2 : 0, examples: [] }, lost: { count: 0, examples: [] }, commitsStay: partial, branch: null }],
       },
     };
   }

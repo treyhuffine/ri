@@ -22,6 +22,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { getWorkspaceSetup, getFolderLink, getHome, getWorkspace, listReferenceFoldersForWorkspace } from '@/lib/db/queries';
 import { sanitizeChildEnv } from '@/lib/utils/sanitize-child-env';
+import { isReadOnly } from './read-only';
 import type {
   ReferenceFolderRecord,
   ReferenceFolderGitState,
@@ -133,6 +134,11 @@ export function referenceFolderPath(ref: ReferenceFolderRecord, deviceId?: strin
   if (link) return link.path ? path.resolve(/* turbopackIgnore: true */ link.path) : null;
   // The home's path from before its records held it, until the boot step moves it.
   return atHome && ref.path ? path.resolve(/* turbopackIgnore: true */ ref.path) : null;
+}
+
+/** Where the linked folders are on a device that an agent's chats may change. */
+export function editableFoldersOn(workspaceId: string | null, deviceId: string): string[] {
+  return listReferenceFoldersForWorkspace(workspaceId).flatMap((ref) => (isReadOnly(ref) ? [] : referenceFolderPath(ref, deviceId) ?? []));
 }
 
 function isDirectory(absolutePath: string): boolean {

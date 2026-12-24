@@ -73,7 +73,7 @@ import type { SendPayload } from '@/lib/workers/protocol';
 import type { PendingInput } from '@/lib/runner/pending';
 import { localEventWriter } from './event-writer';
 import { installHomeSink } from './home-sink';
-import { restoreNote } from '@/lib/turn-changes/service';
+import { restoreNote, whenRestored } from '@/lib/turn-changes/service';
 import { renderStandingAgentInstructionsPrompt } from './prompts/standing-instructions';
 import { parseSkillReferences } from '@/lib/agent-skills/parse-invocation';
 import { withWorkResultSessionInstructions } from '@/lib/work-results/instructions';
@@ -850,6 +850,7 @@ async function sendAdmitted(
     const runner = runnerFor(chatSessionId);
     const placed = remote ? userMessage : placeFilesAtHome(userMessage, attachments);
     // Files the person put back since its last message, which it can't know about.
+    await whenRestored(chatSessionId);
     const restored = restoreNote(chatSessionId);
     const message = restored ? `${restored.text}\n\n${placed}` : placed;
     const request: SendRequest = {

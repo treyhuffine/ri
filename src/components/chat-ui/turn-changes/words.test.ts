@@ -8,7 +8,7 @@ import { blockersTitle, blockerText, CONFLICT, conversationLine, conversationTex
 const restore = (more: Partial<RestoreView>): RestoreView => ({ id: 'r', at: '2026-10-19T12:00:00Z', turnId: 't', undoes: null, state: 'done', problem: null, fileCount: 2, files: [], canUndo: true, conversation: null, ...more });
 const preview = (more: Partial<RestorePreview> = {}, root: Partial<RestorePreview['plan']['roots'][number]> = {}): RestorePreview => ({
   requestId: 'q', harness: 'codex', blockers: [], conversation: { supported: false, reason: 'harness' }, queued: 0,
-  plan: { hash: 'h', status: 'ready', unknownTurns: 0, roots: [{ unit: 'u', store: 's', path: '/p', label: null, kind: 'git', problem: null, fileCount: 1, files: [], conflictCount: 0, conflicts: [], kept: { count: 0, examples: [] }, lost: { count: 0, examples: [] }, commitsStay: false, ...root }] },
+  plan: { hash: 'h', status: 'ready', unknownTurns: 0, roots: [{ unit: 'u', store: 's', path: '/p', label: null, kind: 'git', problem: null, fileCount: 1, files: [], conflictCount: 0, conflicts: [], kept: { count: 0, examples: [] }, lost: { count: 0, examples: [] }, commitsStay: false, branch: null, ...root }] },
   ...more,
 });
 
@@ -39,6 +39,10 @@ describe('what a restore says before it runs', () => {
     expect(planNotes(preview({ queued: 1 }, { kept: { count: 1, examples: [] }, commitsStay: true, files: [{ path: 'a', action: 'write', from: null, to: null, staged: true }] }), 0)).toEqual([
       '1 other change made since then stays as it is.', 'Commits stay. Restored files show up as uncommitted changes.', 'Staged changes stay staged.', '1 queued message will still be sent.',
     ]);
+  });
+
+  it('says which branch stays checked out, when that changed', () => {
+    expect(planNotes(preview({}, { branch: 'week-view', commitsStay: true }), 0)).toEqual(['The branch week-view stays checked out.', 'Commits stay. Restored files show up as uncommitted changes.']);
   });
 
   it('gives the reason the conversation stays, by the harness it runs on', () => {

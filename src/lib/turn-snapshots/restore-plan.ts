@@ -13,13 +13,11 @@ import path from 'node:path';
 import { SnapshotGoneError } from './errors';
 import { readUserGit, readUserGitText, zeroList } from './git';
 import { readJournal, type Entry } from './restore-journal';
-import { SHOWN_FILES, type ConflictReason, type PlanConflict, type PlanRoot, type RestoreBlocker, type RestorePlan, type RestoreRequest, type RestoreStep, type RootProblem } from './restore-types';
-import { canonicalPath, overlaps, resolveUnits, type SnapshotUnit } from './roots';
+import { MAX_RESTORE_FILES, SHOWN_FILES, type ConflictReason, type PlanConflict, type PlanRoot, type RestoreBlocker, type RestorePlan, type RestoreRequest, type RestoreStep, type RootProblem } from './restore-types';
+import { deleteRefs } from './retention';
+import { canonicalPath, isWithin, overlaps, resolveUnits, type SnapshotUnit } from './roots';
 import { captureUnit, filesIn, filesUnder, ignoresCase, openSnapshot, rawChanges, type FileState, type OpenedSnapshot } from './store';
 import type { GitPosition } from './types';
-
-/** More than this and it isn't one turn's edits any more. */
-export const MAX_RESTORE_FILES = 5_000;
 
 /** One folder's part of the plan, with everything the restore needs and nothing cut short. */
 export interface WorkingRoot {
@@ -35,7 +33,11 @@ export interface WorkingRoot {
   kept: string[];
   lost: string[];
   commitsStay: boolean;
+  branch: string | null;
 }
+
+/** An empty file. No work is lost with one. */
+const EMPTY = 'e69de29bb2d1d6434b8b29ae775ad8c2e48c5391';
 
 export function sameState(a: FileState | null, b: FileState | null, modes: boolean): boolean {
   if (!a || !b) return a === b;
@@ -124,11 +126,23 @@ async function differing(a: { store: string; top: string; id: string }, b: { sto
   return [...new Set([...before!.keys(), ...after!.keys()])].filter((file) => !sameState(before!.get(file) ?? null, after!.get(file) ?? null, true));
 }
 
-async function planRoot(request: RestoreRequest, unitKey: string, options: { durable?: boolean }): Promise<{ root: WorkingRoot; unknown: Set<string> }> {
+interface PlanOptions {
+  /** What its pictures of the folders as they are now are kept as: the one a restore can go back to, or one just for looking. */
+  picture: 'before' | 'preview';
+}
+/** Where a plan keeps its picture of a folder. */
+const pictureRef = (id: string, unit: string, picture: PlanOptions['picture']) => `refs/ri/restores/${id}/${unit}/${picture}`;
+
+/** Let go of a plan's pictures, once nothing can need them. */
+export async function dropPictures(id: string, roots: readonly WorkingRoot[], picture: PlanOptions['picture']): Promise<void> {
+  for (const { place, current } of roots) if (current) await deleteRefs(place.store, [pictureRef(id, place.unit, picture)]).catch(() => {});
+}
+
+async function planRoot(request: RestoreRequest, unitKey: string, { picture }: PlanOptions): Promise<{ root: WorkingRoot; unknown: Set<string> }> {
   const steps = request.steps.map((step) => ({ step, root: step.roots.find((root) => root.unit === unitKey) }));
   const found = steps.find((each) => each.root)!.root!;
   const place = { unit: found.unit, store: found.store, path: found.path, label: found.label, kind: found.kind };
-  const root: WorkingRoot = { place, problem: null, unit: null, target: null, current: null, entries: [], conflicts: [], kept: [], lost: [], commitsStay: false };
+  const root: WorkingRoot = { place, problem: null, unit: null, target: null, current: null, entries: [], conflicts: [], kept: [], lost: [], commitsStay: false, branch: null };
   const unknown = new Set<string>();
   const stop = (problem: RootProblem) => ({ root: { ...root, problem }, unknown });
 
@@ -148,6 +162,14 @@ async function planRoot(request: RestoreRequest, unitKey: string, options: { dur
   }
   if (loaded.length === 0) return { root, unknown };
   root.target = loaded[0]!.root.before;
+  const { before } = loaded[0]!.step;
+  // The chat changed nothing here, so nothing about the folder now matters:
+  // a linked one others also work in may be on any branch, or gone.
+  if (loaded.every((each) => each.step.changes.size === 0)) {
+    root.lost = await lostSince(folderAbove(found.path, before.manifest.prefix), before);
+    return { root, unknown };
+  }
+  if (found.label !== null && !request.linked.some((each) => isWithin(found.path, canonicalPath(each)))) return stop('not_linked');
 
   const { units: [unit], refused } = await resolveUnits([{ path: found.path, label: found.label }]);
   if (!unit) return stop(refused[0]?.reason === 'folder_missing' ? 'folder_missing' : 'cannot_picture');
@@ -159,7 +181,7 @@ async function planRoot(request: RestoreRequest, unitKey: string, options: { dur
   }
   let now: OpenedSnapshot;
   try {
-    const taken = await captureUnit(unit, { ref: `refs/ri/restores/${request.id}/${unit.unit}/before`, when: 'before_turn', durable: options.durable });
+    const taken = await captureUnit(unit, { ref: pictureRef(request.id, unit.unit, picture), when: 'before_turn', durable: picture === 'before' });
     now = await openSnapshot(unit.store, taken.id);
   } catch (error) {
     console.warn('[turn-snapshots] a restore couldn\'t picture its folder:', error);
@@ -169,7 +191,9 @@ async function planRoot(request: RestoreRequest, unitKey: string, options: { dur
   if (unit.kind === 'git') {
     const problem = await positionProblem(unit, loaded.map((each) => each.root), now.manifest.git);
     if (problem) return stop(problem);
-    root.commitsStay = loaded[0]!.root.gitBefore?.head !== now.manifest.git?.head;
+    const [then, git] = [loaded[0]!.root.gitBefore, now.manifest.git];
+    root.commitsStay = then?.head !== git?.head;
+    root.branch = then?.branch !== git?.branch ? git?.branch ?? null : null;
   }
 
   const { entries, conflicts } = await followFiles(unit, loaded.map((each) => each.step), now);
@@ -183,16 +207,16 @@ async function planRoot(request: RestoreRequest, unitKey: string, options: { dur
   const oneFile = sameFile(unit);
   const ours = new Set([...root.entries, ...root.conflicts].map((each) => oneFile(each.path)));
   root.kept = (await rawChanges(unit.store, root.target!, now.id)).map((change) => change.path).filter((file) => !ours.has(oneFile(file)));
-  root.lost = await lostSince(unit, loaded[0]!.step.before, now);
+  root.lost = await lostSince(unit.top, before, now);
   return { root, unknown };
 }
 
 const MAX_LOST_LOOKED = 2_000;
 
 /** What the first picture left out, and isn't there any more: a secret, an ignored database, a large video. */
-async function lostSince(unit: SnapshotUnit, before: OpenedSnapshot, now: OpenedSnapshot): Promise<string[]> {
-  const gone = [...before.uncovered.entries.keys()].filter((file) => !now.uncovered.entries.has(file)).slice(0, MAX_LOST_LOOKED);
-  const missing = await Promise.all(gone.map(async (file) => (await lstat(onDisk(unit, file)).catch(() => true)) === null));
+async function lostSince(top: string, before: OpenedSnapshot, now?: OpenedSnapshot): Promise<string[]> {
+  const gone = [...before.uncovered.entries.keys()].filter((file) => !now?.uncovered.entries.has(file)).slice(0, MAX_LOST_LOOKED);
+  const missing = await Promise.all(gone.map(async (file) => (await lstat(path.join(/* turbopackIgnore: true */ top, file)).catch(() => true)) === null));
   return gone.filter((_, i) => missing[i]);
 }
 
@@ -317,21 +341,41 @@ async function unfinishedOperation(unit: SnapshotUnit): Promise<boolean> {
 }
 
 /**
- * Restoring files never moves a branch, so the branch has to be where the
- * chat's work left it, or further along. Files from one branch laid over
- * another, or over a rewritten one, isn't something to do on its own.
+ * Restoring files never moves a branch, so the history has to be what it was
+ * then, or that and more. Files from one line of work laid over another, or
+ * over a rewritten one, isn't something to do on its own. What the branch is
+ * called doesn't matter: a turn that makes one for its work and commits
+ * there is the ordinary case.
  */
 async function positionProblem(unit: SnapshotUnit, steps: StepRoot[], now: GitPosition | null): Promise<RootProblem | null> {
-  if (steps.some((step) => step.gitBefore?.branch !== step.gitAfter?.branch)) return 'turn_switched_branch';
-  const last = steps.at(-1)!.gitAfter;
-  if (last?.branch !== now?.branch || steps.some((step) => step.gitAfter?.branch !== last?.branch)) return 'branch_changed';
-  const heads = [steps[0]!.gitBefore?.head, last?.head, now?.head];
-  for (let i = 0; i + 1 < heads.length; i++) {
-    const [older, newer] = [heads[i], heads[i + 1]];
-    if (!older || older === newer) continue;
-    if (!newer || (await readUserGit(unit.top, ['merge-base', '--is-ancestor', older, newer])) === null) return 'history_rewritten';
+  const places = [steps[0]!.gitBefore, steps.at(-1)!.gitAfter, now];
+  for (let i = 0; i + 1 < places.length; i++) {
+    const [older, newer] = [places[i], places[i + 1]];
+    if (!older?.head || older.head === newer?.head) continue;
+    if (newer?.head && (await readUserGit(unit.top, ['merge-base', '--is-ancestor', older.head, newer.head])) !== null) continue;
+    return older.branch === newer?.branch ? 'history_rewritten' : i === 0 ? 'turn_switched_branch' : 'branch_changed';
   }
   return null;
+}
+
+/**
+ * A file that can't go back may have its earlier content in another one now:
+ * the chat moved it, and somebody made a new one in its place. Removing or
+ * replacing that other one would leave the content nowhere, so it stays.
+ */
+function keepOnlyCopies(roots: readonly WorkingRoot[]): void {
+  for (;;) {
+    const held = new Set(roots.flatMap((root) => root.conflicts.flatMap(({ to }) => (to && to.id !== EMPTY ? [to.id] : []))));
+    let found = false;
+    for (const root of roots) {
+      const staying = root.entries.filter(({ from, to }) => from && held.has(from.id) && from.id !== to?.id);
+      if (staying.length === 0) continue;
+      found = true;
+      root.entries = root.entries.filter((entry) => !staying.includes(entry));
+      root.conflicts = [...root.conflicts, ...staying.map(({ path: file, from, to }) => ({ path: file, reason: 'only_copy' as const, now: from, to }))].sort((a, b) => (a.path < b.path ? -1 : 1));
+    }
+    if (!found) return;
+  }
 }
 
 /** Everything the person's yes covers. A plan made again must match it exactly. */
@@ -353,7 +397,11 @@ const inFolder = (root: WorkingRoot, file: string) => {
   return prefix && file.startsWith(`${prefix}/`) ? file.slice(prefix.length + 1) : file;
 };
 
-export async function buildPlan(request: RestoreRequest, blockers: RestoreBlocker[], options: { durable?: boolean } = {}): Promise<{ plan: RestorePlan; roots: WorkingRoot[] }> {
+/**
+ * The plan, and the folders it writes in. Only those have to be quiet, so
+ * work in a linked folder this chat never changed is in nobody's way.
+ */
+export async function buildPlan(request: RestoreRequest, blockersOver: (paths: string[]) => RestoreBlocker[], options: PlanOptions): Promise<{ plan: RestorePlan; roots: WorkingRoot[]; paths: string[] }> {
   const units = [...new Set(request.steps.flatMap((step) => step.roots.map((root) => root.unit)))];
   const unknown = new Set<string>();
   const roots: WorkingRoot[] = [];
@@ -362,7 +410,10 @@ export async function buildPlan(request: RestoreRequest, blockers: RestoreBlocke
     planned.unknown.forEach((id) => unknown.add(id));
     roots.push(planned.root);
   }
+  keepOnlyCopies(roots);
   const count = roots.reduce((n, root) => n + root.entries.length, 0);
+  const paths = roots.filter((root) => root.entries.length > 0).map((root) => root.unit!.path);
+  const blockers = blockersOver(paths);
   const incomplete = unknown.size > 0 || roots.some((root) => root.problem || root.conflicts.length > 0);
   const plan: RestorePlan = {
     hash: hashOf(request, roots, unknown),
@@ -373,7 +424,7 @@ export async function buildPlan(request: RestoreRequest, blockers: RestoreBlocke
       ...root.place,
       problem: root.problem,
       fileCount: root.entries.length,
-      files: root.entries.slice(0, SHOWN_FILES).map((entry) => ({
+      files: root.entries.map((entry) => ({
         ...entry, path: inFolder(root, entry.path), action: !entry.to ? 'delete' as const : !entry.from ? 'create' as const : 'write' as const,
       })).sort((a, b) => (a.path < b.path ? -1 : 1)),
       conflictCount: root.conflicts.length,
@@ -381,8 +432,9 @@ export async function buildPlan(request: RestoreRequest, blockers: RestoreBlocke
       kept: { count: root.kept.length, examples: root.kept.slice(0, 5).map((file) => inFolder(root, file)) },
       lost: { count: root.lost.length, examples: root.lost.slice(0, 5).map((file) => inFolder(root, file)) },
       commitsStay: root.commitsStay,
+      branch: root.branch?.slice(0, 200) ?? null,
     })),
   };
-  return { plan, roots };
+  return { plan, roots, paths };
 }
 

@@ -9,6 +9,7 @@
  */
 
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import { sanitizeChildEnv } from '@/lib/utils/sanitize-child-env';
 import { SnapshotError } from './errors';
 
@@ -71,9 +72,11 @@ export function runGit(args: string[], options: RunOptions): Promise<GitOutput> 
     });
     // A command that ends before reading all its input is judged by its exit code.
     child.stdin.on('error', () => {});
-    child.on('error', (error) => {
+    child.on('error', (error: NodeJS.ErrnoException) => {
       signal?.removeEventListener('abort', onAbort);
-      reject(new SnapshotError('git_failed', error.message));
+      // The same error says there's no Git and that there's no folder to run it in.
+      const noGit = error.code === 'ENOENT' && fs.existsSync(/* turbopackIgnore: true */ cwd);
+      reject(new SnapshotError(noGit ? 'no_git' : 'git_failed', error.message));
     });
     child.on('close', (code) => {
       signal?.removeEventListener('abort', onAbort);

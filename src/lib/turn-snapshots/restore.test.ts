@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { runnerState } from '@/lib/runner/live-state';
-import { assertNotReserved } from './reservations';
+import { assertNotReserved, reservationOver } from './reservations';
 import { applyRestore, planRestore, restoreStatus } from './restore';
 import { ask, at, base, conflicts, everything, files, folder, git, gitState, put, repo, restore, text, turn, inTemporaryFolder } from '@/test/fixtures/restore-folders';
 import type { RestoreStep } from './restore-types';
 import { ignoresCase, storeDir } from './store';
+import { storeGitOk } from './git';
 
 inTemporaryFolder();
 
@@ -132,6 +133,74 @@ describe('restoring to before a turn', () => {
     expect(git(folder, 'status', '--porcelain')).toBe('M src/a.ts');
   });
 
+  it.each([
+    ['in the turn, with a commit on it', () => { git(folder, 'checkout', '-qb', 'made'); put('src/a.ts', 'x\n'); git(folder, 'commit', '-qam', 'work'); }, () => {}],
+    ['in the turn, without one', () => { git(folder, 'checkout', '-qb', 'made'); put('src/a.ts', 'x\n'); }, () => {}],
+    ['by the person since', () => { put('src/a.ts', 'x\n'); }, () => { git(folder, 'checkout', '-qb', 'made'); git(folder, 'commit', '-qam', 'work'); }],
+  ])('works across a new branch made %s, and stays on it', async (_, work, since) => {
+    repo();
+    const step = await turn(work);
+    since();
+    const [head, request] = [git(folder, 'rev-parse', 'HEAD'), ask(step)];
+    expect((await planRestore(request)).roots[0]).toMatchObject({ problem: null, branch: 'made', fileCount: 1 });
+    await restore(request);
+    expect(text('src/a.ts')).toBe('one\ntwo\n');
+    expect([git(folder, 'branch', '--show-current'), git(folder, 'rev-parse', 'HEAD')]).toEqual(['made', head]);
+  });
+
+  it('names every file it will change, and changes many without a Git process for each', async () => {
+    repo();
+    const step = await turn(() => { for (let i = 0; i < 501; i++) put(`many/${String(i).padStart(3, '0')}.txt`, `${i}\n`); });
+    const plan = await planRestore(ask(step));
+    expect(plan.roots[0]!.files).toHaveLength(501);
+    const edited = await turn(() => { for (let i = 0; i < 501; i++) put(`many/${String(i).padStart(3, '0')}.txt`, `${i} edited\n`); });
+    const started = Date.now();
+    expect(await restore(ask(edited))).toMatchObject({ state: 'done', fileCount: 501 });
+    expect(Date.now() - started).toBeLessThan(30_000);
+    expect(text('many/500.txt')).toBe('500\n');
+  }, 60_000);
+
+  it('minds nothing about a linked folder the chat never changed, and holds nobody up there', async () => {
+    repo();
+    const linked = path.join(base, 'linked');
+    fs.mkdirSync(linked);
+    git(linked, 'init', '-q', '-b', 'main');
+    fs.writeFileSync(path.join(linked, 'lib.ts'), 'lib\n');
+    git(linked, 'add', '-A');
+    git(linked, 'commit', '-qm', 'first');
+    const step = await turn(WORK, [folder, linked]);
+    // Another chat works there, on a branch of its own.
+    git(linked, 'checkout', '-q', '--orphan', 'other');
+    runnerState.sessionInfo.set('other', { folders: { harness: 'claude', roots: [{ path: linked, label: null }] } } as never);
+    runnerState.runningSessions.add('other');
+    try {
+      const request = { ...ask(step), linked: [] };
+      const plan = await planRestore(request);
+      expect(plan).toMatchObject({ status: 'ready', blockers: [], roots: [{ problem: null, fileCount: 6 }, { problem: null, fileCount: 0 }] });
+      const applying = applyRestore(request, plan.hash, false);
+      await vi.waitFor(() => { if (!reservationOver([folder])) throw new Error('not yet'); }, { timeout: 10_000, interval: 1 });
+      expect(reservationOver([linked])).toBeNull();
+      expect(await applying).toMatchObject({ ok: true, result: { state: 'done' } });
+    } finally {
+      runnerState.runningSessions.delete('other');
+    }
+  });
+
+  it('keeps no picture of a plan nobody went on with', async () => {
+    repo();
+    const step = await turn(WORK);
+    const refs = async () => (await storeGitOk(['for-each-ref', '--format=%(refname)', 'refs/ri/restores'], { gitDir: storeDir(step.roots[0]!.store) })).toString().trim();
+    const request = ask(step);
+    const { hash } = await planRestore(request);
+    expect(await refs()).toBe('');
+    put('src/a.ts', 'mine now\n');
+    expect(await applyRestore(request, hash, false)).toMatchObject({ ok: false, refused: 'stale' });
+    expect(await refs()).toBe('');
+    // One that is carried out can be gone back from.
+    await restore(request, true);
+    expect((await refs()).split('\n').map((ref) => ref.split('/').at(-1))).toEqual(['after', 'before']);
+  });
+
   it('answers a repeat with the first result, and has nothing to do the second time', async () => {
     repo();
     const step = await turn(WORK);
@@ -164,6 +233,33 @@ describe('what it refuses', () => {
     expect(text('src/a.ts')).toBe('one\nchanged\nand mine\n');
     expect(text('shared.txt')).toBe('edited by me\n');
     expect(fs.existsSync(at('pic.bin'))).toBe(false);
+  });
+
+  it('never removes the only copy left of what a file had', async () => {
+    repo();
+    put('draft.md', 'my draft\n');
+    const step = await turn('mv draft.md chapter.md; mv src/b.ts src/c.ts; echo new > new.md');
+    put('draft.md', 'another draft\n');
+    const plan = await planRestore(ask(step));
+    expect(files(plan)).toEqual({ 'src/b.ts': 'create', 'src/c.ts': 'delete', 'new.md': 'delete' });
+    expect(conflicts(plan)).toEqual({ 'draft.md': 'changed_since', 'chapter.md': 'only_copy' });
+    await restore(ask(step), true);
+    expect([text('draft.md'), text('chapter.md'), text('src/b.ts')]).toEqual(['another draft\n', 'my draft\n', 'b\n']);
+  });
+
+  it('writes nothing in a folder the chat may not change any more', async () => {
+    repo();
+    const linked = path.join(base, 'linked');
+    fs.mkdirSync(linked);
+    const step = await turn('echo x > src/a.ts; echo n > ../linked/new', [folder, linked]);
+    const request = { ...ask(step), linked: [] };
+    const plan = await planRestore(request);
+    expect(plan).toMatchObject({ status: 'partial', roots: [{ problem: null, fileCount: 1 }, { problem: 'not_linked', fileCount: 0 }] });
+    expect(await applyRestore(request, plan.hash, true)).toMatchObject({ ok: true });
+    expect(fs.readdirSync(linked)).toEqual(['new']);
+    // Under a link to it, or one of a folder around it, it's the same folder.
+    fs.symlinkSync(base, path.join(base, 'around'));
+    expect((await planRestore({ ...ask(step), linked: [path.join(base, 'around')] })).roots[1]).toMatchObject({ problem: null, fileCount: 1 });
   });
 
   it('notices an edit made between two of the chat\'s turns', async () => {
@@ -416,7 +512,7 @@ describe('what it refuses', () => {
   });
 
   it.each([
-    ['another branch', 'branch_changed', () => { git(folder, 'checkout', '-qb', 'other'); }],
+    ['a branch with other work', 'branch_changed', () => { git(folder, 'checkout', '-q', '--orphan', 'other'); git(folder, 'commit', '-qm', 'other work'); }],
     ['a rewritten one', 'history_rewritten', () => { git(folder, 'commit', '-q', '--amend', '--allow-empty', '-m', 'rewritten'); }],
     ['a merge in progress', 'unfinished_operation', () => { fs.writeFileSync(at('.git/MERGE_HEAD'), `${git(folder, 'rev-parse', 'HEAD')}\n`); }],
     ['a repository made again', 'folder_replaced', () => { fs.renameSync(at('.git'), path.join(base, 'old-git')); }],
@@ -430,9 +526,9 @@ describe('what it refuses', () => {
     expect(await applyRestore(ask(step), plan.hash, true)).toMatchObject({ ok: false, refused: 'blocked' });
   });
 
-  it('stops when the turn itself switched branches, or its pictures are missing or gone', async () => {
+  it('stops when the turn itself switched to other work, or its pictures are missing or gone', async () => {
     repo();
-    const switched = await turn(() => { git(folder, 'checkout', '-qb', 'made'); put('src/a.ts', 'x\n'); });
+    const switched = await turn(() => { git(folder, 'checkout', '-q', '--orphan', 'made'); put('src/a.ts', 'x\n'); git(folder, 'commit', '-qam', 'other work'); });
     expect((await planRestore(ask(switched))).roots[0]!.problem).toBe('turn_switched_branch');
     const step = await turn('echo 1 > n1');
     const later = await turn('echo 2 > n2');

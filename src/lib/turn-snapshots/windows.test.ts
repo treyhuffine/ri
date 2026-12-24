@@ -212,6 +212,20 @@ describe('when there is no picture', () => {
     expect(linked).toMatchObject({ label: 'gone', before: { status: 'unavailable', reason: 'folder_missing' }, changes: null });
   });
 
+  it('says so when the computer has no Git', async () => {
+    const saved = process.env.PATH;
+    process.env.PATH = base;
+    try {
+      await beforeTurn('chat', turn('t1'), folders());
+      turnAccepted('chat', 't1', null);
+      turnEnded('chat', 't1', 'completed');
+      await whenSettled('chat');
+    } finally {
+      process.env.PATH = saved;
+    }
+    expect(last('chat').roots).toMatchObject([{ label: null, before: { status: 'unavailable', reason: 'no_git' }, changes: null }]);
+  });
+
   it('never claims an end when the folder went away, or the process did', async () => {
     await beforeTurn('chat', turn('t1'), folders());
     turnAccepted('chat', 't1', null);

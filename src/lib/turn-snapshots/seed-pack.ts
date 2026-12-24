@@ -14,12 +14,15 @@ export interface SeedOptions {
   gitDir: string;
   /** Larger files aren't captured, so they aren't copied. */
   maxBlobBytes: number;
+  /** Stop once the pack is larger than this. */
+  maxBytes: number;
   signal?: AbortSignal;
 }
 
-export function seedPack({ top, tree, gitDir, maxBlobBytes, signal }: SeedOptions): Promise<boolean> {
+export function seedPack({ top, tree, gitDir, maxBlobBytes, maxBytes, signal }: SeedOptions): Promise<'done' | 'too_large' | 'failed'> {
   return new Promise((resolve) => {
-    if (signal?.aborted) return resolve(false);
+    if (signal?.aborted) return resolve('failed');
+    let bytes = 0;
     const from = spawn('git', ['-c', 'core.fsmonitor=false', 'pack-objects', '--revs', '--stdout', '-q', '--window=0', '--threads=4', `--filter=blob:limit=${maxBlobBytes}`],
       { cwd: top, env: plainEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
     const into = spawn('git', ['index-pack', '--stdin', '--threads=4'],
@@ -34,7 +37,7 @@ export function seedPack({ top, tree, gitDir, maxBlobBytes, signal }: SeedOption
       if (code !== 0) stop();
       if (codes.length < 2) return;
       signal?.removeEventListener('abort', stop);
-      resolve(codes.every((each) => each === 0));
+      resolve(codes.every((each) => each === 0) ? 'done' : bytes > maxBytes ? 'too_large' : 'failed');
     };
     signal?.addEventListener('abort', stop, { once: true });
     for (const child of [from, into]) {
@@ -44,6 +47,7 @@ export function seedPack({ top, tree, gitDir, maxBlobBytes, signal }: SeedOption
       child.on('close', once);
       child.stdin.on('error', () => {});
     }
+    from.stdout.on('data', (chunk: Buffer) => { if ((bytes += chunk.length) > maxBytes) stop(); });
     from.stdout.pipe(into.stdin);
     from.stdin.end(`${tree}\n`);
   });

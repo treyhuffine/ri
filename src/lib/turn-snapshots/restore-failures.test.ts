@@ -116,6 +116,23 @@ describe('when something goes wrong', () => {
     expect(text('src/a.ts')).toBe('typed just now\n');
   });
 
+  it('leaves an edit that happens to be what it would have written, to a file it never got to', async () => {
+    const { request, hash, now } = await ready();
+    let result!: RestoreResult;
+    // The person puts the next file back themselves, just as this fails.
+    await failAt(1, async () => {
+      put('src/a.ts', 'one\ntwo\n');
+      throw new Error('and then this');
+    }, async () => {
+      const answer = await applyRestore(request, hash, false);
+      if (answer.ok) result = answer.result;
+    });
+    expect(result.state).toBe('put_back');
+    expect(result.files.find((file) => file.path === 'src/a.ts')).toMatchObject({ state: 'changed_by_someone' });
+    expect(text('src/a.ts')).toBe('one\ntwo\n');
+    expect(everything()).toEqual({ ...now, 'src/a.ts': everything()['src/a.ts'] });
+  });
+
   it('asks a person when it can\'t put a file back, holds the folder until they answer, and can try again', async () => {
     const { request, hash, now } = await ready();
     // Every write from here fails, so nothing can go back either.

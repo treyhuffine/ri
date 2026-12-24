@@ -9,12 +9,13 @@
  * after everything it names.
  */
 
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getWorkDir } from '@/lib/config/paths';
 import { processState } from '@/lib/process-state';
-import { localOnlyMatcher } from '@/lib/transfer/git-checkpoint';
+import { ALWAYS_LOCAL, localOnlyMatcher } from '@/lib/transfer/git-checkpoint';
 import { HEAVY_DIRS } from '@/lib/workspaces/walk-folder';
 import { SnapshotError, SnapshotGoneError } from './errors';
 import { plainEnv, readUserGit, readUserGitText, runGit, storeGit, storeGitOk, storeGitOutput, zeroList, type StoreCall } from './git';
@@ -212,16 +213,28 @@ export async function gitPosition(unit: Pick<SnapshotUnit, 'kind' | 'top'>, sign
  * Copy the current commit's files into a new store in one pack. Hashing the
  * folder afterwards then finds nearly every file already stored, which is
  * what makes the first picture of a large repository affordable. It is only
- * a head start: a failure leaves the capture slower, not wrong.
+ * a head start: a failure leaves the capture slower, not wrong. It stops at
+ * `maxBytes`, so a folder that turns out too large was never copied.
  */
-async function seed(unit: SnapshotUnit, gitDir: string, limits: SnapshotLimits, signal?: AbortSignal): Promise<void> {
+async function seed(unit: SnapshotUnit, gitDir: string, limits: SnapshotLimits, maxBytes: number, signal?: AbortSignal): Promise<void> {
   if (unit.kind !== 'git') return;
-  const packs = await fs.promises.readdir(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ gitDir, 'objects', 'pack')).catch(() => []);
-  if (packs.length > 0) return;
-  const spec = unit.prefix ? `HEAD:${unit.prefix}` : 'HEAD^{tree}';
-  const tree = await readUserGitText(unit.top, ['rev-parse', '-q', '--verify', spec], signal);
-  if (!tree) return;
-  await seedPack({ top: unit.top, tree, gitDir, maxBlobBytes: limits.fileBytes, signal });
+  // One at a time in a store, so what a cut-off copy leaves behind is known to be nobody else's.
+  await withLock(`seed:${unit.store}`, 'exclusive', async () => {
+    const packDir = path.join(/* turbopackIgnore: true */ gitDir, 'objects', 'pack');
+    const tooBig = path.join(/* turbopackIgnore: true */ gitDir, 'ri-not-seeded');
+    const packs = await fs.promises.readdir(/* turbopackIgnore: true */ packDir).catch(() => []);
+    if (packs.length > 0 || fs.existsSync(/* turbopackIgnore: true */ tooBig)) return;
+    const spec = unit.prefix ? `HEAD:${unit.prefix}` : 'HEAD^{tree}';
+    const tree = await readUserGitText(unit.top, ['rev-parse', '-q', '--verify', spec], signal);
+    if (!tree) return;
+    const answer = await seedPack({ top: unit.top, tree, gitDir, maxBlobBytes: limits.fileBytes, maxBytes, signal });
+    if (answer === 'done') return;
+    // Git keeps the half it had. And one that didn't fit isn't tried again before every message.
+    for (const name of await fs.promises.readdir(/* turbopackIgnore: true */ packDir).catch(() => [])) {
+      if (name.startsWith('tmp_')) await fs.promises.rm(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ packDir, name), { force: true });
+    }
+    if (answer === 'too_large') await fs.promises.writeFile(/* turbopackIgnore: true */ tooBig, '');
+  });
 }
 
 interface Listed {
@@ -308,7 +321,7 @@ async function capture(unit: SnapshotUnit, options: CaptureOptions): Promise<Tak
   // lock file here is left over from a Git command that was cut off.
   await fs.promises.rm(/* turbopackIgnore: true */ `${indexFile}.lock`, { force: true });
   const [position, config] = await Promise.all([gitPosition(unit, signal), workConfig(unit, signal)]);
-  if (!fs.existsSync(/* turbopackIgnore: true */ indexFile)) await seed(unit, gitDir, limits, signal);
+  if (!fs.existsSync(/* turbopackIgnore: true */ indexFile)) await seed(unit, gitDir, limits, Math.min(limits.newBytes, free - limits.freeBytes), signal);
 
   const call: StoreCall = { gitDir, work: { top: unit.top, indexFile, config }, signal, durable: options.durable };
   const here = unit.prefix ? ['--', unit.prefix] : [];
@@ -322,7 +335,7 @@ async function capture(unit: SnapshotUnit, options: CaptureOptions): Promise<Tak
   const uncovered = new Map<string, UncoveredReason>();
   const unreadable = new Set<string>();
   const closed = new Set<string>();
-  const forced = await trackedDespiteIgnore(unit, call, excludes, here);
+  const [forced] = await Promise.all([trackedDespiteIgnore(unit, call, excludes, here), forgetSecrets(unit, call, here)]);
   let pending: string[] = [];
   let retries = 0;
   for (let pass = 0; ; pass++) {
@@ -381,7 +394,7 @@ async function capture(unit: SnapshotUnit, options: CaptureOptions): Promise<Tak
   if ((await identityOf(unit.path).catch(missing)) !== identity) throw new SnapshotError('folder_changed');
   // The index's own ref keeps its files from being cleaned up between captures.
   await storeGitOk(['update-ref', '--stdin'], { ...store, input: `update refs/ri/index/${unit.unit} ${files}\nupdate ${options.ref} ${id}\n` });
-  return { status: 'taken', id, when: options.when, git: position, uncovered: summarizeUncovered(uncovered, unit.prefix) };
+  return { status: 'taken', id, when: options.when, at: new Date().toISOString(), git: position, uncovered: summarizeUncovered(uncovered, unit.prefix) };
 }
 
 /** Files the person's repository tracks although an ignore rule matches them, that the store hasn't seen. */
@@ -391,6 +404,20 @@ async function trackedDespiteIgnore(unit: SnapshotUnit, call: StoreCall, exclude
   if (theirs.length === 0) return [];
   const known = new Set(zeroList(await storeGitOk(['ls-files', '-z', '-c', '-i', ...excludes, ...here], call)));
   return theirs.filter((file) => !known.has(file));
+}
+
+/**
+ * Stop following files that look like secrets and that the person's
+ * repository no longer tracks, like a committed `.env` they took out of it.
+ * The index would go on following them, whatever is ignored since.
+ */
+async function forgetSecrets(unit: SnapshotUnit, call: StoreCall, here: string[]): Promise<void> {
+  if (unit.kind !== 'git') return;
+  const known = zeroList(await storeGitOk(['ls-files', '-z', '-c', '-i', ...ALWAYS_LOCAL.flatMap((name) => ['-x', name]), ...here], call)).filter(looksSecret);
+  if (known.length === 0) return;
+  const tracked = await trackedBy(unit, known, call.signal);
+  const gone = known.filter((file) => !tracked.has(file));
+  if (gone.length > 0) await storeGitOk(['update-index', '-z', '--force-remove', '--stdin'], { ...call, input: `${gone.join('\0')}\0` });
 }
 
 /** Sort what Git listed into what to store, what to drop and what stays out, with the reason. */
@@ -550,13 +577,78 @@ export async function foldersIn(store: string, id: string, folders: readonly str
   return found;
 }
 
-/** A file's exact bytes, checked against the hash that names them. */
-export async function readBlob(store: string, id: string, maxBytes = SNAPSHOT_LIMITS.fileBytes + 1024): Promise<Buffer> {
-  if (!/^[0-9a-f]{40}$/.test(id)) throw new SnapshotGoneError();
-  const out = await storeGit(['cat-file', 'blob', id], { gitDir: storeDir(store), maxBytes });
-  if (out.code !== 0 || blobId(out.stdout) !== id) throw new SnapshotGoneError('The saved copy of a file is damaged or gone.');
-  return out.stdout;
+/** Reads files' exact bytes out of a store, each checked against the hash that names it. One at a time. */
+export interface BlobReader {
+  read(id: string): Promise<Buffer>;
+  close(): void;
 }
+
+/**
+ * One Git process answers every read, since starting one per file is most of
+ * what a restore of many small files would spend its time on.
+ */
+export function openBlobs(store: string, maxBytes = SNAPSHOT_LIMITS.fileBytes + 1024): BlobReader {
+  let child: ReturnType<typeof startReader> | null = null;
+  const startReader = () => {
+    const started = spawn('git', ['-c', 'core.hooksPath=/dev/null', 'cat-file', '--batch'], {
+      cwd: storeDir(store), stdio: ['pipe', 'pipe', 'ignore'],
+      env: { ...plainEnv(), GIT_DIR: storeDir(store), GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+    });
+    started.stdin.on('error', () => {});
+    return started;
+  };
+  const close = () => {
+    child?.kill('SIGKILL');
+    child = null;
+  };
+  const answer = (id: string) => new Promise<Buffer>((resolve, reject) => {
+    const git = (child ??= startReader());
+    const parts: Buffer[] = [];
+    let have = 0;
+    /** Bytes of the whole answer: its first line, the content and a newline. Known once that line is in. */
+    let need: number | null = null;
+    let from = 0;
+    const settle = (act: () => void) => {
+      git.stdout.off('data', onData);
+      git.off('close', onGone);
+      git.off('error', onGone);
+      act();
+    };
+    const onGone = () => settle(() => {
+      if (child === git) child = null;
+      reject(new SnapshotGoneError(DAMAGED));
+    });
+    const onData = (chunk: Buffer) => {
+      parts.push(chunk);
+      have += chunk.length;
+      if (need === null) {
+        const start = Buffer.concat(parts);
+        const line = start.indexOf(10);
+        if (line < 0) return;
+        const size = /^[0-9a-f]{40} blob (\d+)$/.exec(start.toString('latin1', 0, line))?.[1];
+        // Missing, or more than a picture ever holds. What follows isn't read, so neither is the next from this one.
+        if (size === undefined || Number(size) > maxBytes) return settle(() => { close(); reject(new SnapshotGoneError(DAMAGED)); });
+        from = line + 1;
+        need = from + Number(size) + 1;
+      }
+      if (have >= need) settle(() => resolve(Buffer.concat(parts).subarray(from, need! - 1)));
+    };
+    git.stdout.on('data', onData);
+    git.once('close', onGone);
+    git.once('error', onGone);
+    git.stdin.write(`${id}\n`);
+  });
+  return {
+    close,
+    async read(id) {
+      if (!/^[0-9a-f]{40}$/.test(id)) throw new SnapshotGoneError();
+      const bytes = await answer(id);
+      if (blobId(bytes) !== id) throw new SnapshotGoneError(DAMAGED);
+      return bytes;
+    },
+  };
+}
+const DAMAGED = 'The saved copy of a file is damaged or gone.';
 
 /** The hash Git gives this content. */
 export function blobId(bytes: Buffer): string {

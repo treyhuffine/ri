@@ -91,7 +91,7 @@ export async function turn(work: string | (() => void | Promise<unknown>), where
     })),
   };
 }
-export const ask = (...steps: RestoreStep[]): RestoreRequest => ({ id: uuidv7(), chatSessionId: 'chat', steps });
+export const ask = (...steps: RestoreStep[]): RestoreRequest => ({ id: uuidv7(), chatSessionId: 'chat', steps, linked: steps.flatMap((step) => step.roots.flatMap((root) => (root.label === null ? [] : [root.path]))) });
 export const files = (plan: RestorePlan) => Object.fromEntries(plan.roots.flatMap((root) => root.files.map((file) => [file.path, file.action])));
 export const conflicts = (plan: RestorePlan) => Object.fromEntries(plan.roots.flatMap((root) => root.conflicts.map((file) => [file.path, file.reason])));
 
