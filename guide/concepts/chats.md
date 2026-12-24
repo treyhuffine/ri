@@ -7,6 +7,8 @@ A chat is one piece of work you hand to an [agent](/docs/concepts/agents): fix t
 
 ## Start a chat
 
+To continue a saved Codex chat, reopen it and send your next message in the same tab. Ri can resume even a long chat without loading every turn again.
+
 Click **New chat** on an agent, or on its row in the rail. Describe the work, attach any files, and click **Start**. [Your first agent and chat](/docs/getting-started/first-agent) walks through it.
 
 In a narrow window, **New chat** slides up from the bottom and fills most of the screen. The **+** inside the message box adds files and references. **Browse** on its right opens a drawer to start from a task, PR, branch or existing chat. Agent, model, branch and computer choices also open in a separate drawer with room to scroll. On a touch screen, tap search when you want to filter a list. Close the picker to return to your draft. The model, **Open** and **Start** share one row above the keyboard. **Open** creates the chat without sending your message yet.
@@ -35,8 +37,6 @@ If the worktrees folder is on a drive that isn't connected, new chats won't star
 An archived chat reopens on its own branch. If its drive isn't connected and you've chosen another folder since, it opens there. A chat you archived while its drive was away waits for that drive, because its work is still on it.
 
 ## Work in parallel
-
-To pick up a long Codex conversation after a break, send your next message in the same tab. Ri resumes the saved conversation. A new tab starts a separate conversation in the same folder.
 
 Ask a chat to start another conversation on the same work. They share the folder, branch and device, and can run at the same time. Your current conversation stays open. Give the new conversation a brief of its own. Its result comes back to the chat that started it.
 
