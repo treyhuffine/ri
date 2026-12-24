@@ -364,7 +364,7 @@ export function MessageQueueStrip({
           <span>{pillLabel}</span>
         </StatusShelfPill>
         <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-          <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="max-h-[82dvh] flex flex-col">
+          <SheetContent side="bottom" showCloseButton={false} padding="md" className="max-h-[82dvh] flex flex-col">
             <SheetTitle className="sr-only">Up next</SheetTitle>
             <div aria-hidden className="mx-auto mb-3 h-1 w-9 flex-shrink-0 rounded-full bg-muted-foreground/30" />
             <div className="flex flex-shrink-0 items-baseline justify-between gap-2 border-b border-border pb-2.5">

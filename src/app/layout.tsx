@@ -33,7 +33,11 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: APP_NAME, statusBarStyle: 'default' },
 };
 
-export const viewport: Viewport = { themeColor: '#181a18' };
+// `cover` is what makes iOS report the home indicator and the camera cutout:
+// without it an installed app still draws to the bottom of the screen, but every
+// env(safe-area-inset-*) is 0. Anything that meets a screen edge pads itself with
+// them (docs/safe-areas.md).
+export const viewport: Viewport = { themeColor: '#181a18', viewportFit: 'cover' };
 
 export default async function RootLayout({
   children,

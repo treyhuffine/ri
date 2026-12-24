@@ -925,7 +925,7 @@ function LaunchModalInner({
             </div>
 
             {/* Footer — controls + Start */}
-            <div ref={footerRef} data-launcher-footer="" className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-muted/25 px-3 py-2 max-md:flex-nowrap max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+            <div ref={footerRef} data-launcher-footer="" className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-muted/25 px-3 py-2 max-md:flex-nowrap max-md:pb-[max(0.5rem,var(--launcher-safe-bottom))]">
               {!drawer && <ComposerAddMenu
                 editor={editorRef}
                 mentions={<ComposerMentionRows editor={editorRef} agents={mentionAgents.length > 0} />}
