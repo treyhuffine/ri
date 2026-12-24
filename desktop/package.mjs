@@ -20,10 +20,9 @@ const shareBuild = process.argv.includes('--share');
 const signing = macSigning({ release: releaseBuild, share: shareBuild });
 const { build, Platform, Arch } = await import('electron-builder');
 const tar = await import('tar');
-const { copyNextVectorExtension, appPartId, assertCompanionPackage, assertShellDependencies, assertWindowPreloadsShipped, electronFuses, LINUX_ICON_RELATIVE_PATH, MAC_DOCUMENT_TYPES, MAC_MINIMUM_SYSTEM_VERSION, MAC_SIGN_IGNORE, MAC_USAGE, PROTOCOLS, pruneDependencySourceMaps, pruneForeignSearchEngines, removeUnusedPackageCopy, removeWhatInstallersDrop, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } = await import('./package-files.mjs');
+const { copyNextVectorExtension, copySpeechCppRuntime, appPartId, assertCompanionPackage, assertShellDependencies, assertWindowPreloadsShipped, electronFuses, LINUX_ICON_RELATIVE_PATH, MAC_DOCUMENT_TYPES, MAC_MINIMUM_SYSTEM_VERSION, MAC_SIGN_IGNORE, MAC_USAGE, PROTOCOLS, pruneDependencySourceMaps, pruneForeignSearchEngines, pruneSpeechGraphicsBuild, removeUnusedPackageCopy, removeWhatInstallersDrop, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } = await import('./package-files.mjs');
 const { signRuntime } = await import('./sign-runtime.mjs');
 const { notarizeApp } = await import('./notarize.mjs');
-const { stageSpeechHelper } = await import('./speech/package.mjs');
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -73,7 +72,6 @@ fs.rmSync(deployed, { recursive: true, force: true });
 fs.mkdirSync(path.join(server, 'src/styles'), { recursive: true });
 fs.copyFileSync(path.join(repo, 'src/styles/theme.css'), path.join(server, 'src/styles/theme.css'));
 for (const name of SERVER_FOLDERS) fs.cpSync(path.join(repo, name), path.join(server, name), { recursive: true });
-if (process.argv.includes('--with-speech')) stageSpeechHelper(path.join(repo, 'release/speech-helper'), path.join(server, 'speech-helper'));
 fs.cpSync(path.join(repo, '.next-desktop'), path.join(server, '.next-desktop'), {
   recursive: true,
   // Turbopack's hashed externals link into ../node_modules. Keep those relative.
@@ -99,6 +97,9 @@ for (const name of ['better-sqlite3', 'node-pty']) {
 // Before the checks below, so they run against what ships.
 removeUnusedPackageCopy(server);
 console.info(`Removed ${pruneForeignSearchEngines(server)} search engine builds for other platforms.`);
+if (pruneSpeechGraphicsBuild(server)) console.info('Removed the speech engine’s graphics-card build, which Ri doesn’t use here.');
+const cppRuntime = copySpeechCppRuntime(server);
+if (cppRuntime) console.info(`Visual C++ runtime ${cppRuntime} ships beside the speech engine.`);
 console.info(`Removed ${pruneDependencySourceMaps(path.join(server, 'node_modules')) + pruneDependencySourceMaps(path.join(server, '.next-desktop/server'))} source maps from the release.`);
 // The AppImage never carries .gitkeep, .DS_Store or empty folders. Ship none anywhere,
 // so every installer matches the runtime and its manifest.
@@ -130,14 +131,6 @@ copyNextVectorExtension(server);
 run(portableNode, [path.join(repo, 'desktop/native-probe.mjs')], server, process.env, 35_000);
 if (signing.notarize) {
   signRuntime(stage, signing.codesignIdentity, path.join(repo, 'desktop/runtime-entitlements.plist'), signing.keychain);
-  if (process.argv.includes('--with-speech')) {
-    // Signing changes native bytes. Inventory the final signed helper before
-    // freezing the runtime so publisher review can bind to this candidate.
-    run(process.env.RI_SPEECH_BUILD_PYTHON || path.join(repo, '.electron-demo/speech-build/venv/bin/python'),
-      [path.join(repo, 'desktop/speech/native_inventory.py'), path.join(server, 'speech-helper')]);
-    run(process.env.RI_SPEECH_BUILD_PYTHON || path.join(repo, '.electron-demo/speech-build/venv/bin/python'),
-      [path.join(repo, 'desktop/speech/native_inventory.py'), path.join(server, 'speech-helper'), '--verify']);
-  }
 }
 // The commit a checkout build came from, for `ri status`. Inside the manifest.
 if (process.env.RI_RELEASE_COMMIT) {

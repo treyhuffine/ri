@@ -1,35 +1,62 @@
 ---
 title: Voice
-description: Talk to Ri instead of typing, with speech recognition on your own computer or in the cloud.
+description: Talk to Ri instead of typing, with speech recognition on your own computer, in the cloud or in your browser.
 ---
 
 Saying a thought is faster than typing it, especially on a phone. Anywhere Ri takes text, you can speak instead: a message to a chat, a quick capture, a reply to an agent's question. Press ⌘J (Ctrl+J on Windows and Linux) for a voice chat, or use **Speak** in Quick Capture.
 
 ## Choose how speech becomes text
 
-In **Settings**, open **Voice**. Pick a **Default model** from these kinds:
+In **Settings**, open **Voice**. Pick a **Default model**:
 
-| Kind | Where your audio goes | What it needs |
-| --- | --- | --- |
-| **Local** (Parakeet) | Stays on the computer that runs your Ri. | The local speech download, below. |
-| **Cloud** (Groq Whisper) | Groq's servers. | A Groq API key. |
-| **Browser** | Your browser's own speech recognition, which may send it to the browser's maker. | A browser that supports it. Nothing to set up. |
+| Model | Where your audio goes | Languages | What it needs |
+| --- | --- | --- | --- |
+| **Parakeet Unified English** | Stays on the computer that runs your Ri. | English | A 731 MB download |
+| **Parakeet V3** | Stays on the computer that runs your Ri. | English and 24 other European languages | A 740 MB download |
+| **Groq Whisper** | Groq's servers. | Many | A Groq API key |
+| **Browser** | Your browser's own speech recognition, which may send it to the browser's maker. | Depends on the browser | A browser that supports it |
 
-**Auto-send voice messages** sends what you said as soon as it's transcribed, instead of leaving it in the box for you to check.
+If you speak English, choose Parakeet Unified English. It's the most accurate of the local ones for English, and the only one that shows your words while you speak. Parakeet V3 knows more languages and shows your words when you stop.
 
-## Recording and transcribing
+**Auto-send voice messages** sends your message as soon as you stop and your words are ready, instead of leaving it in the box for you to check.
 
-Tap the microphone and speak. Tap stop when you're done. The box then says **Transcribing…** until your words arrive, so you can tell it's still working. **Cancel** stays in the same place the whole time: tap it while recording or transcribing and nothing you said is kept or sent.
+## Speaking
 
-Your words arrive all at once, when the transcript is complete. With auto-send on, Ri sends the whole message, never half a sentence. With it off, they go into the box where your cursor was, beside anything you already typed. In Quick Capture they go after what you typed.
+Tap the microphone and speak. With Parakeet Unified English your words appear in lighter text where your cursor was. They're a preview, and they become part of your message when you stop. The box stays yours the whole time, so you can keep typing around them.
+
+Tap stop when you're done. You see **Transcribing…** or **Finishing…** until the final words are in. They can differ a little from the preview, because Ri reads the whole recording once more to get them right. To stop and send in one step, press Enter.
+
+**Cancel** stays in the same place the whole time. Tap it while recording or transcribing and nothing you said is kept or sent. Opening another chat while you speak cancels too, so your words never land in the wrong one. Once you've tapped stop, they wait for you in the chat you said them in.
+
+A recording can be 20 minutes long. Ri warns you in the last minute, then stops and keeps what you said.
+
+With auto-send on, Ri sends everything in the box, what you typed and what you said, once. If a recording ends without you, because the microphone was unplugged, your browser stopped listening or the 20 minutes ran out, your words wait in the box for you to check. If a photo or file is still uploading, Ri waits for it and sends everything together.
+
+## When something goes wrong
+
+If your words can't be turned into text, because the connection dropped or the model had a problem, Ri keeps the recording and says so. Click **Try again**, or **Discard** to let it go. The recording lives in that page only, so it's gone if you close or reload it.
+
+If the computer can't keep up while you speak, the preview stops. The box says so, and the rest of your words arrive when you stop. Nothing you said is lost.
 
 ## Local speech
 
-Local speech keeps your audio on your computer. Under **Optional local speech**, click **Install local speech**. Ri downloads a verified model, with no Python or Docker to install. Leave about 900 MiB of disk free.
+Local speech keeps your audio on your computer. Under **Speech on this computer**, click **Download** beside the model you want. There's nothing else to install. You can pause a download and carry on later, and Ri checks the file before using it. Have about 1 GB of disk free for each model.
 
-It runs on the computer that runs your Ri, on a Mac with Apple silicon. Intel Macs and Windows can't run it, and not every copy of Ri for Linux includes it. If yours doesn't, Settings says so, and you can use Groq or your browser instead. If you already run a Parakeet speech server, give its address in **Runtime setup**, under **Updates**.
+It works on Macs, Linux and Windows PCs with an Intel or AMD processor. Macs with Apple silicon are fastest, since they use the graphics part of the chip. Others use the processor, so words arrive a few seconds behind you. An older computer may show them only when you stop, and can take as long as you spoke to write them down. The model leaves memory after five quiet minutes.
 
-**Allow automatic Groq fallback** sends audio to Groq when local speech can't be used, if you've set a Groq key. A local model you picked yourself never switches.
+If Settings says Ri has a new speech engine, download a model again. The one you have was made for the old engine. Ri removes it once the new one is in place, or you can remove it there.
+
+**Allow automatic Groq fallback** sends audio to Groq when you haven't chosen a model and local speech can't be used, if you've set a Groq key. A model you picked yourself never switches to another.
+
+If you already run a Parakeet speech server, give its address in **Runtime setup**, under **Updates**.
+
+## Your words
+
+Names and unusual words are where speech recognition slips. Under **Your words** in the Voice settings, add how a word is spelled and, if it helps, what Ri hears instead, like "Rye" for "Ri". Ri fixes them in every transcript from a local model or Groq. The list stays on your computer and is never sent to Groq. Browser speech doesn't use it.
+
+## Audio files
+
+Attach an M4A, MP3, WAV, Ogg, WebM, FLAC or other audio file to a message, and Ri gives your agent the transcript. Local speech reads files up to an hour long.
 
 ## Groq
 
@@ -37,4 +64,4 @@ Get an API key from Groq, then enter it as the **Groq API key** in **Settings**,
 
 ## On your phone
 
-Your phone's recordings are sent to the computer that runs your Ri to be transcribed. The microphone needs your Ri's HTTPS address. See [Your phone and other devices](/docs/getting-started/devices).
+When you speak on your phone, the sound goes to the computer that runs your Ri, and your words come back as you talk. The microphone needs your Ri's HTTPS address. Keep Ri open while you speak, since phones turn the microphone off for apps in the background. See [Your phone and other devices](/docs/getting-started/devices).

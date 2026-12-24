@@ -94,3 +94,6 @@ next-env.d.ts
 
 # Generated interactive chat gallery
 /public/chat-ui-gallery/
+
+# Speech models the packaged checks download (desktop/voice-models.ts)
+/.speech-models/

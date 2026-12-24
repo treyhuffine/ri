@@ -11,7 +11,9 @@ packages:
 # their scripts are skipped. node-pty must stay true: its postinstall makes
 # spawn-helper executable, and the terminal cannot start a shell without it.
 # onnxruntime-node ships its CPU builds in the package. Its script only
-# downloads GPU builds, which local search doesn't use.
+# downloads GPU builds, which local search doesn't use. koffi (what the speech
+# engine's bindings call native code with) ships a prebuilt package per platform,
+# and its script only compiles one where that's missing.
 allowBuilds:
   "@parcel/watcher": false
   "@swc/core": false
@@ -19,6 +21,7 @@ allowBuilds:
   electron: true
   electron-winstaller: false
   esbuild: false
+  koffi: false
   msw: false
   node-pty: true
   onnxruntime-node: false

@@ -62,8 +62,9 @@ import { uploadAttachment } from '@/lib/attachments/client';
 import { attachmentUrl } from '@/lib/attachments/view';
 import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import type { Attachment } from '@/db/types';
+import { cancelDictation, DictationExtension, finishDictation, showDictation, startDictation } from './dictation';
 import { FileChipNode, FILE_CHIP_NAME, type FileChipAttrs } from './file-chip-node';
-import { hasPendingFileChip, type ProseMirrorJSONNode } from './pending-uploads';
+import { fileChipCount, hasPendingFileChip, withoutPendingFiles, type ProseMirrorJSONNode } from './pending-uploads';
 import {
   draftStorageAction,
   scopedDraftKey, draftIdentity, encodeChatDraft, restoreChatDraft,
@@ -120,6 +121,10 @@ export interface ChatInputEditorHandle {
    * disabled state has re-rendered.
    */
   hasPendingUploads(): boolean;
+  /** How many files the draft holds, uploaded or on their way. */
+  fileCount(): number;
+  /** The keyboard is in this draft. */
+  isFocused(): boolean;
   /** Current plain text length (chips don't count). */
   textLength(): number;
   /** Move focus into the editor. */
@@ -130,6 +135,12 @@ export interface ChatInputEditorHandle {
   clear(): void;
   /** Insert raw text at the current selection. */
   insertTextAtCursor(text: string): void;
+  /**
+   * Words being spoken into the draft (see `dictation.ts`): `start` marks the
+   * caret's place, `show` draws the words so far there, and `finish` puts the
+   * finished text in, once. `cancel` leaves the draft as it was.
+   */
+  dictation: { start(): void; show(text: string): void; finish(text: string): boolean; cancel(): void };
   /**
    * Put an app's prompt in the draft at the caret: the app's chip (so its
    * tools come with the message), then its text, titled items and files, as
@@ -598,13 +609,14 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     const hydratedKeysRef = useRef<Set<string>>(new Set());
 
     const editorHasPendingChip = useCallback((ed: Editor): boolean => {
-      // A pending chip serializes as a spinner with no fileName —
-      // restoring it would strand the user with a stuck placeholder, and
-      // sending would silently drop the file. Drafts skip while pending;
-      // the composer disables Send while pending. Shared pure helper so
-      // the same predicate is unit-tested in `pending-uploads.test.ts`.
+      // A pending chip serializes as a spinner with no fileName, so
+      // sending would silently drop the file. The composer disables Send
+      // while pending. Shared pure helper so the same predicate is
+      // unit-tested in `pending-uploads.test.ts`.
       return hasPendingFileChip(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME);
     }, []);
+    /** What to keep of the draft, or null when that's nothing. */
+    const draftDoc = useCallback((ed: Editor) => ed.isEmpty ? null : withoutPendingFiles(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME), []);
 
     // Handle one recall keypress. Returns true when it swapped the doc
     // (consuming the key), false to let the arrow move the caret normally.
@@ -693,23 +705,20 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           }
           return;
         }
-        const action = draftStorageAction({
-          isEmpty: ed.isEmpty,
-          hasPendingChip: editorHasPendingChip(ed),
-          hydrated: hydratedKeysRef.current.has(key),
-        });
+        const doc = draftDoc(ed);
+        const action = draftStorageAction({ isEmpty: !doc, hydrated: hydratedKeysRef.current.has(key) });
         if (action === 'skip') return;
         try {
           if (action === 'remove') {
             window.localStorage.removeItem(storageKey);
           } else {
-            window.localStorage.setItem(storageKey, encodeChatDraft(key, ed.getJSON()));
+            window.localStorage.setItem(storageKey, encodeChatDraft(key, doc));
           }
         } catch {
           // Quota exceeded / storage disabled / SSR — drop silently.
         }
       },
-      [editorHasPendingChip],
+      [draftDoc],
     );
 
     const triggerDraftSave = useCallback(() => {
@@ -721,11 +730,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       // the draft. The pre-navigation draft is already stashed and is what
       // `writeDraftSync` flushes on a mid-recall key switch / unmount.
       if (historyIndexRef.current !== null) return;
-      const action = draftStorageAction({
-        isEmpty: ed.isEmpty,
-        hasPendingChip: editorHasPendingChip(ed),
-        hydrated: hydratedKeysRef.current.has(key),
-      });
+      const action = draftStorageAction({ isEmpty: !draftDoc(ed), hydrated: hydratedKeysRef.current.has(key) });
       // Pre-hydration empty `onUpdate` (the populate-time race) → leave
       // storage untouched so the restore effect can still read the draft.
       if (action === 'skip') return;
@@ -757,7 +762,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         if (!liveKey) return;
         writeDraftSync(liveKey);
       }, DRAFT_SAVE_DEBOUNCE_MS);
-    }, [writeDraftSync, editorHasPendingChip]);
+    }, [writeDraftSync, draftDoc]);
 
     /**
      * Core upload path. Inserts a pending placeholder chip with a
@@ -858,6 +863,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         SourceChipNode,
         SlashChipNode,
         PasteDropExtension,
+        DictationExtension,
         SlashMenuExtension.configure({
           getCommands: () => slashCommandsRef.current ?? [],
           isLoading: () => slashCommandsLoadingRef.current ?? false,
@@ -1029,16 +1035,17 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       if (!key) return ed.isEmpty;
       if (!hydratedKeysRef.current.has(key)) return false;
       writeDraftSync(key);
-      const doc = historyIndexRef.current !== null ? historyStashRef.current?.doc : ed.isEmpty ? undefined : ed.getJSON();
+      const doc = historyIndexRef.current !== null ? historyStashRef.current?.doc : draftDoc(ed);
       try {
         const retained = window.localStorage.getItem(`${DRAFT_STORAGE_PREFIX}${key}`);
         return doc ? retained === encodeChatDraft(key, doc) : retained === null;
       } catch { return false; }
-    }), [writeDraftSync, editorHasPendingChip]);
+    }), [writeDraftSync, draftDoc, editorHasPendingChip]);
 
     // Final flush on unmount so a debounced save in flight isn't lost
-    // when the editor tears down (page nav, parent unmount).
-    useEffect(() => {
+    // when the editor tears down (page nav, parent unmount). At once, since
+    // spoken words that arrive later are added to what's saved here.
+    useLayoutEffect(() => {
       return () => {
         if (draftSaveTimerRef.current) {
           clearTimeout(draftSaveTimerRef.current);
@@ -1125,6 +1132,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       (): ChatInputEditorHandle => ({
         isEmpty: () => editor?.isEmpty ?? true,
         hasPendingUploads: () => (editor ? editorHasPendingChip(editor) : false),
+        fileCount: () => (editor ? fileChipCount(editor.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME) : 0),
+        isFocused: () => editor?.isFocused ?? false,
         textLength: () => (editor ? editor.state.doc.textContent.length : 0),
         focus: (opts) => {
           if (!editor) return;
@@ -1151,6 +1160,21 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         insertTextAtCursor: (text) => {
           if (!editor) return;
           editor.chain().focus().insertContent(text).run();
+        },
+        dictation: {
+          start: () => { if (editor && !editor.isDestroyed) startDictation(editor); },
+          show: (text) => { if (editor && !editor.isDestroyed) showDictation(editor, text); },
+          finish: (text) => {
+            if (!editor || editor.isDestroyed) return false;
+            resetHistoryNav();
+            const placed = finishDictation(editor, text);
+            // Ready to go on typing, where a key press can send. Never taken from
+            // another field the person went to meanwhile, or raising a phone's keyboard.
+            const typingIn = document.activeElement?.closest('input, textarea, [contenteditable="true"]');
+            if (submitOnEnterRef.current && !typingIn) editor.view.focus();
+            return placed;
+          },
+          cancel: () => { if (editor && !editor.isDestroyed) cancelDictation(editor); },
         },
         insertAppPrompt: (sourceRef, parts) => {
           if (!editor || editor.isDestroyed) return;
@@ -1249,6 +1273,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none',
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:w-full',
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:-mr-[100%]',
+          // Spoken words take the placeholder's place before they're in the draft.
+          '[&_.ProseMirror_p.is-editor-empty:has([data-voice-words]:not(:empty))::before]:hidden',
           className,
         )}
       /></EditorSourceProvider>

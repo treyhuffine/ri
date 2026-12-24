@@ -150,7 +150,7 @@ async function tryServerTranscription(audio: Blob): Promise<string | null> {
     const result = await transcribe(
       audio,
       voiceModel,
-      AbortSignal.timeout(SERVER_TRANSCRIPTION_TIMEOUT_MS),
+      { signal: AbortSignal.timeout(SERVER_TRANSCRIPTION_TIMEOUT_MS) },
     );
     return result.trim() || null;
   } catch (error) {

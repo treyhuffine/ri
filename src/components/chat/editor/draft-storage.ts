@@ -39,6 +39,22 @@ export function saveChatDraft(chatId: string, doc: unknown, scope: DocumentBindi
   catch { /* Storage can be full or switched off. The new chat still opens. */ }
 }
 
+/** Put words at the end of the draft of a chat that isn't open. False when they couldn't be saved. */
+export function addToChatDraft(chatId: string, text: string, scope: DocumentBinding | null, personal: boolean): boolean {
+  const key = scopedDraftKey(`exec:${chatId}`, scope);
+  type Node = { type: string; text?: string; content?: Node[] };
+  try {
+    const doc = (restoreChatDraft(window.localStorage, key, scope, personal) ?? { type: 'doc' }) as Node;
+    const blocks = [...doc.content ?? []];
+    const last = blocks.at(-1);
+    const words: Node = { type: 'text', text };
+    if (last?.type !== 'paragraph') blocks.push({ type: 'paragraph', content: [words] });
+    else blocks[blocks.length - 1] = { ...last, content: last.content?.length ? [...last.content, { type: 'text', text: ` ${text}` }] : [words] };
+    window.localStorage.setItem(DRAFT_STORAGE_PREFIX + key, encodeChatDraft(key, { ...doc, content: blocks }));
+    return true;
+  } catch { return false; }
+}
+
 /** Check both the storage identity and any saved author before exposing text to an editor. */
 export function decodeChatDraft(key: string, raw: string, expected: DocumentBinding | null): unknown | null {
   const { scope } = draftIdentity(key);
@@ -88,16 +104,16 @@ export function restoreChatDraft(storage: Pick<Storage, 'getItem' | 'setItem' | 
  *
  * - not hydrated         → 'skip'   (don't touch storage while populating)
  * - hydrated + empty      → 'remove' (user cleared it / message was sent)
- * - chip still uploading  → 'skip'   (a restored spinner would be stuck)
  * - otherwise             → 'save'
+ *
+ * What's saved leaves out files still on their way up (`draftDoc`): a
+ * restored spinner would be stuck, and the words around it still matter.
  */
 export function draftStorageAction(state: {
   isEmpty: boolean;
-  hasPendingChip: boolean;
   hydrated: boolean;
 }): DraftStorageAction {
   if (!state.hydrated) return 'skip';
   if (state.isEmpty) return 'remove';
-  if (state.hasPendingChip) return 'skip';
   return 'save';
 }

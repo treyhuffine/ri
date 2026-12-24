@@ -1,0 +1,99 @@
+name: Voice
+# Local speech is native code, so a change to it runs both real models on every platform Ri ships
+# for, Windows included, which the full desktop run doesn't build. The audio decoder is one
+# committed WebAssembly file, so a change to it is built again from source and compared.
+on:
+  pull_request:
+    paths:
+      - .github/workflows/voice.yml
+      - assets/audio-decoder/**
+      - desktop/voice-engine-smoke.ts
+      - desktop/voice-models.ts
+      - package.json
+      - src/lib/stt/managed/**
+      - src/test/fixtures/audio/**
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: voice-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  engine:
+    name: Speech engine ${{ matrix.platform }} / ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, platform: darwin, arch: arm64 }
+          - { os: macos-15-intel, platform: darwin, arch: x64 }
+          # The oldest Linux Ri is built on, so the oldest C library the engine meets.
+          - { os: ubuntu-22.04, platform: linux, arch: x64 }
+          - { os: ubuntu-22.04-arm, platform: linux, arch: arm64 }
+          - { os: windows-2025, platform: win32, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/setup@v3
+        with:
+          install: false
+          node-version-file: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.5.0'
+          cache: pnpm
+      - name: Use a C++ compiler Node's headers build with
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y gcc-12 g++-12
+          echo "CC=gcc-12" >> "$GITHUB_ENV"
+          echo "CXX=g++-12" >> "$GITHUB_ENV"
+      - run: pnpm install --frozen-lockfile
+      - name: Run the voice tests that need no model
+        run: pnpm exec vitest run src/lib/stt/managed src/lib/voice --retry=1
+      # The same key and path as the packaged checks, so one 1.5 GB cache serves every platform.
+      - name: Cache the speech models
+        uses: actions/cache@v4
+        with:
+          path: .speech-models
+          key: speech-models-${{ hashFiles('src/lib/stt/managed/model.ts') }}
+          enableCrossOsArchive: true
+      - name: Run both speech models
+        env:
+          RI_SPEECH_MODEL_FIXTURE: .speech-models
+        run: pnpm exec tsx desktop/voice-engine-smoke.ts --checkout voice-engine.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ri-voice-${{ matrix.platform }}-${{ matrix.arch }}
+          path: voice-engine.json
+          if-no-files-found: ignore
+          retention-days: 14
+  decoder:
+    name: Audio decoder
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build it again from source
+        run: |
+          version=$(sed -n 's/^EMSCRIPTEN_VERSION=//p' assets/audio-decoder/build.sh)
+          git clone --quiet --depth 1 --branch "$version" https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$version"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$version"
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          assets/audio-decoder/build.sh "$RUNNER_TEMP/decoder" "$RUNNER_TEMP/ri-audio.wasm"
+      - name: Compare it with the committed file
+        run: cmp "$RUNNER_TEMP/ri-audio.wasm" assets/audio-decoder/ri-audio.wasm
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ri-audio-decoder
+          path: ${{ runner.temp }}/ri-audio.wasm
+          if-no-files-found: ignore
+          retention-days: 7

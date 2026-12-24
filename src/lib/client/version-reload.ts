@@ -1,7 +1,7 @@
 import { documentSaves } from './document-saves';
 import { flushCaptureDrafts, hasPendingCapture } from './capture-draft';
 import { flushChatDrafts } from './chat-drafts';
-import { hasActiveInput } from './active-input';
+import { hasActiveInput, hasInputOnScreen } from './active-input';
 import type { UnloadBlocker } from './unload-blockers';
 
 export { UNLOAD_BLOCKER_MESSAGES, type UnloadBlocker } from './unload-blockers';
@@ -38,6 +38,8 @@ export async function reloadVersion(isMutating: () => number, retainUnsaved = fa
 /** A new API contract can reject old saves. Only an explicit refresh may
  * carry those retained patches into the new client for its recovery UI. */
 export async function prepareVersionReload(isMutating: () => number, retainUnsaved = false): Promise<void> {
+  // Nothing on screen says what this one is waiting for.
+  if (hasActiveInput() && !hasInputOnScreen()) throw new Error('A recording in a chat you left isn’t text yet. Open that chat to finish or discard it.');
   if (hasActiveInput() || isMutating()) throw new Error('Waiting for active input or a request to finish.');
   try { await documentSaves.flushAll(); }
   catch (error) { if (!retainUnsaved) throw error; documentSaves.retainAll(); }

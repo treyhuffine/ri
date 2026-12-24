@@ -43,3 +43,20 @@ export function hasPendingFileChip(
   }
   return false;
 }
+
+/** The draft without files that are still uploading. Null when nothing else is in it. */
+export function withoutPendingFiles(doc: ProseMirrorJSONNode, chipType = 'fileChip'): ProseMirrorJSONNode | null {
+  let anything = false;
+  const keep = (node: ProseMirrorJSONNode): ProseMirrorJSONNode => {
+    if (node.type !== 'doc' && node.type !== 'paragraph' && node.type !== 'hardBreak') anything = true;
+    return node.content ? { ...node, content: node.content.filter((child) => !(child.type === chipType && child.attrs?.pending === true)).map(keep) } : node;
+  };
+  const rest = keep(doc);
+  return anything ? rest : null;
+}
+
+/** How many files the draft holds, uploaded or on their way. One that fails leaves. */
+export function fileChipCount(node: ProseMirrorJSONNode | null | undefined, chipType = 'fileChip'): number {
+  if (!node) return 0;
+  return (node.type === chipType ? 1 : 0) + (node.content ?? []).reduce((count, child) => count + fileChipCount(child, chipType), 0);
+}

@@ -227,9 +227,10 @@ $rules = $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIden
   }, 'stand-in chat reply', 90_000);
   pass('Real chat dispatch, Windows process identity, streaming parser and persisted reply with a stand-in CLI');
   await nativeNavigate(page, `${fixture.origin}/?settings=voice`);
-  await page.getByText('This build does not include the local speech helper. You can configure an external Parakeet service in Runtime setup.', { exact: true }).waitFor();
-  assert.equal(await page.getByRole('button', { name: 'Install local speech', exact: true }).count(), 0);
-  pass('Voice settings explain the missing speech helper and omit its install action');
+  const speech = page.locator('section[aria-label="Speech on this computer"]');
+  await speech.getByText('Parakeet Unified English', { exact: true }).first().waitFor();
+  assert.equal(await speech.getByRole('button', { name: 'Download', exact: true }).count(), 2);
+  pass('Voice settings offer both speech models to download');
   await nativeNavigate(page, `${fixture.origin}/?settings=updates`);
   await page.getByText('Automatic updates and running after you close the app are not available in this preview.', { exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Check for updates', exact: true }).count(), 0);

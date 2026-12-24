@@ -81,6 +81,9 @@ const PER_COPY: Record<string, string> = {
   'src/lib/attachments/heic.ts:said': "the HEIC worker's own source string: it runs in its worker thread, never in a server bundle",
   'src/lib/embeddings/local/engine.ts:queue': "the search model's child process source string: it runs in that process, never in a server bundle",
   'src/lib/embeddings/local/engine.ts:session': "the search model's child process source string: it runs in that process, never in a server bundle",
+  'src/lib/stt/managed/decoder.ts:memory': "the audio decoder's child process source string: it runs in that process, never in a server bundle",
+  'src/lib/stt/managed/engine.ts:model': "the speech engine's child process source string: it runs in that process, never in a server bundle",
+  'src/lib/stt/managed/engine.ts:queue': "the speech engine's child process source string: it runs in that process, never in a server bundle",
   'src/lib/service/runtime-job.ts:owner': 'controller process only',
   'src/lib/service/runtime-job.ts:stopping': 'controller process only',
   'src/lib/worker/agent-folder.ts:book': 'worker process only',
@@ -90,6 +93,7 @@ const PER_COPY: Record<string, string> = {
   'src/lib/trpc/transport-state.ts:memoryMode': 'browser',
   'src/lib/trpc/transport-state.ts:status': 'browser',
   'src/lib/executions/pending-launch.ts:pending': 'browser',
+  'src/lib/voice/capture.ts:code': 'browser',
   // Open: copies can each hold the ledger and queue writes to the same
   // file. Move to processState when the work-view trial settles.
   'src/lib/work/ledger.ts:memory': 'open: should be process-wide',

@@ -13,6 +13,8 @@ export interface VoiceModel {
   envKey: string | null
   speed: number   // 1-10 relative
   accuracy: number // 1-10 relative
+  /** Words appear while the person is still speaking. */
+  live?: boolean
 }
 
 /** Extract the provider prefix from a voice model ID */
@@ -26,11 +28,22 @@ export function getVoiceModelName(modelId: string): string {
 }
 
 export const VOICE_MODELS: VoiceModel[] = [
-  // ─── Local (self-hosted via LOCAL_SPEECH_TO_TEXT_URL) ──────
+  // ─── Local: the first two run in Ri, the rest on your own service (LOCAL_SPEECH_TO_TEXT_URL) ──
+  {
+    id: 'local/parakeet-unified-en-0.6b',
+    label: 'Parakeet Unified English',
+    description: 'English only. Your words appear as you speak',
+    language: 'english',
+    provider: 'local',
+    envKey: null,
+    speed: 10,
+    accuracy: 9.5,
+    live: true,
+  },
   {
     id: 'local/parakeet-tdt-0.6b-v3',
     label: 'Parakeet V3',
-    description: 'NVIDIA multilingual model: 25 languages, auto-detect',
+    description: '25 European languages, English included. Text appears when you stop',
     language: 'multilingual',
     provider: 'local',
     envKey: 'LOCAL_SPEECH_TO_TEXT_URL',
@@ -122,3 +135,15 @@ export function isKnownVoiceModel(modelId: string): boolean {
 }
 
 export const DEFAULT_VOICE_MODEL = 'local/parakeet-tdt-0.6b-v3'
+
+/**
+ * The model voice input uses. What the person chose, always, even when it
+ * can't run right now: another one could mean another language, or sending
+ * audio somewhere they didn't agree to. Without a choice it's a model
+ * downloaded on the computer, the one that knows the most languages first.
+ */
+export function effectiveVoiceModel(chosen: string | null | undefined, downloaded: readonly string[] = []): string {
+  if (chosen) return chosen
+  if (downloaded.includes(DEFAULT_VOICE_MODEL)) return DEFAULT_VOICE_MODEL
+  return downloaded[0] ?? DEFAULT_VOICE_MODEL
+}

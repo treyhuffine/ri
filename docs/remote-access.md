@@ -163,4 +163,4 @@ Old URLs keep working if you leave them configured. The new QR/URL just covers t
 
 - The pairing URL persists across reboots via `ri pair --set-url`. Clear with `--clear-url`.
 - The CLI prints multiple reachable addresses (Remote / LAN / localhost) whenever possible, so paired devices always have a working fallback.
-- Voice transcription itself runs server-side (Parakeet via Docker), so the phone only needs to record and upload — HTTPS is purely for the `getUserMedia` gate.
+- Voice transcription runs on the Home (docs/voice.md). The phone sends its sound over the page's WebSocket, or uploads the recording for Groq. HTTPS is purely for the `getUserMedia` gate.

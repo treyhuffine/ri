@@ -3,7 +3,7 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { hasActiveInput } from '@/lib/client/active-input';
+import { hasActiveInput, hasInputOnScreen } from '@/lib/client/active-input';
 import { flushCaptureDrafts } from '@/lib/client/capture-draft';
 import { UNLOAD_BLOCKER_MESSAGES, viewerUnloadBlocker, type UnloadBlocker } from '@/lib/client/version-reload';
 import { flushChatDrafts } from '@/lib/client/chat-drafts';
@@ -51,7 +51,7 @@ export function DesktopChrome() {
     document.addEventListener('visibilitychange', visibility);
     // A hidden microphone loses its visible recording controls. Keep this
     // window open until voice capture/transcription is finished or cancelled.
-    const background = window.riDesktop?.onPrepareBackground?.(() => !hasActiveInput());
+    const background = window.riDesktop?.onPrepareBackground?.(() => !hasInputOnScreen());
     const unsubscribe = window.riDesktop?.onPrepareClose?.(async () => {
       if (hasActiveInput()) return 'input';
       document.body.inert = true;

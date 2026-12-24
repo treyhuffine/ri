@@ -79,13 +79,13 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
   const joinedTranscript = `${text}${text && !/\s$/.test(text) ? ' ' : ''}${voice.transcript}`;
   const transcriptOverflow = !!voice.transcript && joinedTranscript.length > CAPTURE_MAX_TEXT_LENGTH;
   const pristine = !hasInput && !activeVoice;
-  const canSubmit = hasInput && !busy && !activeVoice && !savedRemotely && !draft.missingFiles.length && !transcriptOverflow;
+  const canSubmit = hasInput && !busy && !activeVoice && !voice.failed && !savedRemotely && !draft.missingFiles.length && !transcriptOverflow;
 
   useEffect(() => {
     const owner = captureOwner.current;
-    retainCaptureDraft(owner, imageUploading || createStream.isPending || !!voice.transcript);
+    retainCaptureDraft(owner, imageUploading || createStream.isPending || !!voice.transcript || !!voice.failed);
     return () => retainCaptureDraft(owner, false);
-  }, [imageUploading, createStream.isPending, voice.transcript]);
+  }, [imageUploading, createStream.isPending, voice.transcript, voice.failed]);
 
   // A transcript arrives whole, once its recording is done (browser speech
   // included), and joins the draft after what's typed. A canceled one never
@@ -99,6 +99,10 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
   }, [voice, text, edit]);
 
   useEffect(() => { if (!open) { setDragging(false); dragDepth.current = 0; } }, [open]);
+  // Closing ends a recording, whichever way it's closed. One that's already
+  // finished still joins the draft, or is kept to be tried again.
+  const { failed, isTranscribing, cancelRecording } = voice;
+  useEffect(() => { if (!open && !failed && !isTranscribing) cancelRecording(); }, [open, failed, isTranscribing, cancelRecording]);
   useEffect(() => {
     if (!open) return;
     // A file dropped on the dimmed area must not navigate the browser away.
@@ -129,7 +133,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
     setSavedRemotely(true); toastCaptured(item);
     try {
       await draft.acknowledge();
-      setSavedRemotely(false); voice.clearTranscript(); setInputError(undefined); onOpenChange(false);
+      setSavedRemotely(false); voice.clearTranscript(); voice.clearError(); setInputError(undefined); onOpenChange(false);
     } catch {
       setInputError('Capture saved to your Stream. Discard this local copy before capturing again.');
     }
@@ -168,16 +172,12 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
     }
   };
 
-  const handleOpenChange = (next: boolean) => {
-    if (!next) voice.cancelRecording();
-    onOpenChange(next);
-  };
   const hasFiles = (event: React.DragEvent) => Array.from(event.dataTransfer.types).includes('Files');
   const recoveryDisabled = busy || hasDraft || activeVoice || !!voice.transcript;
   // The voice row under the text says what the mic is doing.
   const placeholder = images.length ? 'Add a note for these images (optional)' : "What's on your mind?";
 
-  return <DialogPrimitive.Root open={open} onOpenChange={handleOpenChange}>
+  return <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 z-50" />
       <DialogPrimitive.Content placement="custom" padding="none" data-slot="dialog-content"
@@ -253,7 +253,10 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                 rows={3}
                 className="w-full"
                 purpose="embedded"
-              /></div>
+              />
+                {/* Words as they're spoken. They join the draft once they're final. */}
+                {activeVoice && voice.liveText && <p data-voice-words className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-sm text-muted-foreground">{voice.liveText}</p>}
+              </div>
               <div className="space-y-1 px-4 pb-3 text-xs">
                 {draft.save.phase === 'loading' && <p role="status" className="text-muted-foreground">Preparing capture…</p>}
                 {(hasInput || draft.save.phase === 'error') && <p role={draft.save.phase === 'error' ? 'alert' : 'status'} className={draft.save.phase === 'error' ? 'text-amber-600 dark:text-amber-500' : 'text-muted-foreground'}>
@@ -292,18 +295,25 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                 {draft.value.submission === 'uncertain' && !imageUploading && <p role="status" className="text-amber-600 dark:text-amber-500">This capture may already have been submitted. Check your Stream before capturing again.</p>}
                 {inputError && <p role="alert" className="text-amber-600 dark:text-amber-500">{inputError}</p>}
                 {voice.error && <p role="alert" className="text-destructive">{voice.error}</p>}
+                {voice.nearLimit && voice.isRecording && <p role="status" className="text-amber-600 dark:text-amber-500">The recording ends by itself in less than a minute.</p>}
+                {voice.wordsLater && <p role="status" className="text-muted-foreground">{voice.wordsLater}</p>}
                 {voice.captureMode === null && voice.unsupportedReason && <p className="text-muted-foreground">{voice.unsupportedReason}</p>}
               </div>
               {/* One row from the mic until the words are in the draft: the
                   waveform (or Listening… for browser speech), then
                   Transcribing… from Stop. Cancel and Stop keep their places
                   throughout, and a canceled transcript never reaches the draft. */}
+              {voice.failed && <div data-voice-failed role="alert" className="mx-3 mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-muted/50 py-2 pr-2 pl-3 text-xs">
+                <p className="min-w-0 flex-1 basis-48">Your recording is kept, but it isn’t text yet. {voice.failed}</p>
+                <Button type="button" onClick={voice.retryRecording} variant="secondary" size="sm">Try again</Button>
+                <Button type="button" onClick={voice.cancelRecording} variant="ghost" size="sm">Discard</Button>
+              </div>}
               {activeVoice && <div data-voice-panel className={cn('mx-3 mb-3 flex min-h-[52px] items-center gap-2 rounded-xl py-2 pr-2 pl-3', voice.isTranscribing ? 'bg-muted/50' : 'bg-red-400/5')}>
                 {voice.isTranscribing
                   ? <p role="status" className="flex min-w-0 flex-1 items-center gap-2 text-sm text-foreground"><Loader2 size={15} aria-hidden className="shrink-0 animate-spin text-muted-foreground" />Transcribing…</p>
                   : voice.stream
                     ? <LiveWaveform stream={voice.stream} active height={28} barColor="currentColor" className="min-w-0 flex-1 text-foreground" />
-                    : <p role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">Listening…</p>}
+                    : <p role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">{voice.isStarting ? 'Starting the microphone…' : 'Listening…'}</p>}
                 <Tip label={voice.isTranscribing ? 'Stop transcribing and discard it' : 'Discard this recording'}>
                   <Button
                     type="button"
@@ -329,7 +339,8 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                     type="button"
                     aria-label="Voice capture"
                     onClick={voice.toggleRecording}
-                    disabled={busy || voice.captureMode === null || voice.isTranscribing || savedRemotely}
+                    onPointerEnter={voice.prepare}
+                    disabled={busy || voice.captureMode === null || voice.isTranscribing || !!voice.failed || savedRemotely}
                     variant="ghost"
                     size="sm"
                     className="flex items-center gap-1.5"

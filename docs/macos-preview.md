@@ -94,4 +94,4 @@ Home, runtime store and profile. It never restarts the owner's Ri.
    that the records remain. A photo of the first error is enough.
 
 On Mac, the Home runs independently of the viewer. Closing or quitting the
-viewer does not stop it. Local speech is not bundled in this preview.
+viewer does not stop it. Local speech ships since 2026-12 (docs/voice.md).

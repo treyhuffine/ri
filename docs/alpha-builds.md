@@ -45,9 +45,11 @@ checks the result with `codesign --verify --deep --strict`, `spctl --assess`
 and `xcrun stapler validate` before uploading (`desktop/mac-signing.sh`).
 Until then it is ad-hoc signed, for free. With `signing_check` on, the run is a
 single Mac job that checks those secrets and builds nothing:
-`gh workflow run alpha.yml --ref <branch> -f signing_check=true`. It never packages the optional speech
-helper. The artifact-bound speech review process in `desktop/speech/RELEASE.md`
-remains a separate publisher responsibility.
+`gh workflow run alpha.yml --ref <branch> -f signing_check=true`.
+
+Every build runs both local speech models through the package it made
+(`desktop/voice-engine-smoke.ts`), with one 1.5 GB cache of the models for all
+platforms. The models themselves never ship in an installer (docs/voice.md).
 
 GitHub's Mac runners, mostly the Intel ones, sometimes keep the DMG's temporary
 volume busy when dmgbuild unmounts it ("Resource busy"). `desktop/package.mjs`
@@ -137,8 +139,8 @@ Linux builds use Ubuntu 22.04 as the baseline. FUSE mounting, other distribution
 and actual recipient hardware need separate checks.
 
 Windows currently targets Intel and AMD x64. Its Home runs while Ri is open.
-Scheduled Task startup, background operation after app exit, self-updates and
-speech are unavailable. Close Ri before replacing it with a newer installer.
+Scheduled Task startup, background operation after app exit and self-updates
+are unavailable. Close Ri before replacing it with a newer installer.
 The installer and uninstaller keep the Home. Windows ARM and real provider
 account sign-in/chat need separate qualification.
 

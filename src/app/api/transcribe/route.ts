@@ -3,13 +3,14 @@ import { withCompression } from '@/lib/api/compression';
 import { readLimitedFormData, RequestBodyTooLargeError } from '@/lib/api/limited-body';
 import { operationContext, operationResponse } from '@/lib/server/operation';
 import * as providerStatus from '@/lib/server/operations/transcribe';
-import { transcribe } from '@/lib/stt/transcribe';
+import { resolveVoiceModel, transcribe } from '@/lib/stt/transcribe';
 import { NextRequest } from 'next/server';
 
 /**
  * POST /api/transcribe
- * Proxies audio to the configured STT provider.
- * Expects multipart/form-data with `file` (audio blob) and optional `voiceModel`.
+ * Transcribes a finished recording or an audio file with the chosen provider.
+ * Expects multipart/form-data with `file` (audio blob), optional `voiceModel`, and
+ * `spoken` set to 1 when someone just said it, so it goes ahead of waiting files.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -19,8 +20,8 @@ export async function POST(request: NextRequest) {
       return Response.json({ error: 'No file provided' }, { status: 400 });
     }
 
-    const voiceModel = (formData.get('voiceModel') as string) || 'local/parakeet-tdt-0.6b-v3';
-    const text = await transcribe(file, voiceModel, request.signal);
+    const voiceModel = (formData.get('voiceModel') as string) || await resolveVoiceModel(null);
+    const text = await transcribe(file, voiceModel, { signal: request.signal, spoken: formData.get('spoken') === '1' });
 
     const provider = voiceModel.split('/')[0];
     return Response.json({ text, provider });
