@@ -22,14 +22,16 @@ Ri sees what changed, but not who changed it. If you or another program edit a f
 Choose **Restore to before this turn** in the list. On the closed line it's the arrow beside the files. Nothing happens yet. Ri first shows you:
 
 - **What goes back.** Each file, and whether it's put back, brought back or removed. Open one to see the difference. Changes this chat made in later turns go back too.
-- **What stays.** Files someone changed after the chat did, files another chat may have changed at the same time, and files Ri has no record of. Each says why. You can restore the others and leave these.
-- **What has to stop first.** Ri won't restore files under an agent that is still working, or while a command runs in one of the chat's terminals. Stop it, or wait and choose **Check again**.
+- **What stays.** Files someone changed after the chat did or between its turns, files another chat may have changed at the same time, and files Ri has no record of. Each says why. You can restore the others and leave these.
+- **What has to stop first.** Ri won't restore files in a folder where an agent is still working, or while a command runs there in one of the chat's terminals. Stop it, or wait and choose **Check again**. Only the folders with files to put back have to be quiet.
 
 Choose **Restore** and only those files change. If something in the folder changes between looking and choosing, Ri restores nothing and shows you the new list.
 
-Your other work stays as it is: files the chat didn't touch, new files you added and edits you made since. Git stays as it is too. Commits, branches and staged changes don't move, so files restored to before a commit show up as uncommitted changes.
+Your other work stays as it is: files the chat didn't touch, new files you added and edits you made since. Git stays as it is too. Commits, branches and staged changes don't move, so files restored to before a commit show up as uncommitted changes. If the agent made a new branch, you stay on it. If you've since moved to a branch with different work, Ri restores nothing there until you switch back.
 
 One thing to watch for: if you edited one of the same files while the agent was working, your edit goes back with it. Open the file in the preview to check.
+
+Ri only writes to folders the agent may still change. If you've unlinked a folder since the turn, or made it read only, its files stay as they are.
 
 ## Undo a restore
 
@@ -48,7 +50,7 @@ Restoring changes files, not the conversation. The agent still remembers the tur
 ## What Ri doesn't record
 
 - Files Git ignores, such as `node_modules` and build output.
-- Files that may hold secrets, such as `.env` and private keys, unless they're in Git already.
+- Files that may hold secrets, such as `.env` and private keys, unless they're in Git. If you take one out of Git, Ri stops recording it.
 - Files over 25 MB, and repositories inside the folder.
 - Empty folders, and permissions other than whether a file can be run.
 - Changes outside the chat's folder and its linked folders, like a package installed for the whole computer or a row in a database.

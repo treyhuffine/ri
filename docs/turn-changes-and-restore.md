@@ -40,7 +40,7 @@ Folders: the chat's working folder and its linked folders that agents may change
 | Text and binary files, symlinks, the executable bit | Captured as raw bytes, with no line-ending or filter conversion. A symlink is stored as a link and never followed |
 | Files Git ignores | Not captured. Their paths are recorded, so a file that stops being ignored is never mistaken for a new one |
 | Tracked files that match an ignore rule | Captured |
-| Files that look like secrets (`.env`, keys) and are not tracked by Git | Not captured, paths recorded |
+| Files that look like secrets (`.env`, keys) and are not tracked by Git | Not captured, paths recorded. One that was tracked and no longer is stops being captured at the next picture |
 | Files over 25 MB | Not captured, paths recorded |
 | Nested repositories and submodules | Not captured, paths recorded |
 | `node_modules` and other dependency or build folders in a folder without Git | Not captured, paths recorded |
@@ -51,7 +51,7 @@ Folders: the chat's working folder and its linked folders that agents may change
 
 Names follow the disk, not the repository's `core.ignorecase`. On a disk that ignores case, a file whose name only changed its capitals is one file, shows no change, and a restore leaves its name as it is. A plan follows such names as one file, too.
 
-A root is refused whole when it is a drive, the home folder or a parent of it, over the file or size limits, missing, or when the disk is nearly full. The window records the reason.
+A root is refused whole when it is a drive, the home folder or a parent of it, over the file or size limits, missing, or when the disk is nearly full. The window records the reason. A computer without Git records `no_git`.
 
 ### Storage
 
@@ -60,8 +60,9 @@ A root is refused whole when it is a drive, the home folder or a parent of it, o
 - One bare Git store per repository (worktrees of one repository share it), or per folder without Git. It is a separate Git directory with its own index per root. The person's `.git` is only read: HEAD, index, branches, stashes, refs, hooks and ignore files are never written, and no repository is created in a folder.
 - A snapshot is one tree with three entries: `files`, `uncovered` (every path not captured and why) and `manifest.json`. Its id is the hash of all of it, so an unchanged folder adds nothing and a damaged object cannot pass for a good one.
 - It is published by one atomic ref update after everything it names is written: `refs/ri/turns/<window>/<root>/<before|after>`. A crash earlier leaves unreferenced objects, which the next cleanup removes.
-- The first capture of a repository copies the objects of its current commit in one pack. On 100,000 files that is about 8 seconds instead of 52. The store never points at the person's object store, because their `git gc` could then empty it.
+- The first capture of a repository copies the objects of its current commit in one pack. On 100,000 files that is about 8 seconds instead of 52. The copy keeps to the same size and free-disk limits as everything else. One that would pass them is cut off, cleaned up and not tried again for that store, and the files are read one by one instead. The store never points at the person's object store, because their `git gc` could then empty it.
 - An index is only a head start. One that a stop left damaged, or naming content a cleanup removed, is deleted and made again from the folder.
+- A preview's own picture of the folder is dropped as soon as the plan is made, and a recovery picture is dropped when the restore wrote nothing.
 - **Retention.** 30 days, and 5 GB in total with the oldest windows removed first. It runs every six hours, under the store's exclusive lock, and reads the refs again inside it so a store a turn just began using is kept. A store it can't read is left alone. The snapshots of a restore that is unfinished, or that can still be undone, are kept. Removing one makes its window say its details are no longer kept.
 
 ### Cost
@@ -78,6 +79,8 @@ Measured with the source on an external SSD, typical of a few runs:
 
 Git runs in processes of its own. The longest pause on the server's thread was 140 ms, during the first picture.
 
+A restore, on a busy computer: 2 s for 100 files, 8 s for 1,000 and 39 s for 5,000. Most of that is the three pictures, and reading and comparing each file before and after it is written.
+
 ## Showing it
 
 The home keeps one row per window (`turn_changes`) with counts and a short file list. Line-by-line differences are computed on request, by the owning device, for one file at a time, with limits on files, lines and bytes. A device that is away says so.
@@ -93,13 +96,16 @@ The row is drawn at the end of its turn in the transcript, in place of the list 
 The plan compares three pictures for each path: before the turn, after the chat's last turn, and now.
 
 1. Follow the path through every window of the chat from the chosen turn on, and through every earlier restore. `origin` is its content before the first of those that changed it. `expected` is its content after the last.
-2. Now equals `origin`: nothing to do. Now equals `expected`: restore it. Anything else: somebody changed it since, which is a **conflict**. So is a file another chat may have changed (`other_chat`): one that differs between that chat's own two pictures, between the two first pictures when it began first, or between the two last ones when it ended last. Together those also catch what it changed and changed back, like a stash it popped during this turn. When its window has no usable pictures, every file is. Only folders the two chats share are held back this way.
+2. Now equals `origin`: nothing to do. Now equals `expected`: restore it. Anything else: somebody changed it since, which is a **conflict**. So is a file somebody changed between two of the chat's turns (`changed_between`), because going back past both would lose that edit. So is a file another chat may have changed (`other_chat`): one that differs between that chat's own two pictures, between the two first pictures when its picture was taken first, or between the two last ones when its picture was taken last. The order comes from when the pictures were finished, not from when the messages were sent. Together those also catch what it changed and changed back, like a stash it popped during this turn. When its window has no usable pictures, every file is. Only folders the two chats share are held back this way.
 3. A path the chat did not change is never in the plan, so other people's edits, other chats' files and untracked files stay. The preview counts them.
 4. A file is only ever deleted when the picture before the turn proves it was absent. One that was ignored, too large or otherwise not captured then is a conflict.
 5. An earlier restore counts for exactly the files its journal lists. Undoing it, or restoring past it, never reaches a file that changed at the same time for another reason.
 6. Files that were left out of the pictures and are gone now (`.env`, an ignored database) are listed as lost, because a restore can't bring them back and a person should know before they rely on it.
+7. A partial restore never removes the only copy of something. When a file can't go back and its earlier content is now in another file (the chat renamed it, then somebody made a new one in its place), that other file stays too (`only_copy`).
+8. The plan carries every file, up to 5,000 (`MAX_RESTORE_FILES`), and every one can be opened in the preview. Past that the restore is refused.
+9. Only folders the restore would write to matter. A linked folder the chat changed nothing in is left out of the plan. One that is no longer linked, or that agents may no longer change, is not written to (`not_linked`).
 
-A plan also stops on a folder in the way of a file, a symlink in the path, a missing root, an unfinished merge or rebase, a branch switched during or since the turn, and history rewritten since.
+A plan also stops on a folder in the way of a file, a symlink in the path, a missing root, an unfinished merge or rebase, and a history that isn't the turn's own any more: the commit from then has to be the current one or behind it. A new branch, made by the turn or by the person, continues that history and is fine. Its name isn't looked at. A branch with different work, or a rewritten history, is not.
 
 **Commits, branches and staging are never changed.** A commit made in the turn stays, and the restored files show as uncommitted changes. Staged content stays staged, and the preview says when an affected file has some.
 
@@ -107,7 +113,7 @@ With conflicts the whole-folder restore is refused. The person can read each con
 
 ### Who else might be writing
 
-All of these must be quiet on every overlapping real path before a restore starts, or it is refused by name: chats working or waiting on an answer, this chat's background tasks, commands running in chat terminals, setup scripts, and Ri's own file, Git and move operations. The folders are then reserved on their device. While reserved, a message waits (up to a minute, then it says why), and Ri's file edits and Git operations are refused.
+All of these must be quiet on every folder the restore would write to, before it starts, or it is refused by name: chats working or waiting on an answer, this chat's background tasks, commands running in chat terminals, setup scripts, and Ri's own file, Git and move operations. Folders the plan doesn't write to don't count, so a busy linked folder never stops a restore somewhere else. The folders written to are then reserved on their device. While reserved, a message waits (up to a minute, then it says why), and Ri's file edits and Git operations are refused.
 
 Not blockers, on purpose: a preview server the person started, a terminal waiting at its prompt, and typing into one during the restore. They are treated like any other program on the computer, and so is a second Ri using the same folder.
 
@@ -115,13 +121,13 @@ Ri cannot stop another editor or program. Each file is therefore read and compar
 
 ### Apply
 
-1. Reserve the folders.
-2. Take a **recovery snapshot** of the folders as they are, and build the plan again from it. A different plan is refused as stale.
+1. Plan, to learn which folders would be written. Check that nothing else is writing in them and reserve them, in one step with nothing in between.
+2. Take a **recovery snapshot** of those folders as they are, and build the plan again from it. A different plan is refused as stale.
 3. Write the journal to disk: every path, what it holds now and what it should hold.
 4. Remove files, then the folders that leaves empty (never one the earlier picture has a file in), then write files. An empty folder standing where a file belongs is removed first. Each is written beside its target and renamed over it, keeping the permissions the file had apart from the executable bit. No parent may be a symlink.
 5. Take a closing snapshot and check every path.
 
-Any failure puts back what was already changed. If the process dies, the next start does the same from the journal. If a file cannot be put back, or somebody changed it meanwhile, the restore becomes **needs attention**: each file's state is listed, new work in those folders waits, and the person can retry or keep the files as they are.
+Any failure puts back what was already changed, and only that: a file the restore hadn't reached yet is left alone, whatever it holds by then. If the process dies, the next start does the same from the journal. If a file cannot be put back, or somebody changed it meanwhile, the restore becomes **needs attention**: each file's state is listed, new work in those folders waits, and the person can retry or keep the files as they are.
 
 A connected device's answer can be lost, when its Ri restarts above all, so the home also asks it every ten seconds how the restore is going. A last state that couldn't be written to the journal is kept in memory, and no other restore starts until it is on disk.
 
@@ -131,7 +137,7 @@ A finished restore can be undone the same way, with the same checks, from the re
 
 Files and conversation are two operations, shown and recorded separately. Ri asks the live session what it supports through agentex (`src/lib/harness/conversation-rewind.ts`) and never goes by the harness's name. It never edits a harness's files and never sends a message to imitate a rewind.
 
-The agentex release Ri uses has no conversation rewind for any harness, so today every restore is **files only** and says the conversation stays. The agent is told with the person's next message which files were put back. When agentex ships rewind, the seam reads the capability from the running session and the combined choice appears where it is real. Order then: files first, then the conversation, then the harness's own history is read back. A failure in the second step leaves the files restored and says so.
+The agentex release Ri uses has no conversation rewind for any harness, so today every restore is **files only** and says the conversation stays. The agent is told with the person's next message which files were put back. A message sent while a restore is running waits for it, so it carries that note too. When agentex ships rewind, the seam reads the capability from the running session and the combined choice appears where it is real. Order then: files first, then the conversation, then the harness's own history is read back. A failure in the second step leaves the files restored and says so.
 
 ## Support
 
