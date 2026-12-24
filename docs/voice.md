@@ -93,9 +93,10 @@ Live text is read in steps, each with some sound before and after it. Small
 steps show words sooner. Wide ones take under a third of the computing. The
 recognizer takes the smallest step that this computer, by its last measured
 speed, can manage in 70% of its time. Until it has measured that, it starts
-small on a graphics chip and wide on a processor. If it falls behind anyway, the next recordings take the wide step, and
-after that no live words, for an hour. It may only have been busy, so a slow
-measurement is dropped after ten minutes too.
+small on a graphics chip and wide on a processor. If it falls behind anyway,
+the next recordings take the wide step, and after that no live words, for an
+hour. It may only have been busy, so a slow measurement is dropped after ten
+minutes too.
 
 A second person speaking at the same time isn't live. Their text comes when
 they stop, and the first person gives up live words for it if it has to.
