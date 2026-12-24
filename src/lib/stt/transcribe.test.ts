@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-const mock = vi.hoisted(() => ({ preferences: { enabled: false, cloudFallback: false }, status: { installed: false, helperAvailable: false }, transcribe: vi.fn() }));
-vi.mock('./managed/manager', () => ({ speechPreferences: () => mock.preferences, managedSpeech: () => ({ status: () => mock.status, transcribe: mock.transcribe }) }));
-beforeEach(() => { vi.resetModules(); vi.stubEnv('GROQ_API_KEY', 'test-key'); mock.preferences = { enabled: false, cloudFallback: false }; mock.status = { installed: false, helperAvailable: false }; mock.transcribe.mockReset(); vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))); });
+const ENGLISH = 'local/parakeet-unified-en-0.6b';
+const V3 = 'local/parakeet-tdt-0.6b-v3';
+const has = (...ids: string[]) => ({ models: [ENGLISH, V3].map((id) => ({ id, installed: ids.includes(id) })), helperAvailable: true, phase: 'installed' as string, needsNewModel: false });
+const mock = vi.hoisted(() => ({ preferences: { enabled: false, cloudFallback: false }, status: {} as object, transcribe: vi.fn() }));
+vi.mock('./managed/manager', () => ({ speechPreferences: () => mock.preferences, spell: (text: string) => text.replace('rye', 'Ri'), managedSpeech: () => ({ status: () => mock.status, transcribe: mock.transcribe }) }));
+beforeEach(() => { vi.resetModules(); vi.stubEnv('GROQ_API_KEY', 'test-key'); mock.preferences = { enabled: false, cloudFallback: false }; mock.status = { ...has(), helperAvailable: false }; mock.transcribe.mockReset(); vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))); });
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 it('requires explicit permission before automatic cloud transcription', async () => {
   const { pickProvider } = await import('./transcribe');
@@ -23,16 +26,45 @@ it('explicit Groq selection is itself permission to send the recording', async (
   expect(vi.mocked(fetch).mock.calls[0][0]).toBe('https://api.groq.com/openai/v1/audio/transcriptions');
 });
 it('an installed enabled helper is available without waking the model', async () => {
-  mock.preferences.enabled = true; mock.status = { installed: true, helperAvailable: true };
+  mock.preferences.enabled = true; mock.status = has(V3);
   const { isLocalAvailable } = await import('./transcribe');
   expect(await isLocalAvailable()).toBe(true);
   expect(mock.transcribe).not.toHaveBeenCalled();
 });
 
-it('never silently substitutes the managed model for another requested local model', async () => {
-  mock.preferences.enabled = true;
+it('passes on the model that was asked for, and never another one', async () => {
+  mock.preferences.enabled = true; mock.status = has(ENGLISH, V3);
+  mock.transcribe.mockResolvedValue('heard');
   const { transcribe } = await import('./transcribe');
-  await expect(transcribe(new Blob(['audio']), 'local/parakeet-tdt-0.6b-v2')).rejects.toThrow('includes Parakeet V3 INT8');
-  expect(mock.transcribe).not.toHaveBeenCalled();
+  await expect(transcribe(new Blob(['audio']), ENGLISH)).resolves.toBe('heard');
+  expect(mock.transcribe.mock.calls[0][1]).toBe(ENGLISH);
   expect(fetch).not.toHaveBeenCalled();
+});
+
+it('without a choice, prefers the downloaded model that knows more languages', async () => {
+  mock.preferences.enabled = true;
+  const { pickProvider, resolveVoiceModel } = await import('./transcribe');
+  mock.status = has(ENGLISH, V3);
+  await expect(pickProvider()).resolves.toBe(V3);
+  mock.status = has(ENGLISH);
+  await expect(pickProvider()).resolves.toBe(ENGLISH);
+  await expect(resolveVoiceModel(null)).resolves.toBe(ENGLISH);
+  // A choice stays a choice, downloaded or not.
+  await expect(resolveVoiceModel(V3)).resolves.toBe(V3);
+});
+
+it('says which models are here, and why local speech can’t be used', async () => {
+  mock.preferences.enabled = true; mock.status = has(ENGLISH);
+  const { getProviderStatus } = await import('./transcribe');
+  await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: true, managedModels: [ENGLISH] } });
+  mock.status = { ...has(), needsNewModel: true };
+  await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: false, managedModels: [], reason: expect.stringContaining('Download a model') } });
+});
+
+it('spells words the person’s way after Groq answers, and never tells Groq', async () => {
+  vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ text: 'ask rye' })));
+  const { transcribe } = await import('./transcribe');
+  await expect(transcribe(new Blob(['audio']), 'groq/whisper-large-v3-turbo')).resolves.toBe('ask Ri');
+  const body = vi.mocked(fetch).mock.calls[0][1]!.body as FormData;
+  expect([...body.keys()].sort()).toEqual(['file', 'model', 'response_format']);
 });

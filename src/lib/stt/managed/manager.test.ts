@@ -1,137 +1,266 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { ManagedSpeech, speechPaths } from './manager';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearMaintenance, writeMaintenance } from '@/lib/service/maintenance';
-const fixture = vi.hoisted(() => ({ bytes: 'small pinned model' }));
-vi.mock('./model', async () => {
+import { fakeEngine, second, type FakeEngine } from '@/test/fixtures/speech-engine';
+import { speechPlatform } from './engine';
+import { ManagedSpeech, speechModelPaths, speechPaths, speechPreferences, spell } from './manager';
+import { RETIRED_MODEL_REVISION, SPEECH_MODELS } from './model';
+
+const LIVE = 'local/parakeet-unified-en-0.6b';
+const MANY = 'local/parakeet-tdt-0.6b-v3';
+// Models small enough to download here, with everything else about them real.
+vi.mock('./model', async (original) => {
   const { createHash } = await import('node:crypto');
-  return { PARAKEET_BYTES: fixture.bytes.length, PARAKEET_REVISION: 'test-revision', PARAKEET_FILES: [{ name: 'test.onnx', size: fixture.bytes.length, sha256: createHash('sha256').update(fixture.bytes).digest('hex') }], modelUrl: () => 'https://model.example/test' };
+  const real = await original<typeof import('./model')>();
+  const small = Object.fromEntries(Object.entries(real.SPEECH_MODELS).map(([id, model]) => [id, { ...model, file: { name: model.file.name, size: id.length, sha256: createHash('sha256').update(id).digest('hex') } }]));
+  return { ...real, SPEECH_MODELS: small };
 });
+
 let root: string;
+let fake: FakeEngine;
 let manager: ManagedSpeech;
-const realFetch = fetch;
+const make = () => new ManagedSpeech({ platform: { supported: true, package: 'any' }, hasEngine: () => true, recognizer: { engineFile: fake.file } });
+const serve = (url: unknown) => {
+  const model = Object.values(SPEECH_MODELS).find(({ repo, revision }) => String(url).startsWith(`https://huggingface.co/${repo}/resolve/${revision}/`));
+  return Promise.resolve(model ? new Response(model.id) : new Response('no', { status: 404 }));
+};
 beforeEach(() => {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-managed-speech-test-'));
+  root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-managed-speech-'));
   vi.stubEnv('RI_ROOT', path.join(root, 'home'));
-  const helper = path.join(root, 'helper'); fs.writeFileSync(helper, 'unused helper');
-  vi.stubEnv('RI_SPEECH_HELPER', helper);
-  vi.stubGlobal('fetch', vi.fn().mockImplementation((url, options) => String(url).startsWith('https://model.example') ? Promise.resolve(new Response(fixture.bytes)) : realFetch(url, options)));
-  // The helper's lifecycle, on a computer that runs it, whatever this one is.
-  manager = new ManagedSpeech({ supported: true });
+  vi.stubGlobal('fetch', vi.fn(serve));
+  fake = fakeEngine(path.join(root, 'engine'));
+  manager = make();
 });
 afterEach(async () => { clearMaintenance(); await manager.dispose(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); fs.rmSync(root, { recursive: true, force: true }); });
-async function settled() {
-  for (let count = 0; count < 1000; count++) {
-    if (!['downloading', 'verifying'].includes(manager.status().phase)) return;
-    await new Promise(resolve => setTimeout(resolve, 5));
-  }
-  throw new Error('Install did not finish');
+
+async function installed(id: typeof LIVE | typeof MANY) {
+  manager.install(id);
+  await vi.waitFor(() => expect(['downloading', 'verifying']).not.toContain(manager.status().phase), { timeout: 5_000, interval: 5 });
 }
-it('installs only after opt-in and removes only its model cache', async () => {
-  expect(manager.status()).toMatchObject({ installed: false, enabled: false, cloudFallback: false });
-  expect(fetch).not.toHaveBeenCalled();
-  manager.install(); await settled();
-  expect(manager.status()).toMatchObject({ installed: true, enabled: true, phase: 'installed' });
-  fs.writeFileSync(path.join(speechPaths().root, 'unrelated'), 'keep');
-  await manager.uninstall();
-  expect(manager.status()).toMatchObject({ installed: false, enabled: false });
-  expect(fs.readFileSync(path.join(speechPaths().root, 'unrelated'), 'utf8')).toBe('keep');
+const has = (id: string) => manager.status().models.find((model) => model.id === id)?.installed;
+/** A WAV file of that sound. */
+function wav(pcm: Buffer) {
+  const header = Buffer.alloc(44);
+  header.write('RIFF', 0); header.writeUInt32LE(36 + pcm.length, 4); header.write('WAVEfmt ', 8); header.writeUInt32LE(16, 16); header.writeUInt16LE(1, 20); header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(16_000, 24); header.writeUInt32LE(32_000, 28); header.writeUInt16LE(2, 32); header.writeUInt16LE(16, 34); header.write('data', 36); header.writeUInt32LE(pcm.length, 40);
+  return new Blob([new Uint8Array(Buffer.concat([header, pcm]))]);
+}
+
+describe('getting a model', () => {
+  it('downloads nothing until someone asks, then turns local speech on', async () => {
+    expect(manager.status()).toMatchObject({ phase: 'not-installed', enabled: false, cloudFallback: false, needsNewModel: false });
+    expect(fetch).not.toHaveBeenCalled();
+    await installed(LIVE);
+    expect(manager.status()).toMatchObject({ phase: 'installed', enabled: true });
+    expect([has(LIVE), has(MANY)]).toEqual([true, false]);
+  });
+
+  it('keeps both, and removes one without touching the other', async () => {
+    await installed(LIVE); await installed(MANY);
+    expect([has(LIVE), has(MANY)]).toEqual([true, true]);
+    await manager.uninstall(LIVE);
+    expect([has(LIVE), has(MANY)]).toEqual([false, true]);
+    expect(manager.status().enabled).toBe(true);
+    fs.writeFileSync(path.join(speechPaths().root, 'unrelated'), 'keep');
+    await manager.uninstall();
+    expect(manager.status()).toMatchObject({ phase: 'not-installed', enabled: false });
+    expect(fs.existsSync(speechModelPaths(SPEECH_MODELS[MANY]).folder)).toBe(false);
+    expect(fs.readFileSync(path.join(speechPaths().root, 'unrelated'), 'utf8')).toBe('keep');
+  });
+
+  it('checks a model that’s here, and downloads it again only when it’s damaged', async () => {
+    const { file } = speechModelPaths(SPEECH_MODELS[LIVE]);
+    await installed(LIVE); vi.mocked(fetch).mockClear();
+    await installed(LIVE);
+    expect(fetch).not.toHaveBeenCalled();
+    fs.writeFileSync(file, 'x'.repeat(LIVE.length));
+    await installed(LIVE);
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(createHash('sha256').update(fs.readFileSync(file)).digest('hex')).toBe(SPEECH_MODELS[LIVE].file.sha256);
+  });
+
+  it('refuses a download that isn’t the pinned model, and says so', async () => {
+    vi.mocked(fetch).mockImplementation(async () => new Response('x'.repeat(LIVE.length)));
+    await installed(LIVE);
+    expect(manager.status()).toMatchObject({ phase: 'error', enabled: false, downloading: LIVE, error: expect.stringContaining('checksum') });
+    expect(has(LIVE)).toBe(false);
+  });
+
+  it('pauses, and picks up where it was after a restart', async () => {
+    vi.mocked(fetch).mockImplementation(async (_url, options) => new Response(new ReadableStream({
+      start(stream) {
+        stream.enqueue(new TextEncoder().encode(LIVE.slice(0, 5)));
+        options!.signal!.addEventListener('abort', () => stream.error(new Error('cut off')));
+      },
+    })));
+    manager.install(LIVE);
+    await vi.waitFor(() => expect(manager.status().downloadedBytes).toBe(5));
+    expect((await manager.cancel()).error).toContain('paused');
+    await manager.dispose();
+    manager = make();
+    expect(manager.status().models.find((model) => model.id === LIVE)).toMatchObject({ installed: false, partial: true });
+    vi.mocked(fetch).mockImplementation(async (_url, options) => {
+      expect(options!.headers).toEqual({ Range: 'bytes=5-' });
+      return new Response(LIVE.slice(5), { status: 206, headers: { 'Content-Range': `bytes 5-${LIVE.length - 1}/${LIVE.length}` } });
+    });
+    await installed(LIVE);
+    expect(has(LIVE)).toBe(true);
+  });
+
+  it('brings back the model that was here when a repair was cut off halfway through the swap', async () => {
+    await installed(LIVE); vi.mocked(fetch).mockClear();
+    const { folder, previous } = speechModelPaths(SPEECH_MODELS[LIVE]);
+    fs.renameSync(folder, previous);
+    await installed(LIVE);
+    expect(has(LIVE)).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('does one thing at a time', async () => {
+    vi.mocked(fetch).mockImplementation(async (_url, options) => new Promise((_resolve, reject) => options!.signal!.addEventListener('abort', () => reject(new Error('cancelled')))));
+    manager.install(LIVE);
+    expect(manager.install(LIVE).phase).toBe('downloading');
+    expect(() => manager.install(MANY)).toThrow('Wait for Parakeet Unified English');
+    expect(() => manager.configure({ enabled: false })).toThrow('current local speech operation');
+    const removing = manager.uninstall();
+    expect(() => manager.install(LIVE)).toThrow('being removed');
+    await removing;
+    expect(manager.status()).toMatchObject({ phase: 'not-installed', enabled: false });
+  });
+
+  it('changes nothing while Ri is updating', async () => {
+    writeMaintenance({ phase: 'draining', token: 'test', startedAt: new Date().toISOString() });
+    expect(() => manager.install(LIVE)).toThrow('preparing an update');
+    expect(manager.status().phase).toBe('not-installed');
+    expect(() => manager.configure({ cloudFallback: true })).toThrow('preparing an update');
+    await expect(manager.uninstall()).rejects.toThrow('preparing an update');
+  });
+
+  it('belongs to one server at a time', async () => {
+    manager.configure({ cloudFallback: true });
+    const other = make();
+    expect(() => other.configure({ cloudFallback: false })).toThrow('Another Ri backend');
+    await manager.dispose();
+    expect(other.configure({ cloudFallback: false }).cloudFallback).toBe(false);
+    await other.dispose();
+  });
 });
-it('repairs damaged model bytes and reuses complete verified data', async () => {
-  manager.install(); await settled(); vi.mocked(fetch).mockClear();
-  manager.install(); await settled(); expect(fetch).not.toHaveBeenCalled();
-  fs.writeFileSync(path.join(speechPaths().model, 'test.onnx'), 'damaged');
-  manager.install(); await settled(); expect(fetch).toHaveBeenCalledOnce();
-  expect(createHash('sha256').update(fs.readFileSync(path.join(speechPaths().model, 'test.onnx'))).digest('hex')).toBe(createHash('sha256').update(fixture.bytes).digest('hex'));
+
+describe('a model from the engine Ri used before', () => {
+  const old = () => path.join(speechPaths().root, RETIRED_MODEL_REVISION);
+  beforeEach(() => { fs.mkdirSync(old(), { recursive: true }); fs.writeFileSync(path.join(old(), 'encoder-model.int8.onnx'), 'old'); manager.configure({ enabled: true }); });
+
+  it('says a new one is needed and never downloads it by itself', async () => {
+    expect(manager.status()).toMatchObject({ needsNewModel: true, enabled: true, phase: 'not-installed' });
+    await expect(manager.transcribe(wav(second(1)), MANY)).rejects.toThrow('Parakeet V3 isn’t downloaded. Download it in Voice settings.');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(fs.existsSync(old())).toBe(true);
+  });
+  it('removes the old one once the new one is in place, and not before', async () => {
+    vi.mocked(fetch).mockResolvedValue(new Response('no', { status: 500 }));
+    await installed(MANY);
+    expect(fs.existsSync(old())).toBe(true);
+    vi.mocked(fetch).mockImplementation(serve);
+    await installed(MANY);
+    expect(fs.existsSync(old())).toBe(false);
+    expect(manager.status()).toMatchObject({ needsNewModel: false, phase: 'installed' });
+  });
 });
-it('rejects concurrent lifecycle changes and leaves resumable state on cancel', async () => {
-  vi.mocked(fetch).mockImplementation(async (_url, options) => new Promise((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(new Error('cancelled')))));
-  manager.install();
-  expect(() => manager.configure({ enabled: false })).toThrow('current local speech operation');
-  const removing = manager.uninstall();
-  expect(() => manager.install()).toThrow('being removed');
-  await removing;
-  expect(manager.status()).toMatchObject({ installed: false, enabled: false });
-});
-it('blocks model/configuration mutations during update maintenance', async () => {
-  writeMaintenance({ phase: 'draining', token: 'test', startedAt: new Date().toISOString() });
-  expect(() => manager.install()).toThrow('preparing an update');
-  expect(() => manager.configure({ cloudFallback: true })).toThrow('preparing an update');
-  await expect(manager.uninstall()).rejects.toThrow('preparing an update');
-});
-it('holds a crash-released ownership lock across managers', async () => {
-  manager.configure({ cloudFallback: true });
-  const second = new ManagedSpeech({ supported: true });
-  expect(() => second.configure({ cloudFallback: false })).toThrow('Another Ri backend');
-  await manager.dispose();
-  expect(second.configure({ cloudFallback: false }).cloudFallback).toBe(false);
-  await second.dispose();
-});
-it('refuses to install when a build has no helper', () => {
-  vi.stubEnv('RI_SPEECH_HELPER', path.join(root, 'absent'));
-  expect(() => manager.install()).toThrow('does not include');
-  expect(fetch).not.toHaveBeenCalled();
-});
-it('rejects an already cancelled transcription without spawning a helper', async () => {
-  manager.install(); await settled();
-  const cancel = new AbortController(); cancel.abort();
-  await expect(manager.transcribe(new Blob(['recording']), cancel.signal)).rejects.toThrow();
-  expect(manager.status().phase).toBe('installed');
-});
-it('allows a deliberate retry after helper startup fails without reinstalling the model', async () => {
-  manager.install(); await settled();
-  // The fixture helper is intentionally not executable. A failed launch must
-  // not strand a verified model behind permanently unavailable provider state.
-  await expect(manager.transcribe(new Blob(['recording']))).rejects.toThrow();
-  expect(manager.status()).toMatchObject({ phase: 'error', installed: true, enabled: true });
-  vi.mocked(fetch).mockClear();
-  expect(manager.configure({ enabled: true })).toMatchObject({ phase: 'installed', installed: true, enabled: true, error: undefined });
-  expect(fetch).not.toHaveBeenCalled();
-  expect(fs.readFileSync(path.join(speechPaths().model, 'test.onnx'), 'utf8')).toBe(fixture.bytes);
-});
-it('keeps the helper crash cooldown when deliberately retrying', async () => {
-  manager.install(); await settled();
-  const helper = path.join(root, 'helper');
-  const launches = path.join(root, 'launches');
-  fs.writeFileSync(helper, `#!/usr/bin/env node
-require('node:fs').appendFileSync(${JSON.stringify(launches)}, 'started\\n');
-process.stdin.once('data', () => {
-  console.log(JSON.stringify({ protocol: 1, ready: true, port: 12345 }));
-  setTimeout(() => process.exit(1), 100);
-});
-`);
-  fs.chmodSync(helper, 0o700);
-  vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify({ text: 'recognized' })));
-  for (let attempt = 0; attempt < 3; attempt++) {
-    // Give each fake helper its own response body. It exits after readiness,
-    // exercising the real process-exit accounting without a listening server.
-    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ text: 'recognized' })));
-    await expect(manager.transcribe(new Blob(['recording']))).resolves.toBe('recognized');
-    for (let count = 0; count < 200 && manager.status().phase !== 'error'; count++) await new Promise(resolve => setTimeout(resolve, 5));
+
+describe('transcribing', () => {
+  beforeEach(async () => { await installed(LIVE); });
+
+  it('reads the file, spells words the person’s way, and tells the engine too', async () => {
+    manager.configure({ spellings: [{ word: 'Ri', heardAs: ['word7'] }] });
+    await expect(manager.transcribe(wav(Buffer.concat([second(7), second(8)])), LIVE)).resolves.toBe('Ri word8');
+    expect(fake.log()).toEqual([`load ${SPEECH_MODELS[LIVE].file.name}`, 'run 2 Ri']);
+    expect(spell('word7')).toBe('Ri');
+    expect(speechPreferences().spellings).toEqual([{ word: 'Ri', heardAs: ['word7'] }]);
+  });
+
+  it('spells words the person’s way while they speak, too', async () => {
+    manager.configure({ spellings: [{ word: 'Ri', heardAs: ['word7'] }] });
+    const texts: string[] = [];
+    const dictation = manager.listen(LIVE, { onText: (text) => texts.push(text) });
+    dictation.push(second(7));
+    await vi.waitFor(() => expect(texts).toEqual(['Ri']), { timeout: 5_000 });
+    await expect(dictation.finish()).resolves.toBe('Ri');
+  });
+
+  it('never uses another model than the one asked for', async () => {
+    await expect(manager.transcribe(wav(second(1)), MANY)).rejects.toThrow('isn’t downloaded');
+    await expect(manager.transcribe(wav(second(1)), 'local/parakeet-tdt-0.6b-v2')).rejects.toThrow('doesn’t run in Ri');
+    expect(fake.log()).toEqual([]);
+  });
+
+  it('starts nothing for a request that was already cancelled, an empty file, or when it’s off', async () => {
+    const cancel = new AbortController(); cancel.abort(new Error('Never mind'));
+    await expect(manager.transcribe(wav(second(1)), LIVE, cancel.signal)).rejects.toThrow('Never mind');
+    await expect(manager.transcribe(new Blob([]), LIVE)).rejects.toThrow('between 1 byte');
+    manager.configure({ enabled: false });
+    await expect(manager.transcribe(wav(second(1)), LIVE)).rejects.toThrow('turned off');
+    expect(() => manager.listen(LIVE, {})).toThrow('turned off');
+    expect(fake.log()).toEqual([]);
+  });
+
+  it('says what’s wrong when the engine won’t start, and tries again when asked', async () => {
+    fake.behave({ refuse: 'load' });
+    await expect(manager.transcribe(wav(second(1)), LIVE)).rejects.toThrow('refused load');
+    expect(manager.status()).toMatchObject({ phase: 'error', error: expect.stringContaining('refused load') });
+    fake.behave({ refuse: null });
+    expect(manager.configure({ enabled: true })).toMatchObject({ phase: 'installed' });
+    await expect(manager.transcribe(wav(second(1)), LIVE)).resolves.toBe('word1');
+  });
+
+  it('notices a damaged model and says how to fix it', async () => {
+    const { file } = speechModelPaths(SPEECH_MODELS[LIVE]);
+    fs.writeFileSync(file, 'x'.repeat(LIVE.length));
+    fs.utimesSync(file, new Date(0), new Date(0));
+    await expect(manager.transcribe(wav(second(1)), LIVE)).rejects.toThrow('Check and repair');
     expect(manager.status().phase).toBe('error');
-    manager.configure({ enabled: true });
-  }
-  await expect(manager.transcribe(new Blob(['recording']))).rejects.toThrow('repeatedly stopped');
-  expect(fs.readFileSync(launches, 'utf8').trim().split('\n')).toHaveLength(3);
+    await installed(LIVE);
+    await expect(manager.transcribe(wav(second(1)), LIVE)).resolves.toBe('word1');
+  });
+
+  it('isn’t removed, repaired or turned off under a recording, but spellings can change', async () => {
+    const dictation = manager.listen(LIVE, {});
+    expect(() => manager.install(LIVE)).toThrow('active transcription');
+    expect(() => manager.configure({ enabled: false })).toThrow('current local speech operation');
+    await expect(manager.uninstall()).rejects.toThrow('current local speech operation');
+    expect(manager.configure({ spellings: [{ word: 'Ri', heardAs: [] }] }).spellings).toHaveLength(1);
+    dictation.cancel();
+    await expect(dictation.result).rejects.toThrow('cancelled');
+    expect(manager.configure({ enabled: false }).enabled).toBe(false);
+  });
+
+  it('takes four recordings at once and no more', async () => {
+    const four = Array.from({ length: 4 }, () => manager.listen(LIVE, {}));
+    expect(() => manager.listen(LIVE, {})).toThrow('Too many recordings');
+    for (const dictation of four) dictation.cancel();
+    await Promise.allSettled(four.map((dictation) => dictation.result));
+    manager.listen(LIVE, {}).cancel();
+  });
 });
 
 describe('where local speech runs', () => {
-  it('runs on Linux and Apple-chip Macs, and says plainly it isn\'t available on an Intel Mac', async () => {
-    const { speechPlatform } = await import('./manager');
-    expect(speechPlatform('darwin', 'arm64')).toEqual({ supported: true });
-    expect(speechPlatform('linux', 'x64')).toEqual({ supported: true });
-    expect(speechPlatform('linux', 'arm64')).toEqual({ supported: true });
-    expect(speechPlatform('darwin', 'x64')).toEqual({ supported: false, unavailable: 'Local speech isn’t available on this Mac. Its speech engine has no build for Intel Macs.' });
-    expect(speechPlatform('win32', 'x64')).toMatchObject({ supported: false });
+  it('has an engine for every computer Ri has an installer for', () => {
+    expect(speechPlatform('darwin', 'arm64')).toEqual({ supported: true, package: '@transcribe-cpp/darwin-arm64-metal' });
+    expect(speechPlatform('darwin', 'x64')).toEqual({ supported: true, package: '@transcribe-cpp/darwin-x64-cpu' });
+    expect(speechPlatform('linux', 'x64', true)).toEqual({ supported: true, package: '@transcribe-cpp/linux-x64-cpu-vulkan' });
+    expect(speechPlatform('linux', 'arm64', true)).toEqual({ supported: true, package: '@transcribe-cpp/linux-arm64-cpu-vulkan' });
+    expect(speechPlatform('win32', 'x64')).toEqual({ supported: true, package: '@transcribe-cpp/win32-x64-cpu-vulkan' });
   });
-
-  it('offers no install on an Intel Mac, even with a helper on disk, and says why', async () => {
-    const { ManagedSpeech: Speech, speechPlatform } = await import('./manager');
-    const intel = new Speech(speechPlatform('darwin', 'x64'));
-    expect(intel.status()).toMatchObject({ supported: false, helperAvailable: false, unavailable: expect.stringContaining('Intel Macs') });
-    expect(() => intel.install()).toThrow('Local speech isn’t available on this Mac.');
+  it('says plainly when there’s none, and offers no download', async () => {
+    expect(speechPlatform('win32', 'arm64')).toMatchObject({ supported: false, unavailable: expect.stringContaining('no build for it') });
+    expect(speechPlatform('linux', 'x64', false).supported).toBe(false);
+    const other = new ManagedSpeech({ platform: speechPlatform('win32', 'arm64') });
+    expect(other.status()).toMatchObject({ supported: false, helperAvailable: false });
+    expect(() => other.install(LIVE)).toThrow('isn’t available on this computer');
+    const without = new ManagedSpeech({ platform: { supported: true }, hasEngine: () => false });
+    expect(() => without.install(LIVE)).toThrow('does not include');
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

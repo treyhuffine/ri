@@ -83,14 +83,13 @@ describe('release.yml', () => {
     expect(release.jobs.publish.if).toBeUndefined();
   });
 
-  it('publishes every release build and excludes qualification and source-evidence artifacts', () => {
+  it('publishes every release build and excludes qualification artifacts', () => {
     const download = steps(release, 'publish').find(step => step.uses?.startsWith('actions/download-artifact@'))!;
     const pattern = download.with!.pattern;
     expect(pattern).toBeTruthy();
     for (const target of release.jobs.build.strategy!.matrix.include!) {
       expect(path.matchesGlob(`ri-${target.platform}-${target.arch}`, pattern)).toBe(true);
       expect(path.matchesGlob(`ri-qualification-${target.platform}-${target.arch}`, pattern)).toBe(false);
-      expect(path.matchesGlob(`ri-speech-source-evidence-${target.platform}-${target.arch}`, pattern)).toBe(false);
     }
   });
 
@@ -168,6 +167,16 @@ describe('release.yml', () => {
     expect(publish).toContain(`mkdir -p payloads ${created![1]}`);
   });
 
+  it('attaches the source of the FFmpeg build it ships, stable and alpha', () => {
+    const publish = steps(release, 'publish');
+    const source = publish.findIndex(step => step.run === 'assets/audio-decoder/build.sh --source release-files');
+    expect(source).toBeGreaterThan(-1);
+    expect(source).toBeLessThan(publish.findIndex(step => step.run?.includes('gh release create "v$VERSION"')));
+    const rolling = steps(alpha, 'publish');
+    expect(rolling.find(step => step.uses?.startsWith('actions/checkout@'))!.with!['sparse-checkout']).toContain('assets/audio-decoder/build.sh');
+    expect(runs(alpha, 'publish')).toContain('gh release upload alpha "$RUNNER_TEMP"/source/* --clobber');
+  });
+
   it('checksums, attests, then publishes each version with its downloads list', () => {
     const publish = steps(release, 'publish');
     const order = (match: (step: Step) => boolean) => publish.findIndex(match);
@@ -227,7 +236,7 @@ describe('alpha.yml', () => {
     const upload = steps(alpha, 'build').find(step => step.uses?.startsWith('actions/upload-artifact@') && step.with?.name === 'ri-alpha-${{ matrix.platform }}-${{ matrix.arch }}')!;
     expect(upload.with!.path.split('\n')).toContain('release/build.json');
     const checkout = steps(alpha, 'publish')[0];
-    expect(checkout.with!['sparse-checkout'].trim().split('\n')).toEqual(['desktop/alpha-release.mjs', 'desktop/release-downloads.mjs', 'package.json']);
+    expect(checkout.with!['sparse-checkout'].trim().split('\n')).toEqual(['assets/audio-decoder/build.sh', 'desktop/alpha-release.mjs', 'desktop/release-downloads.mjs', 'package.json']);
   });
 
   it('checks the Apple signing secrets on their own, building and publishing nothing', () => {

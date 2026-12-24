@@ -163,47 +163,55 @@ ri voice [options] [command]
 
 ### ri voice managed
 
-Manage the optional packaged local speech model through the running Ri service.
+Manage the speech models that run on this computer, through the running Ri service.
 
 ```sh
 ri voice managed [options] [command]
 ```
 
+#### ri voice managed install
+
+Download a speech model, or check and repair one that is already here.
+
+```sh
+ri voice managed install [options] [model]
+```
+
+| Argument | What it is |
+| --- | --- |
+| `model` | english: live text. multilingual: 25 languages, text after you stop (choices: "english", "multilingual", default: "multilingual") |
+
+#### ri voice managed remove
+
+Remove a downloaded speech model, or both when none is named.
+
+```sh
+ri voice managed remove [options] [model]
+```
+
+| Argument | What it is |
+| --- | --- |
+| `model` | english: live text. multilingual: 25 languages, text after you stop (choices: "english", "multilingual") |
+
 #### ri voice managed status
 
-Show model installation and helper readiness.
+Show which models are downloaded and whether local speech is ready.
 
 ```sh
 ri voice managed status [options]
 ```
 
-#### ri voice managed install
-
-Download the pinned model or verify and repair its files.
-
-```sh
-ri voice managed install [options]
-```
-
 #### ri voice managed pause
 
-Pause the download and retain partial files for resume.
+Pause the download and keep what is already here for resuming.
 
 ```sh
 ri voice managed pause [options]
 ```
 
-#### ri voice managed remove
-
-Remove the downloaded model and partial files.
-
-```sh
-ri voice managed remove [options]
-```
-
 #### ri voice managed enable
 
-Use the installed managed Parakeet model.
+Use the downloaded model.
 
 ```sh
 ri voice managed enable [options]

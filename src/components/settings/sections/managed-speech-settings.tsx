@@ -1,78 +1,108 @@
 'use client';
 import { Button } from '@/components/system/button';
+import { Callout } from '@/components/system/callout';
+import { StatusBadge } from '@/components/system/status-badge';
 import { Switch } from '@/components/ui/switch';
-import type { ManagedSpeechStatus } from '@/lib/stt/managed/manager';
+import { VOICE_MODEL_MAP } from '@/constants/voice-models';
+import type { ManagedSpeechStatus, SpeechModelStatus } from '@/lib/stt/managed/manager';
 import { trpcClient } from '@/lib/trpc/client';
+import type { RouterInputs } from '@/lib/trpc/router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { VoiceSpellings } from './voice-spellings';
 
-const labels: Record<ManagedSpeechStatus['phase'], string> = {
-  'not-installed': 'Not installed', downloading: 'Downloading model', verifying: 'Verifying model', installed: 'Ready to start when needed',
-  starting: 'Loading model', ready: 'Ready', transcribing: 'Transcribing', error: 'Needs attention',
+type Action = RouterInputs['service']['speechPost']['body'];
+const megabytes = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
+const CREDITS: Record<SpeechModelStatus['id'], { href: string; license: string }> = {
+  'local/parakeet-unified-en-0.6b': { href: 'https://huggingface.co/nvidia/parakeet-unified-en-0.6b', license: 'NVIDIA Open Model License' },
+  'local/parakeet-tdt-0.6b-v3': { href: 'https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3', license: 'CC BY 4.0' },
 };
-export function ManagedSpeechSettings() {
+
+/** What the engine is doing, when it's worth saying. */
+function engineState({ phase, enabled }: ManagedSpeechStatus): string | null {
+  if (phase === 'starting') return 'Loading the model';
+  if (phase === 'transcribing') return 'Transcribing now';
+  if (phase === 'ready') return 'Loaded and ready';
+  if (phase === 'installed') return enabled ? 'Loads when you speak' : 'Turned off';
+  return null;
+}
+
+/** The speech models that run on this computer: downloading, choosing and removing them. */
+export function ManagedSpeechSettings({ selected, onSelect }: { selected: string; onSelect: (model: string) => void }) {
   const client = useQueryClient();
   const { data, error } = useQuery({ queryKey: ['managed-speech'], queryFn: () => trpcClient.service.speechGet.query({}), refetchInterval: 2000, retry: false });
   const [pending, setPending] = useState(false);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-  const providerState = data ? `${data.installed}:${data.enabled}:${data.helperAvailable}:${data.phase === 'error'}:${data.cloudFallback}` : '';
+  const [removing, setRemoving] = useState<SpeechModelStatus['id'] | null>(null);
+  const providerState = data ? [data.models.map((model) => model.installed), data.enabled, data.helperAvailable, data.phase === 'error', data.cloudFallback].join(':') : '';
   useEffect(() => { if (providerState) window.dispatchEvent(new Event('ri:voice-providers-changed')); }, [providerState]);
-  useEffect(() => { if (!data?.installed) setConfirmRemove(false); }, [data?.installed]);
-  async function action(value: import('@/lib/trpc/router').RouterInputs['service']['speechPost']['body']) {
+  async function action(value: Action) {
     setPending(true);
-    try { client.setQueryData(['managed-speech'], await trpcClient.service.speechPost.mutate({body: value})); }
-    catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Local speech could not be changed'); }
+    try { client.setQueryData(['managed-speech'], await trpcClient.service.speechPost.mutate({ body: value })); return true; }
+    catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Local speech could not be changed'); return false; }
     finally { setPending(false); }
   }
-  if (error) return <p className="text-xs text-muted-foreground">Local speech installation is managed by the owner of this device.</p>;
+  if (error) return <p className="text-xs text-muted-foreground">Speech models are managed by the owner of the computer running Ri.</p>;
   if (!data) return <p className="text-xs text-muted-foreground">Checking local speech…</p>;
-  const installing = data.phase === 'downloading' || data.phase === 'verifying';
+  const downloading = data.phase === 'downloading' || data.phase === 'verifying';
   const busy = pending || data.phase === 'transcribing' || data.phase === 'starting';
-  return <section className="ri-managed-speech-settings-frame space-y-3 rounded-lg border border-border p-3" aria-label="Managed local speech">
-    <div><p className="text-sm font-medium">Optional local speech</p><p className="text-xs text-muted-foreground">Parakeet transcribes on the device running Ri. Phone recordings travel to this device. Audio stays out of cloud transcription unless you explicitly choose a cloud provider or enable fallback.</p></div>
-    <p role="status" className="text-xs">{labels[data.phase]}{data.error ? `: ${data.error}` : ''}</p>
-    {!data.helperAvailable && <p className="text-xs text-muted-foreground">{data.unavailable ?? 'This build does not include the local speech helper.'} You can configure an external Parakeet service in Runtime setup, or let Groq transcribe below.</p>}
-    {installing && <div className="space-y-1"><progress className="h-2 w-full" value={data.downloadedBytes} max={data.totalBytes} aria-label="Model download progress" /><p className="text-xs text-muted-foreground">{(data.downloadedBytes / 1024 ** 2).toFixed(0)} / {(data.totalBytes / 1024 ** 2).toFixed(0)} MiB</p></div>}
-    {!data.installed && data.helperAvailable && <p className="text-xs text-muted-foreground">Downloads a verified {(data.totalBytes / 1024 ** 2).toFixed(0)} MiB model. Allow 900 MiB of free disk space. No Python or Docker installation is needed.</p>}
-    <div className="flex flex-wrap gap-2">
-      {data.installed && data.enabled && data.phase === 'error' && <Button
-        disabled={busy}
-        onClick={() => void action({ action: 'configure', enabled: true })}
-        variant="secondary"
-        size="sm"
-      >Retry local speech</Button>}
-      {!installing && data.helperAvailable && <Button
-        disabled={busy}
-        onClick={() => void action({ action: 'install' })}
-        variant={data.installed ? "secondary" : "primary"}
-        size="sm"
-      >{data.installed ? 'Verify and repair' : data.phase === 'error' ? 'Resume or retry' : 'Install local speech'}</Button>}
-      {installing && <Button
-        disabled={pending}
-        onClick={() => void action({ action: 'cancel' })}
-        variant="secondary"
-        size="sm"
-      >Pause download</Button>}
-      {(data.installed || data.phase === 'error') && !installing && <Button
-        disabled={busy}
-        onClick={() => setConfirmRemove(true)}
-        variant="secondary"
-        size="sm"
-      >Remove model</Button>}
-    </div>
-    {confirmRemove && <div className="space-y-2 text-xs"><p>Remove the downloaded model and partial downloads? Your recordings, notes and tasks are kept.</p><Button
-      disabled={busy}
-      onClick={() => void action({ action: 'uninstall' })}
-      variant="destructive"
-      size="sm"
-    >Remove downloaded model</Button> <Button
-      onClick={() => setConfirmRemove(false)}
-      variant="secondary"
-      size="sm"
-    >Keep model</Button></div>}
-    {data.installed && <label className="flex items-center justify-between gap-3 text-xs">Use managed local speech<Switch checked={data.enabled} disabled={busy || installing} onCheckedChange={enabled => void action({ action: 'configure', enabled })} /></label>}
-    <label className="flex items-center justify-between gap-3 text-xs"><span>Allow automatic Groq fallback<span className="mt-1 block text-muted-foreground">When automatic provider selection cannot use local speech, send audio to Groq if a key is configured. An explicitly selected local model never switches providers.</span></span><Switch checked={data.cloudFallback} disabled={busy || installing} onCheckedChange={cloudFallback => void action({ action: 'configure', cloudFallback })} /></label>
-    <p className="text-xs text-muted-foreground">The helper starts on demand and unloads after five idle minutes. Recordings are limited to 10 minutes and one local transcription at a time. <a className="underline" href="https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3" target="_blank" rel="noreferrer">NVIDIA Parakeet, CC BY 4.0</a></p>
-  </section>;
+  const anyInstalled = data.models.some((model) => model.installed);
+  const state = engineState(data);
+
+  return <>
+    <section className="ri-managed-speech-settings-frame space-y-3 rounded-lg border border-border p-3" aria-label="Speech on this computer">
+      <div>
+        <p className="text-sm font-medium">Speech on this computer</p>
+        <p className="text-xs text-muted-foreground">A model on the computer running Ri turns your speech into text, and the sound stays there. When you speak on your phone, it goes to that computer and no further.</p>
+      </div>
+      {data.needsNewModel && <Callout tone="warning">Ri has a new speech engine that shows words as you speak, and your model was made for the old one. Download one below to go on speaking. The old one is removed once the new one is in place.</Callout>}
+      {!data.helperAvailable && <p className="text-xs text-muted-foreground">{data.unavailable ?? 'This build does not include the local speech engine.'} You can use your own speech service, set up under Runtime setup, or let Groq transcribe below.</p>}
+      {data.helperAvailable && <ul className="divide-y divide-border rounded-md border border-border">
+        {data.models.map((model) => {
+          const active = downloading && data.downloading === model.id;
+          const failed = !downloading && data.phase === 'error' && data.downloading === model.id;
+          const inUse = model.installed && data.enabled && selected === model.id;
+          return <li key={model.id} className="space-y-2 p-3" aria-label={model.label}>
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="min-w-0 flex-1 basis-52">
+                <p className="flex flex-wrap items-center gap-2 text-sm font-medium">{model.label}
+                  {inUse ? <StatusBadge>In use</StatusBadge> : model.installed ? <StatusBadge>Downloaded</StatusBadge> : null}
+                </p>
+                <p className="text-xs text-muted-foreground">{VOICE_MODEL_MAP.get(model.id)?.description}. {megabytes(model.bytes)}.</p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {active ? <Button disabled={pending} onClick={() => void action({ action: 'cancel' })} variant="secondary" size="sm">Pause</Button>
+                  : !model.installed ? <Button disabled={busy || downloading} onClick={() => void action({ action: 'install', model: model.id })} variant={anyInstalled ? 'secondary' : 'primary'} size="sm">{model.partial ? 'Resume download' : 'Download'}</Button>
+                  : <>
+                    {!inUse && data.enabled && <Button disabled={pending} onClick={() => onSelect(model.id)} variant="primary" size="sm">Use</Button>}
+                    <Button disabled={busy || downloading} onClick={() => void action({ action: 'install', model: model.id })} variant="secondary" size="sm">Check and repair</Button>
+                    <Button disabled={busy || downloading} onClick={() => setRemoving(model.id)} variant="secondary" size="sm">Remove</Button>
+                  </>}
+              </div>
+            </div>
+            {active && <div className="space-y-1">
+              <progress className="h-2 w-full" value={data.downloadedBytes} max={data.totalBytes} aria-label={`${model.label} download`} />
+              <p role="status" className="text-xs text-muted-foreground">{data.phase === 'verifying' ? 'Checking the download' : `${megabytes(data.downloadedBytes)} of ${megabytes(data.totalBytes)}`}</p>
+            </div>}
+            {failed && <p role="alert" className="text-xs text-amber-600 dark:text-amber-500">{data.error}</p>}
+            {removing === model.id && <div className="space-y-2 text-xs">
+              <p>Remove {model.label} from this computer? Your recordings, notes and tasks are kept, and you can download it again.</p>
+              <div className="flex gap-2">
+                <Button disabled={busy} onClick={() => void action({ action: 'uninstall', model: model.id }).then((done) => { if (done) setRemoving(null); })} variant="destructive" size="sm">Remove</Button>
+                <Button onClick={() => setRemoving(null)} variant="secondary" size="sm">Keep</Button>
+              </div>
+            </div>}
+          </li>;
+        })}
+      </ul>}
+      {data.phase === 'error' && !data.downloading && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-amber-600 dark:text-amber-500">
+        <span className="min-w-0 flex-1">{data.error}</span>
+        {data.enabled && <Button disabled={busy} onClick={() => void action({ action: 'configure', enabled: true })} variant="secondary" size="sm">Try again</Button>}
+      </div>}
+      {anyInstalled && <label className="flex items-center justify-between gap-3 text-xs"><span>Use speech on this computer{state && <span role="status" className="mt-1 block text-muted-foreground">{state}. It gives its memory back after five quiet minutes.</span>}</span><Switch checked={data.enabled} disabled={busy || downloading} onCheckedChange={(enabled) => void action({ action: 'configure', enabled })} /></label>}
+      <label className="flex items-center justify-between gap-3 text-xs"><span>Allow automatic Groq fallback<span className="mt-1 block text-muted-foreground">When you haven’t chosen a model and this computer can’t transcribe, send the sound to Groq if its key is set up. A model you chose never switches to another.</span></span><Switch checked={data.cloudFallback} disabled={busy || downloading} onCheckedChange={(cloudFallback) => void action({ action: 'configure', cloudFallback })} /></label>
+      <p className="text-xs text-muted-foreground">Models by NVIDIA: {data.models.map((model, index) => <span key={model.id}>{index > 0 && ', '}<a className="underline" href={CREDITS[model.id].href} target="_blank" rel="noreferrer">{model.label}</a> ({CREDITS[model.id].license})</span>)}. Run by transcribe.cpp.</p>
+    </section>
+    <VoiceSpellings saved={data.spellings} disabled={pending} onSave={(spellings) => action({ action: 'configure', spellings })} />
+  </>;
 }

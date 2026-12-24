@@ -1,11 +1,8 @@
 /** Create authenticated release metadata. Does not upload or publish anything. The key
  * must be an online signing key listed in the keys file (docs/publishing.md, "Signing keys"). */
 import fs from 'node:fs';
-import path from 'node:path';
-import os from 'node:os';
 import { createPrivateKey } from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { verifySpeechDistribution } from './speech/package.mjs';
 import { reviewedRuntime, verifyRuntimeArtifact, verifyShellArtifact } from './release-artifacts.mjs';
 import { signEnvelope } from './release-keys.mjs';
 const { values: v } = parseArgs({ options: {
@@ -13,7 +10,6 @@ const { values: v } = parseArgs({ options: {
   shell: { type: 'string' }, 'shell-url': { type: 'string' }, sequence: { type: 'string' },
   'private-key': { type: 'string' }, out: { type: 'string' }, notes: { type: 'string' },
   channel: { type: 'string', default: 'stable' }, 'expires-days': { type: 'string', default: '7' },
-  'speech-sources': { type: 'string' }, 'speech-review': { type: 'string' },
 } });
 for (const key of ['resources', 'runtime', 'runtime-url', 'sequence', 'private-key', 'out']) if (!v[key]) throw new Error(`Missing --${key}`);
 const reviewed = reviewedRuntime(v.resources);
@@ -21,19 +17,6 @@ const { manifest } = reviewed;
 const runtimeArtifact = await verifyRuntimeArtifact(v.runtime, reviewed);
 if (!!v.shell !== !!v['shell-url']) throw new Error('Supply both --shell and --shell-url');
 const shellArtifact = v.shell ? await verifyShellArtifact(v.shell, reviewed) : null;
-const speechHelper = path.join(v.resources, 'server/speech-helper');
-if (fs.existsSync(speechHelper) || manifest.files?.some(file => file.name?.startsWith('server/speech-helper/'))) {
-  if (!v['speech-sources'] || !v['speech-review']) throw new Error('Speech distribution requires verified source materials and an artifact-bound publisher review.');
-  // The review and journal must bind to the snapshot inspected above, even if
-  // a concurrent build replaces --resources during a long archive scan.
-  const reviewBytes = fs.readFileSync(v['speech-review']);
-  if (JSON.parse(reviewBytes).helperInventorySha256 !== reviewed.expected.get('server/speech-helper/native-inventory.json')?.sha256) throw new Error('Speech publisher review does not match the helper inside these artifacts');
-  const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-publisher-review-'));
-  try {
-    const approval = path.join(temporary, 'review.json'); fs.writeFileSync(approval, reviewBytes, { flag: 'wx', mode: 0o600 });
-    verifySpeechDistribution({ helper: speechHelper, bundle: v['speech-sources'], approval });
-  } finally { fs.rmSync(temporary, { recursive: true, force: true }); }
-}
 const sequence = Number(v.sequence);
 const days = Number(v['expires-days']);
 if (!Number.isSafeInteger(sequence) || sequence < 1 || !Number.isInteger(days) || days < 1 || days > 30) throw new Error('Sequence must increase monotonically. Metadata lifetime must be 1-30 days.');

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { copyNextVectorExtension, appPartId, assertCompanionPackage, assertShellDependencies, pruneDependencySourceMaps, pruneForeignSearchEngines, removeUnusedPackageCopy, removeWhatInstallersDrop, assertWindowPreloadsShipped, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } from './package-files.mjs';
+import { copyNextVectorExtension, copySpeechCppRuntime, appPartId, assertCompanionPackage, assertShellDependencies, pruneDependencySourceMaps, pruneForeignSearchEngines, pruneSpeechGraphicsBuild, removeUnusedPackageCopy, removeWhatInstallersDrop, assertWindowPreloadsShipped, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } from './package-files.mjs';
 import { guideRoot, loadGuide } from '@/lib/guide/guide';
 
 const dirs: string[] = [];
@@ -301,4 +301,49 @@ it('keeps only this platform’s search engine, once, and the library name its b
   expect(pruneForeignSearchEngines(server, 'darwin', 'x64')).toBe(1);
   expect(fs.readdirSync(path.join(engine, 'bin/napi-v6'))).toEqual([]);
   expect(pruneForeignSearchEngines(path.join(root, 'elsewhere'))).toBe(0);
+});
+it('leaves out the speech engine build for graphics cards, wherever pnpm put it', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-speech-engines-')); dirs.push(root);
+  // Linked, as on Linux, and hoisted, as on Windows.
+  const linked = path.join(root, 'linked');
+  const store = path.join(linked, 'node_modules/.pnpm');
+  const build = path.join(store, '@transcribe-cpp+linux-x64-cpu-vulkan@0.6.0/node_modules/@transcribe-cpp/linux-x64-cpu-vulkan');
+  const engine = path.join(store, 'transcribe-cpp@0.6.0/node_modules');
+  for (const folder of [build, path.join(engine, 'transcribe-cpp'), path.join(engine, '@transcribe-cpp')]) fs.mkdirSync(folder, { recursive: true });
+  fs.symlinkSync(path.relative(path.join(engine, '@transcribe-cpp'), build), path.join(engine, '@transcribe-cpp/linux-x64-cpu-vulkan'));
+  fs.symlinkSync('.pnpm/transcribe-cpp@0.6.0/node_modules/transcribe-cpp', path.join(linked, 'node_modules/transcribe-cpp'));
+  const hoisted = path.join(root, 'hoisted');
+  const windows = path.join(hoisted, 'node_modules/@transcribe-cpp/win32-x64-cpu-vulkan');
+  for (const folder of [windows, path.join(hoisted, 'node_modules/transcribe-cpp')]) fs.mkdirSync(folder, { recursive: true });
+  for (const name of ['libggml-vulkan.so', 'libggml-cpu-x64.so', 'libtranscribe.so']) fs.writeFileSync(path.join(build, name), name);
+  for (const name of ['ggml-vulkan.dll', 'ggml-cpu-x64.dll', 'transcribe.dll']) fs.writeFileSync(path.join(windows, name), name);
+  expect(pruneSpeechGraphicsBuild(linked)).toBe(1);
+  expect(fs.readdirSync(build).sort()).toEqual(['libggml-cpu-x64.so', 'libtranscribe.so']);
+  expect(pruneSpeechGraphicsBuild(hoisted)).toBe(1);
+  expect(fs.readdirSync(windows).sort()).toEqual(['ggml-cpu-x64.dll', 'transcribe.dll']);
+  expect(pruneSpeechGraphicsBuild(hoisted)).toBe(0);
+  expect(pruneSpeechGraphicsBuild(path.join(root, 'elsewhere'))).toBe(0);
+});
+it('ships the newest Visual C++ runtime beside the speech engine on Windows, or stops', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-speech-runtime-')); dirs.push(root);
+  const engine = path.join(root, 'server/node_modules/@transcribe-cpp/win32-x64-cpu-vulkan');
+  for (const folder of [engine, path.join(root, 'server/node_modules/transcribe-cpp')]) fs.mkdirSync(folder, { recursive: true });
+  const server = path.join(root, 'server');
+  const programFiles = path.join(root, 'Program Files');
+  expect(copySpeechCppRuntime(server, { platform: 'linux', programFiles })).toBe(null);
+  expect(() => copySpeechCppRuntime(server, { platform: 'win32', programFiles })).toThrow('No Visual C++ runtime');
+  for (const [version, folder, files] of [
+    ['14.9.1', 'Microsoft.VC143.CRT', ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']],
+    ['14.44.35112', 'Microsoft.VC143.CRT', ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']],
+    // Not the runtime, and one that's incomplete.
+    ['14.50.1', 'Microsoft.VC143.OpenMP', ['vcomp140.dll']],
+    ['14.51.1', 'Microsoft.VC145.CRT', ['msvcp140.dll']],
+  ] as const) {
+    const from = path.join(programFiles, 'Microsoft Visual Studio/2022/Enterprise/VC/Redist/MSVC', version, 'x64', folder);
+    fs.mkdirSync(from, { recursive: true });
+    for (const name of files) fs.writeFileSync(path.join(from, name), version);
+  }
+  expect(copySpeechCppRuntime(server, { platform: 'win32', programFiles })).toBe('14.44.35112');
+  expect(fs.readdirSync(engine).sort()).toEqual(['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll']);
+  expect(fs.readFileSync(path.join(engine, 'msvcp140.dll'), 'utf8')).toBe('14.44.35112');
 });

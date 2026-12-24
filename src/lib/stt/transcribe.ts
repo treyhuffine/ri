@@ -4,14 +4,15 @@
  * Used by both `/api/transcribe` (browser voice input) and
  * `/api/capture` (automation / iOS Shortcuts).
  *
- * Providers: Parakeet local (Docker sidecar) and Groq cloud, plus the
- * browser's own Web Speech API on the client. OpenAI STT was removed
- * deliberately — the only OpenAI API use in the app is embeddings.
+ * Providers: local (a Parakeet model Ri runs itself, or the person's own
+ * service) and Groq, plus the browser's own Web Speech API on the client.
+ * Live dictation with a local model doesn't come through here but through
+ * src/lib/voice/listen.ts.
  */
 
 import { assertPersonalCapability } from '@/lib/home/authority';
-import { managedSpeech, speechPreferences } from './managed/manager';
-import { getVoiceProvider, getVoiceModelName, isKnownVoiceModel } from '@/constants/voice-models';
+import { managedSpeech, speechPreferences, spell } from './managed/manager';
+import { effectiveVoiceModel, getVoiceProvider, getVoiceModelName, isKnownVoiceModel } from '@/constants/voice-models';
 
 const LOCAL_STT_URL = process.env.LOCAL_SPEECH_TO_TEXT_URL ?? 'http://localhost:5092';
 const GROQ_API_KEY = process.env.GROQ_API_KEY;
@@ -22,7 +23,7 @@ export async function isLocalAvailable(): Promise<boolean> {
   assertPersonalCapability('Speech service discovery');
   if (speechPreferences().enabled) {
     const status = managedSpeech().status();
-    return status.installed && status.helperAvailable && status.phase !== 'error';
+    return status.models.some((model) => model.installed) && status.helperAvailable && status.phase !== 'error';
   }
   try {
     const res = await fetch(`${LOCAL_STT_URL}/health`, { signal: AbortSignal.timeout(1500) });
@@ -33,7 +34,8 @@ export async function isLocalAvailable(): Promise<boolean> {
 }
 
 export interface ProviderStatus {
-  local: { available: boolean; configured: boolean; managedModel?: string };
+  /** `managedModels`: Ri runs local speech itself, with these models downloaded. Absent when it's the person's own service. */
+  local: { available: boolean; configured: boolean; managedModels?: string[]; reason?: string };
   groq: { available: boolean; configured: boolean };
   web: { available: boolean; configured: boolean };
 }
@@ -41,16 +43,29 @@ export interface ProviderStatus {
 export async function getProviderStatus(): Promise<ProviderStatus> {
   const localAvailable = await isLocalAvailable();
   return {
-    local: { available: localAvailable, configured: true, ...(speechPreferences().enabled ? { managedModel: 'local/parakeet-tdt-0.6b-v3' } : {}) },
+    local: { available: localAvailable, configured: true, ...(speechPreferences().enabled ? managedStatus() : {}) },
     groq: { available: !!GROQ_API_KEY, configured: !!GROQ_API_KEY },
     // Only the client can establish its browser recognition capability.
     web: { available: false, configured: false },
   };
 }
 
-/** Pick the first available STT provider. Returns a full model ID. */
+function managedStatus() {
+  const status = managedSpeech().status();
+  const reason = status.needsNewModel ? 'Ri has a new speech engine. Download a model in Voice settings to keep using local speech.'
+    : status.phase === 'error' ? status.error
+    : undefined;
+  return { managedModels: downloadedModels(status), ...(reason ? { reason } : {}) };
+}
+const downloadedModels = (status = managedSpeech().status()) => status.models.filter((model) => model.installed).map((model) => model.id);
+
+/**
+ * Pick the first available STT provider. Returns a full model ID. For audio
+ * that could be in any language, so a downloaded model that knows more of
+ * them comes first.
+ */
 export async function pickProvider(): Promise<string> {
-  if (await isLocalAvailable()) return 'local/parakeet-tdt-0.6b-v3';
+  if (await isLocalAvailable()) return effectiveVoiceModel(null, speechPreferences().enabled ? downloadedModels() : []);
   if (GROQ_API_KEY && speechPreferences().cloudFallback) return 'groq/whisper-large-v3-turbo';
   throw new Error('No local speech provider available. Choose Groq explicitly or allow automatic Groq fallback in Voice settings.');
 }
@@ -90,10 +105,7 @@ export async function transcribe(
 
   switch (provider) {
     case 'local': {
-      if (speechPreferences().enabled) {
-        if (voiceModel !== 'local/parakeet-tdt-0.6b-v3') throw new Error('Managed local speech includes Parakeet V3 INT8. Choose Parakeet V3, or disable managed speech to use another model on an external service.');
-        return managedSpeech().transcribe(file, signal);
-      }
+      if (speechPreferences().enabled) return managedSpeech().transcribe(file, voiceModel, signal);
       const available = await isLocalAvailable();
       if (!available) throw new Error('Local speech recognition is unavailable. Start the configured Parakeet server or choose Groq in Voice settings.');
       const res = await fetch(`${LOCAL_STT_URL}/v1/audio/transcriptions`, {
@@ -102,7 +114,7 @@ export async function transcribe(
         signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5 * 60_000)]),
       });
       if (!res.ok) throw new Error(`Local STT error ${res.status}: ${await res.text()}`);
-      return (await res.json()).text ?? '';
+      return spell((await res.json()).text ?? '');
     }
     case 'groq': {
       if (!GROQ_API_KEY) throw new Error('GROQ_API_KEY not configured');
@@ -113,7 +125,8 @@ export async function transcribe(
         signal: AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(5 * 60_000)]),
       });
       if (!res.ok) throw new Error(`Groq error ${res.status}: ${await res.text()}`);
-      return (await res.json()).text ?? '';
+      // The person's spellings are applied here, to what came back. Groq never sees them.
+      return spell((await res.json()).text ?? '');
     }
     case 'web':
       throw new Error('Web speech recognition is handled in the browser');

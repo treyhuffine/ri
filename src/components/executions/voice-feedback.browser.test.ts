@@ -4,8 +4,9 @@
  * record with a recorder that flushes its last audio for 500 ms after Stop,
  * then wait on a transcription request the test holds as long as it likes.
  * Browser speech finishes recognition on its own time after Stop. Through all
- * of it the chat composer and Quick Capture say Transcribing… where it can be
- * read, Cancel stays where it was, auto-send waits for the whole transcript,
+ * of it the chat composer keeps the draft in reach and says Transcribing…
+ * where the words will be, Quick Capture says it in its voice row, Cancel
+ * stays where it was, auto-send waits for the whole transcript,
  * and a canceled one never reaches the draft or a send.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -47,6 +48,7 @@ const box = async (locator: Locator) => {
 
 describe('chat composer', () => {
   const transcribing = (page: Page) => page.locator('[data-voice-transcribing]');
+  const place = (page: Page) => page.locator('[data-voice-words]');
   const cancel = (page: Page) => page.getByRole('button', { name: 'Cancel', exact: true });
   const editor = (page: Page) => page.locator('.ProseMirror');
   const draft = async (page: Page) => (await editor(page).innerText()).trim();
@@ -57,19 +59,22 @@ describe('chat composer', () => {
       await page.getByRole('button', { name: 'Voice input', exact: true }).click();
       const stop = page.getByRole('button', { name: 'Stop recording', exact: true });
       await stop.waitFor();
-      await expect.poll(() => editor(page).isVisible()).toBe(false);
+      // The draft stays in reach the whole time.
+      expect(await editor(page).isVisible()).toBe(true);
       const cancelWhileRecording = await box(cancel(page));
 
       await stop.click();
       // Straight away, inside the 500 ms flush: nothing reads as idle.
       await transcribing(page).waitFor({ timeout: 300 });
-      expect(await transcribing(page).innerText()).toBe('Transcribing…');
+      // It says so where the words will be, and to a screen reader.
+      expect(await place(page).innerText()).toBe('Transcribing…');
+      expect(await transcribing(page).textContent()).toBe('Transcribing…');
       expect(await box(cancel(page))).toEqual(cancelWhileRecording);
       expect(await page.getByRole('button', { name: 'Send message' }).count()).toBe(0);
       expect(await page.getByRole('button', { name: 'Recording stopped' }).isDisabled()).toBe(true);
-      // The label sits inside the composer card, at a readable size.
-      expect(await transcribing(page).evaluate(el => !!el.closest('[data-slot="chat-composer-card"]'))).toBe(true);
-      expect(await transcribing(page).evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(13);
+      expect(await place(page).evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(13);
+      expect(await draft(page)).toBe('Transcribing…');
+      expect(await page.evaluate(() => (document.querySelector('.ProseMirror') as HTMLElement & { editor?: { isEmpty: boolean } }).editor?.isEmpty)).toBe(true);
 
       // The flush ends and the request goes out. Still transcribing while it waits.
       await expect.poll(() => held.length).toBe(1);
@@ -91,16 +96,14 @@ describe('chat composer', () => {
     try {
       await editor(page).click();
       await page.keyboard.type('Remind me tomorrow');
-      // Move the cursor only once the editor has read what was typed: on a slow runner its read of
-      // the last keys landed after the arrows and put the cursor back at the end (18 or 19, not 10).
-      await expect.poll(() => page.evaluate(() =>
-        (document.querySelector('.ProseMirror') as HTMLElement & { editor?: { state: { doc: { textContent: string } } } }).editor?.state.doc.textContent,
-      )).toBe('Remind me tomorrow');
-      for (let i = 0; i < ' tomorrow'.length; i++) await page.keyboard.press('ArrowLeft');
-      // The editor reads the moved cursor a moment later, as it would a tap.
-      await expect.poll(() => page.evaluate(() =>
-        (document.querySelector('.ProseMirror') as HTMLElement & { editor?: { state: { selection: { from: number } } } }).editor?.state.selection.from,
-      )).toBe('Remind me'.length + 1);
+      // Through the editor, not the arrow keys: on a busy runner it reads those late, or not at all.
+      const caret = 'Remind me'.length + 1;
+      await page.waitForFunction((at) => {
+        const { editor } = document.querySelector('.ProseMirror') as HTMLElement & { editor?: { state: { doc: { textContent: string }; selection: { from: number } }; commands: { setTextSelection(at: number): boolean } } };
+        if (editor?.state.doc.textContent !== 'Remind me tomorrow') return false;
+        if (editor.state.selection.from !== at) { editor.commands.setTextSelection(at); return false; }
+        return true;
+      }, caret, { polling: 100 });
 
       await page.getByRole('button', { name: 'Voice input', exact: true }).click();
       await page.getByRole('button', { name: 'Stop recording', exact: true }).click();

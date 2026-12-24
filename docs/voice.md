@@ -1,0 +1,191 @@
+# Voice
+
+How speech becomes text in Ri. People's version: `guide/guides/voice.md`.
+
+A person can pick where that happens, and Ri never changes it for them:
+
+| Choice | Where the sound goes | Words while speaking |
+|---|---|---|
+| Parakeet Unified English | The computer running Ri | Yes |
+| Parakeet V3, 25 European languages | The computer running Ri | No, when the recording ends |
+| Their own speech service (`PARAKEET_URL`) | That service | No |
+| Groq | Groq, with the person's key | No |
+| The browser's speech recognition | Decided by the browser | No |
+
+A Team uses the browser's. The models are on the owner's computer and theirs
+to use, so the voice procedures refuse a team (`src/lib/voice/router.ts`).
+
+## Decisions (2026-12-23)
+
+- **transcribe.cpp runs both models.** It's a C++ engine (MIT) with prebuilt
+  libraries for every platform Ri ships on, installed by npm
+  (`transcribe-cpp`, called through koffi). It replaced a Python program
+  packed with PyInstaller, onnxruntime and FFmpeg, which only Apple silicon
+  Macs were ever given.
+- **English is a second model, not a replacement.** Parakeet Unified English
+  is the only one of the two built to stream, and it reads English and
+  nothing else. Someone who chose V3 keeps V3. A Home with no choice uses the
+  one that's downloaded, and Unified English when both are.
+- **Live text is the engine's own streaming output.** It only ever adds
+  words. Ri never transcribes a recording over and over and calls it live, so
+  V3, which has no streaming mode, shows its text at the end and says so.
+- **The finished text is read again as a whole when that's quick** (1.5 s or
+  less, by this computer's own measured speed). The model is more accurate
+  with the full sentence to look at: 1.8% of words wrong against 2.2% live on
+  the same 101 clips. A longer recording keeps its streamed text. It's the
+  same model both times, and nothing rewrites the words afterwards except the
+  person's own list.
+- **Nothing downloads by itself.** The old engine's model files can't be read
+  by the new one. A Home that had them is told so in Voice settings
+  (`needsNewModel`), and they're removed once a new model is in place.
+- **Apple silicon uses the GPU, everything else the processor.** The Linux
+  and Windows builds come with a 43 MB Vulkan library. Ri hasn't been tested
+  with it on a real graphics card, so packaging leaves it out
+  (`pruneSpeechGraphicsBuild`).
+
+## The pieces
+
+```
+microphone > AudioWorklet > WebSocket > listen.ts > Recognizer > helper process
+public/voice/   src/lib/voice/capture.ts, recording.ts      src/lib/stt/managed/
+```
+
+**Capture** (`capture.ts`, `public/voice/capture-worklet.js`). The audio
+thread turns whatever rate the microphone runs at into 16 kHz mono and hands
+over a tenth of a second at a time. A quarter of a second is kept after Stop,
+since people press it as they say the last word. A microphone that goes away
+for three seconds (unplugged, a phone call, a locked screen) ends the
+recording and keeps what was said. A browser without AudioWorklet records
+with MediaRecorder and uploads, as Groq always does.
+
+**Transport** (`recording.ts`, `listen.ts`, `contract.ts`). Sound goes as
+tRPC mutations and words come back on a subscription, on a WebSocket of their
+own with the page's own sign-in. Sends are numbered and one at a time, so a
+slow connection makes them larger (two seconds at most) and never piles them
+up. The Home drops a recording the moment its subscription ends, and only the
+sign-in that started one can add to it. `finish` says how much was sent, so a
+recording with a hole in it is never taken as whole.
+
+The browser keeps the whole recording until it has become text. If the live
+connection can't be opened, or is lost, the recording goes on and is uploaded
+once it's over. If that fails too, the person sees why and can try again or
+discard it. Nothing retries by itself.
+
+**The recognizer** (`recognizer.ts`). One engine, one model in memory and one
+open stream, shared by everything on this computer. Work goes in this order:
+the open stream, finished dictations, files. Each dictation keeps its whole
+recording until it's done, so losing the stream never loses words: the text
+comes from the recording instead. That happens when
+
+- the helper crashes or stops answering (it's started again),
+- this computer can't keep up with live text (remembered until Ri restarts),
+- a finished dictation has waited 5 seconds, or a file 60.
+
+A second person speaking at the same time isn't live. Their text comes when
+they stop.
+
+**The helper** (`engine.ts`). A Node process running the native engine and
+nothing else, with none of Ri's environment or keys. Every request has a
+deadline. A helper that misses one, or takes more than two seconds to give up
+a cancelled one, is killed. Three crashes in a minute stop the retries until
+the minute is up. It loads as someone reaches for the microphone, and leaves
+after five quiet minutes with its memory.
+
+**The editor** (`src/hooks/use-voice-input.ts`,
+`src/components/chat/editor/dictation.ts`). Live words are drawn at the
+cursor's place without being part of the message. The person can go on typing
+anywhere, and the finished words go in once, where that place has moved to.
+With auto-send on, the message goes once, with what was typed and said, after
+the finished words are in. Cancel ends all of it, and nothing that arrives
+later is used. A recording that ended without the person (a lost microphone,
+the 20 minute limit) or that they had to retry waits in the box to be read.
+
+**Files** (`decoder.ts`, `assets/audio-decoder/`). FFmpeg's audio parts, built
+to one WebAssembly file that runs everywhere Node does, in a process of its
+own with a time and a size limit. It reads M4A, MP3, Ogg, WebM, WAV, FLAC,
+AIFF, CAF, AMR and WMA, and matched FFmpeg itself to about 105 dB on 16 of 17
+test files. Files can be an hour long. They're cut where it's quiet into
+pieces of up to five minutes, since memory grows with the length of a piece.
+
+**Names and terms** (`spelling.ts`). The person's list, up to 100, with how
+each is heard if that's different. The engine takes the names as a vocabulary when
+it reads finished audio, which nudges it toward them. Fixed rules then settle spacing, hyphens and capitals, and
+swap what was heard for what was meant. They run on the Home over local and
+Groq text alike. The list is never sent to Groq, and the browser's speech
+doesn't use it.
+
+## Parakeet V3 skips speech
+
+Given a recording that starts or ends in the middle of a word, V3 sometimes
+returns nothing, or drops whole sentences. It isn't the engine: the same
+clips fail the same way in every runtime version and backend tried, and in
+the ONNX build Ri used before. Of 70 dictations stopped mid-speech, 3 lost
+words, and of 70 that began mid-speech, 12.
+
+`missed-speech.ts` compares the words' times with the sound. Where there's a
+second and a half of speech and no words, that stretch alone is read again,
+up to three ways, and the best reading is kept. After it, none of the 140
+lost words. Silence, noise, hum, music and typing still give no text.
+
+## Models
+
+| | Unified English | V3 |
+|---|---|---|
+| Id | `local/parakeet-unified-en-0.6b` | `local/parakeet-tdt-0.6b-v3` |
+| File | Q8 GGUF, 731 MB | Q8 GGUF, 740 MB |
+| License | NVIDIA Open Model License | CC BY 4.0 |
+
+`model.ts` pins each to one revision, size and SHA-256. A download can be
+paused and resumed. It's used only once its hash matches, by renaming a
+finished folder into place, so a model that worked keeps working until the new
+one is whole. `RI_SPEECH_MODEL_FIXTURE` gives the checks a folder with both.
+
+## Platforms
+
+| | Engine | Live window |
+|---|---|---|
+| macOS, Apple silicon | Metal | 560 ms, 560 ms ahead |
+| macOS, Intel | Processor | 1040 ms, 1040 ms ahead |
+| Linux x64 and arm64, glibc 2.27 or later | Processor | 1040 ms, 1040 ms ahead |
+| Windows x64 | Processor | 1040 ms, 1040 ms ahead |
+
+- **Windows on ARM and Linux with musl have no build.** Settings says so and
+  offers the other choices. transcribe.cpp publishes no Windows ARM64
+  library, and Ri has no Windows ARM64 installer.
+- **Windows needs Microsoft's C++ runtime,** which a new PC may not have, so
+  packaging puts its three files beside the engine
+  (`copySpeechCppRuntime`). The check fails if they load from anywhere else.
+
+## Measurements
+
+The same audio through both engines, on a Mac mini (M4, 32 GB). "Before" is
+the ONNX build of V3 that Ri shipped until 2026-12, on the processor. "Lost"
+counts recordings missing a fifth or more of their words.
+
+| Words wrong | Before | V3 now | Unified English |
+|---|---|---|---|
+| 70 single English sentences (LibriSpeech) | 2.51% | 2.00% | 1.87% |
+| 70 English dictations of several sentences, 22 min | 9.34%, 6 lost | 1.52%, 0 lost | 1.40%, 0 lost |
+| 70 German sentences (FLEURS) | 11.03%, 2 lost | 6.03%, 0 lost | |
+
+## Checks
+
+- `pnpm vitest run src/lib/stt src/lib/voice` needs no model. The assembled
+  path (a real browser, microphone, WebSocket and editor, with a stand-in
+  engine) is `voice-path.browser.test.ts`.
+- `desktop/voice-engine-smoke.ts` runs both real models from a package or
+  this checkout: live at speaking speed, a crash mid-recording, cancel, and
+  its times and memory. `voice.yml` runs it on all five platforms when speech
+  code changes. The desktop, alpha and release builds run it on what they
+  packaged.
+- `desktop/voice-smoke.ts` speaks a recording into the packaged app.
+- `voice.yml` also rebuilds the audio decoder from FFmpeg's source and
+  compares it with the committed file.
+
+None of these is a real voice, a real microphone or a phone.
+
+## Later
+
+- Vulkan on Linux and Windows, once it's been tested on real graphics cards.
+- Windows on ARM, once there's a build of the engine for it.
+- Live text for more languages needs a model that streams them.

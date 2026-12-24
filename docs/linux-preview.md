@@ -17,7 +17,7 @@ can require a separate FUSE library. The portable test uses the AppImage's
 This first Linux preview targets Intel and AMD x64, with Ubuntu 22.04 as the
 build and test baseline. Other distributions and Linux ARM are unqualified.
 Node, npm and native dependencies are bundled. Claude Code and Codex have
-in-app Install and Sign in buttons. No speech helper or update feed is included.
+in-app Install and Sign in buttons. No update feed is included. Local speech ships since 2026-12 (docs/voice.md).
 There is no paid signing certificate, public release or tag.
 
 Artifacts expire after 14 days. Any signed-in GitHub user can download artifacts

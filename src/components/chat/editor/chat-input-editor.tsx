@@ -62,6 +62,7 @@ import { uploadAttachment } from '@/lib/attachments/client';
 import { attachmentUrl } from '@/lib/attachments/view';
 import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import type { Attachment } from '@/db/types';
+import { cancelDictation, DictationExtension, finishDictation, showDictation, startDictation } from './dictation';
 import { FileChipNode, FILE_CHIP_NAME, type FileChipAttrs } from './file-chip-node';
 import { hasPendingFileChip, type ProseMirrorJSONNode } from './pending-uploads';
 import {
@@ -130,6 +131,12 @@ export interface ChatInputEditorHandle {
   clear(): void;
   /** Insert raw text at the current selection. */
   insertTextAtCursor(text: string): void;
+  /**
+   * Words being spoken into the draft (see `dictation.ts`): `start` marks the
+   * caret's place, `show` draws the words so far there, and `finish` puts the
+   * finished text in, once. `cancel` leaves the draft as it was.
+   */
+  dictation: { start(): void; show(text: string): void; finish(text: string): boolean; cancel(): void };
   /**
    * Put an app's prompt in the draft at the caret: the app's chip (so its
    * tools come with the message), then its text, titled items and files, as
@@ -858,6 +865,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         SourceChipNode,
         SlashChipNode,
         PasteDropExtension,
+        DictationExtension,
         SlashMenuExtension.configure({
           getCommands: () => slashCommandsRef.current ?? [],
           isLoading: () => slashCommandsLoadingRef.current ?? false,
@@ -1152,6 +1160,21 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           if (!editor) return;
           editor.chain().focus().insertContent(text).run();
         },
+        dictation: {
+          start: () => { if (editor && !editor.isDestroyed) startDictation(editor); },
+          show: (text) => { if (editor && !editor.isDestroyed) showDictation(editor, text); },
+          finish: (text) => {
+            if (!editor || editor.isDestroyed) return false;
+            resetHistoryNav();
+            const placed = finishDictation(editor, text);
+            // Ready to go on typing, where a key press can send. Never taken from
+            // another field the person went to meanwhile, or raising a phone's keyboard.
+            const typingIn = document.activeElement?.closest('input, textarea, [contenteditable="true"]');
+            if (submitOnEnterRef.current && !typingIn) editor.view.focus();
+            return placed;
+          },
+          cancel: () => { if (editor && !editor.isDestroyed) cancelDictation(editor); },
+        },
         insertAppPrompt: (sourceRef, parts) => {
           if (!editor || editor.isDestroyed) return;
           const content = [
@@ -1249,6 +1272,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none',
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:w-full',
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:-mr-[100%]',
+          // Spoken words take the placeholder's place before they're in the draft.
+          '[&_.ProseMirror_p.is-editor-empty:has([data-voice-words]:not(:empty))::before]:hidden',
           className,
         )}
       /></EditorSourceProvider>

@@ -26,6 +26,12 @@ void (async () => {
   // Search by meaning's engine, from the one build packaging kept (none on Intel Macs).
   if (process.platform === 'darwin' && process.arch === 'x64') console.info('Search engine: none on Intel Macs');
   else console.info('Search engine:', runtime('onnxruntime-node').env.versions);
+  // Local speech's engine finds and loads its library for this platform, and the audio decoder is beside the server.
+  const speech = await import(pathToFileURL(path.join(path.dirname(fs.realpathSync(path.join(process.cwd(), 'node_modules/transcribe-cpp'))), 'transcribe-cpp/dist/index.js')).href);
+  const backends = (await speech.getAvailableBackendsAsync()).map((backend) => backend.name ?? backend.kind);
+  assert(backends.length, 'Local speech has no backend');
+  assert(WebAssembly.validate(fs.readFileSync(path.join(process.cwd(), 'assets/audio-decoder/ri-audio.wasm'))));
+  console.info('Speech engine:', speech.version(), backends.join(', '));
   assert(runtime('@napi-rs/canvas').createCanvas(2, 2).toBuffer('image/png').length);
   assert((await runtime('sharp')({ create: { width: 2, height: 2, channels: 4, background: '#ffffff' } }).png().toBuffer()).length);
   console.info('Canvas/sharp ready');

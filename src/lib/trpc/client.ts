@@ -7,7 +7,7 @@ import { createTransportLink } from './transport-link';
 import { currentSpaceId, spaceApiBase } from '@/lib/spaces/document';
 import type { TransportMode } from './transport-state';
 
-export function createAppTRPCClient({ url = '/api/trpc', transport = api, getMode, WebSocket, websocketOnly }: { url?: string; transport?: ApiClient; getMode?: () => TransportMode; WebSocket?: typeof globalThis.WebSocket; websocketOnly?: boolean } = {}) {
+export function createAppTRPCClient({ url = '/api/trpc', transport = api, getMode, WebSocket, websocketOnly, background }: { url?: string; transport?: ApiClient; getMode?: () => TransportMode; WebSocket?: typeof globalThis.WebSocket; websocketOnly?: boolean; background?: boolean } = {}) {
   const fetch = async (url: RequestInfo | URL, init?: RequestInit) => {
     const response = await transport.raw(String(url), init as RequestInit);
     // Auth, protocol and maintenance refusals can happen before the adapter.
@@ -42,7 +42,7 @@ export function createAppTRPCClient({ url = '/api/trpc', transport = api, getMod
     // connectivity with uploads and the remaining HTTP API.
     fetch,
   });
-  const trial = createTransportLink({ url, transport, http, getMode, WebSocket, websocketOnly });
+  const trial = createTransportLink({ url, transport, http, getMode, WebSocket, websocketOnly, background });
   const client = createTRPCClient<AppRouter>({ links: [trial.link] });
   return new Proxy(client, { get: (target, key) => key === 'closeTransport' ? trial.close : Reflect.get(target, key) }) as typeof client & { closeTransport(): Promise<void> };
 }
@@ -60,4 +60,6 @@ export const trpcClient = createAppTRPCClient(documentClientOptions());
 export const terminalTRPCClient = createAppTRPCClient({ ...documentClientOptions(), websocketOnly: true });
 /** Browser video and input share an authenticated, bidirectional connection. */
 export const browserTRPCClient = createAppTRPCClient({ ...documentClientOptions(), websocketOnly: true });
+/** A recording on its way to the Home. It goes on when the person looks at something else. */
+export const voiceTRPCClient = createAppTRPCClient({ ...documentClientOptions(), websocketOnly: true, background: true });
 export const trpc = createTRPCOptionsProxy<AppRouter>({ client: trpcClient, queryClient: getQueryClient });

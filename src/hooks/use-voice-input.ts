@@ -2,12 +2,15 @@
 
 import { usePersonalServices } from '@/components/home/use-personal-services';
 import { currentSpaceId, spaceApiBase } from '@/lib/spaces/document';
-import { trpc, trpcClient } from '@/lib/trpc/client';
+import { trpc, trpcClient, voiceTRPCClient } from '@/lib/trpc/client';
 
-import { DEFAULT_VOICE_MODEL, getVoiceProvider } from '@/constants/voice-models';
+import { effectiveVoiceModel, getVoiceProvider, VOICE_MODEL_MAP } from '@/constants/voice-models';
 import { useUserState } from '@/hooks/use-user-state';
-import { api } from '@/lib/api/client';
+import { api, apiErrorText } from '@/lib/api/client';
 import { retainActiveInput } from '@/lib/client/active-input';
+import { canCapture, microphoneProblem, startCapture, type Capture } from '@/lib/voice/capture';
+import { MAX_RECORDING_SECONDS } from '@/lib/voice/contract';
+import { Recording } from '@/lib/voice/recording';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -15,24 +18,25 @@ type VoiceProvider = 'local' | 'groq' | 'web' | null;
 
 /**
  * How the browser will capture audio:
- *   - media-recorder: live mic via getUserMedia + MediaRecorder (secure contexts only)
+ *   - live:           sound goes to a model in Ri as it's made (src/lib/voice/recording.ts)
+ *   - media-recorder: recorded here, and sent when it's over (secure contexts only)
  *   - web-speech:     browser's built-in SpeechRecognition (no server round-trip)
  *   - null:           nothing works; see `unsupportedReason` for why
  */
-export type CaptureMode = 'media-recorder' | 'web-speech' | null;
+export type CaptureMode = 'live' | 'media-recorder' | 'web-speech' | null;
 
 // ─── State machine ──────────────────────────────────────────────
 // Single source of truth for the recording lifecycle.
-//   Parakeet / Groq: idle → starting → recording → stopping → transcribing → idle
-//   Browser speech:  idle → recording → stopping → idle
-// `stopping` is the moment after Stop: the recorder flushing its last audio
-// (500 ms) or the browser finishing recognition. It reads as transcribing,
-// so nothing looks idle between Stop and the transcript. Cancel works from
-// every state and ends in idle with nothing published.
-type VoiceStatus = 'idle' | 'starting' | 'recording' | 'stopping' | 'transcribing';
+//   idle → starting → recording → stopping → transcribing → idle, or → failed
+// `stopping` is the moment after Stop: the microphone handing over its last
+// sound, or the browser finishing recognition. It reads as transcribing, so
+// nothing looks idle between Stop and the transcript. `failed` holds the
+// recording until the person tries it again or discards it. Cancel works
+// from every state and ends in idle with nothing published.
+type VoiceStatus = 'idle' | 'starting' | 'recording' | 'stopping' | 'transcribing' | 'failed';
 
 export interface ProviderStatus {
-  local: { available: boolean; configured: boolean; managedModel?: string };
+  local: { available: boolean; configured: boolean; managedModels?: string[]; reason?: string };
   groq: { available: boolean; configured: boolean };
   web: { available: boolean; configured: boolean };
 }
@@ -52,6 +56,24 @@ export interface UseVoiceInputReturn {
    * auto-send never sends half a sentence.
    */
   transcript: string;
+  /**
+   * The person ended this transcript's recording themselves. False when it
+   * ended without them (the microphone went away, or it reached the longest
+   * a recording can be), so nothing is sent that they weren't done saying.
+   */
+  transcriptComplete: boolean;
+  /** The words so far, while a model that streams is listening. The transcript takes their place. */
+  liveText: string;
+  /** Whether this recording's words come while the person speaks. Null until that's known. */
+  live: boolean | null;
+  /** Under a minute is left of the longest a recording can be. */
+  nearLimit: boolean;
+  /** Why the last recording couldn't be transcribed. It's kept until `retryRecording` or `cancelRecording`. */
+  failed: string | null;
+  /** Transcribe the kept recording again */
+  retryRecording: () => void;
+  /** Someone is about to speak: get the model ready */
+  prepare: () => void;
   /** Clear the current transcript */
   clearTranscript: () => void;
   /** Update transcript text (for inline editing) */
@@ -70,7 +92,7 @@ export interface UseVoiceInputReturn {
   stopRecording: () => void;
   /** Toggle recording on/off */
   toggleRecording: () => void;
-  /** Discard a recording or cancel an in-flight transcription */
+  /** Discard a recording, a transcription under way, or a failed one that was kept */
   cancelRecording: () => void;
   /** The active MediaStream (for passing to LiveWaveform visualization) */
   stream: MediaStream | null;
@@ -88,12 +110,31 @@ export interface UseVoiceInputReturn {
  */
 const PROVIDERS_KEY = trpc.transcribe.status.queryKey({});
 const PROVIDERS_FRESH_MS = 60_000;
+const RECORDING_LIMIT_MS = MAX_RECORDING_SECONDS * 1000;
+const LAST_MINUTE_MS = RECORDING_LIMIT_MS - 60_000;
+/** How often getting the model ready is worth asking for. It stays ready for five minutes. */
+const PREPARE_EVERY_MS = 60_000;
+let preparedAt = 0;
+
+/** Why a recording couldn't be transcribed, for the person. */
+const problemText = (problem: unknown) => problem instanceof TypeError ? 'Ri couldn’t be reached.' : apiErrorText(problem);
+
+async function uploadRecording(sound: Blob, name: string, voiceModel: string, signal: AbortSignal): Promise<string> {
+  const form = new FormData();
+  form.append('file', sound, name);
+  form.append('voiceModel', voiceModel);
+  const space = currentSpaceId();
+  const answer = await api.upload<{ text?: string; error?: string }>(space ? `${spaceApiBase(space).replace(/^\/api/, '')}/transcribe` : '/transcribe', form, { signal });
+  if (answer.error) throw new Error(answer.error);
+  return answer.text ?? '';
+}
 
 export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn {
   const serverSpeech = usePersonalServices();
   const queryClient = useQueryClient();
   const { data: userState } = useUserState();
-  const voiceModel = serverSpeech ? voiceModelOverride ?? userState?.voiceModel ?? DEFAULT_VOICE_MODEL : 'web/speech-recognition';
+  const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null);
+  const voiceModel = serverSpeech ? voiceModelOverride ?? effectiveVoiceModel(userState?.voiceModel, providerStatus?.local.managedModels) : 'web/speech-recognition';
 
   // Status lives in a ref (source of truth for async callbacks) AND state
   // (triggers re-renders). `setVoiceStatus` is the ONLY way to update —
@@ -117,9 +158,18 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
   const [unsupportedReason, setUnsupportedReason] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
-  const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null);
+  const [transcriptComplete, setTranscriptComplete] = useState(true);
+  const [liveText, setLiveText] = useState('');
+  const [live, setLive] = useState<boolean | null>(null);
+  const [nearLimit, setNearLimit] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const isSupported = captureMode !== null;
 
+  const captureRef = useRef<Pick<Capture, 'stop' | 'cancel'> | null>(null);
+  const recordingRef = useRef<Recording | null>(null);
+  /** Transcribes the finished recording that's kept, once more. */
+  const retryRef = useRef<((signal: AbortSignal) => Promise<string>) | null>(null);
+  const limitTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const voiceModelRef = useRef(voiceModel);
@@ -164,16 +214,19 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
         ? (getVoiceProvider(voiceModelRef.current) as VoiceProvider)
         : null;
       if (selected === 'local' || selected === 'groq') {
-        if (selected === 'local' && status?.local.managedModel && status.local.managedModel !== voiceModelRef.current) return {
+        const downloaded = selected === 'local' ? status?.local.managedModels : undefined;
+        if (downloaded?.length && !downloaded.includes(voiceModelRef.current)) return {
           provider: selected, mode: null,
-          reason: 'The installed helper supports Parakeet V3 INT8. Choose that model or disable managed speech to use an external service.',
+          reason: `${VOICE_MODEL_MAP.get(voiceModelRef.current)?.label ?? 'That model'} isn’t downloaded. Download it in Voice settings, or choose a model you have.`,
         };
         if (!status?.[selected]?.available) return {
           provider: selected, mode: null,
           reason: selected === 'local'
-            ? 'Local speech is unavailable. Start or repair Parakeet, or explicitly choose another provider in Voice settings.'
+            ? status?.local.reason ?? 'Local speech is unavailable. Download a model or repair it in Voice settings, or choose another provider there.'
             : 'Groq is unavailable. Configure its API key or choose another provider in Voice settings.',
         };
+        // Ri runs this model itself, so the sound can go to it as it's made.
+        if (downloaded?.length && canCapture()) return { provider: selected, mode: 'live', reason: null };
         if (hasMediaRecorder) {
           return { provider: selected, mode: 'media-recorder', reason: null };
         }
@@ -222,6 +275,8 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
         }) : { providers: { local: { available: false, configured: false }, groq: { available: false, configured: false } } };
         if (cancelled || generation !== probeGeneration) return;
         status = { ...data.providers, web: { available: hasWebSpeech, configured: hasWebSpeech } };
+        // Before `resolve` below reads it: without a choice, the model is one that's downloaded.
+        if (serverSpeech) voiceModelRef.current = voiceModelOverride ?? effectiveVoiceModel(userState?.voiceModel, status.local.managedModels);
         setProviderStatus(status);
       } catch {
         // Probe failed — fall through with null status; resolve() handles it.
@@ -244,7 +299,7 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
       window.removeEventListener('focus', onFocus);
       window.removeEventListener('ri:voice-providers-changed', onProvidersChanged);
     };
-  }, [voiceModel, queryClient, serverSpeech]);
+  }, [voiceModel, voiceModelOverride, userState?.voiceModel, queryClient, serverSpeech]);
 
   // ─── Mic lifecycle helpers ──────────────────────────────────
   const stopMic = useCallback(() => {
@@ -262,6 +317,12 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     generationRef.current += 1;
     transcriptionRef.current?.abort();
     transcriptionRef.current = null;
+    for (const timer of limitTimersRef.current.splice(0)) clearTimeout(timer);
+    captureRef.current?.cancel();
+    captureRef.current = null;
+    recordingRef.current?.cancel();
+    recordingRef.current = null;
+    retryRef.current = null;
     if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
     stopTimerRef.current = null;
     const recorder = mediaRecorderRef.current;
@@ -284,7 +345,120 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     streamRef.current = null;
   }, []);
 
-  // ─── Server-side transcription: record audio, POST to /api/transcribe ──
+  // ─── From sound to words ────────────────────────────────────
+
+  /** Waits for a finished recording's words. Keeps the recording if they can't be had. */
+  const transcribe = useCallback(async (work: (signal: AbortSignal) => Promise<string>, again: (signal: AbortSignal) => Promise<string>, complete: boolean, ending?: string) => {
+    const generation = generationRef.current;
+    const current = () => mountedRef.current && generationRef.current === generation;
+    setVoiceStatus('transcribing');
+    setFailed(null);
+    const transcription = new AbortController();
+    transcriptionRef.current = transcription;
+    try {
+      const text = await work(transcription.signal);
+      if (!current()) return;
+      recordingRef.current = null;
+      retryRef.current = null;
+      setTranscriptComplete(complete);
+      if (text) setTranscript(prev => prev ? `${prev} ${text}` : text);
+      setError(ending ?? (text ? null : 'No words were heard. Check your microphone and try again.'));
+      setVoiceStatus('idle');
+    } catch (problem) {
+      if (!current()) return;
+      retryRef.current = again;
+      setFailed(problemText(problem));
+      setVoiceStatus('failed');
+    } finally {
+      if (transcriptionRef.current === transcription) transcriptionRef.current = null;
+      if (current()) setLiveText('');
+    }
+  }, [setVoiceStatus]);
+
+  const retryRecording = useCallback(() => {
+    const again = retryRef.current;
+    // They chose this one, so its words are theirs to read before they're sent.
+    if (again && getStatus() === 'failed') void transcribe(again, again, false);
+  }, [transcribe, getStatus]);
+
+  /** Ends a recording at the longest one can be, and says it's close. */
+  const watchLimit = useCallback((end: () => void) => {
+    limitTimersRef.current = [setTimeout(() => setNearLimit(true), LAST_MINUTE_MS), setTimeout(end, RECORDING_LIMIT_MS)];
+  }, []);
+  const unwatchLimit = useCallback(() => {
+    for (const timer of limitTimersRef.current.splice(0)) clearTimeout(timer);
+    setNearLimit(false);
+  }, []);
+
+  // ─── A model in Ri: the sound goes to it as it's made ───────
+
+  /** Stops the microphone, then waits for the words. `ending` says why, when the person didn't stop it. */
+  const finishLive = useCallback(async (ending?: string) => {
+    const capture = captureRef.current;
+    const recording = recordingRef.current;
+    if (!capture || !recording || getStatus() !== 'recording') return;
+    const generation = generationRef.current;
+    setVoiceStatus('stopping');
+    unwatchLimit();
+    await capture.stop();
+    if (generationRef.current !== generation) return;
+    captureRef.current = null;
+    setStream(null);
+    void transcribe(() => recording.finish(), () => recording.retry(), !ending, ending);
+  }, [getStatus, setVoiceStatus, unwatchLimit, transcribe]);
+
+  const startLive = useCallback(async () => {
+    if (getStatus() !== 'idle') return;
+    const generation = ++generationRef.current;
+    const current = () => mountedRef.current && generationRef.current === generation;
+    const model = voiceModelRef.current;
+    setVoiceStatus('starting');
+    setError(null);
+    setLiveText('');
+    setLive(null);
+    const starting = new AbortController();
+    captureRef.current = { stop: async () => starting.abort(), cancel: () => starting.abort() };
+    let recording: Recording | undefined;
+    try {
+      const capture = await startCapture({
+        signal: starting.signal,
+        onSound: (sound) => recordingRef.current?.add(sound),
+        onLost: () => void finishLive('The microphone stopped. What you said until then is here.'),
+      });
+      if (!current()) { capture.cancel(); return; }
+      captureRef.current = capture;
+      recording = new Recording({
+        model,
+        client: voiceTRPCClient.voice,
+        upload: (sound, signal) => uploadRecording(sound, 'recording.wav', model, signal),
+        onText: (text) => { if (current()) setLiveText(text); },
+        onLive: (now) => { if (current()) setLive(now); },
+        onProblem: (problem) => {
+          // Better now than after they've said it all. What they did say is kept.
+          if (!current() || getStatus() !== 'recording') return;
+          captureRef.current?.cancel();
+          captureRef.current = null;
+          unwatchLimit();
+          setStream(null);
+          setLiveText('');
+          retryRef.current = () => recording!.retry();
+          setFailed(problemText(problem));
+          setVoiceStatus('failed');
+        },
+      });
+      recordingRef.current = recording;
+      setStream(capture.stream);
+      setVoiceStatus('recording');
+      watchLimit(() => void finishLive(`That’s ${MAX_RECORDING_SECONDS / 60} minutes, the longest a recording can be. Start another to say more.`));
+    } catch (problem) {
+      if (!current()) return;
+      captureRef.current = null;
+      setVoiceStatus('idle');
+      setError(microphoneProblem(problem));
+    }
+  }, [getStatus, setVoiceStatus, finishLive, watchLimit, unwatchLimit]);
+
+  // ─── Groq, or a speech service of their own: record, then send it ──
   const startServerTranscription = useCallback(async () => {
     // Guard: only start from idle
     if (getStatus() !== 'idle') return;
@@ -293,6 +467,7 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     const selectedModel = voiceModelRef.current;
     setVoiceStatus('starting');
     setError(null);
+    setLive(false);
 
     try {
       const mic = await navigator.mediaDevices.getUserMedia({
@@ -317,13 +492,16 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
         if (current() && e.data.size > 0) chunks.push(e.data);
       };
 
-      recorder.onstop = async () => {
+      recorder.onstop = () => {
         if (!current()) return;
         const blob = new Blob(chunks, { type: recorder.mimeType });
         chunks.length = 0;
         mediaRecorderRef.current = null;
         if (stopTimerRef.current) clearTimeout(stopTimerRef.current);
         stopTimerRef.current = null;
+        unwatchLimit();
+        // Not from Stop: the microphone went away, or the time was up.
+        const complete = getStatus() === 'stopping';
 
         // Kill the mic — we own it, not LiveWaveform
         stopMic();
@@ -334,46 +512,21 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
           setVoiceStatus('idle');
           return;
         }
-
-        setVoiceStatus('transcribing');
-        const transcription = new AbortController();
-        transcriptionRef.current = transcription;
-
-        try {
-          const form = new FormData();
-          const extension = recorder.mimeType.includes('mp4') ? 'm4a' : recorder.mimeType.includes('ogg') ? 'ogg' : 'webm';
-          form.append('file', blob, `recording.${extension}`);
-          if (selectedModel) {
-            form.append('voiceModel', selectedModel);
-          }
-          const data = await api.upload<{ text?: string; error?: string }>(
-            currentSpaceId() ? `${spaceApiBase(currentSpaceId()!).replace(/^\/api/, '')}/transcribe` : '/transcribe',
-            form,
-            { signal: transcription.signal },
-          );
-          if (!current() || transcription.signal.aborted) return;
-          if (data.text) {
-            setTranscript(prev => prev ? `${prev} ${data.text}` : data.text!);
-          } else {
-            setError(data.error ?? 'Transcription failed');
-          }
-        } catch (err) {
-          if (current() && !transcription.signal.aborted) setError(`Transcription error: ${err}`);
-        } finally {
-          if (transcriptionRef.current === transcription) transcriptionRef.current = null;
-          if (current()) setVoiceStatus('idle');
-        }
+        const extension = recorder.mimeType.includes('mp4') ? 'm4a' : recorder.mimeType.includes('ogg') ? 'ogg' : 'webm';
+        const work = (signal: AbortSignal) => uploadRecording(blob, `recording.${extension}`, selectedModel, signal);
+        void transcribe(work, work, complete, complete ? undefined : 'The recording stopped by itself. What you said until then is here.');
       };
 
       recorder.start(250);
       setVoiceStatus('recording');
+      watchLimit(() => { if (recorder.state === 'recording') recorder.stop(); });
     } catch (err) {
       if (!current()) return;
       stopMic();
       setVoiceStatus('idle');
-      setError(`Microphone error: ${err}`);
+      setError(microphoneProblem(err));
     }
-  }, [stopMic, setVoiceStatus, getStatus]);
+  }, [stopMic, setVoiceStatus, getStatus, transcribe, watchLimit, unwatchLimit]);
 
   const stopServerTranscription = useCallback(() => {
     if (getStatus() !== 'recording') return;
@@ -405,6 +558,9 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     if (s === 'idle') return;
     discardCapture();
     setStream(null);
+    setLiveText('');
+    setNearLimit(false);
+    setFailed(null);
     setVoiceStatus('idle');
   }, [discardCapture, setVoiceStatus, getStatus]);
 
@@ -418,6 +574,7 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     const current = () => mountedRef.current && generationRef.current === generation;
 
     setError(null);
+    setLive(false);
     if (recognitionRef.current) recognitionRef.current.abort();
 
     const recognition = new Ctor();
@@ -444,6 +601,7 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
       recognitionRef.current = null;
       const text = webResultsRef.current.filter(Boolean).join(' ');
       webResultsRef.current = [];
+      setTranscriptComplete(true);
       if (text) setTranscript(prev => prev ? `${prev} ${text}` : text);
       setVoiceStatus('idle');
     };
@@ -483,19 +641,31 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     if (!captureMode) return;
     if (provider === 'web') {
       startWeb();
+    } else if (captureMode === 'live') {
+      void startLive();
     } else if (provider) {
-      // local and groq both use server-side transcription
-      startServerTranscription();
+      void startServerTranscription();
     }
-  }, [provider, captureMode, startServerTranscription, startWeb]);
+  }, [provider, captureMode, startServerTranscription, startLive, startWeb]);
 
   const stopRecording = useCallback(() => {
+    // Nothing has been said yet.
+    if (getStatus() === 'starting') { cancelRecording(); return; }
     if (recognitionRef.current) {
       stopWeb();
+    } else if (captureRef.current) {
+      void finishLive();
     } else {
       stopServerTranscription();
     }
-  }, [stopServerTranscription, stopWeb]);
+  }, [stopServerTranscription, finishLive, stopWeb, cancelRecording, getStatus]);
+
+  const prepare = useCallback(() => {
+    if (captureMode !== 'live' || getStatus() !== 'idle' || Date.now() - preparedAt < PREPARE_EVERY_MS) return;
+    preparedAt = Date.now();
+    // Only a head start. If it can't be had, recording says why.
+    void voiceTRPCClient.voice.prepare.mutate({ model: voiceModelRef.current }).catch(() => {});
+  }, [captureMode, getStatus]);
 
   const toggleRecording = useCallback(() => {
     if (isRecording) {
@@ -525,6 +695,13 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     isRecording,
     isTranscribing,
     transcript,
+    transcriptComplete,
+    liveText,
+    live,
+    nearLimit,
+    failed,
+    retryRecording,
+    prepare,
     clearTranscript,
     setTranscript,
     provider,

@@ -10,11 +10,12 @@ import { usePersonalServices } from '@/components/home/use-personal-services';
 import { trpcClient } from '@/lib/trpc/client';
 
 import { Switch } from '@/components/ui/switch';
-import { DEFAULT_VOICE_MODEL, VOICE_MODELS, VOICE_MODEL_MAP, type VoiceModel } from '@/constants/voice-models';
+import { effectiveVoiceModel, VOICE_MODELS, VOICE_MODEL_MAP, type VoiceModel } from '@/constants/voice-models';
 import { useUpdateUserState, useUserState } from '@/hooks/use-user-state';
 import type { ProviderStatus } from '@/hooks/use-voice-input';
 import { AlertCircle, CheckCircle2, ChevronDown, Cloud, Globe, Mic, Server } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import { isSpeechModel } from '@/lib/stt/managed/model';
 import { ManagedSpeechSettings } from './managed-speech-settings';
 
 const PROVIDER_LABELS: Record<string, { label: string; icon: typeof Server }> = {
@@ -52,8 +53,11 @@ function ModelCard({
   onSelect: () => void;
 }) {
   const status = providerStatus?.[model.provider];
-  const needsExternal = model.provider === 'local' && !!providerStatus?.local.managedModel && providerStatus.local.managedModel !== model.id;
-  const isAvailable = !needsExternal && (status?.available ?? false);
+  // Ri runs local speech itself: this one is downloaded, could be, or only runs on a service of their own.
+  const managed = model.provider === 'local' ? providerStatus?.local.managedModels : undefined;
+  const needsExternal = !!managed && !isSpeechModel(model.id);
+  const needsDownload = !!managed && !needsExternal && !managed.includes(model.id);
+  const isAvailable = !needsExternal && !needsDownload && (status?.available ?? false);
   const isConfigured = status?.configured ?? false;
   const needsSetup = !isConfigured && model.provider !== 'local';
   const needsServer = model.provider === 'local' && !isAvailable;
@@ -76,7 +80,7 @@ function ModelCard({
               <StatusBadge tone={"warning"} >Setup Required</StatusBadge>
             )}
             {needsServer && (
-              <StatusBadge tone={"warning"} >{needsExternal ? 'External service required' : 'Server Offline'}</StatusBadge>
+              <StatusBadge tone={"warning"} >{needsExternal ? 'Needs your own service' : needsDownload ? 'Not downloaded' : 'Unavailable'}</StatusBadge>
             )}
           </div>
           <div className="mt-1 flex items-center gap-3 text-[11px] text-muted-foreground/70">
@@ -107,7 +111,7 @@ function ModelCard({
       )}
       {needsServer && (
         <div className="mt-2 rounded bg-muted/50 px-2 py-1.5 text-[11px] text-muted-foreground/60">
-          {needsExternal ? 'The managed helper includes Parakeet V3 INT8. Disable managed speech to use this model on an external service.' : 'Install optional local speech above, or configure an external Parakeet service in Runtime setup.'}
+          {needsExternal ? 'Ri doesn’t run this model itself. Turn off speech on this computer to use it on your own speech service.' : needsDownload ? 'Download it above to use it.' : 'Download a model above, or set up your own speech service in Runtime setup.'}
         </div>
       )}
     </ChoiceRow>
@@ -127,7 +131,7 @@ export function VoiceSection({ manageHost = true }: { manageHost?: boolean } = {
   const [activeTab, setActiveTab] = useState<ProviderTab>('all');
   const [modelPickerOpen, setModelPickerOpen] = useState(true);
 
-  const selectedModelId = serverSpeech ? userState?.voiceModel ?? DEFAULT_VOICE_MODEL : 'web/speech-recognition';
+  const selectedModelId = serverSpeech ? effectiveVoiceModel(userState?.voiceModel, providerStatus?.local.managedModels) : 'web/speech-recognition';
   const selectedModel = VOICE_MODEL_MAP.get(selectedModelId);
   const autoSend = userState?.voiceAutoSend ?? true;
 
@@ -169,7 +173,7 @@ export function VoiceSection({ manageHost = true }: { manageHost?: boolean } = {
 
   return (
     <div className="space-y-4">
-      {manageHost && serverSpeech && <ManagedSpeechSettings />}
+      {manageHost && serverSpeech && <ManagedSpeechSettings selected={selectedModelId} onSelect={(voiceModel) => update.mutate({ voiceModel })} />}
       {!serverSpeech && <p className="text-sm text-muted-foreground">Team voice uses speech recognition in your browser. Audio is handled by the speech service in your browser.</p>}
       <Card as="label" padding="md" className="flex cursor-pointer items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -179,7 +183,7 @@ export function VoiceSection({ manageHost = true }: { manageHost?: boolean } = {
           <div>
             <p className="text-sm font-medium text-foreground">Auto-send voice messages</p>
             <p className="text-[11px] text-muted-foreground/60">
-              When enabled, voice input sends immediately. When disabled, transcription goes to the text box for editing.
+              When you stop speaking, your message is sent with your words in it. Turned off, the words wait in the box for you.
             </p>
           </div>
         </div>

@@ -140,8 +140,8 @@ from observed successful results.
   chat surfaces are harness sessions; attachments flow through
   `expandMarkers`.
 - OpenAI STT (`openai/whisper-1`, `openai/gpt-4o-*-transcribe`). Providers
-  are Parakeet (local Docker sidecar) and Groq, plus the browser Web Speech
-  fallback. A stored `openai/*` voice model resolves through
+  are Parakeet (on the computer, docs/voice.md) and Groq, plus the browser Web
+  Speech fallback. A stored `openai/*` voice model resolves through
   `resolveVoiceModel` in `src/lib/stt/transcribe.ts`, which drops unknown
   ids down to auto-pick instead of erroring.
 

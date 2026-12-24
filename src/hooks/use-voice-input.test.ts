@@ -9,9 +9,29 @@ import { useVoiceInput, type UseVoiceInputReturn } from './use-voice-input';
 const home = vi.hoisted(() => ({ personal: true }));
 vi.mock('@/components/home/use-personal-services', () => ({ usePersonalServices: () => home.personal }));
 const client = vi.hoisted(() => ({ get: vi.fn(), upload: vi.fn() }));
-vi.mock('@/lib/api/client', () => ({ api: client }));
-vi.mock('@/lib/trpc/client', () => ({ trpc: { transcribe: { status: { queryKey: () => ['test-transcription-providers'] } } }, trpcClient: { transcribe: { status: { query: client.get } } } }));
-vi.mock('@/hooks/use-user-state', () => ({ useUserState: () => ({ data: undefined }) }));
+vi.mock('@/lib/api/client', () => ({ api: client, apiErrorText: (error: unknown) => (error as Error).message }));
+/** The Home, for a recording that goes to it as it's made. */
+const live = vi.hoisted(() => ({ on: null as null | { onData: (event: unknown) => void; onError: (error: unknown) => void }, model: '', sounds: 0, finished: 0, dropped: 0, prepared: [] as string[] }));
+vi.mock('@/lib/trpc/client', () => ({
+  trpc: { transcribe: { status: { queryKey: () => ['test-transcription-providers'] } } }, trpcClient: { transcribe: { status: { query: client.get } } },
+  voiceTRPCClient: { voice: {
+    listen: { subscribe: (input: { model: string }, on: typeof live.on) => { live.on = on; live.model = input.model; return { unsubscribe: () => { live.dropped++; } }; } },
+    audio: { mutate: async () => { live.sounds++; } }, finish: { mutate: async () => { live.finished++; } },
+    prepare: { mutate: async (input: { model: string }) => { live.prepared.push(input.model); } },
+  } },
+}));
+const mic = vi.hoisted(() => ({ available: true, onSound: (_sound: Int16Array) => {}, onLost: () => {}, stopped: 0, cancelled: 0, refuse: null as Error | null }));
+vi.mock('@/lib/voice/capture', async (original) => ({
+  ...await original<typeof import('@/lib/voice/capture')>(),
+  canCapture: () => mic.available,
+  startCapture: async (options: { onSound: typeof mic.onSound; onLost: typeof mic.onLost }) => {
+    if (mic.refuse) throw mic.refuse;
+    Object.assign(mic, options);
+    return { stream: 'microphone', stop: async () => { mic.stopped++; }, cancel: () => { mic.cancelled++; } };
+  },
+}));
+const user = vi.hoisted(() => ({ state: undefined as { voiceModel?: string } | undefined }));
+vi.mock('@/hooks/use-user-state', () => ({ useUserState: () => ({ data: user.state }) }));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -57,6 +77,10 @@ class Recognition {
 }
 
 let root: Root | undefined;
+/** Ri runs local speech itself, with these models downloaded. */
+function managed(...models: string[]) {
+  client.get.mockResolvedValue({ providers: { local: { available: models.length > 0, configured: true, managedModels: models }, groq: { available: true, configured: true } } });
+}
 /** The app's query cache, fresh for each test so a cached provider probe never carries over. */
 let queries: QueryClient;
 let voice: UseVoiceInputReturn;
@@ -67,7 +91,7 @@ const groq = 'groq/whisper-large-v3-turbo';
 const web = 'web/speech-recognition';
 
 function Harness({ model = local }: { model?: string }) {
-  const value = useVoiceInput(model);
+  const value = useVoiceInput(model === 'none' ? undefined : model);
   useLayoutEffect(() => { voice = value; });
   return null;
 }
@@ -83,6 +107,9 @@ async function finish() {
 
 beforeEach(() => {
   home.personal = true;
+  user.state = undefined;
+  Object.assign(live, { on: null, model: '', sounds: 0, finished: 0, dropped: 0, prepared: [] });
+  Object.assign(mic, { available: true, stopped: 0, cancelled: 0, refuse: null });
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.useFakeTimers();
   const { window, document } = parseHTML('<!doctype html><html><body></body></html>');
@@ -131,15 +158,43 @@ describe('voice privacy and asynchronous lifecycle', () => {
     expect(hasActiveInput()).toBe(false);
   });
 
-  it('does not record an unsupported local model through the managed v3 helper', async () => {
-    client.get.mockResolvedValue({ providers: {
-      local: { available: true, configured: true, managedModel: local }, groq: { available: true, configured: true }, web: { available: true, configured: true },
-    } });
-    await mount('local/parakeet-tdt-0.6b-v2');
+  it('never records for a model that isn’t downloaded', async () => {
+    managed(local);
+    await mount('local/parakeet-unified-en-0.6b');
     expect(voice.captureMode).toBeNull();
-    expect(voice.unsupportedReason).toContain('V3 INT8');
+    expect(voice.unsupportedReason).toContain('Parakeet Unified English isn’t downloaded');
     await start();
     expect(microphone).not.toHaveBeenCalled();
+  });
+
+  it('keeps a recording that couldn’t be sent, and tries it again only when asked', async () => {
+    client.upload.mockRejectedValueOnce(new Error('Groq error 500'));
+    await mount(groq); await start(); await finish();
+    expect(voice.failed).toBe('Groq error 500');
+    expect(voice.transcript).toBe('');
+    expect(voice.isTranscribing).toBe(false);
+    expect(hasActiveInput()).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(client.upload).toHaveBeenCalledTimes(1);
+    // Nothing new starts over the one that's kept.
+    await start();
+    expect(microphone).toHaveBeenCalledTimes(1);
+    await act(async () => { voice.retryRecording(); });
+    expect(client.upload).toHaveBeenCalledTimes(2);
+    const [first, second] = client.upload.mock.calls.map((call) => (call[1] as FormData).get('file') as File);
+    expect(second.size).toBe(first.size);
+    expect(voice).toMatchObject({ failed: null, transcript: 'recognized words', transcriptComplete: false });
+    expect(hasActiveInput()).toBe(false);
+  });
+
+  it('lets go of a recording that couldn’t be sent when it’s discarded', async () => {
+    client.upload.mockRejectedValueOnce(new Error('offline'));
+    await mount(groq); await start(); await finish();
+    await act(async () => { voice.cancelRecording(); });
+    expect(voice.failed).toBeNull();
+    expect(hasActiveInput()).toBe(false);
+    await act(async () => { voice.retryRecording(); });
+    expect(client.upload).toHaveBeenCalledTimes(1);
   });
 
   it('cancels an upload and ignores its late result while another recording runs', async () => {
@@ -226,6 +281,134 @@ describe('voice privacy and asynchronous lifecycle', () => {
     expect(voice.providerStatus?.web.available).toBe(true);
     await act(async () => { window.dispatchEvent(new window.Event('ri:voice-providers-changed')); });
     expect(voice.captureMode).toBe('media-recorder');
+  });
+});
+
+describe('a model in Ri', () => {
+  const english = 'local/parakeet-unified-en-0.6b';
+  const say = (event: unknown) => act(async () => { live.on!.onData(event); });
+  beforeEach(() => { managed(english, local); });
+
+  it('shows words as they come, then the finished text once, and never records a file', async () => {
+    await mount(english);
+    expect(voice.captureMode).toBe('live');
+    await start();
+    expect(live.model).toBe(english);
+    expect(voice).toMatchObject({ isRecording: true, live: null, stream: 'microphone' });
+    expect(hasActiveInput()).toBe(true);
+    await say({ type: 'ready' }); await say({ type: 'live', live: true });
+    await act(async () => { mic.onSound(new Int16Array(1600)); });
+    expect(live.sounds).toBe(1);
+    await say({ type: 'text', text: 'call the' });
+    expect(voice).toMatchObject({ live: true, liveText: 'call the', transcript: '' });
+    await act(async () => { voice.stopRecording(); });
+    expect(voice).toMatchObject({ isRecording: false, isTranscribing: true, liveText: 'call the', stream: null });
+    expect([mic.stopped, live.finished]).toEqual([1, 1]);
+    await say({ type: 'done', text: 'Call the dentist.' });
+    expect(voice).toMatchObject({ isTranscribing: false, liveText: '', transcript: 'Call the dentist.', transcriptComplete: true });
+    expect(Recorder.all).toHaveLength(0);
+    expect(client.upload).not.toHaveBeenCalled();
+    expect(hasActiveInput()).toBe(false);
+  });
+
+  it('uses a downloaded model when none was chosen, and a chosen one always', async () => {
+    managed(english);
+    await mount('none');
+    await start();
+    expect(live.model).toBe(english);
+    await act(async () => { voice.cancelRecording(); });
+    user.state = { voiceModel: local };
+    await mount('none');
+    expect(voice.captureMode).toBeNull();
+    expect(voice.unsupportedReason).toContain('Parakeet V3 isn’t downloaded');
+  });
+
+  it('says nothing after Cancel, while recording and while finishing', async () => {
+    await mount(english); await start();
+    await say({ type: 'ready' }); await say({ type: 'text', text: 'never' });
+    const first = live.on!;
+    await act(async () => { voice.cancelRecording(); });
+    expect(voice).toMatchObject({ isRecording: false, liveText: '', transcript: '' });
+    expect([mic.cancelled, live.dropped]).toEqual([1, 1]);
+    await start(); await say({ type: 'ready' });
+    await act(async () => { first.onData({ type: 'text', text: 'late' }); first.onData({ type: 'done', text: 'late' }); });
+    expect(voice).toMatchObject({ isRecording: true, liveText: '', transcript: '' });
+    await act(async () => { voice.stopRecording(); });
+    await act(async () => { voice.cancelRecording(); });
+    await say({ type: 'done', text: 'late' });
+    expect(voice).toMatchObject({ isTranscribing: false, transcript: '', failed: null });
+    expect(hasActiveInput()).toBe(false);
+  });
+
+  it('carries on when the connection is lost, and sends the recording when it’s over', async () => {
+    await mount(english); await start(); await say({ type: 'ready' }); await say({ type: 'live', live: true });
+    await act(async () => { mic.onSound(new Int16Array(1600)); live.on!.onError(new Error('closed')); });
+    expect(voice).toMatchObject({ isRecording: true, live: false, error: null });
+    await act(async () => { voice.stopRecording(); });
+    expect((client.upload.mock.calls[0][1] as FormData).get('voiceModel')).toBe(english);
+    expect(((client.upload.mock.calls[0][1] as FormData).get('file') as File).size).toBe(44 + 3200);
+    expect(voice).toMatchObject({ transcript: 'recognized words', transcriptComplete: true });
+  });
+
+  it('stops at once when the Home can’t transcribe, and keeps what was said', async () => {
+    await mount(english); await start(); await say({ type: 'ready' });
+    await act(async () => { mic.onSound(new Int16Array(1600)); live.on!.onError(Object.assign(new Error('The local speech model is damaged.'), { data: { code: 'INTERNAL_SERVER_ERROR' } })); });
+    expect(voice).toMatchObject({ isRecording: false, isTranscribing: false, failed: 'The local speech model is damaged.' });
+    expect(mic.cancelled).toBe(1);
+    client.upload.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await act(async () => { voice.retryRecording(); });
+    expect(voice.failed).toBe('Ri couldn’t be reached.');
+    await act(async () => { voice.retryRecording(); });
+    expect(voice).toMatchObject({ failed: null, transcript: 'recognized words', transcriptComplete: false });
+  });
+
+  it('ends by itself when the microphone goes away, without counting it as finished', async () => {
+    await mount(english); await start(); await say({ type: 'ready' });
+    await act(async () => { mic.onLost(); });
+    await say({ type: 'done', text: 'half a thought' });
+    expect(voice).toMatchObject({ transcript: 'half a thought', transcriptComplete: false, error: expect.stringContaining('microphone stopped') });
+  });
+
+  it('warns a minute before the longest recording, then ends it', async () => {
+    await mount(english); await start(); await say({ type: 'ready' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(19 * 60_000); });
+    expect(voice).toMatchObject({ nearLimit: true, isRecording: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    await say({ type: 'done', text: 'so much' });
+    expect(voice).toMatchObject({ nearLimit: false, isRecording: false, transcript: 'so much', transcriptComplete: false, error: expect.stringContaining('20 minutes') });
+  });
+
+  it('says what to do about the microphone', async () => {
+    mic.refuse = Object.assign(new Error('no'), { name: 'NotAllowedError' });
+    await mount(english); await start();
+    expect(voice).toMatchObject({ isRecording: false, error: expect.stringContaining('Allow it for this site') });
+    expect(live.on).toBeNull();
+  });
+
+  it('says so when nothing was heard', async () => {
+    await mount(english); await start(); await say({ type: 'ready' });
+    await act(async () => { voice.stopRecording(); });
+    await say({ type: 'done', text: '' });
+    expect(voice).toMatchObject({ transcript: '', failed: null, error: expect.stringContaining('No words were heard') });
+  });
+
+  it('gets the model ready before the first word, and not again every time the pointer passes', async () => {
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await mount(english);
+    await act(async () => { voice.prepare(); voice.prepare(); });
+    expect(live.prepared).toEqual([english]);
+    await mount(groq);
+    vi.setSystemTime(Date.now() + 10 * 60_000);
+    await act(async () => { voice.prepare(); });
+    expect(live.prepared).toEqual([english]);
+  });
+
+  it('records a file for it in a browser without an audio thread', async () => {
+    mic.available = false;
+    await mount(english);
+    expect(voice.captureMode).toBe('media-recorder');
+    await start(); await finish();
+    expect(voice.transcript).toBe('recognized words');
   });
 });
 

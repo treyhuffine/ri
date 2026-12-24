@@ -11,7 +11,6 @@ import { pipeline } from 'node:stream/promises';
 import * as tar from 'tar';
 import yauzl from 'yauzl';
 import { crc32 } from 'node:zlib';
-import { isDeepStrictEqual } from 'node:util';
 
 const GiB = 1024 ** 3;
 const MAX_ARCHIVE = 8 * GiB;
@@ -99,17 +98,6 @@ export function reviewedRuntime(resources) {
   }
   walk('node'); walk('server');
   if (JSON.stringify(actual) !== JSON.stringify(manifest.files)) throw new Error('Reviewed runtime files differ from their manifest');
-  const helperPrefix = 'server/speech-helper/';
-  if ([...expected.keys()].some(name => name.startsWith(helperPrefix))) {
-    const inventoryName = `${helperPrefix}native-inventory.json`;
-    const recorded = expected.get(inventoryName);
-    if (!recorded || recorded.kind !== 'File' || recorded.size > 32 * 1024 ** 2) throw new Error('Reviewed helper is missing its native inventory');
-    const bytes = fs.readFileSync(path.join(resources, inventoryName));
-    if (sha(bytes) !== recorded.sha256) throw new Error('Helper inventory changed during inspection');
-    const inventory = JSON.parse(bytes); const helperFiles = {};
-    for (const [name, entry] of expected) if (name.startsWith(helperPrefix) && name !== inventoryName) helperFiles[name.slice(helperPrefix.length)] = entry.kind === 'SymbolicLink' ? { link: entry.link } : { sha256: entry.sha256, size: entry.size };
-    if (inventory.format !== 1 || !isDeepStrictEqual(helperFiles, inventory.files)) throw new Error('Captured helper files do not match their native inventory');
-  }
   expected.set('runtime-manifest.json', { kind: 'File', sha256: sha(bytes), size: bytes.length, executable: false }); total += bytes.length;
   const policy = path.join(resources, 'release-policy.json');
   if (fs.existsSync(policy)) {

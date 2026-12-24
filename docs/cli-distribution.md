@@ -147,7 +147,7 @@ Do **not** write into the install directory. That breaks when npm updates the pa
 These are where real time gets spent, not the CLI plumbing:
 
 1. **Native module prebuilds** — `better-sqlite3` and `sqlite-vec` must have prebuilt binaries for macOS / Linux / Windows × arm64 / x64. If a user hits `node-gyp`, the experience is broken. Verify prebuilt coverage before publishing; consider `prebuildify` or equivalent if gaps exist.
-2. **Voice / STT sidecar** — the Parakeet container is a Docker dependency most `npx` users won't have. Recommended v1 approach: skip voice in the published CLI, keep it as a contributor-only feature behind `pnpm dev:stt`. Revisit when there's a non-Docker STT path.
+2. **Voice** — local speech is an npm package with a prebuilt library per platform (docs/voice.md), so it needs nothing installed. The Docker sidecar behind `pnpm dev:stt` stays a contributor-only alternative.
 3. **Port conflicts** — default port must gracefully fall back. `detect-port` or equivalent.
 4. **Migration on upgrade** — when a user runs `npx <app>@latest` after a schema change, migrations must run automatically before the server accepts connections. No manual step.
 5. **First-run browser timing** — the browser launch must wait for the server to be listening, not just spawned. Poll the health endpoint or the Next ready signal.
