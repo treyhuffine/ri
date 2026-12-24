@@ -225,14 +225,19 @@ which the helper uses two, so most computers do better:
 
 | | First words | Text after Stop | Live to the end | 27 s from a file | Memory |
 |---|---|---|---|---|---|
-| Mac mini, M4 | 1.7 s | 0.5 s | Yes | 0.6 s | 0.25 GB and the model |
-| Linux x64 runner | 2.3 s | 1.7 s | Yes | 4.0 s | 1.2 GB |
-| Windows x64 runner | 2.6 s | 5.6 s | No | 5.5 s | 1.1 GB |
-| Linux arm64 runner | 2.6 s | 8.0 s | No | 8.0 s | 1.1 GB |
-| Intel Mac runner, 2018 | 5.8 s | 36 s | No | 30 s | 1.1 GB |
+| Mac mini, M4 | 1.6 s | 0.4 s | Yes | 0.4 s | 0.26 GB and the model |
+| Linux x64 runner | 4.4 s | 0.5 s | Yes | 1.9 s | 1.2 GB |
+| Windows x64 runner | 4.9 s | 1.2 s | Yes | 4.4 s | 1.1 GB |
+| Linux arm64 runner | 5.3 s | 2.8 s | Yes | 8.2 s | 1.1 GB |
+| Intel Mac runner, 2018 | 8.3 s | 24 s | No | 25 s | 1.1 GB |
 
-The first words include loading the model. "No" means live words stopped
-partway and the text came after Stop.
+The first words include loading the model, and a first recording on a
+processor takes wide steps. "No" means live words stopped partway and the text
+came after Stop. With small steps only, live words stopped partway on the
+Windows and Linux arm64 runners too, and the text took 6 to 8 seconds after
+Stop.
+The Apple silicon runner passes the same check, but its graphics chip is a
+virtual one, so its times aren't a Mac's.
 
 A 20 minute recording on the Mac mini stayed live throughout, only ever added
 words, was done 0.3 s after Stop, and left the helper at 0.29 GB.
