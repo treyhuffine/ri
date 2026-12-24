@@ -36,6 +36,8 @@ An archived chat reopens on its own branch. If its drive isn't connected and you
 
 ## Work in parallel
 
+To pick up a long Codex conversation after a break, send your next message in the same tab. Ri resumes the saved conversation. A new tab starts a separate conversation in the same folder.
+
 Ask a chat to start another conversation on the same work. They share the folder, branch and device, and can run at the same time. Your current conversation stays open. Give the new conversation a brief of its own. Its result comes back to the chat that started it.
 
 ## Chats started by other chats

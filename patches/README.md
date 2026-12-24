@@ -1,3 +1,7 @@
+# Codex resume in long chats
+
+The Codex changes in `@agentex__agent@0.0.59.patch` request only the thread metadata on resume. Older servers can return every turn in one line, so the reader scans each new chunk once. The source and compiled JavaScript match the Agentex fix. Remove the two Codex session changes when the installed Agentex release includes them. Keep the separate OpenCode and authentication changes until their fixes ship too.
+
 # macOS signing traversal
 
 `@electron__osx-sign@1.3.3.patch` applies existing signing ignore rules before
