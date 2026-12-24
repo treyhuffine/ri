@@ -89,17 +89,23 @@ void acceptance('voice-smoke', async (fixture) => {
   const text = capture.locator('textarea');
   await text.fill('Typed first.');
   await capture.getByRole('button', { name: 'Voice capture', exact: true }).click();
+  const spokenBy = Date.now() + (sound.length / BYTES_PER_SECOND) * 1000 + 10_000;
   const words = capture.locator('[data-voice-words]');
-  await page.waitForFunction(() => /circumnavigation/.test(document.querySelector('[data-voice-words]')?.textContent ?? ''), undefined, { timeout: 90_000 });
+  /** Whether the words so far reach this. A computer that can't keep up says so instead, and has them all at the end. */
+  const live = async (reached: string) => (await page.waitForFunction((phrase) => (
+    document.querySelector('[data-voice-words]')?.textContent?.includes(phrase) ? 'yes' : document.querySelector('[role=dialog]')?.textContent?.includes('come when you stop') ? 'no' : null
+  ), reached, { timeout: 90_000 }).then((found) => found.jsonValue())) === 'yes';
+  await live('circumnavigation');
   assert.equal(await text.inputValue(), 'Typed first.', 'Live words stay out of the draft until they are final');
   await text.press('End');
   await page.keyboard.type(' And while speaking.');
   await page.screenshot({ path: path.join(fixture.base, 'voice-live.png') });
-  await page.waitForFunction(() => /northern waters/.test(document.querySelector('[data-voice-words]')?.textContent ?? ''), undefined, { timeout: 90_000 });
+  const keptUp = await live('northern waters');
+  if (!keptUp) await new Promise((resolve) => setTimeout(resolve, spokenBy - Date.now()));
   const stopped = Date.now();
   await capture.getByRole('button', { name: 'Stop', exact: true }).last().click();
-  await words.waitFor({ state: 'detached', timeout: 60_000 });
-  await eventually(async () => /northern waters/.test(await text.inputValue()), 'the final words in the draft');
+  await eventually(async () => /northern waters/.test(await text.inputValue()), 'the final words in the draft', 180_000);
+  await words.waitFor({ state: 'detached' });
   const finishMs = Date.now() - stopped;
   const draft = await text.inputValue();
   assert(draft.startsWith('Typed first. And while speaking.'), draft);
@@ -109,7 +115,7 @@ void acceptance('voice-smoke', async (fixture) => {
   const [helper, ...others] = helpers(service.pid);
   if (process.platform !== 'win32') { assert(helper, 'The service runs the speech helper'); assert.equal(others.length, 0, 'One helper, one model'); }
   await page.screenshot({ path: path.join(fixture.base, 'voice-final.png') });
-  fixture.check('Words appear while speaking, and the final ones join what was typed before and during it', { wordErrors: +(errors * 100).toFixed(1), finishMs });
+  fixture.check('Words appear while speaking, and the final ones join what was typed before and during it', { keptUp, wordErrors: +(errors * 100).toFixed(1), finishMs });
 
   // Cancel while speaking leaves nothing behind.
   await capture.getByRole('button', { name: 'Voice capture', exact: true }).click();

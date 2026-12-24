@@ -928,7 +928,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Voice unavailability moves to a quiet muted mic button in the toolbar so
     // it never takes permanent lines below every chat box.
     const statusLine = voice.isRecording
-      ? voice.nearLimit ? 'Recording, and it ends by itself in less than a minute' : 'Recording, tap stop when you’re done'
+      ? voice.nearLimit ? 'Recording, and it ends by itself in less than a minute' : voice.wordsLater ?? 'Recording, tap stop when you’re done'
       : voice.isTranscribing
         ? null
         : voice.error

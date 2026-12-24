@@ -36,7 +36,7 @@ With auto-send on, Ri sends everything in the box, what you typed and what you s
 
 If your words can't be turned into text, because the connection dropped or the model had a problem, Ri keeps the recording and says so. Click **Try again**, or **Discard** to let it go. The recording lives in that page only, so it's gone if you close or reload it.
 
-If the computer can't keep up while you speak, the preview stops and your words arrive when you stop. Nothing you said is lost.
+If the computer can't keep up while you speak, the preview stops. The box says so, and the rest of your words arrive when you stop. Nothing you said is lost.
 
 ## Local speech
 

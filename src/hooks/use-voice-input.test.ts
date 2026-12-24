@@ -294,13 +294,13 @@ describe('a model in Ri', () => {
     expect(voice.captureMode).toBe('live');
     await start();
     expect(live.model).toBe(english);
-    expect(voice).toMatchObject({ isRecording: true, live: null, stream: 'microphone' });
+    expect(voice).toMatchObject({ isRecording: true, live: null, wordsLater: null, stream: 'microphone' });
     expect(hasActiveInput()).toBe(true);
     await say({ type: 'ready' }); await say({ type: 'live', live: true });
     await act(async () => { mic.onSound(new Int16Array(1600)); });
     expect(live.sounds).toBe(1);
     await say({ type: 'text', text: 'call the' });
-    expect(voice).toMatchObject({ live: true, liveText: 'call the', transcript: '' });
+    expect(voice).toMatchObject({ live: true, wordsLater: null, liveText: 'call the', transcript: '' });
     await act(async () => { voice.stopRecording(); });
     expect(voice).toMatchObject({ isRecording: false, isTranscribing: true, liveText: 'call the', stream: null });
     expect([mic.stopped, live.finished]).toEqual([1, 1]);
@@ -342,9 +342,11 @@ describe('a model in Ri', () => {
 
   it('carries on when the connection is lost, and sends the recording when it’s over', async () => {
     await mount(english); await start(); await say({ type: 'ready' }); await say({ type: 'live', live: true });
+    await say({ type: 'text', text: 'call the' });
     await act(async () => { mic.onSound(new Int16Array(1600)); live.on!.onError(new Error('closed')); });
-    expect(voice).toMatchObject({ isRecording: true, live: false, error: null });
+    expect(voice).toMatchObject({ isRecording: true, live: false, liveText: 'call the', wordsLater: 'Still recording. The rest of your words come when you stop.', error: null });
     await act(async () => { voice.stopRecording(); });
+    expect(voice.wordsLater).toBeNull();
     expect((client.upload.mock.calls[0][1] as FormData).get('voiceModel')).toBe(english);
     expect(((client.upload.mock.calls[0][1] as FormData).get('file') as File).size).toBe(44 + 3200);
     expect(voice).toMatchObject({ transcript: 'recognized words', transcriptComplete: true });

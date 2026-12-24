@@ -190,6 +190,8 @@ describe('the message box', () => {
       await mic(page).click();
       await expect.poll(() => spoken(page), slow).toMatch(/^one/);
       home.cut();
+      // The words stop where they were, so it says why.
+      await page.getByText('Still recording. The rest of your words come when you stop.').waitFor(slow);
       await page.waitForTimeout(2_000);
       expect(await stop(page).isVisible()).toBe(true);
       await stop(page).click();

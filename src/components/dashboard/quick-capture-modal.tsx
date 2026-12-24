@@ -296,6 +296,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                 {inputError && <p role="alert" className="text-amber-600 dark:text-amber-500">{inputError}</p>}
                 {voice.error && <p role="alert" className="text-destructive">{voice.error}</p>}
                 {voice.nearLimit && voice.isRecording && <p role="status" className="text-amber-600 dark:text-amber-500">The recording ends by itself in less than a minute.</p>}
+                {voice.wordsLater && <p role="status" className="text-muted-foreground">{voice.wordsLater}</p>}
                 {voice.captureMode === null && voice.unsupportedReason && <p className="text-muted-foreground">{voice.unsupportedReason}</p>}
               </div>
               {/* One row from the mic until the words are in the draft: the

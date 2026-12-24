@@ -66,6 +66,8 @@ export interface UseVoiceInputReturn {
   liveText: string;
   /** Whether this recording's words come while the person speaks. Null until that's known. */
   live: boolean | null;
+  /** While recording: words aren't coming, or have stopped coming, until the person stops. Says so, or null. */
+  wordsLater: string | null;
   /** Under a minute is left of the longest a recording can be. */
   nearLimit: boolean;
   /** Why the last recording couldn't be transcribed. It's kept until `retryRecording` or `cancelRecording`. */
@@ -740,6 +742,7 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string): UseVo
     transcriptComplete,
     liveText,
     live,
+    wordsLater: !isRecording || live !== false ? null : liveText ? 'Still recording. The rest of your words come when you stop.' : 'Recording. Your words come when you stop.',
     nearLimit,
     failed,
     retryRecording,
