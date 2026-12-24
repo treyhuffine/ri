@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TipProvider } from '@/components/ui/tip';
 import { WorkContext, type WorkActivity, type WorkNavigation } from '@/contexts/work-context';
 import { trpc } from '@/lib/trpc/client';
+import { ArtifactPreviewProvider } from '@/components/chat-ui/artifacts/artifact-preview-provider';
 import { ExecutionComposer } from '@/components/executions/execution-composer';
 import { QuickCaptureModal } from '@/components/dashboard/quick-capture-modal';
 
@@ -109,11 +110,17 @@ const activity: WorkActivity = {
   setActiveExecutionId() {}, setSessionStreaming() {},
 };
 
+function Capture() {
+  const [open, setOpen] = React.useState(true);
+  return <><button className="fixed top-0 right-0" onClick={() => setOpen(true)}>Open capture</button><QuickCaptureModal open={open} onOpenChange={setOpen} /></>;
+}
 createRoot(document.getElementById('root')!).render(
-  <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}>
+  <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}><ArtifactPreviewProvider>
     <main className="bg-background text-foreground" style={{ paddingTop: 120 }}>
+      {/* Somewhere else to type, out of the layout's way. */}
+      <input aria-label="Elsewhere" className="fixed top-0 left-0" />
       {surface === 'capture'
-        ? <QuickCaptureModal open onOpenChange={() => {}} />
+        ? <Capture />
         : <ExecutionComposer
             sessionId="chat-voice"
             autoFocus={false}
@@ -124,5 +131,5 @@ createRoot(document.getElementById('root')!).render(
             onSend={(text, opts) => { window.voiceFixture.sent.push({ text, viaVoice: opts?.viaVoice }); }}
           />}
     </main>
-  </WorkContext></TipProvider></QueryClientProvider>,
+  </ArtifactPreviewProvider></WorkContext></TipProvider></QueryClientProvider>,
 );

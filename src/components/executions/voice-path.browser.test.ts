@@ -31,10 +31,10 @@ beforeAll(async () => {
   file.writeUInt32LE(rate, 24); file.writeUInt32LE(rate * 2, 28); file.writeUInt16LE(2, 32); file.writeUInt16LE(16, 34); file.write('data', 36); file.writeUInt32LE(file.length - 44, 40);
   for (let i = 0; i < 60 * rate; i++) file.writeInt16LE(Math.round(8_000 * Math.sin((2 * Math.PI * 300 * i) / rate)), 44 + i * 2);
   fs.writeFileSync(sound, file);
-  home = await voiceHome({ engineFile: engine.file, models: { [LIVE]: model, [MANY]: model } });
+  home = await voiceHome({ engineFile: engine.file, stepTimeoutMs: 4_000, models: { [LIVE]: model, [MANY]: model } });
 }, 120_000);
 afterAll(async () => { await home?.close(); fs.rmSync(root, { recursive: true, force: true }); });
-afterEach(() => { engine.behave({ crash: null, hang: null, refuse: null, pace: 0 }); home.restore(); });
+afterEach(() => { engine.behave({ crash: null, hang: null, refuse: null, loadMs: 0, pace: 0 }); home.restore(); });
 
 const editor = (page: Page) => page.locator('.ProseMirror');
 /** What's in the draft, without the words still being spoken beside it. */
@@ -102,15 +102,40 @@ describe('the message box', () => {
     } finally { await context.close(); }
   }, 40_000);
 
-  it('leaves the draft alone when it’s canceled while loading, speaking or finishing', async () => {
+  it('loses nothing said while the model loads, and nothing arrives when that’s canceled', async () => {
+    const useOther = () => home.speech.transcribe(new Blob([fs.readFileSync(sound).subarray(0, 44 + 96_000)]), MANY);
+    const loads = () => engine.log().filter((line) => line.startsWith('load')).length;
+    // The other model was used last, so this one has to load first.
+    await useOther();
+    engine.behave({ loadMs: 2_500 });
+    const before = loads();
     const { page, context } = await home.open({ model: LIVE, sound });
     try {
       await editor(page).click();
       await page.keyboard.type('Mine');
-      // Loading: the microphone is on and the model isn't answering yet.
       await mic(page).click();
+      await expect.poll(loads, slow).toBe(before + 1);
+      await page.waitForTimeout(500);
+      expect(await spoken(page)).toBe('');
       await cancel(page).click();
       await mic(page).waitFor();
+      await page.waitForTimeout(3_000);
+      expect(await draft(page)).toBe('Mine');
+      expect(await sent(page)).toEqual([]);
+
+      await useOther();
+      await mic(page).click();
+      await expect.poll(() => spoken(page), slow).toMatch(/^one two three/);
+      await stop(page).click();
+      await expect.poll(() => sent(page), slow).toEqual([{ text: expect.stringMatching(/^Mine one two three/), viaVoice: true }]);
+    } finally { await context.close(); }
+  }, 60_000);
+
+  it('leaves the draft alone when it’s canceled while speaking or finishing', async () => {
+    const { page, context } = await home.open({ model: LIVE, sound });
+    try {
+      await editor(page).click();
+      await page.keyboard.type('Mine');
       // Speaking.
       await mic(page).click();
       await expect.poll(() => spoken(page), slow).toMatch(/^one/);
@@ -139,6 +164,23 @@ describe('the message box', () => {
       engine.behave({ crash: null });
       await stop(page).click();
       await expect.poll(() => draft(page), slow).toMatch(/^one two three/);
+    } finally { await context.close(); }
+  }, 40_000);
+
+  it('loses nothing when the speech helper gets stuck partway', async () => {
+    const { page, context } = await home.open({ model: LIVE, autoSend: false, sound });
+    try {
+      await mic(page).click();
+      await expect.poll(() => spoken(page), slow).toMatch(/^one two/);
+      const before = engine.log().length;
+      engine.behave({ hang: 'feed' });
+      await expect.poll(() => engine.log().slice(before).some((line) => line.startsWith('feed')), slow).toBe(true);
+      engine.behave({ hang: null });
+      await page.waitForTimeout(1_500);
+      await stop(page).click();
+      // Four seconds until it's given up on, then a new one reads the whole recording.
+      await expect.poll(() => draft(page), slow).toMatch(/^one two three/);
+      expect(engine.log().slice(before).some((line) => line.startsWith('load'))).toBe(true);
     } finally { await context.close(); }
   }, 40_000);
 

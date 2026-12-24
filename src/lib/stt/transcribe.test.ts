@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const ENGLISH = 'local/parakeet-unified-en-0.6b';
 const V3 = 'local/parakeet-tdt-0.6b-v3';
-const has = (...ids: string[]) => ({ models: [ENGLISH, V3].map((id) => ({ id, installed: ids.includes(id) })), helperAvailable: true, phase: 'installed' as string, needsNewModel: false });
+const has = (...ids: string[]) => ({ models: [ENGLISH, V3].map((id): { id: string; installed: boolean; error?: string } => ({ id, installed: ids.includes(id) })), helperAvailable: true, phase: 'installed' as string, needsNewModel: false });
 const mock = vi.hoisted(() => ({ preferences: { enabled: false, cloudFallback: false }, status: {} as object, transcribe: vi.fn() }));
 vi.mock('./managed/manager', () => ({ speechPreferences: () => mock.preferences, spell: (text: string) => text.replace('rye', 'Ri'), managedSpeech: () => ({ status: () => mock.status, transcribe: mock.transcribe }) }));
 beforeEach(() => { vi.resetModules(); vi.stubEnv('GROQ_API_KEY', 'test-key'); mock.preferences = { enabled: false, cloudFallback: false }; mock.status = { ...has(), helperAvailable: false }; mock.transcribe.mockReset(); vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline'))); });
@@ -59,6 +59,20 @@ it('says which models are here, and why local speech can’t be used', async () 
   await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: true, managedModels: [ENGLISH] } });
   mock.status = { ...has(), needsNewModel: true };
   await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: false, managedModels: [], reason: expect.stringContaining('Download a model') } });
+});
+
+it('goes on with the other model when one can’t be started', async () => {
+  mock.preferences = { enabled: true, cloudFallback: true };
+  const status = has(ENGLISH, V3); status.models[1].error = 'It’s damaged.'; mock.status = status;
+  const { getProviderStatus, pickProvider } = await import('./transcribe');
+  await expect(pickProvider()).resolves.toBe(ENGLISH);
+  await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: true, modelProblems: { [V3]: 'It’s damaged.' } } });
+});
+
+it('says a new model is needed, wherever the sound came from', async () => {
+  mock.preferences.enabled = true; mock.status = { ...has(), needsNewModel: true };
+  const { pickProvider } = await import('./transcribe');
+  await expect(pickProvider()).rejects.toThrow('Download a model in Voice settings');
 });
 
 it('spells words the person’s way after Groq answers, and never tells Groq', async () => {

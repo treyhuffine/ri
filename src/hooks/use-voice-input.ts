@@ -36,7 +36,7 @@ export type CaptureMode = 'live' | 'media-recorder' | 'web-speech' | null;
 type VoiceStatus = 'idle' | 'starting' | 'recording' | 'stopping' | 'transcribing' | 'failed';
 
 export interface ProviderStatus {
-  local: { available: boolean; configured: boolean; managedModels?: string[]; reason?: string };
+  local: { available: boolean; configured: boolean; managedModels?: string[]; modelProblems?: Record<string, string>; reason?: string };
   groq: { available: boolean; configured: boolean };
   web: { available: boolean; configured: boolean };
 }
@@ -74,8 +74,10 @@ export interface UseVoiceInputReturn {
   retryRecording: () => void;
   /** Someone is about to speak: get the model ready */
   prepare: () => void;
-  /** Clear the current transcript */
+  /** Clear the current transcript. What `error` says about it stays. */
   clearTranscript: () => void;
+  /** What `error` said has been read, or is about something that's over */
+  clearError: () => void;
   /** Update transcript text (for inline editing) */
   setTranscript: (text: string) => void;
   /** Which STT provider is active */
@@ -123,6 +125,7 @@ async function uploadRecording(sound: Blob, name: string, voiceModel: string, si
   const form = new FormData();
   form.append('file', sound, name);
   form.append('voiceModel', voiceModel);
+  form.append('spoken', '1');
   const space = currentSpaceId();
   const answer = await api.upload<{ text?: string; error?: string }>(space ? `${spaceApiBase(space).replace(/^\/api/, '')}/transcribe` : '/transcribe', form, { signal });
   if (answer.error) throw new Error(answer.error);
@@ -219,6 +222,8 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
           provider: selected, mode: null,
           reason: `${VOICE_MODEL_MAP.get(voiceModelRef.current)?.label ?? 'That model'} isn’t downloaded. Download it in Voice settings, or choose a model you have.`,
         };
+        const problem = selected === 'local' ? status?.local.modelProblems?.[voiceModelRef.current] : undefined;
+        if (problem) return { provider: selected, mode: null, reason: problem };
         if (!status?.[selected]?.available) return {
           provider: selected, mode: null,
           reason: selected === 'local'
@@ -595,14 +600,17 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     };
 
     // Ends after Stop, or on its own after a long silence. Either way the
-    // words so far are the transcript.
+    // words so far are the transcript, but the browser giving up on a pause
+    // isn't the person being done.
     recognition.onend = () => {
       if (!current()) return;
       recognitionRef.current = null;
       const text = webResultsRef.current.filter(Boolean).join(' ');
       webResultsRef.current = [];
-      setTranscriptComplete(true);
+      const complete = getStatus() === 'stopping';
+      setTranscriptComplete(complete);
       if (text) setTranscript(prev => prev ? `${prev} ${text}` : text);
+      if (text && !complete) setError('Your browser stopped listening. What you said until then is here.');
       setVoiceStatus('idle');
     };
 
@@ -675,10 +683,8 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     }
   }, [isRecording, startRecording, stopRecording]);
 
-  const clearTranscript = useCallback(() => {
-    setTranscript('');
-    setError(null);
-  }, []);
+  const clearTranscript = useCallback(() => setTranscript(''), []);
+  const clearError = useCallback(() => setError(null), []);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -703,6 +709,7 @@ export function useVoiceInput(voiceModelOverride?: string): UseVoiceInputReturn 
     retryRecording,
     prepare,
     clearTranscript,
+    clearError,
     setTranscript,
     provider,
     isSupported,

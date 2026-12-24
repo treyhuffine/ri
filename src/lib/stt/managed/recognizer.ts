@@ -161,7 +161,7 @@ export interface RecognizerOptions extends Omit<EngineOptions, 'onCrash'> {
   /** The model can skip speech, so what it returns is checked against the sound. */
   skips?: (model: SpeechModelId) => boolean;
   /** The model couldn't be loaded, or could again. */
-  onHealth?: (error: string | null) => void;
+  onHealth?: (model: SpeechModelId, error: string | null) => void;
   idleMs?: number;
   stepTimeoutMs?: number;
   createEngine?: (file: string, options: EngineOptions) => SpeechEngine;
@@ -202,9 +202,9 @@ export class Recognizer {
     void this.drive();
   }
 
-  transcribe(model: SpeechModelId, pcm: Buffer, options: { vocabulary?: string[]; signal?: AbortSignal } = {}): Promise<string> {
+  transcribe(model: SpeechModelId, pcm: Buffer, options: { vocabulary?: string[]; signal?: AbortSignal; kind?: Job['kind'] } = {}): Promise<string> {
     return new Promise<string>((resolve, reject) => {
-      const job = this.job('file', model, pcm, options.vocabulary ?? [], resolve, reject);
+      const job = this.job(options.kind ?? 'file', model, pcm, options.vocabulary ?? [], resolve, reject);
       const cancel = () => { job.abort.abort(options.signal!.reason); this.drop(job, options.signal!.reason); };
       if (options.signal?.aborted) { reject(options.signal.reason); return; }
       options.signal?.addEventListener('abort', cancel, { once: true });
@@ -257,6 +257,10 @@ export class Recognizer {
       const at = this.waiting.indexOf(dictation);
       if (at !== -1) this.waiting.splice(at, 1);
       if (dictation.job) this.drop(dictation.job, new Error('The recording was cancelled.'));
+    } else if (dictation.finishing && dictation.live === false) {
+      // It was never live, so now it's finished audio like any other, and won't wait long for someone still speaking.
+      const at = this.waiting.indexOf(dictation);
+      if (at !== -1) { this.waiting.splice(at, 1); this.transcribeDictation(dictation); }
     }
     void this.drive();
   }
@@ -289,9 +293,6 @@ export class Recognizer {
       if (open.finishing) return () => this.end(open);
       return undefined;
     }
-    // A recording that isn't live only needs the engine once it's over.
-    const over = this.waiting.findIndex((dictation) => dictation.live === false && dictation.finishing);
-    if (over !== -1) { const [dictation] = this.waiting.splice(over, 1); return async () => this.transcribeDictation(dictation); }
     if (job?.kind === 'dictation') return () => this.run(job);
     const next = this.waiting.findIndex((dictation) => dictation.live !== false);
     if (next !== -1) { const [dictation] = this.waiting.splice(next, 1); return () => this.start(dictation); }
@@ -415,7 +416,7 @@ export class Recognizer {
       this.crashes = this.crashes.filter((at) => now - at < CRASH_WINDOW_MS);
       if (this.crashes.length >= 3) throw new Error('Local speech stopped three times in a minute. Wait a minute, or repair it in Voice settings.');
       const options: EngineOptions = { ...this.options, onCrash: () => { this.crashes.push(Date.now()); } };
-      const file = await this.options.modelFile(model).catch((error) => { this.options.onHealth?.(asError(error).message); throw error; });
+      const file = await this.options.modelFile(model).catch((error) => { this.options.onHealth?.(model, asError(error).message); throw error; });
       this.engine = this.options.createEngine?.(file, options) ?? new SpeechEngine(file, options);
       this.loaded = model;
     }
@@ -424,10 +425,10 @@ export class Recognizer {
       const ready = await engine.start();
       if (this.engine !== engine) throw new EngineStopped('Local speech was turned off.');
       this.ready = ready;
-      this.options.onHealth?.(null);
+      this.options.onHealth?.(model, null);
       return ready;
     } catch (error) {
-      if (this.engine === engine) { this.release(); this.options.onHealth?.(asError(error).message); }
+      if (this.engine === engine) { this.release(); this.options.onHealth?.(model, asError(error).message); }
       throw error;
     }
   }

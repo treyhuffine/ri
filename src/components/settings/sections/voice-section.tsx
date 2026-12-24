@@ -177,7 +177,7 @@ export function VoiceSection({ manageHost = true }: { manageHost?: boolean } = {
       {!serverSpeech && <p className="text-sm text-muted-foreground">Team voice uses speech recognition in your browser. Audio is handled by the speech service in your browser.</p>}
       <Card as="label" padding="md" className="flex cursor-pointer items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/10">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10">
             <Mic size={16} className="text-primary" />
           </div>
           <div>

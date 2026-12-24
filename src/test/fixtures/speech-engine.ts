@@ -30,6 +30,8 @@ interface Behavior {
   hang: string | null;
   /** Refuses the next one of these. */
   refuse: string | null;
+  /** Milliseconds the model takes to load. */
+  loadMs: number;
   /** Milliseconds of computing per second of sound. */
   pace: number;
   streaming: boolean;
@@ -63,6 +65,7 @@ export class TranscribeModel {
   static async load(file, options) {
     log('load ' + file.split(/[\\/]/).at(-1));
     meet('load');
+    await new Promise((ready) => setTimeout(ready, behavior().loadMs));
     return new TranscribeModel();
   }
   device = { description: 'stand-in', deviceType: 'cpu' };
@@ -107,7 +110,7 @@ export class TranscribeModel {
 export function fakeEngine(folder: string): FakeEngine {
   fs.mkdirSync(folder, { recursive: true });
   const at = (name: string) => path.join(folder, name);
-  let behavior: Behavior = { crash: null, hang: null, refuse: null, pace: 0, streaming: true, count: false, stopsAfter: null };
+  let behavior: Behavior = { crash: null, hang: null, refuse: null, loadMs: 0, pace: 0, streaming: true, count: false, stopsAfter: null };
   const behave = (how: Partial<Behavior>) => { behavior = { ...behavior, ...how }; fs.writeFileSync(at('behavior.json'), JSON.stringify(behavior)); };
   behave({});
   fs.writeFileSync(at('log'), '');

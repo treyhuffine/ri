@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DictationEvents } from '@/lib/stt/managed/recognizer';
 import { MAX_RECORDING_SECONDS, voiceAudioSchema, type VoiceEvent } from './contract';
-import { cancelListening, finishListening, listen, takeSound } from './listen';
+import { finishListening, listen, takeSound } from './listen';
 
 /** The one place this touches the engine. */
 const engine = vi.hoisted(() => ({ made: [] as Array<{ model: string; events: { onText?: (text: string) => void; onLive?: (live: boolean) => void }; heard: number; finished: boolean; cancelled: boolean; settle: (text: string) => void; fail: (error: Error) => void }>, refuse: null as Error | null }));
@@ -86,11 +86,8 @@ describe('a recording coming in', () => {
     await turn();
     expect(() => takeSound({ recording, index: 0, sound: sound() }, 'someone else')).toThrow('has ended');
     expect(() => finishListening({ recording, samples: 0 }, 'someone else')).toThrow('has ended');
-    cancelListening({ recording }, 'someone else');
-    expect(engine.made[0].cancelled).toBe(false);
     await expect(listen({ recording, model: MODEL }, 'someone else', undefined).next()).rejects.toThrow('already going');
-    cancelListening({ recording }, 'phone');
-    expect(engine.made[0].cancelled).toBe(true);
+    expect(engine.made[0].cancelled).toBe(false);
   });
 
   it('never takes a recording with a hole in it as whole', async () => {

@@ -344,19 +344,20 @@ jobs:
         with:
           pattern: ri-alpha-*
           path: ${{ runner.temp }}/alpha
+      # The audio decoder is FFmpeg, whose license asks for its source from the same place. Fetched
+      # first, so a download that fails stops the run before it has changed the release.
+      - name: Get the audio decoder's source
+        run: assets/audio-decoder/build.sh --source "$RUNNER_TEMP/source"
       - name: Replace the passing platforms' installers on the alpha release
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: node desktop/alpha-release.mjs "$RUNNER_TEMP/alpha"
-      # The audio decoder is FFmpeg, whose license asks for its source from the same place.
       - name: Add the audio decoder's source
         if: steps.publish.outputs.published == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          assets/audio-decoder/build.sh --source "$RUNNER_TEMP/source"
-          gh release upload alpha "$RUNNER_TEMP"/source/* --clobber
+        run: gh release upload alpha "$RUNNER_TEMP"/source/* --clobber
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: steps.publish.outputs.published == 'true'
         with:

@@ -64,7 +64,7 @@ import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import type { Attachment } from '@/db/types';
 import { cancelDictation, DictationExtension, finishDictation, showDictation, startDictation } from './dictation';
 import { FileChipNode, FILE_CHIP_NAME, type FileChipAttrs } from './file-chip-node';
-import { hasPendingFileChip, type ProseMirrorJSONNode } from './pending-uploads';
+import { fileChipCount, hasPendingFileChip, type ProseMirrorJSONNode } from './pending-uploads';
 import {
   draftStorageAction,
   scopedDraftKey, draftIdentity, encodeChatDraft, restoreChatDraft,
@@ -121,6 +121,10 @@ export interface ChatInputEditorHandle {
    * disabled state has re-rendered.
    */
   hasPendingUploads(): boolean;
+  /** How many files the draft holds, uploaded or on their way. */
+  fileCount(): number;
+  /** The keyboard is in this draft. */
+  isFocused(): boolean;
   /** Current plain text length (chips don't count). */
   textLength(): number;
   /** Move focus into the editor. */
@@ -1133,6 +1137,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       (): ChatInputEditorHandle => ({
         isEmpty: () => editor?.isEmpty ?? true,
         hasPendingUploads: () => (editor ? editorHasPendingChip(editor) : false),
+        fileCount: () => (editor ? fileChipCount(editor.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME) : 0),
+        isFocused: () => editor?.isFocused ?? false,
         textLength: () => (editor ? editor.state.doc.textContent.length : 0),
         focus: (opts) => {
           if (!editor) return;

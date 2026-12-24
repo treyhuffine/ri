@@ -88,8 +88,8 @@ async function main() {
   const files = { [ENGLISH]: await speechModelFixture(ENGLISH), [LANGUAGES]: await speechModelFixture(LANGUAGES) } as Record<SpeechModelId, string>;
   const problems: string[] = [];
   const recognizer = new Recognizer({
-    node, modelFile: async (id) => files[id], streams: (id) => SPEECH_MODELS[id].live, skips: (id) => !!SPEECH_MODELS[id].skips,
-    onHealth: (error) => { if (error) problems.push(error); },
+    node, stepTimeoutMs: 20_000, modelFile: async (id) => files[id], streams: (id) => SPEECH_MODELS[id].live, skips: (id) => !!SPEECH_MODELS[id].skips,
+    onHealth: (_model, error) => { if (error) problems.push(error); },
   });
   const helper = () => (recognizer as unknown as { engine?: { child?: { pid?: number } } }).engine?.child?.pid;
   /** Speaks at the speed people do, a tenth of a second at a time, as the browser sends it. */
@@ -126,6 +126,15 @@ async function main() {
     assert(wordErrorRate(SPOKEN, crashed.text) <= WORST, `After a crash: ${crashed.text}`);
     assert.notEqual(helper(), doomed);
     report.crash = { recovered: true, finishMs: crashed.finishMs };
+
+    // Freeze it, as a stuck driver would. It's given up on once a step is overdue, and nothing said is lost.
+    if (process.platform !== 'win32') {
+      const frozen = helper()!;
+      const stuck = await dictate(() => process.kill(frozen, 'SIGSTOP'));
+      assert(wordErrorRate(SPOKEN, stuck.text) <= WORST, `After it froze: ${stuck.text}`);
+      assert(!running(frozen), 'The frozen helper was left behind');
+      report.hang = { recovered: true, finishMs: stuck.finishMs };
+    }
 
     const read = async (id: SpeechModelId) => {
       const cold = performance.now();

@@ -9,7 +9,8 @@ import { NextRequest } from 'next/server';
 /**
  * POST /api/transcribe
  * Transcribes a finished recording or an audio file with the chosen provider.
- * Expects multipart/form-data with `file` (audio blob) and optional `voiceModel`.
+ * Expects multipart/form-data with `file` (audio blob), optional `voiceModel`, and
+ * `spoken` set to 1 when someone just said it, so it goes ahead of waiting files.
  */
 export async function POST(request: NextRequest) {
   try {
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest) {
     }
 
     const voiceModel = (formData.get('voiceModel') as string) || await resolveVoiceModel(null);
-    const text = await transcribe(file, voiceModel, request.signal);
+    const text = await transcribe(file, voiceModel, { signal: request.signal, spoken: formData.get('spoken') === '1' });
 
     const provider = voiceModel.split('/')[0];
     return Response.json({ text, provider });

@@ -382,6 +382,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const { data: userState } = useUserState();
     const updateUserState = useUpdateUserState();
     const voice = useVoiceInput();
+    const clearVoiceError = voice.clearError;
     const autoSend = userState?.voiceAutoSend ?? true;
     const updateSession = useUpdateSession();
 
@@ -659,12 +660,16 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         // Re-focus right after clearing so the user can type the next
         // message without clicking back into the textarea — Tiptap's
         // `clearContent` blurs the contenteditable in some cases.
+        // A spoken message goes by itself, so it never takes the keyboard from
+        // another field, or raises a phone's.
         const snapshot = override ? null : editor?.snapshot() ?? null;
+        const typingHere = !opts?.viaVoice || !!editor?.isFocused();
         if (!override && editor) {
           editor.clear();
-          editor.focus();
+          if (typingHere) editor.focus();
           setHasContent(false);
         }
+        clearVoiceError();
 
         // Repeat: picked from the send button's menu, or set from the + menu.
         // It becomes a schedule that sends this message into this chat.
@@ -793,7 +798,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, switchingProvider, onSend, clearVoiceError, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -826,13 +831,16 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // around them. The finished text goes in there once. Then the box is
     // sent as it stands when auto-send is on or Enter asked for it, but
     // never when the recording ended without the person. A canceled one
-    // never arrives.
+    // never arrives. With a file still on its way up, it goes once that's
+    // there, unless the person takes the box back or the file fails.
     const voiceActive = voice.isRecording || voice.isTranscribing;
-    const sendWhenSpoken = useRef(false);
+    const sendWhenSpoken = useRef<'auto' | 'now' | null>(null);
+    const [sendWhenUploaded, setSendWhenUploaded] = useState<{ mode: 'auto' | 'now'; files: number } | null>(null);
     const { transcript, transcriptComplete, clearTranscript, cancelRecording, failed } = voice;
     useLayoutEffect(() => {
       if (!voice.isRecording) return;
-      sendWhenSpoken.current = false;
+      sendWhenSpoken.current = null;
+      setSendWhenUploaded(null);
       editorRef.current?.dictation.start();
     }, [voice.isRecording]);
     // With no words to show yet, their place says they're coming.
@@ -841,10 +849,23 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     useLayoutEffect(() => {
       if (!transcript || voiceActive) return;
       clearTranscript();
-      if (!editorRef.current?.dictation.finish(transcript)) return;
+      const editor = editorRef.current;
+      if (!editor?.dictation.finish(transcript)) return;
       setHasContent(true);
-      if (transcriptComplete && (autoSend || sendWhenSpoken.current)) void handleSend(undefined, { viaVoice: true });
+      const mode = sendWhenSpoken.current ?? (autoSend ? 'auto' : null);
+      if (!transcriptComplete || !mode) return;
+      if (editor.hasPendingUploads()) setSendWhenUploaded({ mode, files: editor.fileCount() });
+      else void handleSend(undefined, { viaVoice: true, mode });
     }, [transcript, transcriptComplete, clearTranscript, voiceActive, autoSend, handleSend]);
+    useEffect(() => {
+      const editor = editorRef.current;
+      if (!sendWhenUploaded || hasPendingUploads || !editor || editor.hasPendingUploads()) return;
+      setSendWhenUploaded(null);
+      if (editor.fileCount() === sendWhenUploaded.files) void handleSend(undefined, { viaVoice: true, mode: sendWhenUploaded.mode });
+    }, [sendWhenUploaded, hasPendingUploads, handleSend]);
+    useEffect(() => () => setSendWhenUploaded(null), [sessionId]);
+    /** The person is in the box: it's read, and it's theirs to send. */
+    const engage = () => { readOnEngage(); setSendWhenUploaded(null); };
     // Canceled, or nothing was heard. After a failure its place is kept for the next try.
     useLayoutEffect(() => { if (!voiceActive && !failed && !transcript) editorRef.current?.dictation.cancel(); }, [voiceActive, failed, transcript]);
     // This box can move on to another chat. Words spoken for one never land in the next.
@@ -853,7 +874,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     /** Enter ends a recording and sends once its words are in. */
     const handleSubmitKey = (key: SubmitKey) => {
       if (voiceActive) {
-        sendWhenSpoken.current = true;
+        sendWhenSpoken.current = key === 'mod-enter' ? 'now' : 'auto';
         if (voice.isRecording) voice.stopRecording();
         return;
       }
@@ -888,7 +909,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     }, [onStop, stopping]);
 
     const canSend = hasContent && !sending && !disabled && !switchingProvider && !hasPendingUploads;
-    const showVoiceButton = voice.isSupported;
+    // While recording it's how to stop, whatever has become of the provider since.
+    const showVoiceButton = voice.isSupported || voiceActive;
     // Send/Stop button slot:
     //   has text   → Send (even mid-turn; the harness queues internally)
     //   no text + running → Stop
@@ -1061,9 +1083,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               className="relative"
               onFocus={() => setEditorFocused(true)}
               onBlur={() => setEditorFocused(false)}
-              onPointerDown={readOnEngage}
-              onInput={readOnEngage}
-              onPaste={readOnEngage}
+              onPointerDown={engage}
+              onInput={engage}
+              onPaste={engage}
             >
                 <ChatInputEditor
                   sourceChatId={sessionId ?? undefined}

@@ -26,8 +26,11 @@ export interface SpeechModelStatus {
   /** Some of it is here, from a download that didn't finish. */
   partial: boolean;
   bytes: number;
+  /** It's here, but couldn't be started last time. */
+  error?: string;
 }
 export interface ManagedSpeechStatus extends SpeechPreferences {
+  /** `error`: every model that's here has one. A download that fails is `downloadError`, and stops nothing else. */
   phase: SpeechPhase;
   supported: boolean;
   /** Why this computer can't run local speech at all, for the person. Absent where it can. */
@@ -35,12 +38,16 @@ export interface ManagedSpeechStatus extends SpeechPreferences {
   /** This build has the speech engine for this computer. */
   helperAvailable: boolean;
   models: SpeechModelStatus[];
-  /** The model being downloaded or checked, or that the last download failed for. */
+  /** The model being downloaded or checked, or the one `downloadError` is about. */
   downloading?: SpeechModelId;
   downloadedBytes: number;
   totalBytes: number;
+  /** Why the last download or repair stopped. */
+  downloadError?: string;
   error?: string;
-  /** Local speech is on, but its model is for the engine Ri used before this one. */
+  /** The model for the engine Ri used before this one is still here. Nothing can read it. */
+  oldModel: boolean;
+  /** Local speech is on, and that's the only model there is. */
   needsNewModel: boolean;
 }
 export interface SpeechPreferences { enabled: boolean; cloudFallback: boolean; spellings: Spelling[] }
@@ -84,10 +91,11 @@ const exists = (file: string) => fs.existsSync(/* turbopackIgnore: true */ file)
 const installed = (model: SpeechModel) => exists(speechModelPaths(model).verified);
 
 export class ManagedSpeech {
-  private error?: string;
+  /** Why each model couldn't be started, last time. */
+  private readonly problems = new Map<SpeechModelId, string>();
   private downloaded = 0;
   private download?: { model: SpeechModelId; phase: 'downloading' | 'verifying'; abort: AbortController; done: Promise<void> };
-  private failed?: SpeechModelId;
+  private failed?: { model: SpeechModelId; error: string };
   private removing = false;
   private files = 0;
   private dictations = 0;
@@ -103,7 +111,7 @@ export class ManagedSpeech {
       modelFile: (id) => this.usableFile(SPEECH_MODELS[id]),
       streams: (id) => SPEECH_MODELS[id].live,
       skips: (id) => !!SPEECH_MODELS[id].skips,
-      onHealth: (error) => { this.error = error ?? undefined; },
+      onHealth: (id, error) => { if (error) this.problems.set(id, error); else this.problems.delete(id); },
       ...options.recognizer,
     });
   }
@@ -112,20 +120,24 @@ export class ManagedSpeech {
     const preferences = speechPreferences();
     const models = SPEECH_MODEL_IDS.map((id): SpeechModelStatus => {
       const model = SPEECH_MODELS[id];
-      return { id, label: model.label, live: model.live, installed: installed(model), partial: exists(speechModelPaths(model).staging), bytes: model.file.size };
+      const here = installed(model);
+      const problem = here ? this.problems.get(id) : undefined;
+      return { id, label: model.label, live: model.live, installed: here, partial: exists(speechModelPaths(model).staging), bytes: model.file.size, ...(problem ? { error: problem } : {}) };
     });
-    const anyInstalled = models.some((model) => model.installed);
-    const target = this.download?.model ?? this.failed;
+    const here = models.filter((model) => model.installed);
+    const error = here.every((model) => model.error) ? here[0]?.error : undefined;
+    const oldModel = exists(path.join(/* turbopackIgnore: true */ speechPaths().root, RETIRED_MODEL_REVISION));
+    const target = this.download?.model ?? this.failed?.model;
     const { supported, unavailable } = this.platform;
     const running = this.recognizer.state;
     return {
       ...preferences, supported, ...(unavailable ? { unavailable } : {}), models,
-      phase: this.download?.phase ?? (this.error ? 'error' : running !== 'idle' ? running : anyInstalled ? 'installed' : 'not-installed'),
+      phase: this.download?.phase ?? (error ? 'error' : running !== 'idle' ? running : here.length ? 'installed' : 'not-installed'),
       helperAvailable: supported && this.hasEngine(),
       ...(target ? { downloading: target } : {}),
       downloadedBytes: this.downloaded, totalBytes: target ? SPEECH_MODELS[target].file.size : 0,
-      ...(this.error ? { error: this.error } : {}),
-      needsNewModel: preferences.enabled && !anyInstalled && exists(path.join(/* turbopackIgnore: true */ speechPaths().root, RETIRED_MODEL_REVISION)),
+      ...(this.failed ? { downloadError: this.failed.error } : {}), ...(error ? { error } : {}),
+      oldModel, needsNewModel: preferences.enabled && !here.length && oldModel,
     };
   }
 
@@ -151,7 +163,7 @@ export class ManagedSpeech {
       if (changes.enabled !== undefined) {
         // Turning it on again is how someone says "try again" after a failed start.
         this.recognizer.stop();
-        this.error = undefined;
+        this.problems.clear();
         this.failed = undefined;
       }
       return this.status();
@@ -173,12 +185,11 @@ export class ManagedSpeech {
     this.recognizer.forgetCrashes();
     const release = beginActivity();
     const abort = new AbortController();
-    this.error = undefined; this.failed = undefined; this.downloaded = 0;
+    this.problems.delete(id); this.failed = undefined; this.downloaded = 0;
     const download = { model: id, phase: 'downloading' as const, abort, done: Promise.resolve() };
     this.download = download;
     download.done = this.installFile(SPEECH_MODELS[id], AbortSignal.any([abort.signal, AbortSignal.timeout(2 * 60 * 60_000)])).catch((error) => {
-      this.error = abort.signal.aborted ? 'Download paused. Resume to continue.' : error instanceof Error ? error.message : String(error);
-      this.failed = id;
+      this.failed = { model: id, error: abort.signal.aborted ? 'Download paused. Resume to continue.' : error instanceof Error ? error.message : String(error) };
     }).finally(() => { this.download = undefined; release(); });
     return this.status();
   }
@@ -236,7 +247,7 @@ export class ManagedSpeech {
     await download?.done;
     return this.status();
   }
-  /** Removes one model, or every model. */
+  /** Removes one model, or what's here of it. Without one: everything, the old engine's model too. */
   async uninstall(id?: SpeechModelId) {
     if (this.busy || this.removing) throw new Error('Wait for the current local speech operation before removing it');
     const release = beginActivity();
@@ -245,15 +256,17 @@ export class ManagedSpeech {
       this.claim();
       if (!id || this.download?.model === id) await this.cancel();
       this.recognizer.stop();
-      for (const model of id ? [SPEECH_MODELS[id]] : Object.values(SPEECH_MODELS)) {
-        const paths = speechModelPaths(model);
-        for (const folder of [paths.folder, paths.staging, paths.previous]) await fs.promises.rm(/* turbopackIgnore: true */ folder, { recursive: true, force: true });
+      const wasUsable = Object.values(SPEECH_MODELS).some(installed);
+      for (const one of id ? [id] : SPEECH_MODEL_IDS) {
+        const paths = speechModelPaths(SPEECH_MODELS[one]);
+        // Windows lets go of the model a moment after the helper that had it open is gone.
+        for (const folder of [paths.folder, paths.staging, paths.previous]) await fs.promises.rm(/* turbopackIgnore: true */ folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+        this.problems.delete(one);
       }
-      if (!Object.values(SPEECH_MODELS).some(installed)) {
-        await this.removeRetired();
-        atomicWriteFile(speechPaths().settings, JSON.stringify({ ...speechPreferences(), enabled: false }));
-      }
-      if (!this.download) { this.error = undefined; this.failed = undefined; this.downloaded = 0; }
+      if (!id) await this.removeRetired();
+      // Throwing away part of a download turns nothing off.
+      if (!Object.values(SPEECH_MODELS).some(installed) && (wasUsable || !id)) atomicWriteFile(speechPaths().settings, JSON.stringify({ ...speechPreferences(), enabled: false }));
+      if (!this.download) { this.failed = undefined; this.downloaded = 0; }
       return this.status();
     } finally { this.removing = false; release(); }
   }
@@ -293,7 +306,7 @@ export class ManagedSpeech {
   }
 
   /** An audio file in any format Ri can read. */
-  async transcribe(file: Blob, id: string, signal?: AbortSignal): Promise<string> {
+  async transcribe(file: Blob, id: string, { signal, spoken = false }: { signal?: AbortSignal; /** Someone just said it and is waiting. */ spoken?: boolean } = {}): Promise<string> {
     if (!file.size || file.size > MAX_FILE_BYTES) throw new Error('Audio must be between 1 byte and 50 MiB');
     if (this.files >= MAX_FILES) throw new Error('Local speech is busy. Try again in a moment.');
     const model = this.use(id);
@@ -304,7 +317,7 @@ export class ManagedSpeech {
       bounded.throwIfAborted();
       const pcm = await decodeAudio(new Uint8Array(await file.arrayBuffer()), { signal: bounded });
       const { spellings } = speechPreferences();
-      const text = await this.recognizer.transcribe(model, pcm, { vocabulary: spellings.map(({ word }) => word), signal: bounded });
+      const text = await this.recognizer.transcribe(model, pcm, { vocabulary: spellings.map(({ word }) => word), signal: bounded, kind: spoken ? 'dictation' : 'file' });
       if (text.length > MAX_TEXT_LENGTH) throw new Error('That recording has too many words to transcribe at once');
       return makeSpeller(spellings)(text);
     } finally { this.files--; release(); }

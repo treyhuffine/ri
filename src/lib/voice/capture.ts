@@ -45,11 +45,11 @@ export async function startCapture({ signal, onSound, onLost }: { signal: AbortS
   signal.addEventListener('abort', end, { once: true });
   try {
     const asked = navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    // Someone who cancels while the browser is asking must not be left with an open microphone.
-    asked.then((mic) => { if (over) mic.getTracks().forEach((track) => track.stop()); }, () => {});
+    // Whatever happens before the recording starts, nobody is left with an open microphone:
+    // canceling while the browser is asking, or the audio thread failing to load.
+    asked.then((mic) => { if (over) mic.getTracks().forEach((track) => track.stop()); else stream = mic; }, () => {});
     const [mic] = await Promise.all([asked, context.audioWorklet.addModule(WORKLET)]);
     signal.throwIfAborted();
-    stream = mic;
     let finished: () => void;
     const allSent = new Promise<void>((resolve) => { finished = resolve; });
     node = new AudioWorkletNode(context, 'ri-voice-capture', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit' });

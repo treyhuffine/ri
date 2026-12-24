@@ -23,7 +23,7 @@ export async function isLocalAvailable(): Promise<boolean> {
   assertPersonalCapability('Speech service discovery');
   if (speechPreferences().enabled) {
     const status = managedSpeech().status();
-    return status.models.some((model) => model.installed) && status.helperAvailable && status.phase !== 'error';
+    return status.helperAvailable && status.models.some((model) => model.installed && !model.error);
   }
   try {
     const res = await fetch(`${LOCAL_STT_URL}/health`, { signal: AbortSignal.timeout(1500) });
@@ -34,8 +34,11 @@ export async function isLocalAvailable(): Promise<boolean> {
 }
 
 export interface ProviderStatus {
-  /** `managedModels`: Ri runs local speech itself, with these models downloaded. Absent when it's the person's own service. */
-  local: { available: boolean; configured: boolean; managedModels?: string[]; reason?: string };
+  /**
+   * `managedModels`: Ri runs local speech itself, with these models downloaded. Absent when it's the person's own
+   * service. `modelProblems`: why one of them can't be used.
+   */
+  local: { available: boolean; configured: boolean; managedModels?: string[]; modelProblems?: Record<string, string>; reason?: string };
   groq: { available: boolean; configured: boolean };
   web: { available: boolean; configured: boolean };
 }
@@ -52,12 +55,14 @@ export async function getProviderStatus(): Promise<ProviderStatus> {
 
 function managedStatus() {
   const status = managedSpeech().status();
-  const reason = status.needsNewModel ? 'Ri has a new speech engine. Download a model in Voice settings to keep using local speech.'
-    : status.phase === 'error' ? status.error
-    : undefined;
-  return { managedModels: downloadedModels(status), ...(reason ? { reason } : {}) };
+  const reason = status.needsNewModel ? 'Ri has a new speech engine. Download a model in Voice settings to keep using local speech.' : status.error;
+  const here = status.models.filter((model) => model.installed);
+  return {
+    managedModels: here.map((model) => model.id),
+    modelProblems: Object.fromEntries(here.flatMap((model) => (model.error ? [[model.id, model.error]] : []))),
+    ...(reason ? { reason } : {}),
+  };
 }
-const downloadedModels = (status = managedSpeech().status()) => status.models.filter((model) => model.installed).map((model) => model.id);
 
 /**
  * Pick the first available STT provider. Returns a full model ID. For audio
@@ -65,9 +70,10 @@ const downloadedModels = (status = managedSpeech().status()) => status.models.fi
  * them comes first.
  */
 export async function pickProvider(): Promise<string> {
-  if (await isLocalAvailable()) return effectiveVoiceModel(null, speechPreferences().enabled ? downloadedModels() : []);
+  const managed = speechPreferences().enabled ? managedStatus() : undefined;
+  if (await isLocalAvailable()) return effectiveVoiceModel(null, managed?.managedModels.filter((id) => !managed.modelProblems[id]));
   if (GROQ_API_KEY && speechPreferences().cloudFallback) return 'groq/whisper-large-v3-turbo';
-  throw new Error('No local speech provider available. Choose Groq explicitly or allow automatic Groq fallback in Voice settings.');
+  throw new Error(managed?.reason ?? 'No local speech provider available. Choose Groq explicitly or allow automatic Groq fallback in Voice settings.');
 }
 
 /**
@@ -90,7 +96,7 @@ export async function resolveVoiceModel(preferred: string | null | undefined): P
 export async function transcribe(
   file: Blob,
   voiceModel: string,
-  signal?: AbortSignal,
+  { signal, spoken }: { signal?: AbortSignal; /** Someone just said it and is waiting for the words. */ spoken?: boolean } = {},
 ): Promise<string> {
   // A team execution grant does not grant the host's personal speech service
   // or its separately configured cloud transcription credentials.
@@ -105,7 +111,7 @@ export async function transcribe(
 
   switch (provider) {
     case 'local': {
-      if (speechPreferences().enabled) return managedSpeech().transcribe(file, voiceModel, signal);
+      if (speechPreferences().enabled) return managedSpeech().transcribe(file, voiceModel, { signal, spoken });
       const available = await isLocalAvailable();
       if (!available) throw new Error('Local speech recognition is unavailable. Start the configured Parakeet server or choose Groq in Voice settings.');
       const res = await fetch(`${LOCAL_STT_URL}/v1/audio/transcriptions`, {

@@ -12,7 +12,7 @@ const OTHER = 'local/parakeet-tdt-0.6b-v3';
 let root: string;
 let fake: FakeEngine;
 let recognizer: Recognizer;
-const health = vi.fn<(error: string | null) => void>();
+const health = vi.fn<(model: string, error: string | null) => void>();
 
 function make(options: Partial<RecognizerOptions> = {}) {
   return new Recognizer({ modelFile: async (id) => `/models/${id.split('/')[1]}`, streams: (id) => id === LIVE, onHealth: health, engineFile: fake.file, ...options });
@@ -154,6 +154,21 @@ describe('live dictation', () => {
     expect(fake.log().filter((line) => line.startsWith('load'))).toHaveLength(1);
   });
 
+  it('doesn’t keep someone who’s finished waiting on someone who’s still speaking', async () => {
+    const first = listen();
+    first.dictation.push(second(1));
+    await until(() => first.texts.length);
+    for (const model of [LIVE, OTHER] as const) {
+      const other = listen(model);
+      other.dictation.push(second(5));
+      await expect(other.dictation.finish()).resolves.toBe('word5');
+    }
+    // The first gives up its live words for that, and nothing it said.
+    expect(first.lives).toEqual([true, false]);
+    first.dictation.push(second(2));
+    await expect(first.dictation.finish()).resolves.toBe('word1 word2');
+  }, 20_000);
+
   it('uses a model that can’t stream once the recording is over', async () => {
     const { dictation, lives, texts } = listen(OTHER);
     dictation.push(second(1));
@@ -168,10 +183,10 @@ describe('live dictation', () => {
     const { dictation } = listen();
     dictation.push(second(1));
     await expect(dictation.result).rejects.toThrow('could not start: refused load');
-    expect(health).toHaveBeenLastCalledWith(expect.stringContaining('refused load'));
+    expect(health).toHaveBeenLastCalledWith(LIVE, expect.stringContaining('refused load'));
     fake.behave({ refuse: null });
     await expect(recognizer.transcribe(LIVE, second(1))).resolves.toBe('word1');
-    expect(health).toHaveBeenLastCalledWith(null);
+    expect(health).toHaveBeenLastCalledWith(LIVE, null);
   });
 
   it('has nothing to say about silence that never came', async () => {
@@ -191,6 +206,15 @@ describe('finished audio', () => {
     expect(fake.log().filter((line) => line.startsWith('run'))).toEqual([]);
     await dictation.finish();
     await expect(file).resolves.toBe('word7');
+  });
+
+  it('takes a recording someone is waiting for before files that came first', async () => {
+    fake.behave({ pace: 100 });
+    const done: string[] = [];
+    const files = [1, 2, 3].map((name) => recognizer.transcribe(LIVE, second(name)).then((text) => done.push(text)));
+    await recognizer.transcribe(LIVE, second(9), { kind: 'dictation' }).then((text) => done.push(text));
+    await Promise.all(files);
+    expect(done.indexOf('word9')).toBeLessThan(2);
   });
 
   it('goes over long audio in pieces, so a recording never waits for all of it', async () => {

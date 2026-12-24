@@ -90,11 +90,5 @@ export function finishListening(input: { recording: string; samples: number }, o
   void entry.dictation.finish().catch(() => {});
 }
 
-export function cancelListening(input: { recording: string }, owner: string): void {
-  // Already over is what was wanted.
-  const entry = listening.get(input.recording);
-  if (entry?.owner === owner) entry.dictation.cancel();
-}
-
 /** Someone is about to speak, so have the model ready. */
 export function prepareToListen(model: string): void { managedSpeech().prewarm(model); }

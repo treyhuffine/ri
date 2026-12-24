@@ -367,6 +367,11 @@ describe('a model in Ri', () => {
     await act(async () => { mic.onLost(); });
     await say({ type: 'done', text: 'half a thought' });
     expect(voice).toMatchObject({ transcript: 'half a thought', transcriptComplete: false, error: expect.stringContaining('microphone stopped') });
+    // Taking the words doesn't take the reason with them.
+    await act(async () => { voice.clearTranscript(); });
+    expect(voice).toMatchObject({ transcript: '', error: expect.stringContaining('microphone stopped') });
+    await act(async () => { voice.clearError(); });
+    expect(voice.error).toBeNull();
   });
 
   it('warns a minute before the longest recording, then ends it', async () => {
@@ -429,7 +434,7 @@ describe('browser speech', () => {
     expect(voice.transcript).toBe('');
     await act(async () => { recognition().onend?.(); });
     expect(voice.isTranscribing).toBe(false);
-    expect(voice.transcript).toBe('buy milk and eggs');
+    expect(voice).toMatchObject({ transcript: 'buy milk and eggs', transcriptComplete: true, error: null });
     expect(hasActiveInput()).toBe(false);
   });
 
@@ -437,7 +442,8 @@ describe('browser speech', () => {
     await mount(web); await start();
     await act(async () => { recognition().say(0, 'a long pause'); recognition().onend?.(); });
     expect(voice.isRecording).toBe(false);
-    expect(voice.transcript).toBe('a long pause');
+    // The browser gave up on a pause. The person isn't done until they say so.
+    expect(voice).toMatchObject({ transcript: 'a long pause', transcriptComplete: false, error: expect.stringContaining('stopped listening') });
   });
 
   it('publishes nothing when canceled after Stop, even if results arrive late', async () => {

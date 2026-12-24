@@ -16,7 +16,7 @@ This page is generated from the code by `pnpm guide:reference`. Edit the code, n
 | `ri doctor` | Run diagnostic checks |
 | `ri restart` | Restart the Home at the next idle moment |
 | `ri logs` | Show the Home's service log |
-| `ri voice` | Manage speech recognition: optional packaged model or external Docker sidecar |
+| `ri voice` | Manage speech recognition: models on this computer, or an external Docker sidecar |
 | `ri acp` | Connect a configured Ri agent to Buzz over ACP stdio |
 | `ri snapshot` | Write a local, dated snapshot (DB + markdown) to `<app-root>/snapshots/` |
 | `ri commit` | Flush the mirror and git-commit the brain dir (init git if needed) |
@@ -155,7 +155,7 @@ ri logs [options]
 
 ## ri voice
 
-Manage speech recognition: optional packaged model or external Docker sidecar.
+Manage speech recognition: models on this computer, or an external Docker sidecar.
 
 ```sh
 ri voice [options] [command]

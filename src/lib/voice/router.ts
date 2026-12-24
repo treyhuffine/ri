@@ -1,8 +1,8 @@
 import { TRPCError } from '@trpc/server';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { router, viewerProcedure } from '@/lib/trpc/init';
-import { voiceAudioSchema, voiceCancelSchema, voiceFinishSchema, voiceListenSchema, voicePrepareSchema } from './contract';
-import { cancelListening, finishListening, listen, prepareToListen, takeSound } from './listen';
+import { voiceAudioSchema, voiceFinishSchema, voiceListenSchema, voicePrepareSchema } from './contract';
+import { finishListening, listen, prepareToListen, takeSound } from './listen';
 
 /** The speech model is on the owner's computer and theirs to use. A team's voice is the browser's own. */
 const personal = viewerProcedure.use(async ({ next }) => {
@@ -17,5 +17,4 @@ export const voiceRouter = router({
   }),
   audio: personal.input(voiceAudioSchema).mutation(({ input, ctx }) => takeSound(input, ctx.key!.apiKeyId)),
   finish: personal.input(voiceFinishSchema).mutation(({ input, ctx }) => finishListening(input, ctx.key!.apiKeyId)),
-  cancel: personal.input(voiceCancelSchema).mutation(({ input, ctx }) => cancelListening(input, ctx.key!.apiKeyId)),
 });

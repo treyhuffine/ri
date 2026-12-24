@@ -121,7 +121,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
 
   const discard = async () => {
     if (submitting.current) return;
-    voice.cancelRecording(); voice.clearTranscript();
+    voice.cancelRecording(); voice.clearTranscript(); voice.clearError();
     if (await draft.discard()) { setInputError(undefined); setSavedRemotely(false); }
   };
 
@@ -129,7 +129,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
     setSavedRemotely(true); toastCaptured(item);
     try {
       await draft.acknowledge();
-      setSavedRemotely(false); voice.clearTranscript(); setInputError(undefined); onOpenChange(false);
+      setSavedRemotely(false); voice.clearTranscript(); voice.clearError(); setInputError(undefined); onOpenChange(false);
     } catch {
       setInputError('Capture saved to your Stream. Discard this local copy before capturing again.');
     }
@@ -169,7 +169,8 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next) voice.cancelRecording();
+    // Closing ends a recording, but one that was said to be kept is kept until it's text or discarded.
+    if (!next && !voice.failed) voice.cancelRecording();
     onOpenChange(next);
   };
   const hasFiles = (event: React.DragEvent) => Array.from(event.dataTransfer.types).includes('Files');

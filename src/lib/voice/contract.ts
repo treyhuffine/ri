@@ -32,4 +32,3 @@ export const voiceAudioSchema = z.object({
 }).strict();
 /** `samples`: how much was sent, so a recording with a hole in it is never taken as whole. */
 export const voiceFinishSchema = z.object({ recording, samples: z.number().int().min(0).max(MAX_RECORDING_SECONDS * VOICE_SAMPLE_RATE * 2) }).strict();
-export const voiceCancelSchema = z.object({ recording }).strict();

@@ -8,7 +8,7 @@ A person can pick where that happens, and Ri never changes it for them:
 |---|---|---|
 | Parakeet Unified English | The computer running Ri | Yes |
 | Parakeet V3, 25 European languages | The computer running Ri | No, when the recording ends |
-| Their own speech service (`PARAKEET_URL`) | That service | No |
+| Their own speech service (`LOCAL_SPEECH_TO_TEXT_URL`) | That service | No |
 | Groq | Groq, with the person's key | No |
 | The browser's speech recognition | Decided by the browser | No |
 
@@ -24,8 +24,8 @@ to use, so the voice procedures refuse a team (`src/lib/voice/router.ts`).
   Macs were ever given.
 - **English is a second model, not a replacement.** Parakeet Unified English
   is the only one of the two built to stream, and it reads English and
-  nothing else. Someone who chose V3 keeps V3. A Home with no choice uses the
-  one that's downloaded, and Unified English when both are.
+  nothing else. Someone who chose V3 keeps V3, and V3 stays the default. A Home
+  with no choice uses the one that's downloaded, and V3 when both are.
 - **Live text is the engine's own streaming output.** It only ever adds
   words. Ri never transcribes a recording over and over and calls it live, so
   V3, which has no streaming mode, shows its text at the end and says so.

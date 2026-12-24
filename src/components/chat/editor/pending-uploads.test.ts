@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { hasPendingFileChip, type ProseMirrorJSONNode } from './pending-uploads';
+import { fileChipCount, hasPendingFileChip, type ProseMirrorJSONNode } from './pending-uploads';
 
 // A pending chip is the placeholder a file gets the instant it's
 // dropped/pasted — spinner shown, `fileName` still empty, `pending: true`
@@ -80,5 +80,13 @@ describe('hasPendingFileChip', () => {
   it('treats only a strict true as pending (default false is not pending)', () => {
     expect(hasPendingFileChip(doc({ type: 'fileChip', attrs: { pending: false } }))).toBe(false);
     expect(hasPendingFileChip(doc({ type: 'fileChip', attrs: {} }))).toBe(false);
+  });
+});
+
+describe('fileChipCount', () => {
+  it('counts files wherever they are, uploaded or not', () => {
+    expect(fileChipCount(null)).toBe(0);
+    expect(fileChipCount(doc(text('no files')))).toBe(0);
+    expect(fileChipCount({ type: 'doc', content: [doc(resolvedChip(), text('and'), pendingChip()), doc(pendingChip())] })).toBe(3);
   });
 });

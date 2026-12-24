@@ -85,7 +85,7 @@ describe('getting a model', () => {
   it('refuses a download that isn’t the pinned model, and says so', async () => {
     vi.mocked(fetch).mockImplementation(async () => new Response('x'.repeat(LIVE.length)));
     await installed(LIVE);
-    expect(manager.status()).toMatchObject({ phase: 'error', enabled: false, downloading: LIVE, error: expect.stringContaining('checksum') });
+    expect(manager.status()).toMatchObject({ phase: 'not-installed', enabled: false, downloading: LIVE, downloadError: expect.stringContaining('checksum') });
     expect(has(LIVE)).toBe(false);
   });
 
@@ -98,7 +98,7 @@ describe('getting a model', () => {
     })));
     manager.install(LIVE);
     await vi.waitFor(() => expect(manager.status().downloadedBytes).toBe(5));
-    expect((await manager.cancel()).error).toContain('paused');
+    expect((await manager.cancel()).downloadError).toContain('paused');
     await manager.dispose();
     manager = make();
     expect(manager.status().models.find((model) => model.id === LIVE)).toMatchObject({ installed: false, partial: true });
@@ -108,6 +108,19 @@ describe('getting a model', () => {
     });
     await installed(LIVE);
     expect(has(LIVE)).toBe(true);
+  });
+
+  it('goes on with the model that works while another’s download is paused or fails', async () => {
+    await installed(MANY);
+    vi.mocked(fetch).mockResolvedValue(new Response('no', { status: 500 }));
+    await installed(LIVE);
+    expect(manager.status()).toMatchObject({ phase: 'installed', enabled: true, downloading: LIVE, downloadError: expect.stringContaining('500') });
+    expect(manager.status().error).toBeUndefined();
+    await expect(manager.transcribe(wav(second(1)), MANY)).resolves.toBe('word1');
+    // What came of it can be thrown away, and that turns nothing off.
+    const status = await manager.uninstall(LIVE);
+    expect(status).toMatchObject({ enabled: true, models: [{ id: LIVE, installed: false, partial: false }, { id: MANY, installed: true }] });
+    expect(status.downloadError).toBeUndefined();
   });
 
   it('brings back the model that was here when a repair was cut off halfway through the swap', async () => {
@@ -166,7 +179,12 @@ describe('a model from the engine Ri used before', () => {
     vi.mocked(fetch).mockImplementation(serve);
     await installed(MANY);
     expect(fs.existsSync(old())).toBe(false);
-    expect(manager.status()).toMatchObject({ needsNewModel: false, phase: 'installed' });
+    expect(manager.status()).toMatchObject({ needsNewModel: false, oldModel: false, phase: 'installed' });
+  });
+  it('can be removed by someone who doesn’t want a new one', async () => {
+    expect(manager.configure({ enabled: false })).toMatchObject({ oldModel: true, needsNewModel: false });
+    expect(await manager.uninstall()).toMatchObject({ oldModel: false, enabled: false });
+    expect(fs.existsSync(old())).toBe(false);
   });
 });
 
@@ -198,7 +216,7 @@ describe('transcribing', () => {
 
   it('starts nothing for a request that was already cancelled, an empty file, or when it’s off', async () => {
     const cancel = new AbortController(); cancel.abort(new Error('Never mind'));
-    await expect(manager.transcribe(wav(second(1)), LIVE, cancel.signal)).rejects.toThrow('Never mind');
+    await expect(manager.transcribe(wav(second(1)), LIVE, { signal: cancel.signal })).rejects.toThrow('Never mind');
     await expect(manager.transcribe(new Blob([]), LIVE)).rejects.toThrow('between 1 byte');
     manager.configure({ enabled: false });
     await expect(manager.transcribe(wav(second(1)), LIVE)).rejects.toThrow('turned off');
@@ -210,6 +228,11 @@ describe('transcribing', () => {
     fake.behave({ refuse: 'load' });
     await expect(manager.transcribe(wav(second(1)), LIVE)).rejects.toThrow('refused load');
     expect(manager.status()).toMatchObject({ phase: 'error', error: expect.stringContaining('refused load') });
+    // It's this model that has the problem, not the others.
+    fake.behave({ refuse: null });
+    await installed(MANY);
+    expect(manager.status()).toMatchObject({ phase: 'installed', models: [{ id: LIVE, error: expect.stringContaining('refused load') }, { id: MANY }] });
+    expect(manager.status().models[1].error).toBeUndefined();
     fake.behave({ refuse: null });
     expect(manager.configure({ enabled: true })).toMatchObject({ phase: 'installed' });
     await expect(manager.transcribe(wav(second(1)), LIVE)).resolves.toBe('word1');

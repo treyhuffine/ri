@@ -33,7 +33,7 @@ export interface VoiceHome {
 }
 
 /** `models`: which are downloaded, and the file each one is. */
-export async function voiceHome(options: { engineFile?: string; models: Partial<Record<SpeechModelId, string>> }): Promise<VoiceHome> {
+export async function voiceHome(options: { engineFile?: string; stepTimeoutMs?: number; models: Partial<Record<SpeechModelId, string>> }): Promise<VoiceHome> {
   const home = await createTestHome({ prefix: 'ri-voice-path-' });
   const identity = await import('@/lib/home/identity');
   identity.resetHomeIdentityCache();
@@ -47,7 +47,7 @@ export async function voiceHome(options: { engineFile?: string; models: Partial<
   }
   fs.writeFileSync(speechPaths().settings, JSON.stringify({ enabled: true, cloudFallback: false, spellings: [] }));
   const speech = processState('managed-speech', () => new ManagedSpeech(options.engineFile
-    ? { platform: { supported: true, package: 'any' }, hasEngine: () => true, recognizer: { engineFile: options.engineFile } } : {}));
+    ? { platform: { supported: true, package: 'any' }, hasEngine: () => true, recognizer: { engineFile: options.engineFile, stepTimeoutMs: options.stepTimeoutMs } } : {}));
 
   const api = router({
     transport: router({ capabilities: viewerProcedure.query(() => ({ websocket: true })), ping: viewerProcedure.query(() => ({ now: Date.now() })) }),

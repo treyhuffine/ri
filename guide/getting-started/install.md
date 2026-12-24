@@ -35,7 +35,7 @@ On a Mac and on Linux, Ri keeps running after you close the window, and after yo
 
 ### Windows is a preview
 
-On Windows, Ri runs only while the app is open. Closing the window stops your Ri and its agents. Ri doesn't start when you log in, doesn't update itself, and has no local speech. To update, close Ri and run the newer installer. Your tasks, notes and chats stay on the computer.
+On Windows, Ri runs only while the app is open. Closing the window stops your Ri and its agents. Ri doesn't start when you log in and doesn't update itself. To update, close Ri and run the newer installer. Your tasks, notes and chats stay on the computer.
 
 ## On a server
 

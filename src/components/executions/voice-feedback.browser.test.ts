@@ -189,6 +189,96 @@ describe('chat composer', () => {
     } finally { await close(); }
   });
 
+  it('puts in what was said when the browser stops listening by itself, says so, and leaves sending to the person', async () => {
+    const { page, close } = await open({ model: BROWSER });
+    try {
+      await page.getByRole('button', { name: 'Voice input', exact: true }).click();
+      await page.evaluate(() => { window.voiceFixture.say(0, 'so what I think is'); window.voiceFixture.end(); });
+      await expect.poll(() => draft(page)).toBe('so what I think is');
+      const reason = page.getByText('Your browser stopped listening.');
+      await reason.waitFor();
+      await page.waitForTimeout(300);
+      expect(await reason.isVisible()).toBe(true);
+      expect(await sent(page)).toEqual([]);
+      // Once it's sent, there's nothing left to say about it.
+      await page.getByRole('button', { name: 'Send message' }).click();
+      await expect.poll(() => sent(page)).toHaveLength(1);
+      await reason.waitFor({ state: 'detached' });
+    } finally { await close(); }
+  });
+
+  it('auto-sends without taking the keyboard from another field, or raising a phone’s', async () => {
+    const { page, held, close } = await open({ model: PARAKEET });
+    const focused = () => page.evaluate(() => document.activeElement?.matches('.ProseMirror') ? 'the box' : document.activeElement?.getAttribute('aria-label') ?? '');
+    const speak = async (after?: () => Promise<void>) => {
+      const before = held.length;
+      await page.getByRole('button', { name: 'Voice input', exact: true }).click();
+      await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+      await expect.poll(() => held.length).toBe(before + 1);
+      await after?.();
+      await answer(held[before]!, 'all done');
+      await expect.poll(() => sent(page)).toHaveLength(before + 1);
+      await page.waitForTimeout(200);
+    };
+    try {
+      await speak();
+      expect(await focused()).not.toBe('the box');
+      await speak(async () => { await page.getByLabel('Elsewhere').click(); await page.keyboard.type('half a'); });
+      expect(await focused()).toBe('Elsewhere');
+      await page.keyboard.type(' word');
+      expect(await page.getByLabel('Elsewhere').inputValue()).toBe('half a word');
+      // Someone writing in the box goes on writing in it.
+      await speak(async () => { await editor(page).click(); });
+      expect(await focused()).toBe('the box');
+    } finally { await close(); }
+  });
+
+  /** Pastes a photo whose upload the test holds, then says something that's sent when it stops. */
+  async function speakOverUpload(page: Page, held: Route[]) {
+    const uploads: Route[] = [];
+    await page.route('**/api/attachments', (route) => { uploads.push(route); });
+    await editor(page).evaluate((box) => {
+      const data = new DataTransfer();
+      data.items.add(new File(['photo'], 'receipt.png', { type: 'image/png' }));
+      box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+    });
+    await expect.poll(() => uploads.length).toBe(1);
+    await page.getByRole('button', { name: 'Voice input', exact: true }).click();
+    await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+    await expect.poll(() => held.length).toBe(1);
+    await answer(held[0]!, 'file this receipt');
+    await expect.poll(() => draft(page)).toContain('file this receipt');
+    await page.waitForTimeout(300);
+    expect(await sent(page)).toEqual([]);
+    return uploads[0]!;
+  }
+  const uploaded = (route: Route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ fileName: '0190.png', originalName: 'receipt.png', mimeType: 'image/png', size: 5, uploadedAt: '2026-01-01T00:00:00Z' }) });
+
+  it('waits for a photo that’s still on its way up, then auto-sends both together, once', async () => {
+    const { page, held, close } = await open({ model: PARAKEET });
+    try {
+      await uploaded(await speakOverUpload(page, held));
+      await expect.poll(() => sent(page)).toEqual([{ text: expect.stringContaining('file this receipt'), viaVoice: true }]);
+      expect((await sent(page))[0]!.text).toContain('[[file:0190.png]]');
+      await page.waitForTimeout(300);
+      expect(await sent(page)).toHaveLength(1);
+    } finally { await close(); }
+  });
+
+  it('leaves sending to the person when the photo fails, or when they go on writing', async () => {
+    for (const goOn of [false, true]) {
+      const { page, held, close } = await open({ model: PARAKEET });
+      try {
+        const upload = await speakOverUpload(page, held);
+        if (goOn) { await editor(page).press('End'); await page.keyboard.type(' please'); await uploaded(upload); }
+        else await upload.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"no"}' });
+        await page.waitForTimeout(700);
+        expect(await sent(page)).toEqual([]);
+        expect(await draft(page)).toContain('file this receipt');
+      } finally { await close(); }
+    }
+  });
+
   for (const width of [360, 390]) {
     it(`keeps the voice controls on one row of 40px targets, recording and transcribing (${width}px)`, async () => {
       const { page, close } = await open({ model: BROWSER, width });
@@ -301,6 +391,26 @@ describe('Quick Capture', () => {
       await expect.poll(() => held.length).toBe(2);
       await answer(held[1]!, 'pick up the dry cleaning');
       await expect.poll(() => text(page).inputValue()).toBe('Note to self pick up the dry cleaning');
+    } finally { await close(); }
+  });
+
+  it('still has a recording it said was kept after it’s closed and opened again', async () => {
+    const { page, held, close } = await open({ surface: 'capture', model: PARAKEET });
+    try {
+      await ready(page);
+      await page.getByRole('button', { name: 'Voice capture' }).click();
+      await panel(page).getByRole('button', { name: 'Stop', exact: true }).click();
+      await expect.poll(() => held.length).toBe(1);
+      await held[0]!.fulfill({ status: 503, contentType: 'application/json', body: '{"error":"Speech recognition is busy."}' });
+      const failed = page.locator('[data-voice-failed]');
+      await failed.waitFor();
+      await page.keyboard.press('Escape');
+      await failed.waitFor({ state: 'detached' });
+      await page.getByRole('button', { name: 'Open capture' }).click();
+      await failed.getByRole('button', { name: 'Try again' }).click();
+      await expect.poll(() => held.length).toBe(2);
+      await answer(held[1]!, 'the gate code is on the fridge');
+      await expect.poll(() => text(page).inputValue()).toBe('the gate code is on the fridge');
     } finally { await close(); }
   });
 });
