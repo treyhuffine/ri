@@ -148,8 +148,7 @@ export function CalendarModal() {
         <DialogOverlay className="z-40" />
         <DialogPrimitive.Content placement="custom" padding="none" data-slot="dialog-content" data-kind="calendar"
           className={cn(
-            'fixed inset-x-2 top-2 bottom-2 z-40 flex flex-col overflow-hidden outline-none',
-            'md:inset-x-4 md:top-12 md:bottom-4',
+            'ri-dialog-window flex flex-col overflow-hidden outline-none',
             'duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
           )}
           onOpenAutoFocus={(e) => {

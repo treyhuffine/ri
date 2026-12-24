@@ -1,5 +1,12 @@
 html:root .ri-launch-frame:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 
+/* Room for the home indicator, and none once a keyboard covers it: the drawer
+   already ends at the keyboard. */
+.ri-launch-dialog,
+.ri-launch-picker {
+  --launcher-safe-bottom: max(0px, env(safe-area-inset-bottom, 0px) - (100dvh - var(--launcher-viewport-bottom, 100dvh)));
+}
+
 .ri-launch-frame {
   max-height: min(84vh, calc(var(--launcher-viewport-bottom, 100dvh) - 8vh - 0.75rem));
 }
@@ -35,7 +42,7 @@ html:root .ri-launch-frame:focus-visible { outline: 2px solid var(--ring); outli
   max-width: 42rem;
   margin-inline: auto;
   overflow: hidden;
-  padding-bottom: env(safe-area-inset-bottom);
+  padding-bottom: var(--launcher-safe-bottom);
 }
 
 .ri-launch-picker-body {

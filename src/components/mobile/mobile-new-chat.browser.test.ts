@@ -10,6 +10,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { BrowserContext, Page, Route } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
 import { testTimeouts } from '@/test/fixtures/browser-timeouts';
+import { IPHONE_UPRIGHT, setSafeArea } from '@/test/fixtures/safe-area';
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 
@@ -225,6 +226,22 @@ it.each([
     expect(await editor(page).innerText()).toBe('Keep my draft');
   } finally { await context.close(); }
 }, 60_000);
+
+it('keeps Start above the home indicator, and spends no room on it above the keyboard', async () => {
+  const { context, page } = await phone(402, 812);
+  try {
+    await setSafeArea(page, IPHONE_UPRIGHT);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as unknown as { openLauncher: (seed: { workspaceId: null }) => void }).openLauncher({ workspaceId: null }));
+    await page.getByRole('button', { name: /^Start/ }).waitFor();
+    await expect.poll(() => bottomOf(page, /^Start/)).toBe(812 - 34);
+    // The keyboard covers the indicator, so the row sits its usual 8px above the keys.
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(300));
+    await expect.poll(() => bottomOf(page, /^Start/)).toBe(812 - 300 - 8);
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(0));
+    await expect.poll(() => bottomOf(page, /^Start/)).toBe(812 - 34);
+  } finally { await context.close(); }
+});
 
 it('uses the CSS width breakpoint with a mouse and preserves desktop typing rules', async () => {
   const context = await fixture.browser.newContext({ viewport: { width: 767, height: 844 } });
