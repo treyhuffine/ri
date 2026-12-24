@@ -6,20 +6,21 @@ The person and an agent see the same page. The person watches, signs in or makes
 
 Two kinds of browser, and one screen for both.
 
-- **On the Home:** Chromium with a persistent profile per agent and one for the person, headless unless asked otherwise. The view gets pictures of the page and sends clicks and keys back. A phone never holds a site's cookies, and the browser's debugging port never leaves the Home. An agent's browser is always this kind, on every device, because it has to go on when a laptop sleeps.
-- **In the desktop app:** the person's own browser is real pages in the window (see "Pages in the desktop app"). It has sound, video, files and typing at full speed because nothing travels. Its sign-ins are the same ones (see "One set of sign-ins").
+- **On the Home:** one Chromium for the person and their agents, each with their own tabs, headless unless asked otherwise (see "One browser for everyone"). The view gets pictures of the page and sends clicks and keys back. A phone never holds a site's cookies, and the browser's debugging port never leaves the Home. An agent's browser is always this kind, on every device, because it has to go on when a laptop sleeps.
+- **In the desktop app:** the person's own browser is real pages in the window (see "Pages in the desktop app"). It has sound, video, files and typing at full speed because nothing travels. Its sign-ins are kept the same as the Home's when both are on one computer (see "Sign-ins in the desktop app").
 
 In the desktop app the switcher lists "Your browser" (this computer), "Main chat" (the Home's `agent` profile, where the main chat browses signed in as the person) and each agent. Everywhere else "Your browser" is that Home profile, since there's no other.
 
 | Part | File |
 | --- | --- |
 | Whose browser is whose | `src/lib/browser/profiles.ts`, `agent-profile.ts` |
+| What's open, and whose tabs are whose | `runtime.ts`, `tab-owners.ts` |
 | Who has the page | `control.ts` |
 | Asking the person in, and telling the agent it's back | `hand-back.ts`, `request-events.ts`, `src/lib/sessions/wake.ts` |
 | Pictures, input, tabs, sizes | `viewer-service.ts`, `viewer-page.ts`, `viewer-keys.ts`, `viewer-icon.ts` |
 | Wire format and procedures | `viewer-contract.ts`, `viewer-router.ts` |
 | Files, downloads and sound over the wire | `uploads.ts`, `downloads.ts`, `sound.ts` |
-| Shared sign-ins | `sign-ins/`, `src/app/api/browser/sign-ins/route.ts`, `desktop/browser-sign-ins.ts` |
+| Sign-ins shared with the desktop app | `sign-ins/`, `src/app/api/browser/sign-ins/route.ts`, `desktop/browser-sign-ins.ts` |
 | Pages in the desktop app | `desktop/browser-pane.ts`, `src/lib/client/desktop-browser.ts` |
 | Links from other apps | `desktop/outside-links.ts`, `desktop/default-browser.ts` |
 | The screen | `src/components/browser/`, `src/hooks/use-browser-view.ts`, `src/hooks/use-native-browser.ts` |
@@ -27,9 +28,37 @@ In the desktop app the switcher lists "Your browser" (this computer), "Main chat
 
 ## Whose browser
 
-An agent's chats and its main chat share one profile, `ws-<workspace id>`. The Home's main chat uses the default profile, which is the person's. `agentBrowserProfile` is the only place that name is made, so the view beside an agent always opens the browser that agent uses. The MCP route binds a chat to it, and `ri agent browser_*` from a chat's shell defaults to it (`chatBrowserProfile`). A chat can still name another profile there when the person asks for it, and the request says which one. Its card switches the Browser beside the chat to it (`show-browser.ts`). The person can switch between them in the view.
+An agent's chats and its main chat share one profile, `ws-<workspace id>`. The Home's main chat uses the default profile, which is the person's. `agentBrowserProfile` is the only place that name is made, so the view beside an agent always opens the tabs that agent uses. The MCP route binds a chat to it, and `ri agent browser_*` from a chat's shell defaults to it (`chatBrowserProfile`). A chat can still name another profile there when the person asks for it, and the request says which one. Its card switches the Browser beside the chat to it (`show-browser.ts`). The person can switch between them in the view.
 
 A team has no Browser. A browser holds one person's sign-ins.
+
+## One browser for everyone
+
+A person signs in to a site once, and every agent is signed in. That's what people expect of a browser, and asking again for each agent bought little: agents run on the Home as the person, so separate sign-ins were never a lock. The cost is that a page that tricks an agent can act on any site the person is signed in to. The way to keep agents off a site is not to sign in to it here.
+
+So there's one browser, with one set of cookies, and nothing to copy. A profile is whose tabs, and `browserOf` in `profiles.ts` says which browser they're open in:
+
+- **The person's.** Their own tabs, the main chat's, every agent's, and a chat's with no agent.
+- **A separate one.** For an agent whose **Its own sign-ins** is on (`workspaces.own_sign_ins`), because it needs a different account. It has its own folder, so turning the switch off and on again finds the account it had. Only the person can change it, not an agent. Its tabs in the browser it leaves are closed, and are there again if it comes back.
+- **A separate one** for any profile an agent names itself (`ri agent browser_open` with a `profile`), to be someone else for a while, such as testing a sign-up.
+
+Groups of agents, such as work and personal, would be one more answer from `browserOf`, not another way of sharing.
+
+**The card says so.** A request to sign in ends with "This signs in all your agents". It's the one moment the person might want a different account, so it's the one place it's said. The view carries it as `everywhere`.
+
+**Everyone is on their own.** A `BrowserSession` is one profile's: its tabs, the one it's on, its downloads, and who has the page. An agent never sees another's tabs, taking over stops only the agent it's done to, and agents work at the same time. Several of them share an `OpenBrowser`, the one connection to Chromium.
+
+**Whose a new tab is.** The page that opened it says so, and whoever has that page gets it. Ri knows the ones it opens by their id. A tab opened with ⌘ or Ctrl held down has no opener, so that goes to the view the click was made in. Anything else is the person's.
+
+**A window per tab.** Every tab Ri opens is in a window of its own. Only the tab in front of its window runs at full speed. A Mac gives the ones behind it so little that on a busy computer they ran 25 times slower, which is just when several agents are at work. The browser has no window on screen unless someone at the computer asks for one (`ri browser open`, or `headless=false`). Then new tabs open behind what they're doing.
+
+**Coming back.** `ri-tabs.json` in the browser's folder notes who has which tabs. When Ri starts again and the browser never stopped, they're matched by id, keep their order and nothing reloads. When the browser itself starts again, Chromium brings back its own tabs with their history. Ri closes everyone else's before it stops the browser, so those are all the person's, whatever address they come back at. After a crash they're matched by address instead. The person keeps theirs, up to the last 30. An agent's are closed, and opened by address when it next browses, so a browser that starts for one agent doesn't open everyone's pages. An address that signs out is never opened again, since that would do it for everyone. A tab whose site is off keeps the address it was sent to, so it works once the site is back.
+
+**When nobody browses.** An agent's tabs are put away after the idle time in Settings, while others go on. The browser closes when nobody has used it for that long.
+
+One Chromium also costs less. Eight pages took 1.7 GB in one and 4.9 GB in eight. The price is that a crash takes everyone's tabs at once, and they come back the same way.
+
+**Before this.** Until December 2026 each agent had a separate browser. Those folders are still there, and the switch opens them. One that's still running when Ri updates is closed as soon as the shared browser opens. Nothing is moved over: an agent that was signed in somewhere the person isn't asks once. For a short while sign-ins were copied between those browsers instead. It took rules for who wins, for agents with older accounts and for telling a visitor from a sign-in, all to act like one browser. Don't bring that back.
 
 ## Who has the page
 
@@ -46,7 +75,7 @@ A request lives in memory and its card in the transcript, so opening the card af
 
 Closing the browser isn't taking it over. A step that was running is told it was closed, and its chat isn't left waiting for a hand back.
 
-Closing can take a few seconds, since the browser saves its tabs first. Whoever wants it meanwhile waits until it's gone and then gets a new one, with those tabs. Whoever was still opening it when it was closed is told so, and nothing starts again behind the person's back. Opening and closing one browser therefore never overlap (`getSession` and `stopBrowser` in `runtime.ts`).
+Closing can take a few seconds, since the browser saves its tabs first. Whoever wants it meanwhile waits until it's gone and then gets a new one, with those tabs. Whoever was still opening it when it was closed is told so, and nothing starts again behind the person's back. Opening and closing one browser therefore never overlap (`getSession` and `stopBrowser` in `runtime.ts`). While others use the browser, closing means one profile's tabs. `ri browser stop` closes all of it.
 
 ## Whose tab
 
@@ -117,11 +146,11 @@ A page on the Home can't see the person's device, so these three are carried for
 
 A Home older than the app, or an app older than the Home, has the pictures. `hasNativeBrowser` asks the bridge, never the version.
 
-## One set of sign-ins
+## Sign-ins in the desktop app
 
-A person signs in to a site once, wherever they are. With a browser of their own on a laptop and one on the Home, that has to be made true.
+The app's own browser is a different one, in Electron, so its sign-ins are the only ones that are copied. On the Home's own computer the two are kept the same.
 
-The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its owner only, under `.config`, which backups leave out). Every browser that shares it is a replica: the person's Chromium on the Home, each desktop app, and an agent's browser for the sites it was lent. They all run the same code (`sign-ins/replica.ts`): say what changed since last time, hear what others changed. The record is on disk before the Home says it has a change, because the laptop forgets it then. A laptop keeps only hashes of what it already told the Home, not the values.
+The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its owner only, under `.config`, which backups leave out). It isn't encrypted. The Home's browser and the app's are replicas of it. Both run the same code (`sign-ins/replica.ts`): say what changed since last time, hear what the other changed. The record is on disk before the Home says it has a change, because the app forgets it then. The app keeps only hashes of what it already told the Home, not the values.
 
 **What's shared:** cookies, `localStorage` items that look like a sign-in, and Firebase's keys in IndexedDB. **What isn't:** cookies that belong to a bot check or to analytics, which are tied to one browser and would get the other one blocked; Ri's own, on any address; and sites on this computer or a private network, by address or by a name like `nas` or `wiki.internal`.
 
@@ -129,19 +158,26 @@ The Home keeps the record (`<profile dir>/ri-sign-ins.json`, readable by its own
 
 **Before a page loads.** That same habit would sign people out everywhere: an app that just opened has lost the cookies that end with it, and the first page it asked for would come back with a stranger's. So the desktop app makes no page until it has heard from the Home once, for five seconds at most. The Home's browser reopens its own tabs before anyone can stop it, so tabs on a site where they signed in or out elsewhere since are stopped and fetched again. Signing out is a change like any other, so it signs them out everywhere, as it does with one browser. Cookies that end with the browser come back from the record after a restart, as they do in a browser that restores its tabs.
 
-**How they travel.** `GET /api/browser/sign-ins` is a stream that says only that something changed. `POST` is the exchange, and carries where they've been as well, so the address field offers the same pages everywhere. Only a person's own device key gets in: not a cookie, a chat's credential, another computer's key, an AI client's or anyone in a team. On the laptop only the app's main process calls it, so no page ever holds them, Ri's included.
+**How they travel.** `GET /api/browser/sign-ins` is a stream that says only that something changed. `POST` is the exchange, and carries where they've been as well, so the address field offers the same pages everywhere. Only a person's own device key gets in: not a cookie, a chat's credential, another computer's key, an AI client's or anyone in a team. In the app only its main process calls it, so no page ever holds them, Ri's included.
 
 **Reading a site's storage** means being on that site. One hidden page per browser does it, with every request answered empty, so the site never sees a visit and none of its code runs.
 
-**How often.** The desktop app says so a second and a half after a change, and once more before it quits, for three seconds at most, with what it already knows first, so signing out and quitting right away still signs them out everywhere. The Home looks every 5 seconds while a desktop is listening or an agent shares, else once a minute.
-
-### Use my sign-in
-
-An agent that asks for a sign-in usually asks for one the person already has. If they do, the card and the notice over the page offer it: **Use my northwind.com sign-in**. The site is on the button because it's the whole of it, which can be more than the page the agent asked about. The agent's browser gets that one site, the page loads again and the chat carries on. It's lent, not copied: it stays current, and **Stop using my sign-in here** under More takes it back. While it's lent it's one sign-in, so the agent is told not to sign out there. An agent's browser never gets one without that press. A chat can still name the person's browser itself, as before (see "Whose browser"): it's told to only when they ask, and the audit log says when it did. That's trust, not a lock.
+**How often.** The desktop app says so a second and a half after a change, and once more before it quits, for three seconds at most, with what it already knows first, so signing out and quitting right away still signs them out everywhere. The Home looks every 5 seconds while the app is there, else once a minute.
 
 ### What can still ask again
 
-A few sites tie a session to a device, a browser or an address, and may want a sign-in on each. An old Chromium without hidden targets shares only cookies.
+Between the app and the Home, a few sites tie a session to a device, a browser or an address, and may want a sign-in on each. A site that replaces its session on every request can end it when two browsers use it in the same second, and then it asks once more. An old Chromium without hidden targets shares only cookies. Agents in one browser have none of this.
+
+### Later: more than one computer
+
+Sign-ins stay on the computer they were made on. The desktop app shares them with a Home on that computer only (`here` in `desktop/browser-sign-ins.ts`). With a Home elsewhere it sends the pages they visited and nothing else.
+
+The machinery works across computers, so this is a choice and not a limit. With a laptop and a Home elsewhere, agents run on the Home, so signing in on the laptop doesn't sign them in. The person signs in once more in the Home's browser, from any device. Sharing would save that second sign-in. Before turning it on:
+
+- Ask once on that computer, in plain words, and let them change it in **Settings**. Off until they say yes.
+- Encrypt the record on the Home, since it would hold everything they're signed in to on the laptop.
+- Try it with real accounts. Some sites end a session that shows up in two places, and that would sign them out on their laptop.
+- Find out whether anyone misses it. The second sign-in may be rare enough not to matter.
 
 ## The notice
 
@@ -170,7 +206,7 @@ No name or value of a shared sign-in is written anywhere but the record.
 
 `viewer-service.browser.test.ts` runs the service against a real Chromium and the pages that break one: boxes, pages that never finish, pages that stop answering, crashes. `browser-view.browser.test.ts` runs the real screen in one browser showing another, through the real socket with a network's delay on it, at desktop and phone size. `browser-actions.browser.test.ts` covers agents and the person taking turns. They need a Chromium (`src/test/fixtures/test-chromium.ts`).
 
-The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium. `sign-ins/sign-ins.test.ts` covers who wins, and `sign-ins/lend.integration.test.ts` a sign-in that's lent and taken back.
+The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium. `sign-ins/sign-ins.test.ts` covers who wins. `shared-browser.browser.test.ts` has the person and several agents in one real browser: signed in together, working at once, crashing, going idle, and one of them moving to its own.
 
 ## What it can't do
 

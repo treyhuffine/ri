@@ -106,7 +106,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     const opened = await result('browser_open', { reason: 'Sign in to Northwind' });
     expect(opened).toMatchObject({ asked: true, url: `${site.origin}/login`, next: expect.stringContaining('End your turn') });
     const card = listRecentChatEvents(chat)[0];
-    expect(browserRequestView(card.raw)).toEqual({ profile, workspaceId: profile.slice(3), reason: 'Sign in to Northwind', site: new URL(site.origin).host, tabId: screen.state!.activeTabId });
+    expect(browserRequestView(card.raw)).toEqual({ profile, workspaceId: profile.slice(3), reason: 'Sign in to Northwind', site: new URL(site.origin).host, tabId: screen.state!.activeTabId, everywhere: true });
     await screen.until('the request', view => view.state!.control.state === 'asked');
     expect(screen.state!.control).toMatchObject({ name: 'Planning', reason: 'Sign in to Northwind' });
     expect(await screen.click(100, 44)).toBe(true);
@@ -246,6 +246,14 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     await screen.until('asked on another page', view => view.tab?.title === 'Still' && view.state!.control.state === 'asked');
     await runBrowserCommand(screen.id, screen.key, { kind: 'take-over' });
     await screen.until('the page it asked about again', view => view.state!.activeTabId === asked && view.state!.control.state === 'person');
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
+    // Closed since, or in a browser it never was in: its site is the way in.
+    later(60_000);
+    for (const { id } of screen.state!.tabs) await runBrowserCommand(screen.id, screen.key, { kind: 'close-tab', tabId: id });
+    await screen.until('nothing open', view => view.state!.tabs.length === 1 && view.state!.tabs[0].blank);
+    await openBrowserRequest(card.id);
+    await screen.until('its site', view => view.tab?.url === `${site.origin}/`);
+    expect(screen.state!.tabs).toHaveLength(1);
     await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
     await expect(openBrowserRequest('gone')).rejects.toThrow('That request is gone.');
   });

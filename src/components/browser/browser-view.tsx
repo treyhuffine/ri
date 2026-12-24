@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Ban, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Keyboard, KeyRound, Layers, Loader2, Minus, Plus, RotateCw, Trash2, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Keyboard, Layers, Loader2, Minus, Plus, RotateCw, Trash2, Volume2, VolumeX, X } from 'lucide-react';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { ActionPrimitive } from '@/components/ui/button';
 import { Button } from '@/components/system/button';
@@ -157,7 +157,6 @@ function BrowserFrame({ view, target, pick, touch, zoom, setZoom, nudge, spaceRe
   const { data: onHome = [] } = useQuery(trpc.browserView.browsers.queryOptions());
   const browsers = useMemo(() => browserChoices(onHome), [onHome]);
   const name = browsers.find(({ profile }) => profile === state?.profile)?.name ?? state?.name ?? '';
-  const mine = state?.profile === HERE || onHome.some(({ profile, mine }) => mine && profile === state?.profile);
   const tab = state?.tabs.find(tab => tab.id === state.activeTabId);
   const blank = !!tab?.blank;
   const run = useCallback((command: BrowserViewCommand) => void view.run(command), [view]);
@@ -176,7 +175,7 @@ function BrowserFrame({ view, target, pick, touch, zoom, setZoom, nudge, spaceRe
       {!phone && <Toolbar {...browser} wide={(frame?.width ?? 0) >= WIDE} touch={touch} />}
       <div ref={spaceRef} className="relative flex min-h-0 flex-1">
         {children({ blank, edit: () => setEditing(true), children: <>
-          {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={name} mine={mine} />}
+          {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={name} shared={!!state?.sharesSignIns} />}
           <PageCover view={view} />
           {!beside && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
         </> })}
@@ -250,7 +249,7 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
   );
 }
 
-function MoreItems({ view, run, zoom, setZoom, paste, stopAllowing }: BrowserControls) {
+function MoreItems({ view, zoom, setZoom, paste, stopAllowing }: BrowserControls) {
   const client = useQueryClient();
   const at = ZOOMS.indexOf(zoom);
   return (
@@ -263,7 +262,6 @@ function MoreItems({ view, run, zoom, setZoom, paste, stopAllowing }: BrowserCon
       </div>
       <DropdownMenuSeparator />
       {paste && <MenuAction kind="menu" leading={<ClipboardPaste size={14} />} label="Paste into the page" disabled={!view.state} onSelect={paste} />}
-      {view.state?.lent && <MenuAction kind="menu" leading={<KeyRound size={14} />} label="Stop using my sign-in here" onSelect={() => { run({ kind: 'take-back-sign-in' }); toast.success(`${view.state!.name} is signed out here. You aren't.`); }} />}
       {stopAllowing && <MenuAction kind="menu" leading={<Ban size={14} />} label={`Stop allowing the ${stopAllowing.what}`} onSelect={stopAllowing.run} />}
       <MenuAction kind="menu" leading={<Trash2 size={14} />} label="Clear browsing history" disabled={!view.state}
         onSelect={() => void view.run({ kind: 'clear-history' }).then(cleared => {
@@ -345,7 +343,7 @@ function PhoneBar(browser: BrowserControls) {
 // ── In place of a page ──────────────────────────────────────────────────────
 
 /** A new tab: where they've been lately, one click away. */
-function StartPage({ target, name, mine, onGo }: { target: BrowserViewTarget; name: string; mine: boolean; onGo: (address: string) => void }) {
+function StartPage({ target, name, shared, onGo }: { target: BrowserViewTarget; name: string; shared: boolean; onGo: (address: string) => void }) {
   const { data } = useQuery(trpc.browserView.history.queryOptions({ ...target, limit: 60 }, { staleTime: 0 }));
   const seen = new Set<string>();
   const sites = (data ?? []).filter(page => {
@@ -366,7 +364,7 @@ function StartPage({ target, name, mine, onGo }: { target: BrowserViewTarget; na
               </ActionPrimitive>
             ))}
           </>
-        ) : <p className="px-2.5 text-sm text-pretty text-muted-foreground">Sites you sign in to here stay signed in, on every device you open Ri on.{mine && ' Your main chat can use them too.'}</p>}
+        ) : <p className="px-2.5 text-sm text-pretty text-muted-foreground">{shared ? 'Sign in to a site once, and all your agents are signed in.' : 'Sites you sign in to here stay signed in.'}</p>}
       </div>
     </div>
   );

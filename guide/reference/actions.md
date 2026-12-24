@@ -131,7 +131,7 @@ Changes data.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `profile` | string | no | Signed-in browser identity. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
+| `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
 | `kind` | "click" or "type" or "press" or "hover" or "select" or "scroll" or "wait" or "upload" or "evaluate" or "back" or "forward" or "reload" | yes |   |
 | `ref` | string | no |   |
 | `text` | string | no |   |
@@ -160,7 +160,7 @@ Changes data.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `profile` | string | no | Signed-in browser identity. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
+| `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
 | `steps` | list of object | yes |   |
 | `idempotency_key` | string | no |   |
 
@@ -170,13 +170,13 @@ ri agent browser_batch [--param value]
 
 ## browser_close
 
-Stop the agent browser and every tab in the profile. The kill switch, not routine cleanup after browsing. Connecting to an open browser or opening another tab does not require this tool. Idempotent: closing when nothing is open is a no-op. profile selects which one to close (default: this chat's own, or "agent" from a terminal).
+Close every tab in the profile, and the browser with them unless others are using it. The kill switch, not routine cleanup after browsing. The tabs open again next time. Connecting to an open browser or opening another tab does not require this tool. Idempotent: closing when nothing is open is a no-op. profile selects which one to close (default: this chat's own, or "agent" from a terminal).
 
 Changes data.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `profile` | string | no | Signed-in browser identity. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
+| `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
 
 ```sh
 ri agent browser_close [--param value]
@@ -184,7 +184,7 @@ ri agent browser_close [--param value]
 
 ## browser_import_cookies
 
-macOS only, trusted local callers only. Copy a domain's cookies from your everyday Chrome or Brave into an agent profile, so it is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the browser to copy into) to this chat's own, or "agent" from a terminal.
+macOS only, trusted local callers only. Copy a domain's cookies from your everyday Chrome or Brave into a profile's browser, so everyone who uses that browser is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the browser to copy into) to this chat's own, or "agent" from a terminal.
 
 Changes data.
 
@@ -193,7 +193,7 @@ Changes data.
 | `domain` | string | yes |   |
 | `source` | "chrome" or "brave" | no |   |
 | `chrome_profile` | string | no |   |
-| `profile` | string | no | Signed-in browser identity. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
+| `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
 
 ```sh
 ri agent browser_import_cookies [--param value]
@@ -201,7 +201,7 @@ ri agent browser_import_cookies [--param value]
 
 ## browser_open
 
-Bring the person into the browser. Pass reason when you need them to do something there themselves, such as signing in with credentials you don't have, entering a code, or passing a check you couldn't: say it in a few plain words that start with a verb ("Sign in to Northwind"). They get a card in this chat that opens the same page you are on, from any of their devices. Then end your turn. You get a message when they hand the page back, and the sign-in is saved in this profile. If credentials for that site and account are available, sign in with browser_act instead, without asking for separate login permission. Login-form testing also uses browser_act. Without a reason this only connects to the browser, or opens it in a window on this computer (headless=false reopens a hidden one in a window, with its tabs). For ordinary browsing use browser_read or browser_tabs directly, which also connect automatically. profile selects which identity to open (default: this chat's own, or "agent" from a terminal).
+Bring the person into the browser. Pass reason when you need them to do something there themselves, such as signing in with credentials you don't have, entering a code, or passing a check you couldn't: say it in a few plain words that start with a verb ("Sign in to Northwind"). They get a card in this chat that opens the same page you are on, from any of their devices. Then end your turn. You get a message when they hand the page back, and the sign-in is saved in this profile. If credentials for that site and account are available, sign in with browser_act instead, without asking for separate login permission. Login-form testing also uses browser_act. Without a reason this only connects to the browser. headless=false opens it in a window on the person's computer, with its tabs, which only someone sitting there can use. For ordinary browsing use browser_read or browser_tabs directly, which also connect automatically. profile selects which identity to open (default: this chat's own, or "agent" from a terminal).
 
 Changes data.
 
@@ -209,7 +209,7 @@ Changes data.
 | --- | --- | --- | --- |
 | `url` | string | no |   |
 | `reason` | string | no |   |
-| `profile` | string | no | Signed-in browser identity. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
+| `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
 | `headless` | boolean | no |   |
 
 ```sh
@@ -218,7 +218,7 @@ ri agent browser_open <url> [--param value]
 
 ## browser_profiles
 
-List the agent browser profiles. Each profile is a separate logged-in identity with its own cookie jar. The default is this chat's own, or "agent" from a terminal. Pass `profile=<name>` to any browser action to use a different one, and open a new one with browser_open `profile=<name>` to log into it. "agent" is the person's own browser, signed in as them everywhere they are, so use it from an agent's chat only when they ask you to. For one of their sign-ins, call browser_open with a reason: they can sign in there, or let your browser use theirs.
+List the browser profiles. A profile has its own tabs, and nobody else's calls touch them. The default is this chat's own, or "agent" from a terminal. The person's profile ("agent") and their agents' are open in one browser, so they're signed in to the same sites (shares_sign_ins). An agent they gave sign-ins of its own has a separate browser. Pass `profile=<name>` to any browser action to use a different one: a name of your own opens a separate browser that starts signed out. "agent" has the person's own tabs, so use it from an agent's chat only when they ask you to.
 
 Reads only.
 
@@ -235,7 +235,7 @@ Reads only.
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `url` | string | no |   |
-| `profile` | string | no | Signed-in browser identity. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
+| `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
 | `mode` | "snapshot" or "text" or "screenshot" or "pdf" | no |   |
 | `selector` | string | no |   |
 | `max_chars` | integer | no |   |
@@ -254,7 +254,7 @@ Reads only.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `profile` | string | no | Signed-in browser identity. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
+| `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
 | `audit_limit` | integer | no |   |
 
 ```sh
@@ -269,7 +269,7 @@ Changes data.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
-| `profile` | string | no | Signed-in browser identity. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
+| `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
 | `action` | "list" or "select" or "close" or "new" | no |   |
 | `index` | integer | no |   |
 | `url` | string | no |   |

@@ -713,7 +713,7 @@ ri browser open|login [options] [url]
 
 ### ri browser profiles
 
-List the profiles (logged-in identities) the agent can use.
+List the profiles, and which share your sign-ins.
 
 ```sh
 ri browser profiles [options]

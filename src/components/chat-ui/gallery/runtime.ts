@@ -199,12 +199,6 @@ export class GalleryRuntime {
       return { resolved: ids, missing: [] };
     }
     if (path === 'integrations.statusGet') return { providers: [{ id: 'google', displayName: 'Google', configured: true, method: 'oauth2' }], connections: [], toolkits: [], redirectUri: 'https://example.com/callback' };
-    if (path === 'browserView.lendable') return { site: this.state === 'signed-in' ? 'northwind.example' : null };
-    if (path === 'browserView.lend') {
-      this.events.push(browserHandedBack('lent'));
-      this.changed('Example sign-in used. No site was visited');
-      return { profile: 'gallery', name: 'Planning', workspaceId: RECORD_ID };
-    }
     if (path === 'browserView.openRequest') return { profile: 'gallery', name: 'Planning', workspaceId: RECORD_ID };
     if (path === 'integrations.requestsEventIdPost') {
       const outcome = body.action === 'decline' ? 'declined' : 'allowed';

@@ -1,0 +1,1 @@
+ALTER TABLE `workspaces` ADD `own_sign_ins` integer;

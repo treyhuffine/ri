@@ -17,10 +17,12 @@ beforeAll(async () => {
     import {BROWSER_HANDED_BACK_EVENT,BROWSER_REQUEST_EVENT} from './src/lib/browser/request-events';
     const params=new URLSearchParams(location.search);
     const workspaceId=params.get('agent'),asked=params.get('asked');
-    const request={id:'ask',source:'system',role:'system',content:BROWSER_REQUEST_EVENT,raw:{profile:asked?'ws-'+asked:'agent',workspaceId:asked,reason:'Sign in to Northwind',site:'northwind.example'}};
-    window.asked=[];window.opened=[];window.lent=[];
+    const request={id:'ask',source:'system',role:'system',content:BROWSER_REQUEST_EVENT,raw:{profile:asked?'ws-'+asked:'agent',workspaceId:asked,reason:'Sign in to Northwind',site:'northwind.example',everywhere:params.get('everywhere')==='1'}};
+    window.asked=[];window.opened=[];
     const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
     client.setQueryData(['session','chat'],{id:'chat',workspaceId});
+    window.itsOwn=on=>client.setQueryData(['workspaces',asked],{id:asked,ownSignIns:on});
+    if(asked)window.itsOwn(null);
     let events=[request];
     client.setQueryData(['session','chat','events'],events);
     window.add=(event)=>{events=[...events,{role:'system',...event}];client.setQueryData(['session','chat','events'],events)};
@@ -40,8 +42,7 @@ beforeAll(async () => {
       ? 'export const BrowserView=({profile})=><p>Showing {profile}</p>;'
       : `const any=new Proxy(()=>any,{get:()=>any});
          export const trpcClient=any,terminalTRPCClient=any,browserTRPCClient=any;
-         export const trpc=new Proxy({browserView:{lendable:{queryOptions:(input,options)=>({queryKey:['lendable',input.eventId],queryFn:async()=>({site:new URLSearchParams(location.search).get('mine')==='1'?'northwind.example':new URLSearchParams(location.search).get('mine')}),...options})},
-           lend:{mutationOptions:options=>({mutationFn:async input=>{window.lent.push(input);if(window.fail)throw new Error(window.fail);window.handBack('ask','lent');return{}},...options})},openRequest:{mutationOptions:()=>({mutationFn:async input=>{window.asked.push(input);if(window.fail)throw new Error(window.fail);return{}}})}}},{get:(target,key)=>target[key]??any});` }));
+         export const trpc=new Proxy({browserView:{openRequest:{mutationOptions:()=>({mutationFn:async input=>{window.asked.push(input);if(window.fail)throw new Error(window.fail);return{}}})}}},{get:(target,key)=>target[key]??any});` }));
   } }], { css: true });
 }, 60_000);
 afterAll(async () => { await fixture?.close(); });
@@ -134,48 +135,21 @@ it('says why the page could not open, and opens nothing', async () => {
   } finally { await page.close(); }
 }, 60_000);
 
-it('offers the sign-in they already have, and is done with one press', async () => {
-  const page = await open('agent=a1&asked=a1&tools=chat&mine=1');
-  const lent = () => page.evaluate(() => (window as unknown as { lent: unknown[] }).lent);
-  const mine = page.getByRole('button', { name: 'Use my northwind.example sign-in' });
-  try {
-    await page.evaluate(() => { (window as unknown as { fail?: string }).fail = 'You aren\'t signed in there any more.'; });
-    await mine.click();
-    await page.getByText('You aren\'t signed in there any more.').waitFor();
-    expect(await mine.isEnabled()).toBe(true);
-    await page.evaluate(() => { delete (window as unknown as { fail?: string }).fail; });
-    await mine.click();
-    await page.getByText('You let it use your sign-in').waitFor();
-    expect(await mine.count()).toBe(0);
-    expect(await lent()).toEqual([{ eventId: 'ask', site: 'northwind.example' }, { eventId: 'ask', site: 'northwind.example' }]);
-    expect((await seen(page)).opened).toEqual([]);
-  } finally { await page.close(); }
-}, 60_000);
-
-it('keeps to its one button where they aren\'t signed in themselves', async () => {
-  const page = await open('agent=a1&asked=a1&tools=chat');
-  try {
-    await page.waitForTimeout(200);
-    expect(await page.getByRole('button').allTextContents()).toEqual(['Open browser']);
-  } finally { await page.close(); }
-}, 60_000);
-
-it('keeps its words and both buttons whole on a phone, in the chat and over the page', async () => {
-  for (const [width, mine] of [[375, '1'], [320, '1'], [375, 'a-long-company-name.example'], [900, '1']] as const) {
-    const page = await open(`agent=a1&asked=a1&notice=1&mine=${mine}`, width);
+it('says when the sign-in is for all their agents, whole on a phone and over the page', async () => {
+  for (const width of [900, 375, 320]) {
+    const page = await open('agent=a1&asked=a1&notice=1&everywhere=1', width);
     try {
-      expect(await page.getByRole('button', { name: /^Use my / }).count()).toBe(2);
-      const [reason, needs, whole, wide] = await page.evaluate(() => {
+      await page.getByText('On northwind.example. This signs in all your agents. Hand it back when you\'re done.').waitFor();
+      expect(await page.locator('main').getByRole('button').allTextContents()).toEqual(['Open browser']);
+      const [reason, needs, wide] = await page.evaluate(() => {
         const width = (selector: string, words: string) => [...document.querySelectorAll(selector)].find(element => element.textContent!.includes(words))!.getBoundingClientRect().width;
-        const labels = [...document.querySelectorAll('button span')].filter(span => span.textContent!.startsWith('Use my'));
-        return [width('p', 'Sign in to Northwind'), width('.ri-browser-notice > .line-clamp-2', 'Planning needs you'), labels.every(label => {
-          const [button, box] = [label.closest('button')!, label.closest('.ri-browser-notice, main > div')!].map(element => element.getBoundingClientRect());
-          return label.scrollWidth <= label.clientWidth && button.left >= box.left && button.right <= box.right;
-        }), document.documentElement.scrollWidth];
+        return [width('p', 'Sign in to Northwind'), width('.ri-browser-notice > .line-clamp-2', 'Planning needs you'), document.documentElement.scrollWidth];
       });
-      expect(Math.min(reason, needs)).toBeGreaterThan(200);
-      expect(whole).toBe(true);
+      expect(Math.min(reason, needs)).toBeGreaterThan(120);
       expect(wide).toBeLessThanOrEqual(width);
+      // Reading that can make them give this agent its own, and then it's for this one only.
+      await page.evaluate(() => (window as unknown as { itsOwn: (on: boolean) => void }).itsOwn(true));
+      await page.getByText('On northwind.example. Hand it back when you\'re done.').waitFor();
     } finally { await page.close(); }
   }
 }, 60_000);

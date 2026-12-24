@@ -20,7 +20,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { ensureBrowserProfileDir, getBrowserProfileDir, ensureBrowserWorkDir } from '@/lib/config/paths';
 import { ActionError } from '@/lib/actions/types';
 import { resolveChromium } from './chromium';
-import { getConfiguredChromiumPath } from './config';
+import { getConfiguredChromiumPath, getHeadlessDefault } from './config';
 import { findProfileBrowserPids, isProfileBrowserPid } from './profile-processes';
 import { HIDDEN_PAGE } from './sign-ins/jar';
 import { SOUND_ARGS } from './sound';
@@ -216,11 +216,10 @@ export async function isRunningHidden(profile?: string): Promise<boolean | null>
   return version ? /HeadlessChrome/.test(version['User-Agent'] ?? '') : null;
 }
 
-/** The tab last in front, by DevTools id, so reconnecting lands on the page someone was using. */
-export async function frontTabId(profile?: string): Promise<string | null> {
-  // DevTools lists the most recently used first.
+/** Tabs by DevTools id, the one last in front first, so reconnecting lands on the page someone was using. */
+export async function tabsByUse(profile?: string): Promise<string[]> {
   const targets = await devtools<Array<{ id: string; type: string; url: string }>>(profile, 'list');
-  return targets?.find(target => target.type === 'page' && target.url !== HIDDEN_PAGE)?.id ?? null;
+  return (targets ?? []).filter(target => target.type === 'page' && target.url !== HIDDEN_PAGE).map(({ id }) => id);
 }
 
 async function devtools<T>(profile: string | undefined, path: 'version' | 'list'): Promise<T | null> {
@@ -400,6 +399,16 @@ export async function openOrConnect(opts: OpenOptions = {}): Promise<AgentBrowse
   const context = browser.contexts()[0] ?? (await browser.newContext());
   const page = context.pages().find((open) => open.url() !== HIDDEN_PAGE) ?? (await context.newPage());
   return { browser, context, page, launched: !running || !connected, askAgain: connected?.askAgain ?? (() => {}) };
+}
+
+/**
+ * Put cookies in a browser, opening it first if it isn't. No tab of it is used:
+ * whose they are is known only where Ri runs, and a command can be asking.
+ */
+export async function giveCookies(profile: string, cookies: object[]): Promise<void> {
+  const endpoint = (await getRunningEndpoint(profile)) ?? (await launch({ profile, headless: getHeadlessDefault() }));
+  const browser = await openDevtools(endpoint);
+  try { await browser.send('Storage.setCookies', { cookies }); } finally { browser.close(); }
 }
 
 /**

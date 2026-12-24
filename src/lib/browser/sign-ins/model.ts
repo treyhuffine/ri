@@ -1,6 +1,6 @@
 /**
  * What a sign-in is made of, as plain keys and values two browsers can
- * compare (docs/shared-home-browser.md, "One set of sign-ins"). The desktop
+ * compare (docs/shared-home-browser.md, "Sign-ins in the desktop app"). The desktop
  * app bundles this too, so nothing here may reach the server or the database.
  *
  * A key names one cookie, one `localStorage` item or one Firebase sign-in.
@@ -156,3 +156,6 @@ export function acceptable(key: SignInKey, value: string | null): boolean {
   const cookie = readCookie(key, value ?? '["",null]');
   return !!cookie && sharedCookie(cookie);
 }
+
+/** Fetching a page like this again would sign them out of what they just signed in to. */
+export const SIGNS_OUT = /(log|sign)[-_]?(out|off)/i;

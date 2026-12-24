@@ -1249,7 +1249,7 @@ function activateViewerMonitors(ready: BackendReady, revealViewer: boolean) {
   // This installation's own Home, or the one it's paired with.
   const browsing = browserPane.connect(ready.homeId ?? 'local');
   const signedIn = browserSignIns.start({
-    ...browsing, origin: ready.origin,
+    ...browsing, origin: ready.origin, here: localViewer,
     request: (endpoint, init) => ses.fetch(`${ready.origin}${endpoint}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${ready.token}` } }),
   });
   browserPane.holdPages(signedIn);

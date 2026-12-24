@@ -400,6 +400,13 @@
       "when": 1797955452360,
       "tag": "0056_personal-default-device",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1798066444569,
+      "tag": "0057_agent-own-sign-ins",
+      "breakpoints": true
     }
   ]
 }

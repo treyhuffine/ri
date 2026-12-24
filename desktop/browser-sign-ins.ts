@@ -1,6 +1,8 @@
 /**
- * Keeps the desktop app's own browser and the one on the Home signed in to the
- * same sites (docs/shared-home-browser.md, "One set of sign-ins").
+ * Keeps the desktop app's own browser and the ones on a Home on this computer
+ * signed in to the same sites (docs/shared-home-browser.md, "One set of
+ * sign-ins"). A Home on another computer only hears which pages they visited,
+ * so Recent is one list.
  *
  * This is the only part of the app that touches them. They go from the
  * browser's own session straight to the Home with the person's key, and never
@@ -10,7 +12,7 @@ import { WebContentsView, type Session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createSignInJar, HIDDEN_PAGE, type HiddenPage, type Send, type SignInJar } from '../src/lib/browser/sign-ins/jar';
-import { createReplica, newReplica, type Replica, type ReplicaState, type SignInAnswer } from '../src/lib/browser/sign-ins/replica';
+import { createReplica, newReplica, type Replica, type ReplicaState, type SignInAnswer, type SignInRequest } from '../src/lib/browser/sign-ins/replica';
 
 const ENDPOINT = '/api/browser/sign-ins';
 /** Sites set several cookies as someone signs in. */
@@ -45,6 +47,8 @@ export interface SignInsHome {
   session: Session;
   /** The Home's address, whose own sign-in is never shared. */
   origin: string;
+  /** It runs on this computer. Sign-ins never leave the one they were made on. */
+  here: boolean;
   request: (path: string, init: RequestInit) => Promise<Response>;
 }
 
@@ -114,24 +118,25 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
         read: async () => (await (await page()).send('Network.getAllCookies')).cookies,
         write: async cookies => (await page()).send('Network.setCookies', { cookies }),
       },
-      skip: host => host === homeHost,
+      skip: host => !home.here || host === homeHost,
     });
-    const replica: Replica = createReplica({
+    const exchange = async (request: SignInRequest): Promise<SignInAnswer> => {
+      const seen = [...visits].slice(0, MAX_VISITS).map(([url, title]) => ({ url, title }));
+      const told = reach(ENDPOINT, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...request, visits: seen }),
+        signal: AbortSignal.any([over.signal, AbortSignal.timeout(ANSWER_MS)]),
+      });
+      telling = told.catch(() => {});
+      const response = await told;
+      if (!response.ok) throw new Error(`The Home answered ${response.status}`);
+      for (const { url, title } of seen) if (visits.get(url) === title) visits.delete(url);
+      return await response.json() as SignInAnswer;
+    };
+    const replica: Replica = home.here ? createReplica({
       jar, state, save: () => { saving ??= setTimeout(save, 1_000); }, dropped: !started.has(home.id),
       upToDate: () => !visits.size && heard?.store === state.store && heard.rev === state.rev,
-      exchange: async request => {
-        const seen = [...visits].slice(0, MAX_VISITS).map(([url, title]) => ({ url, title }));
-        const told = reach(ENDPOINT, {
-          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...request, visits: seen }),
-          signal: AbortSignal.any([over.signal, AbortSignal.timeout(ANSWER_MS)]),
-        });
-        telling = told.catch(() => {});
-        const response = await told;
-        if (!response.ok) throw new Error(`The Home answered ${response.status}`);
-        for (const { url, title } of seen) if (visits.get(url) === title) visits.delete(url);
-        return await response.json() as SignInAnswer;
-      },
-    });
+      exchange,
+    }) : { sync: async () => { if (visits.size) await exchange({ store: null, seen: 0, from: null, changes: [] }); } };
 
     async function sync(): Promise<void> {
       if (timer) clearTimeout(timer);
@@ -187,10 +192,10 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
       }
     }
 
-    home.session.cookies.on('changed', changed);
+    if (home.here) home.session.cookies.on('changed', changed);
     const front = setInterval(() => { const url = options.front(); if (url && jar.touch(url)) changed(); }, FRONT_MS);
     started.add(home.id);
-    void follow();
+    if (home.here) void follow();
     const first = sync();
 
     return {
@@ -240,7 +245,7 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
   return {
     /** Start with a Home, or carry on with it after a reconnect. Pages opened before it's done would be signed out of too much. */
     start(home: SignInsHome): Promise<void> {
-      if (current && current.home.id === home.id && current.home.session === home.session && current.home.origin === home.origin) current.carryOn(home);
+      if (current && current.home.id === home.id && current.home.session === home.session && current.home.origin === home.origin && current.home.here === home.here) current.carryOn(home);
       else {
         current?.stop();
         current = begin(home);
