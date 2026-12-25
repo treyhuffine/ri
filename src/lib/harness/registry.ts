@@ -17,6 +17,8 @@ export interface HarnessCapabilities {
   modelVariants: boolean;
   reasoningEffort: boolean;
   serviceTiers: boolean;
+  /** Claude Code's Ultracode switch, on top of effort (`./ultracode`). */
+  ultracode: boolean;
   permissionRequests: boolean;
   questionRequests: boolean;
   planMode: boolean;
@@ -83,6 +85,7 @@ const base = {
   modelVariants: false,
   reasoningEffort: false,
   serviceTiers: false,
+  ultracode: false,
   permissionRequests: false,
   questionRequests: false,
   planMode: false,
@@ -149,6 +152,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
       durableCatchUp: true,
       reasoningEffort: true,
       serviceTiers: true,
+      ultracode: true,
       permissionRequests: true,
       questionRequests: true,
       planMode: true,
@@ -328,7 +332,7 @@ export function resumeCommandForHarness(
 const CAPABILITY_LABELS: Record<keyof HarnessCapabilities, string> = {
   sessions: 'chat sessions', resume: 'resuming a saved chat', durableCatchUp: 'recovering durable chat history',
   modelDiscovery: 'discovering models', upstreamProviderSetup: 'configuring upstream providers', upstreamProviderDisconnect: 'disconnecting upstream providers',
-  modelVariants: 'model variants', reasoningEffort: 'reasoning effort', serviceTiers: 'provider speed controls', permissionRequests: 'approval prompts', questionRequests: 'interactive questions',
+  modelVariants: 'model variants', reasoningEffort: 'reasoning effort', serviceTiers: 'provider speed controls', ultracode: 'Ultracode', permissionRequests: 'approval prompts', questionRequests: 'interactive questions',
   planMode: 'planning mode', modes: 'session modes', mcp: 'session tools', strictMcpIsolation: 'restricting tools to the supplied MCP configuration',
   concurrentSend: 'sending another message during a turn', cancelQueuedMessage: 'cancelling a message already queued inside the harness', stopTask: 'stopping an individual background task',
   sessionModelChange: 'changing models in a live chat', sessionVariantChange: 'changing variants in a live chat', sessionEffortChange: 'changing effort in a live chat', sessionModeChange: 'changing modes in a live chat',

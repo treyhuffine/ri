@@ -7,9 +7,10 @@ import type { HarnessId } from '@/lib/harness/registry';
 
 const state = vi.hoisted(() => ({
   mutate: vi.fn(),
+  ultracode: null as boolean | null,
   pick: null as null | ((harness: HarnessId, model: ModelOption) => void),
 }));
-vi.mock('@/hooks/use-user-state', () => ({ useUserState: () => ({ data: { defaultHarness: 'claude', defaultModel: 'opus', defaultEffort: 'high' } }) }));
+vi.mock('@/hooks/use-user-state', () => ({ useUserState: () => ({ data: { defaultHarness: 'claude', defaultModel: 'opus', defaultEffort: 'high', defaultUltracode: state.ultracode } }) }));
 vi.mock('@/hooks/use-workspaces', () => ({ useUpdateWorkspace: () => ({ mutate: state.mutate, isPending: false }) }));
 vi.mock('@/hooks/use-harness-models', () => ({ useHarnessModels: (harness: string) => {
   const model = { id: harness === 'codex' ? 'gpt-5.5' : harness === 'antigravity' ? 'gemini-review' : 'opus',
@@ -26,7 +27,7 @@ vi.mock('@/components/system/popover', () => ({
 import { ReviewerSelection } from './reviewer-selection';
 
 const workspace = { id: 'research', name: 'Research', reviewBeforeHandoff: null, reviewDefaults: { harness: 'codex', model: 'gpt-5.5', effort: 'low' } } as Pick<WorkspaceRecord, 'id' | 'name' | 'reviewBeforeHandoff' | 'reviewDefaults'>;
-beforeEach(() => { vi.clearAllMocks(); state.pick = null; });
+beforeEach(() => { vi.clearAllMocks(); state.pick = null; state.ultracode = null; });
 
 describe('explicit scoped reviewer picker', () => {
   it('shows producing agent inheritance and an explicit persistence action without writing preferences', () => {
@@ -45,11 +46,18 @@ describe('explicit scoped reviewer picker', () => {
     expect(html).not.toContain('Reset agent reviewer');
   });
 
+  it('says when the review will run with Ultracode, which it takes from the default', () => {
+    state.ultracode = true;
+    const summary = (associatedWorkspace: typeof workspace | null) => renderToStaticMarkup(createElement(ReviewerSelection, { value: {}, onChange: vi.fn(), associatedWorkspace }));
+    expect(summary(null)).toContain('Claude Code · Opus · high · Ultracode');
+    expect(summary(workspace)).not.toContain('Ultracode');
+  });
+
   it('keeps a saved unavailable effort visible and prevents saving a normalized substitute', () => {
-    const html = renderToStaticMarkup(createElement(ReviewerSelection, { value: {}, onChange: vi.fn(), associatedWorkspace: { ...workspace, reviewDefaults: { harness: 'claude', model: 'opus', effort: 'ultra' } } }));
-    expect(html).toContain('Claude Code · Opus · ultra');
-    expect(html).toContain('Saved effort ultra is unavailable');
-    expect(html).toContain('ultra (unavailable)');
+    const html = renderToStaticMarkup(createElement(ReviewerSelection, { value: {}, onChange: vi.fn(), associatedWorkspace: { ...workspace, reviewDefaults: { harness: 'claude', model: 'opus', effort: 'minimal' } } }));
+    expect(html).toContain('Claude Code · Opus · minimal');
+    expect(html).toContain('Saved effort minimal is unavailable');
+    expect(html).toContain('minimal (unavailable)');
     expect(html).toMatch(/disabled=""[^>]*>Use for this agent/);
     expect(state.mutate).not.toHaveBeenCalled();
   });

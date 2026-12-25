@@ -537,8 +537,8 @@ describe('coordinator trigger + run actions', () => {
       const chat = await chatIn(wsId);
       const create = await findAction('create_trigger');
       const ctx = { remote: false };
-      for (const extra of [{ provider: 'claude' }, { model: 'gpt-5.5' }, { effort: 'high' }, { serviceTier: 'priority' }]) {
-        await expect(create.handler(ctx, { ...checkIn, targetSessionId: chat.id, ...extra } as never)).rejects.toThrow(/own provider, model, effort and speed/);
+      for (const extra of [{ provider: 'claude' }, { ultracode: true }, { model: 'gpt-5.5' }, { effort: 'high' }, { serviceTier: 'priority' }]) {
+        await expect(create.handler(ctx, { ...checkIn, targetSessionId: chat.id, ...extra } as never)).rejects.toThrow(/own provider, model, effort, speed and Ultracode/);
       }
       const { wsId: otherWs } = await (async () => {
         const { getDb } = await import('@/lib/db');

@@ -175,6 +175,7 @@ interface ExecutionComposerProps {
   /** Per-session effort. Null is accepted only for legacy rows and repaired. */
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean | null;
   /** The session's harness: picks the model catalog and supported controls. */
   harness: HarnessId | null;
   /** Rendered after the + menu, in the left cluster. */
@@ -221,7 +222,7 @@ interface ExecutionComposerProps {
    * don't support switching provider (executions keep the model-only picker).
    */
   onSwitchProvider?: (
-    next: { harness: ProviderId; model: string; variant?: string; effort?: EffortLevel; serviceTier?: string },
+    next: { harness: ProviderId; model: string; variant?: string; effort?: EffortLevel; serviceTier?: string; ultracode?: boolean },
     draft: EditorSnapshot | null,
   ) => void;
   /** A provider switch (new chat) is in flight. */
@@ -252,6 +253,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       modelVariant,
       effort,
       serviceTier,
+      ultracode,
       harness,
       leadingActions,
       mobileShelfStart,
@@ -1200,6 +1202,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     variant={explicitVariant}
                     effort={resolvedEffort}
                     serviceTier={serviceTier}
+                    ultracode={ultracode}
                     onChange={changeModel}
                     onSwitchProvider={onSwitchProvider ? (next) => {
                       onSwitchProvider(next, editorRef.current?.snapshot() ?? null);

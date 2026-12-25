@@ -48,6 +48,7 @@ export interface HeartbeatConfig {
   /** Null means the model's default effort. */
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
   /** The next check-in that will actually run (inside the active hours), or null when off. */
   nextCheckInAt: string | null;
   /** A check-in is running right now. */
@@ -73,4 +74,5 @@ export interface HeartbeatPatch {
   model?: string | null;
   effort?: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
 }

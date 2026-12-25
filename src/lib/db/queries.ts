@@ -4582,6 +4582,7 @@ export function upsertHarnessSettings(
         defaultVariant: input.defaultVariant,
         defaultEffort: input.defaultEffort,
         defaultServiceTier: input.defaultServiceTier,
+        defaultUltracode: input.defaultUltracode,
         catalogRefreshedAt: input.catalogRefreshedAt,
         updatedAt: now,
       },
@@ -4633,6 +4634,7 @@ export function setEnabledHarnessModels(
         defaultVariant: existing?.defaultVariant,
         defaultEffort: existing?.defaultEffort,
         defaultServiceTier: defaultModel === existing?.defaultModel ? existing.defaultServiceTier : null,
+        defaultUltracode: existing?.defaultUltracode,
         catalogRefreshedAt: existing?.catalogRefreshedAt,
         updatedAt: now,
       })
@@ -4706,6 +4708,7 @@ export function removeCustomHarnessModel(harness: HarnessId, modelId: string): H
       defaultVariant: replacesDefault ? null : row.defaultVariant,
       defaultEffort: replacesDefault ? null : row.defaultEffort,
       defaultServiceTier: replacesDefault ? null : row.defaultServiceTier,
+      defaultUltracode: replacesDefault ? null : row.defaultUltracode,
       updatedAt: now,
     }).where(eq(harnessSettings.harness, harness)).returning().get();
     // The global default model was this pin: it moves to the harness's own
@@ -4716,6 +4719,7 @@ export function removeCustomHarnessModel(harness: HarnessId, modelId: string): H
         defaultVariant: replacesDefault ? null : row.defaultVariant,
         defaultEffort: replacesDefault ? null : row.defaultEffort,
         defaultServiceTier: replacesDefault ? null : row.defaultServiceTier,
+        defaultUltracode: replacesDefault ? null : row.defaultUltracode,
         updatedAt: now,
       }).where(eq(userState.id, 1)).run();
     }
@@ -4725,7 +4729,7 @@ export function removeCustomHarnessModel(harness: HarnessId, modelId: string): H
 
 export function setHarnessDefaultSelection(
   harness: HarnessId,
-  selection: { model: string; variant?: string | null; effort?: HarnessSettingsRecord['defaultEffort']; serviceTier?: string | null },
+  selection: { model: string; variant?: string | null; effort?: HarnessSettingsRecord['defaultEffort']; serviceTier?: string | null; ultracode?: boolean },
 ): HarnessSettingsRecord {
   const db = getDb();
   return db.transaction((tx) => {
@@ -4740,14 +4744,15 @@ export function setHarnessDefaultSelection(
       defaultVariant: selection.variant ?? null,
       defaultEffort: selection.effort ?? null,
       defaultServiceTier: selection.serviceTier ?? null,
+      defaultUltracode: selection.ultracode ?? false,
       updatedAt: new Date().toISOString(),
     }).where(eq(harnessSettings.harness, harness)).returning().get();
   });
 }
 
 /**
- * Set the global default model: the harness, model, variant and effort
- * new chats, executions and background calls start on. The model joins that
+ * Set the global default model: the harness, model, variant, effort and
+ * Ultracode new chats and executions start on. The model joins that
  * harness's visible models (never narrowing them) so the model menus can mark
  * it. The harness's own default is left alone: it's a separate setting.
  * Callers validate the selection against the live catalog first
@@ -4759,6 +4764,7 @@ export function setHomeDefaultSelection(selection: {
   variant: string | null;
   effort: UserStateRecord['defaultEffort'];
   serviceTier?: string | null;
+  ultracode?: boolean;
 }): UserStateRecord {
   ensureHarnessSettings(selection.harness);
   const db = getDb();
@@ -4780,6 +4786,7 @@ export function setHomeDefaultSelection(selection: {
       defaultVariant: selection.variant,
       defaultEffort: selection.effort,
       defaultServiceTier: selection.serviceTier ?? null,
+      defaultUltracode: selection.ultracode ?? false,
       updatedAt: now,
     }).where(eq(userState.id, 1)).returning().get();
     if (!saved) throw new Error('This Ri has no user state yet');
@@ -4807,6 +4814,7 @@ export function beginProviderDisconnectSaga(input: {
         defaultVariant: sameAsHarness ? replacement.defaultVariant : null,
         defaultEffort: replacement.defaultEffort,
         defaultServiceTier: sameAsHarness ? replacement.defaultServiceTier : null,
+        defaultUltracode: replacement.defaultUltracode,
         updatedAt: new Date().toISOString(),
       }).where(eq(userState.id, 1)).run();
     }
@@ -10075,7 +10083,7 @@ export function createChatSession(input: CreateChatSessionInput & { id?: string 
   if (input.prePlanMode) assertSupportedPermissionMode(input.prePlanMode, providerId);
   const selection = explicitHarnessSelection(
     providerId,
-    { model: input.model, variant: input.modelVariant, effort: input.effort, serviceTier: input.serviceTier },
+    { model: input.model, variant: input.modelVariant, effort: input.effort, serviceTier: input.serviceTier, ultracode: input.ultracode },
   );
   const row = db
     .insert(chatSessions)
@@ -10088,6 +10096,7 @@ export function createChatSession(input: CreateChatSessionInput & { id?: string 
       modelVariant: selection.variant,
       effort: selection.effort,
       serviceTier: selection.serviceTier,
+      ultracode: selection.ultracode,
       externalProviderType: input.externalProviderType
         ?? (input.externalSessionId ? providerId : null),
       id: input.id ?? uuidv7(),
@@ -10326,6 +10335,7 @@ export function createExecutionWithChat(params: {
   /** Optional preferred effort, normalized against the selected model. */
   effort?: ChatSessionRecord['effort'];
   serviceTier?: ChatSessionRecord['serviceTier'];
+  ultracode?: ChatSessionRecord['ultracode'];
   /** Live catalog used by the caller to resolve this tuple. Keep its model
    *  metadata through insertion instead of applying a bundled fallback. */
   modelCatalog?: readonly ModelOption[];
@@ -10347,7 +10357,7 @@ export function createExecutionWithChat(params: {
   const now = new Date().toISOString();
   const selection = explicitHarnessSelection(
     params.harness,
-    { model: params.model, variant: params.modelVariant, effort: params.effort, serviceTier: params.serviceTier },
+    { model: params.model, variant: params.modelVariant, effort: params.effort, serviceTier: params.serviceTier, ultracode: params.ultracode },
     params.modelCatalog,
   );
   const result = db.transaction((tx) => {
@@ -10401,6 +10411,7 @@ export function createExecutionWithChat(params: {
         modelVariant: selection.variant,
         effort: selection.effort,
         serviceTier: selection.serviceTier,
+        ultracode: selection.ultracode,
       })
       .returning()
       .get();
@@ -10498,6 +10509,7 @@ export function createExecutionChat(args: {
   modelVariant?: string | null;
   effort?: ChatSessionRecord['effort'];
   serviceTier?: ChatSessionRecord['serviceTier'];
+  ultracode?: ChatSessionRecord['ultracode'];
   permissionMode?: ChatSessionRecord['permissionMode'];
   prePlanMode?: ChatSessionRecord['prePlanMode'];
   label?: string | null;
@@ -10520,6 +10532,7 @@ export function createExecutionChat(args: {
     ...(args.modelVariant !== undefined ? { modelVariant: args.modelVariant } : {}),
     ...(args.effort !== undefined ? { effort: args.effort } : {}),
     ...(args.serviceTier !== undefined ? { serviceTier: args.serviceTier } : {}),
+    ...(args.ultracode !== undefined ? { ultracode: args.ultracode } : {}),
   });
 }
 

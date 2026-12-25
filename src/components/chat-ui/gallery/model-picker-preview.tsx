@@ -12,6 +12,7 @@ import type { EffortLevel, ModelFavorite } from '@/db/types';
 import { effortForModel, effortOptionsForModel, explicitVariantForModel, findProvider, type ModelOption, type ProviderId } from '@/lib/harness/options';
 import { HARNESS_IDS } from '@/lib/harness/registry';
 import { serviceTierForModel, serviceTierOptions } from '@/lib/harness/service-tiers';
+import { offersUltracode, ultracodeForModel } from '@/lib/harness/ultracode';
 
 const EFFORTS: EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max'];
 const tiers = (...ids: string[]) => ids.map(id => ({ id, name: id, availability: 'available' as const }));
@@ -25,9 +26,9 @@ const MODELS: PickerRow[] = [
   row('codex', 'astra', '6 Astra', 80, true, speeds),
   row('codex', 'luna', '6 Luna', null, true, { supportedEfforts: ['low', 'medium', 'high'] }),
   row('codex', 'terra', '5.6 Terra', null, false),
-  row('claude', 'opus', 'Opus', 70, true, { serviceTiers: tiers('default', 'fast') }),
-  row('claude', 'sonnet', 'Sonnet', 60),
-  row('claude', 'haiku', 'Haiku', null, true),
+  row('claude', 'opus', 'Opus', 70, true, { serviceTiers: tiers('default', 'fast'), supportsUltracode: true }),
+  row('claude', 'sonnet', 'Sonnet', 60, true, { supportsUltracode: true }),
+  row('claude', 'haiku', 'Haiku', null, true, { supportsUltracode: false }),
   row('claude', 'opus-old', 'Opus 4.8', null, false),
   row('cursor', 'auto', 'Auto', 50, true, { supportedEfforts: [] }),
   ...['Sonnet 5.5', 'Opus 5.5', 'Haiku 5.5'].map((label, index) => row('opencode', `anthropic-${index}`, `Claude ${label}`, null, index === 0, { providerName: 'Anthropic' })),
@@ -35,11 +36,12 @@ const MODELS: PickerRow[] = [
 ];
 const PROVIDERS = [...new Set(MODELS.map(item => item.harness))];
 const find = (id: string) => MODELS.find(item => item.model.id === id)!;
-const choiceOf = ({ harness, model }: PickerRow, effort: EffortLevel | null, serviceTier: string | null): ModelChoice =>
-  ({ harness, model, variant: explicitVariantForModel(model, null), effort: effortForModel(harness, model, effort), serviceTier: serviceTierForModel(model, serviceTier) });
+const choiceOf = ({ harness, model }: PickerRow, effort: EffortLevel | null, serviceTier: string | null, ultracode = false): ModelChoice =>
+  ({ harness, model, variant: explicitVariantForModel(model, null), effort: effortForModel(harness, model, effort), serviceTier: serviceTierForModel(model, serviceTier), ultracode: ultracodeForModel(harness, model, ultracode) });
 
 export function ModelPickerPreview({ state }: { state: string }) {
-  const [saved, setSaved] = useState(() => choiceOf(find(state === 'unsupported' ? 'auto' : 'sol'), 'high', 'default'));
+  const [saved, setSaved] = useState(() => state === 'ultracode' ? choiceOf(find('opus'), 'xhigh', 'default', true)
+    : choiceOf(find(state === 'unsupported' ? 'auto' : 'sol'), 'high', 'default'));
   const [open, setOpen] = useState(true);
   const [models, setModels] = useState(() => state === 'first' ? MODELS.map(item => ({ ...item, usedAt: null })) : MODELS);
   const [favorites, setFavorites] = useState<ModelFavorite[]>(state === 'first' ? [] : [{ harness: 'codex', modelId: 'sol' }, { harness: 'claude', modelId: 'opus' }]);
@@ -49,8 +51,8 @@ export function ModelPickerPreview({ state }: { state: string }) {
   const draft = useModelDraft({
     saved, open, onOpenChange: setOpen, onApply: setSaved,
     settingsFor: (harness, model) => {
-      const { variant, effort, serviceTier } = choiceOf({ harness, model, listed: true, usedAt: null }, saved.effort, saved.serviceTier);
-      return { variant, effort, serviceTier };
+      const { variant, effort, serviceTier, ultracode } = choiceOf({ harness, model, listed: true, usedAt: null }, saved.effort, saved.serviceTier, saved.ultracode);
+      return { variant, effort, serviceTier, ultracode };
     },
     newChatReason: next => {
       const keep = `with ${next.model.label}. Your current chat stays in history.`;
@@ -84,6 +86,7 @@ export function ModelPickerPreview({ state }: { state: string }) {
           onPick={draft.onPick}
           onEffort={draft.onEffort}
           speed={{ value: choice.serviceTier, options: serviceTierOptions(choice.model), onChange: draft.onSpeed }}
+          ultracode={offersUltracode(choice.harness, choice.model, choice.ultracode) ? { on: choice.ultracode, onChange: draft.onUltracode } : undefined}
           locked={state === 'running' && key === rowKey(saved) ? 'You can change this when the current turn finishes.' : undefined}
           newChat={reason ? { reason, onStart: draft.startNewChat, onCancel: draft.cancelNewChat } : undefined}
           onClose={() => draft.setOpen(false)}
@@ -96,7 +99,7 @@ export function ModelPickerPreview({ state }: { state: string }) {
       </div>
       <Button type="button" variant="secondary" onClick={() => draft.setOpen(!open)} aria-label="Current model" className="mt-4 inline-flex max-w-full items-center gap-1.5">
         <HarnessMark id={saved.harness} />
-        <ModelChipLabel model={saved.model.label} effort={effort?.label} speed={saved.serviceTier} />
+        <ModelChipLabel model={saved.model.label} effort={effort?.label} speed={saved.serviceTier} ultracode={saved.ultracode} />
       </Button>
       <Dialog open={dialog === 'providers'} onOpenChange={next => setDialog(next ? 'providers' : null)}>
         <DialogContent className="max-w-xl" aria-describedby="example-provider-description">

@@ -225,6 +225,7 @@ export async function getHeartbeatConfig(): Promise<HeartbeatConfig> {
     model: trigger.model ?? null,
     effort: trigger.effort ?? null,
     serviceTier: trigger.serviceTier ?? null,
+    ultracode: trigger.ultracode ?? false,
     nextCheckInAt: nextCheckInAt(trigger),
     running: !!findActiveRunForTrigger(trigger.id),
     lastCheckIn: recent[0] ?? null,
@@ -256,6 +257,7 @@ export async function updateHeartbeat(patch: HeartbeatPatch, now: Date = new Dat
   if (patch.model !== undefined) update.model = patch.model;
   if (patch.effort !== undefined) update.effort = patch.effort;
   if (patch.serviceTier !== undefined) update.serviceTier = patch.serviceTier;
+  if (patch.ultracode !== undefined) update.ultracode = patch.ultracode;
   if (patch.enabled !== undefined) update.enabled = patch.enabled;
 
   const turningOn = patch.enabled === true && !current.enabled;

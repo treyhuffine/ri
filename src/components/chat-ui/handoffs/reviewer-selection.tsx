@@ -11,6 +11,7 @@ import { useUserState } from '@/hooks/use-user-state';
 import { useUpdateWorkspace } from '@/hooks/use-workspaces';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import { effortOptionsForModel, explicitEffortForModel, explicitVariantForModel, findProvider, type ModelOption } from '@/lib/harness/options';
+import { ultracodeForModel } from '@/lib/harness/ultracode';
 import { preferredWorkResultReviewerSelection, reviewerPreferenceHarness } from '@/lib/work-results/reviewer-selection-defaults';
 import type { ReviewerOverrides } from '@/lib/api/results';
 import type { EffortLevel, WorkspaceRecord, WorkspaceReviewDefaults } from '@/db/types';
@@ -69,7 +70,7 @@ export function ReviewerSelection({ value, onChange, associatedWorkspace, inheri
     <div className="space-y-2 text-xs">
       <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
         <HarnessMark id={harness} />
-        <span>{modelId ? `${findProvider(harness)?.name ?? harness} · ${model?.label ?? modelId}${effort ? ` · ${effort}` : ''}` : 'Your normal reviewer settings'}</span>
+        <span>{modelId ? `${findProvider(harness)?.name ?? harness} · ${model?.label ?? modelId}${effort ? ` · ${effort}` : ''}${ultracodeForModel(harness, model, preferred.ultracode) ? ' · Ultracode' : ''}` : 'Your normal reviewer settings'}</span>
         <Popover open={open} onOpenChange={setOpen}>
           <PopoverTrigger asChild><Button
             type="button"

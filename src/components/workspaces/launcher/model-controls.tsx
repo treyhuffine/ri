@@ -17,6 +17,7 @@ import { useRecentModels } from '@/hooks/use-recent-models';
 import { readProviderSpeed } from '@/lib/executions/provider-speed';
 import { effortForModel, effortOptionsForModel, explicitVariantForModel, type ProviderId } from '@/lib/harness/options';
 import { serviceTierForModel, serviceTierLabel } from '@/lib/harness/service-tiers';
+import { ultracodeForModel } from '@/lib/harness/ultracode';
 import { LauncherPicker } from './launcher-picker';
 
 export interface LaunchHarnessSelection {
@@ -25,6 +26,8 @@ export interface LaunchHarnessSelection {
   variant: string | null;
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  /** Absent when nothing has said yet, so the default's applies. */
+  ultracode?: boolean;
 }
 
 /**
@@ -33,7 +36,7 @@ export interface LaunchHarnessSelection {
  * yet, so any provider is a plain pick.
  */
 export function ModelControl({
-  rowRef, size = 'compact', className, selection, label, variant = null, effort = null, serviceTier,
+  rowRef, size = 'compact', className, selection, label, variant = null, effort = null, serviceTier, ultracode: savedUltracode = false,
   rememberedEfforts, onChange, onEffortChange, disabled,
 }: {
   /**
@@ -48,6 +51,7 @@ export function ModelControl({
   variant?: string | null;
   effort?: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean | null;
   /** The effort last chosen on each provider, used when switching to it. */
   rememberedEfforts?: Record<string, EffortLevel>;
   onChange: (next: LaunchHarnessSelection) => void;
@@ -57,6 +61,7 @@ export function ModelControl({
 }) {
   const [open, setOpen] = useState(false);
   const [addingProvider, setAddingProvider] = useState(false);
+  const ultracode = savedUltracode === true;
   const storageScope = useHomeStorageScope();
   useRecentModels();
   const { models } = useHarnessModels(selection.harness);
@@ -67,7 +72,7 @@ export function ModelControl({
   // legacy selection that still inherits the native provider setting.
   const speed = serviceTier === undefined ? serviceTierForModel(currentModel) : serviceTier;
   const saved: ModelChoice = {
-    harness: selection.harness, model: { ...(currentModel ?? { id: selection.model }), label }, variant, effort, serviceTier: speed,
+    harness: selection.harness, model: { ...(currentModel ?? { id: selection.model }), label }, variant, effort, serviceTier: speed, ultracode,
   };
 
   const draft = useModelDraft({
@@ -78,13 +83,14 @@ export function ModelControl({
         variant: explicitVariantForModel(model, null),
         effort: effortForModel(harness, model, rememberedEfforts?.[harness] ?? (here ? effort : null)),
         serviceTier: serviceTierForModel(model, here ? speed : readProviderSpeed(harness, storageScope)),
+        ultracode: ultracodeForModel(harness, model, here && ultracode),
       };
     },
     onApply: next => {
       const onlyEffort = next.harness === selection.harness && next.model.id === selection.model
-        && next.variant === variant && next.serviceTier === speed;
+        && next.variant === variant && next.serviceTier === speed && next.ultracode === ultracode;
       if (onlyEffort) { if (next.effort) onEffortChange(next.effort); return; }
-      onChange({ harness: next.harness, model: next.model.id, variant: next.variant, effort: next.effort, serviceTier: next.serviceTier });
+      onChange({ harness: next.harness, model: next.model.id, variant: next.variant, effort: next.effort, serviceTier: next.serviceTier, ultracode: next.ultracode });
     },
   });
 
@@ -104,14 +110,14 @@ export function ModelControl({
         <Tip label="Choose a model and adjust its settings">
           <ChipButton
             type="button"
-            aria-label={`Model and settings: ${label}${currentEffort ? `, ${currentEffort.label} effort` : ''}${variantLabel ? `, ${variantLabel} variant` : ''}${speed ? `, ${serviceTierLabel(speed)}` : ''}`}
+            aria-label={`Model and settings: ${label}${currentEffort ? `, ${currentEffort.label} effort` : ''}${ultracode ? ', Ultracode' : ''}${variantLabel ? `, ${variantLabel} variant` : ''}${speed ? `, ${serviceTierLabel(speed)}` : ''}`}
             disabled={disabled}
             variant="secondary"
             size={size}
             className={className}
           >
             <HarnessMark id={selection.harness} />
-            <ModelChipLabel model={label} effort={size === 'touch' ? currentEffort?.shortLabel : currentEffort?.label} variant={size === 'touch' ? undefined : variantLabel} speed={size === 'touch' ? undefined : speed} />
+            <ModelChipLabel model={label} effort={size === 'touch' ? currentEffort?.shortLabel : currentEffort?.label} variant={size === 'touch' ? undefined : variantLabel} speed={size === 'touch' ? undefined : speed} ultracode={ultracode} short={size === 'touch'} />
           </ChipButton>
         </Tip>
       }

@@ -25,7 +25,7 @@ export type CreateTriggerPayload = Omit<CreateTriggerInput, 'harness'> & {
   provider?: ProviderId;
 };
 
-/** A provider switch resets model and effort unless the same patch sets them. */
+/** A provider switch resets model, effort and Ultracode unless the same patch sets them. */
 export type UpdateTriggerPayload = Omit<UpdateTriggerInput, 'harness'> & { provider?: ProviderId };
 
 export const triggersApi = {

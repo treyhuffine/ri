@@ -6,7 +6,8 @@
  * when a CLI is missing, offline, or too old to expose model discovery.
  *
  * Effort levels mirror provider reasoning controls. Claude receives the
- * selected value through `--effort`. Codex receives it through Agentex's
+ * selected value through `--effort`, and Ultracode is a separate switch on top
+ * of it (`./ultracode`). Codex receives it through Agentex's
  * per-turn app-server request. Antigravity receives it through `agy --effort`
  * when its process starts, so changing it needs a fresh chat.
  */
@@ -20,6 +21,7 @@ import {
   isKnownHarnessId,
   type HarnessId,
 } from '@/lib/harness/registry';
+import { harnessHasUltracode, splitLegacyUltracode, ultracodeForModel } from '@/lib/harness/ultracode';
 
 /** Shared timing for the server's catalog freshness and visible-page reads. */
 export const MODEL_CATALOG_REFRESH_MS = 5 * 60_000;
@@ -39,6 +41,8 @@ export interface ModelOption {
   /** Only live discovery supplies speed choices. Unknown account access remains selectable. */
   serviceTiers?: ProviderServiceTier[];
   defaultServiceTier?: string;
+  /** Whether Claude Code can run this model with Ultracode. Absent when it doesn't say. */
+  supportsUltracode?: boolean;
   provider?: string;
   providerName?: string;
   variants?: Array<{
@@ -171,6 +175,7 @@ export interface HarnessModelsResponse {
   defaultVariant?: string | null;
   defaultEffort?: EffortLevel | null;
   defaultServiceTier?: string | null;
+  defaultUltracode?: boolean | null;
   catalogRefreshedAt?: string | null;
 }
 
@@ -204,31 +209,13 @@ export const EFFORT_OPTIONS: EffortOption[] = [
 ];
 
 const FALLBACK_EFFORTS: Record<HarnessId, readonly EffortLevel[]> = {
-  claude: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
   codex: ['low', 'medium', 'high', 'xhigh'],
   cursor: [],
   opencode: [],
   // Antigravity discovers per-model efforts from `agy models` (agentex 0.0.55+),
   // omitting `supportedEfforts` on non-effort models such as orchestrators.
   antigravity: [],
-};
-
-/**
- * Provider vocabulary for a shared effort id. Both CLIs expose the same top
- * rung, but Claude names it "ultracode" and Codex names it "ultra". The
- * dropdown borrows whichever word the selected provider uses rather than
- * inventing a third one the user would then have to translate.
- */
-const EFFORT_LABEL_OVERRIDES: Partial<
-  Record<HarnessId, Partial<Record<EffortLevel, Partial<EffortOption>>>>
-> = {
-  claude: {
-    ultra: {
-      label: 'Ultracode',
-      shortLabel: 'ultracode',
-      hint: 'Extra high plus standing workflow orchestration',
-    },
-  },
 };
 
 const PRESERVE_EXTERNALLY_VALIDATED_EFFORT = new Set<HarnessId>(['codex', 'opencode', 'antigravity']);
@@ -279,10 +266,10 @@ export function effortOptionsForModel(
       ? model.supportedEfforts
       : FALLBACK_EFFORTS[providerId] ?? [],
   );
-  const overrides = EFFORT_LABEL_OVERRIDES[providerId];
-  return EFFORT_OPTIONS
-    .filter((option) => supported.has(option.id))
-    .map((option) => (overrides?.[option.id] ? { ...option, ...overrides[option.id] } : option));
+  // A catalog saved before Ultracode was a switch, or from a connected device
+  // on an older Ri, still lists it as an effort.
+  if (harnessHasUltracode(providerId)) supported.delete('ultra');
+  return EFFORT_OPTIONS.filter((option) => supported.has(option.id));
 }
 
 /** Explicit fallback used when a provider does not advertise a preference. */
@@ -375,8 +362,9 @@ export function effortForModel(
 export function explicitEffortForModel(
   harness: string,
   model: ModelOption,
-  preferred: EffortLevel | null | undefined,
+  requested: EffortLevel | null | undefined,
 ): EffortLevel {
+  const preferred = splitLegacyUltracode(harness, { effort: requested }).effort;
   const options = effortOptionsForModel(harness, model);
   const supported = new Set(options.map((option) => option.id));
   // Unknown harnesses have no supported effort values.
@@ -400,6 +388,8 @@ export interface ExplicitHarnessSelection {
   variant: string | null;
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  /** Claude Code's Ultracode, always off on another harness (`./ultracode`). */
+  ultracode: boolean;
 }
 
 export function explicitVariantForModel(
@@ -415,7 +405,7 @@ export function explicitVariantForModel(
   return variants.find((variant) => variant.isDefault)?.id ?? null;
 }
 
-/** Resolve the atomic provider + model + effort tuple stored on a chat. */
+/** Resolve the atomic provider + model + effort + Ultracode tuple stored on a chat. */
 export function explicitHarnessSelection(
   providerId: ProviderId,
   preferred: {
@@ -423,18 +413,21 @@ export function explicitHarnessSelection(
     variant?: string | null;
     effort?: EffortLevel | null;
     serviceTier?: string | null;
+    ultracode?: boolean | null;
   } = {},
   models: readonly ModelOption[] = modelsForProvider(providerId),
 ): ExplicitHarnessSelection {
   const model = explicitModelForProvider(providerId, preferred.model, models);
+  const { effort, ultracode } = splitLegacyUltracode(providerId, preferred);
   return {
     providerId,
     model: model.id,
     variant: explicitVariantForModel(model, preferred.variant),
     serviceTier: preferred.serviceTier ?? null,
-    effort: modelHasEffort(providerId, model, preferred.effort, models.some((option) => option.id === model.id))
-      ? explicitEffortForModel(providerId, model, preferred.effort)
+    effort: modelHasEffort(providerId, model, effort, models.some((option) => option.id === model.id))
+      ? explicitEffortForModel(providerId, model, effort)
       : null,
+    ultracode: ultracodeForModel(providerId, model, ultracode),
   };
 }
 

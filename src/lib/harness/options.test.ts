@@ -63,9 +63,7 @@ describe('agent effort options', () => {
     ).toEqual(['low', 'medium', 'high', 'xhigh']);
   });
 
-  // Ri holds only canonical ids. The per-CLI rename (Claude spells this top
-  // rung `ultracode`) happens in agentex at the flag boundary, so a second
-  // mapping here would be a competing source of truth for the same fact.
+  // Claude's old top rung is a switch of its own now (ultracode.test.ts).
   it('keeps Claude on its provider-supported levels', () => {
     expect(effortOptionsForModel('claude', null).map((option) => option.id)).toEqual([
       'low',
@@ -73,15 +71,11 @@ describe('agent effort options', () => {
       'high',
       'xhigh',
       'max',
-      'ultra',
     ]);
     expect(EFFORT_OPTIONS.at(-1)?.id).toBe('ultra');
   });
 
-  it('names the top rung the way each provider names it', () => {
-    const claude = effortOptionsForModel('claude', null).at(-1);
-    expect(claude).toMatchObject({ id: 'ultra', label: 'Ultracode', shortLabel: 'ultracode' });
-
+  it('keeps Codex’s ultra as a level', () => {
     const codex = effortOptionsForModel('codex', {
       id: 'gpt-test',
       label: 'GPT Test',
@@ -92,7 +86,7 @@ describe('agent effort options', () => {
 
   it('resolves null values to an explicit model and effort', () => {
     expect(explicitHarnessSelection('claude')).toEqual({
-      serviceTier: null, providerId: 'claude',
+      serviceTier: null, ultracode: false, providerId: 'claude',
       model: 'opus',
       variant: null,
       effort: 'medium',
@@ -199,14 +193,14 @@ describe('Antigravity selection', () => {
 
   it('keeps supported efforts including xhigh, clears effort on non-effort models, and falls back to medium when unsupported', () => {
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon', effort: 'xhigh' }, catalog))
-      .toEqual({ serviceTier: null, providerId: 'antigravity', model: 'gemini-4-neon', variant: null, effort: 'xhigh' });
+      .toEqual({ serviceTier: null, ultracode: false, providerId: 'antigravity', model: 'gemini-4-neon', variant: null, effort: 'xhigh' });
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-carbon', effort: 'xhigh' }, catalog).effort)
       .toBe('medium');
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon', effort: 'ultra' }, catalog).effort)
       .toBe('medium');
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon' }, catalog).effort).toBe('medium');
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-pro-orchestrator-neon', effort: 'high' }, catalog))
-      .toEqual({ serviceTier: null, providerId: 'antigravity', model: 'gemini-pro-orchestrator-neon', variant: null, effort: null });
+      .toEqual({ serviceTier: null, ultracode: false, providerId: 'antigravity', model: 'gemini-pro-orchestrator-neon', variant: null, effort: null });
   });
 
   it('ships no bundled models and preserves a live-validated model and effort (including xhigh) at the DB boundary', () => {
@@ -217,13 +211,13 @@ describe('Antigravity selection', () => {
     expect(discoversModelsOnly('claude')).toBe(false);
     expect(discoversModelsOnly('codex')).toBe(false);
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon', effort: 'xhigh' })).toEqual({
-      serviceTier: null, providerId: 'antigravity',
+      serviceTier: null, ultracode: false, providerId: 'antigravity',
       model: 'gemini-4-neon',
       variant: null,
       effort: 'xhigh',
     });
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-pro-orchestrator-neon' })).toEqual({
-      serviceTier: null, providerId: 'antigravity',
+      serviceTier: null, ultracode: false, providerId: 'antigravity',
       model: 'gemini-pro-orchestrator-neon',
       variant: null,
       effort: null,
@@ -310,7 +304,7 @@ describe('pinned model ids', () => {
   it('resolves a pin like any other catalog model once merged in', () => {
     const catalog = [...MODEL_OPTIONS.claude, customModelOption('claude-opus-4-8')];
     expect(explicitHarnessSelection('claude', { model: 'claude-opus-4-8' }, catalog)).toEqual({
-      serviceTier: null, providerId: 'claude',
+      serviceTier: null, ultracode: false, providerId: 'claude',
       model: 'claude-opus-4-8',
       variant: null,
       effort: 'medium',

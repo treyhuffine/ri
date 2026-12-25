@@ -300,6 +300,7 @@ export function ExecutionChatColumn({
             modelVariant={session.modelVariant}
             effort={session.effort}
             serviceTier={session.serviceTier}
+            ultracode={session.ultracode}
             harness={session.harness}
             disabled={composerDisabled}
             disabledReason={disabledReason}

@@ -209,7 +209,7 @@ function HeartbeatSettingsBody({
             <span className="w-14 shrink-0 text-[12px] text-muted-foreground">Runs on</span>
             <RunsOnPicker
               rowRef={runsOnRow}
-              value={{ provider: config.provider, model: config.model, effort: config.effort, serviceTier: config.serviceTier }}
+              value={{ provider: config.provider, model: config.model, effort: config.effort, serviceTier: config.serviceTier, ultracode: config.ultracode }}
               onChange={(change) => save(change)}
               disabled={update.isPending}
             />

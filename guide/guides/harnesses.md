@@ -48,15 +48,26 @@ The menu opens on the models you actually use. Your favorites come first, in the
 - Search finds any model you can run, including ones **All** leaves out. Using one of those adds it to your list.
 - On a computer, effort sits beside the list, and ⌘1 to ⌘9 pick a model by its number. On Windows and Linux, use Ctrl.
 - On a phone, picking a model takes you to its effort, with the current level checked. Tap a level to set it and close, or go back to the list.
+- **Ultracode** sits under effort on Claude models that have it.
 - **Speed** and **Variant** appear when the selected model supports them.
 
-A pick stays however you close the menu, whether that's **Done**, Escape or a tap outside. To undo it, pick the model you had before. Model, effort and speed change together when the menu closes, and your draft stays as you wrote it.
+A pick stays however you close the menu, whether that's **Done**, Escape or a tap outside. To undo it, pick the model you had before. Everything you changed takes effect together when the menu closes, and your draft stays as you wrote it.
 
-Some changes need a new chat, such as switching providers after a chat has started. Those models carry a small new chat mark. The menu explains why and waits for **Start new chat**. Closing it instead starts nothing. A chat with no messages yet switches without asking. Either way, what you've typed moves to the new chat's box, ready to send. While a chat is working, its effort and speed wait until the turn finishes.
+Some changes need a new chat, such as switching providers after a chat has started. Those models carry a small new chat mark. The menu explains why and waits for **Start new chat**. Closing it instead starts nothing. A chat with no messages yet switches without asking. Either way, what you've typed moves to the new chat's box, ready to send. While a chat is working, its effort, Ultracode and speed wait until the turn finishes.
 
 **Add provider** opens the supported choices. Pick one to reach its install and sign-in controls. Setup names the computer where your chats run.
 
 A favorite that becomes unavailable stays visible with a reason. You can remove it or reconnect its provider. A favorite never changes to another model by itself.
+
+## Give a big job to many agents with Ultracode
+
+Some work is too large for one line of thought, such as a wide refactor or a review of a whole project. With **Ultracode** on, Claude splits bigger tasks across many subagents by itself and brings the results together. Smaller requests still run the usual way.
+
+Ultracode is a switch of its own, so it goes with any effort. The model button says **Ultracode** while it's on. On a phone, a small branching icon takes the place of the button's arrow.
+
+It uses more of your plan, so Ri doesn't remember it the way it remembers effort. Turn it on for a chat or a schedule when the work calls for it. To start every new chat with it, turn it on in your default model, in **Settings**, under **Models**.
+
+Ultracode needs Claude Code 2.1.284 or newer. If the switch is missing, update Claude Code on the computer where your chats run, then select **Check for new models**. Some models don't have it. Codex has an effort level called Ultra, which is part of its effort list and separate from this.
 
 ## Know your limits
 

@@ -19,6 +19,7 @@ import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
 import { explicitHarnessSelection, resolveLegacyAntigravityModel } from '@/lib/harness/options';
 import { assertServiceTier, serviceTierForModel } from '@/lib/harness/service-tiers';
 import { getHarnessRuntime } from '@/lib/harness/runtime';
+import { splitLegacyUltracode, ultracodeRefusal } from '@/lib/harness/ultracode';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 import { getRequestKey } from '@/lib/auth/request-key';
@@ -59,6 +60,8 @@ interface PatchBody {
   /** Explicit provider reasoning effort. */
   effort?: EffortLevel | null;
   serviceTier?: string | null;
+  /** Claude Code's Ultracode, on top of the effort. */
+  ultracode?: boolean;
   /** Explicit PR link. `null` clears the link. */
   prNumber?: number | null;
   /** Manual chat-tab order (fractional index). `null` resets to creation order. */
@@ -91,7 +94,7 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
 
     const existing = getChatSessionWithExecution(id);
     if (!existing) return reply({ error: 'Session not found' }, { status: 404 });
-    const contextual = authority && ['permissionMode', 'model', 'modelVariant', 'effort', 'serviceTier'].some(field => field in body) ? { verify: () => sessionAuthority(getRequestKey(request.headers), id, 'send') } : null;
+    const contextual = authority && ['permissionMode', 'model', 'modelVariant', 'effort', 'serviceTier', 'ultracode'].some(field => field in body) ? { verify: () => sessionAuthority(getRequestKey(request.headers), id, 'send') } : null;
     if (existing.surfaceKind === 'result_review' && Object.keys(body).some((key) => key !== 'label')) {
       return reply({ error: 'An assigned reviewer keeps its inspection authority and saved selection. Start a deliberate new review to change settings.' }, { status: 409 });
     }
@@ -156,20 +159,22 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
       }
     }
     let nextSelection: ReturnType<typeof explicitHarnessSelection> | null = null;
-    if ('model' in body || 'modelVariant' in body || 'effort' in body || 'serviceTier' in body) {
+    if ('model' in body || 'modelVariant' in body || 'effort' in body || 'serviceTier' in body || 'ultracode' in body) {
       const providerId = existing.harness;
       const [catalog, runtime] = await Promise.all([
         getHarnessModelCatalog(providerId, { cwd: executor.resolveCwd(existing) ?? getAppRoot() }),
         getHarnessRuntime(providerId, { cwd: executor.resolveCwd(existing) ?? getAppRoot() }),
       ]);
       let requestedModel = 'model' in body ? body.model?.trim() : existing.model;
-      let requestedEffort = 'effort' in body ? body.effort : existing.effort;
-      if ('effort' in body && (!requestedEffort || !EFFORT_LEVELS.includes(requestedEffort))) {
+      if ('effort' in body && (!body.effort || !EFFORT_LEVELS.includes(body.effort))) {
         return reply(
           { error: `Invalid effort. Expected one of ${EFFORT_LEVELS.join(', ')}.` },
           { status: 400 },
         );
       }
+      // Naming Claude's old `ultra` turns Ultracode on, whatever the chat has now.
+      const asked = splitLegacyUltracode(providerId, { effort: body.effort, ultracode: body.ultracode });
+      let requestedEffort = 'effort' in body ? asked.effort : existing.effort;
       if (providerId === 'antigravity' && requestedModel) {
         const legacy = resolveLegacyAntigravityModel(requestedModel, requestedEffort, catalog);
         if (legacy) {
@@ -190,7 +195,7 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
 
       nextSelection = explicitHarnessSelection(
         providerId,
-        { model: requestedModel, variant: requestedVariant, effort: requestedEffort },
+        { model: requestedModel, variant: requestedVariant, effort: requestedEffort, ultracode: asked.ultracode ?? existing.ultracode },
         catalog,
       );
       assertTeamModelSelection(actorFromRequest(request.headers), providerId, nextSelection.model);
@@ -208,6 +213,19 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
           return reply({ error: 'Speed selection is unavailable for this harness.' }, { status: 409 });
         }
         updates.serviceTier = nextTier;
+        executorChanged = true;
+      }
+      // Like speed: asking for it where it can't run is refused, and moving to a
+      // model that can't use it turns it off.
+      if (asked.ultracode && !nextSelection.ultracode) {
+        return reply({ error: ultracodeRefusal(providerId, targetModel?.label ?? nextSelection.model) }, { status: 400 });
+      }
+      if (nextSelection.ultracode !== (existing.ultracode ?? false)) {
+        if (executor.isRunning(id)) return selectionChangeWhileRunningResponse();
+        if (nextSelection.ultracode && !runtime.capabilities.ultracode.supported) {
+          return reply({ error: runtime.capabilities.ultracode.reason ?? ultracodeRefusal(providerId, nextSelection.model) }, { status: 409 });
+        }
+        updates.ultracode = nextSelection.ultracode;
         executorChanged = true;
       }
       if ('modelVariant' in body && nextSelection.variant !== requestedVariant) {
@@ -344,4 +362,4 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
 }
 
 export const GETInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict() }).strict();
-export const PATCHInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "label": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "executionLabel": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "permissionMode": rpcZ.enum(["auto_all", "auto_edits", "ask", "plan"]).optional(), "model": rpcZ.string().optional(), "modelVariant": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "serviceTier": rpcZ.string().trim().min(1).nullable().optional(), "effort": rpcZ.union([rpcZ.null(), rpcZ.literal("none"), rpcZ.literal("minimal"), rpcZ.literal("low"), rpcZ.literal("medium"), rpcZ.literal("high"), rpcZ.literal("xhigh"), rpcZ.literal("max"), rpcZ.literal("ultra")]).optional(), "prNumber": rpcZ.union([rpcZ.null(), rpcZ.number().finite()]).optional(), "tabSortKey": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional() }).strict().default({}) }).strict();
+export const PATCHInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "label": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "executionLabel": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "permissionMode": rpcZ.enum(["auto_all", "auto_edits", "ask", "plan"]).optional(), "model": rpcZ.string().optional(), "modelVariant": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "serviceTier": rpcZ.string().trim().min(1).nullable().optional(), "ultracode": rpcZ.boolean().optional(), "effort": rpcZ.union([rpcZ.null(), rpcZ.literal("none"), rpcZ.literal("minimal"), rpcZ.literal("low"), rpcZ.literal("medium"), rpcZ.literal("high"), rpcZ.literal("xhigh"), rpcZ.literal("max"), rpcZ.literal("ultra")]).optional(), "prNumber": rpcZ.union([rpcZ.null(), rpcZ.number().finite()]).optional(), "tabSortKey": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional() }).strict().default({}) }).strict();

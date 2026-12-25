@@ -87,7 +87,8 @@ export async function prepareAutomaticWorkResultReview(actor: WorkResultActor, s
     }
     if ((selection.effort && !runtime.capabilities.reasoningEffort.supported)
       || (selection.variant && !runtime.capabilities.modelVariants.supported)
-      || (selection.serviceTier && !runtime.capabilities.serviceTiers?.supported)) {
+      || (selection.serviceTier && !runtime.capabilities.serviceTiers?.supported)
+      || (selection.ultracode && !runtime.capabilities.ultracode?.supported)) {
       throw new ActionError('unsupported', 'The saved reviewer settings are unavailable. Change this agent\'s review defaults before trying again.');
     }
     mcpSupported = !!runtime.capabilities.mcp?.supported;
@@ -99,7 +100,7 @@ export async function prepareAutomaticWorkResultReview(actor: WorkResultActor, s
       const normal = getUserState();
       const harness = reviewerPreferenceHarness({}, workspace.reviewDefaults, normal);
       const preferred = preferredWorkResultReviewerSelection({}, workspace.reviewDefaults, normal, ensureHarnessSettings(harness));
-      selection = { harness: preferred.harness, model: preferred.model, variant: preferred.variant, effort: preferred.effort, serviceTier: preferred.serviceTier };
+      selection = { harness: preferred.harness, model: preferred.model, variant: preferred.variant, effort: preferred.effort, serviceTier: preferred.serviceTier, ultracode: preferred.ultracode };
     }
   }
   return (detail) => {

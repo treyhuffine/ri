@@ -149,6 +149,7 @@ function providerModelOption(
     ...(defaultEffort ? { defaultEffort } : {}),
     ...(model.serviceTiers ? { serviceTiers: model.serviceTiers } : {}),
     ...(model.defaultServiceTier ? { defaultServiceTier: model.defaultServiceTier } : {}),
+    ...(model.supportsUltracode !== undefined ? { supportsUltracode: model.supportsUltracode } : {}),
     ...(model.contextWindow !== undefined ? { contextWindow: model.contextWindow } : {}),
     ...(model.maxOutputTokens !== undefined ? { maxOutputTokens: model.maxOutputTokens } : {}),
     ...(model.inputCostPerMillion !== undefined ? { inputCostPerMillion: model.inputCostPerMillion } : {}),
@@ -352,6 +353,17 @@ export function withBundledFallback(
 }
 
 /**
+ * What a pinned id takes from the discovered models. Discovery only asks about
+ * the models a harness lists, so a pinned one offers Ultracode when they do.
+ */
+export function pinnedModelOption(id: string, discovered: readonly ModelOption[]): ModelOption {
+  return {
+    ...customModelOption(id),
+    ...(discovered.some((model) => model.supportsUltracode) ? { supportsUltracode: true } : {}),
+  };
+}
+
+/**
  * User-pinned exact model ids for one provider, as catalog entries.
  *
  * Read straight from settings rather than through the discovery cache: a pin
@@ -359,8 +371,8 @@ export function withBundledFallback(
  * survive a provider being offline. A pin that collides with a real catalog id
  * keeps the discovered metadata (see the merge order in `getHarnessModelCatalog`).
  */
-export function customModelCatalog(providerId: ProviderId): ModelOption[] {
-  return (getHarnessSettings(providerId)?.customModels ?? []).map(customModelOption);
+export function customModelCatalog(providerId: ProviderId, discovered: readonly ModelOption[] = []): ModelOption[] {
+  return (getHarnessSettings(providerId)?.customModels ?? []).map((id) => pinnedModelOption(id, discovered));
 }
 
 /**
@@ -388,7 +400,7 @@ async function validationCatalog(
   const runnable = withBundledFallback(providerId, discovered)
     .filter((model) => model.availability !== 'unavailable');
   const byId = new Map<string, ModelOption>();
-  for (const model of [...runnable, ...customModelCatalog(providerId)]) {
+  for (const model of [...runnable, ...customModelCatalog(providerId, runnable)]) {
     if (!byId.has(model.id)) byId.set(model.id, model);
   }
   return { models: [...byId.values()], live: discovered.source === 'provider' };
@@ -464,6 +476,7 @@ export function migrateLegacyAntigravitySettings(catalog: readonly ModelOption[]
         variant: state.defaultVariant ?? null,
         effort: legacyHome.effort,
         serviceTier: state.defaultServiceTier ?? null,
+        ultracode: false,
       });
     } else {
       const current = catalog.find((entry) => entry.id === state.defaultModel);
@@ -474,6 +487,7 @@ export function migrateLegacyAntigravitySettings(catalog: readonly ModelOption[]
           variant: state.defaultVariant ?? null,
           effort: null,
           serviceTier: state.defaultServiceTier ?? null,
+          ultracode: false,
         });
       }
     }
@@ -502,6 +516,7 @@ export async function resolveHarnessSelection(
     variant?: string | null;
     effort?: EffortLevel | null;
     serviceTier?: string | null;
+    ultracode?: boolean | null;
   } = {},
   options: { cwd?: string; refresh?: boolean; repairInvalidModel?: boolean } = {},
 ): Promise<ExplicitHarnessSelection> {

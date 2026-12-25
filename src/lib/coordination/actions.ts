@@ -66,6 +66,7 @@ export const coordinationActions = [
       prompt: requestShape.content,
       provider: z.enum(KNOWN_HARNESS_IDS).optional(), model: z.string().min(1).optional(), effort: z.enum(EFFORT_LEVELS).optional(),
       service_tier: z.string().regex(/^[a-z][a-z0-9_-]*$/).optional(),
+      ultracode: z.boolean().optional().describe('Claude Code only. Runs the chat with Ultracode on top of its effort: Claude plans and runs workflows of subagents by itself, which uses much more. Omit it unless the person asks for it.'),
       permission_mode: z.enum(PERMISSION_MODES).optional().describe('Optional. Auto (auto_all) is the default and preferred mode. Omit this to inherit your chat’s mode. Only choose another mode when the person explicitly requests it. Your chat’s stricter permissions still apply. Read-only work belongs in the prompt and does not require Ask mode.'),
       task_id: z.string().min(1).optional(),
       device_id: z.string().min(1).optional().describe('Requested device, otherwise the agent default. An unavailable device is refused, never silently replaced.'),
@@ -74,7 +75,7 @@ export const coordinationActions = [
     mutating: true,
     handler: (ctx, input) => inCoordinationServer(ctx, 'delegate_work', input, async () => agentRequestReceipt(await submitAgentRequest(ctx, {
       target: `agent:${input.workspace_id}`, requestId: input.request_id, content: input.prompt, kind: 'delegation',
-      options: { workspaceId: input.workspace_id, ...(input.execution_id ? { executionId: input.execution_id } : {}), ...(input.provider ? { provider: input.provider } : {}), ...(input.model ? { model: input.model } : {}), ...(input.effort ? { effort: input.effort } : {}), ...(input.service_tier ? { serviceTier: input.service_tier } : {}), ...(input.permission_mode ? { permissionMode: input.permission_mode } : {}), ...(input.task_id ? { taskId: input.task_id } : {}), ...(input.device_id ? { deviceId: input.device_id } : {}), ...(input.label ? { label: input.label } : {}) },
+      options: { workspaceId: input.workspace_id, ...(input.execution_id ? { executionId: input.execution_id } : {}), ...(input.provider ? { provider: input.provider } : {}), ...(input.model ? { model: input.model } : {}), ...(input.effort ? { effort: input.effort } : {}), ...(input.service_tier ? { serviceTier: input.service_tier } : {}), ...(input.ultracode !== undefined ? { ultracode: input.ultracode } : {}), ...(input.permission_mode ? { permissionMode: input.permission_mode } : {}), ...(input.task_id ? { taskId: input.task_id } : {}), ...(input.device_id ? { deviceId: input.device_id } : {}), ...(input.label ? { label: input.label } : {}) },
     }))),
   }),
   defineAction({

@@ -3,7 +3,7 @@ import * as q from './queries';
 import type { ChatSessionRecord } from '@/db/types';
 
 export function bindLegacyTeamChat(input: { chatId: string; workspaceId: string; apiKeyId: string;
-  selection: Pick<ChatSessionRecord, 'harness' | 'model' | 'modelVariant' | 'effort' | 'permissionMode' | 'prePlanMode'> & Partial<Pick<ChatSessionRecord, 'serviceTier'>>;
+  selection: Pick<ChatSessionRecord, 'harness' | 'model' | 'modelVariant' | 'effort' | 'permissionMode' | 'prePlanMode'> & Partial<Pick<ChatSessionRecord, 'serviceTier' | 'ultracode'>>;
 }) {
   return getDb().transaction(() => {
     const member = q.memberForApiKey(input.apiKeyId);

@@ -9,6 +9,7 @@ export interface DefaultSelection {
   variant: string | null;
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
 }
 
 /**
@@ -26,7 +27,7 @@ export async function setDefaultSelection(input: {
   harness: HarnessId;
   model?: string;
   variant?: string | null;
-  serviceTier?: string | null; effort?: EffortLevel | null;
+  serviceTier?: string | null; effort?: EffortLevel | null; ultracode?: boolean;
 }): Promise<DefaultSelection> {
   let model = input.model;
   if (!model) {
@@ -35,6 +36,6 @@ export async function setDefaultSelection(input: {
   }
   const effort: EffortLevel | null = input.effort ?? null;
   return trpcClient.harness.defaultPut.mutate({
-    body: { harness: input.harness, model, variant: input.variant ?? null, effort, serviceTier: input.serviceTier ?? null },
+    body: { harness: input.harness, model, variant: input.variant ?? null, effort, serviceTier: input.serviceTier ?? null, ultracode: input.ultracode ?? false },
   });
 }

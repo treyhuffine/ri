@@ -148,6 +148,8 @@ export const userState = sqliteTable('user_state', {
   defaultVariant: text(),
   defaultEffort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
   defaultServiceTier: text(),
+  // Claude Code's Ultracode, on top of whatever effort is set. NULL is off.
+  defaultUltracode: integer({ mode: 'boolean' }),
   // Personal shortcuts, independent of visibility and model defaults.
   modelFavorites: text({ mode: 'json' }).$type<Array<{ harness: (typeof HARNESS_VALUES)[number]; modelId: string }>>(),
   // Monthly spend ceiling in USD for scheduled + manual runs combined.
@@ -237,6 +239,7 @@ export const harnessSettings = sqliteTable('harness_settings', {
   defaultVariant: text(),
   defaultEffort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
   defaultServiceTier: text(),
+  defaultUltracode: integer({ mode: 'boolean' }),
   catalogRefreshedAt: text(),
 });
 
@@ -2121,6 +2124,8 @@ export type WorkResultReviewSelection = {
   effort: ExplicitHarnessSelection['effort'];
   /** Absent on legacy saved assignments, which retain native defaults. */
   serviceTier?: ExplicitHarnessSelection['serviceTier'];
+  /** Absent on assignments saved before it was its own setting. */
+  ultracode?: ExplicitHarnessSelection['ultracode'];
   explicit?: {
     harness?: ExplicitHarnessSelection['providerId'];
     model?: string | null;
@@ -2508,6 +2513,9 @@ export const chatSessions = sqliteTable(
     effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
     // Provider-native speed id. NULL preserves a legacy chat's native setting.
     serviceTier: text(),
+    // Claude Code's Ultracode, a switch on top of whatever effort is set
+    // (src/lib/harness/ultracode.ts). NULL is off, as is every other harness.
+    ultracode: integer({ mode: 'boolean' }),
     // Which personal apps' tools this chat's model sees (docs/personal-apps.md "Loading app
     // tools"): the person's switch per app, and the apps loaded so far while automatic. NULL is
     // every app automatic and none loaded.
@@ -3069,7 +3077,7 @@ export interface AgentCoordinationPayload {
   checkIn?: { runId: string; at: string };
   /** Word from a pull request watch (docs/pull-request-watch.md). It goes to the agent right away or not at all. */
   pullWatch?: { watchId: string };
-  launch?: { workspaceId: string; executionId?: string; provider?: HarnessId; model?: string; modelVariant?: string | null; effort?: typeof chatSessions.$inferSelect.effort; serviceTier?: string | null; permissionMode?: (typeof PERMISSION_MODES)[number]; taskId?: string; deviceId?: string; label?: string };
+  launch?: { workspaceId: string; executionId?: string; provider?: HarnessId; model?: string; modelVariant?: string | null; effort?: typeof chatSessions.$inferSelect.effort; serviceTier?: string | null; ultracode?: boolean; permissionMode?: (typeof PERMISSION_MODES)[number]; taskId?: string; deviceId?: string; label?: string };
 }
 
 /** Questions and assignments whose outcomes are owed. */
@@ -3353,6 +3361,8 @@ export const triggers = sqliteTable(
     model: text(),
     effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
     serviceTier: text(),
+    // Claude Code's Ultracode on every fire. NULL is off.
+    ultracode: integer({ mode: 'boolean' }),
     // Optional hard cap on wall-clock runtime per fire. NULL = no
     // timeout (the default for new triggers); positive int = seconds.
     // The honest signal for "is this run stuck" lives in the observe-

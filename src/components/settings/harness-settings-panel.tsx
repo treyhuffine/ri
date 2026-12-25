@@ -31,14 +31,16 @@ import {
 import { harnessServerSnapshot, reconcileHarnessPaneDraft, type HarnessPaneDraft } from './harness-draft';
 import { cn } from '@/lib/utils';
 import { serviceTierForModel, serviceTierOptions } from '@/lib/harness/service-tiers';
+import { offersUltracode, ultracodeForModel, ULTRACODE_HINT } from '@/lib/harness/ultracode';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Loader2, RefreshCw, Search, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CursorCredentialPanel } from './cursor-credential-panel';
 import { ConnectionBadge, ConnectionPanel, ProviderIcon } from './harness-connection-ui';
 import { OpenCodeProviderPanel } from './opencode-provider-panel';
 import { PinModelInput } from './pin-model-input';
+import { Switch } from '@/components/ui/switch';
 import { Tip } from '@/components/ui/tip';
 import { useSettingsStore } from './settings-store';
 
@@ -124,6 +126,7 @@ function HarnessPane({
   const [query, setQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [draft, setDraft] = useState<HarnessPaneDraft | null>(null);
+  const ultracodeId = useId();
 
   const serverSnapshot = useMemo<HarnessPaneDraft>(
     () => harnessServerSnapshot(catalog.data, harness.settings),
@@ -136,7 +139,7 @@ function HarnessPane({
       : serverSnapshot),
     [catalog.models, draft, harness.id, serverSnapshot],
   );
-  const { enabled, defaultModel, defaultVariant, defaultEffort, defaultServiceTier } = currentDraft;
+  const { enabled, defaultModel, defaultVariant, defaultEffort, defaultServiceTier, defaultUltracode } = currentDraft;
   const updateDraft = (updater: (prev: HarnessPaneDraft) => HarnessPaneDraft) =>
     setDraft((prev) => updater(prev
       ? reconcileHarnessPaneDraft(harness.id, prev, serverSnapshot, catalog.models, true)
@@ -149,12 +152,15 @@ function HarnessPane({
   const effectiveDefaultEffort = selectedDefault
     ? effortForModel(harness.id, selectedDefault, defaultEffort)
     : defaultEffort;
+  const offersUltra = offersUltracode(harness.id, selectedDefault, defaultUltracode);
+  const effectiveUltracode = selectedDefault ? ultracodeForModel(harness.id, selectedDefault, defaultUltracode) : defaultUltracode;
   const dirty =
     [...serverSnapshot.enabled].sort().join('\n') !== [...enabled].sort().join('\n')
     || defaultModel !== serverSnapshot.defaultModel
     || defaultVariant !== serverSnapshot.defaultVariant
     || effectiveDefaultEffort !== serverSnapshot.defaultEffort
-    || defaultServiceTier !== serverSnapshot.defaultServiceTier;
+    || defaultServiceTier !== serverSnapshot.defaultServiceTier
+    || effectiveUltracode !== serverSnapshot.defaultUltracode;
 
   const persist = async () => {
     try {
@@ -165,6 +171,7 @@ function HarnessPane({
         defaultVariant,
         defaultEffort: effectiveDefaultEffort,
         defaultServiceTier,
+        defaultUltracode: effectiveUltracode,
       });
       setDraft(null);
       toast.success(`${harness.name} models saved`);
@@ -352,6 +359,16 @@ function HarnessPane({
                 options={speeds} onValue={(value) => updateDraft((prev) => ({ ...prev, defaultServiceTier: value }))} />
             )}
           </div>
+          {offersUltra && (
+            <label className="flex cursor-pointer items-center justify-between gap-3 pt-1">
+              <span className="min-w-0">
+                <span id={`${ultracodeId}-name`} className="block text-[11.5px] text-foreground">Ultracode</span>
+                <span id={`${ultracodeId}-hint`} className="block text-[10.5px] text-muted-foreground">{ULTRACODE_HINT}</span>
+              </span>
+              <Switch size="sm" checked={effectiveUltracode} aria-labelledby={`${ultracodeId}-name`} aria-describedby={`${ultracodeId}-hint`}
+                onCheckedChange={(on) => updateDraft((prev) => ({ ...prev, defaultUltracode: on }))} />
+            </label>
+          )}
         </div>
       )}
 

@@ -270,6 +270,7 @@ function ChatSession({
           modelVariant={session.modelVariant}
           effort={session.effort}
           serviceTier={session.serviceTier}
+          ultracode={session.ultracode}
           harness={session.harness}
           leadingActions={!chatMenuInHeader && <ChatMenu sessionId={session.id} />}
           isRunning={isRunning}

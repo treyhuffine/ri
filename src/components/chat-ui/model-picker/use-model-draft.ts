@@ -12,6 +12,8 @@ export interface ModelChoice {
   variant: string | null;
   effort: EffortLevel | null;
   serviceTier: string | null;
+  /** Claude's Ultracode, on top of any effort. Always off on a harness without it. */
+  ultracode: boolean;
 }
 
 /** Settings picked by hand, as opposed to ones that came along with a model. */
@@ -21,7 +23,7 @@ interface Draft { choice: ModelChoice; picked: PickedSettings; listed: boolean }
 
 const sameModel = (a: ModelChoice, b: ModelChoice) => a.harness === b.harness && a.model.id === b.model.id;
 const same = (a: ModelChoice, b: ModelChoice) => sameModel(a, b)
-  && a.variant === b.variant && a.effort === b.effort && a.serviceTier === b.serviceTier;
+  && a.variant === b.variant && a.effort === b.effort && a.serviceTier === b.serviceTier && a.ultracode === b.ultracode;
 
 /**
  * What the open model menu is set to. Picks collect here and go out once, when
@@ -94,6 +96,8 @@ export function useModelDraft({ saved, settingsFor, newChatReason, showModel, on
     onEffort: (effort: EffortLevel) => change({ effort }, { effort }),
     onSpeed: (serviceTier: string) => { change({ serviceTier }, { serviceTier }); },
     onVariant: (variant: string) => change({ variant }),
+    /** Never remembered for the next chat. It uses enough of a plan to be asked for each time, or set in the default. */
+    onUltracode: (ultracode: boolean) => { change({ ultracode }); },
     /** Start new chat, with what's on screen. */
     startNewChat: () => {
       ready.current = null;

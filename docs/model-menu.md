@@ -44,19 +44,32 @@ Migration 0054 adds only the two nullable preference columns. It scans no transc
 
 On a computer the menu centers on the row that holds its button (`rowRef` on `ComposerProviderMenu` and `ModelControl`), not on the button. The menu is wider than many of the places it opens from, so lining it up with one edge of the button sends it over whatever is next door: the sidebar in a chat with a side panel open, the page behind the New chat window. In a chat the row is the composer's controls. In New chat it is the footer, which puts the menu directly under the window.
 
-On a computer the providers, the list and the picked model's effort sit side by side, with speed below. ⌘1 to ⌘9 pick from the list and close. On a phone there is one list, and a pick swaps it for that model's effort with the current level marked. Back returns to the list as it was. The current model's effort and speed stay at the bottom of the phone's list. A touch-first device keeps the keyboard down until search is tapped.
+On a computer the providers, the list and the picked model's effort sit side by side, with Ultracode under the effort on a Claude model that has it and speed below. ⌘1 to ⌘9 pick from the list and close. On a phone there is one list, and a pick swaps it for that model's effort with the current level marked. Back returns to the list as it was. The current model's effort (with "Ultracode" beside it while that's on) and speed stay at the bottom of the phone's list. A touch-first device keeps the keyboard down until search is tapped.
 
-A pick stays however the menu closes: Done, ×, Escape, a click outside or a number. Choosing an effort sets it and closes, and a model with no effort levels closes at once. The close button is × until something changed and Done after that, so it never reads as cancel. To undo a pick, pick the old model again.
+A pick stays however the menu closes: Done, ×, Escape, a click outside or a number. Choosing an effort sets it and closes, and a model with no effort levels closes at once. The Ultracode switch leaves the menu open, since it goes with whichever effort is picked next. The close button is × until something changed and Done after that, so it never reads as cancel. To undo a pick, pick the old model again.
 
-Picks collect in `useModelDraft` and go out once, when the menu closes, so a chat never sits between two settings. The composer sends the model, effort, variant and speed that changed in a single update. A model outside Visible models applies like any other and joins them behind the pick, since the Home runs any model its provider offers. If that save fails, a message says so and the chat keeps the model.
+Picks collect in `useModelDraft` and go out once, when the menu closes, so a chat never sits between two settings. The composer sends the model, effort, Ultracode, variant and speed that changed in a single update. A model outside Visible models applies like any other and joins them behind the pick, since the Home runs any model its provider offers. If that save fails, a message says so and the chat keeps the model.
 
 The click that closes the menu can also be the one on Send or Start. A launcher has the pick by then, because applying it never waits. In a chat, Send holds the message until the Home has the new model. If the Home refuses it, the words stay in the box. When a pick starts a new chat, the draft moves to its box and nothing is sent, in work chats, main chats and the chats beside a schedule, skill, app, task or note alike (`src/hooks/use-replacement-chat.ts`).
 
-Another model on the same harness keeps the chat's effort and speed where it supports them, and another harness brings back the ones last used there. An incompatible faster speed resets to Normal, which the speed control shows. Choosing an effort other than the one offered is remembered for that harness.
+Another model on the same harness keeps the chat's effort and speed where it supports them, and another harness brings back the ones last used there. An incompatible faster speed resets to Normal, which the speed control shows. Choosing an effort other than the one offered is remembered for that harness. Ultracode stays on between Claude models that have it, turns off on one that doesn't, and is never remembered.
 
-A provider change, a model, effort or variant change unsupported in a started chat, or a model change during a running turn requires Start new chat. The menu explains why, marks those models in the list, and preserves the old chat. Leaving that question any other way starts nothing and keeps an earlier pick this chat could take. An empty chat is replaced without asking. While a turn runs, the current model's effort and speed are held and the menu says so.
+A provider change, a model, effort or variant change unsupported in a started chat, or a model change during a running turn requires Start new chat. The menu explains why, marks those models in the list, and preserves the old chat. Leaving that question any other way starts nothing and keeps an earlier pick this chat could take. An empty chat is replaced without asking. While a turn runs, the current model's effort, Ultracode and speed are held and the menu says so.
 
 Add provider opens the supported harness choices and names the Home's computer. Each choice links to its exact existing install and sign-in controls in Settings. Choose which models show opens Visible models. Team members without configuration permission see neither, and only the models the owner enabled.
+
+## Ultracode
+
+Ultracode is Claude Code's switch for planning and running workflows of subagents by itself. Until Claude Code 2.1.284 it was the top of the effort list (`ultra`), which always ran as Extra high with Ultracode on. Since then it's a setting that goes with any effort, so Ri keeps it beside effort as a true or false of its own. Codex's `ultra` is a real effort level and hasn't changed. The rules live in `src/lib/harness/ultracode.ts`.
+
+- **Where it shows.** Claude Code reports support per model from 2.1.284, and Agentex 0.0.62 passes it on as `supportsUltracode`. The switch shows on a model that has it. An older Claude Code reports nothing, so the switch stays hidden, except where Ultracode is already on, so it can be turned off. The model button says Ultracode while it's on, or shows the `Workflow` icon in place of its arrow on a phone, where the button has no room to spare.
+- **What a start gets.** What it names wins, then the default that supplied the rest (docs/default-selection.md). A new chat that replaces one keeps it on the same harness and starts with it off on another. It uses much more of a plan, so nothing remembers it for next time: no per-harness memory, no carrying from one chat to an unrelated one. A new schedule starts with it off whatever the default says, in the form and from `create_trigger`, since it would spend it on every fire. AI reviews take it from the same default as their speed.
+- **What's refused.** Asking for it on a model or harness that can't run it is an error that says why, from the API, an action or the CLI. A default's or a schedule's Ultracode is dropped instead when the model changes to one that can't use it. A model Claude said nothing about, such as an exact id, keeps the choice.
+- **How it runs.** Session specs carry `ultracode` to this computer and to connected devices, which must report the `ultracode` capability, so an older worker can't ignore it silently. A chat with it on, where Claude Code is older than 2.1.284, fails before inference and says to update or turn it off. Changing it closes the cached session and resumes the same conversation on the next message, like speed. Ri sends `false` as well as `true`, so a chat's switch wins over the person's own Claude settings. A chat from before the column existed (NULL) counts as off.
+- **Background calls** always send `false`. A chat title never starts a workflow.
+- **What was saved as `ultra`.** At boot `moveUltraToSwitch` turns every Claude chat, schedule and default saved that way into Extra high with Ultracode on, which is how they already ran. Callers that still send `ultra` for Claude (an older app window, a script, an agent) are read the same way by `splitLegacyUltracode`.
+
+Migration 0057 adds four nullable columns with no defaults: `ultracode` on chats and schedules, `default_ultracode` on harness settings and the person's state.
 
 ## Speed
 
@@ -167,8 +180,8 @@ It runs the real composer menu, launcher and schedule picker against made-up
 server answers, with catalogs as long as real ones. It covers what each view
 opens on, every way of closing, one update per visit, the phone's effort step,
 search, adding a hidden model, new-chat questions, running and fixed-model
-chats, favorites, defaults, provider setup, team members, short windows and
-dark mode. Set `RI_REVIEW_CHROMIUM` to choose Chromium and
+chats, favorites, defaults, Ultracode, provider setup, team members, short
+windows and dark mode. Set `RI_REVIEW_CHROMIUM` to choose Chromium and
 `RI_MODEL_PICKER_SCREENSHOTS` to save review images.
 
 What's listed and used:
@@ -191,5 +204,7 @@ The harness, migration, guide and process-state suites check the surrounding
 contracts. Existing speed and dispatch tests remain under
 `src/lib/harness/service-tiers.test.ts`, `src/lib/executor/speed.test.ts`,
 `src/lib/executor/trigger-selection.test.ts` and
-`src/lib/executor/devices.speed.test.ts`. Provider setup keeps its existing
+`src/lib/executor/devices.speed.test.ts`. Ultracode's are
+`src/lib/harness/ultracode.test.ts`, `src/lib/executor/ultracode.test.ts` and
+`src/lib/db/ultracode-switch.test.ts`. Provider setup keeps its existing
 sign-in and billing-consent controls.

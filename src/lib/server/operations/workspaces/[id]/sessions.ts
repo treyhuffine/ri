@@ -54,6 +54,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
       modelVariant?: string | null;
       effort?: EffortLevel | null;
       serviceTier?: string | null;
+      ultracode?: boolean;
       permissionMode?: PermissionMode;
       baseBranch?: string;
       prNumber?: number | null;
@@ -101,6 +102,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
       modelVariant: body.modelVariant ?? null,
       effort: body.effort ?? null,
       serviceTier: body.serviceTier ?? null,
+      ultracode: body.ultracode,
       permissionMode: body.permissionMode,
       baseBranch: body.baseBranch?.trim() || null,
       prNumber: typeof body.prNumber === 'number' ? body.prNumber : null,
@@ -141,4 +143,4 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
 }
 
 export const GETInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), query: rpcZ.object({ "includeArchived": rpcZ.string().optional() }).strict().optional() }).strict();
-export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "sessionId": rpcZ.string().optional(), "label": rpcZ.string().optional(), "harness": rpcZ.string().optional(), "model": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "modelVariant": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "serviceTier": rpcZ.string().trim().min(1).nullable().optional(), "effort": rpcZ.union([rpcZ.null(), rpcZ.literal("none"), rpcZ.literal("minimal"), rpcZ.literal("low"), rpcZ.literal("medium"), rpcZ.literal("high"), rpcZ.literal("xhigh"), rpcZ.literal("max"), rpcZ.literal("ultra")]).optional(), "permissionMode": rpcZ.enum(["auto_all", "auto_edits", "ask", "plan"]).optional(), "baseBranch": rpcZ.string().optional(), "prNumber": rpcZ.union([rpcZ.null(), rpcZ.number().finite()]).optional(), "liveMode": rpcZ.boolean().optional(), "taskId": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "deviceId": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional() }).strict().default({}) }).strict();
+export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "sessionId": rpcZ.string().optional(), "label": rpcZ.string().optional(), "harness": rpcZ.string().optional(), "model": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "modelVariant": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "serviceTier": rpcZ.string().trim().min(1).nullable().optional(), "ultracode": rpcZ.boolean().optional(), "effort": rpcZ.union([rpcZ.null(), rpcZ.literal("none"), rpcZ.literal("minimal"), rpcZ.literal("low"), rpcZ.literal("medium"), rpcZ.literal("high"), rpcZ.literal("xhigh"), rpcZ.literal("max"), rpcZ.literal("ultra")]).optional(), "permissionMode": rpcZ.enum(["auto_all", "auto_edits", "ask", "plan"]).optional(), "baseBranch": rpcZ.string().optional(), "prNumber": rpcZ.union([rpcZ.null(), rpcZ.number().finite()]).optional(), "liveMode": rpcZ.boolean().optional(), "taskId": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "deviceId": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional() }).strict().default({}) }).strict();

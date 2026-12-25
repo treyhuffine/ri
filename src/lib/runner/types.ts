@@ -44,6 +44,8 @@ export interface SessionSpec {
   effort: EffortLevel | null;
   /** Optional for compatibility with a home running an older worker protocol. */
   serviceTier?: ChatSessionRecord['serviceTier'];
+  /** Claude Code's Ultracode. Absent from a home that still sends it as an effort. */
+  ultracode?: boolean;
   /** Provider config the home decided: servers, tool filters and flags. */
   mcpServers: McpServerConfig[];
   strictMcpConfig: boolean;

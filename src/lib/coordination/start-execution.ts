@@ -46,6 +46,7 @@ async function startDelegatedChat(request: AgentRequestRecord, deliveryId: strin
     modelVariant: policy.selection.variant,
     effort: policy.selection.effort,
     serviceTier: policy.selection.serviceTier,
+    ultracode: policy.selection.ultracode,
     permissionMode: policy.permissionMode,
     prePlanMode: policy.prePlanMode,
     label: options.label,

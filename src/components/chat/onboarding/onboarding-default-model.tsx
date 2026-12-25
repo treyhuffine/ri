@@ -58,7 +58,7 @@ export function DefaultModelLine({ found }: { found: boolean }) {
       {open && (
         <Card>
           <DefaultSelectionEditor
-            current={{ harness, model, variant: userState?.defaultVariant ?? null, effort, serviceTier: userState?.defaultServiceTier ?? null }}
+            current={{ harness, model, variant: userState?.defaultVariant ?? null, effort, serviceTier: userState?.defaultServiceTier ?? null, ultracode: userState?.defaultUltracode ?? false }}
             onSave={apply}
             onClose={() => setOpen(false)}
             note="New chats and executions start on it. You can change it later in Settings."

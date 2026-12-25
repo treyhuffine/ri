@@ -10,6 +10,7 @@ import { MenuAction } from '@/components/system/menu-action';
 import { SegmentedControl } from '@/components/system/segmented-control';
 import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import { Kbd } from '@/components/ui/kbd';
+import { Switch } from '@/components/ui/switch';
 import { Tip } from '@/components/ui/tip';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
@@ -17,6 +18,7 @@ import { MODEL_PICK_HOTKEYS, matchesHotkey } from '@/constants/commands';
 import type { EffortLevel, ModelFavorite } from '@/db/types';
 import { effortOptionsForModel, findProvider, type EffortOption, type ProviderId } from '@/lib/harness/options';
 import type { ServiceTierOption } from '@/lib/harness/service-tiers';
+import { ULTRACODE_HINT } from '@/lib/harness/ultracode';
 import { cn } from '@/lib/utils';
 import { firstView, pickerSections, rowKey, searchRows, type PickerRow, type PickerView } from './picker-sections';
 
@@ -35,6 +37,8 @@ export interface ModelPickerProps {
   onEffort: (effort: EffortLevel) => boolean;
   onVariant?: (variant: string) => boolean;
   speed?: { value: string | null; options: readonly ServiceTierOption[]; onChange: (id: string) => void };
+  /** Claude's Ultracode switch. Absent where the model picked can't use it. */
+  ultracode?: { on: boolean; onChange: (on: boolean) => void };
   /** Why the settings shown can't change right now. */
   locked?: string;
   /** The pick can't join this chat. Nothing changes until Start new chat. */
@@ -208,7 +212,7 @@ export function ModelPicker(props: ModelPickerProps) {
                   <span>{selection.efforts.length > 0 ? 'Effort' : 'Variant'}</span>
                   <span className="ml-auto text-muted-foreground">{(selection.efforts.length > 0
                     ? selection.efforts.find(option => option.id === selection.effort)
-                    : selection.variants?.find(option => option.id === selection.variant))?.label ?? 'Choose'}</span>
+                    : selection.variants?.find(option => option.id === selection.variant))?.label ?? 'Choose'}{props.ultracode?.on && ' \u00b7 Ultracode'}</span>
                   <ChevronRight size={15} className="shrink-0 text-muted-foreground/60" />
                 </MenuAction>
               )}
@@ -311,15 +315,15 @@ function SpeedControl({ speed, locked, label, size }: Pick<ModelPickerProps, 'sp
   return label ? <div className="flex min-h-12 items-center gap-3 px-3 text-[15px]"><span className="flex-1">Speed</span>{control}</div> : control;
 }
 
-/** Effort for the picked model, or what a new chat would start with. */
-function Settings({ selection, onEffort, onVariant, onClose, newChat, locked, roomy, onCancel }: ModelPickerProps & { roomy?: boolean; onCancel?: () => void }) {
+/** Effort and Ultracode for the picked model, or what a new chat would start with. */
+function Settings({ selection, onEffort, onVariant, ultracode, onClose, newChat, locked, roomy, onCancel }: ModelPickerProps & { roomy?: boolean; onCancel?: () => void }) {
   const { efforts, variants = [] } = selection;
   const disabled = Boolean(locked) || newChat?.pending;
   const note = cn('px-2.5 pb-2 pt-1 leading-snug text-muted-foreground', roomy ? 'text-[14px]' : 'text-[12px]');
   // The last setting a model has closes the menu. An earlier one leaves the next to pick.
   const choose = (asks: boolean, last: boolean) => { if (last && !asks && !newChat) onClose(); };
   return <>
-    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+    <div className={cn('min-h-0 overflow-y-auto overscroll-contain p-1.5', ultracode ? 'pb-0' : 'flex-1')}>
       {(newChat || locked) && <p className={note}>{newChat?.reason ?? locked}</p>}
       {variants.length > 0 && onVariant && <ChoiceList label="Variant" options={variants} value={selection.variant ?? null} roomy={roomy} disabled={disabled}
         onChoose={id => choose(onVariant(id), efforts.length === 0)} />}
@@ -327,6 +331,9 @@ function Settings({ selection, onEffort, onVariant, onClose, newChat, locked, ro
         ? <ChoiceList label="Effort" options={efforts} value={selection.effort} roomy={roomy} disabled={disabled} onChoose={effort => choose(onEffort(effort), true)} />
         : variants.length === 0 && <p className={cn(note, 'pt-2')}>This model has no effort levels.</p>}
     </div>
+    {/* Outside the scroller, so a new chat's buttons never push it out of sight. */}
+    {ultracode && <UltracodeSwitch {...ultracode} roomy={roomy} disabled={disabled} />}
+    {ultracode && <div className="flex-1" />}
     {newChat && (
       <div className="flex shrink-0 flex-col gap-1.5 border-t border-border p-2">
         <Button type="button" variant="primary" size={roomy ? 'touch' : 'md'} disabled={newChat.pending} onClick={newChat.onStart} className="w-full">
@@ -336,6 +343,22 @@ function Settings({ selection, onEffort, onVariant, onClose, newChat, locked, ro
       </div>
     )}
   </>;
+}
+
+/** Goes with any effort, so it sits under the list and leaves the menu open. */
+function UltracodeSwitch({ on, onChange, roomy, disabled }: { on: boolean; onChange: (on: boolean) => void; roomy?: boolean; disabled?: boolean }) {
+  const id = useId();
+  return (
+    <div className="mx-1.5 shrink-0 border-t border-border py-1.5">
+      <label className={cn('flex w-full items-center gap-2 rounded-lg px-3', roomy ? 'min-h-10 py-2 text-[15px]' : 'h-9 text-[13px]', disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-muted')}>
+        {roomy
+          ? <span className="min-w-0 flex-1"><span id={id}>Ultracode</span><span id={`${id}-hint`} className="block text-[12.5px] leading-snug text-muted-foreground">{ULTRACODE_HINT}</span></span>
+          // On the name alone. From the switch, a keyboard would open it, and Escape would close it before the menu.
+          : <><Tip label={ULTRACODE_HINT} side="right"><span id={id} className="flex h-full min-w-0 flex-1 items-center">Ultracode</span></Tip><span id={`${id}-hint`} className="sr-only">{ULTRACODE_HINT}</span></>}
+        <Switch size={roomy ? 'default' : 'sm'} checked={on} disabled={disabled} onCheckedChange={onChange} aria-labelledby={id} aria-describedby={`${id}-hint`} className="data-disabled:opacity-100" />
+      </label>
+    </div>
+  );
 }
 
 function ChoiceList<Id extends string>({ label, options, value, onChoose, roomy, disabled }: {

@@ -15,6 +15,7 @@ describe('reconcileHarnessPaneDraft', () => {
     defaultVariant: null,
     defaultEffort: null,
     defaultServiceTier: null,
+    defaultUltracode: false,
   };
 
   const migratedServer: HarnessPaneDraft = {
@@ -23,6 +24,7 @@ describe('reconcileHarnessPaneDraft', () => {
     defaultVariant: null,
     defaultEffort: 'high',
     defaultServiceTier: null,
+    defaultUltracode: false,
   };
 
   it('adopts the migrated server snapshot when the draft has not been edited', () => {
@@ -41,6 +43,7 @@ describe('reconcileHarnessPaneDraft', () => {
       defaultVariant: null,
       defaultEffort: 'high',
       defaultServiceTier: null,
+      defaultUltracode: false,
     });
   });
 
@@ -51,6 +54,7 @@ describe('reconcileHarnessPaneDraft', () => {
       defaultVariant: null,
       defaultEffort: 'medium',
       defaultServiceTier: null,
+      defaultUltracode: false,
     };
     expect(reconcileHarnessPaneDraft('antigravity', edited, migratedServer, CATALOG, true)).toEqual({
       enabled: ['gemini-pro-orchestrator-neon'],
@@ -58,6 +62,7 @@ describe('reconcileHarnessPaneDraft', () => {
       defaultVariant: null,
       defaultEffort: null,
       defaultServiceTier: null,
+      defaultUltracode: false,
     });
   });
 
@@ -68,6 +73,7 @@ describe('reconcileHarnessPaneDraft', () => {
       defaultVariant: null,
       defaultEffort: 'medium' as const,
       defaultServiceTier: null,
+      defaultUltracode: false,
     };
     const migratedCatalog = {
       enabledModelIds: ['gemini-pro-orchestrator-neon'],
@@ -75,6 +81,7 @@ describe('reconcileHarnessPaneDraft', () => {
       defaultVariant: null,
       defaultEffort: null,
       defaultServiceTier: null,
+      defaultUltracode: false,
     };
     expect(harnessServerSnapshot(undefined, staleHarnessSettings).defaultEffort).toBe('medium');
     expect(harnessServerSnapshot(migratedCatalog, staleHarnessSettings).defaultEffort).toBeNull();

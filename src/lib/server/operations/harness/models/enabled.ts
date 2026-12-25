@@ -10,6 +10,7 @@ import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
 import { assertServiceTier, serviceTierForModel } from '@/lib/harness/service-tiers';
 import { explicitHarnessSelection } from '@/lib/harness/options';
 import { isHarnessId } from '@/lib/harness/registry';
+import { assertUltracode, splitLegacyUltracode } from '@/lib/harness/ultracode';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 
@@ -60,12 +61,17 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, _request: Opera
       return reply({ error: `Invalid effort. Expected one of ${EFFORT_LEVELS.join(', ')}.` }, { status: 400 });
     }
     const requestedVariant = typeof body.defaultVariant === 'string' ? body.defaultVariant.trim() || null : null;
-    const requestedEffort = typeof body.defaultEffort === 'string' ? body.defaultEffort as EffortLevel : null;
+    const asked = splitLegacyUltracode(body.harness, {
+      effort: typeof body.defaultEffort === 'string' ? body.defaultEffort as EffortLevel : null,
+      ultracode: typeof body.defaultUltracode === 'boolean' ? body.defaultUltracode : null,
+    });
+    const requestedEffort = asked.effort;
     const selection = defaultModel && defaultAvailable
       ? explicitHarnessSelection(body.harness, {
         model: defaultModel,
         variant: requestedVariant,
         effort: requestedEffort,
+        ultracode: asked.ultracode ?? existing.defaultUltracode,
       }, catalog)
       : null;
     if (selection && requestedVariant && selection.variant !== requestedVariant) {
@@ -79,6 +85,7 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, _request: Opera
       ? (defaultModel === existing.defaultModel ? existing.defaultServiceTier : null)
       : typeof body.defaultServiceTier === 'string' ? body.defaultServiceTier : null;
     if (body.defaultServiceTier != null) assertServiceTier(selectedModel, requestedTier);
+    if (selection) assertUltracode(body.harness, selectedModel, asked.ultracode);
     const speed = body.defaultServiceTier === undefined && defaultModel === existing.defaultModel
       ? existing.defaultServiceTier : serviceTierForModel(selectedModel, requestedTier);
     let settings = setEnabledHarnessModels(body.harness, enabled, defaultModel);
@@ -90,6 +97,7 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, _request: Opera
         serviceTier: speed,
         variant: selection?.variant ?? (retainingUnavailable ? existing.defaultVariant : null),
         effort: selection?.effort ?? (retainingUnavailable ? existing.defaultEffort : null),
+        ultracode: selection?.ultracode ?? (retainingUnavailable ? existing.defaultUltracode ?? false : false),
       });
     }
     return reply(settings);
@@ -99,4 +107,4 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, _request: Opera
 }
 
 export const GETInput = rpcZ.object({ query: rpcZ.object({ "harness": rpcZ.string().optional() }).strict().optional() }).strict().default({});
-export const PUTInput = rpcZ.object({ body: rpcZ.object({ "harness": rpcZ.enum(["cursor", "antigravity", "claude", "codex", "opencode"]), "enabledModelIds": rpcZ.array(rpcZ.string()), "defaultModel": rpcZ.string().nullable(), "defaultVariant": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "defaultServiceTier": rpcZ.string().trim().min(1).nullable().optional(), "defaultEffort": rpcZ.union([rpcZ.null(), rpcZ.literal("none"), rpcZ.literal("minimal"), rpcZ.literal("low"), rpcZ.literal("medium"), rpcZ.literal("high"), rpcZ.literal("xhigh"), rpcZ.literal("max"), rpcZ.literal("ultra")]).optional() }).strict() }).strict();
+export const PUTInput = rpcZ.object({ body: rpcZ.object({ "harness": rpcZ.enum(["cursor", "antigravity", "claude", "codex", "opencode"]), "enabledModelIds": rpcZ.array(rpcZ.string()), "defaultModel": rpcZ.string().nullable(), "defaultVariant": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "defaultServiceTier": rpcZ.string().trim().min(1).nullable().optional(), "defaultUltracode": rpcZ.boolean().optional(), "defaultEffort": rpcZ.union([rpcZ.null(), rpcZ.literal("none"), rpcZ.literal("minimal"), rpcZ.literal("low"), rpcZ.literal("medium"), rpcZ.literal("high"), rpcZ.literal("xhigh"), rpcZ.literal("max"), rpcZ.literal("ultra")]).optional() }).strict() }).strict();

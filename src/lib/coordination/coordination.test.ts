@@ -126,16 +126,17 @@ describe('durable symmetric delivery', () => {
     expect(q.terminalAgentDelivery(second.requestId!)?.payload.content).toBe('Second outcome.');
   });
   it('preserves provider speed and every launch option through delegation and immutable retries', async () => {
-    const input = { workspace_id: agent.id, request_id: 'all-options', prompt: 'Review the implementation.', provider: 'claude', model: 'sonnet', effort: 'high', service_tier: 'fast', permission_mode: 'plan', task_id: 'task-1', device_id: 'device-1', label: 'Review' };
+    const input = { workspace_id: agent.id, request_id: 'all-options', prompt: 'Review the implementation.', provider: 'claude', model: 'sonnet', effort: 'high', service_tier: 'fast', ultracode: true, permission_mode: 'plan', task_id: 'task-1', device_id: 'device-1', label: 'Review' };
     const result = await act(main, 'delegate_work', input);
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.error.message);
     await drainAgentCoordination();
     const id = (result.result as { request_id: string }).request_id;
-    expect(q.getAgentRequest(id)?.options).toMatchObject({ model: 'sonnet', effort: 'high', serviceTier: 'fast', permissionMode: 'plan', taskId: 'task-1', deviceId: 'device-1', label: 'Review' });
-    expect(fake.launch).toHaveBeenCalledWith(expect.objectContaining({ harness: 'claude', model: 'sonnet', effort: 'high', serviceTier: 'fast', permissionMode: 'plan', taskId: 'task-1', deviceId: 'device-1', label: 'Review' }));
+    expect(q.getAgentRequest(id)?.options).toMatchObject({ model: 'sonnet', effort: 'high', serviceTier: 'fast', ultracode: true, permissionMode: 'plan', taskId: 'task-1', deviceId: 'device-1', label: 'Review' });
+    expect(fake.launch).toHaveBeenCalledWith(expect.objectContaining({ harness: 'claude', model: 'sonnet', effort: 'high', serviceTier: 'fast', ultracode: true, permissionMode: 'plan', taskId: 'task-1', deviceId: 'device-1', label: 'Review' }));
     expect(await act(main, 'delegate_work', input)).toMatchObject({ ok: true, result: { request_id: id } });
     expect(await act(main, 'delegate_work', { ...input, service_tier: 'default' })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(await act(main, 'delegate_work', { ...input, ultracode: false })).toMatchObject({ ok: false, error: { code: 'conflict' } });
     expect(await act(main, 'delegate_work', { ...input, permission_mode: 'auto_all' })).toMatchObject({ ok: false, error: { code: 'conflict' } });
     expect(new Set(fake.launch.mock.calls.map(([call]) => call.sessionId)).size).toBe(1);
   });

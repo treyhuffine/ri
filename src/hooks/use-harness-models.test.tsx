@@ -76,7 +76,7 @@ describe('model reads in the browser', () => {
     client.setQueryData(pickerKey, {
       source: 'provider', customModelIds: [], models: [{ id: 'old', label: 'Old' }],
       enabledModelIds: ['old'], defaultModel: 'old', defaultVariant: null,
-      defaultEffort: null, defaultServiceTier: null, catalogRefreshedAt: null,
+      defaultEffort: null, defaultServiceTier: null, defaultUltracode: null, catalogRefreshedAt: null,
       catalogObservedAt: null, catalogRefreshing: false,
     });
     await render(<Catalog />);

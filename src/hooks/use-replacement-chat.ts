@@ -14,6 +14,7 @@ export interface ReplacementChoice {
   variant?: string;
   effort?: EffortLevel;
   serviceTier?: string;
+  ultracode?: boolean;
 }
 
 /** The pick and the words in the box, as every "start a new chat" mutation takes them. */

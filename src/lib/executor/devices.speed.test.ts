@@ -20,3 +20,17 @@ describe('speed on connected devices', () => {
     expect((await harnessCapabilitiesOn(placement, 'codex')).serviceTiers).toBe(false);
   });
 });
+
+describe('Ultracode on connected devices', () => {
+  it('waits for the device to say its Claude Code has it, and passes on why not', async () => {
+    const capabilities: Record<string, { supported: boolean; reason?: string }> = { sessions: { supported: true } };
+    mocks.device.mockReturnValue({ name: 'Test worker', harnesses: [{ harness: 'claude', binary: { status: 'supported' }, capabilities }] });
+    const placement = { deviceId: 'worker', isHome: false };
+    // A worker from before Ri knew about the switch says nothing at all.
+    expect(await harnessCapabilitiesOn(placement, 'claude')).toMatchObject({ ultracode: false, ultracodeReason: null });
+    capabilities.ultracode = { supported: true };
+    expect(await harnessCapabilitiesOn(placement, 'claude')).toMatchObject({ ultracode: true, ultracodeReason: null });
+    capabilities.ultracode = { supported: false, reason: 'Needs Claude Code 2.1.284 or newer.' };
+    expect(await harnessCapabilitiesOn(placement, 'claude')).toMatchObject({ ultracode: false, ultracodeReason: 'Needs Claude Code 2.1.284 or newer.' });
+  });
+});

@@ -27,7 +27,7 @@ const model = z.object({
   id: z.string(), label: z.string(), hint: z.string().optional(),
   supportedEfforts: z.array(z.enum(EFFORT_LEVELS)).optional(), defaultEffort: z.enum(EFFORT_LEVELS).optional(),
   serviceTiers: z.array(z.object({ id: z.string(), name: z.string(), description: z.string().optional(), availability: z.enum(['available', 'unavailable', 'unknown']).optional(), reason: z.string().optional() })).optional(),
-  defaultServiceTier: z.string().optional(), provider: z.string().optional(), providerName: z.string().optional(),
+  defaultServiceTier: z.string().optional(), supportsUltracode: z.boolean().optional(), provider: z.string().optional(), providerName: z.string().optional(),
   variants: z.array(z.object({ id: z.string(), name: z.string(), description: z.string().optional(), isDefault: z.boolean().optional(), disabled: z.boolean().optional() })).optional(),
   contextWindow: z.number().optional(), maxOutputTokens: z.number().optional(), inputCostPerMillion: z.number().optional(), outputCostPerMillion: z.number().optional(),
   supportsImages: z.boolean().optional(), supportsTools: z.boolean().optional(), availability: z.enum(['available', 'unavailable']).optional(), availabilityReason: z.string().optional(),

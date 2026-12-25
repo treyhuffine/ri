@@ -1,6 +1,7 @@
 import { getAppRoot } from '@/lib/config/paths';
 import { HARNESS_REGISTRY, type HarnessId } from '@/lib/harness/registry';
 import { assertServiceTier, serviceTierForModel } from '@/lib/harness/service-tiers';
+import { ultracodeForModel } from '@/lib/harness/ultracode';
 import { explicitHarnessSelection, resolveLegacyAntigravityModel, type ModelOption } from '@/lib/harness/options';
 import type { EffortLevel, TriggerRecord } from '@/db/types';
 
@@ -38,8 +39,13 @@ export async function speedForTriggerModel(harness: HarnessId, model: string | n
   return serviceTierForModel(await triggerSpeedModel(harness, model), preferred);
 }
 
-/** One live model/effort/speed snapshot for every chat created by a fire. */
-export async function resolveTriggerSelection(trigger: Pick<TriggerRecord, 'harness' | 'model' | 'effort' | 'serviceTier'>) {
+/** A schedule moving to another model keeps Ultracode only where that model can use it, like speed. */
+export async function ultracodeForTriggerModel(harness: HarnessId, model: string | null | undefined, preferred: boolean | null | undefined) {
+  return preferred ? ultracodeForModel(harness, await triggerSpeedModel(harness, model), preferred) : false;
+}
+
+/** One live model, effort, speed and Ultracode snapshot for every chat created by a fire. */
+export async function resolveTriggerSelection(trigger: Pick<TriggerRecord, 'harness' | 'model' | 'effort' | 'serviceTier'> & Partial<Pick<TriggerRecord, 'ultracode'>>) {
   const { getHarnessModelCatalog } = await import('@/lib/harness/model-discovery');
   const catalog = await getHarnessModelCatalog(trigger.harness, { cwd: getAppRoot() });
   const { option: model, effort } = resolveTriggerCatalogModel(trigger.harness, trigger.model, trigger.effort, catalog);
