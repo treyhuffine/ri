@@ -3,7 +3,7 @@
  * update_heartbeat, /api/heartbeat) and the client hooks. Type-only.
  */
 
-import type { EffortLevel, RunStatus } from '@/db/types';
+import type { DefaultEffortLevel, RunStatus } from '@/db/types';
 import type { HarnessId } from '@/lib/harness/registry';
 
 /** The most recent check-in that actually ran (skipped slots are not check-ins). */
@@ -46,7 +46,7 @@ export interface HeartbeatConfig {
   /** Null means the provider's default model. */
   model: string | null;
   /** Null means the model's default effort. */
-  effort: EffortLevel | null;
+  effort: DefaultEffortLevel | null;
   serviceTier?: string | null;
   ultracode?: boolean;
   /** The next check-in that will actually run (inside the active hours), or null when off. */
@@ -72,7 +72,7 @@ export interface HeartbeatPatch {
   timezone?: string;
   harness?: HarnessId;
   model?: string | null;
-  effort?: EffortLevel | null;
+  effort?: DefaultEffortLevel | null;
   serviceTier?: string | null;
   ultracode?: boolean;
 }

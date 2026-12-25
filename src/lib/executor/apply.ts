@@ -41,7 +41,7 @@ import {
   recordNativeSession,
 } from '@/lib/db/queries';
 import { publishBackgroundTaskActivity, publishPendingInput, publishRuntime, publishSessionTitle } from '@/lib/realtime/bus';
-import { queueNeedsInput } from '@/lib/notifications/emit';
+import { queueMidTurnMessage, queueNeedsInput } from '@/lib/notifications/emit';
 import { recordRunTelemetry } from '@/lib/runs/event-hooks';
 import { finishRunInTransaction } from '@/lib/runs/finish';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
@@ -62,16 +62,26 @@ import { isProgressNote } from '@/lib/executions/progress-note';
  * A chat event: inserted, or for a cumulative provider part replacing an
  * older revision. A result event it inserted also feeds run telemetry: to
  * `runId` when given (null charges nothing), otherwise to the chat's active
- * run here, which is right only for the home's own runner. Returns whether
- * anything changed.
+ * run here, which is right only for the home's own runner. A message the agent
+ * sent while its turn goes on also pings the person, through `after`. Returns
+ * whether anything changed.
  */
-export function applyChatEvent(row: CreateChatEventInput, opts: { cumulative: boolean; runId?: string | null }): boolean {
+export function applyChatEvent(row: CreateChatEventInput, opts: { cumulative: boolean; runId?: string | null }, after?: AfterCommit): boolean {
   const stored = opts.cumulative ? replaceChatEventPart(row) : insertChatEvent(row);
   // A progress note shows in the chat but is never the reply a delegated
   // request or a conversation thread gets back (isProgressNote).
   if (stored && stored.source === 'agent' && stored.content && !stored.externalParentToolCallId && !isProgressNote(stored)) {
     recordAgentRequestOutput(opts.runId, stored.id);
     recordConversationOutput(row.sessionId, opts.runId, stored.id);
+  }
+  if (stored && !opts.cumulative && after) {
+    try {
+      const queued = queueMidTurnMessage(stored);
+      if (queued) after.notifications.push(queued);
+    } catch (err) {
+      // The message is in the chat either way.
+      console.warn(`[notify] could not ping a message from ${row.sessionId}:`, err);
+    }
   }
   if (stored && !opts.cumulative && row.source === 'result' && row.raw && opts.runId !== null) {
     try {
@@ -293,6 +303,7 @@ function applyWorkerEvent(deviceId: string, event: WorkerEvent, after: AfterComm
     applyChatEvent(
       { ...event.chatEvent, attachments: undefined, id: event.eventId, sessionId: event.chatSessionId },
       { cumulative: event.cumulative, runId: ownRun(deviceId, event.chatSessionId, event.runId) },
+      historyOnly ? undefined : after,
     );
     return;
   }

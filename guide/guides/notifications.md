@@ -23,6 +23,7 @@ Ri makes one promise: if it hasn't pinged you, no chat needs you. So a ping mean
 - **A chat that ends its turn needing you** pings, whoever started that turn. The ping starts with what it needs from you, like "Give the go for staging".
 - **Work you asked for** pings when it's done. If the agent handed parts to subagents, you hear when it has their results, not before.
 - **An answer to another chat or a scheduled run's result** pings only when it needs you or failed. When the agent says nothing is needed, the answer has already gone where it was asked for.
+- **An agent in Persistent** can work for hours, so it pings with what it has to say or ask along the way.
 - **Work that stops before it reports back** pings, so a chat that was Working never goes quiet on you. Its chat is marked unread.
 - **A pull request a chat is watching** pings when it's ready, when it's merged and when it's waiting on you.
 - **A failed turn** always pings.
@@ -37,7 +38,7 @@ The routing table sets which events go to which channel:
 - A chat finished.
 - An approval is needed.
 - The deck surfaced something.
-- A message from your main chat.
+- A message from an agent: your main chat after a check-in, or an agent still at work.
 - A scheduled run's result.
 - The disk is almost full.
 

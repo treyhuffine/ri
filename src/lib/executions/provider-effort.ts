@@ -20,18 +20,21 @@
  * This is a *preference*, not a *setting*: it records what you last picked.
  * `agent_harness_settings.defaultEffort` is the separate, explicitly-configured
  * default and is never written from here.
+ *
+ * Persistent is never remembered. It's picked for one chat at a time
+ * (docs/persistent-mode.md), so the next chat starts from the effort before it.
  */
 
-import { EFFORT_LEVELS, type EffortLevel } from '@/db/types';
+import { DEFAULT_EFFORT_LEVELS, type DefaultEffortLevel, type EffortLevel } from '@/db/types';
 import { splitLegacyUltracode } from '@/lib/harness/ultracode';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
 type HomeScope = Parameters<typeof homeStorageIdentity>[1];
 
 const KEY = 'ri.agent.effort.v1';
 
-const VALID: ReadonlySet<string> = new Set(EFFORT_LEVELS);
+const VALID: ReadonlySet<string> = new Set(DEFAULT_EFFORT_LEVELS);
 
-type EffortMap = Record<string, EffortLevel>;
+type EffortMap = Record<string, DefaultEffortLevel>;
 
 /**
  * The stored map as text, the same text while nothing changes. A React reader
@@ -57,7 +60,7 @@ export function parseProviderEfforts(raw: string | null): EffortMap {
     for (const [harness, effort] of Object.entries(parsed as Record<string, unknown>)) {
       if (typeof effort !== 'string' || !VALID.has(effort)) continue;
       // Claude's `ultra` was Extra high with Ultracode on. Only the effort is remembered.
-      const { effort: level } = splitLegacyUltracode(harness, { effort: effort as EffortLevel });
+      const { effort: level } = splitLegacyUltracode(harness, { effort: effort as DefaultEffortLevel });
       if (level) out[harness] = level;
     }
     return out;
@@ -76,7 +79,7 @@ export function readProviderEfforts(scope?: HomeScope): EffortMap {
 }
 
 /** The remembered effort for one provider, or null if it's never been set. */
-export function readProviderEffort(harness: string | null | undefined, scope?: HomeScope): EffortLevel | null {
+export function readProviderEffort(harness: string | null | undefined, scope?: HomeScope): DefaultEffortLevel | null {
   if (!harness) return null;
   return readMap(scope)[harness] ?? null;
 }
@@ -93,7 +96,7 @@ export function writeProviderEffort(harness: string | null | undefined, effort: 
   if (!VALID.has(effort)) return;
   try {
     const map = readMap(scope);
-    map[harness] = effort;
+    map[harness] = effort as DefaultEffortLevel;
     window.localStorage.setItem(homeStorageIdentity(KEY, scope), JSON.stringify(map));
   } catch {
     /* quota / private mode — remembering is a nicety, not a requirement */

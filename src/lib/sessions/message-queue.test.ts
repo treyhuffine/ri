@@ -208,6 +208,29 @@ describe('message queue', () => {
     expect(sentContents()).toEqual(['actually use the other file']);
   });
 
+  it('puts a message whose time came into a Persistent turn, and leaves the plain queue waiting', async () => {
+    const { q, queue, state, chat, add, sentContents } = await load();
+    const persistent = chat({ harness: 'codex', effort: 'persistent' });
+    const ordinary = chat({ harness: 'codex', effort: 'high' });
+    for (const id of [persistent, ordinary]) {
+      live.running.add(id);
+      state.noteTurnEnded(id, true);
+      add(id, 'when you are done');
+      const later = add(id, 'where does it stand?');
+      q.updateQueuedMessage(id, later.id, { sendAt: new Date(Date.now() - 1000).toISOString() });
+      await queue.drainMessageQueue(id);
+    }
+    expect(sendHumanMessage.mock.calls.map(([session, input]) => [session.id, input.content])).toEqual([[persistent, 'where does it stand?']]);
+    expect(q.listQueuedMessages(persistent).map((m) => m.content)).toEqual(['when you are done']);
+    expect(abort).not.toHaveBeenCalled();
+
+    // Background work isn't a turn to join, so it waits as in any chat.
+    live.running.delete(persistent);
+    live.background.add(persistent);
+    await queue.drainMessageQueue(persistent);
+    expect(sentContents()).toHaveLength(1);
+  });
+
   it('stops the turn first on a harness that takes one message at a time', async () => {
     const { queue, chat, add, sentContents } = await load();
     const id = chat({ harness: 'opencode' });

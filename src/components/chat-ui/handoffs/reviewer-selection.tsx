@@ -10,11 +10,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/pop
 import { useUserState } from '@/hooks/use-user-state';
 import { useUpdateWorkspace } from '@/hooks/use-workspaces';
 import { useHarnessModels } from '@/hooks/use-harness-models';
-import { effortOptionsForModel, explicitEffortForModel, explicitVariantForModel, findProvider, type ModelOption } from '@/lib/harness/options';
+import { defaultEffortOptionsForModel, explicitEffortForModel, explicitVariantForModel, findProvider, type ModelOption } from '@/lib/harness/options';
 import { ultracodeForModel } from '@/lib/harness/ultracode';
 import { preferredWorkResultReviewerSelection, reviewerPreferenceHarness } from '@/lib/work-results/reviewer-selection-defaults';
 import type { ReviewerOverrides } from '@/lib/api/results';
-import type { EffortLevel, WorkspaceRecord, WorkspaceReviewDefaults } from '@/db/types';
+import type { DefaultEffortLevel, WorkspaceRecord, WorkspaceReviewDefaults } from '@/db/types';
 
 type AssociatedWorkspace = Pick<WorkspaceRecord, 'id' | 'name' | 'reviewDefaults' | 'reviewBeforeHandoff'>;
 
@@ -38,7 +38,7 @@ export function ReviewerSelection({ value, onChange, associatedWorkspace, inheri
   });
   const modelId = preferred.model ?? '';
   const model = catalog.models.find((option) => option.id === modelId) ?? null;
-  const effortOptions = effortOptionsForModel(harness, model);
+  const effortOptions = defaultEffortOptionsForModel(harness, model);
   const effort = preferred.effort ?? (model && effortOptions.length ? explicitEffortForModel(harness, model, null) : null);
   const variant = preferred.variant;
   const variants = model?.variants?.filter((option) => !option.disabled) ?? [];
@@ -48,7 +48,7 @@ export function ReviewerSelection({ value, onChange, associatedWorkspace, inheri
   const variantUnavailable = !!variant && !!catalog.data && !variants.some((option) => option.id === variant);
 
   const pick = (nextHarness: typeof harness, option: ModelOption) => {
-    const nextEffort = effortOptionsForModel(nextHarness, option).length ? explicitEffortForModel(nextHarness, option, nextHarness === harness ? effort : null) : null;
+    const nextEffort = defaultEffortOptionsForModel(nextHarness, option).length ? explicitEffortForModel(nextHarness, option, nextHarness === harness ? effort : null) : null;
     const nextVariant = explicitVariantForModel(option, null);
     onChange({ harness: nextHarness, model: option.id, variant: nextVariant, effort: nextEffort });
     setOpen(false);
@@ -102,7 +102,7 @@ export function ReviewerSelection({ value, onChange, associatedWorkspace, inheri
               ...value,
               harness,
               model: modelId,
-              effort: event.target.value as EffortLevel,
+              effort: event.target.value as DefaultEffortLevel,
             })
           }
           controlClassName="w-auto"

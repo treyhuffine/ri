@@ -1,4 +1,4 @@
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import { setDefaultSelection, type DefaultSelection } from '@/lib/client/default-selection';
 import type { HarnessId } from '@/lib/harness/registry';
 
@@ -15,7 +15,7 @@ export async function saveHarnessSetup(input: {
   harness: HarnessId;
   model?: string;
   variant?: string | null;
-  effort?: EffortLevel | null;
+  effort?: DefaultEffortLevel | null;
   serviceTier?: string | null;
   ultracode?: boolean;
 }): Promise<DefaultSelection> {

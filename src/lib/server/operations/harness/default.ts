@@ -1,5 +1,5 @@
 import { homeSettingsAdmission } from '@/lib/home/settings-authority';
-import { EFFORT_LEVELS } from '@/db/types';
+import { DEFAULT_EFFORT_LEVELS } from '@/db/types';
 import { getAppRoot } from '@/lib/config/paths';
 import { setHomeDefaultSelection } from '@/lib/db/queries';
 import { resolveHarnessSelection } from '@/lib/harness/model-discovery';
@@ -52,7 +52,7 @@ export const PUTInput = rpcZ.object({
     harness: rpcZ.enum(KNOWN_HARNESS_IDS),
     model: rpcZ.string().trim().min(1),
     variant: rpcZ.string().trim().min(1).nullable().optional(),
-    effort: rpcZ.enum(EFFORT_LEVELS).nullable().optional(),
+    effort: rpcZ.enum(DEFAULT_EFFORT_LEVELS).nullable().optional(),
     serviceTier: rpcZ.string().trim().min(1).nullable().optional(),
     ultracode: rpcZ.boolean().optional(),
   }).strict(),

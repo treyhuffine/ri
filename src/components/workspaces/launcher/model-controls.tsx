@@ -10,7 +10,7 @@ import { HarnessMark } from '@/components/settings/harness-connection-ui';
 import type { ModelSelection } from '@/components/settings/model-list';
 import { ChipButton } from '@/components/system/chip-button';
 import { Tip } from '@/components/ui/tip';
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel, EffortLevel } from '@/db/types';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import { useShowModel } from '@/hooks/use-picker-rows';
 import { useRecentModels } from '@/hooks/use-recent-models';
@@ -37,7 +37,7 @@ export interface LaunchHarnessSelection {
  */
 export function ModelControl({
   rowRef, size = 'compact', className, selection, label, variant = null, effort = null, serviceTier, ultracode: savedUltracode = false,
-  rememberedEfforts, onChange, onEffortChange, disabled,
+  rememberedEfforts, offerPersistent, onChange, onEffortChange, disabled,
 }: {
   /**
    * The full-width row this button sits in. The menu centers on it, so it stays
@@ -53,7 +53,9 @@ export function ModelControl({
   serviceTier?: string | null;
   ultracode?: boolean | null;
   /** The effort last chosen on each provider, used when switching to it. */
-  rememberedEfforts?: Record<string, EffortLevel>;
+  rememberedEfforts?: Record<string, DefaultEffortLevel>;
+  /** For one new chat a person is starting. Anything that starts chats by itself leaves it off. */
+  offerPersistent?: boolean;
   onChange: (next: LaunchHarnessSelection) => void;
   /** Only the effort changed, so a model left at its default stays that way. */
   onEffortChange: (effort: EffortLevel) => void;
@@ -122,7 +124,7 @@ export function ModelControl({
         </Tip>
       }
     >
-      <HarnessModelPicker saved={saved} draft={draft} disabled={disabled} onAddProvider={() => setAddingProvider(true)} />
+      <HarnessModelPicker saved={saved} draft={draft} offerPersistent={offerPersistent} disabled={disabled} onAddProvider={() => setAddingProvider(true)} />
     </LauncherPicker>
   </>;
 }

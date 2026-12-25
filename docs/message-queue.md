@@ -22,6 +22,9 @@ The placeholder names ⌘↩ while the chat works, since Enter's new meaning is
 the one the person would otherwise have to discover. On a touch device Enter
 adds a line and the button queues. Send now is on the queued row.
 
+In Persistent, Enter sends too. That turn may stay open for hours, so only
+Queue in the menu waits for its end (docs/persistent-mode.md).
+
 **Send now** means "the agent gets this now":
 
 - Claude Code and Codex take a message mid-turn (`concurrentSend`). Claude
@@ -73,7 +76,8 @@ it, so the queue moves with no screen open.
 A queued message can also wait for a time (`queued_messages.send_at`): the
 person's Send later, or the Continue Ri queues when a usage limit stops a
 turn. Once its time comes it goes as soon as the chat is quiet, ahead of the
-plain queue and even while the queue is held, because its time was chosen.
+plain queue and even while the queue is held, because its time was chosen. A
+chat working in Persistent takes it into the turn at its time.
 After it, the plain queue follows its usual rule. The scheduler's tick
 drains chats with one due. The whole design, the limit wait included, is in
 `docs/send-later.md`.

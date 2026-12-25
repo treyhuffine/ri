@@ -4,7 +4,7 @@ import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 import { getAppRoot } from '@/lib/config/paths';
 import { ensureHarnessSettings } from '@/lib/db/queries';
 import { getHarnessModelCatalog, migrateLegacyAntigravitySettings } from '@/lib/harness/model-discovery';
-import { effortOptionsForModel } from '@/lib/harness/options';
+import { defaultEffortOptionsForModel } from '@/lib/harness/options';
 import { runtimeContextForHarness } from '@/lib/harness/runtime';
 import { harnessHasUltracode } from '@/lib/harness/ultracode';
 import { reply, type OperationContext } from '@/lib/server/operation';
@@ -45,7 +45,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
     }
     const selectedModel = catalog.find((entry) => entry.id === model) ?? null;
     const usesDefaultTuning = model === settings.defaultModel;
-    const effortSupported = effortOptionsForModel(harness, selectedModel).some((option) => option.id === settings.defaultEffort);
+    const effortSupported = defaultEffortOptionsForModel(harness, selectedModel).some((option) => option.id === settings.defaultEffort);
     const runtime = await runtimeContextForHarness(harness, { cwd, refresh: true });
     // Status may have changed while the model catalog was loading.
     const current = await readHarnessAuthentication(harness, { fresh: true });

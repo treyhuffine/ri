@@ -8,6 +8,7 @@ import {
   MODEL_CATALOG_RETRY_MS,
   type ExplicitHarnessSelection,
   type HarnessModelsResponse,
+  type HarnessPreference,
   type ModelOption,
   type ProviderId,
 } from '@/lib/harness/options';
@@ -18,7 +19,7 @@ import {
   setHomeDefaultSelection,
   upsertHarnessSettings,
 } from '@/lib/db/queries';
-import { EFFORT_LEVELS, type EffortLevel, type HarnessSettingsRecord } from '@/db/types';
+import { DEFAULT_EFFORT_LEVELS, EFFORT_LEVELS, type DefaultEffortLevel, type EffortLevel, type HarnessSettingsRecord } from '@/db/types';
 import { getHarnessRuntime, runtimeContextForHarness } from '@/lib/harness/runtime';
 import { assertHarnessEnabled, HARNESS_IDS, HARNESS_REGISTRY } from '@/lib/harness/registry';
 import { getAppRoot } from '@/lib/config/paths';
@@ -125,19 +126,19 @@ function modelLabel(displayName: string): string {
   return displayName.replace(/^GPT-/i, '').replaceAll('-', ' ');
 }
 
-function parseEffortLevel(value: unknown): EffortLevel | null {
-  return typeof value === 'string' && EFFORT_LEVELS.includes(value as EffortLevel)
-    ? value as EffortLevel
+function parseDefaultEffort(value: unknown): DefaultEffortLevel | null {
+  return typeof value === 'string' && DEFAULT_EFFORT_LEVELS.includes(value as DefaultEffortLevel)
+    ? value as DefaultEffortLevel
     : null;
 }
 
-function providerModelOption(
+export function providerModelOption(
   providerId: ProviderId,
   model: import('@agentex/agent').ProviderModel,
 ): ModelOption {
   const supportedEfforts = (model.supportedEfforts ?? [])
     .filter((value): value is EffortLevel => EFFORT_LEVELS.includes(value as EffortLevel));
-  const defaultEffort = parseEffortLevel(model.defaultEffort);
+  const defaultEffort = parseDefaultEffort(model.defaultEffort);
   return {
     id: model.id,
     label: providerId === 'codex' ? modelLabel(model.name) : model.name,
@@ -510,17 +511,15 @@ function catalogOffers(
   return providerId === 'antigravity' && resolveLegacyAntigravityModel(requested, preferred.effort, catalog) !== null;
 }
 
+interface ResolveSelectionOptions { cwd?: string; refresh?: boolean; repairInvalidModel?: boolean }
+
 /** Resolve and validate the explicit tuple used when a server creates a chat. */
+export function resolveHarnessSelection(providerId: ProviderId, preferred?: HarnessPreference<DefaultEffortLevel>, options?: ResolveSelectionOptions): Promise<ExplicitHarnessSelection<DefaultEffortLevel>>;
+export function resolveHarnessSelection(providerId: ProviderId, preferred: HarnessPreference, options?: ResolveSelectionOptions): Promise<ExplicitHarnessSelection>;
 export async function resolveHarnessSelection(
   providerId: ProviderId,
-  preferred: {
-    model?: string | null;
-    variant?: string | null;
-    effort?: EffortLevel | null;
-    serviceTier?: string | null;
-    ultracode?: boolean | null;
-  } = {},
-  options: { cwd?: string; refresh?: boolean; repairInvalidModel?: boolean } = {},
+  preferred: HarnessPreference = {},
+  options: ResolveSelectionOptions = {},
 ): Promise<ExplicitHarnessSelection> {
   assertHarnessEnabled(providerId);
   const first = await validationCatalog(providerId, { cwd: options.cwd, refresh: options.refresh });

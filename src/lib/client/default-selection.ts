@@ -1,4 +1,4 @@
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import { defaultModelFor } from '@/lib/harness/options';
 import type { HarnessId } from '@/lib/harness/registry';
 import { trpcClient } from '@/lib/trpc/client';
@@ -7,7 +7,7 @@ export interface DefaultSelection {
   harness: HarnessId;
   model: string;
   variant: string | null;
-  effort: EffortLevel | null;
+  effort: DefaultEffortLevel | null;
   serviceTier?: string | null;
   ultracode?: boolean;
 }
@@ -27,14 +27,14 @@ export async function setDefaultSelection(input: {
   harness: HarnessId;
   model?: string;
   variant?: string | null;
-  serviceTier?: string | null; effort?: EffortLevel | null; ultracode?: boolean;
+  serviceTier?: string | null; effort?: DefaultEffortLevel | null; ultracode?: boolean;
 }): Promise<DefaultSelection> {
   let model = input.model;
   if (!model) {
     const { harnesses } = await trpcClient.harness.harnessesGet.query({});
     model = harnesses.find((h) => h.id === input.harness)?.settings.defaultModel ?? defaultModelFor(input.harness);
   }
-  const effort: EffortLevel | null = input.effort ?? null;
+  const effort: DefaultEffortLevel | null = input.effort ?? null;
   return trpcClient.harness.defaultPut.mutate({
     body: { harness: input.harness, model, variant: input.variant ?? null, effort, serviceTier: input.serviceTier ?? null, ultracode: input.ultracode ?? false },
   });

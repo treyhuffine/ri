@@ -26,7 +26,7 @@ import {
 	type ChatInputEditorHandle,
 } from '@/components/chat/editor/chat-input-editor';
 import { useWorkNavigation } from '@/contexts/work-context';
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel, EffortLevel } from '@/db/types';
 import { useRunsOnSeveralDevices } from '@/hooks/use-devices';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import { useLaunchSlashCommands } from '@/hooks/use-slash-commands';
@@ -254,7 +254,7 @@ function LaunchModalInner({
   // such branch is exactly the bug global prefs would cause.
   const [mode, setMode] = useState<LaunchMode>('worktree');
   const [harnessPick, setHarnessPick] = useState<LaunchHarnessSelection | null>(null);
-  const [efforts, setEfforts] = useState<Record<string, EffortLevel>>({});
+  const [efforts, setEfforts] = useState<Record<string, DefaultEffortLevel>>({});
   const prefsWorkspaceRef = useRef<string | null>(null);
 
   const fallbackProvider: ProviderId = defaultSelection?.harness ?? userState?.defaultHarness ?? DEFAULT_HARNESS;
@@ -959,6 +959,7 @@ function LaunchModalInner({
                     ultracode={ultracode}
                     onEffortChange={handleEffortChange}
                     rememberedEfforts={efforts}
+                    offerPersistent
                     onChange={handleHarnessChange}
                     disabled={launching}
                   />

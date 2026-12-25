@@ -1,6 +1,6 @@
 'use client';
 
-import type { EffortLevel, HarnessSettingsRecord } from '@/db/types';
+import type { DefaultEffortLevel, HarnessSettingsRecord } from '@/db/types';
 import type { HarnessDefinition, HarnessId } from '@/lib/harness/registry';
 import type { HarnessRuntimeView } from '@/lib/harness/runtime';
 import { trpc, trpcClient } from '@/lib/trpc/client';
@@ -30,7 +30,7 @@ export function useSaveHarnessModels() {
       enabledModelIds: string[];
       defaultModel: string | null;
       defaultVariant?: string | null;
-      defaultEffort?: EffortLevel | null;
+      defaultEffort?: DefaultEffortLevel | null;
       defaultServiceTier?: string | null;
       defaultUltracode?: boolean;
     }) => trpcClient.harness.modelsEnabledPut.mutate({body: input}),

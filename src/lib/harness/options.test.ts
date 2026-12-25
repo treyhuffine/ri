@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  defaultEffortOptionsForModel,
+  lastingEffort,
   EFFORT_OPTIONS,
   MODEL_OPTIONS,
   PROVIDERS,
@@ -72,7 +74,8 @@ describe('agent effort options', () => {
       'xhigh',
       'max',
     ]);
-    expect(EFFORT_OPTIONS.at(-1)?.id).toBe('ultra');
+    // Ultra is the top rung. Persistent comes after it because it isn't one.
+    expect(EFFORT_OPTIONS.slice(-2).map((option) => option.id)).toEqual(['ultra', 'persistent']);
   });
 
   it('keeps Codex’s ultra as a level', () => {
@@ -164,6 +167,40 @@ describe('agent effort options', () => {
       defaultEffort: 'ultra',
     };
     expect(explicitEffortForModel('codex', model, 'medium')).toBe('ultra');
+  });
+});
+
+describe('Persistent', () => {
+  const astra: ModelOption = {
+    id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', supportedEfforts: ['low', 'medium', 'high', 'persistent'], defaultEffort: 'medium',
+  };
+
+  it('is a chat\'s to pick, after the other levels, on a model that has it', () => {
+    expect(effortOptionsForModel('codex', astra).map((option) => option.id)).toEqual(['low', 'medium', 'high', 'persistent']);
+    expect(effortOptionsForModel('codex', { ...astra, supportedEfforts: ['low', 'high'] }).map((option) => option.id)).toEqual(['low', 'high']);
+    expect(effortOptionsForModel('codex', null).map((option) => option.id)).not.toContain('persistent');
+  });
+
+  it('is never offered for a default, a schedule or a review', () => {
+    expect(defaultEffortOptionsForModel('codex', astra).map((option) => option.id)).toEqual(['low', 'medium', 'high']);
+  });
+
+  it('is only ever what was asked for', () => {
+    expect(explicitEffortForModel('codex', astra, 'persistent')).toBe('persistent');
+    expect(explicitEffortForModel('codex', astra, null)).toBe('medium');
+    // A model that has it and nothing else to say still doesn't start on it.
+    expect(explicitEffortForModel('codex', { id: 'x', label: 'X', supportedEfforts: ['persistent', 'ultra'] }, null)).toBe('ultra');
+  });
+
+  it('gives way to the model\'s own level on a model without it', () => {
+    expect(explicitEffortForModel('codex', { ...astra, supportedEfforts: ['low', 'medium', 'high'], defaultEffort: 'high' }, 'persistent')).toBe('high');
+    expect(explicitHarnessSelection('codex', { model: 'gpt-6.3-astra', effort: 'persistent' }, [astra]).effort).toBe('persistent');
+  });
+
+  it('leaves nothing behind for what starts from the chat', () => {
+    expect(lastingEffort('persistent')).toBeNull();
+    expect(lastingEffort('high')).toBe('high');
+    expect(lastingEffort(null)).toBeNull();
   });
 });
 

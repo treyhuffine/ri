@@ -6,7 +6,7 @@ import type { ModelChoice } from '@/components/chat-ui/model-picker/use-model-dr
 import { useDefaultSelection, useSetDefaultSelection } from '@/hooks/use-default-selection';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import { apiErrorText } from '@/lib/api/client';
-import { findProvider } from '@/lib/harness/options';
+import { findProvider, lastingEffort } from '@/lib/harness/options';
 
 /**
  * Makes a model the one new chats start on. Picking a model for one chat never
@@ -29,7 +29,8 @@ export function useMakeDefault({ harness, model, variant, effort, serviceTier, u
     hint: now ? `New chats start on ${now} now` : 'New chats start on your default',
     onMake: () => {
       if (setDefault.isPending) return;
-      setDefault.mutate({ harness, model: model.id, variant, effort, serviceTier, ultracode }, {
+      // Persistent stays with this chat, so new ones start at the model's own effort.
+      setDefault.mutate({ harness, model: model.id, variant, effort: lastingEffort(effort), serviceTier, ultracode }, {
         onSuccess: () => toast.success(`${model.label} is now your default`, { description: 'New chats start on it.' }),
         onError: error => toast.error('Couldn’t change the default', { description: apiErrorText(error) }),
       });

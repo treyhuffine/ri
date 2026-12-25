@@ -148,6 +148,21 @@ describe('durable symmetric delivery', () => {
     expect(related.status).toBe('accepted');
     expect(q.getAgentRequest(initial.requestId!)?.runId).toBe(accepted[0].runId);
   });
+  it('brings an answer into a Persistent turn, and holds it for the next turn otherwise', async () => {
+    for (const effort of ['persistent', 'high'] as const) {
+      q.updateChatSession(main.id, { effort });
+      accepted = [];
+      const request = await send();
+      // The chat that asked is still in the turn that asked.
+      fake.busy.add(main.id);
+      await complete(agentMain.id, 'Reviewed and fixed.');
+      const answer = q.terminalAgentDelivery(request.requestId!)!;
+      expect(answer.kind).toBe('answer');
+      expect(answer.status).toBe(effort === 'persistent' ? 'accepted' : 'delivered');
+      expect(accepted.filter(row => row.sessionId === main.id)).toHaveLength(effort === 'persistent' ? 1 : 0);
+      fake.busy.delete(main.id); fake.producers.delete(main.id);
+    }
+  });
   it('queues steering when the harness cannot accept concurrent input', async () => {
     const initial = await send(); fake.concurrentSend = false;
     const update = await send(main, { response: 'none', related_request_id: initial.requestId });

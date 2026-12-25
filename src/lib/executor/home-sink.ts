@@ -24,7 +24,7 @@ import { recordRateLimits } from '@/lib/harness/rate-limits';
 const liveWriter: EventWriter = {
   async write(event) {
     const runId = producingRun(event.sessionId);
-    return inTransaction(() => applyChatEvent(withTeamTurn(event), { cumulative: false, runId }));
+    return inTransaction((after) => applyChatEvent(withTeamTurn(event), { cumulative: false, runId }, after));
   },
   async replacePart(event) {
     inTransaction(() => applyChatEvent(withTeamTurn(event), { cumulative: true, runId: producingRun(event.sessionId) }));

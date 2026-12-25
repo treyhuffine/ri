@@ -1,5 +1,5 @@
 import { homeSettingsAdmission } from '@/lib/home/settings-authority';
-import { EFFORT_LEVELS, type EffortLevel } from '@/db/types';
+import { DEFAULT_EFFORT_LEVELS, type DefaultEffortLevel } from '@/db/types';
 import { getAppRoot } from '@/lib/config/paths';
 import {
   ensureHarnessSettings,
@@ -57,12 +57,12 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, _request: Opera
       return reply({ error: 'defaultVariant must be a string or null' }, { status: 400 });
     }
     if (body.defaultEffort != null
-      && (typeof body.defaultEffort !== 'string' || !EFFORT_LEVELS.includes(body.defaultEffort as EffortLevel))) {
-      return reply({ error: `Invalid effort. Expected one of ${EFFORT_LEVELS.join(', ')}.` }, { status: 400 });
+      && (typeof body.defaultEffort !== 'string' || !DEFAULT_EFFORT_LEVELS.includes(body.defaultEffort as DefaultEffortLevel))) {
+      return reply({ error: `Invalid effort. Expected one of ${DEFAULT_EFFORT_LEVELS.join(', ')}.` }, { status: 400 });
     }
     const requestedVariant = typeof body.defaultVariant === 'string' ? body.defaultVariant.trim() || null : null;
     const asked = splitLegacyUltracode(body.harness, {
-      effort: typeof body.defaultEffort === 'string' ? body.defaultEffort as EffortLevel : null,
+      effort: typeof body.defaultEffort === 'string' ? body.defaultEffort as DefaultEffortLevel : null,
       ultracode: typeof body.defaultUltracode === 'boolean' ? body.defaultUltracode : null,
     });
     const requestedEffort = asked.effort;

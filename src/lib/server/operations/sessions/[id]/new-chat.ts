@@ -12,7 +12,7 @@ import {
 import { permissionsForNewChat, UnsupportedPermissionModeError } from '@/lib/executor/permission-map';
 import { resolveHarnessSelection } from '@/lib/harness/model-discovery';
 import { resolveStartSelection } from '@/lib/harness/start-selection';
-import type { ProviderId } from '@/lib/harness/options';
+import { lastingEffort, type ProviderId } from '@/lib/harness/options';
 import { HarnessDisabledError, isKnownHarnessId } from '@/lib/harness/registry';
 import { splitLegacyUltracode } from '@/lib/harness/ultracode';
 import { reply, type OperationContext } from '@/lib/server/operation';
@@ -92,20 +92,21 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
     }
 
     // Resolve one provider-bound tuple before archiving the current chat. A
-    // plain new chat carries its tuple forward. A provider switch starts from
-    // the destination model + effort supplied by the picker.
+    // plain new chat carries its tuple forward, apart from Persistent, which is
+    // picked for one chat at a time. A provider switch starts from the
+    // destination model + effort supplied by the picker.
     const providerId = override.providerId ?? current.harness;
     const permissions = permissionsForNewChat(providerId, current);
     const switchingProvider = providerId !== current.harness;
     const cwd = current.worktreePath ?? undefined;
     const tuning = splitLegacyUltracode(providerId, override);
-    const homePolicy = await siblingChatPolicy(getRequestKey(request.headers), id, { harness: providerId, model: override.model ?? (switchingProvider ? undefined : current.model), modelVariant: override.variant ?? (switchingProvider ? undefined : current.modelVariant), effort: tuning.effort ?? (switchingProvider ? undefined : current.effort), ultracode: tuning.ultracode ?? (switchingProvider || (override.model && override.model !== current.model) ? undefined : current.ultracode), serviceTier: override.serviceTier ?? (switchingProvider || (override.model && override.model !== current.model) ? undefined : current.serviceTier) });
+    const homePolicy = await siblingChatPolicy(getRequestKey(request.headers), id, { harness: providerId, model: override.model ?? (switchingProvider ? undefined : current.model), modelVariant: override.variant ?? (switchingProvider ? undefined : current.modelVariant), effort: tuning.effort ?? (switchingProvider ? undefined : lastingEffort(current.effort)), ultracode: tuning.ultracode ?? (switchingProvider || (override.model && override.model !== current.model) ? undefined : current.ultracode), serviceTier: override.serviceTier ?? (switchingProvider || (override.model && override.model !== current.model) ? undefined : current.serviceTier) });
     const selection = homePolicy?.selection ?? (switchingProvider
       ? await resolveStartSelection({ ...override, providerId }, { cwd })
       : await resolveHarnessSelection(providerId, {
         model: override.model ?? current.model,
         variant: override.variant ?? current.modelVariant,
-        effort: tuning.effort ?? current.effort,
+        effort: tuning.effort ?? lastingEffort(current.effort),
         ultracode: tuning.ultracode ?? current.ultracode,
         serviceTier: override.serviceTier ?? (!override.model || override.model === current.model ? current.serviceTier : null),
       }, { cwd, repairInvalidModel: override.model === undefined }));
@@ -162,4 +163,4 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
   }
 }
 
-export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "providerId": rpcZ.enum(["cursor", "antigravity", "claude", "codex", "opencode"]).optional(), "model": rpcZ.string().optional(), "variant": rpcZ.string().optional(), "serviceTier": rpcZ.string().trim().min(1).optional(), "ultracode": rpcZ.boolean().optional(), "effort": rpcZ.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional(), "forApp": rpcZ.boolean().optional() }).strict().default({}) }).strict();
+export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "providerId": rpcZ.enum(["cursor", "antigravity", "claude", "codex", "opencode"]).optional(), "model": rpcZ.string().optional(), "variant": rpcZ.string().optional(), "serviceTier": rpcZ.string().trim().min(1).optional(), "ultracode": rpcZ.boolean().optional(), "effort": rpcZ.enum(EFFORT_LEVELS).optional(), "forApp": rpcZ.boolean().optional() }).strict().default({}) }).strict();

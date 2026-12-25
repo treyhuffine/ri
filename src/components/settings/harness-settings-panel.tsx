@@ -14,7 +14,7 @@ import { Button } from '@/components/system/button';
 import { Checkbox } from '@/components/ui/checkbox';
 
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/system/select';
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import {
 	useHarnesses,
@@ -25,7 +25,7 @@ import {
 import { useUserState } from '@/hooks/use-user-state';
 import {
 	effortForModel,
-	effortOptionsForModel,
+	defaultEffortOptionsForModel,
 	type ModelOption,
 } from '@/lib/harness/options';
 import { harnessServerSnapshot, reconcileHarnessPaneDraft, type HarnessPaneDraft } from './harness-draft';
@@ -147,7 +147,7 @@ function HarnessPane({
 
   const selectedDefault = catalog.models.find((model) => model.id === defaultModel) ?? null;
   const variants = selectedDefault?.variants?.filter((variant) => !variant.disabled) ?? [];
-  const efforts = effortOptionsForModel(harness.id, selectedDefault);
+  const efforts = defaultEffortOptionsForModel(harness.id, selectedDefault);
   const speeds = serviceTierOptions(selectedDefault);
   const effectiveDefaultEffort = selectedDefault
     ? effortForModel(harness.id, selectedDefault, defaultEffort)
@@ -351,7 +351,7 @@ function HarnessPane({
                 label="Reasoning"
                 value={effectiveDefaultEffort ?? selectedDefault?.defaultEffort ?? 'medium'}
                 options={efforts.map((effort) => ({ id: effort.id, label: effort.label }))}
-                onValue={(value) => updateDraft((prev) => ({ ...prev, defaultEffort: value as EffortLevel }))}
+                onValue={(value) => updateDraft((prev) => ({ ...prev, defaultEffort: value as DefaultEffortLevel }))}
               />
             )}
             {(speeds.some(speed => speed.id !== 'default') || (defaultServiceTier && speeds.length > 0)) && (

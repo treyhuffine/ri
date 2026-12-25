@@ -1,9 +1,9 @@
-import type { HarnessSettingsRecord, UserStateRecord, WorkspaceReviewDefaults } from '@/db/types';
+import type { DefaultEffortLevel, HarnessSettingsRecord, UserStateRecord, WorkspaceReviewDefaults } from '@/db/types';
 import type { ExplicitHarnessSelection } from '@/lib/harness/options';
 import type { HarnessId } from '@/lib/harness/registry';
 import { splitLegacyUltracode } from '@/lib/harness/ultracode';
 
-type Overrides = Partial<{ harness: HarnessId; model: string | null; variant: ExplicitHarnessSelection['variant']; effort: ExplicitHarnessSelection['effort'] }>;
+type Overrides = Partial<{ harness: HarnessId; model: string | null; variant: ExplicitHarnessSelection['variant']; effort: DefaultEffortLevel | null }>;
 type NormalDefaults = Pick<UserStateRecord, 'defaultHarness' | 'defaultModel' | 'defaultEffort'> & Partial<Pick<UserStateRecord, 'defaultServiceTier' | 'defaultUltracode'>>;
 type HarnessDefaults = Pick<HarnessSettingsRecord, 'defaultModel' | 'defaultVariant' | 'defaultEffort'> & Partial<Pick<HarnessSettingsRecord, 'defaultServiceTier' | 'defaultUltracode'>>;
 

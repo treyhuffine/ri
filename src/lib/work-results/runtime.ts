@@ -27,7 +27,7 @@ import {
   observeWorkResultAiReviewScope,
 } from '@/lib/db/queries';
 import type {
-  Attachment, EffortLevel, WorkResultActor, WorkResultAiReviewRecord, WorkResultDetail,
+  Attachment, DefaultEffortLevel, WorkResultActor, WorkResultAiReviewRecord, WorkResultDetail,
   WorkResultReviewScope, WorkResultReviewSelection, RunRecord, StoredAttachment,
   WorkResultDecisionRecord,
   WorkResultReviewProvenance,
@@ -220,7 +220,7 @@ export async function sendWorkResultFeedback(actor: WorkResultActor, input: {
 
 export interface WorkResultReviewRequestInput {
   requestId: string; resultId: string; focus?: string; harness?: HarnessId; model?: string;
-  variant?: string | null; effort?: EffortLevel | null; rerun?: boolean;
+  variant?: string | null; effort?: DefaultEffortLevel | null; rerun?: boolean;
 }
 
 /** Explicit settings fail closed. Inherited cross-harness settings never form a mixed tuple. */

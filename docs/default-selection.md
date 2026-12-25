@@ -28,6 +28,8 @@ lines.
 2. No harness named: the global default model's harness, model, variant, effort and Ultracode.
 3. A harness named: that harness's own default for whatever else isn't named.
 
+Persistent is a level for one chat, so no default can hold it (docs/persistent-mode.md).
+
 A variant only rides along with the model it belongs to. A default's Ultracode is dropped on a model
 that can't use it, while a start that asks for it there is refused. Two places still decide on their own: the
 new-chat window remembers per agent, per browser, what was last used there (`writeLaunchPrefs`) and

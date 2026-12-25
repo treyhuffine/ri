@@ -161,6 +161,8 @@ Each queued message has three controls:
 
 To send a message now instead of queuing it, press ⌘Enter. The arrow beside the send button shows both choices and their keys.
 
+A chat in [Persistent](/docs/guides/harnesses) can work for hours, so there Enter sends straight away. The arrow still has **Queue** when a message should wait.
+
 If you stop a turn, or a turn fails, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
 
 ## Send a message later
@@ -171,7 +173,7 @@ Open the arrow beside the send button and choose **Send later**. On a phone, pre
 
 Pick a time from the list, or type one, like "4pm", "tomorrow 8am" or "in 2 hours". The message waits above the message box with its time. Click the time to move it, or use **Send now**, **Edit** or **Delete** as with any queued message.
 
-When its time comes, it goes as soon as the chat is free. It doesn't cut into a turn that's under way, and it doesn't wait on a stopped turn, since you chose its time. If your computer was asleep, it goes when the computer wakes, and says it was late.
+When its time comes, it goes as soon as the chat is free. It doesn't cut into a turn that's under way, unless the chat works in Persistent, and it doesn't wait on a stopped turn, since you chose its time. If your computer was asleep, it goes when the computer wakes, and says it was late.
 
 ### Repeat a message
 

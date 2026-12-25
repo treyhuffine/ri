@@ -1,4 +1,4 @@
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import { apiErrorText } from '@/lib/api/client';
 import { triggersApi } from '@/lib/api/triggers';
 import type { HarnessId } from '@/lib/harness/registry';
@@ -27,7 +27,7 @@ export interface HeartbeatUpdate {
   timezone?: string;
   provider?: HarnessId;
   model?: string | null;
-  effort?: EffortLevel | null;
+  effort?: DefaultEffortLevel | null;
   serviceTier?: string | null;
   ultracode?: boolean;
 }

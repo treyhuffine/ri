@@ -2,7 +2,7 @@ import { withStartedChats } from '@/lib/sessions/started-chats';
 import { conversationViews } from '@/lib/sessions/view-state';
 import { getRequestKey } from '@/lib/auth/request-key';
 import { workspaceAuthority, executionOperationFailure } from '@/lib/workspaces/access';
-import type { EffortLevel, PermissionMode } from '@/db/types';
+import { EFFORT_LEVELS, type EffortLevel, type PermissionMode } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
 import { actorFromRequest } from '@/lib/auth/actor';
 import { getWorkspace, listWorkspaceExecutions } from '@/lib/db/queries';
@@ -143,4 +143,4 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
 }
 
 export const GETInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), query: rpcZ.object({ "includeArchived": rpcZ.string().optional() }).strict().optional() }).strict();
-export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "sessionId": rpcZ.string().optional(), "label": rpcZ.string().optional(), "harness": rpcZ.string().optional(), "model": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "modelVariant": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "serviceTier": rpcZ.string().trim().min(1).nullable().optional(), "ultracode": rpcZ.boolean().optional(), "effort": rpcZ.union([rpcZ.null(), rpcZ.literal("none"), rpcZ.literal("minimal"), rpcZ.literal("low"), rpcZ.literal("medium"), rpcZ.literal("high"), rpcZ.literal("xhigh"), rpcZ.literal("max"), rpcZ.literal("ultra")]).optional(), "permissionMode": rpcZ.enum(["auto_all", "auto_edits", "ask", "plan"]).optional(), "baseBranch": rpcZ.string().optional(), "prNumber": rpcZ.union([rpcZ.null(), rpcZ.number().finite()]).optional(), "liveMode": rpcZ.boolean().optional(), "taskId": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "deviceId": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional() }).strict().default({}) }).strict();
+export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "sessionId": rpcZ.string().optional(), "label": rpcZ.string().optional(), "harness": rpcZ.string().optional(), "model": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "modelVariant": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "serviceTier": rpcZ.string().trim().min(1).nullable().optional(), "ultracode": rpcZ.boolean().optional(), "effort": rpcZ.enum(EFFORT_LEVELS).nullable().optional(), "permissionMode": rpcZ.enum(["auto_all", "auto_edits", "ask", "plan"]).optional(), "baseBranch": rpcZ.string().optional(), "prNumber": rpcZ.union([rpcZ.null(), rpcZ.number().finite()]).optional(), "liveMode": rpcZ.boolean().optional(), "taskId": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional(), "deviceId": rpcZ.union([rpcZ.null(), rpcZ.string()]).optional() }).strict().default({}) }).strict();

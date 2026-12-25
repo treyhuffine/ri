@@ -171,6 +171,7 @@ export function ComposerProviderMenu({
           saved={saved}
           draft={draft}
           currentProviderOnly={!onSwitchProvider}
+          offerPersistent
           disabled={disabled || switching || (running && !onSwitchProvider)}
           locked={running ? 'You can change this when the current turn finishes.' : undefined}
           starting={switching}

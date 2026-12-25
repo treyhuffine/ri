@@ -58,7 +58,7 @@ import { whenSentence } from '@/components/chat-ui/queue/send-later-time';
 import { GALLERY_LIMIT_EVENT_ID } from './runtime';
 import { StartedChatsList } from '@/components/chat-ui/coordination/started-chats-list';
 import type { StartedChatRow } from '@/lib/db/coordination-queries';
-import { limitPlaceholder, queuePlaceholder } from '@/components/executions/composer-send-route';
+import { limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from '@/components/executions/composer-send-route';
 import { MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { AgentResponse } from '@/components/chat-ui/messages/agent-response';
@@ -528,6 +528,7 @@ function StartedChatsExample() {
 function QueueExample() {
   if (config.state === 'scheduled') return <SentLaterExample />;
   if (config.state === 'limit') return <LimitExample />;
+  if (config.state === 'persistent') return <PersistentExample />;
   return <WorkingQueueExample />;
 }
 
@@ -559,6 +560,53 @@ function WorkingQueueExample() {
     <ChatComposer status={status}>
       <ChatInputEditor ref={editor} ariaLabel="Example message" attachmentsEnabled={false}
         placeholder={working ? queuePlaceholder(false) : 'Ask for anything. @ to mention, / for skills'} />
+    </ChatComposer>
+  </div>;
+}
+
+/** A Persistent turn (docs/persistent-mode.md): a message goes straight in. */
+function PersistentExample() {
+  const editor = useRef<ChatInputEditorHandle | null>(null);
+  const [messages, setMessages] = useState<QueueStripMessage[]>([]);
+  const [status, setStatus] = useState('This example saves nothing.');
+  const [hasText, setHasText] = useState(false);
+  const leave = (message: QueueStripMessage, said: string) => {
+    setMessages(queue => queue.filter(item => item.id !== message.id));
+    setStatus(said);
+  };
+  return <div className="pt-24">
+    <MessageQueueStrip
+      messages={messages}
+      working
+      sendNowStopsTurn={false}
+      onSendNow={message => leave(message, 'Sent now in the example. No agent got it.')}
+      onEdit={message => {
+        leave(message, 'Back in the message box.');
+        editor.current?.restore({ doc: textToDocJSON(message.content) });
+      }}
+      onDelete={message => leave(message, 'Removed from the example queue.')}
+    />
+    <ChatComposer status={status}>
+      <ChatInputEditor ref={editor} ariaLabel="Example message" attachmentsEnabled={false} onContentChange={setHasText}
+        placeholder={PERSISTENT_PLACEHOLDER} />
+      <div className="flex justify-end px-2 pb-2">
+        <ComposerSendControl
+          state="persistent"
+          canSend={hasText}
+          sending={false}
+          touch={false}
+          hasPendingUploads={false}
+          takesMessagesMidTurn
+          onSend={mode => {
+            const content = editor.current?.getMarkerOutput().text.trim() ?? '';
+            if (!content) return;
+            if (mode === 'queue') setMessages(queue => [...queue, { id: `gallery-persistent-${Date.now()}`, content, attachments: [] }]);
+            setStatus(mode === 'queue' ? 'Queued in the example until the turn finishes.' : 'Sent into the example turn. No agent got it.');
+            editor.current?.clear();
+            setHasText(false);
+          }}
+        />
+      </div>
     </ChatComposer>
   </div>;
 }
