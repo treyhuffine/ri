@@ -58,6 +58,12 @@ describe('provider effort memory', () => {
     expect(readProviderEfforts()).toEqual({ claude: 'high' });
   });
 
+  it('reads the effort Claude had before Ultracode was a switch as Extra high, and leaves Codex’s ultra', () => {
+    stubStorage({ [KEY]: JSON.stringify({ claude: 'ultra', codex: 'ultra' }) });
+    expect(readProviderEffort('claude')).toBe('xhigh');
+    expect(readProviderEfforts()).toEqual({ claude: 'xhigh', codex: 'ultra' });
+  });
+
   it('survives corrupt storage', () => {
     stubStorage({ [KEY]: 'not json' });
     expect(readProviderEfforts()).toEqual({});

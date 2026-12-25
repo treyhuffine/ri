@@ -27,7 +27,7 @@ const SERVER = `
   // A Claude Code from before the switch says nothing about it.
   const ultracode = supportsUltracode => has('old-claude') ? {} : {supportsUltracode};
   const catalogs = {
-    codex:[model('sol','6.1 Sol',speeds),model('astra','6 Astra',{serviceTiers:[tier('default','Standard'),tier('priority','Fast','unavailable','Disabled by provider')]}),model('luna','6 Luna'),model('retired','Retired model',{availability:'unavailable',availabilityReason:'Retired'}),...filler('codex-','Older Codex',6,{})],
+    codex:[model('sol','6.1 Sol',speeds),model('astra','6 Astra',{serviceTiers:[tier('default','Standard'),tier('priority','Fast','unavailable','Disabled by provider')]}),model('luna','6 Luna',speeds),model('retired','Retired model',{availability:'unavailable',availabilityReason:'Retired'}),...filler('codex-','Older Codex',6,{})],
     claude:[model('opus','Opus',{...ultracode(true),serviceTiers:[tier('default','Standard'),tier('fast','Fast','unknown')]}),model('sonnet','Sonnet',ultracode(true)),model('haiku','Haiku',ultracode(false)),...filler('claude-','Older Claude',7,{})],
     opencode:[model('anthropic/sonnet','Claude Sonnet 5.5',{providerName:'Anthropic'}),model('grok','Grok',{providerName:'xAI',supportedEfforts:[]}),model('modes','Model with modes',{providerName:'xAI',supportedEfforts:[],variants:[{id:'quick',name:'Quick',isDefault:true},{id:'thinking',name:'Thinking'}]}),...filler('openai/gpt-','GPT example',80,{providerName:'OpenAI'}),...filler('anthropic/','Claude example',19,{providerName:'Anthropic'})],
     antigravity:filler('gemini-','Gemini',12,{}),
@@ -320,6 +320,41 @@ describe.skipIf(!enabled)('a pick stays, however the menu closes', () => {
   });
 });
 
+describe.skipIf(!enabled)('speed', () => {
+  const speed = (page: Page, name: string) => page.getByRole('group', { name: 'Speed' }).getByRole('button', { name, exact: true });
+
+  it('stays as it was set while another model is picked, where that model has it', async () => {
+    await using('', COMPUTER, async page => {
+      await speed(page, 'Ultrafast').click();
+      await option(page, '6 Luna').click();
+      expect(await speed(page, 'Ultrafast').getAttribute('aria-pressed')).toBe('true');
+      await press(page, 'Done');
+      await closed(page);
+      expect(await sent(page)).toEqual([{ model: 'luna', effort: 'high', serviceTier: 'ultrafast' }]);
+      // Turned off, it stays off for the next pick too.
+      await openMenu(page);
+      await speed(page, 'Normal').click();
+      await option(page, '6.1 Sol').click();
+      expect(await speed(page, 'Normal').getAttribute('aria-pressed')).toBe('true');
+      await press(page, 'Done');
+      await closed(page);
+      expect((await sent(page)).at(-1)).toEqual({ model: 'sol', effort: 'high', serviceTier: 'default' });
+    });
+  });
+
+  it('goes back to Normal on a model without it, and isn’t taken to another provider', async () => {
+    await using('', COMPUTER, async page => {
+      await speed(page, 'Ultrafast').click();
+      await option(page, '6 Astra').click();
+      expect(await speed(page, 'Normal').getAttribute('aria-pressed')).toBe('true');
+      await option(page, '6 Luna').click();
+      await speed(page, 'Fast').click();
+      await option(page, 'Opus').click();
+      expect(await speed(page, 'Normal').getAttribute('aria-pressed')).toBe('true');
+    });
+  });
+});
+
 describe.skipIf(!enabled)('effort', () => {
   it('takes the list’s place on a phone after a pick, with the current level checked', async () => {
     await using('', PHONE, async page => {
@@ -451,6 +486,56 @@ describe.skipIf(!enabled)('Ultracode', () => {
       await closed(page);
       expect(await sent(page)).toEqual([{ model: 'haiku', effort: 'high', ultracode: false }]);
       expect(await button(page).getAttribute('aria-label')).not.toContain('Ultracode');
+    });
+  });
+
+  it.each(SIZES)('stays as it was set while another model is picked on %s', async (_name, size) => {
+    const back = async (page: Page) => { if (size.width < 768) await press(page, 'Back to models'); };
+    await using(`${chat}&ultracode`, size, async page => {
+      await toEffort(page, size);
+      await ultracode(page).click();
+      await back(page);
+      await option(page, 'Sonnet').click();
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('false');
+      // The chat's own model is another pick, not a way back to what was saved.
+      await back(page);
+      await option(page, 'Opus').click();
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('false');
+      await back(page);
+      await option(page, 'Sonnet').click();
+      await press(page, 'Done');
+      await closed(page);
+      expect(await sent(page)).toEqual([{ model: 'sonnet', effort: 'high', ultracode: false }]);
+    });
+    await using(chat, size, async page => {
+      await toEffort(page, size);
+      await ultracode(page).click();
+      await back(page);
+      // Past a model and a provider without it, and back on with one that has it.
+      await search(page).fill('Haiku');
+      await option(page, 'Haiku').click();
+      expect(await ultracode(page).count()).toBe(0);
+      await back(page);
+      await search(page).fill('Sonnet');
+      await option(page, 'Sonnet').click();
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('true');
+      await press(page, 'Done');
+      await closed(page);
+      expect(await sent(page)).toEqual([{ model: 'sonnet', effort: 'high', ultracode: true }]);
+      // It was for that menu. The next one starts from what the chat has.
+      await openMenu(page);
+      await toEffort(page, size);
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('true');
+    });
+  });
+
+  it('stays as it was set when the model is picked by number', async () => {
+    await using(`${chat}&ultracode`, COMPUTER, async page => {
+      await ultracode(page).click();
+      const number = (await labels(page)).indexOf('Sonnet') + 1;
+      await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+${number}`);
+      await closed(page);
+      expect(await sent(page)).toEqual([{ model: 'sonnet', effort: 'high', ultracode: false }]);
     });
   });
 

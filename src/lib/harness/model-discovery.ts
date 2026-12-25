@@ -354,7 +354,9 @@ export function withBundledFallback(
 
 /**
  * What a pinned id takes from the discovered models. Discovery only asks about
- * the models a harness lists, so a pinned one offers Ultracode when they do.
+ * the models a harness lists, so a pinned one offers Ultracode when they do,
+ * the way it offers every effort. Opus 4.6 and older ignore the switch and run
+ * at their effort. Hiding it would keep it from every newer exact id.
  */
 export function pinnedModelOption(id: string, discovered: readonly ModelOption[]): ModelOption {
   return {

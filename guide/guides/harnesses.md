@@ -51,7 +51,7 @@ The menu opens on the models you actually use. Your favorites come first, in the
 - **Ultracode** sits under effort on Claude models that have it.
 - **Speed** and **Variant** appear when the selected model supports them.
 
-A pick stays however you close the menu, whether that's **Done**, Escape or a tap outside. To undo it, pick the model you had before. Everything you changed takes effect together when the menu closes, and your draft stays as you wrote it.
+A pick stays however you close the menu, whether that's **Done**, Escape or a tap outside. To undo it, pick the model you had before. Speed and Ultracode stay how you set them while you try other models. Everything you changed takes effect together when the menu closes, and your draft stays as you wrote it.
 
 Some changes need a new chat, such as switching providers after a chat has started. Those models carry a small new chat mark. The menu explains why and waits for **Start new chat**. Closing it instead starts nothing. A chat with no messages yet switches without asking. Either way, what you've typed moves to the new chat's box, ready to send. While a chat is working, its effort, Ultracode and speed wait until the turn finishes.
 
@@ -67,7 +67,7 @@ Ultracode is a switch of its own, so it goes with any effort. The model button s
 
 It uses more of your plan, so Ri doesn't remember it the way it remembers effort. Turn it on for a chat or a schedule when the work calls for it. To start every new chat with it, turn it on in your default model, in **Settings**, under **Models**.
 
-Ultracode needs Claude Code 2.1.284 or newer. If the switch is missing, update Claude Code on the computer where your chats run, then select **Check for new models**. Some models don't have it. Codex has an effort level called Ultra, which is part of its effort list and separate from this.
+Ultracode needs Claude Code 2.1.284 or newer. If the switch is missing, update Claude Code on the computer where your chats run, then select **Check for new models**. On a connected computer, update Ri as well. Until then, a chat there with Ultracode on won't run and says what to update. Some models don't have it. Codex has an effort level called Ultra, which is part of its effort list and separate from this.
 
 ## Know your limits
 

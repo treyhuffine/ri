@@ -34,6 +34,7 @@ export function ReviewerSelection({ value, onChange, associatedWorkspace, inheri
     defaultModel: catalog.data?.defaultModel ?? null,
     defaultVariant: catalog.data?.defaultVariant ?? null,
     defaultEffort: catalog.data?.defaultEffort ?? null,
+    defaultUltracode: catalog.data?.defaultUltracode ?? null,
   });
   const modelId = preferred.model ?? '';
   const model = catalog.models.find((option) => option.id === modelId) ?? null;
