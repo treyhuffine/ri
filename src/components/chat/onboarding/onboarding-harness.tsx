@@ -32,7 +32,7 @@ export function useApplyHarness() {
   const qc = useQueryClient();
   const { data: mainChat } = useMainChat(null);
   const progress = useOnboardingProgress();
-  return async (input: { harness: HarnessId; model?: string; variant?: string | null; effort?: EffortLevel | null; serviceTier?: string | null }) => {
+  return async (input: { harness: HarnessId; model?: string; variant?: string | null; effort?: EffortLevel | null; serviceTier?: string | null; ultracode?: boolean }) => {
     const saved = await saveHarnessSetup(input);
     // What reads the default (the model line, the model menus) catches up,
     // as it does after "Make default" (`useSetDefaultSelection`).
@@ -45,7 +45,8 @@ export function useApplyHarness() {
       session.model !== saved.model ||
       (session.modelVariant ?? null) !== saved.variant ||
       (session.effort ?? null) !== saved.effort ||
-      (session.serviceTier ?? null) !== (saved.serviceTier ?? null)
+      (session.serviceTier ?? null) !== (saved.serviceTier ?? null) ||
+      (session.ultracode ?? false) !== (saved.ultracode ?? false)
     ) {
       const fresh = await createMainChat(null, {
         providerId: saved.harness,
@@ -53,6 +54,7 @@ export function useApplyHarness() {
         variant: saved.variant ?? undefined,
         effort: saved.effort ?? undefined,
         serviceTier: saved.serviceTier ?? undefined,
+        ultracode: saved.ultracode,
       });
       // The conversation goes to the new chat before it's shown, so its
       // answers are there when the chat opens (even after a reload).

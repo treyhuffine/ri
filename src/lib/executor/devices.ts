@@ -24,6 +24,9 @@ export interface HarnessCapabilities {
   modelVariants: boolean;
   reasoningEffort: boolean;
   serviceTiers: boolean;
+  ultracode: boolean;
+  /** Why Ultracode isn't available, when the device says. */
+  ultracodeReason: string | null;
 }
 
 export async function harnessCapabilitiesOn(
@@ -43,6 +46,8 @@ export async function harnessCapabilitiesOn(
       modelVariants: c.modelVariants.supported,
       reasoningEffort: c.reasoningEffort.supported,
       serviceTiers: c.serviceTiers?.supported === true,
+      ultracode: c.ultracode?.supported === true,
+      ultracodeReason: c.ultracode?.reason ?? null,
     };
   }
   const device = getDevice(placement.deviceId);
@@ -64,6 +69,8 @@ export async function harnessCapabilitiesOn(
       modelVariants: false,
       reasoningEffort: false,
       serviceTiers: false,
+      ultracode: false,
+      ultracodeReason: null,
     };
   }
   return {
@@ -75,6 +82,8 @@ export async function harnessCapabilitiesOn(
     modelVariants: supported('modelVariants'),
     reasoningEffort: supported('reasoningEffort'),
     serviceTiers: supported('serviceTiers'),
+    ultracode: supported('ultracode'),
+    ultracodeReason: report.capabilities.ultracode?.reason ?? null,
   };
 }
 

@@ -32,6 +32,7 @@ export function useSaveHarnessModels() {
       defaultVariant?: string | null;
       defaultEffort?: EffortLevel | null;
       defaultServiceTier?: string | null;
+      defaultUltracode?: boolean;
     }) => trpcClient.harness.modelsEnabledPut.mutate({body: input}),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: trpc.harness.modelsGet.pathKey() });

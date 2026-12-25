@@ -56,6 +56,7 @@ import { getHarnessRuntime, runtimeContextForHarness } from '@/lib/harness/runti
 import { redactHarnessRuntimeValue } from '@/lib/harness/redaction';
 import { perfScope } from '@/lib/perf/recorder';
 import { harnessDefinition, type HarnessId } from '@/lib/harness/registry';
+import { harnessHasUltracode } from '@/lib/harness/ultracode';
 import { withAppSessionInstructions } from '@/lib/executor/prompts/standing-instructions';
 import { ExecutorError } from './errors';
 import { withFirstTurnPreamble } from './first-turn';
@@ -807,6 +808,14 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
     }
     // Agentex validates this exact model, CLI, account routing and config before inference.
     config.serviceTier = spec.serviceTier;
+  }
+  if (spec.ultracode !== undefined && harnessHasUltracode(spec.harness)) {
+    if (spec.ultracode && !runtime.capabilities.ultracode?.supported) {
+      throw new ExecutorError('unsupported', runtime.capabilities.ultracode?.reason ?? 'Ultracode is unavailable on this device. Update Claude Code there or turn Ultracode off.');
+    }
+    // Off is sent too, so an `ultracode` in the person's own Claude settings
+    // can't turn on what the chat shows as off.
+    config.ultracode = spec.ultracode;
   }
   if (spec.strictMcpConfig) config.strictMcpConfig = true;
   if (spec.mcpServers.length > 0) config.mcpServers = spec.mcpServers;

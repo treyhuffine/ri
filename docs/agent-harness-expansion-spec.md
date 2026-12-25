@@ -161,7 +161,7 @@ Use these terms consistently:
 - Upstream provider: a model and credential source inside a harness, such as Anthropic inside OpenCode
 - Model: the model identifier accepted by the selected harness
 - Variant: an OpenCode model variant that isn't an effort level, such as one defined in `opencode.json`
-- Effort: a harness-supported reasoning effort value, weakest first: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`. OpenCode models list their effort levels as variants named after them. agentex (0.0.51) reports those as the model's `supportedEfforts` and sends `config.effort` as the variant, so Ri stores and shows OpenCode's effort like every other harness's
+- Effort: a harness-supported reasoning effort value, weakest first: `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`, `ultra`. OpenCode models list their effort levels as variants named after them. agentex (0.0.51) reports those as the model's `supportedEfforts` and sends `config.effort` as the variant, so Ri stores and shows OpenCode's effort like every other harness's. `ultra` is Codex's. Claude's Ultracode is a switch beside effort, not a level (docs/model-menu.md, "Ultracode")
 - Enabled model: a model the user selected for normal menus
 - Catalog model: any model reported by the harness, whether enabled or not
 

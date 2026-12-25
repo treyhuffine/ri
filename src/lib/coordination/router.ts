@@ -70,5 +70,5 @@ export const coordinationRouter = router({
     return delivery;
   }),
   targets: p.input(z.object({ search: z.string().max(200).optional(), workspaceId: id.optional(), excludeSessionId: id.optional() }).strict()).query(({ input }) => q.coordinationChatTargets(input)),
-  forward: humanControl.input(z.object({ sendId: id, sourceEventId: id, directions: z.string().max(100_000), target: id.optional(), launch: z.object({ workspaceId: id, provider: z.enum(KNOWN_HARNESS_IDS).optional(), model: id.optional(), modelVariant: id.nullable().optional(), effort: z.enum(EFFORT_LEVELS).nullable().optional(), serviceTier: id.nullable().optional() }).strict().optional() }).strict()).mutation(({ input }) => operation(() => forwardToChat(input))),
+  forward: humanControl.input(z.object({ sendId: id, sourceEventId: id, directions: z.string().max(100_000), target: id.optional(), launch: z.object({ workspaceId: id, provider: z.enum(KNOWN_HARNESS_IDS).optional(), model: id.optional(), modelVariant: id.nullable().optional(), effort: z.enum(EFFORT_LEVELS).nullable().optional(), serviceTier: id.nullable().optional(), ultracode: z.boolean().optional() }).strict().optional() }).strict()).mutation(({ input }) => operation(() => forwardToChat(input))),
 });

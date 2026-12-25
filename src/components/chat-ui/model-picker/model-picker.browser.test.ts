@@ -24,9 +24,11 @@ const SERVER = `
   const model = (id,label,extra={}) => ({id,label,availability:'available',supportedEfforts:EFFORTS,...extra});
   const filler = (prefix,label,count,extra) => Array.from({length:count},(_,i)=>model(prefix+i,label+' '+i,extra));
   const speeds = {serviceTiers:[tier('default','Standard'),tier('priority','Fast','unknown'),tier('ultrafast','Ultrafast','unknown')]};
+  // A Claude Code from before the switch says nothing about it.
+  const ultracode = supportsUltracode => has('old-claude') ? {} : {supportsUltracode};
   const catalogs = {
-    codex:[model('sol','6.1 Sol',speeds),model('astra','6 Astra',{serviceTiers:[tier('default','Standard'),tier('priority','Fast','unavailable','Disabled by provider')]}),model('luna','6 Luna'),model('retired','Retired model',{availability:'unavailable',availabilityReason:'Retired'}),...filler('codex-','Older Codex',6,{})],
-    claude:[model('opus','Opus',{serviceTiers:[tier('default','Standard'),tier('fast','Fast','unknown')]}),model('sonnet','Sonnet'),model('haiku','Haiku'),...filler('claude-','Older Claude',7,{})],
+    codex:[model('sol','6.1 Sol',speeds),model('astra','6 Astra',{serviceTiers:[tier('default','Standard'),tier('priority','Fast','unavailable','Disabled by provider')]}),model('luna','6 Luna',speeds),model('retired','Retired model',{availability:'unavailable',availabilityReason:'Retired'}),...filler('codex-','Older Codex',6,{})],
+    claude:[model('opus','Opus',{...ultracode(true),serviceTiers:[tier('default','Standard'),tier('fast','Fast','unknown')]}),model('sonnet','Sonnet',ultracode(true)),model('haiku','Haiku',ultracode(false)),...filler('claude-','Older Claude',7,{})],
     opencode:[model('anthropic/sonnet','Claude Sonnet 5.5',{providerName:'Anthropic'}),model('grok','Grok',{providerName:'xAI',supportedEfforts:[]}),model('modes','Model with modes',{providerName:'xAI',supportedEfforts:[],variants:[{id:'quick',name:'Quick',isDefault:true},{id:'thinking',name:'Thinking'}]}),...filler('openai/gpt-','GPT example',80,{providerName:'OpenAI'}),...filler('anthropic/','Claude example',19,{providerName:'Anthropic'})],
     antigravity:filler('gemini-','Gemini',12,{}),
     cursor:[],
@@ -59,19 +61,19 @@ beforeAll(async () => {
       import {SettingsDestinationProvider} from './src/components/settings/settings-destination';
       const params = new URLSearchParams(location.search);
       document.documentElement.classList.toggle('dark',params.has('dark'));
-      const LABELS = {sol:'6.1 Sol',astra:'6 Astra',luna:'6 Luna',opus:'Opus',grok:'Grok',modes:'Model with modes','gemini-0':'Gemini 0','codex-3':'Older Codex 3'};
+      const LABELS = {sol:'6.1 Sol',astra:'6 Astra',luna:'6 Luna',opus:'Opus',sonnet:'Sonnet',haiku:'Haiku',grok:'Grok',modes:'Model with modes','gemini-0':'Gemini 0','codex-3':'Older Codex 3'};
       const ROW = {display:'flex',width:'100%'};
       function Chat() {
         const row = useRef(null);
         const [open,setOpen] = useState(false);
-        const [chat,setChat] = useState({model:params.get('model')??'sol',effort:'high',serviceTier:'default',modelVariant:null});
+        const [chat,setChat] = useState({model:params.get('model')??'sol',effort:'high',serviceTier:'default',modelVariant:null,ultracode:params.has('ultracode')});
         const [sent,setSent] = useState([]);
         const [switched,setSwitched] = useState([]);
         const fixed = !params.has('fixed');
         return <>
           {params.has('suggestions') && <ChatInputEditor ariaLabel="Draft" submitOnEnter={false} slashCommands={[{id:'review',name:'review',description:'Review the diff',source:'installed-user',userInvocable:true,available:true,execution:{kind:'provider-slash',provider:'codex',commandText:'/review'}}]} mentionFiles={[]} />}
           <div ref={row} style={{...ROW,justifyContent:'flex-end'}}><ComposerProviderMenu rowRef={row} size={params.has('touch')?'touch':'compact'} open={open} onOpenChange={setOpen}
-            currentProvider={params.get('provider')??'codex'} model={chat.model} fallbackLabel={LABELS[chat.model]??chat.model} effort={chat.effort} serviceTier={chat.serviceTier} variant={chat.modelVariant}
+            currentProvider={params.get('provider')??'codex'} model={chat.model} fallbackLabel={LABELS[chat.model]??chat.model} effort={chat.effort} serviceTier={chat.serviceTier} ultracode={chat.ultracode} variant={chat.modelVariant}
             onChange={change=>{setSent(list=>[...list,change]);setChat(current=>({...current,...change}));}}
             onSwitchProvider={params.has('no-switch')?undefined:next=>setSwitched(list=>[...list,next])}
             canChangeModel={fixed} canChangeEffort={fixed} canChangeVariant={fixed} running={params.has('busy')} isEmpty={params.has('empty')} /></div>
@@ -84,7 +86,7 @@ beforeAll(async () => {
         const [launch,setLaunch] = useState({harness:'codex',model:'sol',effort:'high',variant:null});
         return <Dialog.Root open><Dialog.Content aria-label="New chat" aria-describedby={undefined} style={{position:'fixed',top:100,left:0,width:'min(600px,100vw)',padding:24}}>
           <Dialog.Title>New chat</Dialog.Title>
-          <div ref={row} style={ROW}><ModelControl rowRef={row} selection={launch} label={LABELS[launch.model]??launch.model} effort={launch.effort} serviceTier={launch.serviceTier} rememberedEfforts={{claude:'max'}} onChange={setLaunch} onEffortChange={effort=>setLaunch(current=>({...current,effort}))}/></div>
+          <div ref={row} style={ROW}><ModelControl rowRef={row} selection={launch} label={LABELS[launch.model]??launch.model} effort={launch.effort} serviceTier={launch.serviceTier} ultracode={launch.ultracode} rememberedEfforts={{claude:'max'}} onChange={setLaunch} onEffortChange={effort=>setLaunch(current=>({...current,effort}))}/></div>
           <output hidden aria-label="Launch">{JSON.stringify(launch)}</output>
         </Dialog.Content></Dialog.Root>;
       }
@@ -145,7 +147,7 @@ beforeAll(async () => {
             modelsEnabledPut:{mutate:async({body})=>{call('enable',body);if(has('save-error'))throw new Error('Could not save');f.enabled[body.harness]=body.enabledModelIds;return later({});}},
             defaultPut:{mutate:async({body})=>{call('default',body);f.default=body;return later({});}},
           },
-          userState:{list:{query:()=>later({defaultHarness:f.default.harness,defaultModel:f.default.model,defaultServiceTier:f.default.serviceTier})}},
+          userState:{list:{query:()=>later({defaultHarness:f.default.harness,defaultModel:f.default.model,defaultServiceTier:f.default.serviceTier,defaultUltracode:f.default.ultracode??null})}},
         };`);
     } }],
   });
@@ -318,6 +320,41 @@ describe.skipIf(!enabled)('a pick stays, however the menu closes', () => {
   });
 });
 
+describe.skipIf(!enabled)('speed', () => {
+  const speed = (page: Page, name: string) => page.getByRole('group', { name: 'Speed' }).getByRole('button', { name, exact: true });
+
+  it('stays as it was set while another model is picked, where that model has it', async () => {
+    await using('', COMPUTER, async page => {
+      await speed(page, 'Ultrafast').click();
+      await option(page, '6 Luna').click();
+      expect(await speed(page, 'Ultrafast').getAttribute('aria-pressed')).toBe('true');
+      await press(page, 'Done');
+      await closed(page);
+      expect(await sent(page)).toEqual([{ model: 'luna', effort: 'high', serviceTier: 'ultrafast' }]);
+      // Turned off, it stays off for the next pick too.
+      await openMenu(page);
+      await speed(page, 'Normal').click();
+      await option(page, '6.1 Sol').click();
+      expect(await speed(page, 'Normal').getAttribute('aria-pressed')).toBe('true');
+      await press(page, 'Done');
+      await closed(page);
+      expect((await sent(page)).at(-1)).toEqual({ model: 'sol', effort: 'high', serviceTier: 'default' });
+    });
+  });
+
+  it('goes back to Normal on a model without it, and isn’t taken to another provider', async () => {
+    await using('', COMPUTER, async page => {
+      await speed(page, 'Ultrafast').click();
+      await option(page, '6 Astra').click();
+      expect(await speed(page, 'Normal').getAttribute('aria-pressed')).toBe('true');
+      await option(page, '6 Luna').click();
+      await speed(page, 'Fast').click();
+      await option(page, 'Opus').click();
+      expect(await speed(page, 'Normal').getAttribute('aria-pressed')).toBe('true');
+    });
+  });
+});
+
 describe.skipIf(!enabled)('effort', () => {
   it('takes the list’s place on a phone after a pick, with the current level checked', async () => {
     await using('', PHONE, async page => {
@@ -382,6 +419,182 @@ describe.skipIf(!enabled)('effort', () => {
   });
 });
 
+describe.skipIf(!enabled)('Ultracode', () => {
+  const ultracode = (page: Page) => picker(page).getByRole('switch', { name: /^Ultracode/ });
+  const chat = 'provider=claude&model=opus';
+  const button = (page: Page) => page.getByRole('button', { name: /^Model and settings:/ });
+  /** A phone keeps it with effort, one step in. */
+  const toEffort = async (page: Page, size: { width: number }) => { if (size.width < 768) await picker(page).getByRole('button', { name: /^Effort/ }).click(); };
+
+  it.each(SIZES)('goes with any effort on %s, and goes out with it as one change', async (name, size) => {
+    await using(chat, size, async page => {
+      await toEffort(page, size);
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('false');
+      // Anywhere on the row turns it on, and the menu stays open for the effort.
+      await picker(page).getByText('Ultracode', { exact: true }).click();
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('true');
+      expect(await effort(page, 'High').getAttribute('aria-checked')).toBe('true');
+      expect(await sent(page)).toEqual([]);
+      await capture(page, `ultracode-${name.split(' ')[1]}`);
+      await effort(page, 'Low').click();
+      await closed(page);
+      expect(await sent(page)).toEqual([{ effort: 'low', ultracode: true }]);
+      expect(await button(page).getAttribute('aria-label')).toBe('Model and settings: Opus, Low effort, Ultracode, Normal');
+      await capture(page, `ultracode-button-${name.split(' ')[1]}`);
+    });
+  });
+
+  it('turns off on its own, and says it’s on beside a phone’s effort', async () => {
+    await using(`${chat}&ultracode&touch`, PHONE, async page => {
+      expect(await picker(page).getByRole('button', { name: /^Effort/ }).innerText()).toContain('High \u00b7 Ultracode');
+      await capture(page, 'ultracode-phone-list');
+      await toEffort(page, PHONE);
+      await ultracode(page).click();
+      await press(page, 'Done');
+      await closed(page);
+      expect(await sent(page)).toEqual([{ ultracode: false }]);
+    });
+  });
+
+  it('works from the keyboard', async () => {
+    await using(chat, COMPUTER, async page => {
+      await search(page).fill('Opus');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => effort(page, 'High').evaluate(node => node === document.activeElement)).toBe(true);
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Space');
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('true');
+      // Back to the effort, where Enter keeps it and closes the menu.
+      await page.keyboard.press('Shift+Tab');
+      await page.keyboard.press('Enter');
+      await closed(page);
+      expect(await sent(page)).toEqual([{ ultracode: true }]);
+    });
+  });
+
+  it('shows only for a model that can use it, and turns off on the way to one that can’t', async () => {
+    await using(`${chat}&ultracode`, COMPUTER, async page => {
+      await option(page, 'Sonnet').click();
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('true');
+      await option(page, '6.1 Sol').click();
+      expect(await ultracode(page).count()).toBe(0);
+      await press(page, 'Stay in this chat');
+      await search(page).fill('Haiku');
+      await option(page, 'Haiku').click();
+      expect(await ultracode(page).count()).toBe(0);
+      await press(page, 'Done');
+      await closed(page);
+      expect(await sent(page)).toEqual([{ model: 'haiku', effort: 'high', ultracode: false }]);
+      expect(await button(page).getAttribute('aria-label')).not.toContain('Ultracode');
+    });
+  });
+
+  it.each(SIZES)('stays as it was set while another model is picked on %s', async (_name, size) => {
+    const back = async (page: Page) => { if (size.width < 768) await press(page, 'Back to models'); };
+    await using(`${chat}&ultracode`, size, async page => {
+      await toEffort(page, size);
+      await ultracode(page).click();
+      await back(page);
+      await option(page, 'Sonnet').click();
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('false');
+      // The chat's own model is another pick, not a way back to what was saved.
+      await back(page);
+      await option(page, 'Opus').click();
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('false');
+      await back(page);
+      await option(page, 'Sonnet').click();
+      await press(page, 'Done');
+      await closed(page);
+      expect(await sent(page)).toEqual([{ model: 'sonnet', effort: 'high', ultracode: false }]);
+    });
+    await using(chat, size, async page => {
+      await toEffort(page, size);
+      await ultracode(page).click();
+      await back(page);
+      // Past a model and a provider without it, and back on with one that has it.
+      await search(page).fill('Haiku');
+      await option(page, 'Haiku').click();
+      expect(await ultracode(page).count()).toBe(0);
+      await back(page);
+      await search(page).fill('Sonnet');
+      await option(page, 'Sonnet').click();
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('true');
+      await press(page, 'Done');
+      await closed(page);
+      expect(await sent(page)).toEqual([{ model: 'sonnet', effort: 'high', ultracode: true }]);
+      // It was for that menu. The next one starts from what the chat has.
+      await openMenu(page);
+      await toEffort(page, size);
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('true');
+    });
+  });
+
+  it('stays as it was set when the model is picked by number', async () => {
+    await using(`${chat}&ultracode`, COMPUTER, async page => {
+      await ultracode(page).click();
+      const number = (await labels(page)).indexOf('Sonnet') + 1;
+      await page.keyboard.press(`${process.platform === 'darwin' ? 'Meta' : 'Control'}+${number}`);
+      await closed(page);
+      expect(await sent(page)).toEqual([{ model: 'sonnet', effort: 'high', ultracode: false }]);
+    });
+  });
+
+  it('stays hidden on an older Claude Code, except to turn it off', async () => {
+    await using(`${chat}&old-claude`, COMPUTER, async page => { expect(await ultracode(page).count()).toBe(0); });
+    await using(`${chat}&old-claude&ultracode`, COMPUTER, async page => {
+      await ultracode(page).click();
+      await press(page, 'Done');
+      await closed(page);
+      expect(await sent(page)).toEqual([{ ultracode: false }]);
+    });
+  });
+
+  it('is held while a turn runs', async () => {
+    await using(`${chat}&busy`, COMPUTER, async page => { expect(await ultracode(page).isDisabled()).toBe(true); });
+  });
+
+  it('starts a new chat on Claude with it, off until it’s asked for', async () => {
+    await using('', COMPUTER, async page => {
+      await option(page, 'Opus').click();
+      expect(await ultracode(page).getAttribute('aria-checked')).toBe('false');
+      await ultracode(page).click();
+      await press(page, 'Start new chat');
+      await closed(page);
+      expect(await switched(page)).toMatchObject([{ harness: 'claude', model: 'opus', ultracode: true }]);
+    });
+  });
+
+  it('joins the default, and a launch and a schedule', async () => {
+    await using(chat, COMPUTER, async page => {
+      await press(page, 'Make default');
+      await page.getByRole('button', { name: 'Make default' }).waitFor({ state: 'hidden' });
+      await ultracode(page).click();
+      await press(page, 'Make default');
+      await expect.poll(async () => (await calls(page, 'default')).at(-1)).toMatchObject({ harness: 'claude', model: 'opus', ultracode: true });
+      await page.getByRole('button', { name: 'Make default' }).waitFor({ state: 'hidden' });
+    });
+    await using('launcher', COMPUTER, async page => {
+      await option(page, 'Opus').click();
+      await ultracode(page).click();
+      await press(page, 'Done');
+      await closed(page);
+      expect(await read(page, 'Launch')).toMatchObject({ harness: 'claude', model: 'opus', ultracode: true });
+      // With only the effort changed, it stays.
+      await openMenu(page);
+      await effort(page, 'Low').click();
+      await closed(page);
+      expect(await read(page, 'Launch')).toMatchObject({ effort: 'low', ultracode: true });
+    });
+    await using('schedule', COMPUTER, async page => {
+      await option(page, 'Opus').click();
+      await ultracode(page).click();
+      await press(page, 'Done');
+      await closed(page);
+      expect(await read(page, 'Schedule')).toMatchObject([{ provider: 'claude', model: 'opus', ultracode: true }]);
+    });
+  });
+});
+
 describe.skipIf(!enabled)('a pick that needs a new chat', () => {
   it.each(SIZES)('asks first on %s, and starts it with the effort chosen', async (name, size) => {
     await using('', size, async page => {
@@ -392,7 +605,7 @@ describe.skipIf(!enabled)('a pick that needs a new chat', () => {
       await capture(page, `new-chat-${name.split(' ')[1]}`);
       await press(page, 'Start new chat');
       await closed(page);
-      expect(await switched(page)).toEqual([{ harness: 'claude', model: 'opus', effort: 'max', serviceTier: 'default' }]);
+      expect(await switched(page)).toEqual([{ harness: 'claude', model: 'opus', effort: 'max', serviceTier: 'default', ultracode: false }]);
       expect(await sent(page)).toEqual([]);
     });
   });

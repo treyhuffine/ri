@@ -21,7 +21,7 @@ export async function mainChatStartPolicy(scope: MainChatScope, override: ChatOv
   const harness = override.providerId ?? defaultHarness;
   const key = executionRequestKey()!;
   const policy = await executionStartPolicy(authority.workspace!, {
-    harness, model: override.model ?? (harness === defaultHarness ? preferred?.model : undefined), modelVariant: override.variant, effort: override.effort, serviceTier: override.serviceTier,
+    harness, model: override.model ?? (harness === defaultHarness ? preferred?.model : undefined), modelVariant: override.variant, effort: override.effort, serviceTier: override.serviceTier, ultracode: override.ultracode,
     actor: actorFromRequestKey(key),
   });
   return { ...policy, deviceId: q.getHome()!.hostDeviceId };

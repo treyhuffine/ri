@@ -61,6 +61,7 @@ import {
 import { startExecution } from '@/lib/executions/start-execution';
 import { readProviderSpeed, writeProviderSpeed } from '@/lib/executions/provider-speed';
 import { serviceTierForModel } from '@/lib/harness/service-tiers';
+import { ultracodeForModel } from '@/lib/harness/ultracode';
 import {
 	defaultModelFor,
 	explicitEffortForModel,
@@ -307,15 +308,18 @@ function LaunchModalInner({
   const modelLabel = selectedModelOption?.label ?? selection.model;
   const serviceTier = serviceTierForModel(selectedModelOption, harnessPick?.serviceTier
     ?? (selection.harness === userState?.defaultHarness && selection.model === userState.defaultModel ? userState.defaultServiceTier : null));
-  // Fall back to what the model itself would pick, so the control reads as the
-  // effort that will actually be used rather than an empty placeholder.
+  // Like speed, the default's applies only while the model is still the default.
+  const modelDefault = selection.harness === defaultSelection?.harness && selection.model === defaultSelection.model ? defaultSelection : null;
+  const ultracode = ultracodeForModel(selection.harness, selectedModelOption, harnessPick?.ultracode ?? modelDefault?.ultracode);
+  // The effort last used here, then the default's, then what the model itself
+  // would pick, so the control reads as the effort that will actually be used.
   const effort: EffortLevel | null =
     harnessPick?.effort
     ?? (selectedModelOption
       ? explicitEffortForModel(
           selection.harness,
           selectedModelOption,
-          efforts[selection.harness] ?? null,
+          efforts[selection.harness] ?? modelDefault?.effort ?? null,
         )
       : null);
 
@@ -469,11 +473,12 @@ function LaunchModalInner({
         variant: prev?.variant ?? null,
         effort: next,
         serviceTier: prev?.serviceTier ?? serviceTier,
+        ultracode: prev?.ultracode ?? ultracode,
       }));
       writeProviderEffort(harness, next, storageScope);
       setEfforts(readProviderEfforts(storageScope));
     },
-    [harnessPick?.harness, fallbackProvider, fallbackModel, serviceTier, storageScope],
+    [harnessPick?.harness, fallbackProvider, fallbackModel, serviceTier, ultracode, storageScope],
   );
 
   /**
@@ -589,6 +594,7 @@ function LaunchModalInner({
           modelVariant: harnessPick?.variant ?? null,
           effort,
           serviceTier,
+          ultracode,
           message: send ? { content, attachments: output.attachments } : null,
           taskId: seed?.taskId ?? null,
           deviceId: runOnTarget,
@@ -950,6 +956,7 @@ function LaunchModalInner({
                     variant={harnessPick?.variant ?? null}
                     effort={effort}
                     serviceTier={serviceTier}
+                    ultracode={ultracode}
                     onEffortChange={handleEffortChange}
                     rememberedEfforts={efforts}
                     onChange={handleHarnessChange}

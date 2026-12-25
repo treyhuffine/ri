@@ -11,8 +11,8 @@ import type { EffortLevel } from '@/db/types';
 import type { HarnessId } from '@/lib/harness/registry';
 
 /**
- * The global default model (user state): the harness, model, variant
- * and effort new chats and executions start on. Null until one is chosen.
+ * The global default model (user state): the harness, model, variant,
+ * effort and Ultracode new chats and executions start on. Null until one is chosen.
  */
 export function useDefaultSelection(): {
   harness: HarnessId;
@@ -20,6 +20,7 @@ export function useDefaultSelection(): {
   variant: string | null;
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode: boolean;
 } | null {
   const { data } = useUserState();
   if (!data?.defaultHarness) return null;
@@ -28,6 +29,7 @@ export function useDefaultSelection(): {
     model: data.defaultModel ?? null,
     variant: data.defaultVariant ?? null,
     serviceTier: data.defaultServiceTier ?? null,
+    ultracode: data.defaultUltracode ?? false,
     effort: (data.defaultEffort ?? null) as EffortLevel | null,
   };
 }

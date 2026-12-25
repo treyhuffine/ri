@@ -148,6 +148,7 @@ export interface DispatchExecutionSessionArgs {
   modelVariant?: string | null;
   effort?: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean | null;
   permissionMode?: PermissionMode;
   /** Override the workspace's default base branch. Used when the launcher
    *  has a `base` chip attached from a branch pick (e.g. `origin/feat-foo`).
@@ -328,6 +329,7 @@ export async function dispatchExecutionSession(
       permissionMode: policy.permissionMode ?? args.permissionMode,
       prePlanMode: policy.prePlanMode,
       serviceTier: selection.serviceTier,
+      ultracode: selection.ultracode,
       label,
       worktreePath: liveMode && !elsewhere ? ws.cwd : null,
       branchName: liveBranch,

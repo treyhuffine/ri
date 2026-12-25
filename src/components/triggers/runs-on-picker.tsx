@@ -30,6 +30,7 @@ export interface RunsOnValue {
   /** Null means the model's default effort. */
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean | null;
 }
 
 export interface RunsOnChange {
@@ -37,6 +38,7 @@ export interface RunsOnChange {
   model?: string | null;
   effort?: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
 }
 
 export function RunsOnPicker({
@@ -88,8 +90,9 @@ export function RunsOnPicker({
           rememberedEfforts={efforts}
           effort={effort}
           serviceTier={value.serviceTier ?? null}
+          ultracode={value.ultracode}
           onEffortChange={(next) => onChange({ effort: next })}
-          onChange={(next) => onChange({ provider: next.harness, model: next.model, effort: next.effort, serviceTier: next.serviceTier })}
+          onChange={(next) => onChange({ provider: next.harness, model: next.model, effort: next.effort, serviceTier: next.serviceTier, ultracode: next.ultracode })}
           disabled={disabled}
         />
       </div>

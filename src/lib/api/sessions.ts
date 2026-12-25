@@ -194,6 +194,7 @@ export const sessionsApi = {
       modelVariant?: string | null;
       effort?: EffortLevel | null;
       serviceTier?: string | null;
+      ultracode?: boolean;
       prNumber?: number | null;
       /** Manual chat-tab order (fractional index). `null` resets to creation order. */
       tabSortKey?: string | null;
@@ -434,7 +435,7 @@ export const sessionsApi = {
    */
   newChat(
     id: string,
-    opts?: { providerId?: HarnessId; model?: string; variant?: string; effort?: EffortLevel; serviceTier?: string; forApp?: boolean },
+    opts?: { providerId?: HarnessId; model?: string; variant?: string; effort?: EffortLevel; serviceTier?: string; ultracode?: boolean; forApp?: boolean },
   ) {
     return trpcClient.sessions.newChatPost.mutate({params: {id: id}, body: opts ?? {}});
   },

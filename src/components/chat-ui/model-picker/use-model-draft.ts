@@ -3,6 +3,8 @@
 import { useRef, useState } from 'react';
 import type { EffortLevel } from '@/db/types';
 import type { ModelOption, ProviderId } from '@/lib/harness/options';
+import { serviceTierForModel } from '@/lib/harness/service-tiers';
+import { ultracodeForModel } from '@/lib/harness/ultracode';
 import type { PickerRow } from './picker-sections';
 
 /** A model with the settings it runs at. */
@@ -12,16 +14,18 @@ export interface ModelChoice {
   variant: string | null;
   effort: EffortLevel | null;
   serviceTier: string | null;
+  /** Claude's Ultracode, on top of any effort. Always off on a harness without it. */
+  ultracode: boolean;
 }
 
 /** Settings picked by hand, as opposed to ones that came along with a model. */
-export type PickedSettings = Partial<Pick<ModelChoice, 'effort' | 'serviceTier'>>;
+export type PickedSettings = Partial<Pick<ModelChoice, 'effort' | 'serviceTier' | 'ultracode'>>;
 
 interface Draft { choice: ModelChoice; picked: PickedSettings; listed: boolean }
 
 const sameModel = (a: ModelChoice, b: ModelChoice) => a.harness === b.harness && a.model.id === b.model.id;
 const same = (a: ModelChoice, b: ModelChoice) => sameModel(a, b)
-  && a.variant === b.variant && a.effort === b.effort && a.serviceTier === b.serviceTier;
+  && a.variant === b.variant && a.effort === b.effort && a.serviceTier === b.serviceTier && a.ultracode === b.ultracode;
 
 /**
  * What the open model menu is set to. Picks collect here and go out once, when
@@ -77,8 +81,24 @@ export function useModelDraft({ saved, settingsFor, newChatReason, showModel, on
   const change = (settings: Partial<Omit<ModelChoice, 'harness' | 'model'>>, picked: PickedSettings = {}) =>
     hold({ choice: { ...choice, ...settings }, picked: { ...draft?.picked, ...picked }, listed: draft?.listed ?? true });
 
-  const choiceFor = (row: PickerRow): ModelChoice => row.harness === saved.harness && row.model.id === saved.model.id ? saved
-    : { harness: row.harness, model: row.model, ...settingsFor(row.harness, row.model) };
+  /**
+   * A model with the settings it starts with. The speed and Ultracode set by
+   * hand in this menu go along where it can take them, so picking a model never
+   * turns back on what was just turned off.
+   */
+  const draftFor = (row: PickerRow): Draft => {
+    const starts: ModelChoice = row.harness === saved.harness && row.model.id === saved.model.id ? saved
+      : { harness: row.harness, model: row.model, ...settingsFor(row.harness, row.model) };
+    const { serviceTier, ultracode } = draft?.picked ?? {};
+    // Speeds are each provider's own.
+    const speed = serviceTier && row.harness === choice.harness && serviceTierForModel(row.model, serviceTier) === serviceTier ? { serviceTier } : {};
+    if (ultracode === undefined) return { choice: { ...starts, ...speed }, picked: speed, listed: row.listed };
+    return {
+      choice: { ...starts, ...speed, ultracode: ultracodeForModel(row.harness, row.model, ultracode) },
+      picked: { ...speed, ultracode },
+      listed: row.listed,
+    };
+  };
 
   return {
     choice,
@@ -87,13 +107,15 @@ export function useModelDraft({ saved, settingsFor, newChatReason, showModel, on
     reason,
     setOpen,
     startsNewChat: (row: PickerRow) => {
-      const next = choiceFor(row);
+      const next = draftFor(row).choice;
       return !same(next, saved) && Boolean(newChatReason?.(next));
     },
-    onPick: (row: PickerRow) => hold({ choice: choiceFor(row), picked: {}, listed: row.listed }),
+    onPick: (row: PickerRow) => hold(draftFor(row)),
     onEffort: (effort: EffortLevel) => change({ effort }, { effort }),
     onSpeed: (serviceTier: string) => { change({ serviceTier }, { serviceTier }); },
     onVariant: (variant: string) => change({ variant }),
+    /** Never remembered for the next chat. It uses enough of a plan to be asked for each time, or set in the default. */
+    onUltracode: (ultracode: boolean) => { change({ ultracode }, { ultracode }); },
     /** Start new chat, with what's on screen. */
     startNewChat: () => {
       ready.current = null;

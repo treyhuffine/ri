@@ -29,6 +29,7 @@ export interface HeartbeatUpdate {
   model?: string | null;
   effort?: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
 }
 
 export function useHeartbeat() {
@@ -55,10 +56,12 @@ function optimisticConfig(prev: HeartbeatConfig, patch: HeartbeatUpdate): Heartb
     next.model = patch.model ?? null;
     next.effort = patch.effort ?? null;
     next.serviceTier = patch.serviceTier ?? null;
+    next.ultracode = patch.ultracode ?? false;
   }
   if (patch.model !== undefined) next.model = patch.model;
   if (patch.effort !== undefined) next.effort = patch.effort;
   if (patch.serviceTier !== undefined) next.serviceTier = patch.serviceTier;
+  if (patch.ultracode !== undefined) next.ultracode = patch.ultracode;
   return next;
 }
 

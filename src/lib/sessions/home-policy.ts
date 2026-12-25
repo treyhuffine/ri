@@ -22,7 +22,7 @@ import { serviceTierForModel } from '@/lib/harness/service-tiers';
 import { assertTeamModelSelection } from '@/lib/home/execution-authority';
 import { teamArchiveAuthority } from '@/lib/home/execution-lifecycle-authority';
 
-export async function siblingChatPolicy(key: RequestKey | null, chatId: string, input: { harness: string; model?: string | null; modelVariant?: string | null; effort?: EffortLevel | null; serviceTier?: string | null }) {
+export async function siblingChatPolicy(key: RequestKey | null, chatId: string, input: { harness: string; model?: string | null; modelVariant?: string | null; effort?: EffortLevel | null; serviceTier?: string | null; ultracode?: boolean | null }) {
   const authority = sessionAuthority(key, chatId, 'read');
   if (!authority) return null;
   const actor = actorFromRequestKey(key!);
@@ -59,6 +59,7 @@ export async function executionStartPolicy(workspace: WorkspaceRecord, input: {
   modelVariant?: string | null;
   effort?: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean | null;
   permissionMode?: PermissionMode;
 }) {
   const team = q.getHome()?.kind === 'team';
@@ -71,7 +72,7 @@ export async function executionStartPolicy(workspace: WorkspaceRecord, input: {
   const selection = await resolveStartSelection({
     providerId: input.harness ? requireHarnessId(input.harness) : preferred?.harness,
     model: input.model ?? (input.harness && input.harness !== preferred?.harness ? undefined : preferred?.model),
-    variant: input.modelVariant, effort: input.effort, serviceTier: input.serviceTier,
+    variant: input.modelVariant, effort: input.effort, serviceTier: input.serviceTier, ultracode: input.ultracode,
   } satisfies StartOverride, { cwd: workspace.cwd, repairInvalidModel: !team || !input.model });
   if (team && input.serviceTier === undefined && input.actor?.sessionId) {
     const sender = q.getChatSession(input.actor.sessionId);

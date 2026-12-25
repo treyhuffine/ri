@@ -17,6 +17,7 @@ export async function saveHarnessSetup(input: {
   variant?: string | null;
   effort?: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
 }): Promise<DefaultSelection> {
   return setDefaultSelection(input);
 }

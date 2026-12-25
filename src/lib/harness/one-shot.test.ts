@@ -132,6 +132,16 @@ describe('runHarnessText', () => {
     await expect(runHarnessText({ label: 'demo', prompt: 'x', requiredHarness: 'claude', extraArgs })).rejects.toThrow('requires the configured claude harness');
     expect(executeMock).not.toHaveBeenCalled();
   });
+  it('keeps Ultracode off for background work, and only tells Claude about it', async () => {
+    const { runHarnessText } = await import('./one-shot');
+    userState = { defaultHarness: 'claude' };
+    await runHarnessText({ label: 'demo', prompt: 'x' });
+    expect(lastCall().config.ultracode).toBe(false);
+    userState = { defaultHarness: 'codex' };
+    await runHarnessText({ label: 'demo', prompt: 'x' });
+    expect(lastCall().config).not.toHaveProperty('ultracode');
+  });
+
   it('returns the trimmed summary and folds system into the prompt', async () => {
     executeMock.mockResolvedValue({ status: 'completed', summary: '  the answer  ' });
     const { runHarnessText } = await import('./one-shot');

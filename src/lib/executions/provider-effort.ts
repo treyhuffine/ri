@@ -23,6 +23,7 @@
  */
 
 import { EFFORT_LEVELS, type EffortLevel } from '@/db/types';
+import { splitLegacyUltracode } from '@/lib/harness/ultracode';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
 type HomeScope = Parameters<typeof homeStorageIdentity>[1];
 
@@ -54,7 +55,10 @@ export function parseProviderEfforts(raw: string | null): EffortMap {
     // must not flow into a dispatch as an invalid effort.
     const out: EffortMap = {};
     for (const [harness, effort] of Object.entries(parsed as Record<string, unknown>)) {
-      if (typeof effort === 'string' && VALID.has(effort)) out[harness] = effort as EffortLevel;
+      if (typeof effort !== 'string' || !VALID.has(effort)) continue;
+      // Claude's `ultra` was Extra high with Ultracode on. Only the effort is remembered.
+      const { effort: level } = splitLegacyUltracode(harness, { effort: effort as EffortLevel });
+      if (level) out[harness] = level;
     }
     return out;
   } catch {

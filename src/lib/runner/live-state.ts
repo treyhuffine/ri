@@ -21,7 +21,7 @@ import type { SessionSpec } from './types';
 
 /** Settings captured at spawn, compared with each remote send's snapshot. */
 export function sessionSelectionKey(spec: SessionSpec): string {
-  return JSON.stringify([spec.permissionMode, spec.prePlanMode ?? null, spec.model, spec.modelVariant, spec.effort, spec.serviceTier ?? null]);
+  return JSON.stringify([spec.permissionMode, spec.prePlanMode ?? null, spec.model, spec.modelVariant, spec.effort, spec.serviceTier ?? null, spec.ultracode ?? null]);
 }
 
 /** What the runner remembers about a live session from the spec that started it. */

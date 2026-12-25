@@ -82,6 +82,6 @@ export async function bindTeamChatAgent(chatId: string, key: RequestKey, workspa
   policy.verify();
   return bindLegacyTeamChat({ chatId, workspaceId: selected.id, apiKeyId: key.apiKeyId, selection: {
     harness: policy.selection.providerId, model: policy.selection.model, modelVariant: policy.selection.variant,
-    effort: policy.selection.effort, serviceTier: policy.selection.serviceTier, permissionMode: chat.permissionMode, prePlanMode: chat.prePlanMode,
+    effort: policy.selection.effort, serviceTier: policy.selection.serviceTier, ultracode: policy.selection.ultracode, permissionMode: chat.permissionMode, prePlanMode: chat.prePlanMode,
   } });
 }

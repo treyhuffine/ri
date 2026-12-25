@@ -56,6 +56,7 @@ import { isUnacceptedCoordinationRun, humanCoordinationContext, noteCoordination
 import { explicitHarnessSelection, resolveLegacyAntigravityModel, type ProviderId } from '@/lib/harness/options';
 import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
 import { isHarnessEnabled } from '@/lib/harness/registry';
+import { splitLegacyUltracode } from '@/lib/harness/ultracode';
 import { ExecutorError } from '@/lib/runner/errors';
 import { IMPORT_MIRROR_REFUSAL, isImportMirror } from '@/lib/import/mirror';
 import { announceDelivery, announceHeld } from '@/lib/workers/delivery';
@@ -549,7 +550,7 @@ async function dispatchTo(
   }
   const selection = explicitHarnessSelection(
     providerId,
-    { model: sessionModel, variant: session.modelVariant, effort: sessionEffort, serviceTier: session.serviceTier },
+    { model: sessionModel, variant: session.modelVariant, effort: sessionEffort, serviceTier: session.serviceTier, ultracode: session.ultracode },
     catalog,
   );
   const selectedModel = catalog.find(model => model.id === selection.model);
@@ -562,11 +563,15 @@ async function dispatchTo(
       ? resolveLegacyAntigravityModel(assigned.selection.model, assigned.selection.effort, catalog)
       : null;
     const assignedModel = assignedLegacy?.model ?? assigned?.selection.model;
-    const assignedEffort = assignedLegacy?.effort ?? assigned?.selection.effort;
+    const assignedTuning = splitLegacyUltracode(assigned?.selection.harness, {
+      effort: assignedLegacy?.effort ?? assigned?.selection.effort,
+      ultracode: assigned?.selection.ultracode,
+    });
     if (!assigned || assigned.reviewerSessionId !== session.id || assigned.selection.harness !== selection.providerId
       || assignedModel !== selection.model || assigned.selection.variant !== selection.variant
-      || assignedEffort !== selection.effort
-      || (assigned.selection.serviceTier ?? null) !== (selection.serviceTier ?? null)) {
+      || assignedTuning.effort !== selection.effort
+      || (assigned.selection.serviceTier ?? null) !== (selection.serviceTier ?? null)
+      || (assignedTuning.ultracode ?? false) !== selection.ultracode) {
       throw new ExecutorError('unsupported', 'The saved reviewer selection is no longer available. Start a deliberate new review with an available selection.');
     }
   }
@@ -581,12 +586,14 @@ async function dispatchTo(
     || selection.variant !== session.modelVariant
     || selection.effort !== session.effort
     || selection.serviceTier !== (session.serviceTier ?? null)
+    || selection.ultracode !== (session.ultracode ?? false)
   ) {
     updateChatSession(session.id, {
       model: selection.model,
       modelVariant: selection.variant,
       effort: selection.effort,
       serviceTier: selection.serviceTier,
+      ultracode: selection.ultracode,
     });
   }
   // Sending never changes the home's default harness, model or effort: that's
@@ -630,6 +637,9 @@ async function dispatchTo(
   }
   if (selection.serviceTier && !caps.serviceTiers) {
     throw new ExecutorError('unsupported', 'Speed selection is unavailable on this device. Update its worker or choose another model.');
+  }
+  if (selection.ultracode && !caps.ultracode) {
+    throw new ExecutorError('unsupported', caps.ultracodeReason ?? 'Ultracode is unavailable on this device. Update its worker or turn Ultracode off.');
   }
   if (session.surfaceKind === 'result_review' && (!caps.planMode
     || (selection.effort && !caps.reasoningEffort) || (selection.variant && !caps.modelVariants))) {
@@ -739,6 +749,7 @@ async function deliver(
         effort: selection.effort,
         teamTurnId: policy.teamTurnId,
         serviceTier: selection.serviceTier,
+        ultracode: selection.ultracode,
         },
         remote ?? undefined,
       )),

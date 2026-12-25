@@ -2,7 +2,7 @@
 
 import { SegmentedControl } from '@/components/system/segmented-control';
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
@@ -21,7 +21,9 @@ import {
 import { DEFAULT_HARNESS } from '@/lib/harness/registry';
 
 import type { EffortLevel } from '@/db/types';
+import { Switch } from '@/components/ui/switch';
 import { serviceTierForModel, serviceTierOptions } from '@/lib/harness/service-tiers';
+import { offersUltracode, ultracodeForModel, ULTRACODE_HINT } from '@/lib/harness/ultracode';
 
 export interface DefaultSelectionDraft {
   harness: ProviderId;
@@ -29,12 +31,14 @@ export interface DefaultSelectionDraft {
   variant: string | null;
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
 }
 
 /**
  * Pick the global default model: harness and model from the same list the
  * model menus use (every harness, each with its sign-in state, so one that
- * isn't signed in can't be picked), then the effort that model offers.
+ * isn't signed in can't be picked), then the effort that model offers, with
+ * Ultracode under it where the model can use it.
  * Nothing is saved until Save. Shared by Settings and first-run setup, which
  * decide what saving does (`onSave`) and where the editor sits.
  */
@@ -55,6 +59,7 @@ export function DefaultSelectionEditor({
     current ?? { harness: DEFAULT_HARNESS, model: defaultModelFor(DEFAULT_HARNESS), variant: null, effort: null },
   );
   const [saving, setSaving] = useState(false);
+  const ultracodeId = useId();
   const { models } = useHarnessModels(draft.harness);
   const option = models.find((m) => m.id === draft.model) ?? null;
   const efforts = effortOptionsForModel(draft.harness, option);
@@ -65,7 +70,8 @@ export function DefaultSelectionEditor({
     draft.model !== current.model ||
     draft.variant !== current.variant ||
     draft.effort !== current.effort ||
-    draft.serviceTier !== current.serviceTier;
+    draft.serviceTier !== current.serviceTier ||
+    (draft.ultracode ?? false) !== (current.ultracode ?? false);
 
   const pick = (harness: ProviderId, model: ModelOption) =>
     setDraft((d) => ({
@@ -76,6 +82,7 @@ export function DefaultSelectionEditor({
       // Keep the effort already chosen when the new model has it, else its own
       // (or null when the model exposes no effort levels).
       effort: effortForModel(harness, model, d.effort),
+      ultracode: ultracodeForModel(harness, model, d.harness === harness && d.ultracode),
     }));
 
   const save = async () => {
@@ -85,6 +92,7 @@ export function DefaultSelectionEditor({
         ...draft,
         effort: option ? effortForModel(draft.harness, option, draft.effort) : draft.effort,
         serviceTier: draft.serviceTier ?? serviceTierForModel(option),
+        ultracode: ultracodeForModel(draft.harness, option, draft.ultracode),
       });
       onClose();
     } catch (err) {
@@ -103,6 +111,15 @@ export function DefaultSelectionEditor({
           <div className="mb-1.5 px-1 text-[11px] font-medium text-muted-foreground">Effort</div>
           <SegmentedControl mode="choice" selection="radio" ariaLabel="Effort" value={draft.effort} onChange={effort => setDraft(d => ({...d,effort}))} options={efforts.map(o => ({value:o.id,label:o.label,hint:o.hint}))} />
         </div>
+      )}
+      {offersUltracode(draft.harness, option, draft.ultracode) && (
+        <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 border-t border-border px-1 pt-3">
+          <span className="min-w-0">
+            <span id={`${ultracodeId}-name`} className="block text-[12px] font-medium text-foreground">Ultracode</span>
+            <span id={`${ultracodeId}-hint`} className="block text-[11px] text-muted-foreground">{ULTRACODE_HINT}</span>
+          </span>
+          <Switch size="sm" checked={draft.ultracode ?? false} aria-labelledby={`${ultracodeId}-name`} aria-describedby={`${ultracodeId}-hint`} onCheckedChange={ultracode => setDraft(d => ({...d,ultracode}))} />
+        </label>
       )}
       {speeds.some(speed => speed.id !== 'default') && (
         <div className="mt-3 border-t border-border pt-3">

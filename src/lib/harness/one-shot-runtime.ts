@@ -8,6 +8,7 @@ import { getAppRoot } from '@/lib/config/paths';
 import { backgroundHarnessUnavailableReason } from '@/lib/executor/harness';
 import { harnessDefinition, type HarnessId } from './registry';
 import { runtimeContextForHarness } from './runtime';
+import { harnessHasUltracode } from './ultracode';
 import type { HarnessOneShotOpts, HarnessOneShotResult } from './one-shot';
 
 const DEFAULT_DISALLOWED_TOOLS = ['Write', 'Edit', 'NotebookEdit', 'Bash'];
@@ -34,6 +35,9 @@ export async function executeHarnessTextOnDevice(
       timeoutSec: opts.timeoutSec ?? 60,
       maxTurns: opts.maxTurns ?? 1,
       strictMcpConfig: true,
+      // Background work never spawns workflows of subagents, even when the
+      // person's own Claude settings turn Ultracode on for their chats.
+      ...(harnessHasUltracode(opts.harness) ? { ultracode: false } : {}),
       ...(opts.extraArgs ? { extraArgs: opts.extraArgs } : {}),
       ...(opts.planMode !== undefined ? { planMode: opts.planMode } : {}),
       ...(hasMcp ? { mcpServers: opts.mcpServers } : {}),

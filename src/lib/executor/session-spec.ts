@@ -248,6 +248,7 @@ export interface SessionSpecInput {
   modelVariant: string | null;
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
 }
 
 /** Take the provider config fields a spec carries. These are the only ones the surfaces set. */
@@ -309,6 +310,7 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
     modelVariant: args.modelVariant,
     effort: args.effort,
     serviceTier: args.serviceTier ?? null,
+    ultracode: args.ultracode ?? false,
     mcpServers: [],
     strictMcpConfig: false,
     disallowedTools: [],

@@ -7,6 +7,7 @@ export interface HarnessPaneDraft {
   defaultVariant: string | null;
   defaultEffort: EffortLevel | null;
   defaultServiceTier: string | null;
+  defaultUltracode: boolean;
 }
 
 /**
@@ -22,6 +23,7 @@ export function harnessServerSnapshot(
     defaultVariant?: string | null;
     defaultEffort?: EffortLevel | null;
     defaultServiceTier?: string | null;
+    defaultUltracode?: boolean | null;
   } | undefined,
   fallback: {
     enabledModels: string[];
@@ -29,6 +31,7 @@ export function harnessServerSnapshot(
     defaultVariant: string | null;
     defaultEffort: EffortLevel | null;
     defaultServiceTier: string | null;
+    defaultUltracode?: boolean | null;
   },
 ): HarnessPaneDraft {
   if (!catalogData) {
@@ -38,6 +41,7 @@ export function harnessServerSnapshot(
       defaultVariant: fallback.defaultVariant,
       defaultEffort: fallback.defaultEffort,
       defaultServiceTier: fallback.defaultServiceTier,
+      defaultUltracode: fallback.defaultUltracode ?? false,
     };
   }
   return {
@@ -46,6 +50,7 @@ export function harnessServerSnapshot(
     defaultVariant: catalogData.defaultVariant !== undefined ? catalogData.defaultVariant : fallback.defaultVariant,
     defaultEffort: catalogData.defaultEffort !== undefined ? catalogData.defaultEffort : fallback.defaultEffort,
     defaultServiceTier: catalogData.defaultServiceTier !== undefined ? catalogData.defaultServiceTier : fallback.defaultServiceTier,
+    defaultUltracode: (catalogData.defaultUltracode !== undefined ? catalogData.defaultUltracode : fallback.defaultUltracode) ?? false,
   };
 }
 
@@ -73,6 +78,7 @@ export function reconcileHarnessPaneDraft(
       defaultVariant: server.defaultVariant,
       defaultEffort: server.defaultEffort,
       defaultServiceTier: server.defaultServiceTier,
+      defaultUltracode: server.defaultUltracode,
     };
   }
   if (harness !== 'antigravity' || catalog.length === 0) return draft;

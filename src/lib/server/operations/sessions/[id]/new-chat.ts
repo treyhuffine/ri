@@ -14,6 +14,7 @@ import { resolveHarnessSelection } from '@/lib/harness/model-discovery';
 import { resolveStartSelection } from '@/lib/harness/start-selection';
 import type { ProviderId } from '@/lib/harness/options';
 import { HarnessDisabledError, isKnownHarnessId } from '@/lib/harness/registry';
+import { splitLegacyUltracode } from '@/lib/harness/ultracode';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 import { getRequestKey } from '@/lib/auth/request-key';
@@ -45,9 +46,10 @@ interface ChatOverride {
   variant?: string;
   effort?: EffortLevel;
   serviceTier?: string;
+  ultracode?: boolean;
 }
 
-function parseOverride(src: { providerId?: unknown; model?: unknown; variant?: unknown; effort?: unknown; serviceTier?: unknown }): ChatOverride {
+function parseOverride(src: { providerId?: unknown; model?: unknown; variant?: unknown; effort?: unknown; serviceTier?: unknown; ultracode?: unknown }): ChatOverride {
   const out: ChatOverride = {};
   if (isKnownHarnessId(src.providerId)) out.providerId = src.providerId;
   if (typeof src.model === 'string' && src.model.trim()) out.model = src.model.trim();
@@ -56,6 +58,7 @@ function parseOverride(src: { providerId?: unknown; model?: unknown; variant?: u
     out.effort = src.effort as EffortLevel;
   }
   if (typeof src.serviceTier === 'string') out.serviceTier = src.serviceTier;
+  if (typeof src.ultracode === 'boolean') out.ultracode = src.ultracode;
   return out;
 }
 
@@ -73,7 +76,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
     providerId?: unknown;
     model?: unknown;
     variant?: unknown;
-    effort?: unknown; serviceTier?: unknown;
+    effort?: unknown; serviceTier?: unknown; ultracode?: unknown;
   });
 
   try {
@@ -95,13 +98,15 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
     const permissions = permissionsForNewChat(providerId, current);
     const switchingProvider = providerId !== current.harness;
     const cwd = current.worktreePath ?? undefined;
-    const homePolicy = await siblingChatPolicy(getRequestKey(request.headers), id, { harness: providerId, model: override.model ?? (switchingProvider ? undefined : current.model), modelVariant: override.variant ?? (switchingProvider ? undefined : current.modelVariant), effort: override.effort ?? (switchingProvider ? undefined : current.effort), serviceTier: override.serviceTier ?? (switchingProvider || (override.model && override.model !== current.model) ? undefined : current.serviceTier) });
+    const tuning = splitLegacyUltracode(providerId, override);
+    const homePolicy = await siblingChatPolicy(getRequestKey(request.headers), id, { harness: providerId, model: override.model ?? (switchingProvider ? undefined : current.model), modelVariant: override.variant ?? (switchingProvider ? undefined : current.modelVariant), effort: tuning.effort ?? (switchingProvider ? undefined : current.effort), ultracode: tuning.ultracode ?? (switchingProvider || (override.model && override.model !== current.model) ? undefined : current.ultracode), serviceTier: override.serviceTier ?? (switchingProvider || (override.model && override.model !== current.model) ? undefined : current.serviceTier) });
     const selection = homePolicy?.selection ?? (switchingProvider
       ? await resolveStartSelection({ ...override, providerId }, { cwd })
       : await resolveHarnessSelection(providerId, {
         model: override.model ?? current.model,
         variant: override.variant ?? current.modelVariant,
-        effort: override.effort ?? current.effort,
+        effort: tuning.effort ?? current.effort,
+        ultracode: tuning.ultracode ?? current.ultracode,
         serviceTier: override.serviceTier ?? (!override.model || override.model === current.model ? current.serviceTier : null),
       }, { cwd, repairInvalidModel: override.model === undefined }));
     homePolicy?.verify();
@@ -126,6 +131,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
       createdByMemberId: homePolicy?.memberId ?? null,
       surfaceKind: homePolicy?.surfaceKind ?? null,
       serviceTier: selection.serviceTier,
+      ultracode: selection.ultracode,
     });
     if (!session) return reply({ error: 'Execution not found' }, { status: 404 });
 
@@ -156,4 +162,4 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
   }
 }
 
-export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "providerId": rpcZ.enum(["cursor", "antigravity", "claude", "codex", "opencode"]).optional(), "model": rpcZ.string().optional(), "variant": rpcZ.string().optional(), "serviceTier": rpcZ.string().trim().min(1).optional(), "effort": rpcZ.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional(), "forApp": rpcZ.boolean().optional() }).strict().default({}) }).strict();
+export const POSTInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: rpcZ.object({ "providerId": rpcZ.enum(["cursor", "antigravity", "claude", "codex", "opencode"]).optional(), "model": rpcZ.string().optional(), "variant": rpcZ.string().optional(), "serviceTier": rpcZ.string().trim().min(1).optional(), "ultracode": rpcZ.boolean().optional(), "effort": rpcZ.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]).optional(), "forApp": rpcZ.boolean().optional() }).strict().default({}) }).strict();

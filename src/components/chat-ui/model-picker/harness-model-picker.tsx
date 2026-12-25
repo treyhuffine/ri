@@ -7,6 +7,7 @@ import { usePickerRows } from '@/hooks/use-picker-rows';
 import { useSettingsLink } from '@/components/settings/settings-destination';
 import { effortOptionsForModel } from '@/lib/harness/options';
 import { serviceTierOptions } from '@/lib/harness/service-tiers';
+import { offersUltracode } from '@/lib/harness/ultracode';
 import { ModelPicker } from './model-picker';
 import type { ModelChoice, ModelDraft } from './use-model-draft';
 
@@ -56,6 +57,7 @@ export function HarnessModelPicker({ saved, draft, currentProviderOnly, disabled
       onEffort={draft.onEffort}
       onVariant={draft.onVariant}
       speed={{ value: choice.serviceTier, options: serviceTierOptions(model), onChange: draft.onSpeed }}
+      ultracode={offersUltracode(choice.harness, model, choice.ultracode) ? { on: choice.ultracode, onChange: draft.onUltracode } : undefined}
       locked={onSaved ? locked : undefined}
       newChat={reason ? { reason, pending: starting, onStart: draft.startNewChat, onCancel: draft.cancelNewChat } : undefined}
       onClose={() => draft.setOpen(false)}

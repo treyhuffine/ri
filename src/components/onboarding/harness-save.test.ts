@@ -29,7 +29,7 @@ describe('saveHarnessSetup', () => {
     // resolves the model's own default (medium for Opus, null for non-effort
     // models such as Orchestrator).
     expect(calls).toContain(
-      `defaultPut ${JSON.stringify({ harness: 'claude', model: 'opus', variant: null, effort: null, serviceTier: null })}`,
+      `defaultPut ${JSON.stringify({ harness: 'claude', model: 'opus', variant: null, effort: null, serviceTier: null, ultracode: false })}`,
     );
     // The harness's own default is a separate setting and isn't written.
     expect(calls.some((c) => c.startsWith('modelsEnabledPut'))).toBe(false);
@@ -38,7 +38,14 @@ describe('saveHarnessSetup', () => {
   it('saves the model and effort picked', async () => {
     await saveHarnessSetup({ harness: 'claude', model: 'sonnet', effort: 'high' });
     expect(calls).toContain(
-      `defaultPut ${JSON.stringify({ harness: 'claude', model: 'sonnet', variant: null, effort: 'high', serviceTier: null })}`,
+      `defaultPut ${JSON.stringify({ harness: 'claude', model: 'sonnet', variant: null, effort: 'high', serviceTier: null, ultracode: false })}`,
+    );
+  });
+
+  it('saves Ultracode when it was turned on', async () => {
+    await saveHarnessSetup({ harness: 'claude', model: 'opus', effort: 'high', ultracode: true });
+    expect(calls).toContain(
+      `defaultPut ${JSON.stringify({ harness: 'claude', model: 'opus', variant: null, effort: 'high', serviceTier: null, ultracode: true })}`,
     );
   });
 

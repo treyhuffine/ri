@@ -226,15 +226,15 @@ describe('durable result runtime', () => {
 
   it('rejects an unavailable inherited effort instead of launching with a different displayed tuple', async () => {
     const { result } = seed();
-    q.updateUserState({ defaultHarness: 'claude', defaultModel: 'opus', defaultEffort: 'ultra' });
+    q.updateUserState({ defaultHarness: 'claude', defaultModel: 'opus', defaultEffort: 'minimal' });
     await expect(runtime.requestWorkResultAiReview(actor, { requestId: 'inherited-effort', resultId: result.id }))
-      .rejects.toMatchObject({ code: 'unsupported', message: expect.stringContaining('Effort ultra is unavailable') });
+      .rejects.toMatchObject({ code: 'unsupported', message: expect.stringContaining('Effort minimal is unavailable') });
     expect(mock.dispatch).not.toHaveBeenCalled();
     expect(q.getWorkResult(result.id)?.aiReviews).toHaveLength(0);
-    expect(q.getUserState()?.defaultEffort).toBe('ultra');
+    expect(q.getUserState()?.defaultEffort).toBe('minimal');
     const deliberate = await runtime.requestWorkResultAiReview(actor, { requestId: 'compatible-effort', resultId: result.id, effort: 'high' });
     expect(deliberate.review.selection.effort).toBe('high');
-    expect(q.getUserState()?.defaultEffort).toBe('ultra');
+    expect(q.getUserState()?.defaultEffort).toBe('minimal');
   });
 
   it('inherits a taskless producing agent reviewer tuple without changing authoring or normal defaults', async () => {
@@ -270,15 +270,15 @@ describe('durable result runtime', () => {
   it('preserves an unavailable saved agent choice and requires a deliberate compatible override', async () => {
     const { session, result } = seed();
     const workspace = q.createWorkspace({ name: 'Research', cwd: root, isGit: false,
-      reviewDefaults: { harness: 'claude', model: 'opus', effort: 'ultra' } });
+      reviewDefaults: { harness: 'claude', model: 'opus', effort: 'minimal' } });
     q.updateChatSession(session.id, { workspaceId: workspace.id });
     await expect(runtime.requestWorkResultAiReview(actor, { requestId: 'unavailable-agent', resultId: result.id }))
-      .rejects.toMatchObject({ code: 'unsupported', message: expect.stringContaining('Effort ultra is unavailable') });
+      .rejects.toMatchObject({ code: 'unsupported', message: expect.stringContaining('Effort minimal is unavailable') });
     expect(mock.dispatch).not.toHaveBeenCalled();
     waitForReview();
     const requested = await runtime.requestWorkResultAiReview(actor, { requestId: 'compatible-agent', resultId: result.id, effort: 'high' });
     expect(requested.review.selection.effort).toBe('high');
-    expect(q.getWorkspace(workspace.id)?.reviewDefaults?.effort).toBe('ultra');
+    expect(q.getWorkspace(workspace.id)?.reviewDefaults?.effort).toBe('minimal');
   });
 
   it('does not infer an agent from linked tasks when the producing context has none', async () => {

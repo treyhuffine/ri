@@ -540,7 +540,7 @@ ri agent create_task [--param value]
 
 ## create_trigger
 
-Create a trigger. Kind-specific fields are enforced (cron requires cron_expression, every requires interval_seconds, at requires run_at, webhook generates credentials, manual takes no cadence fields and only fires via run_trigger). target_kind decides where each fire runs. session sends the prompt into one existing chat as a message from the trigger: target_session_id names it, and called from a chat it defaults to that chat, so a chat can schedule its own check-ins. The chat keeps its own provider and model, and a fire while it is busy is skipped unless concurrency_policy says otherwise, except a one-time fire, which waits until the chat is free. workspace starts a fresh chat in that agent on every fire. coordinator starts a fresh Ri chat on every fire. provider picks who runs a workspace or coordinator trigger (defaults to the user's default provider). Model and effort are validated against that provider. Enabling an automation authorizes its run chats to message and delegate within the assignment without per-send coordination approval. Create schedules only within the user's intent, never to bypass a denied send.
+Create a trigger. Kind-specific fields are enforced (cron requires cron_expression, every requires interval_seconds, at requires run_at, webhook generates credentials, manual takes no cadence fields and only fires via run_trigger). target_kind decides where each fire runs. session sends the prompt into one existing chat as a message from the trigger: target_session_id names it, and called from a chat it defaults to that chat, so a chat can schedule its own check-ins. The chat keeps its own provider and model, and a fire while it is busy is skipped unless concurrency_policy says otherwise, except a one-time fire, which waits until the chat is free. workspace starts a fresh chat in that agent on every fire. coordinator starts a fresh Ri chat on every fire. provider picks who runs a workspace or coordinator trigger (defaults to the user's default provider). Model, effort and ultracode (Claude Code only) are validated against that provider. Enabling an automation authorizes its run chats to message and delegate within the assignment without per-send coordination approval. Create schedules only within the user's intent, never to bypass a denied send.
 
 Changes data. A tool in every chat.
 
@@ -569,6 +569,7 @@ Changes data. A tool in every chat.
 | `model` | string or null | no |   |
 | `effort` | "none" or "minimal" or "low" or "medium" or "high" or "xhigh" or "max" or "ultra" or null | no |   |
 | `serviceTier` | string or null | no |   |
+| `ultracode` | boolean | no |   |
 | `timeoutSeconds` | integer or null | no |   |
 | `deliverResultTo` | list of string | no |   |
 
@@ -615,6 +616,7 @@ Changes data. A tool in every chat.
 | `model` | string | no |   |
 | `effort` | "none" or "minimal" or "low" or "medium" or "high" or "xhigh" or "max" or "ultra" | no |   |
 | `service_tier` | string | no |   |
+| `ultracode` | boolean | no | Claude Code only. Runs the chat with Ultracode on top of its effort: Claude plans and runs workflows of subagents by itself, which uses much more. Omit it unless the person asks for it. |
 | `permission_mode` | "auto_all" or "auto_edits" or "ask" or "plan" | no | Optional. Auto (auto_all) is the default and preferred mode. Omit this to inherit your chat’s mode. Only choose another mode when the person explicitly requests it. Your chat’s stricter permissions still apply. Read-only work belongs in the prompt and does not require Ask mode. |
 | `task_id` | string | no |   |
 | `device_id` | string | no | Requested device, otherwise the agent default. An unavailable device is refused, never silently replaced. |
@@ -2225,7 +2227,7 @@ ri agent update_email_draft [--param value]
 
 ## update_heartbeat
 
-Change the heartbeat. All fields optional. Unspecified fields keep their value. intervalSeconds is the gap between check-ins, at least 300. activeHoursStart/activeHoursEnd are HH:MM in the heartbeat's timezone, set together, or both null for any time of day. instructions replace the user's instructions verbatim (the app's ground rules are added separately and cannot be edited). To add, change or remove one item, read the current text with get_heartbeat first and send all of it back with only that item changed, so no line the user wrote is lost. resetInstructions restores the default instructions. Changing provider resets model and effort unless the same call sets them. Turning it on schedules the first check-in one interval out, inside the active hours. Use run_trigger with the returned triggerId to check in now.
+Change the heartbeat. All fields optional. Unspecified fields keep their value. intervalSeconds is the gap between check-ins, at least 300. activeHoursStart/activeHoursEnd are HH:MM in the heartbeat's timezone, set together, or both null for any time of day. instructions replace the user's instructions verbatim (the app's ground rules are added separately and cannot be edited). To add, change or remove one item, read the current text with get_heartbeat first and send all of it back with only that item changed, so no line the user wrote is lost. resetInstructions restores the default instructions. Changing provider resets model, effort and ultracode unless the same call sets them. ultracode is Claude Code only: Claude plans and runs workflows of subagents by itself on every check-in, which uses much more. Turning it on schedules the first check-in one interval out, inside the active hours. Use run_trigger with the returned triggerId to check in now.
 
 Changes data.
 
@@ -2242,6 +2244,7 @@ Changes data.
 | `model` | string or null | no |   |
 | `effort` | "none" or "minimal" or "low" or "medium" or "high" or "xhigh" or "max" or "ultra" or null | no |   |
 | `serviceTier` | string or null | no |   |
+| `ultracode` | boolean | no |   |
 
 ```sh
 ri agent update_heartbeat [--param value]
@@ -2358,6 +2361,7 @@ Changes data. A tool in every chat.
 | `model` | string or null | no |   |
 | `effort` | "none" or "minimal" or "low" or "medium" or "high" or "xhigh" or "max" or "ultra" or null | no |   |
 | `serviceTier` | string or null | no |   |
+| `ultracode` | boolean | no |   |
 | `timeoutSeconds` | integer or null | no |   |
 | `disabledReason` | string or null | no |   |
 | `deliverResultTo` | list of string | no |   |

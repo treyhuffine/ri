@@ -403,6 +403,7 @@ function resolveTarget(trigger: TriggerRecord, selected: Awaited<ReturnType<type
       modelVariant: selected.selection.variant,
       effort: selected.selection.effort,
       serviceTier: selected.selection.serviceTier,
+      ultracode: selected.selection.ultracode,
       modelCatalog: selected.modelCatalog,
       agentCoordinationPolicy: 'allow',
     });
@@ -435,6 +436,7 @@ function resolveTarget(trigger: TriggerRecord, selected: Awaited<ReturnType<type
       modelVariant: selected.selection.variant,
       effort: selected.selection.effort,
       serviceTier: selected.selection.serviceTier,
+      ultracode: selected.selection.ultracode,
       modelCatalog: selected.modelCatalog,
       agentCoordinationPolicy: 'allow',
     });
@@ -486,6 +488,7 @@ function createChatForFire(
       modelVariant: selection.variant,
       effort: selection.effort,
       serviceTier: selection.serviceTier,
+      ultracode: selection.ultracode,
     })
     .returning()
     .get();

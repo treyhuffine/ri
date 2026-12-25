@@ -78,15 +78,15 @@ describe('GET /api/coordinator-chat — seeds model + effort from defaults', () 
     updateUserState({
       defaultHarness: 'claude',
       defaultModel: 'gpt-5.5',
-      defaultEffort: 'ultra',
+      defaultEffort: 'max',
+      defaultUltracode: true,
     });
 
     const { session } = await (await GET(new Request('http://localhost/api'))).json();
     expect(session.model).toBe('opus');
-    // Effort resolves against the provider, not the rejected model. `ultra` is
-    // Claude's top rung too (it goes out as `--effort ultracode`), so repairing
-    // the model must not drag a perfectly valid effort down with it.
-    expect(session.effort).toBe('ultra');
+    // Effort and Ultracode resolve against the provider, not the rejected
+    // model, so repairing the model must not drag valid settings down with it.
+    expect(session).toMatchObject({ effort: 'max', ultracode: true });
   });
 
   it('defaults only seed NEW chats — an existing active chat is returned untouched', async () => {
