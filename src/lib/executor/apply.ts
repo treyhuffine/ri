@@ -26,7 +26,9 @@ import {
   chatPlacement,
   clearChatTurnStatus,
   getAckedEventSeq,
+  getChatEventById,
   getChatSession,
+  setChatGoal,
   adoptNativeChatSessionLabel,
   setGeneratedChatSessionLabel,
   heldPlacement,
@@ -40,7 +42,7 @@ import {
   getHome,
   recordNativeSession,
 } from '@/lib/db/queries';
-import { publishBackgroundTaskActivity, publishPendingInput, publishRuntime, publishSessionTitle } from '@/lib/realtime/bus';
+import { publishBackgroundTaskActivity, publishPendingInput, publishRuntime, publishSessionChanged, publishSessionTitle } from '@/lib/realtime/bus';
 import { queueMidTurnMessage, queueNeedsInput } from '@/lib/notifications/emit';
 import { recordRunTelemetry } from '@/lib/runs/event-hooks';
 import { finishRunInTransaction } from '@/lib/runs/finish';
@@ -57,6 +59,7 @@ import { turnFinished } from '@/lib/sessions/turn-finished';
 import { closePlanIfWorkFinished } from '@/lib/sessions/plan-close';
 import { recordAgentRequestOutput, queueAgentBlockedUpdates, recordConversationOutput, conversationThreadForSession, queueConversationOutput } from '@/lib/db/queries';
 import { isProgressNote } from '@/lib/executions/progress-note';
+import { goalAfterReport, goalChangedSince, parseGoalCommand, type ChatGoal } from '@/lib/goals/goal';
 
 /**
  * A chat event: inserted, or for a cumulative provider part replacing an
@@ -202,6 +205,23 @@ export function applyRunnerSignal(
         }
       });
       return;
+    case 'goal': {
+      // Its own order, whatever a heartbeat said since: a goal is kept, not mirrored.
+      const goal = getChatSession(chatSessionId)?.goal ?? null;
+      const message = signal.eventId ? getChatEventById(signal.eventId) : null;
+      const command = message?.sessionId === chatSessionId ? parseGoalCommand(message.content ?? '') : null;
+      const next = goalAfterReport(goal, signal.goal, {
+        set: signal.eventId !== undefined,
+        typed: command?.kind === 'set' ? command.objective : null,
+      });
+      if (next === goal) return;
+      setChatGoal(chatSessionId, next);
+      after.tasks.push(() => {
+        publishSessionChanged(chatSessionId);
+        if (next && next.status !== goal?.status) noteGoalStopped(chatSessionId, next);
+      });
+      return;
+    }
     case 'own_turn_started':
       // A normal turn clears this at message admission. An autonomous turn
       // has no message, but starts with the same clean status.
@@ -211,11 +231,32 @@ export function applyRunnerSignal(
       // No run to finish: the ping is all it needs (notifications/turn-pings.ts).
       if (current) after.tasks.push(() => {
         if (signal.reason === 'result') closeFinishedPlan(chatSessionId);
+        const goal = getChatSession(chatSessionId)?.goal;
+        if (goalChangedSince(goal, signal.startedAt)) noteGoalStopped(chatSessionId, goal);
         void import('@/lib/notifications/turn-pings')
           .then((pings) => pings.notifyOwnTurnEnded(chatSessionId, signal))
           .catch((error) => console.warn(`[notify] could not ping the end of ${chatSessionId}'s turn:`, error));
       });
       return;
+  }
+}
+
+/**
+ * The chat's goal stopped, perhaps in a turn the harness started itself,
+ * which has no `turn_result` to say so. As when a turn is stopped or fails,
+ * the queue waits for the person, and a usage limit starts the chat's wait
+ * for its reset. Safe to call again: the failure's own row can land after the
+ * goal does.
+ */
+function noteGoalStopped(chatSessionId: string, goal: ChatGoal | null | undefined): void {
+  const limited = goal?.status === 'blocked' && goal.blockedReason === 'usage_limit';
+  if (goal?.status !== 'paused' && !limited) return;
+  noteTurnEnded(chatSessionId, false);
+  if (!limited) return;
+  try {
+    noteTurnEndedForLimit(chatSessionId, { finished: false, stopped: false });
+  } catch (error) {
+    console.warn('[limit] could not note the goal for its usage limit:', error);
   }
 }
 

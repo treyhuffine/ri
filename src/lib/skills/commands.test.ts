@@ -47,7 +47,7 @@ it('offers global, project and attached Ri skills before a chat exists, excludin
   const result = await GET(input, operationContext(new Request('http://fixture/api/trpc'), input, '/skills/commands'));
   expect(result.ok).toBe(true);
   if (!result.ok) throw new Error('Expected commands');
-  expect(result.data.commands.map(c => c.name).sort()).toEqual(['first-principles-thinking', 'global-review', 'legacy-review', 'weekly-review']);
+  expect(result.data.commands.map(c => c.name).sort()).toEqual(['first-principles-thinking', 'global-review', 'goal', 'legacy-review', 'weekly-review']);
   expect(result.data.commands.find(c => c.name === 'first-principles-thinking')).toMatchObject({ frecency: 3, execution: { provider: 'codex' } });
   expect(workspaceAuthority).toHaveBeenCalledWith(null, 'agent-1', 'read');
 });
@@ -56,19 +56,23 @@ it('scopes project skills to the chosen folder and reconciles an existing Claude
   skill(path.join(project, '.claude', 'skills'), 'first-principles-thinking');
   skill(path.join(root, 'skills'), 'weekly-review');
   const result = await chatSkillCommands({ cwd: project, harness: 'claude', inventory: {
-    provider: 'claude', source: 'provider-init', skills: ['first-principles-thinking'], slashCommands: [],
+    provider: 'claude', source: 'provider-init', skills: ['first-principles-thinking'], slashCommands: ['goal'],
   } });
-  expect(result.commands.map(c => c.name)).toEqual(['first-principles-thinking']);
+  // Claude lists its own /goal. It shows once, as Ri's.
+  expect(result.commands.map(c => c.name)).toEqual(['goal', 'first-principles-thinking']);
+  expect(result.commands[0]).toMatchObject({ source: 'app', description: expect.stringContaining('goal') });
   expect(result.inventorySource).toBe('provider-init');
   const elsewhere = await chatSkillCommands({ cwd: root, harness: 'claude' });
-  expect(elsewhere.commands.map(c => c.name)).toEqual(['weekly-review']);
+  expect(elsewhere.commands.map(c => c.name)).toEqual(['goal', 'weekly-review']);
 });
 
 it('honors builder exclusions and try-chat extra folders', async () => {
   skill(path.join(root, 'skills'), 'weekly-review');
   const draft = skill(path.join(root, 'skill-drafts'), 'try-me');
   const result = await chatSkillCommands({ cwd: root, harness: 'codex', skillPlan: { exclude: ['weekly-review'], extra: [draft] } });
-  expect(result.commands.map(c => c.name)).toEqual(['try-me']);
+  expect(result.commands.map(c => c.name)).toEqual(['goal', 'try-me']);
+  // A harness without goals has no /goal.
+  expect((await chatSkillCommands({ cwd: root, harness: 'cursor', skillPlan: { exclude: ['weekly-review'], extra: [draft] } })).commands.map(c => c.name)).toEqual(['try-me']);
 });
 
 it('does not expose private folders to a shared Home', async () => {

@@ -12,6 +12,7 @@ import { getChatSession, getExecution, latestRunForChat, markSessionUnread, runA
 import { hasBackgroundTasks, isRunning } from '@/lib/executor/live-state';
 import { processState } from '@/lib/process-state';
 import type { RunnerSignal } from '@/lib/runner/types';
+import { blockedGoalLine, goalActive, goalChangedSince, type ChatGoal } from '@/lib/goals/goal';
 import { subagentsRunning } from '@/lib/sessions/continuing';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import { FULL_BODY_MAX, LINE_BODY_MAX, fitText, oneLine } from './message-text';
@@ -32,9 +33,9 @@ const CLOCK_SLACK_MS = 2_000;
 
 export interface TurnEndDecision {
   ping: TurnEndPing | null;
-  /** The status the agent set during the turn. */
-  status: ChatTurnStatus | null;
-  /** A subagent is still running, so a later turn reports. */
+  /** What a needs-you ping leads with: the agent's own status line, or why its goal stopped. */
+  line: string | null;
+  /** A subagent is still running, or the agent is still working toward a goal, so a later turn reports. */
   workRunning: boolean;
 }
 
@@ -57,16 +58,23 @@ function statusThisTurn(chat: Pick<ChatSessionRecord, 'turnStatus'>, startedAt: 
 }
 
 export function decideTurnEnd(
-  chat: Pick<ChatSessionRecord, 'id' | 'turnStatus'>,
+  chat: Pick<ChatSessionRecord, 'id' | 'turnStatus' | 'goal'>,
   turn: { failed: boolean; starter: TurnStarter; startedAt: string | null },
 ): TurnEndDecision {
   const status = statusThisTurn(chat, turn.startedAt);
-  const workRunning = subagentsRunning(chat.id);
+  const workRunning = subagentsRunning(chat.id) || goalActive(chat.goal);
+  const goalBlocked = chat.goal?.status === 'blocked' && goalChangedSince(chat.goal, turn.startedAt);
   return {
-    ping: turnEndPing({ failed: turn.failed, starter: turn.starter, status, subagentsRunning: workRunning }),
-    status,
+    ping: turnEndPing({ failed: turn.failed, starter: turn.starter, status, goalBlocked, workRunning }),
+    line: status?.needsYou ? status.line : goalBlocked ? goalLine(chat.goal!) : null,
     workRunning,
   };
+}
+
+/** Why the goal stopped, in one line. */
+function goalLine(goal: ChatGoal): string {
+  const line = `Goal: ${blockedGoalLine(goal).toLowerCase()}.`;
+  return goal.reason ? `${line} ${goal.reason}` : line;
 }
 
 /** A ping that needs the person leads with that, never with a check mark. */
@@ -80,9 +88,9 @@ export function turnPingTitle(ping: TurnEndPing | 'stopped', label: string): str
  * with what the person needs to do, then the turn's reply for channels with
  * room for it.
  */
-export function needsYouText(status: ChatTurnStatus, reply: string | null): Pick<NotificationEvent, 'body' | 'fullBody'> {
-  const body = fitText(oneLine(status.line), LINE_BODY_MAX);
-  const fullBody = fitText(reply ? `${status.line}\n\n${reply}` : status.line, FULL_BODY_MAX);
+export function needsYouText(line: string, reply: string | null): Pick<NotificationEvent, 'body' | 'fullBody'> {
+  const body = fitText(oneLine(line), LINE_BODY_MAX);
+  const fullBody = fitText(reply ? `${line}\n\n${reply}` : line, FULL_BODY_MAX);
   return fullBody === body ? { body } : { body, fullBody };
 }
 
@@ -96,20 +104,20 @@ function replyText(chatSessionId: string, fallback: string): Pick<NotificationEv
 // ─── Work left running ────────────────────────────────────────
 
 /**
- * Chats whose last turn held its ping back for a subagent still running, each
- * with a token for that turn. Process-wide: runner signals can be applied from
- * more than one bundle.
+ * Chats whose last turn held its ping back for work still running, each with
+ * when that turn ended. Process-wide: runner signals can be applied from more
+ * than one bundle.
  */
-const leftRunning = processState('notifications.turnPings.leftRunning', () => new Map<string, string>());
+const leftRunning = processState('notifications.turnPings.leftRunning', () => new Map<string, { at: string }>());
 
 /** Remember how a chat's turn ended, so a later quiet can tell whether a report is still owed. */
 export function recordTurnEnd(chatSessionId: string, decision: TurnEndDecision): void {
-  if (!decision.ping && decision.workRunning) leftRunning.set(chatSessionId, `${Date.now()}:${Math.random()}`);
+  if (!decision.ping && decision.workRunning) leftRunning.set(chatSessionId, { at: new Date().toISOString() });
   else leftRunning.delete(chatSessionId);
 }
 
-/** Test seam: the token for a chat still owed a report, if any. */
-export function _owedReport(chatSessionId: string): string | undefined {
+/** Test seam: the turn a chat is still owed a report on, if any. */
+export function _owedReport(chatSessionId: string): { at: string } | undefined {
   return leftRunning.get(chatSessionId);
 }
 
@@ -117,11 +125,19 @@ export function _owedReport(chatSessionId: string): string | undefined {
  * The chat has no turn running and nothing left running. If its last turn
  * promised a report on that work, wait a moment for the turn that brings it.
  * When none comes (the harness went away, or a harness that doesn't wake
- * itself), tell the person the work stopped.
+ * itself), tell the person the work stopped. A goal can also settle after its
+ * turn ended: then the person hears how, unless they paused or cleared it.
  */
 export function noteChatQuiet(chatSessionId: string): void {
   const token = leftRunning.get(chatSessionId);
   if (!token) return;
+  const goal = getChatSession(chatSessionId)?.goal;
+  if (goalChangedSince(goal, token.at) && !goalActive(goal)) {
+    leftRunning.delete(chatSessionId);
+    if (goal.status !== 'met' && goal.status !== 'blocked') return;
+    void notifyGoalSettled(chatSessionId, goal).catch((error) => console.warn(`[notify] could not say how ${chatSessionId}'s goal ended:`, error));
+    return;
+  }
   const timer = setTimeout(() => {
     if (leftRunning.get(chatSessionId) !== token) return;
     if (isRunning(chatSessionId) || hasBackgroundTasks(chatSessionId)) return;
@@ -148,13 +164,30 @@ async function notifyStopped(chatSessionId: string): Promise<void> {
   });
 }
 
+async function notifyGoalSettled(chatSessionId: string, goal: ChatGoal): Promise<void> {
+  const chat = getChatSession(chatSessionId);
+  if (!chat?.executionId || chat.status !== 'active') return;
+  const execution = getExecution(chat.executionId);
+  if (!execution) return;
+  const met = goal.status === 'met';
+  await notify({
+    type: 'execution.finished',
+    userId: execution.userId,
+    dedupeKey: `execution.finished:goal:${chat.id}:${goal.statusAt}`,
+    title: turnPingTitle(met ? 'done' : 'needs_you', execution.label ?? 'Execution'),
+    ...(met ? replyText(chat.id, 'Execution completed.') : needsYouText(goalLine(goal), turnReplyText(chat.id))),
+    url: `/?session=${chat.id}`,
+  });
+}
+
 // ─── A turn the harness started on its own ────────────────────
 
 type OwnTurnEnded = Extract<RunnerSignal, { type: 'own_turn_ended' }>;
 
 /**
  * The ping for a turn the harness started on its own: Claude, woken when a
- * subagent or command it started finished. It carries on the chat's newest
+ * subagent or command it started finished, or Codex, carrying on toward a
+ * goal. It carries on the chat's newest
  * run's work, so it's for whoever that run was for. Only an execution's chat
  * pings at a turn's end, as with runs.
  */
@@ -164,11 +197,12 @@ export function ownTurnEndedNotification(chatSessionId: string, signal: OwnTurnE
   if (signal.reason === 'session_closed') {
     // Cut off mid-turn. If Ri itself is going down, it's gone before the
     // grace runs out, and a person who closed the chat already knows.
-    leftRunning.set(chatSessionId, `${Date.now()}:${Math.random()}`);
+    leftRunning.set(chatSessionId, { at: new Date().toISOString() });
     noteChatQuiet(chatSessionId);
     return null;
   }
-  if (signal.reason !== 'result') {
+  const stopped = chat.goal?.status === 'paused' && goalChangedSince(chat.goal, signal.startedAt);
+  if (signal.reason !== 'result' || stopped) {
     // Cancelled, refused or discarded: nothing was said, and a person stopping it is there.
     leftRunning.delete(chatSessionId);
     return null;
@@ -188,8 +222,8 @@ export function ownTurnEndedNotification(chatSessionId: string, signal: OwnTurnE
     userId: execution.userId,
     dedupeKey: `execution.finished:own:${chat.id}:${signal.startedAt}`,
     title: turnPingTitle(decision.ping, label),
-    ...(decision.ping === 'needs_you' && decision.status
-      ? needsYouText(decision.status, turnReplyText(chat.id))
+    ...(decision.ping === 'needs_you' && decision.line
+      ? needsYouText(decision.line, turnReplyText(chat.id))
       : replyText(chat.id, 'Execution completed.')),
     url: `/?session=${chat.id}`,
   };

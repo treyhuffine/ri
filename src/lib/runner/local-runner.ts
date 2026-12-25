@@ -37,7 +37,7 @@ import { generateRunnerTitle, setRunnerTitle, syncRunnerTitleSnapshot } from './
  */
 
 import { getProvider, commandInventoryFromEvent } from '@agentex/agent';
-import type { AgentSession, ProviderConfig, StreamEvent, UserInputRequest, UserInputResponse } from '@agentex/agent';
+import type { AgentSession, GoalState, ProviderConfig, SendHandle, StreamEvent, UserInputRequest, UserInputResponse } from '@agentex/agent';
 import type { CreateChatEventInput, WorkerCommandActor } from '@/db/types';
 import { conservativePlanReturn, harnessPermissionConfig } from '@/lib/executor/permission-map';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
@@ -88,6 +88,7 @@ import type {
   StopReport,
 } from './types';
 import { processState } from '@/lib/process-state';
+import type { ChatGoal, GoalReport } from '@/lib/goals/goal';
 
 const state = runnerState;
 
@@ -147,7 +148,7 @@ function drainPendingRecycle(chatSessionId: string): void {
 
 function refreshRunning(chatSessionId: string): void {
   const dispatching = (state.inflightCount.get(chatSessionId) ?? 0) > 0;
-  setRunning(chatSessionId, dispatching || state.openStreamTurns.has(chatSessionId));
+  setRunning(chatSessionId, dispatching || state.openStreamTurns.has(chatSessionId) || state.goalGaps.has(chatSessionId));
 }
 
 /**
@@ -162,6 +163,7 @@ function trackTurnBoundary(chatSessionId: string, event: StreamEvent, live: bool
   const type = (event as { type?: string }).type;
   if (type === 'turn_start') {
     state.openStreamTurns.add(chatSessionId);
+    endGoalGap(chatSessionId);
     const { trigger, raw } = event as { trigger?: string; raw?: { command_uuid?: unknown } };
     if (live && trigger === 'resume') report(chatSessionId, { type: 'own_turn_started' });
     const commandUuid = typeof raw?.command_uuid === 'string' ? raw.command_uuid : null;
@@ -174,6 +176,7 @@ function trackTurnBoundary(chatSessionId: string, event: StreamEvent, live: bool
     });
   } else if (type === 'turn_end') {
     const opener = state.openTurnOpeners.get(chatSessionId);
+    if (opener?.resume) holdForNextGoalTurn(chatSessionId);
     state.openStreamTurns.delete(chatSessionId);
     state.openTurnOpeners.delete(chatSessionId);
     // A turn the harness started on its own has no send, so no run and no
@@ -193,6 +196,145 @@ function reportOwnTurnEnded(
 ): void {
   if (!opener?.resume) return;
   report(chatSessionId, { type: 'own_turn_ended', turnId, startedAt: new Date(opener.startedAt).toISOString(), reason });
+}
+
+// ─── Goals ────────────────────────────────────────────────────
+//
+// docs/goals.md. The harness works toward the goal and says how it stands.
+// This reports each change, and keeps a chat reading as working between two
+// turns that are one piece of work.
+
+/** How long after a turn toward a goal the next one can take to start. Codex takes a second or two. */
+export const GOAL_GAP_MS = 15_000;
+
+/** How long after Claude Code's turn its verdict on the goal can take to be read from its transcript. */
+const GOAL_VERDICT_MS = 3_000;
+
+/** How long Stop waits for the goal to be paused before it ends the turn anyway. */
+const GOAL_PAUSE_MS = 2_000;
+
+type GoalNews = Pick<GoalState, 'objective' | 'status'> & Partial<Pick<GoalState, 'reason' | 'blockedReason' | 'errorMessage'>>;
+
+/** The goal changed, or was only checked again: reported when it reads differently. */
+function noteGoal(chatSessionId: string, goal: GoalNews): void {
+  const send = state.goalSends.get(chatSessionId);
+  // The goal it replaces is taken away first, which isn't news.
+  if (goal.status === 'cleared' && send?.setting) return;
+  const next: GoalReport = {
+    objective: goal.objective,
+    status: goal.status,
+    reason: goal.reason ?? goal.errorMessage ?? null,
+    blockedReason: goal.blockedReason ?? null,
+  };
+  const last = state.goals.get(chatSessionId);
+  const set = send?.objective.trim() === next.objective.trim() && send.setting;
+  if (next.status === 'cleared') state.goals.delete(chatSessionId);
+  else state.goals.set(chatSessionId, next);
+  if (set || !last || (Object.keys(next) as (keyof GoalReport)[]).some((key) => last[key] !== next[key])) {
+    report(chatSessionId, { type: 'goal', goal: next, ...(set ? { eventId: send.eventId } : {}) });
+  }
+  // After the goal, so whoever hears the chat went quiet knows how it stands.
+  if (next.status !== 'active' && endGoalGap(chatSessionId)) refreshRunning(chatSessionId);
+}
+
+function workingTowardGoal(chatSessionId: string): boolean {
+  return state.goals.get(chatSessionId)?.status === 'active';
+}
+
+/** A turn ended with the goal still on: Codex starts another in a moment, so the chat is still working. */
+function holdForNextGoalTurn(chatSessionId: string): void {
+  const harness = state.sessionInfo.get(chatSessionId)?.harness;
+  if (!harness || harnessDefinition(harness).goals !== 'more_turns' || !workingTowardGoal(chatSessionId)) return;
+  endGoalGap(chatSessionId);
+  const timer = setTimeout(() => {
+    state.goalGaps.delete(chatSessionId);
+    refreshRunning(chatSessionId);
+  }, GOAL_GAP_MS);
+  timer.unref?.();
+  state.goalGaps.set(chatSessionId, timer);
+}
+
+/** The caller refreshes the running flag, once it knows what follows. */
+function endGoalGap(chatSessionId: string): boolean {
+  clearTimeout(state.goalGaps.get(chatSessionId));
+  return state.goalGaps.delete(chatSessionId);
+}
+
+function forgetGoal(chatSessionId: string): void {
+  endGoalGap(chatSessionId);
+  state.goals.delete(chatSessionId);
+  state.goalSends.delete(chatSessionId);
+}
+
+/** Give the harness the goal, with the message that starts it. Returns the turn that began. */
+async function sendGoal(chatSessionId: string, handle: AgentSession, objective: string, message: string, eventId: string | null): Promise<SendHandle> {
+  const send = { objective, eventId, setting: true };
+  state.goalSends.set(chatSessionId, send);
+  try {
+    const { turn, mechanism, armed } = await handle.setGoal(objective, { message });
+    if (!turn) throw new ExecutorError('unsupported', "The goal wasn't set.");
+    if (armed && mechanism !== 'emulated') {
+      const goal = handle.getGoal();
+      if (goal) noteGoal(chatSessionId, goal);
+    } else {
+      // Agentex would judge the goal itself, with turns of its own in the
+      // chat. The message is sent already, so it's an ordinary one.
+      await handle.clearGoal();
+      noteGoal(chatSessionId, { objective, status: 'active' });
+      noteGoal(chatSessionId, {
+        objective, status: 'blocked', blockedReason: 'refused',
+        reason: "Goals are off in the agent's own settings on this computer, or it needs an update. It got your message as an ordinary one.",
+      });
+    }
+    return turn;
+  } finally {
+    send.setting = false;
+  }
+}
+
+/**
+ * A session just opened may come back with a goal on, and goes back to work
+ * on it with the next message. One the person paused or cleared while the
+ * session was closed is paused or cleared first.
+ */
+async function matchReopenedGoal(chatSessionId: string, handle: AgentSession, home: ChatGoal['status'] | null | undefined): Promise<void> {
+  const goal = handle.getGoal?.();
+  if (home === 'cleared') {
+    if (goal) await handle.clearGoal();
+    noteGoal(chatSessionId, { objective: goal?.objective ?? '', status: 'cleared' });
+  } else if (goal?.status === 'active') {
+    if (home && home !== 'active') await handle.pauseGoal();
+    noteGoal(chatSessionId, handle.getGoal() ?? goal);
+  }
+}
+
+/** Stop means stop working toward the goal too. Otherwise Codex starts the next turn. */
+async function pauseGoalForStop(chatSessionId: string, handle: AgentSession): Promise<void> {
+  if (!workingTowardGoal(chatSessionId)) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([handle.pauseGoal(), new Promise((resolve) => { timer = setTimeout(resolve, GOAL_PAUSE_MS); })]);
+  } catch (error) {
+    console.warn(`[runner] could not pause the goal of ${chatSessionId}:`, error);
+  } finally { clearTimeout(timer); }
+  const goal = handle.getGoal();
+  if (goal) noteGoal(chatSessionId, goal);
+}
+
+/** Claude Code's one turn is over, so the goal is met or the turn failed. Its verdict is read a moment later. */
+async function goalVerdict(chatSessionId: string): Promise<void> {
+  const deadline = Date.now() + GOAL_VERDICT_MS;
+  while (workingTowardGoal(chatSessionId) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
+/** Take the chat's goal away. The turn under way finishes, and no other follows it. */
+export async function clearGoal(chatSessionId: string): Promise<void> {
+  const handle = state.harnessSessions.get(chatSessionId);
+  // Cleared when the session next opens (`matchReopenedGoal`).
+  if (!handle) return;
+  const objective = handle.getGoal()?.objective ?? '';
+  await handle.clearGoal();
+  noteGoal(chatSessionId, { objective, status: 'cleared' });
 }
 
 /**
@@ -355,6 +497,10 @@ export function _resetExecutorState(): void {
   state.lastActivityAt.clear();
   state.sendRuns.clear();
   state.openTurnOpeners.clear();
+  for (const timer of state.goalGaps.values()) clearTimeout(timer);
+  state.goalGaps.clear();
+  state.goals.clear();
+  state.goalSends.clear();
   startingSessions.clear();
 }
 
@@ -416,6 +562,7 @@ export function invalidateHarnessSession(chatSessionId: string): void {
   state.sessionInfo.delete(chatSessionId);
   state.lastActivityAt.delete(chatSessionId);
   state.sessionInventories.delete(chatSessionId);
+  forgetGoal(chatSessionId);
   clearBackgroundTasks(chatSessionId);
   clearStreamTurn(chatSessionId);
 }
@@ -427,6 +574,7 @@ export function invalidateHarnessSession(chatSessionId: string): void {
  * cleared, so we force it back to zero.
  */
 export function forceClearInflight(chatSessionId: string): void {
+  endGoalGap(chatSessionId);
   advanceDispatchGeneration(chatSessionId);
   state.inflightCount.delete(chatSessionId);
   state.activeDispatchCount.delete(chatSessionId);
@@ -642,6 +790,7 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
       if (state.sessionInfo.get(chatSessionId)?.readOnlyReview) await close(chatSessionId);
       throw new ExecutorError('unsupported', 'This result operation ended while its runtime was starting.');
     }
+    if (!live && !req.goal) await matchReopenedGoal(chatSessionId, handle, req.goalStatus);
     assertNotInterrupted();
     const currentInfo = state.sessionInfo.get(chatSessionId);
     const assigned = currentInfo?.readOnlyReview;
@@ -666,7 +815,9 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
     const provisional = `turn:${req.turnId}`;
     recordSend(chatSessionId, provisional, req.runId);
     report(chatSessionId, { type: 'producing_run', runId: producingRun(chatSessionId) });
-    const sent = await handle.send(message);
+    const sent = req.goal
+      ? await sendGoal(chatSessionId, handle, req.goal.objective, message, req.sourceEventId ?? null)
+      : await handle.send(message);
     result = sent.result;
     // A harness that names no message still has its sends kept apart.
     commandUuid = sent.uuid ?? `turn:${req.turnId}`;
@@ -682,6 +833,7 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
   }
   void result.then(
     async (value) => {
+      if (harnessDefinition(harness).goals === 'one_turn' && workingTowardGoal(chatSessionId)) await goalVerdict(chatSessionId);
       const turn = value as { status?: string; summary?: string | null; errorCode?: string; errorMessage?: string } | null;
       // A turn the person stopped ends normally: its run completes and the
       // dispatch resolves. Every other unfinished status is a failure, and a
@@ -718,6 +870,7 @@ async function sendPrepared(req: SendRequest): Promise<SendResult> {
 function finishTurn(req: SendRequest, ref: DispatchLifecycleRef, error: string | null, commandUuid: string, summary: string | null = null, stopped = false): void {
   forgetSend(req.chatSessionId, commandUuid);
   report(req.chatSessionId, { type: 'producing_run', runId: producingRun(req.chatSessionId) });
+  if (error === null && !stopped) holdForNextGoalTurn(req.chatSessionId);
   _endActiveDispatch(req.chatSessionId, ref);
   report(req.chatSessionId, { type: 'turn_result', turnId: req.turnId, runId: req.runId, ok: error === null, error, summary, ...(stopped ? { stopped: true } : {}) });
 }
@@ -943,6 +1096,7 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
           if (safeEvent.title) report(chatSessionId, { type: 'native_title', title: safeEvent.title });
           return;
         }
+        if (safeEvent.type === 'goal_status') noteGoal(chatSessionId, safeEvent);
         _recordSessionInventory(chatSessionId, safeEvent);
         state.lastActivityAt.set(chatSessionId, Date.now());
         await persistStreamEvent(chatSessionId, safeEvent, runnerSink().writer, { trackBackgroundTaskRuntime: true });
@@ -1155,6 +1309,7 @@ export async function abort(chatSessionId: string): Promise<void> {
   const handle = state.harnessSessions.get(chatSessionId);
   if (!handle) return;
   const pendingOwner = state.sessionInfo.get(chatSessionId)?.pendingOwner;
+  await pauseGoalForStop(chatSessionId, handle);
   await handle.interrupt();
   // A prompt the interrupted turn was waiting on can't be answered now:
   // deny it, so its tool call ends and the prompt leaves the screen
@@ -1306,6 +1461,7 @@ async function closeSession(chatSessionId: string, snapshot?: CloseSnapshot, pre
   state.sessionInfo.delete(chatSessionId);
   state.lastActivityAt.delete(chatSessionId);
   state.sessionInventories.delete(chatSessionId);
+  forgetGoal(chatSessionId);
   advanceDispatchGeneration(chatSessionId);
   state.inflightCount.delete(chatSessionId);
   state.activeDispatchCount.delete(chatSessionId);
@@ -1468,6 +1624,7 @@ export const localRunner: ExecutionRunner = {
   recycle: recycleWhenIdle,
   interrupt: abort,
   stopTask,
+  clearGoal,
   stop: close,
   answerPendingInput,
 };

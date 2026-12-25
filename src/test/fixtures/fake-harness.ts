@@ -16,6 +16,11 @@
  * With `withProcess` set, each session also runs a real stand-in process,
  * exposed as `proc` as agentex's sessions expose their harness, which close
  * ends. It outlives the host's state like a real harness outlives its server.
+ *
+ * Goals work as each harness does them (docs/goals.md). A turn settles its
+ * goal with `turn.goal('met')`. A harness with `more_turns` starts another
+ * turn itself while the goal is on, with an empty message. A goal is saved
+ * with its conversation, so a session that resumes one comes back with it.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -23,11 +28,14 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { getProvider, registerProvider } from '@agentex/agent';
 import type {
   AgentSession,
+  GoalOptions,
+  GoalState,
   ProviderModule,
   ProviderRuntimeReport,
   SendHandle,
   SessionContext,
   SessionState,
+  SetGoalResult,
   StreamEvent,
   TurnResult,
   UserInputRequest,
@@ -64,6 +72,8 @@ export interface FakeTurn {
   ask(req: Partial<UserInputRequest> & { toolName: string }): Promise<UserInputResponse>;
   /** Emit any stream event. Base fields are filled in. */
   emit(event: { type: StreamEvent['type'] } & Record<string, unknown>): Promise<void>;
+  /** Say how the chat's goal stands now. */
+  goal(status: GoalState['status'], more?: Pick<Partial<GoalState>, 'reason' | 'blockedReason'>): Promise<void>;
 }
 
 export type FakeTurnScript = (turn: FakeTurn) => Promise<Partial<TurnResult> | void> | Partial<TurnResult> | void;
@@ -87,6 +97,7 @@ export class FakeSession implements AgentSession {
   private currentAbort: AbortController | null = null;
   private initialized = false;
   private turnCount = 0;
+  private get savedGoal(): GoalState | null { return this.harness.goals.get(this.sessionId) ?? null; }
   /** The stand-in harness process, when the harness runs `withProcess`. */
   readonly proc: ChildProcess | null;
 
@@ -130,11 +141,23 @@ export class FakeSession implements AgentSession {
     this.running = result;
     void result.finally(() => {
       if (this.running === result) this.running = null;
+      this.carryOnWithGoal();
     }).catch(() => {});
     return { uuid, result };
   }
 
-  private async runTurn(message: string, commandUuid: string): Promise<TurnResult> {
+  /** Codex goes back to work by itself while the goal is on. */
+  private carryOnWithGoal(): void {
+    if (HARNESS_REGISTRY[this.harness.harness].goals !== 'more_turns') return;
+    this.turnChain = this.turnChain.then(async () => {
+      if (this.savedGoal?.status !== 'active' || this.isClosed()) return;
+      try { await this.runTurn('', null); }
+      finally { this.carryOnWithGoal(); }
+    });
+  }
+
+  private async runTurn(message: string, commandUuid: string | null): Promise<TurnResult> {
+    const trigger = commandUuid ? 'send' : 'resume';
     if (this.state === 'closed') return this.finish('failed', 'session_closed', 'Session is closed');
     const abort = new AbortController();
     this.currentAbort = abort;
@@ -152,7 +175,7 @@ export class FakeSession implements AgentSession {
     }
     this.state = 'thinking';
     // As agentex does: the turn names the message that opened it.
-    await this.emit({ type: 'turn_start', turnId, trigger: 'send', raw: { command_uuid: commandUuid } });
+    await this.emit({ type: 'turn_start', turnId, trigger, raw: commandUuid ? { command_uuid: commandUuid } : {} });
     const turn: FakeTurn = {
       session: this,
       message: userMessageOf(message),
@@ -171,6 +194,7 @@ export class FakeSession implements AgentSession {
         return response;
       },
       emit: (event) => this.emit(event),
+      goal: (status, more) => this.changeGoal(status, more),
     };
     let outcome: Partial<TurnResult> | void;
     try {
@@ -194,7 +218,7 @@ export class FakeSession implements AgentSession {
         numTurns: 1,
         durationMs: 0,
       }).catch(() => {});
-      await this.emit({ type: 'turn_end', turnId, trigger: 'send', reason: aborted ? 'cancelled' : 'result' }).catch(
+      await this.emit({ type: 'turn_end', turnId, trigger, reason: aborted && commandUuid ? 'cancelled' : 'result' }).catch(
         () => {},
       );
       if (!this.isClosed()) this.state = 'idle';
@@ -213,7 +237,7 @@ export class FakeSession implements AgentSession {
       numTurns: 1,
       durationMs: 0,
     });
-    await this.emit({ type: 'turn_end', turnId, trigger: 'send', reason: 'result' });
+    await this.emit({ type: 'turn_end', turnId, trigger, reason: 'result' });
     this.state = 'idle';
     return { summary, costUsd: 0, status: 'completed', errorCode: null, errorMessage: null, ...outcome };
   }
@@ -260,16 +284,50 @@ export class FakeSession implements AgentSession {
     return { stopped: false };
   }
 
-  async setGoal(): Promise<never> {
-    throw new Error('FakeSession does not support goals');
+  /** Change the goal and say so. Clearing forgets it, as every harness does. */
+  private async changeGoal(status: GoalState['status'], more: Partial<GoalState> = {}): Promise<void> {
+    const goal = this.savedGoal;
+    if (!goal) return;
+    const next: GoalState = {
+      objective: goal.objective, enforced: goal.enforced, source: 'host',
+      status, met: status === 'met', updatedAt: new Date().toISOString(), ...more,
+    };
+    if (status === 'cleared') this.harness.goals.delete(this.sessionId);
+    else this.harness.goals.set(this.sessionId, next);
+    await this.emit({ type: 'goal_status', ...next });
   }
 
-  async clearGoal(): Promise<never> {
-    throw new Error('FakeSession does not support goals');
+  async setGoal(objective: string, options: GoalOptions = {}): Promise<SetGoalResult> {
+    if (this.savedGoal?.status === 'active') await this.changeGoal('cleared');
+    this.harness.goals.set(this.sessionId, {
+      objective: objective.trim(), status: 'active', met: false, enforced: true, source: 'host', updatedAt: new Date().toISOString(),
+    });
+    await this.changeGoal('active');
+    const turn = await this.send(typeof options.message === 'string' ? options.message : objective);
+    return { armed: true, mechanism: this.harness.goalMechanism, turn };
   }
 
-  getGoal(): null {
-    return null;
+  async pauseGoal(): Promise<{ paused: boolean }> {
+    if (this.savedGoal?.status !== 'active') return { paused: false };
+    await this.changeGoal('paused');
+    return { paused: true };
+  }
+
+  async resumeGoal(): Promise<SetGoalResult> {
+    const goal = this.savedGoal;
+    if (goal?.status !== 'paused' && goal?.status !== 'blocked') return { armed: false, mechanism: this.harness.goalMechanism };
+    await this.changeGoal('active');
+    return { armed: true, mechanism: this.harness.goalMechanism, turn: await this.send('Continue.') };
+  }
+
+  async clearGoal(): Promise<{ cleared: boolean }> {
+    if (!this.savedGoal) return { cleared: false };
+    await this.changeGoal('cleared');
+    return { cleared: true };
+  }
+
+  getGoal(): GoalState | null {
+    return this.savedGoal;
   }
 
   describe() {
@@ -288,6 +346,10 @@ export class FakeHarness {
    */
   coalesce = false;
   modelId = FAKE_MODEL_ID;
+  /** Goals by conversation, kept as a harness keeps them in its own files. */
+  readonly goals = new Map<string, GoalState>();
+  /** `emulated` is agentex judging the goal itself, where the harness's own goals are off. */
+  goalMechanism: SetGoalResult['mechanism'] = 'sentinel';
   /** Give each session a real stand-in process (see the header). */
   withProcess = false;
   /** Every stand-in process started, for cleanup. */

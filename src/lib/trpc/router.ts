@@ -44,6 +44,7 @@ import { resolveHomeContext } from '@/lib/home/context';
 import { filePreviewsRouter } from '@/lib/files/router';
 import { artifactsRouter } from '@/lib/sessions/artifacts-router';
 import { messageQueueRouter } from '@/lib/sessions/message-queue-router';
+import { goalRouter } from '@/lib/goals/goal-router';
 import { messageRecallRouter } from '@/lib/sessions/message-recall-router';
 import { startedChatsRouter } from '@/lib/sessions/started-chats-router';
 import { resolveHomeExecutionChoices } from '@/lib/home/execution-choices';
@@ -104,6 +105,8 @@ export const appRouter = router({
   artifacts: artifactsRouter,
   // A chat's queue of messages waiting for their turn (docs/message-queue.md).
   messageQueue: messageQueueRouter,
+  // The goal a chat works toward (docs/goals.md).
+  goals: goalRouter,
   messageRecall: messageRecallRouter,
   startedChats: startedChatsRouter,
   email: emailRouter,

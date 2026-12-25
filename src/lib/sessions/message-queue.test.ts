@@ -208,6 +208,23 @@ describe('message queue', () => {
     expect(sentContents()).toEqual(['actually use the other file']);
   });
 
+  it('puts a message whose time came into a turn toward a goal, and waits once the goal is paused', async () => {
+    const { q, queue, chat, add, sentContents } = await load();
+    const id = chat();
+    live.running.add(id);
+    const goal = { objective: 'Ship it', typed: null, status: 'active' as const, reason: null, blockedReason: null, startedAt: new Date().toISOString(), statusAt: new Date().toISOString(), activeMs: 0 };
+    q.setChatGoal(id, goal);
+    const due = async (content: string) => {
+      q.updateQueuedMessage(id, add(id, content).id, { sendAt: new Date(Date.now() - 1000).toISOString() });
+      await queue.drainMessageQueue(id);
+    };
+    await due('where does it stand?');
+    expect(sentContents()).toEqual(['where does it stand?']);
+    q.setChatGoal(id, { ...goal, status: 'paused' });
+    await due('and now?');
+    expect(sentContents()).toHaveLength(1);
+  });
+
   it('puts a message whose time came into a Persistent turn, and leaves the plain queue waiting', async () => {
     const { q, queue, state, chat, add, sentContents } = await load();
     const persistent = chat({ harness: 'codex', effort: 'persistent' });

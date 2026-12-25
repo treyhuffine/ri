@@ -167,6 +167,10 @@ function parseEvent(chatSessionId: string, event: StreamEvent): CreateChatEventI
     case 'turn_start':
     case 'turn_end':
       return null;
+    // The runner reports the goal by itself (docs/goals.md), and Codex repeats
+    // this as its counters move.
+    case 'goal_status':
+      return null;
     // Agentex 0.0.43 telemetry. Account rate limits go to the runner's
     // per-harness store (`harness/rate-limits.ts`), and context occupancy is
     // not shown yet. Neither belongs in the transcript, where each would be an

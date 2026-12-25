@@ -35,12 +35,10 @@ import {
   workResultOperationForMessage,
   workResultOperationMetadata,
 } from '@/lib/db/queries';
-import { expandMarkers } from '@/lib/attachments/expand-markers';
-import { expandEntityMarkers } from '@/lib/entity-refs/expand-markers';
-import { parseSkillReferences } from '@/lib/agent-skills/parse-invocation';
-import { getExternalSessionImportForChat, sharedScratchpadFor } from '@/lib/db/queries';
+import { getExternalSessionImportForChat } from '@/lib/db/queries';
+import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
 import { actorOfMessage } from '@/lib/auth/actor';
-import type { ChatEventRecord, ChatEventSource, Attachment } from '@/db/types';
+import type { ChatEventRecord, ChatEventSource } from '@/db/types';
 import {
   isHarnessSessionAlive,
   invalidateHarnessSession,
@@ -50,7 +48,7 @@ import {
   dispatch,
 } from './adapter';
 import { reconcileSession } from './reconcile';
-import { withSenderLabel } from '@/lib/sessions/sender';
+import { messageForAgent } from '@/lib/sessions/message-for-agent';
 import { isImportMirror } from '@/lib/import/mirror';
 
 /**
@@ -111,8 +109,10 @@ export function recordSendRefused(sessionId: string, messageId: string, reason: 
   recordChatSendRefusal(sessionId, messageId, reason);
 }
 
-const isSendRefusal = (event: ChatEventRecord) =>
-  event.source === 'error' && (event.raw as { subtype?: unknown } | null)?.subtype === SEND_REFUSED_SUBTYPE;
+/** Refused, or a goal command Ri did itself (docs/goals.md): either way the message is dealt with. */
+const isSettledWithoutAgent = (event: ChatEventRecord) =>
+  (event.source === 'error' && (event.raw as { subtype?: unknown } | null)?.subtype === SEND_REFUSED_SUBTYPE)
+  || (event.source === 'system' && event.content === GOAL_NOTE_EVENT);
 
 /** Window we count as "agent is doing something" for the activity probe. */
 const RECENT_ACTIVITY_MS = 60_000;
@@ -277,24 +277,21 @@ export async function healthCheckSession(
       redispatchThrottle.lastAttempt.set(sessionId, now);
       try {
         const orphan = activity.orphan;
-        const attachments = (orphan.attachments ?? []) as Attachment[];
-        // The same expansion a fresh send makes, with the scratchpad copy the
-        // message was sent with (docs/scratchpad.md).
-        const expanded = await expandMarkers(expandEntityMarkers(orphan.content ?? '', sharedScratchpadFor(orphan.id)), attachments);
+        const actor = actorOfMessage(orphan.senderSessionId);
+        const message = await messageForAgent(orphan, actor);
+        if (!message) return { classification: 'dead', fixes: [...fixes, 'did the goal command'], redispatched, replayed, error };
         // Fire-and-forget: awaiting the full turn would block the
         // sweep for minutes. Errors are logged and the throttle
         // prevents thrash if dispatch keeps failing.
-        // Same label the messages route adds when another chat sent it.
         // The orphan's own id: if the original send did reach a connected
         // device's queue, this finds that command instead of sending twice.
         // Refused before anything took it, as a fresh send would be, it is
         // final: the chat says why, and no later check sends it again.
         let taken = false;
-        void dispatch(sessionId, withSenderLabel(expanded, orphan.senderSessionId), {
-          selectedSkillNames: parseSkillReferences(orphan.content ?? '').map(({ name }) => name),
+        void dispatch(sessionId, message.labeled, {
+          ...message.options,
           sourceEventId: orphan.id,
-          attachments,
-          actor: actorOfMessage(orphan.senderSessionId),
+          actor,
           onTaken: () => { taken = true; },
         }).catch((err) => {
           console.error(`[health] orphan redispatch failed for ${sessionId}:`, err);
@@ -358,8 +355,8 @@ function inspectActivity(recentDesc: ChatEventRecord[]): ActivityProbe {
   // hit decides the outcome.
   let orphan: ChatEventRecord | null = null;
   for (const e of recentDesc) {
-    // The newest message was refused: final, not an orphan.
-    if (isSendRefusal(e)) break;
+    // The newest message was refused or done without the agent: final, not an orphan.
+    if (isSettledWithoutAgent(e)) break;
     if (e.role === 'user' || e.source === 'permission_response') {
       orphan = e;
       break;
@@ -399,7 +396,7 @@ const time = (value: string | null | undefined) => (value ? Date.parse(value) : 
  */
 export function cutOffByRestart(recentDesc: ChatEventRecord[], session: CutOffFacts, now = Date.now()): boolean {
   for (const e of recentDesc) {
-    if (isSendRefusal(e)) return false;
+    if (isSettledWithoutAgent(e)) return false;
     const fromPerson = e.role === 'user' || e.source === 'permission_response';
     if (!fromPerson && !AGENT_ACTIVITY_SOURCES.has(e.source as ChatEventSource) && e.source !== 'result') continue;
     if (e.source === 'result') return false;

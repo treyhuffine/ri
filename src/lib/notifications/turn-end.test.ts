@@ -11,7 +11,7 @@ const facts = (over: Partial<TurnEndFacts> = {}): TurnEndFacts => ({
   failed: false,
   starter: 'you',
   status: null,
-  subagentsRunning: false,
+  workRunning: false,
   ...over,
 });
 const needsYou = { needsYou: true };
@@ -29,12 +29,12 @@ describe('turnEndPing', () => {
   });
 
   it('pings a question even while a subagent is still running, since you can answer it now', () => {
-    expect(turnEndPing(facts({ status: needsYou, subagentsRunning: true }))).toBe('needs_you');
+    expect(turnEndPing(facts({ status: needsYou, workRunning: true }))).toBe('needs_you');
   });
 
   it('holds the ping while a subagent runs, for the turn that reports on it', () => {
-    expect(turnEndPing(facts({ subagentsRunning: true }))).toBeNull();
-    expect(turnEndPing(facts({ status: nothingNeeded, subagentsRunning: true }))).toBeNull();
+    expect(turnEndPing(facts({ workRunning: true }))).toBeNull();
+    expect(turnEndPing(facts({ status: nothingNeeded, workRunning: true }))).toBeNull();
   });
 
   it('stays quiet when an answer to another chat or a schedule needs nothing', () => {
@@ -49,7 +49,7 @@ describe('turnEndPing', () => {
   });
 
   it('always pings a failure', () => {
-    expect(turnEndPing(facts({ failed: true, subagentsRunning: true }))).toBe('failed');
+    expect(turnEndPing(facts({ failed: true, workRunning: true }))).toBe('failed');
     expect(turnEndPing(facts({ failed: true, starter: 'schedule', status: nothingNeeded }))).toBe('failed');
   });
 });

@@ -53,6 +53,24 @@ The menu opens on the models you actually use. Your favorites come first, in the
 
 A pick stays however you close the menu, whether that's **Done**, Escape or a tap outside. To undo it, pick the model you had before. Speed and Ultracode stay how you set them while you try other models. Everything you changed takes effect together when the menu closes, and your draft stays as you wrote it.
 
+### Work toward a goal
+
+An agent usually stops when it finishes a turn, even when there's more to do. Give it a goal and it keeps going until the goal is met. Start your message with `/goal`, then say what done looks like: `/goal every page loads in under a second, and the tests pass`. A goal the agent can check works best.
+
+The goal stays above the message box with how long the agent has worked on it.
+
+- **Pause** stops the agent, and **Resume** picks the work back up. **Stop** pauses the goal too.
+- **Edit** puts the goal back in the message box so you can change it.
+- **Clear** drops it. The agent finishes what it's doing.
+- Your messages go straight to the agent while it works, so you can steer without stopping it.
+- You hear once, when the goal is met or when the agent can't go on without you. Answer it and it carries on.
+- If your plan's usage limit stops it, Ri can continue when the limit resets.
+- Ri waits for it to finish before [updating](/docs/guides/updates). To update sooner, select **Pause**, then **Resume** after the update.
+
+You can type these too: `/goal pause`, `/goal resume`, `/goal clear`, or `/goal` alone to see where it stands.
+
+Goals work in Claude Code and Codex chats. On a Codex model with **Persistent**, `/goal` turns that on instead, so the agent works in one long turn with nothing to pause. Select **Stop** to end it. Like any long run, a goal uses more of your plan.
+
 ### Let a chat work for hours
 
 Some work isn't done in one sitting: watching a release, working through a long list, waiting on something and acting when it changes. **Persistent** is for that. The agent keeps going for up to a day, waits when there's nothing to do, checks again, and tells you what matters as it goes.
@@ -60,6 +78,7 @@ Some work isn't done in one sitting: watching a release, working through a long 
 Pick a model that has it, such as GPT-6.3 Astra on Codex, then choose **Persistent** at the end of its effort list. Other models don't show it.
 
 - It's for this chat only. It's never your default, and new chats and schedules don't use it.
+- When it's waiting, the chat says until when.
 - Your messages go straight to the agent, even while it waits. To hold one until the work is done, open the arrow beside the send button and choose **Queue**. On a phone, press and hold the send button.
 - You get a notification when it has something to say or ask, without waiting for it to finish.
 - To end it early, select **Stop**. Then you can change the effort.
@@ -98,6 +117,7 @@ On a phone, the gauge beside Search shows the same thing in one small button. On
 | | Claude Code | Codex | Cursor | OpenCode | Antigravity |
 | --- | --- | --- | --- | --- | --- |
 | Connectors and the agent browser in chats | Yes | Yes | No | Yes, on OpenCode 2.3 or newer | No |
+| Works toward a goal with `/goal` | Yes | Yes | No | No | No |
 | Asks you questions and permissions in Ri | Yes | Yes | No, it follows its own permission settings | Yes | No, it follows its own permission settings |
 | Change the model in a running chat | Yes | Yes | No | Yes | No |
 

@@ -45,10 +45,10 @@ index 9547c65a7913e44db370edef73525702d9f8372e..d71ef60c5b493f0641fbe33cbdf2bb79
                  const id = typeof provider["id"] === "string" ? provider["id"] : "";
                  const auth = Array.isArray(methods[id]) ? methods[id] : [];
 diff --git a/dist/types.d.ts b/dist/types.d.ts
-index b01103593f736f1d7a0a928eba265e8d3f4c502b..89cf5c11c60846136484b28269222e7102b2cb0f 100644
+index c2606d49dd8444d996a3e2a92a1a397bb26245d4..cb54774331697d6e0158d8bf410ab3559555b51f 100644
 --- a/dist/types.d.ts
 +++ b/dist/types.d.ts
-@@ -1600,6 +1600,7 @@ export interface AuthIdentity {
+@@ -1662,6 +1662,7 @@ export interface AuthIdentity {
  }
  /** Full auth report for a provider. */
  export interface AuthReport {
@@ -56,7 +56,7 @@ index b01103593f736f1d7a0a928eba265e8d3f4c502b..89cf5c11c60846136484b28269222e71
      providerType: string;
      /** Whether the CLI binary is installed and what we know about it. */
      binary: BinaryStatus;
-@@ -1620,6 +1621,7 @@ export interface AuthReport {
+@@ -1682,6 +1683,7 @@ export interface AuthReport {
  }
  /** Optional context for auth resolution. */
  export interface AuthResolveContext {
@@ -496,10 +496,10 @@ index 777622fc743e6d94ae20ab6ecabd68cff58c3f94..bc3cd00809f5573e40008b687de876e6
          const id = typeof provider["id"] === "string" ? provider["id"] : "";
          const auth = Array.isArray(methods[id]) ? methods[id] : [];
 diff --git a/src/types.ts b/src/types.ts
-index 64e68bdcd3ae4fe017019fe5f4d36bc903ebf4b4..017e8e3e7c66ad5ce9b689711652866cab2eff53 100644
+index 59b9235ed0bd8830145a409ab9fcf6d9835acb32..2bce5a2e9f82696086bbb1c22a0ec11956452e08 100644
 --- a/src/types.ts
 +++ b/src/types.ts
-@@ -1715,6 +1715,8 @@ export interface AuthIdentity {
+@@ -1785,6 +1785,8 @@ export interface AuthIdentity {
  
  /** Full auth report for a provider. */
  export interface AuthReport {
@@ -508,7 +508,7 @@ index 64e68bdcd3ae4fe017019fe5f4d36bc903ebf4b4..017e8e3e7c66ad5ce9b689711652866c
    providerType: string;
    /** Whether the CLI binary is installed and what we know about it. */
    binary: BinaryStatus;
-@@ -1736,6 +1738,8 @@ export interface AuthReport {
+@@ -1806,6 +1808,8 @@ export interface AuthReport {
  
  /** Optional context for auth resolution. */
  export interface AuthResolveContext {

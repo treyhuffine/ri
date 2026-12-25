@@ -16,7 +16,7 @@ import type {
 } from '@/db/types';
 import type { PendingInput } from '@/lib/runner/pending';
 import type { BackgroundTaskFacts } from '@/lib/executor/background-task-event';
-import type { InputFile, RunnerSignal, SessionSpec } from '@/lib/runner/types';
+import type { InputFile, RunnerSignal, SendRequest, SessionSpec } from '@/lib/runner/types';
 
 /**
  * An address at the home, as a session elsewhere is given it: `ri-home:` and
@@ -254,6 +254,9 @@ export interface SendPayload {
   turnId: string;
   runId: string | null;
   attachments: InputFile[];
+  /** Set this goal and start on it (docs/goals.md). Its files are placed like the message's. */
+  goal?: SendRequest['goal'];
+  goalStatus?: SendRequest['goalStatus'];
 }
 
 export type WorkerCommandAckState = 'delivered' | 'failed' | 'stale' | 'uncertain';

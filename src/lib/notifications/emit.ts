@@ -74,8 +74,8 @@ function runTerminal(runId: string): { notification: BuiltNotification | null; t
         userId: execution.userId,
         dedupeKey: `execution.finished:${runId}`,
         title: turnPingTitle(ping, execution.label ?? 'Execution'),
-        ...(ping === 'needs_you' && decision?.status
-          ? needsYouText(decision.status, run.chatSessionId ? turnReplyText(run.chatSessionId) : null)
+        ...(ping === 'needs_you' && decision?.line
+          ? needsYouText(decision.line, run.chatSessionId ? turnReplyText(run.chatSessionId) : null)
           : runText(run, ok ? 'Execution completed.' : 'Execution failed.')),
         // Deep-link opens the chat where the transcript lives. The home route is
         // the only surface that renders a session (`?session=<chatSessionId>`);

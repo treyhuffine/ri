@@ -9,6 +9,7 @@ import * as q from '@/lib/db/queries';
 import type { ChatSessionRecord } from '@/db/types';
 import { runnerState } from '@/lib/runner/live-state';
 import { parseStreamEvent } from '@/lib/runner/parse';
+import type { ChatGoal } from '@/lib/goals/goal';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import type { NotificationEvent } from './types';
 
@@ -247,6 +248,68 @@ describe('work still running at the end of a turn', () => {
     runnerState.runningSessions.add(chat.id);
     vi.advanceTimersByTime(STOPPED_GRACE_MS);
     expect(sent).toEqual([]);
+  });
+});
+
+describe('a goal', () => {
+  const goal = (more: Partial<ChatGoal>, seconds = 0) => q.setChatGoal(chat.id, {
+    objective: 'Every page loads fast', typed: null, status: 'active', reason: null, blockedReason: null, startedAt: soon(-60), statusAt: soon(seconds), activeMs: 0, ...more,
+  });
+  /** The turn ended with the goal still active, so nothing was said yet. */
+  async function turnEndedMidGoal() {
+    goal({}, -60);
+    const run = startRun();
+    reply('Home and search are done. Settings next.');
+    await complete(run);
+    expect(sent).toEqual([]);
+    expect(_owedReport(chat.id)).toBeDefined();
+  }
+
+  it('holds the ping between its turns, and pings when a later one meets it', async () => {
+    await turnEndedMidGoal();
+    reply('Every page loads in under a second.');
+    goal({ status: 'met' }, 5);
+    await notifyOwnTurnEnded(chat.id, ownTurn(soon(1)));
+    expect(sent.map((e) => [e.title, e.body])).toEqual([['✅ Fix auth', 'Every page loads in under a second.']]);
+    noteChatQuiet(chat.id);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('pings at once when it settles after its turn ended', async () => {
+    await turnEndedMidGoal();
+    goal({ status: 'met' }, 5);
+    noteChatQuiet(chat.id);
+    expect(sent.map((e) => e.title)).toEqual(['✅ Fix auth']);
+    expect(_owedReport(chat.id)).toBeUndefined();
+  });
+
+  it('leads with why it stopped short', async () => {
+    await turnEndedMidGoal();
+    reply('I need the staging password.');
+    goal({ status: 'blocked', blockedReason: 'needs_input', reason: 'The staging password is missing.' }, 5);
+    await notifyOwnTurnEnded(chat.id, ownTurn(soon(1)));
+    expect(sent.map((e) => [e.title, e.body])).toEqual([['Needs you · Fix auth', 'Goal: needs you to go on. The staging password is missing.']]);
+  });
+
+  it('says nothing when the person paused or cleared it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    for (const status of ['paused', 'cleared'] as const) {
+      await turnEndedMidGoal();
+      goal({ status }, 5);
+      if (status === 'paused') await notifyOwnTurnEnded(chat.id, ownTurn(soon(1)));
+      noteChatQuiet(chat.id);
+      vi.advanceTimersByTime(STOPPED_GRACE_MS);
+      expect(sent).toEqual([]);
+      expect(_owedReport(chat.id)).toBeUndefined();
+    }
+  });
+
+  it('says the work stopped when the goal is still on and no turn follows', async () => {
+    await turnEndedMidGoal();
+    vi.useFakeTimers();
+    noteChatQuiet(chat.id);
+    vi.advanceTimersByTime(STOPPED_GRACE_MS);
+    expect(sent.map((e) => e.title)).toEqual(['Needs you · Fix auth']);
   });
 });
 

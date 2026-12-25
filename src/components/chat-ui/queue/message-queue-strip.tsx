@@ -72,7 +72,7 @@ export function sendNowHint(working: boolean, stopsTurn: boolean, sendAt?: strin
  */
 export const PAUSED_AFTER_MS = 1500;
 
-function usePaused(working: boolean): boolean {
+export function usePaused(working: boolean): boolean {
   const [paused, setPaused] = useState(false);
   useEffect(() => {
     // Cleared at once when the chat works again, so the next idle moment starts the wait afresh.

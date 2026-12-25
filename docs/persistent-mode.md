@@ -21,7 +21,8 @@ Measured on Codex 0.177.3:
   doesn't wait for the answer: an answer is the person's next message.
 - A message sent during the turn (`turn/start` while one is active) joins it
   and wakes a sleep at once.
-- Codex's own TUI turns Persistent on with `/goal` on Astra.
+- Codex's own TUI turns Persistent on with `/goal` on Astra. So does Ri
+  (`docs/goals.md`).
 
 ## One chat's choice, never a default
 
@@ -50,6 +51,12 @@ else:
 (`docs/message-queue.md`), which here could be tomorrow. So the send key and
 the button put it in the turn, as Send now does. The menu still has Queue, for
 a message that should wait. `composerSendRoute` has the rule.
+
+**It says when it's waiting.** A sleep of a minute or more shows as "Waiting
+until 3:40 PM" in place of the working dots, which only count up and read as
+stuck. `waitingUntil` (`src/lib/executions/waiting.ts`) reads it off the last
+event: a `sleep` with no result yet. Each wait is a "Wait 30m" row among the
+turn's other steps.
 
 **It pings as it goes.** A message sent mid-turn pings when it lands
 (`queueMidTurnMessage`), because the end-of-turn ping may be hours away. A

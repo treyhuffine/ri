@@ -17,6 +17,7 @@
 
 import { APP_NAME } from '@/constants/app';
 import { readableTaskName } from '@/lib/executor/background-task-event';
+import { formatSpanSeconds } from '@/lib/executions/duration';
 
 export type ToolGlyph =
   | 'read'
@@ -30,6 +31,7 @@ export type ToolGlyph =
   | 'todo'
   | 'question'
   | 'terminal'
+  | 'wait'
   | 'tool';
 
 /** Broad behavior class — drives counting + which rows are high-signal. */
@@ -153,6 +155,15 @@ function patchFiles(input: unknown): string[] {
   return files;
 }
 
+/** Codex's `clock.sleep`, the wait a Persistent turn makes between looks at its work. */
+export const SLEEP_TOOL = 'sleep';
+
+/** How long a `sleep` call waits, or null when it doesn't say. */
+export function sleepDurationMs(input: unknown): number | null {
+  const ms = asRecord(input).duration_ms;
+  return typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : null;
+}
+
 export function describeToolCall(toolName: string | null | undefined, input: unknown): ToolDisplay {
   const name = (toolName ?? '').trim();
   const o = asRecord(input);
@@ -252,6 +263,11 @@ export function describeToolCall(toolName: string | null | undefined, input: unk
     case 'spawn_agent': {
       const name = str(o.task_name);
       return { glyph: 'task', verb: 'Subagent', target: name && readableTaskName(name), kind: 'subagent' };
+    }
+    // Codex in Persistent, waiting for something to happen (docs/persistent-mode.md).
+    case SLEEP_TOOL: {
+      const ms = sleepDurationMs(input);
+      return { glyph: 'wait', verb: 'Wait', target: ms === null ? undefined : formatSpanSeconds(ms / 1000) ?? undefined, kind: 'other' };
     }
     case 'AskUserQuestion':
       return { glyph: 'question', verb: 'Ask', kind: 'other' };

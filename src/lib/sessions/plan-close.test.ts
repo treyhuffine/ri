@@ -84,6 +84,16 @@ describe('work that carries on keeps its checklist', () => {
     expect(closedFrames).toBe(0);
   });
 
+  it('while it works toward a goal, however many turns that takes', () => {
+    const goal = { objective: 'Ship it', typed: null, reason: null, blockedReason: null, startedAt: '2026-12-25T10:00:00.000Z', statusAt: '2026-12-25T10:00:00.000Z', activeMs: 0 };
+    q.setChatGoal(chat, { ...goal, status: 'active' });
+    ended();
+    expect(shown()).toEqual(['Find it', 'Fix it', 'Ship it']);
+    q.setChatGoal(chat, { ...goal, status: 'met' });
+    signal({ type: 'own_turn_ended', turnId: 't2', startedAt: new Date().toISOString(), reason: 'result' });
+    expect(shown()).toBeNull();
+  });
+
   it('while a subagent runs, but not for a command left running', () => {
     runnerState.backgroundTasks.set(chat, new Set(['server']));
     runnerState.backgroundTaskFacts.set(chat, new Map([['server', { taskType: 'process', parentTaskId: null, backgrounded: true }]]));

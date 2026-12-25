@@ -72,6 +72,12 @@ export interface HarnessDefinition {
    * workspace in agentex's checks. OpenCode wasn't installed to check.
    */
   globalSkills: { dir: string; links: boolean };
+  /**
+   * How this harness works toward a goal (docs/goals.md), or null where Ri
+   * doesn't offer `/goal`. Claude Code holds one turn open until a second model
+   * says the goal is met. Codex ends its turn and starts the next one itself.
+   */
+  goals: 'one_turn' | 'more_turns' | null;
   maximumCapabilities: HarnessCapabilities;
 }
 
@@ -117,6 +123,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
     resumeCommandTemplate: 'codex resume {id}',
     runtimeProbe: false,
     globalSkills: { dir: '.agents/skills', links: true },
+    goals: 'more_turns',
     maximumCapabilities: {
       ...base,
       durableCatchUp: true,
@@ -147,6 +154,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
     resumeCommandTemplate: 'claude --resume {id}',
     runtimeProbe: false,
     globalSkills: { dir: '.claude/skills', links: true },
+    goals: 'one_turn',
     maximumCapabilities: {
       ...base,
       durableCatchUp: true,
@@ -180,6 +188,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
     resumeCommandTemplate: 'agent --resume {id}',
     runtimeProbe: true,
     globalSkills: { dir: '.agents/skills', links: true },
+    goals: null,
     maximumCapabilities: {
       ...base,
       modelDiscovery: true,
@@ -201,6 +210,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
     resumeCommandTemplate: null,
     runtimeProbe: true,
     globalSkills: { dir: '.agents/skills', links: true },
+    goals: null,
     maximumCapabilities: {
       ...base,
       durableCatchUp: true,
@@ -248,6 +258,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
     resumeCommandTemplate: 'agy --conversation {id}',
     runtimeProbe: true,
     globalSkills: { dir: '.gemini/config/skills', links: false },
+    goals: null,
     maximumCapabilities: {
       ...base,
       modelDiscovery: true,

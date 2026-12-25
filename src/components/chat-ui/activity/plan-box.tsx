@@ -12,7 +12,8 @@ import { usePlan } from '@/hooks/use-plan';
 import { planProgress, type PlanStep } from '@/lib/executions/plan';
 import { cn } from '@/lib/utils';
 
-import { BackgroundTasksSheet, elapsedSince, StopButton, taskName, useNow } from './background-tasks-sheet';
+import { useNow } from '@/hooks/use-now';
+import { BackgroundTasksSheet, elapsedSince, StopButton, taskName } from './background-tasks-sheet';
 import { planBoxModel } from './plan-box-model';
 
 /** Long lists scroll inside this rather than push the latest message far up
