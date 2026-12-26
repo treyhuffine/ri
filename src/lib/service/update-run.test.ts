@@ -128,7 +128,7 @@ it('keeps watching a Home acting on its update instead of calling it waiting', a
       polls++;
       const base = { protocol: 1, phase: 'running', release: { release: { build: polls > 3 ? NEW : OLD, version: '0.1.0', source: 'packaged' } } };
       return (polls > 3 ? { ...base, runId: 'run-2', update: { format: 1, phase: 'committed', changedAt: '' } }
-        : { ...base, runId: 'run-1', update: { format: 1, phase: 'waiting', reason: 'Waiting for the service to be idle', busy: polls > 1, changedAt: '' } }) as unknown as HomeStatus;
+        : { ...base, runId: 'run-1', update: { format: 1, phase: 'waiting', reason: 'Getting ready to update', busy: polls > 1, changedAt: '' } }) as unknown as HomeStatus;
     },
     request: async () => ({}) as never,
   };

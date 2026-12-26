@@ -13,6 +13,8 @@ it('distinguishes byte transfer from verification after the last byte', () => {
 it('retains the waiting reason and identifies maintenance phases while busy', () => {
   expect(updateStatusText({ ...record, phase: 'waiting', reason: '2 chats', busy: true })).toBe('Waiting for 2 chats to finish');
   expect(updateStatusText({ ...record, phase: 'waiting', reason: 'a quiet moment' })).toBe('Waiting for a quiet moment');
+  // Asked for, and still checking the release: it isn't waiting on anything.
+  expect(updateStatusText({ ...record, phase: 'waiting' })).toBe('Getting ready to update');
   expect(updateStatusText({ ...record, phase: 'waiting', reason: 'Not enough free disk space to update safely. The update needs 2.0 GiB free and 1.0 GiB is.' }))
     .toBe('Not enough free disk space to update safely. The update needs 2.0 GiB free and 1.0 GiB is');
   expect(updateStatusText({ ...record, phase: 'waiting', reason: 'Waiting for the maintenance window (UTC)' })).toBe('Waiting for the maintenance window (UTC)');

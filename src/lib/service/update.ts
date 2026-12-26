@@ -284,7 +284,7 @@ export class UpdateCoordinator {
       throw new Error('Download an update before scheduling activation');
     }
     this.drainAfter = 0;
-    const waiting = { approved: true, window: now ? this.record.window : window, now, force, reason: 'Waiting for the service to be idle', automatic: false, heldUntil: undefined, waitingSince: this.record.waitingSince ?? new Date().toISOString() };
+    const waiting = { approved: true, window: now ? this.record.window : window, now, force, reason: 'Getting ready to update', automatic: false, heldUntil: undefined, waitingSince: this.record.waitingSince ?? new Date().toISOString() };
     if (fetchFirst) {
       this.save(waiting);
       void this.download().catch(error => console.warn('[update] Download failed:', message(error)));

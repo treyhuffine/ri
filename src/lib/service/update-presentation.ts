@@ -9,7 +9,7 @@ export function maintenanceWindowText(window: MaintenanceWindow) {
 /** What a waiting update is waiting for, as Settings and `ri status` say it (7.1). */
 export function updateWaitingText(update: Pick<UpdateRecord, 'reason' | 'heldUntil'>, now = Date.now()) {
   if (update.heldUntil && Date.parse(update.heldUntil) > now) return `You asked to update later. Ri asks again when it's quiet after ${new Date(update.heldUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-  const reason = (update.reason ?? 'the service to be idle').replace(/^waiting for /i, '').replace(/\.$/, '');
+  const reason = (update.reason ?? 'Getting ready to update').replace(/^waiting for /i, '').replace(/\.$/, '');
   if (countsRunningWork(update.reason)) return `Waiting for ${reason} to finish`;
   // A problem, such as a full disk, is already a sentence.
   return /^[A-Z]/.test(reason) ? reason : `Waiting for ${reason}`;
