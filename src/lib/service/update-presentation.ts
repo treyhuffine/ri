@@ -10,8 +10,14 @@ export function maintenanceWindowText(window: MaintenanceWindow) {
 export function updateWaitingText(update: Pick<UpdateRecord, 'reason' | 'heldUntil'>, now = Date.now()) {
   if (update.heldUntil && Date.parse(update.heldUntil) > now) return `You asked to update later. Ri asks again when it's quiet after ${new Date(update.heldUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   const reason = (update.reason ?? 'the service to be idle').replace(/^waiting for /i, '').replace(/\.$/, '');
-  // Counts of running work finish. Anything else is only waited for.
-  return /^\d+ /.test(reason) ? `Waiting for ${reason} to finish` : `Waiting for ${reason}`;
+  if (countsRunningWork(update.reason)) return `Waiting for ${reason} to finish`;
+  // A problem, such as a full disk, is already a sentence.
+  return /^[A-Z]/.test(reason) ? reason : `Waiting for ${reason}`;
+}
+
+/** Whether an update waits on running work, which updating now would end. Nothing else is helped by that. */
+export function countsRunningWork(reason: string | undefined) {
+  return /^\d+ /.test(reason ?? '');
 }
 
 /**
@@ -30,13 +36,14 @@ export function releaseLabel(release: Pick<UpdateRelease, 'version'>, local?: Lo
   return local?.commit ? `main ${local.commit.slice(0, 8)}` : release.version;
 }
 
-/** A downloaded update stays visible until it installs or the person postpones it. */
+/** The card for an update Ri will install by itself, until it does or the person
+ * postpones it. One they asked for needs no answer: the rail says what it waits for. */
 export function readyUpdateNotice(status: { canUseUpdates: boolean; update?: Pick<UpdateRecord, 'phase' | 'heldUntil' | 'release' | 'automatic' | 'local'> }, now = Date.now()) {
   const update = status.update;
-  if (!status.canUseUpdates || update?.phase !== 'waiting' || !update.release) return null;
+  if (!status.canUseUpdates || update?.phase !== 'waiting' || !update.automatic || !update.release) return null;
   if (update.heldUntil && Date.parse(update.heldUntil) > now) return null;
   // A build from a checkout has no feed entry, so no notes.
-  return { label: releaseLabel(update.release, update.local), notes: update.release.notes ?? '', automatic: !!update.automatic };
+  return { label: releaseLabel(update.release, update.local), notes: update.release.notes ?? '' };
 }
 
 export function updateStatusText(update: UpdateRecord & { busy?: boolean }) {

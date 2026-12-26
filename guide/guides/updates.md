@@ -9,9 +9,11 @@ Ri keeps itself up to date without interrupting your agents. An update waits for
 
 Ri checks for new releases shortly after it starts, then every 15 to 20 minutes. You can also check right away in Settings.
 
-When a new version is ready, Ri downloads it in the background and checks it. A card at the bottom right shows the version and release notes. **View update** opens the full details in Settings. **Not now** postpones it for an hour, and **Update now** asks Ri to install it as soon as running work finishes.
+When a new version is ready, Ri downloads it in the background and checks it. A card at the bottom right shows the version and release notes. **View update** opens the full details in Settings. **Not now** postpones it for an hour, and **Update now** installs it as soon as running work finishes.
 
 Ri switches over after one minute of inactivity, once running work has finished. There is no countdown. Using Ri starts that quiet minute over. It updates on its own at most once every 12 hours.
+
+Running work means chats, background tasks, questions waiting for your answer, and terminals in use. Nothing else holds up an update. While it waits, Ri says what for beside your chats and in Settings.
 
 A chat that's [working toward a goal or in Persistent](/docs/guides/harnesses) counts as running even while it waits, so it can hold an update for a day or longer. To update sooner, stop that chat first. A stopped goal waits for you to select **Resume**.
 

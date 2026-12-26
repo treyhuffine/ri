@@ -114,11 +114,12 @@ it('cancels pending activation when the publisher withdraws the release', async 
   expect(updater.status()).toMatchObject({ phase: 'failed', approved: false });
   expect(backend.stop).not.toHaveBeenCalled(); expect(readMaintenance()).toBeNull();
 });
-it('waits when an admitted operation races the idle check', async () => {
-  const finish = beginActivity();
-  try { const updater = coordinator(); await updater.apply(); expect(updater.status().phase).toBe('waiting'); expect(backend.stop).not.toHaveBeenCalled(); }
-  finally { finish(); }
-  expect(readMaintenance()).toBeNull();
+it('waits for work that starts while it drains, and leaves the Home running', async () => {
+  let work: string[] = [];
+  backend.activity = vi.fn(async () => { const now = work; work = ['1 chat']; return now; });
+  const updater = coordinator(); await updater.apply();
+  expect(updater.status()).toMatchObject({ phase: 'waiting', reason: '1 chat' });
+  expect(backend.stop).not.toHaveBeenCalled(); expect(readMaintenance()).toBeNull();
 });
 it('restores the checkpoint after migration or validation failure', async () => {
   backend.validate = vi.fn(async () => { write('half-migrated'); throw new Error('candidate crashed'); });

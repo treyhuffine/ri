@@ -336,24 +336,38 @@ it('still drains a Home with only idle agent processes, because draining is what
   expect(installedRuntime(directory)!.id).toBe(candidate);
 });
 
-it('reopens a Home when it can\'t drain, tries again after a while, and hashes once', async () => {
-  // A lease nothing reports as work: a message queued for a device that's away.
-  const held = beginActivity();
+it.each(['asked for', 'automatic'] as const)('an update %s goes ahead when only a request is left open', async kind => {
+  // A page on a laptop that went to sleep, or an app that only listens.
+  const open = beginActivity();
+  backend.stop = vi.fn(async () => { open(); });
+  const updater = coordinator();
+  await updater.offer(candidate);
+  if (kind === 'automatic') updater.approveAutomatically(); else updater.approve();
+  await updater.tick();
+  expect(backend.stop).toHaveBeenCalledOnce();
+  expect(updater.status().phase).toBe('committed');
+  expect(installedRuntime(directory)!.id).toBe(candidate);
+  expect(readMaintenance()).toBeNull();
+});
+
+it('reopens a Home when work turns up as it drains, tries again after a while, and hashes once', async () => {
+  let running = ['1 chat'];
   backend.work = vi.fn(async () => []);
+  backend.activity = vi.fn(async () => running);
   backend.prepareIdle = vi.fn(async () => {});
   backend.verify = vi.fn(async (folder: string) => (await import('./runtime-manifest')).verifyRuntime(folder));
   const updater = coordinator();
   await updater.offer(candidate);
   updater.approve();
   await updater.tick();
-  expect(updater.status()).toMatchObject({ phase: 'waiting', reason: expect.stringContaining('active requests'), busy: false });
+  expect(updater.status()).toMatchObject({ phase: 'waiting', reason: '1 chat', busy: false });
   expect(readMaintenance()).toBeNull();
   // The next ticks leave the Home open, rather than closing it half the time.
   await updater.tick(); await updater.tick();
   expect(backend.prepareIdle).toHaveBeenCalledOnce();
   expect(backend.stop).not.toHaveBeenCalled();
   // Asking again tries again, and the release isn't hashed a second time.
-  held();
+  running = [];
   await updater.offer(candidate);
   updater.approve();
   await updater.tick();
@@ -375,18 +389,23 @@ it('--now goes through while a chat turn holds its lease, because stopping the s
   expect(readMaintenance()).toBeNull();
 });
 
-it('--now gives up honestly if something outside the server won\'t let go, and restarts what ran', async () => {
-  const stuck = beginActivity();
+it.each([false, true])('puts the Home back and tries again later when a `ri` command outlives the server (--now: %s)', async force => {
+  const command = beginActivity();
   const updater = coordinator();
   await updater.offer(candidate);
-  updater.approve(undefined, true);
+  updater.approve(undefined, force);
   await updater.tick();
   expect(backend.stop).toHaveBeenCalled();
   expect(backend.restart).toHaveBeenCalledOnce();
-  expect(updater.status()).toMatchObject({ phase: 'failed', approved: false, force: false });
+  // Nothing is wrong with the release, so it still goes in by itself.
+  expect(updater.status()).toMatchObject({ phase: 'waiting', approved: true, force: false, reason: 'a `ri` command to finish' });
+  expect(updater.status().rejected).toBeUndefined();
   expect(installedRuntime(directory)!.id).toBe(prior);
   expect(readMaintenance()).toBeNull();
-  stuck();
+  vi.mocked(backend.stop).mockClear();
+  await updater.tick();
+  expect(backend.stop).not.toHaveBeenCalled();
+  command();
 });
 
 it('rolling back goes through while a chat turn holds its lease', async () => {

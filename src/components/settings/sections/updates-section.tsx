@@ -11,7 +11,7 @@ import { Switch } from '@/components/ui/switch';
 import { apiErrorText } from '@/lib/api/client';
 import { documentSaves } from '@/lib/client/document-saves';
 import type { UpdateRecord } from '@/lib/service/update';
-import { describeRollback, maintenanceWindowText, releaseLabel, updateProgress, updateStatusText } from '@/lib/service/update-presentation';
+import { countsRunningWork, describeRollback, maintenanceWindowText, releaseLabel, updateProgress, updateStatusText } from '@/lib/service/update-presentation';
 import { MaintenanceWindowSchema, type ReleasePreferences, type UpdateAction, type UpdatePreferences } from '@/lib/service/update-settings';
 import { trpcClient } from '@/lib/trpc/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -104,8 +104,7 @@ function WhatIsWaiting({ update, canUse, disabled, onAction }: {
   onAction: (action: UpdateAction) => Promise<void>;
 }) {
   const waiting = update.phase === 'waiting';
-  // Numbers mean running work, which Update now offers to stop.
-  const running = waiting && /^\d+ /.test(update.reason ?? '');
+  const running = waiting && countsRunningWork(update.reason);
   return <div className="space-y-2">
     {update.waitingLong && <p role="status" className="text-muted-foreground">This update has been waiting for over a day.</p>}
     {canUse && <div className="flex flex-wrap gap-2">

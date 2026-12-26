@@ -72,7 +72,7 @@ it('says what a busy Home is waiting for, and switches it at once with --now', a
   const busy = controller('busy');
   const first = deps([personal], { [personal.identity!.root]: busy.client });
   expect((await runUpdate({}, first.value))[0]).toMatchObject({ result: 'waiting', reason: '1 chat' });
-  expect(first.said.at(-1)).toContain('ri update --now');
+  expect(first.said.at(-1)).toContain(': Waiting for 1 chat to finish. It switches when that finishes. To switch now and end them: ri update --now');
   const now = deps([personal], { [personal.identity!.root]: busy.client });
   expect((await runUpdate({ now: true }, now.value))[0]).toMatchObject({ result: 'updated' });
   expect(busy.requests.at(-1)).toEqual({ action: 'apply-now' });
@@ -136,15 +136,19 @@ it('keeps watching a Home acting on its update instead of calling it waiting', a
   expect((await runUpdate({}, run.value))[0]).toMatchObject({ result: 'updated' });
 });
 
-it('says what it waits for once, whatever the Home calls it', async () => {
+it.each([
+  ['Waiting for the maintenance window (UTC)', 'Waiting for the maintenance window (UTC)'],
+  ['Not enough free disk space to update safely. The update needs 2.0 GiB free and 1.0 GiB is.', 'Not enough free disk space to update safely. The update needs 2.0 GiB free and 1.0 GiB is'],
+])('says once what else it waits for, and offers no --now, which would not help: %s', async (reason, said) => {
   const personal = home('personal');
   const waiting: HomeClient = {
-    status: async () => ({ protocol: 1, runId: 'run-1', phase: 'running', release: { release: { build: OLD, version: '0.1.0', source: 'packaged' } }, update: { format: 1, phase: 'waiting', reason: 'Waiting for the maintenance window (UTC)', changedAt: '' } }) as unknown as HomeStatus,
+    status: async () => ({ protocol: 1, runId: 'run-1', phase: 'running', release: { release: { build: OLD, version: '0.1.0', source: 'packaged' } }, update: { format: 1, phase: 'waiting', reason, changedAt: '' } }) as unknown as HomeStatus,
     request: async () => ({}) as never,
   };
   const run = deps([personal], { [personal.identity!.root]: waiting });
   await runUpdate({}, run.value);
-  expect(run.said.at(-1)).toContain(': waiting for the maintenance window (UTC). It switches');
+  expect(run.said.at(-1)).toContain(`: ${said}. It switches by itself when it can.`);
+  expect(run.said.at(-1)).not.toContain('--now');
 });
 
 it('tells a Home whose ri start did not finish to run it again, instead of failing', async () => {

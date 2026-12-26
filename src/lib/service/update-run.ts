@@ -15,6 +15,7 @@ import { releaseCommit, type buildRelease, type selectCommit } from './source-bu
 import type { installCommandLauncher } from './runtime';
 import type { ServiceStatus } from './client';
 import type { UpdateRecord } from './update';
+import { countsRunningWork, updateWaitingText } from './update-presentation';
 
 type Identity = NonNullable<InstalledHome['identity']>;
 export type HomeStatus = Omit<ServiceStatus, 'update'> & { update?: UpdateRecord & { configured?: boolean; busy?: boolean } };
@@ -192,7 +193,7 @@ export async function runUpdate(options: UpdateRunOptions, deps: UpdateRunDeps):
     else if (outcome.result === 'not-running') deps.say(`${root}: not running. It moves to the new release the next time you run \`ri update\` after it starts.`);
     else if (outcome.result === 'pending') deps.say(`${root}: still switching. Check with \`ri status\`.`);
     else if (outcome.result === 'not-moved') deps.say(`${root}: hasn't moved to a release yet. To move it to this version and keep it running: ri start --root ${root}`);
-    else if (outcome.result === 'waiting') deps.say(`${root}: waiting for ${outcome.reason.replace(/^waiting for /i, '').replace(/\.$/, '')}. It switches when that finishes. To switch now and end them: ri update --now`);
+    else if (outcome.result === 'waiting') deps.say(`${root}: ${updateWaitingText(outcome)}. ${countsRunningWork(outcome.reason) ? 'It switches when that finishes. To switch now and end them: ri update --now' : 'It switches by itself when it can.'}`);
     else if (outcome.result === 'reverted') deps.say(`${root}: ${outcome.reason}`);
     else if (outcome.result === 'failed') deps.say(`${root}: update failed. ${outcome.reason}`);
   }

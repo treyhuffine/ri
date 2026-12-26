@@ -179,6 +179,13 @@ export async function withProgressKeepalive<T>(ctx: Pick<ServerContext, 'mcpReq'
   finally { stop(); signal?.removeEventListener('abort', stop); }
 }
 
+/**
+ * The SDK offers to tell a client when a list changes unless told not to. Ri
+ * never sends that, and a client that's offered it keeps a stream open to
+ * every endpoint it uses, waiting for nothing.
+ */
+const NO_NOTICES = { listChanged: false };
+
 function registrar(server: McpServer, era: 'legacy' | 'modern'): RiMcpServer {
   return {
     era,
@@ -195,9 +202,11 @@ function registrar(server: McpServer, era: 'legacy' | 'modern'): RiMcpServer {
       }
     },
     registerResource(name, uri, config, read) {
+      server.server.registerCapabilities({ resources: NO_NOTICES });
       server.registerResource(name, uri, config, () => read());
     },
     registerResourceTemplate(name, uriTemplate, config, read) {
+      server.server.registerCapabilities({ resources: NO_NOTICES });
       server.registerResource(name, new ResourceTemplate(uriTemplate, { list: undefined }), config, (uri, variables) => read(uri, variables));
     },
   };
@@ -212,7 +221,7 @@ export function riMcpHandler(build: (server: RiMcpServer) => void | Promise<void
     const server = new McpServer(
       { name: options.name, version: options.version, ...(options.title ? { title: options.title } : {}) },
       {
-        capabilities: { tools: {}, ...(options.extensions ? { extensions: options.extensions, experimental: options.extensions } : {}) },
+        capabilities: { tools: NO_NOTICES, ...(options.extensions ? { extensions: options.extensions, experimental: options.extensions } : {}) },
         ...(options.instructions ? { instructions: options.instructions } : {}),
       },
     );

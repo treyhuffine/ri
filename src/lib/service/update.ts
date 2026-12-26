@@ -125,6 +125,8 @@ export function snapshotsInUse(record: Pick<UpdateRecord, 'phase' | 'checkpoint'
 /** One instance in the service owner. Every GUI/CLI action uses its private
  * control socket, so there is no second updater or independent DB migrator. */
 const DRAIN_RETRY_MS = 5 * 60_000;
+/** A `ri` command in another process, which stopping the server doesn't end. */
+class CommandRunning extends Error {}
 const NOT_WAITING = { automatic: undefined, now: undefined, heldUntil: undefined, waitingSince: undefined };
 
 export class UpdateCoordinator {
@@ -379,8 +381,9 @@ export class UpdateCoordinator {
     return 'clear';
   }
 
-  /** Close admission and wait for in-flight requests and, unless forced, for
-   * running work. Returns the exclusive activity lease, or the reasons to wait. */
+  /** Close admission, give requests in flight a moment and, unless forced, wait
+   * for running work. Returns the exclusive activity lease when everything let
+   * go of it, or the reasons to wait. */
   private async drain(gate: MaintenanceGate, waitFor: () => Promise<string[]>, force: boolean): Promise<{ lease?: () => void } | { reasons: string[] }> {
     writeMaintenance(gate);
     try { await this.backend.prepareIdle?.(); }
@@ -393,16 +396,17 @@ export class UpdateCoordinator {
     // is refused, document PATCH completions still get acknowledged.
     const started = Date.now();
     const deadline = started + this.timing.drain;
+    let current: string[] = [];
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, this.timing.poll));
-      const current = await check();
+      current = await check();
       if (current.length) { this.save({ reason: current.join(', ') }); continue; }
       if (Date.now() - started < this.timing.grace) continue;
       try { return { lease: exclusiveActivity() }; } catch { /* admitted request/CLI is still draining */ }
     }
-    // Running turns hold the lease until the server stops, and Update now is
-    // asking for exactly that, so it goes ahead without it.
-    return force ? {} : { reasons: ['Waiting for active requests, CLI commands or background work'] };
+    // Only work with a name is worth more waiting. Anything else has had its
+    // moment, as in a restart: a request left open never holds up an update.
+    return current.length ? { reasons: current } : {};
   }
 
   /** With the server gone, its turns have let go, and any `ri` command an agent
@@ -413,7 +417,7 @@ export class UpdateCoordinator {
       try { return exclusiveActivity(); } catch { await new Promise(resolve => setTimeout(resolve, this.timing.poll)); }
     }
     try { return exclusiveActivity(); }
-    catch { throw new Error('A command is still running against this Home. Try again when it finishes.'); }
+    catch { throw new CommandRunning('A command is still running against this Home. Try again when it finishes.'); }
   }
 
   async apply() {
@@ -537,12 +541,13 @@ export class UpdateCoordinator {
         clearMaintenance();
         access?.(); access = undefined;
         activity?.(); activity = undefined;
-        // The disk filled up after the check above. That's no fault of the release.
-        if (/^Not enough free disk space/.test(message(error))) {
+        // The disk filled up after the check above, or someone's `ri` command is
+        // still going. That's no fault of the release.
+        if (error instanceof CommandRunning || /^Not enough free disk space/.test(message(error))) {
           this.drainAfter = Date.now() + DRAIN_RETRY_MS;
           this.quietFrom = Date.now();
           // Update now was about the chats running when it was asked, and it has ended those.
-          this.save({ phase: 'waiting', force: false, reason: message(error), error: undefined, checkpoint: undefined, priorId: undefined });
+          this.save({ phase: 'waiting', force: false, reason: error instanceof CommandRunning ? 'a `ri` command to finish' : message(error), error: undefined, checkpoint: undefined, priorId: undefined });
         } else this.save({ phase: 'failed', approved: false, force: false, error: message(error), ...NOT_WAITING, rejected: this.record.release?.runtime.id });
         if (stopped) {
           try { await this.backend.restart(await this.target(prior.id)); stopped = false; }
