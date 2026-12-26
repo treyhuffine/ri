@@ -184,7 +184,7 @@ settings:
 packageExtensionsChecksum: sha256-lRXWi7chKKvxK6s1DJ2Szu1a6gfAqUF3Tj55J8mfQzk=
 
 patchedDependencies:
-  '@agentex/agent@0.0.62': ebed10f956169070d7907ee06da8d943958a57111e87163caf5f7808c8a25ce8
+  '@agentex/agent@0.0.63': a2b3771a4002dd06c185e4075401c61ff3a5f63dda3c95ad5613eabdd24b9ebf
   '@electron/osx-sign@1.3.3': 2cc4f7941ab4a08ff612fe02dc5609ccdd892e3400e5c36af1162843ae15e514
   tar@7.5.22: 259b49abf67419de16cf91698e156d2173d0683424325bd2de383f2331cddbab
 
@@ -193,8 +193,8 @@ importers:
   .:
     dependencies:
       '@agentex/agent':
-        specifier: ^0.0.62
-        version: 0.0.62(patch_hash=ebed10f956169070d7907ee06da8d943958a57111e87163caf5f7808c8a25ce8)(zod@3.25.76)
+        specifier: ^0.0.63
+        version: 0.0.63(patch_hash=a2b3771a4002dd06c185e4075401c61ff3a5f63dda3c95ad5613eabdd24b9ebf)(zod@3.25.76)
       '@agentex/github':
         specifier: ^0.0.3
         version: 0.0.3
@@ -731,9 +731,14 @@ packages:
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
 
-  '@agentex/agent@0.0.62':
-    resolution: {integrity: sha512-hqfdfaZWiMz1f8gmpZ7VetHUnMGiDWljU93NkrbNgFHfIN02S6q5pfP+3tfF5KpaRs5K2ae1FCM07ALCtBDGOw==}
+  '@agentex/agent@0.0.63':
+    resolution: {integrity: sha512-CiZeZNsmwXEwfxu2qvNch44L4/eIzRHtRFredOV/WyDnNR3y6UKibGxZ73gQnWoKA5BJths7aldLIcAMeL6oZg==}
     engines: {node: '>=20.19.0'}
+    peerDependencies:
+      '@anthropic-ai/claude-agent-sdk': '>=0.3.282 <1'
+    peerDependenciesMeta:
+      '@anthropic-ai/claude-agent-sdk':
+        optional: true
 
   '@agentex/github@0.0.3':
     resolution: {integrity: sha512-Ntgqv7lEF9hMlu4f338E6kI0qRJbD8Yfzm/YUQ7Q8/Qm/IsWAaKhUlyYKuR8eD0W9yUWDx0iG4LjTuEA/jAPRQ==}
@@ -9635,7 +9640,7 @@ snapshots:
     dependencies:
       zod: 3.25.76
 
-  '@agentex/agent@0.0.62(patch_hash=ebed10f956169070d7907ee06da8d943958a57111e87163caf5f7808c8a25ce8)(zod@3.25.76)':
+  '@agentex/agent@0.0.63(patch_hash=a2b3771a4002dd06c185e4075401c61ff3a5f63dda3c95ad5613eabdd24b9ebf)(zod@3.25.76)':
     dependencies:
       '@agentclientprotocol/sdk': 1.8.0(zod@3.25.76)
     transitivePeerDependencies:
