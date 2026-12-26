@@ -116,9 +116,9 @@ async function start() {
     response.once('finish', responseEnded);
     response.once('close', responseEnded);
     // A passive SSE subscriber does not keep an otherwise idle Home busy.
-    // Its producer's actual work has its own admission lease. An idle chat's
-    // harness stays connected and listening after its turn, so counting it
-    // would leave an update waiting on work that already finished.
+    // Its producer's actual work has its own admission lease. An outside app
+    // that is only connected listens again whenever its stream ends, so
+    // counting it could keep an update waiting for hours with nothing running.
     const writeHead = response.writeHead;
     response.writeHead = function (status: number, message?: string | http.OutgoingHttpHeaders | http.OutgoingHttpHeader[], headers?: http.OutgoingHttpHeaders | http.OutgoingHttpHeader[]) {
       const result = Reflect.apply(writeHead, this, [status, message, headers]) as ReturnType<typeof writeHead>;
