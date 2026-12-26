@@ -475,6 +475,7 @@ describe('Codex, one turn after another', () => {
   it('waits out a usage limit that stops it, then goes on with the goal', async () => {
     const seen: string[] = [];
     const resetsAt = Math.round(Date.now() / 1000) + 3_600;
+    fake.goalGapMs = 50;
     fake.onTurn(async (turn) => {
       seen.push(turn.message);
       await pause(20);
