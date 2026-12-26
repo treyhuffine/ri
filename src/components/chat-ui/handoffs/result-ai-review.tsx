@@ -103,7 +103,7 @@ function ReviewDetails({ review: snapshot }: { review: AiReviewDetail }) {
     <div className="space-y-3 border-t pt-3">
       {!!details.error && <p role="alert" className="text-destructive">{apiErrorText(details.error)}</p>}
       {details.data?.run?.errorMessage && <p className="whitespace-pre-wrap break-words text-destructive">{details.data.run.errorMessage}</p>}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-muted-foreground">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-muted-foreground">
         <dt>Requested reviewer</dt><dd className="break-words">{review.selection.harness ?? 'Unknown'} · {review.selection.model ?? 'Unknown'} · effort {review.selection.effort ?? 'Unknown'}{review.selection.ultracode ? ' · Ultracode' : ''}{review.selection.variant ? ` · ${review.selection.variant}` : ''}</dd>
         <dt>Observed reviewer</dt><dd className="break-words">{review.provenance.observedHarness ?? 'Unknown'} · {review.provenance.observedModel ?? 'Unknown'} · effort {review.provenance.observedEffort ?? 'Unknown'}</dd>
         <dt>Method</dt><dd>{review.provenance.method.replaceAll('_', ' ')}</dd>

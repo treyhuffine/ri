@@ -243,6 +243,8 @@ html[data-ri-desktop='darwin'] [data-slot='sheet-content']:is([data-side='left']
   }
   body {
     @apply bg-background text-foreground;
+    /* A path or a web address wraps before it runs past its box. */
+    overflow-wrap: break-word;
   }
   button,
   [role="button"] {
@@ -289,6 +291,66 @@ html:has([data-slot='home-shell']) body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--muted-foreground);
+}
+
+/* ============================================
+   What people read: a chat, or a note or task body (docs/sideways-scrolling.md)
+   ============================================ */
+
+/* The box that scrolls one. It moves down and never sideways. `overflow-y: auto`
+   alone lets it do both, since CSS then reads the other axis as auto too. */
+@utility scrolls-down {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* In a row, what gives up its width before anything beside it does. The number
+   is that large because a neighbor short by any fraction of a pixel gets an
+   ellipsis, and a smaller one leaves it a share: "Edit" becomes "E…". */
+@utility gives-way {
+  min-width: 0;
+  flex-shrink: 99999;
+}
+
+/* Beside text that wraps, an icon keeps its size. */
+:where([role='log']) .lucide {
+  flex-shrink: 0;
+}
+
+/* Text wraps wherever it must, a path or a web address included. `anywhere`
+   rather than `break-word`, which leaves a flex or grid item as wide as its
+   longest word. The editor's second class outranks Tiptap's own stylesheet,
+   which it adds to the page itself and which says `break-word`. */
+.chat-markdown,
+.rich-editor-body.ProseMirror {
+  overflow-wrap: anywhere;
+}
+
+/* What can't wrap without losing its shape scrolls inside itself, as code does.
+   A table's columns keep whole words, or they'd fold up a letter at a time. */
+.chat-markdown table {
+  overflow-wrap: break-word;
+}
+/* A file named in inline code is a button inside the code's own padding. */
+.chat-markdown [data-streamdown="inline-code"] > .ri-inline-action {
+  max-width: calc(100% - 0.75rem);
+}
+.chat-markdown .katex {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: middle;
+}
+.chat-markdown .katex-display {
+  display: block;
+  margin: 0.75em 0;
+  text-align: center;
+}
+/* KaTeX writes each formula twice, as MathML and as HTML that means nothing
+   without its stylesheet and fonts. The browser draws the MathML. */
+.chat-markdown .katex-html {
+  display: none;
 }
 
 /* ============================================

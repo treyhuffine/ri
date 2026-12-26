@@ -28,5 +28,5 @@ export function useMySignIn(eventId: string | null, size?: ButtonSize): React.Re
     },
   }));
   if (!eventId || !data?.site) return null;
-  return <Button variant="primary" size={size} className="min-w-0" disabled={lend.isPending || lend.isSuccess} onClick={() => lend.mutate({ eventId, site: data.site! })}><span className="truncate">Use my {data.site} sign-in</span></Button>;
+  return <Button variant="primary" size={size} className="min-w-0 shrink" disabled={lend.isPending || lend.isSuccess} onClick={() => lend.mutate({ eventId, site: data.site! })}><span className="truncate">Use my {data.site} sign-in</span></Button>;
 }

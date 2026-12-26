@@ -332,7 +332,7 @@ export function TaskSlideout({ taskId, onClose, onCloseAll, hasHistory }: TaskSl
             ) : (
               <div className="flex-1 flex overflow-hidden relative">
                 {/* Main content */}
-                <div className="flex-1 overflow-y-auto min-w-0 relative">
+                <div className="flex-1 scrolls-down min-w-0 relative">
                   {task && team ? (
                     <TeamTaskDocument
                       task={task}

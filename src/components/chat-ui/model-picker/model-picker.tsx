@@ -312,7 +312,7 @@ function SpeedControl({ speed, locked, label, size }: Pick<ModelPickerProps, 'sp
   if (!speed || speed.options.length < 2) return null;
   const control = <SegmentedControl mode="choice" selection="pressed" ariaLabel="Speed" size={size} value={speed.value} onChange={speed.onChange}
     options={speed.options.map(option => ({ value: option.id, label: option.label, disabled: option.disabled || Boolean(locked), hint: option.disabled ? option.hint : locked }))} />;
-  return label ? <div className="flex min-h-12 items-center gap-3 px-3 text-[15px]"><span className="flex-1">Speed</span>{control}</div> : control;
+  return label ? <div className="flex min-h-12 items-center gap-3 px-3 text-[15px]"><span className="grow shrink-0">Speed</span>{control}</div> : control;
 }
 
 /** Effort and Ultracode for the picked model, or what a new chat would start with. */

@@ -233,7 +233,7 @@ export function ExecutionChatColumn({
   return (
     <AppCompanion chatId={session.id}>
     <ChatDropZone
-      className="flex flex-1 min-h-0 flex-col"
+      className="flex flex-1 min-h-0 flex-col wrap-anywhere"
       onFiles={(files) => {
         for (const f of files) void composerRef.current?.uploadFile(f);
         composerRef.current?.focus({ end: true });

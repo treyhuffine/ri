@@ -162,7 +162,7 @@ Add/Close actions stay outside the tablist.
 | `ChoiceRow` | 8px descriptive option, title/description associations, leading/trailing content, rich children, selection, density and touch minimum |
 | `ChoiceGroup`, `ChoiceIndicator` | Installed radio/form keyboard and a decorative selection mark |
 | `Callout` | 14px semantic content frame with info/warning/error/success tone |
-| `StatusBadge` | Capsule fact with neutral or semantic tone and optional code type. `size="count"` for counts, `asChild` to draw a list item |
+| `StatusBadge` | Capsule fact with neutral or semantic tone and optional code type. One line, except in a chat or a body, where it wraps (`docs/sideways-scrolling.md`). `size="count"` for counts, `asChild` to draw a list item |
 | `Meta`, `MetaItem` | Wrapping facts, dot separators and semantic ink |
 
 Content type is 13px. Description and metadata are 12px, badges 11px. Choice

@@ -115,7 +115,7 @@ function ReplacedHandoff({ result }: { result: WorkResultRecord }) {
 function Provenance({ result }: { result: WorkResultRecord }) {
   const author = useSavedWorkAuthor();
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-muted-foreground">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-muted-foreground">
       <dt>Saved</dt><dd>{new Date(result.createdAt).toLocaleString()} by {author(result)}</dd>
       <dt>Chat</dt><dd>{result.sourceChatSessionId ? <SourceChatLink chatId={result.sourceChatSessionId} /> : 'Unavailable or removed'}</dd>
       <dt>Commit</dt><dd className="break-all">{result.codeRevision?.commitSha ?? 'Unknown'}{result.codeRevision ? ` (${result.codeRevision.workingTreeState})` : ''}</dd>

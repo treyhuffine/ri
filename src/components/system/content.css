@@ -2,7 +2,9 @@
   .ri-choice-row, .ri-menu-action { display: inline-flex; align-items: center; flex-shrink: 0; }
   .ri-choice-row--container { display: block; }
   .ri-inline-action { display: inline-block; white-space: inherit; }
-  .ri-status-badge { width: fit-content; }
+  .ri-status-badge { width: fit-content; max-width: 100%; }
+  /* Less the 2px a chip keeps clear of the words on each side. */
+  .ri-inline-action--chip { max-width: calc(100% - 4px); }
 }
 /* Shared content drawing. Layout stays in the call site, never in compatibility selectors. */
 .ri-card {
@@ -70,6 +72,9 @@
   vertical-align: middle;
 }
 .ri-status-badge:not([class*='ri-tone--']) { --control-ink: var(--t3); --control-fill: var(--track); }
+/* In a chat a badge can hold anything an agent wrote, so it wraps before it
+   runs past the edge (docs/sideways-scrolling.md). */
+[role='log'] .ri-status-badge { white-space: normal; }
 .ri-status-badge--plain { background-color: transparent; padding: 0; }
 .ri-status-badge--solid { background-color: var(--control-ink, var(--t1)); color: var(--pane); }
 .ri-status-badge--count { min-width: 18px; min-height: 16px; padding: 1px 5px; font-variant-numeric: tabular-nums; }

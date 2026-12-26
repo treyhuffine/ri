@@ -1,15 +1,24 @@
 'use client';
 import { MetaItem } from '@/components/system/meta';
 
+import { Button } from '@/components/system/button';
 import { TextArea } from '@/components/system/text-area';
 
 import { useEffect, useRef, type ComponentProps, type ReactNode } from 'react';
+import { ChevronLeft } from 'lucide-react';
 import { TaskDateField } from './task-date-field';
 import { RichEditor } from '@/components/editor/rich-editor';
 import { AreaSelect } from '@/components/shared/area-select';
 import { LifecycleStatusControl } from './lifecycle-status-control';
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea';
 import type { TaskRecord } from '@/db/types';
+
+/** The task a subtask belongs to, above its title. */
+export function ParentTaskButton({ title, onOpen }: { title: string; onOpen: () => void }) {
+  return <Button onClick={onOpen} variant="ghost" size="sm" className="mt-1 flex max-w-full items-center gap-1">
+    <ChevronLeft size={12} /><span className="max-w-[300px] truncate leading-normal">{title}</span>
+  </Button>;
+}
 
 /** Common task document. Audiences and private planning are contextual slots. */
 export function TaskDocument({ task, onTitleChange, onAreaChange, onDeadlineChange, properties, afterProperties, breadcrumb, notice, footer, bodyEditor, bodyKey, areaControl, bodyContent }: {
@@ -79,7 +88,7 @@ export function TaskDocument({ task, onTitleChange, onAreaChange, onDeadlineChan
         <p className="mt-1 text-[10px] text-muted-foreground/50">Created {new Date(task.createdAt).toLocaleDateString()}{task.updatedAt !== task.createdAt && <> · Edited {new Date(task.updatedAt).toLocaleDateString()}</>}{task.completedAt && <> · Completed {new Date(task.completedAt).toLocaleDateString()}</>}</p>
       </div>
       <div className="px-4 pb-2 pt-4 md:px-12">
-        <div data-slot="properties" className="grid grid-cols-[auto_1fr] items-center gap-x-6 gap-y-2 border-b border-border pb-4 text-xs">
+        <div data-slot="properties" className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-6 gap-y-2 border-b border-border pb-4 text-xs">
           <span className="font-medium text-muted-foreground">Status</span>
           <LifecycleStatusControl taskId={task.id} status={task.status} className="-ml-1.5" />
           <span className="font-medium text-muted-foreground">Deadline</span>

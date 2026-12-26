@@ -120,7 +120,7 @@ export function MainChatIntroPanel({
   footer?: ReactNode;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div className="flex min-h-0 flex-1 flex-col scrolls-down wrap-break-word">
       <div className="mx-auto my-auto w-full max-w-md px-6 py-8">
         <h2 className="text-[15px] font-semibold text-foreground">{intro.title}</h2>
         <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">{intro.description}</p>

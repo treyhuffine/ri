@@ -380,7 +380,7 @@ export function MessageQueueStrip({
                 Paused. Send one now, and the rest follow.
               </p>
             )}
-            <div className="@container/queue min-h-0 flex-1 overflow-y-auto pt-1">
+            <div className="@container/queue min-h-0 flex-1 scrolls-down pt-1">
               <ol className="divide-y divide-border">
                 {items.map((item) => item.kind === 'message' ? messageRow(item.message) : scheduleRow(item.schedule))}
               </ol>
