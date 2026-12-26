@@ -16,6 +16,7 @@ import { PERMISSION_MODES } from '@/lib/permissions/modes';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import type { OnboardingRecord } from '@/lib/onboarding/progress';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
+import type { ChatGoal } from '@/lib/goals/goal';
 import type { ChatLimitState } from '@/lib/sessions/chat-limit-state';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExplicitHarnessSelection } from '@/lib/harness/options';
@@ -1121,6 +1122,7 @@ export const WORKER_COMMAND_KINDS = [
   'recycle',
   'interrupt',
   'stop_task',
+  'clear_goal',
   'generate_title',
   'set_title',
   'stop',
@@ -2444,6 +2446,9 @@ export const chatSessions = sqliteTable(
     // until set, cleared when a new message reaches the chat. It never
     // changes whether the chat is read.
     turnStatus: text({ mode: 'json' }).$type<ChatTurnStatus>(),
+    // What the agent keeps working toward, set with `/goal` (docs/goals.md),
+    // as its harness last reported it. Null when there is none.
+    goal: text({ mode: 'json' }).$type<ChatGoal>(),
     // The plan event (chat_events.id) that was the agent's checklist when its
     // work last finished. Progress shows nothing for it, and for a list that
     // lasts the session leaves its steps behind (lib/executions/plan.ts, visiblePlan).

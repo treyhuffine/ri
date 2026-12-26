@@ -79,6 +79,9 @@ function makeParams(id: string = SESSION_ID) {
   return { params: Promise.resolve({ id }) };
 }
 
+/** What discovery found, without the commands Ri adds itself (`/goal`). */
+const found = (body: { commands: SkillCommandDescriptor[] }) => body.commands.filter((command) => command.source !== 'app');
+
 beforeEach(() => {
   discoverSkillCommands.mockReset();
   reconcileSkillCommands.mockReset();
@@ -98,10 +101,10 @@ beforeEach(() => {
 });
 
 describe('GET /api/sessions/[id]/slash-commands', () => {
-  it('does not discover host skills for a chat on another device', async () => {
+  it('does not discover host skills for a chat on another device, where Ri’s own commands still work', async () => {
     chatPlacement.mockReturnValue({ isHome: false });
     const body = await (await GET(makeRequest(), makeParams())).json();
-    expect(body.commands).toEqual([]);
+    expect(body.commands.map((c: SkillCommandDescriptor) => c.name)).toEqual(['goal']);
     expect(discoverSkillCommands).not.toHaveBeenCalled();
     expect(resolveCwd).not.toHaveBeenCalled();
   });
@@ -138,8 +141,7 @@ describe('GET /api/sessions/[id]/slash-commands', () => {
     const res = await GET(makeRequest(), makeParams());
 
     const body = await res.json();
-    expect(body.commands).toHaveLength(1);
-    expect(body.commands[0].name).toBe('visible');
+    expect(found(body).map((command) => command.name)).toEqual(['visible']);
   });
 
   it('filters out commands with available: false', async () => {
@@ -150,8 +152,7 @@ describe('GET /api/sessions/[id]/slash-commands', () => {
     const res = await GET(makeRequest(), makeParams());
 
     const body = await res.json();
-    expect(body.commands).toHaveLength(1);
-    expect(body.commands[0].name).toBe('visible');
+    expect(found(body).map((command) => command.name)).toEqual(['visible']);
   });
 
   it('passes diagnostics through unchanged', async () => {
@@ -227,7 +228,7 @@ describe('GET /api/sessions/[id]/slash-commands', () => {
 
     const body = await (await GET(makeRequest(), makeParams())).json();
 
-    expect(body.commands).toHaveLength(1);
+    expect(found(body)).toHaveLength(1);
   });
 
   it('joins the decayed usage score onto each descriptor', async () => {
@@ -254,6 +255,6 @@ describe('GET /api/sessions/[id]/slash-commands', () => {
 
     const body = await (await GET(makeRequest(), makeParams())).json();
 
-    expect(body.commands[0].frecency).toBe(2);
+    expect(found(body)[0]).toMatchObject({ frecency: 2 });
   });
 });

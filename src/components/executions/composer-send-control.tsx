@@ -133,7 +133,8 @@ export function ComposerSendControl({
     <Tip label={state === 'waiting' ? 'Queue for the reset' : 'Queue'} shortcut={touch ? undefined : HOTKEYS.queueMessage.label}>
       <Button
         type="button"
-        onClick={() => onSend('queue')}
+        // As Enter does. Only the menu's Queue has a command wait that Ri does itself (`doneByRi`).
+        onClick={() => onSend('auto')}
         disabled={!canSend}
         aria-label="Queue message"
         variant="primary"

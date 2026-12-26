@@ -19,6 +19,10 @@ import { deviceSupportsCapability, isDeviceConnected, wakeDevice } from '@/lib/w
 import type { SendPayload } from '@/lib/workers/protocol';
 import { listForSession } from './live-state';
 
+/** A device whose Ri can be given a goal (docs/goals.md). */
+export const GOALS_CAPABILITY = 'goals.v1';
+export const GOALS_NEED_UPDATE = 'Update Ri on the connected device before giving a chat there a goal.';
+
 const SYSTEM: WorkerCommandActor = { source: 'system' };
 
 export function remoteRunnerFor(deviceId: string): ExecutionRunner {
@@ -58,6 +62,9 @@ export function remoteRunnerFor(deviceId: string): ExecutionRunner {
       if (selectedCount > 0 && isDeviceConnected(deviceId) && !deviceSupportsCapability(deviceId, 'skills.selection.v1')) {
         throw new ExecutorError('unsupported', 'Update Ri on the connected device before using selected skills.');
       }
+      if (req.goal && isDeviceConnected(deviceId) && !deviceSupportsCapability(deviceId, GOALS_CAPABILITY)) {
+        throw new ExecutorError('unsupported', GOALS_NEED_UPDATE);
+      }
       const payload: SendPayload = {
         spec: req.spec,
         message: req.message,
@@ -65,6 +72,7 @@ export function remoteRunnerFor(deviceId: string): ExecutionRunner {
         turnId: req.turnId,
         runId: req.runId,
         attachments: req.files ?? [],
+        goal: req.goal, goalStatus: req.goalStatus,
         coordinationAdmission: req.coordinationAdmission, coordinationDeliveryIds: req.coordinationDeliveryIds, sourceEventId: req.sourceEventId,
       };
       const command = queue(req.chatSessionId, 'send', payload, { actor: req.actor, sourceEventId: req.sourceEventId });
@@ -76,6 +84,11 @@ export function remoteRunnerFor(deviceId: string): ExecutionRunner {
     async stopTask(chatSessionId, taskId, actor) {
       queue(chatSessionId, 'stop_task', { taskId }, { actor });
       return { stopped: false, queued: true };
+    },
+    async clearGoal(chatSessionId, actor) {
+      // An older one never had the goal, and would refuse the command.
+      if (isDeviceConnected(deviceId) && !deviceSupportsCapability(deviceId, GOALS_CAPABILITY)) return;
+      queue(chatSessionId, 'clear_goal', null, { actor });
     },
     async stop(chatSessionId, actor) {
       queue(chatSessionId, 'stop', null, { actor });

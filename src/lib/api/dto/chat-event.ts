@@ -36,6 +36,7 @@ import { decodeBackgroundTaskEvent } from '@/lib/executor/background-task-event'
 import { decodePlan, isPlanRow } from '@/lib/executions/plan';
 import { MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT, browserHandedBackView, browserRequestView } from '@/lib/browser/request-events';
+import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
 import { isChatRateLimitFailure } from '@/lib/harness/rate-limit-failure';
 import { scheduleOrigin } from '@/lib/sessions/schedule-message';
 import { decodeChatMessageReceipt } from '@/lib/sessions/chat-message';
@@ -93,6 +94,7 @@ export function toChatEventDTO(row: ChatEventRecord): ChatEventDTO {
       : row.source === 'system' && row.content === MCP_FORM_RESPONSE_EVENT && raw ? { app: str(raw.app), outcome: str(raw.outcome), reason: str(raw.reason) }
       : row.source === 'system' && row.content === BROWSER_REQUEST_EVENT ? browserRequestView(raw)
       : row.source === 'system' && row.content === BROWSER_HANDED_BACK_EVENT ? browserHandedBackView(raw)
+      : row.source === 'system' && row.content === GOAL_NOTE_EVENT ? { text: str(raw?.text) }
       : null,
     rawSubtype: str(raw?.subtype),
     rawModel: str(raw?.model),

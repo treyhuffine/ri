@@ -22,8 +22,9 @@ The placeholder names ⌘↩ while the chat works, since Enter's new meaning is
 the one the person would otherwise have to discover. On a touch device Enter
 adds a line and the button queues. Send now is on the queued row.
 
-In Persistent, Enter sends too. That turn may stay open for hours, so only
-Queue in the menu waits for its end (docs/persistent-mode.md).
+In Persistent, and while the agent works toward a goal, Enter sends too. That
+work may go on for hours, so only Queue in the menu waits for its end
+(docs/persistent-mode.md, docs/goals.md).
 
 **Send now** means "the agent gets this now":
 
@@ -53,6 +54,10 @@ turn that finished normally.**
   finishes normally. So it's one per turn, and a message refused before it
   ever ran (and the quiet moment its refusal makes) never pulls the rest
   after it.
+- A goal that's paused or stops short holds the queue too, even when Codex had
+  started the turn itself. A message queued before the agent asked something
+  isn't its answer (docs/goals.md). It keeps waiting through turns the person
+  didn't start, such as a schedule's or a message sent at its time.
 - A message queued after the chat already went quiet from a finished turn
   goes at once. That's the race where the client still showed "working".
 - After a restart nothing is known about the last turn (the turn under way
@@ -77,7 +82,7 @@ A queued message can also wait for a time (`queued_messages.send_at`): the
 person's Send later, or the Continue Ri queues when a usage limit stops a
 turn. Once its time comes it goes as soon as the chat is quiet, ahead of the
 plain queue and even while the queue is held, because its time was chosen. A
-chat working in Persistent takes it into the turn at its time.
+chat working in Persistent or toward a goal takes it into the turn at its time.
 After it, the plain queue follows its usual rule. The scheduler's tick
 drains chats with one due. The whole design, the limit wait included, is in
 `docs/send-later.md`.

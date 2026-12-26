@@ -60,6 +60,7 @@ import type { ArtifactCursor, ArtifactMessage } from '@/lib/sessions/artifact-me
 import { activityReasonForEventSource, isActivity, shouldThrottledBump, type ActivityReason } from '@/lib/sessions/activity';
 import type { ReferencePage, ReferenceRow, ReferenceSection } from '@/lib/sessions/contracts';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
+import type { ChatGoal } from '@/lib/goals/goal';
 import { generateToken, hashToken, teamAdmissionToken, type GeneratedToken } from '@/lib/auth/tokens';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
 import { assertSupportedPermissionMode, conservativePlanReturn } from '@/lib/executor/permission-map';
@@ -10592,6 +10593,18 @@ export function setChatTurnStatus(id: string, status: ChatTurnStatus): ChatSessi
 export function clearChatTurnStatus(id: string): void {
   getDb().update(chatSessions).set({ turnStatus: null })
     .where(and(eq(chatSessions.id, id), isNotNull(chatSessions.turnStatus))).run();
+}
+
+/** The chat's goal (docs/goals.md), as its harness last reported it. */
+export function setChatGoal(id: string, goal: ChatGoal | null): void {
+  getDb().update(chatSessions).set({ goal }).where(eq(chatSessions.id, id)).run();
+}
+
+/** When the newest event before `at` landed in a chat: the end of whatever it did last. */
+export function lastChatEventBefore(sessionId: string, at: string): string | null {
+  return getDb().select({ at: chatEvents.createdAt }).from(chatEvents)
+    .where(and(eq(chatEvents.sessionId, sessionId), lt(chatEvents.createdAt, at)))
+    .orderBy(desc(chatEvents.createdAt)).limit(1).get()?.at ?? null;
 }
 
 /** Sample the answer with the running flag, so the end of a turn is one UI update. */

@@ -68,6 +68,11 @@ export function activeSendCount(chatSessionId: string): number {
   return local.activeSendCount(chatSessionId);
 }
 
+/** A turn under way, here or on a connected device, apart from a message only being prepared. */
+export function turnUnderWay(chatSessionId: string): boolean {
+  return local.turnUnderWay(chatSessionId) || remoteChat(chatSessionId)?.running === true;
+}
+
 export function getPending(requestId: string): PendingInput | null {
   return localPending.getPending(requestId) ?? findRemotePending(requestId);
 }

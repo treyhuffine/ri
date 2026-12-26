@@ -74,8 +74,8 @@ function runTerminal(runId: string): { notification: BuiltNotification | null; t
         userId: execution.userId,
         dedupeKey: `execution.finished:${runId}`,
         title: turnPingTitle(ping, execution.label ?? 'Execution'),
-        ...(ping === 'needs_you' && decision?.status
-          ? needsYouText(decision.status, run.chatSessionId ? turnReplyText(run.chatSessionId) : null)
+        ...(ping === 'needs_you' && decision?.line
+          ? needsYouText(decision.line, run.chatSessionId ? turnReplyText(run.chatSessionId) : null)
           : runText(run, ok ? 'Execution completed.' : 'Execution failed.')),
         // Deep-link opens the chat where the transcript lives. The home route is
         // the only surface that renders a session (`?session=<chatSessionId>`);
@@ -128,7 +128,7 @@ function agentMessageNotification(run: RunRecord, note: NonNullable<ReturnType<t
  */
 function decideOrPing(chat: ChatSessionRecord, run: RunRecord, ok: boolean): TurnEndDecision | null {
   try {
-    return decideTurnEnd(chat, { failed: !ok, starter: runStarter(run), startedAt: run.startedAt ?? run.createdAt });
+    return decideTurnEnd(chat, { failed: !ok, starter: runStarter(run), startedAt: run.startedAt ?? run.createdAt, onHomeClock: true });
   } catch (error) {
     console.warn(`[notify] could not tell how ${chat.id}'s turn ended, so it pings:`, error);
     return null;

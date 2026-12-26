@@ -25,7 +25,9 @@ import type { StreamEvent, UserInputResponse } from '@agentex/agent';
 import {
   chatPlacement,
   type ChatPlacement,
+  getChatSession,
   getChatSessionWithExecution,
+  setChatGoal,
   getDevice,
   getSendForEvent,
   getWorkerKeyId,
@@ -82,6 +84,10 @@ import { workResultOperationMetadata } from '@/lib/db/queries';
 import { isRunning, hasBackgroundTasks } from './live-state';
 import { activeSendCount } from './live-state';
 import { runnerFor } from './placement';
+import { GOALS_CAPABILITY, GOALS_NEED_UPDATE } from './remote-runner';
+import { displaySkillReferences } from '@/lib/agent-skills/parse-invocation';
+import { GOAL_MAX_CHARS, GOAL_TOO_LONG } from '@/lib/goals/goal';
+import { publishSessionChanged } from '@/lib/realtime/bus';
 import { buildSessionSpec } from './session-spec';
 import { harnessCapabilitiesOn, workingFolderOn } from './devices';
 import { cantRunAgentThere } from '@/lib/setups/run-on';
@@ -227,6 +233,8 @@ export {
  * finishes it. Manual sends create their own run.
  */
 export interface DispatchOptions {
+  /** Set this goal and start on it with the message (docs/goals.md). Its file markers are placed like the message's. */
+  goal?: { objective: string } | null;
   /** Selected names from the person's input, before attachments and references expand. */
   selectedSkillNames?: string[];
   /** Set by `dispatch`: lets go of its activity lease early. */
@@ -858,6 +866,7 @@ async function sendAdmitted(
   let queued: string | null = null;
   try {
     const runner = runnerFor(chatSessionId);
+    const goal = options.goal ? goalToSend(options.goal.objective, remote ? null : attachments) : null;
     const request: SendRequest = {
       chatSessionId,
       message: policy.personalContext
@@ -884,6 +893,8 @@ async function sendAdmitted(
       runId,
       spec,
       sourceEventId: options.sourceEventId ?? null,
+      goal,
+      goalStatus: getChatSession(chatSessionId)?.goal?.status ?? null,
       selectedSkillNames: options.selectedSkillNames,
       coordinationDeliveryIds: options.coordinationDeliveryIds,
       coordinationAdmission: !!agentMessageAdmission(options.sourceEventId) || !!options.coordinationDeliveryIds?.length,
@@ -924,6 +935,40 @@ async function sendAdmitted(
     throw err;
   }
   return queued ? { turn, outcome: 'queued', commandId: queued } : { turn, outcome: 'sent' };
+}
+
+/**
+ * The goal as the harness takes it: words only, since it's kept and read back
+ * on its own, and no longer than either harness allows once the files and
+ * references in it are written out.
+ */
+function goalToSend(objective: string, attachments: Attachment[] | null): { objective: string } {
+  const text = displaySkillReferences(attachments ? placeFilesAtHome(objective, attachments) : objective).trim();
+  if (text.length > GOAL_MAX_CHARS) throw new ExecutorError('invalid_state', GOAL_TOO_LONG);
+  return { objective: text };
+}
+
+/**
+ * Take the chat's goal away: at once on every screen, then from its harness,
+ * which may be closed or on a device that's away (`matchReopenedGoal`). The
+ * turn under way finishes, and no other follows it. If a usage limit had
+ * stopped the work, Ri's Continue goes too: it was there to go on with the
+ * goal. Only Codex says a limit stopped the goal itself. On Claude Code the
+ * goal is still on.
+ */
+export async function clearGoal(chatSessionId: string, actor?: WorkerCommandActor): Promise<void> {
+  const goal = getChatSession(chatSessionId)?.goal;
+  if (!goal || goal.status === 'cleared') return;
+  // Met, the harness has let go of it already.
+  setChatGoal(chatSessionId, goal.status === 'met' ? null : { ...goal, status: 'cleared' });
+  publishSessionChanged(chatSessionId);
+  (await import('@/lib/notifications/turn-pings')).noteGoalCleared(chatSessionId);
+  if (goal.status === 'active' || goal.blockedReason === 'usage_limit') (await import('@/lib/sessions/chat-limit')).dropLimitContinue(chatSessionId);
+  if (goal.status !== 'met') await runnerFor(chatSessionId).clearGoal(chatSessionId, actor);
+  // The agent's last turn ended with only this goal still to meet, so its checklist is done with too.
+  if (goal.status === 'blocked' && goal.blockedReason !== 'usage_limit' && !isRunning(chatSessionId)) {
+    (await import('@/lib/sessions/plan-close')).closePlanIfWorkFinished(chatSessionId);
+  }
 }
 
 /**
@@ -1212,8 +1257,8 @@ export async function queuedSendRefusal(command: Pick<WorkerCommandRecord, 'kind
 
 /**
  * Recheck sends about to leave for a device (`queuedSendRefusal`). One whose
- * app context is no longer allowed or whose selected skills the worker cannot
- * resolve is withdrawn. Its run and turn finish, and its chat says why the
+ * app context is no longer allowed, or whose selected skills or goal the
+ * worker is too old for, is withdrawn. Its run and turn finish, and its chat says why the
  * message was not delivered, as a final refusal.
  * Returns the sends it withdrew.
  */
@@ -1224,6 +1269,8 @@ export async function recheckQueuedSends(commands: readonly WorkerCommandRecord[
     const selectedCount = payload?.selectedSkillNames?.length ?? parseSkillReferences(payload?.message ?? '').length;
     const reason = command.kind === 'send' && selectedCount > 0 && !capabilities.includes('skills.selection.v1')
       ? "This message wasn't sent. Update Ri on the connected device before using selected skills."
+      : command.kind === 'send' && payload?.goal && !capabilities.includes(GOALS_CAPABILITY)
+      ? `This message wasn't sent. ${GOALS_NEED_UPDATE}`
       : await queuedSendRefusal(command);
     if (!reason) continue;
     const done = (await import('@/lib/workers/undelivered')).withdrawQueuedSend(command.id, reason);

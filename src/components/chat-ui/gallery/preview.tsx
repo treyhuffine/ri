@@ -59,6 +59,10 @@ import { GALLERY_LIMIT_EVENT_ID } from './runtime';
 import { StartedChatsList } from '@/components/chat-ui/coordination/started-chats-list';
 import type { StartedChatRow } from '@/lib/db/coordination-queries';
 import { limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from '@/components/executions/composer-send-route';
+import { WaitingState } from '@/components/executions/waiting-state';
+import { GoalStrip } from '@/components/chat-ui/goal/goal-strip';
+import { MobileStatusShelf } from '@/components/chat-ui/mobile-status-shelf';
+import { editGoalMessage, goalActiveMs, type ChatGoal } from '@/lib/goals/goal';
 import { MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { AgentResponse } from '@/components/chat-ui/messages/agent-response';
@@ -564,9 +568,51 @@ function WorkingQueueExample() {
   </div>;
 }
 
-/** A Persistent turn (docs/persistent-mode.md): a message goes straight in. */
+/** A chat's goal (docs/goals.md) in each state it can be in. The buttons change only this page. */
+function GoalExample() {
+  const editor = useRef<ChatInputEditorHandle | null>(null);
+  const state = config.state;
+  const [status, setStatus] = useState('This example saves nothing.');
+  const [goal, setGoal] = useState<ChatGoal | null>(() => {
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    const base: ChatGoal = {
+      objective: 'Every page of the garden planner loads in under a second on a phone, with the slow ones listed and fixed.', typed: null,
+      status: 'active', reason: null, blockedReason: null, startedAt: at(74), statusAt: at(74), activeMs: 0,
+    };
+    if (state === 'paused') return { ...base, status: 'paused', statusAt: at(5), activeMs: 69 * 60_000 };
+    if (state === 'needs-you') return { ...base, status: 'blocked', blockedReason: 'needs_input', reason: 'The photo pages need a paid image service. Which one should it use?', statusAt: at(5), activeMs: 69 * 60_000 };
+    if (state === 'met') return { ...base, status: 'met', reason: 'All 14 pages load in 0.4 to 0.9 seconds.', statusAt: at(5), activeMs: 69 * 60_000 };
+    return { ...base, reason: 'Two of the 14 pages still take over a second.' };
+  });
+  const change = (next: Partial<ChatGoal>, said: string) => {
+    setGoal(current => current && { ...current, reason: null, blockedReason: null, ...next, statusAt: new Date().toISOString(), activeMs: goalActiveMs(current) });
+    setStatus(said);
+  };
+  const phone = state === 'phone';
+  const strip = <GoalStrip
+    goal={goal}
+    working={goal?.status === 'active'}
+    presentation={phone ? 'pill' : 'strip'}
+    onPause={() => change({ status: 'paused' }, 'Paused in the example.')}
+    onResume={() => change({ status: 'active' }, 'Resumed in the example. No agent got it.')}
+    onEdit={() => { if (goal) editor.current?.restore({ doc: textToDocJSON(editGoalMessage(goal)) }); setStatus('Back in the message box.'); }}
+    onClear={() => { setGoal(null); setStatus('Cleared in the example.'); }}
+  />;
+  return <div className="pt-24">
+    {phone ? <MobileStatusShelf>{strip}</MobileStatusShelf> : strip}
+    {state === 'queue' && <MessageQueueStrip messages={[{ id: 'gallery-goal-queued', content: 'Then write up what changed', attachments: [] }]} working sendNowStopsTurn={false}
+      onSendNow={() => setStatus('Sent now in the example. No agent got it.')} onEdit={() => {}} onDelete={() => {}} />}
+    <ChatComposer status={status}>
+      <ChatInputEditor ref={editor} ariaLabel="Example message" attachmentsEnabled={false}
+        placeholder={goal?.status === 'active' ? PERSISTENT_PLACEHOLDER : 'Ask for anything. @ to mention, / for skills'} />
+    </ChatComposer>
+  </div>;
+}
+
+/** A Persistent turn (docs/persistent-mode.md): it waits until a time, and a message goes straight in. */
 function PersistentExample() {
   const editor = useRef<ChatInputEditorHandle | null>(null);
+  const [until] = useState(() => new Date(Date.now() + 30 * 60_000).toISOString());
   const [messages, setMessages] = useState<QueueStripMessage[]>([]);
   const [status, setStatus] = useState('This example saves nothing.');
   const [hasText, setHasText] = useState(false);
@@ -575,6 +621,9 @@ function PersistentExample() {
     setStatus(said);
   };
   return <div className="pt-24">
+    <div className="mx-auto max-w-3xl px-5 pb-4">
+      <WaitingState until={until}>{null}</WaitingState>
+    </div>
     <MessageQueueStrip
       messages={messages}
       working
@@ -789,6 +838,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'model-menu' && <ModelPickerPreview key={config.state} state={config.state} />}
     {__GALLERY_EXAMPLE__ === 'add-menu' && <AddMenuExample />}
     {__GALLERY_EXAMPLE__ === 'message-queue' && <QueueExample />}
+    {__GALLERY_EXAMPLE__ === 'goal' && <GoalExample />}
     {__GALLERY_EXAMPLE__ === 'started-chats' && <StartedChatsExample />}
     {__GALLERY_EXAMPLE__ === 'edits' && <div className="space-y-4 text-sm"><p>I clarified the agenda and made the next steps easier to scan.</p><EntityEditChip entityType="note" entityId={RECORD_ID} /></div>}
     {__GALLERY_EXAMPLE__ === 'files' && (config.state === 'beside' ? <FilesBeside /> : config.state === 'sent' ? <SentFiles /> : <FileChips />)}

@@ -379,10 +379,8 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
 
   const filesDir = (command: WorkerCommand, ctx: CommandContext) => inputFilesDir(ctx.target.homeId, chatOf(command));
   /** The text as this device's harness gets it: this device's path where each sent file's marker was. */
-  const placedMessage = (command: WorkerCommand, ctx: CommandContext) => {
-    const payload = command.payload as SendPayload;
-    return placeInputFiles(payload.message, filesDir(command, ctx), payload.attachments ?? []);
-  };
+  const placedMessage = (command: WorkerCommand, ctx: CommandContext, text = (command.payload as SendPayload).message) =>
+    placeInputFiles(text, filesDir(command, ctx), (command.payload as SendPayload).attachments ?? []);
 
   const resumedSpec = (command: WorkerCommand): SessionSpec => {
     const spec = (command.payload as SendPayload).spec;
@@ -468,6 +466,8 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
           message: placedMessage(command, ctx),
           turnId: payload.turnId,
           selectedSkillNames: payload.selectedSkillNames,
+          goal: payload.goal ? { objective: placedMessage(command, ctx, payload.goal.objective) } : null,
+          goalStatus: payload.goalStatus,
           runId: payload.runId,
           sourceEventId: payload.sourceEventId,
           coordinationDeliveryIds: payload.coordinationDeliveryIds,
@@ -806,6 +806,10 @@ export function executionHandlers(options: ExecutionHandlerOptions): CommandHand
       const { taskId } = command.payload as { taskId: string };
       const result = await runner.stopTask(chatOf(command), taskId);
       return { state: 'delivered', result };
+    })),
+    clear_goal: liveControl(repeatable(async (command) => {
+      await runner.clearGoal(chatOf(command));
+      return { state: 'delivered' };
     })),
     stop: liveControl(repeatable(async (command) => {
       const result = await runner.close(chatOf(command));

@@ -17,6 +17,7 @@ import type { BackgroundTaskFacts } from '@/lib/executor/background-task-event';
 import type { AgentSession, RuntimeCommandInventory } from '@agentex/agent';
 import type { PermissionMode } from '@/db/types';
 import type { HarnessId } from '@/lib/harness/registry';
+import type { GoalReport } from '@/lib/goals/goal';
 import type { SessionSpec } from './types';
 
 /** Settings captured at spawn, compared with each remote send's snapshot. */
@@ -125,6 +126,17 @@ export interface RunnerState {
    * its own, whose end is reported as `own_turn_ended`.
    */
   openTurnOpeners: Map<string, { commandUuid: string | null; resume: boolean; runId?: string | null; startedAt: number }>;
+  /** Per chat, its goal as last reported (docs/goals.md). */
+  goals: Map<string, GoalReport>;
+  /** Per chat, the goal last set through a message. `setting` while the harness is being given it. */
+  goalSends: Map<string, { objective: string; eventId: string | null; setting: boolean }>;
+  /**
+   * Chats between two turns toward a goal, which count as working. Codex
+   * starts the next turn itself, a moment after one ends.
+   */
+  goalGaps: Map<string, ReturnType<typeof setTimeout>>;
+  /** Chats whose harness didn't confirm it dropped the goal the person cleared: its session closes when the turn ends. */
+  unclearedGoals: Set<string>;
 }
 
 const STATE_KEY = Symbol.for('@ri/executor-state');
@@ -153,6 +165,10 @@ function initState(): RunnerState {
     lastActivityAt: existing.lastActivityAt ?? new Map(),
     sendRuns: existing.sendRuns ?? new Map(),
     openTurnOpeners: existing.openTurnOpeners ?? new Map(),
+    goals: existing.goals ?? new Map(),
+    goalSends: existing.goalSends ?? new Map(),
+    goalGaps: existing.goalGaps ?? new Map(),
+    unclearedGoals: existing.unclearedGoals ?? new Set(),
   };
   globalRef[STATE_KEY] = state;
   return state;
@@ -204,6 +220,11 @@ export function hasHarnessSession(chatSessionId: string): boolean {
 /** Provider sends currently active for a session, excluding preparation. */
 export function activeSendCount(chatSessionId: string): number {
   return runnerState.activeDispatchCount.get(chatSessionId) ?? 0;
+}
+
+/** A turn under way or about to follow one, apart from a message only being prepared. */
+export function turnUnderWay(chatSessionId: string): boolean {
+  return activeSendCount(chatSessionId) > 0 || runnerState.openStreamTurns.has(chatSessionId) || runnerState.goalGaps.has(chatSessionId);
 }
 
 /** A close not yet confirmed. The next send, mode change or Restart retries it before another harness starts. */

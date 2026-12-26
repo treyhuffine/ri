@@ -15,6 +15,7 @@ import type { McpServerConfig, RateLimitUpdate, RuntimeCommandInventory, UserInp
 import type { ChatSessionRecord, CreateChatEventInput, EffortLevel, PermissionMode, WorkerCommandActor } from '@/db/types';
 import type { BackgroundTaskFacts } from '@/lib/executor/background-task-event';
 import type { HarnessId } from '@/lib/harness/registry';
+import type { ChatGoal, GoalReport } from '@/lib/goals/goal';
 import type { ExecutionEnvironment, ExpectedAgentFolders } from './environment';
 import type { PendingInput } from './pending';
 
@@ -110,6 +111,17 @@ export interface SendRequest {
   beforeSend?: (message: string) => void;
   /** Result operations require a failed outcome on Stop. Ordinary turns retain Stop's completion semantics. */
   stopIsFailure?: boolean;
+  /**
+   * Set this goal and start on it with the message (docs/goals.md), instead
+   * of only sending the message.
+   */
+  goal?: { objective: string } | null;
+  /**
+   * Where the home has the chat's goal, for a session started for this send:
+   * one that reopens with a goal the person paused or cleared meanwhile
+   * would go back to work on it.
+   */
+  goalStatus?: ChatGoal['status'] | null;
   /** Names this turn in `turn_result`. */
   turnId: string;
   runId: string | null;
@@ -195,7 +207,9 @@ export type RunnerSignal =
    * this turn from what it said before, and two turns with the same harness
    * `turnId` apart across harness restarts.
    */
-  | { type: 'own_turn_ended'; turnId: string; startedAt: string; reason: string };
+  | { type: 'own_turn_ended'; turnId: string; startedAt: string; reason: string }
+  /** The chat's goal changed (docs/goals.md). `eventId`: the message that set it, when one just did. */
+  | { type: 'goal'; goal: GoalReport; eventId?: string | null };
 
 /** Where chat events go: inserted, or replacing a cumulative provider part. */
 export interface EventWriter {
@@ -240,6 +254,8 @@ export interface ExecutionRunner {
   recycle(chatSessionId: string): Promise<void>;
   interrupt(chatSessionId: string, actor?: WorkerCommandActor): Promise<void>;
   stopTask(chatSessionId: string, taskId: string, actor?: WorkerCommandActor): Promise<{ stopped: boolean; queued?: boolean }>;
+  /** Take the chat's goal away. The turn under way finishes, and no other follows it. */
+  clearGoal(chatSessionId: string, actor?: WorkerCommandActor): Promise<void>;
   /** Close the harness and clear its live state. */
   stop(chatSessionId: string, actor?: WorkerCommandActor): Promise<StopReport>;
   /** Refused for an agent approving a permission (`answerRefusal`). */

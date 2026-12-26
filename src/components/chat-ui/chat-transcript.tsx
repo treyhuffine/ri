@@ -8,6 +8,7 @@ import { decodeChatMessageReceipt } from '@/lib/sessions/chat-message';
 import { MCP_TOOL_RESULT_EVENTS } from '@/lib/mcp-apps/metadata';
 import { MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT } from '@/lib/browser/request-events';
+import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
 import {
 	Conversation,
 	ConversationContent,
@@ -27,6 +28,7 @@ import { deriveBackgroundTasks } from '@/hooks/use-background-tasks';
 import { BackgroundTasksByCallContext, tasksByCall } from '@/components/chat-ui/activity/background-task-context';
 import { isPlanTool, isPlumbingTool } from '@/lib/executions/tool-display';
 import { isPlanRow } from '@/lib/executions/plan';
+import { waitingUntil } from '@/lib/executions/waiting';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
@@ -36,6 +38,7 @@ import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
 import { LimitLine } from '@/components/chat-ui/activity/limit-line';
 import { TurnFilesFooter } from '@/components/chat-ui/artifacts/file-chip';
 import { ThinkingState } from '@/components/executions/thinking-state';
+import { WaitingState } from '@/components/executions/waiting-state';
 import { buildTranscriptNodes, handoffPlacements } from '@/components/chat-ui/activity/transcript-grouping';
 import { newMessagesAnchor } from '@/components/chat-ui/activity/new-messages';
 import { NewMessagesDivider } from '@/components/chat-ui/activity/new-messages-divider';
@@ -220,6 +223,9 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
     return session.startedAt;
   }, [events, session.startedAt]);
 
+  // A Persistent turn sleeps between looks at its work, so say until when.
+  const sleepingUntil = useMemo(() => isRunning ? waitingUntil(rawEvents ?? []) : null, [rawEvents, isRunning]);
+
   return (
     <BackgroundTasksByCallContext.Provider value={taskByCall}>
     <Conversation data-chat-links="" className="flex-1 min-h-0" initial="instant">
@@ -301,7 +307,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
           );
         })}
 
-        {isRunning && <ThinkingState since={thinkingSince} />}
+        {isRunning && <WaitingState until={sleepingUntil}><ThinkingState since={thinkingSince} /></WaitingState>}
         {after}
         <ScrollOnSend sessionId={session.id} ready={!isLoading} trigger={latestUserEventId} />
       </ConversationContent>
@@ -553,7 +559,7 @@ function ScrollOnSend({ sessionId, ready, trigger }: { sessionId: string; ready:
  * should get a purpose-built styled affordance — not a raw divider — so add
  * it here only alongside that.
  */
-const RENDERABLE_SYSTEM_SUBTYPES = new Set<string>([...MCP_TOOL_RESULT_EVENTS, MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT, BROWSER_REQUEST_EVENT, BROWSER_HANDED_BACK_EVENT]);
+const RENDERABLE_SYSTEM_SUBTYPES = new Set<string>([...MCP_TOOL_RESULT_EVENTS, MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT, BROWSER_REQUEST_EVENT, BROWSER_HANDED_BACK_EVENT, GOAL_NOTE_EVENT]);
 
 /**
  * Drop transcript noise:

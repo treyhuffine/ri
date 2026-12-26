@@ -69,6 +69,7 @@ import {
 	FileText,
 	Globe,
 	HelpCircle,
+	Hourglass,
 	ListTodo,
 	Loader2,
 	LogIn,
@@ -96,6 +97,8 @@ import { isSubagentEvent } from '@/lib/executions/subagent';
 import { BrowserHandedBack, BrowserRequestCard } from '@/components/chat-ui/approvals/browser-request-card';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
 import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT } from '@/lib/browser/request-events';
+import { GoalNote } from '@/components/chat-ui/goal/goal-note';
+import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
 import { DiffLines, FileChip } from '@/components/chat-ui/artifacts/file-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
@@ -640,6 +643,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       if (event.content === MCP_FORM_RESPONSE_EVENT) return <ConnectedFormOutcome raw={event.raw} />;
       if (event.content === BROWSER_REQUEST_EVENT) return <BrowserRequestCard event={event} sessionId={sessionId} />;
       if (event.content === BROWSER_HANDED_BACK_EVENT) return <BrowserHandedBack raw={event.raw} />;
+      if (event.content === GOAL_NOTE_EVENT) return <GoalNote raw={event.raw} />;
       return (
         <div className="flex items-center gap-2 my-1 text-[10px] text-muted-foreground/70">
           <div className="flex-1 h-px bg-border/60" />
@@ -1278,6 +1282,7 @@ const TOOL_GLYPH_ICONS: Record<ToolGlyph, typeof Wrench> = {
   todo: ListTodo,
   question: HelpCircle,
   terminal: SquareTerminal,
+  wait: Hourglass,
   tool: Wrench,
 };
 

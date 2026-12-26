@@ -43,6 +43,9 @@ import {
 } from '@/hooks/use-execution';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
 import { useMessageRecall } from '@/hooks/use-message-recall';
+import { useClearGoal } from '@/hooks/use-goal';
+import { RESUME_GOAL_MESSAGE, editGoalMessage, worksForHours } from '@/lib/goals/goal';
+import { GoalStrip } from '@/components/chat-ui/goal/goal-strip';
 import { useMarkSessionRead, useMentionAgents, useReadOnEngage } from '@/hooks/use-workspaces';
 import { cn } from '@/lib/utils';
 import { PERMISSION_MODE_META } from '@/lib/permission-modes';
@@ -103,7 +106,7 @@ import { useCreateTrigger, useDeleteTrigger, useTriggers, useUpdateTrigger } fro
 import { chatRepeatInput, CHECK_IN_MESSAGE } from '@/lib/triggers/chat-schedule';
 import { openSchedulesWindow } from '@/lib/client/schedules-window';
 import { apiErrorText } from '@/lib/api/client';
-import { appendDraft, composerSendRoute, limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from './composer-send-route';
+import { appendDraft, composerSendRoute, doneByRi, limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from './composer-send-route';
 import { ComposerSendControl } from './composer-send-control';
 import { engineName, whenSentence } from '@/components/chat-ui/queue/send-later-time';
 import { useStillBefore } from '@/hooks/use-still-before';
@@ -353,10 +356,12 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Send now goes into the turn under way only where the harness takes
     // messages mid-turn. Elsewhere it stops the turn first.
     const takesMessagesMidTurn = harnessDefinition(harness ?? DEFAULT_HARNESS).maximumCapabilities.concurrentSend;
-    // In Persistent one turn may stay open for hours, so the send key sends
-    // into it (docs/persistent-mode.md). The chat's level can't change while
-    // it works, so this is the level the turn runs at.
-    const persistent = !!isRunning && effort === 'persistent' && takesMessagesMidTurn;
+    // In Persistent or toward a goal the chat may work for hours, so the send
+    // key sends into its turn (docs/persistent-mode.md, docs/goals.md). The
+    // level can't change while it works, so this is the one the turn runs at.
+    const goal = useSession(sessionId || null).data?.goal;
+    const clearGoal = useClearGoal(sessionId);
+    const persistent = !!isRunning && worksForHours({ effort, goal }) && takesMessagesMidTurn;
 
     // Expose a narrow imperative surface — just enough for the file tree
     // (and any future panel) to drop text into the editor and focus it.
@@ -723,7 +728,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         const sendAt = queueAvailable ? opts?.sendAt ?? armedAt ?? undefined : undefined;
         // Set from the + menu: Undo arms the box again, as it was.
         const wasArmed = !opts?.sendAt && !!armedAt;
-        const route = sendAt ? 'later' : composerSendRoute({ working: !!isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent }, opts?.mode ?? 'auto');
+        const route = sendAt ? 'later' : composerSendRoute({ working: !!isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, byRi: doneByRi(text, harness) }, opts?.mode ?? 'auto');
         if (route !== 'send') {
           setSending(true);
           try {
@@ -798,7 +803,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, harness, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -822,6 +827,26 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       // A scheduled message keeps its time: the box is armed with it again.
       if (removed.sendAt && Date.parse(removed.sendAt) > Date.now()) setArmedAt(removed.sendAt);
     }, [removeQueued, setArmedAt]);
+
+    // Straight to the agent, whatever the box holds or is set to send later.
+    const resumeGoal = async () => {
+      setSending(true);
+      try { await onSend(RESUME_GOAL_MESSAGE); }
+      catch { /* The send said why. */ }
+      finally { setSending(false); }
+    };
+
+    /** The goal comes back into the box as the command that sets it, after anything already typed. */
+    const editGoal = useCallback(() => {
+      const editor = editorRef.current;
+      if (!editor || !goal) return;
+      const doc = textToDocJSON(editGoalMessage(goal));
+      const current = editor.snapshot();
+      // The command only works at the start of a message.
+      editor.restore({ doc: current ? appendDraft(doc, current.doc) : doc });
+      editor.focus({ end: true });
+      setHasContent(true);
+    }, [goal]);
 
     // What connected apps attached to the next message, one group per app.
     const contextGroups = useConnectedContextGroups(sessionId || null);
@@ -957,11 +982,26 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       limit: limited ? chatLimit : null,
     };
 
+    const goalStrip = (
+      <GoalStrip
+        goal={goal}
+        working={!!isRunning}
+        resumesAt={limited ? limitWaitUntil : null}
+        busy={stopping || sending}
+        onPause={onStop ? () => void handleStop() : undefined}
+        onResume={() => void resumeGoal()}
+        onEdit={editGoal}
+        onClear={() => clearGoal.mutate()}
+        presentation={isPhone ? 'pill' : 'strip'}
+      />
+    );
+
     return (
       <div className="flex-shrink-0" onKeyDown={handleKeyDown}>
         {isPhone ? (
           <MobileStatusShelf hidden={keyboardOpen}>
             {mobileShelfStart}
+            {goalStrip}
             {queueAvailable && (
               <MessageQueueStrip
                 {...queueStripProps}
@@ -975,8 +1015,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             <CoordinationControls sessionId={sessionId} presentation="pill" />
             {mobileShelfEnd}
           </MobileStatusShelf>
-        ) : (
-          queueAvailable && (
+        ) : (<>
+          {goalStrip}
+          {queueAvailable && (
             <MessageQueueStrip
               {...queueStripProps}
               onSendNow={(message) => queueStripProps.onSendNow(message as QueuedMessage)}
@@ -984,8 +1025,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               onDelete={(message) => queueStripProps.onDelete(message as QueuedMessage)}
               onReschedule={(message, at) => queueStripProps.onReschedule(message as QueuedMessage, at)}
             />
-          )
-        )}
+          )}
+        </>)}
         {/* No top padding: a band of solid background above the card would
             cut scrolling transcript text off short of the card's edge. */}
         <ChatComposer disabled={disabled && !showStopButton} hint="⇧⇥ to cycle modes" status={statusLine} statusIsError={statusIsError} reserveStatus={voiceActive}>

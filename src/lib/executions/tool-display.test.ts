@@ -93,6 +93,12 @@ describe('describeToolCall', () => {
     expect(d.target).toBe('Explore');
   });
 
+  it('says how long Codex waits', () => {
+    expect(describeToolCall('sleep', { duration_ms: 1_800_000 })).toMatchObject({ glyph: 'wait', verb: 'Wait', target: '30m' });
+    expect(describeToolCall('sleep', { duration_ms: 5_400_000 })).toMatchObject({ target: '1h 30m' });
+    expect(describeToolCall('sleep', { duration_ms: null })).toMatchObject({ verb: 'Wait', target: undefined });
+  });
+
   it("labels a Codex spawn_agent by task name, since its message is encrypted", () => {
     const d = describeToolCall('spawn_agent', {
       task_name: 'git_history',
