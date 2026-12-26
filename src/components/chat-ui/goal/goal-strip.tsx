@@ -46,8 +46,11 @@ export function goalStanding(goal: ChatGoal, { working, now, resumesAt = null }:
   const why = goal.reason ? ` ${goal.reason}` : '';
   if (goal.status === 'met') return { short: 'Goal met', line: `Met${span ? ` in ${span}` : ''}.${why}`, tone: 'success', action: null };
   if (goal.status === 'paused') return { short: 'Goal paused', line: `Paused${span ? ` after ${span}` : ''}.`, tone: 'neutral', action: 'resume' };
+  // Codex says a limit stopped the goal. On Claude Code it's still on, with nobody working.
+  if (resumesAt && (goal.status === 'active' ? !working : goal.blockedReason === 'usage_limit')) {
+    return { short: 'Goal waiting', line: `Waiting for the usage limit. It goes on ${whenSentence(resumesAt, new Date(now))}.`, tone: 'neutral', action: 'resume' };
+  }
   if (goal.status === 'blocked') {
-    if (goal.blockedReason === 'usage_limit' && resumesAt) return { short: 'Goal waiting', line: `Waiting for the usage limit. It goes on ${whenSentence(resumesAt, new Date(now))}.`, tone: 'neutral', action: 'resume' };
     return { short: 'Goal stopped', line: `${blockedGoalLine(goal)}.${why}`, tone: 'warning', action: 'resume' };
   }
   if (!working) return { short: 'Goal stopped', line: 'The agent stopped before it was met.', tone: 'warning', action: 'resume' };

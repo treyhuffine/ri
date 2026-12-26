@@ -7,6 +7,7 @@
  * Pure and light, shared by the schema, the server and every screen.
  */
 import { HARNESS_REGISTRY, isKnownHarnessId } from '@/lib/harness/registry';
+import { timestampEpoch } from '@/lib/utils/timestamps';
 
 export type GoalStatus = 'active' | 'paused' | 'met' | 'blocked';
 
@@ -172,9 +173,14 @@ export function worksForHours(chat: { effort?: string | null; goal?: ChatGoal | 
 /** Another device's clock may give the time. */
 const CLOCK_SLACK_MS = 2_000;
 
-/** Whether the goal got to where it stands since `at`, such as during a turn. */
-export function goalChangedSince(goal: ChatGoal | null | undefined, at: string | null): goal is ChatGoal {
-  return !!goal && !!at && Date.parse(goal.statusAt) >= Date.parse(at) - CLOCK_SLACK_MS;
+/**
+ * Whether the goal got to where it stands since `at`, such as during a turn.
+ * `onHomeClock`: the home gave that time too, as it does a run's start, so a
+ * turn that starts right after the goal stopped doesn't count as the one it
+ * stopped in.
+ */
+export function goalChangedSince(goal: ChatGoal | null | undefined, at: string | null, { onHomeClock = false } = {}): goal is ChatGoal {
+  return !!goal && !!at && timestampEpoch(goal.statusAt) >= timestampEpoch(at) - (onHomeClock ? 0 : CLOCK_SLACK_MS);
 }
 
 // ─── Words ────────────────────────────────────────────────────

@@ -59,13 +59,16 @@ function statusThisTurn(chat: Pick<ChatSessionRecord, 'turnStatus'>, startedAt: 
 
 export function decideTurnEnd(
   chat: Pick<ChatSessionRecord, 'id' | 'turnStatus' | 'goal'>,
-  turn: { failed: boolean; starter: TurnStarter; startedAt: string | null },
+  /** `onHomeClock`: the home gave the start, as it does a run's. */
+  turn: { failed: boolean; starter: TurnStarter; startedAt: string | null; onHomeClock?: boolean },
 ): TurnEndDecision {
   const status = statusThisTurn(chat, turn.startedAt);
   const workRunning = subagentsRunning(chat.id) || goalActive(chat.goal);
-  const goalBlocked = chat.goal?.status === 'blocked' && goalChangedSince(chat.goal, turn.startedAt);
+  const goalChanged = goalChangedSince(chat.goal, turn.startedAt, { onHomeClock: turn.onHomeClock });
+  const goalBlocked = goalChanged && chat.goal?.status === 'blocked';
+  const goalPaused = goalChanged && chat.goal?.status === 'paused';
   return {
-    ping: turnEndPing({ failed: turn.failed, starter: turn.starter, status, goalBlocked, workRunning }),
+    ping: turnEndPing({ failed: turn.failed, starter: turn.starter, status, goalBlocked, goalPaused, workRunning }),
     line: status?.needsYou ? status.line : goalBlocked ? goalLine(chat.goal!) : null,
     workRunning,
   };
@@ -206,8 +209,7 @@ export function ownTurnEndedNotification(chatSessionId: string, signal: OwnTurnE
     noteChatQuiet(chatSessionId);
     return null;
   }
-  const stopped = chat.goal?.status === 'paused' && goalChangedSince(chat.goal, signal.startedAt);
-  if (signal.reason !== 'result' || stopped) {
+  if (signal.reason !== 'result') {
     // Cancelled, refused or discarded: nothing was said, and a person stopping it is there.
     leftRunning.delete(chatSessionId);
     return null;

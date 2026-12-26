@@ -128,7 +128,7 @@ function agentMessageNotification(run: RunRecord, note: NonNullable<ReturnType<t
  */
 function decideOrPing(chat: ChatSessionRecord, run: RunRecord, ok: boolean): TurnEndDecision | null {
   try {
-    return decideTurnEnd(chat, { failed: !ok, starter: runStarter(run), startedAt: run.startedAt ?? run.createdAt });
+    return decideTurnEnd(chat, { failed: !ok, starter: runStarter(run), startedAt: run.startedAt ?? run.createdAt, onHomeClock: true });
   } catch (error) {
     console.warn(`[notify] could not tell how ${chat.id}'s turn ended, so it pings:`, error);
     return null;

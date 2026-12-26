@@ -104,6 +104,11 @@ describe('the rest', () => {
     expect(goalChangedSince(goal(), new Date(Date.parse(T0) + 1_500).toISOString())).toBe(true);
     expect(goalChangedSince(goal(), later(1))).toBe(false);
     expect(goalChangedSince(null, T0)).toBe(false);
+    // The home timed both, so a turn that starts right after isn't the one it stopped in.
+    expect(goalChangedSince(goal(), new Date(Date.parse(T0) + 1_500).toISOString(), { onHomeClock: true })).toBe(false);
+    expect(goalChangedSince(goal(), T0, { onHomeClock: true })).toBe(true);
+    // Whichever way the time is stored.
+    expect(goalChangedSince(goal(), T0.replace('T', ' ').slice(0, 19), { onHomeClock: true })).toBe(true);
   });
 
   it('edits what the person typed, unless it named a file', () => {

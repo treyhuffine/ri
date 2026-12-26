@@ -48,7 +48,7 @@ diff --git a/dist/types.d.ts b/dist/types.d.ts
 index c2606d49dd8444d996a3e2a92a1a397bb26245d4..cb54774331697d6e0158d8bf410ab3559555b51f 100644
 --- a/dist/types.d.ts
 +++ b/dist/types.d.ts
-@@ -1666,6 +1666,7 @@ export interface AuthIdentity {
+@@ -1671,6 +1671,7 @@ export interface AuthIdentity {
  }
  /** Full auth report for a provider. */
  export interface AuthReport {
@@ -56,7 +56,7 @@ index c2606d49dd8444d996a3e2a92a1a397bb26245d4..cb54774331697d6e0158d8bf410ab355
      providerType: string;
      /** Whether the CLI binary is installed and what we know about it. */
      binary: BinaryStatus;
-@@ -1686,6 +1687,7 @@ export interface AuthReport {
+@@ -1691,6 +1692,7 @@ export interface AuthReport {
  }
  /** Optional context for auth resolution. */
  export interface AuthResolveContext {
@@ -499,7 +499,7 @@ diff --git a/src/types.ts b/src/types.ts
 index 59b9235ed0bd8830145a409ab9fcf6d9835acb32..2bce5a2e9f82696086bbb1c22a0ec11956452e08 100644
 --- a/src/types.ts
 +++ b/src/types.ts
-@@ -1789,6 +1789,8 @@ export interface AuthIdentity {
+@@ -1794,6 +1794,8 @@ export interface AuthIdentity {
  
  /** Full auth report for a provider. */
  export interface AuthReport {
@@ -508,7 +508,7 @@ index 59b9235ed0bd8830145a409ab9fcf6d9835acb32..2bce5a2e9f82696086bbb1c22a0ec119
    providerType: string;
    /** Whether the CLI binary is installed and what we know about it. */
    binary: BinaryStatus;
-@@ -1810,6 +1812,8 @@ export interface AuthReport {
+@@ -1815,6 +1817,8 @@ export interface AuthReport {
  
  /** Optional context for auth resolution. */
  export interface AuthResolveContext {

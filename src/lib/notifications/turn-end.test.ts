@@ -48,6 +48,12 @@ describe('turnEndPing', () => {
     expect(turnEndPing(facts())).toBe('done');
   });
 
+  it('says nothing when the person paused the goal, which stopped the turn', () => {
+    expect(turnEndPing(facts({ goalPaused: true }))).toBeNull();
+    expect(turnEndPing(facts({ goalPaused: true, status: needsYou }))).toBeNull();
+    expect(turnEndPing(facts({ goalPaused: true, failed: true }))).toBe('failed');
+  });
+
   it('always pings a failure', () => {
     expect(turnEndPing(facts({ failed: true, workRunning: true }))).toBe('failed');
     expect(turnEndPing(facts({ failed: true, starter: 'schedule', status: nothingNeeded }))).toBe('failed');

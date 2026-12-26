@@ -56,7 +56,8 @@ turn that finished normally.**
   after it.
 - A goal that's paused or stops short holds the queue too, even when Codex had
   started the turn itself. A message queued before the agent asked something
-  isn't its answer (docs/goals.md).
+  isn't its answer (docs/goals.md). It keeps waiting through turns the person
+  didn't start, such as a schedule's or a message sent at its time.
 - A message queued after the chat already went quiet from a finished turn
   goes at once. That's the race where the client still showed "working".
 - After a restart nothing is known about the last turn (the turn under way

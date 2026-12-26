@@ -28,6 +28,8 @@ export interface TurnEndFacts {
   status: { needsYou: boolean } | null;
   /** The chat's goal stopped during this turn, short of being met (docs/goals.md). */
   goalBlocked?: boolean;
+  /** The person paused the chat's goal during this turn, which stops the turn too. */
+  goalPaused?: boolean;
   /**
    * More turns follow by themselves, and the last one reports: a subagent the
    * agent started is still running and wakes it when it finishes, or the
@@ -45,6 +47,8 @@ export type TurnEndPing =
 
 export function turnEndPing(facts: TurnEndFacts): TurnEndPing | null {
   if (facts.failed) return 'failed';
+  // They're there, and it's what they asked for.
+  if (facts.goalPaused) return null;
   // A question waits even while other work goes on: you can answer it now.
   if (facts.status?.needsYou || facts.goalBlocked) return 'needs_you';
   // The turn that reports on the running work pings instead.

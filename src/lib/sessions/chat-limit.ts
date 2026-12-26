@@ -208,7 +208,7 @@ export function setLimitAutoContinue(chatSessionId: string, on: boolean, at?: st
 
 /**
  * Take Ri's Continue away and leave what the person queued as it is: they
- * cleared the goal it would have gone on with. The limit line's checkbox
+ * cleared or paused the goal it would have gone on with. The limit line's checkbox
  * reads off, since nothing goes by itself any more.
  */
 export function dropLimitContinue(chatSessionId: string): void {

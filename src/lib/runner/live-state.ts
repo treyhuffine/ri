@@ -135,6 +135,8 @@ export interface RunnerState {
    * starts the next turn itself, a moment after one ends.
    */
   goalGaps: Map<string, ReturnType<typeof setTimeout>>;
+  /** Chats whose harness didn't confirm it dropped the goal the person cleared: its session closes when the turn ends. */
+  unclearedGoals: Set<string>;
 }
 
 const STATE_KEY = Symbol.for('@ri/executor-state');
@@ -166,6 +168,7 @@ function initState(): RunnerState {
     goals: existing.goals ?? new Map(),
     goalSends: existing.goalSends ?? new Map(),
     goalGaps: existing.goalGaps ?? new Map(),
+    unclearedGoals: existing.unclearedGoals ?? new Set(),
   };
   globalRef[STATE_KEY] = state;
   return state;

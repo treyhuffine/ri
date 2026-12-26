@@ -3,10 +3,13 @@
  * (docs/goals.md): a real home and runner, and a stand-in harness that works
  * toward a goal as Codex (turn after turn) and Claude Code (one open turn) do.
  */
+import { eq } from 'drizzle-orm';
 import { uuidv7 } from 'uuidv7';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
-import { FAKE_MODEL_ID, installFakeHarness, type FakeHarness, type FakeTurn } from '@/test/fixtures/fake-harness';
+import { FAKE_MODEL_ID, installFakeHarness, type FakeHarness, type FakeSession, type FakeTurn } from '@/test/fixtures/fake-harness';
+import { getDb } from '@/lib/db';
+import { queuedMessages } from '@/lib/db/schema';
 import type { NotificationEvent } from '@/lib/notifications/types';
 import { GOAL_MAX_CHARS, GOAL_NOTE_EVENT, GOAL_RESUME_MESSAGE, goalActiveMs } from './goal';
 
@@ -106,6 +109,8 @@ describe('Codex, one turn after another', () => {
     await pause(100);
     expect(seen).toHaveLength(1);
     expect(q.listQueuedMessages(chatId)).toHaveLength(1);
+    // The person stopped it, so there is nothing to tell them.
+    expect(sent.filter((event) => event.type === 'execution.finished')).toEqual([]);
     hold.open();
     await send('/goal resume');
     // The queue goes once the goal is met.
@@ -181,6 +186,76 @@ describe('Codex, one turn after another', () => {
     await pause(50);
     expect(seen).toHaveLength(3);
     expect(goal()?.status).toBe('paused');
+  });
+
+  it("stops for sure when Codex takes neither the pause nor the stop", async () => {
+    fake.unconfirmedGoals.add('pause');
+    fake.refusesStop = true;
+    let turns = 0;
+    fake.onTurn(async (turn) => { turns += 1; await new Promise((resolve) => turn.signal.addEventListener('abort', resolve)); });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(turns).toBe(1));
+    await executor.abort(chatId);
+    await quiet();
+    expect(goal()?.status).toBe('paused');
+    expect(fake.latest().state).toBe('closed');
+  });
+
+  it("says so when the turn can't be stopped and the goal is only paused", async () => {
+    fake.refusesStop = true;
+    const hold = gate();
+    fake.onTurn(async () => { await hold.opened; });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(fake.sessions[0]?.state).toBe('thinking'));
+    await expect(executor.abort(chatId)).rejects.toThrow('could not be stopped');
+    expect(goal()?.status).toBe('paused');
+    hold.open();
+    await quiet();
+  });
+
+  it.each(['cleared', 'paused'] as const)("sends nothing to an agent that won't say whether it still has the goal the person %s", async (how) => {
+    const seen: string[] = [];
+    await pausedAndClosed(async (turn) => { seen.push(turn.message); });
+    const [nativeId, saved] = [...fake.goals][0]!;
+    fake.goals.set(nativeId, { ...saved, status: 'active' });
+    if (how === 'cleared') await send('/goal clear');
+    fake.silentAboutGoals = true;
+    await send('Now tidy the README');
+    await vi.waitFor(() => expect(q.listRecentChatEvents(chatId, 5).find((event) => event.source === 'error')?.content).toContain(`didn't confirm its goal was ${how}`));
+    await quiet();
+    expect(goal()?.status).toBe(how);
+    expect(fake.latest().state).toBe('closed');
+
+    fake.silentAboutGoals = false;
+    await send('Now tidy the README');
+    await vi.waitFor(() => expect(seen).toEqual(['Now tidy the README']));
+    await quiet();
+    expect(goal()?.status).toBe(how === 'cleared' ? undefined : how);
+  });
+
+  it.each(['in a turn', 'between two turns'])("clears for sure %s, whatever runs in the background", async (when) => {
+    fake.unconfirmedGoals.add('clear');
+    const runsInBackground = (session: FakeSession) => session.emit({ type: 'background_task', phase: 'started', taskId: 'server', taskType: 'shell', description: 'Dev server', status: 'running' });
+    const hold = gate();
+    let turns = () => 0;
+    if (when === 'between two turns') turns = await betweenTurns();
+    else {
+      let seen = 0;
+      turns = () => seen;
+      fake.onTurn(async () => { seen += 1; await hold.opened; });
+      await send('/goal Every page loads in under a second');
+      await vi.waitFor(() => expect(seen).toBe(1));
+    }
+    await runsInBackground(fake.latest());
+    await vi.waitFor(() => expect(executor.hasBackgroundTasks(chatId)).toBe(true));
+    await send('/goal clear');
+    if (when === 'in a turn') expect(fake.latest().state).toBe('thinking');
+    hold.open();
+    await vi.waitFor(() => expect(fake.latest().state).toBe('closed'));
+    await quiet();
+    await pause(300);
+    expect(turns()).toBe(1);
+    expect(goal()?.status).toBe('cleared');
   });
 
   it("clears for sure when Codex doesn't confirm it", async () => {
@@ -323,6 +398,62 @@ describe('Codex, one turn after another', () => {
     await vi.waitFor(() => expect(seen).toEqual(['Every page loads in under a second', 'Check the deploy']));
     await quiet();
     expect(goal()).toMatchObject({ status: 'blocked', blockedReason: 'needs_input' });
+  });
+
+  it("keeps the queue waiting for the answer through a turn the person didn't start, and lets what they queue after it go", async () => {
+    const seen: string[] = [];
+    const hold = gate();
+    let working = gate();
+    fake.onTurn(async (turn) => {
+      seen.push(turn.message);
+      if (seen.length === 1) { await hold.opened; await turn.goal('blocked', { blockedReason: 'needs_input' }); }
+      if (turn.message.startsWith('Check')) await working.opened;
+      if (turn.message === 'Then open an issue') await turn.goal('met');
+    });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    queueIt('Then write it up');
+    hold.open();
+    await quiet();
+    const atItsTime = async (content: string) => {
+      const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+      const { message } = q.addQueuedMessage({ id: uuidv7(), chatSessionId: chatId, content, attachments: [], draft: null, appContext: null,
+        apiKeyId: null, sendAt: minutesAgo(1), limitEventId: null, automatic: false });
+      getDb().update(queuedMessages).set({ createdAt: minutesAgo(10) }).where(eq(queuedMessages.id, message.id)).run();
+      await queue.drainMessageQueue(chatId);
+      await vi.waitFor(() => expect(seen.at(-1)).toBe(content));
+    };
+    await atItsTime('Check the deploy');
+    working.open();
+    await quiet();
+    await pause(100);
+    expect(seen).toHaveLength(2);
+    expect(q.listQueuedMessages(chatId).map((message) => message.content)).toEqual(['Then write it up']);
+
+    // Nothing left from before it asked, a while ago: what they queue now is their word, and its answer.
+    q.removeQueuedMessage(chatId, q.listQueuedMessages(chatId)[0]!.id);
+    q.setChatGoal(chatId, { ...goal()!, statusAt: new Date(Date.now() - 60_000).toISOString() });
+    working = gate();
+    await atItsTime('Check the logs');
+    queueIt('Then open an issue');
+    working.open();
+    await vi.waitFor(() => expect(seen.at(-1)).toBe('Then open an issue'));
+    await quiet();
+  });
+
+  it('counts a turn that starts right after a pause as a turn of its own', async () => {
+    const seen: string[] = [];
+    fake.onTurn(async (turn) => { seen.push(turn.message); if (seen.length === 1) await new Promise((resolve) => turn.signal.addEventListener('abort', resolve)); });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    queueIt('Then write it up');
+    await executor.abort(chatId);
+    await quiet();
+    sent.length = 0;
+    await send('Tidy the README first');
+    await vi.waitFor(() => expect(seen.slice(1)).toEqual(['Tidy the README first', 'Then write it up']), { timeout: 5_000 });
+    await quiet();
+    await vi.waitFor(() => expect(sent.filter((event) => event.type === 'execution.finished')).toHaveLength(2));
   });
 
   it('lets the queue move again in later turns, with the goal still paused', async () => {
@@ -588,6 +719,21 @@ describe('Claude Code, in one turn', () => {
     await quiet();
     await vi.waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ title: expect.stringContaining('✅'), body: 'All 14 pages load in under a second.' });
+  });
+
+  it.each(['clear', 'pause'])("takes Ri's Continue away with /goal %s after a usage limit, which leaves the goal on", async (command) => {
+    fake.onTurn(async () => {
+      q.insertChatEvent({ sessionId: chatId, role: 'system', source: 'rate_limit', toolIsError: true, content: "You've hit your session limit",
+        raw: { providerType: 'claude', raw: { type: 'assistant', error: 'rate_limit', api_error_params: { rate_limit_info: { resetsAt: Math.round(Date.now() / 1000) + 3_600 } } } } });
+      return { status: 'failed', errorCode: 'rate_limited', errorMessage: "You've hit your session limit" };
+    });
+    await send('/goal Every page loads in under a second');
+    await quiet();
+    await vi.waitFor(() => expect(queue.listQueue(chatId).messages).toMatchObject([{ automatic: true }]));
+    expect(goal()?.status).toBe('active');
+    await send(`/goal ${command}`);
+    expect(goal()?.status).toBe(command === 'pause' ? 'paused' : undefined);
+    expect(queue.listQueue(chatId)).toMatchObject({ messages: [], limit: { autoContinue: false } });
   });
 
   it("asks for the person when the goal can't be met", async () => {

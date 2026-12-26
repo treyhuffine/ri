@@ -26,7 +26,12 @@ describe('goalStanding', () => {
   it('says when a usage limit lets it go on', () => {
     const limited = { status: 'blocked', blockedReason: 'usage_limit' } as const;
     expect(standing(limited, false).line).toBe('Stopped by a usage limit.');
-    expect(standing(limited, false, new Date(NOW + 30 * 60_000).toISOString()).line).toMatch(/^Waiting for the usage limit\. It goes on today at .+\.$/);
+    const resumesAt = new Date(NOW + 30 * 60_000).toISOString();
+    expect(standing(limited, false, resumesAt).line).toMatch(/^Waiting for the usage limit\. It goes on today at .+\.$/);
+    // Claude Code doesn't say a limit stopped the goal: it's still on, with nobody working.
+    expect(standing({}, false, resumesAt)).toMatchObject({ short: 'Goal waiting', line: expect.stringContaining('Waiting for the usage limit.'), action: 'resume' });
+    expect(standing({}, true, resumesAt)).toMatchObject({ action: 'pause' });
+    expect(standing({ status: 'paused' }, false, resumesAt)).toMatchObject({ short: 'Goal paused' });
   });
 
   it('has nothing left to do once it is met', () => {

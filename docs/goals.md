@@ -69,8 +69,8 @@ a `system` row, `goal_note`, with its words in `raw.text`.
   The line that Persistent is on is the exception (`goalNoteSettles`): it goes
   in just before the message leaves, so a crash in between still sends it.
 - **What Ri does itself doesn't wait.** `/goal clear`, `/goal pause` and
-  `/goal` go at once from the message box, past a turn or a usage limit
-  (`doneByRi`). Only Queue has them wait.
+  `/goal` go at once from the message box, by the key or the button, past a turn
+  or a usage limit (`doneByRi`). Only Queue in the button's menu has them wait.
 
 ## Keeping it
 
@@ -95,13 +95,14 @@ it in. Two rules there are worth knowing:
 **Paused and cleared mean the harness said so.** Each is a request the harness
 answers, and one that isn't answered may leave it working toward a goal no
 screen shows. agentex says whether it was confirmed, and when it wasn't, Ri
-closes the session, which is the one sure stop:
+closes the session, which is the one sure stop. Claude Code confirms nothing, so
+there it means Claude was told:
 
 | Not confirmed | What Ri does |
 | --- | --- |
-| Stop | The goal reads paused, the turn ends, and the session closes |
-| Clear | The goal leaves the screen, the turn under way finishes, and the session closes. The row stays `cleared` |
-| Either, on reopening | The session closes, and the message isn't sent, with a line saying to send it again |
+| Stop | The goal reads paused and the session closes, even when the turn wouldn't stop either |
+| Clear | The goal leaves the screen, the turn under way finishes, and the session closes with anything it left running (`unclearedGoals`). The row stays `cleared` |
+| Either, on reopening | The session closes, and the message isn't sent, with a line saying to send it again. The same when the harness never says whether it has a goal |
 | A new goal in place of the last | Refused. The chat keeps the goal it has |
 
 `session_changed` on the realtime bus tells open screens to read the chat
@@ -118,17 +119,24 @@ as one with a subagent still running, and arms the same net: if no turn
 follows, the person hears that the work stopped. Met pings Done with the reply.
 Blocked pings Needs you, and leads with why. A goal can settle a moment after
 its turn does, and then the ping goes out at that moment. Pausing or clearing
-one is the person's own doing, so it's silent, and clearing one between two
-turns drops the net with it (`noteGoalCleared` in `turn-pings.ts`).
+one is the person's own doing, so it's silent, whoever started the turn that
+stops, and clearing one between two turns drops the net with it
+(`noteGoalCleared` in `turn-pings.ts`).
 
 **The checklist** in Progress stays open until the goal is met or cleared.
 Paused or stuck, it's still the work to come back to (`plan-close.ts`).
+Clearing one the agent was stuck on closes it, since its turn had finished with
+nothing else left to do. After a Stop or a usage limit it stays, as it does with
+no goal, until the next turn that finishes the work.
 
 **Messages.** The chat may work for hours, so it's treated as Persistent is
 (`worksForHours`): Enter sends into the turn, a message sent for later goes in
 at its time, and so does what another chat was asked for. The plain queue waits
 for the end, and holds if the goal is paused or stops short, whoever's turn it
-stopped in. What was queued earlier isn't the answer to what the agent asks now.
+stopped in. What was queued earlier isn't the answer to what the agent asks now,
+so only the person moves it on: by sending a message, or with Send now. A turn
+from a schedule, from another chat or sent at its time doesn't (`sentByPersonNow`
+in `executor/apply.ts`).
 
 ## Stopping and going on
 
@@ -147,8 +155,10 @@ the question stands.
 
 **A usage limit** blocks it too, often in a turn Codex started, which has no
 run to fail. The home starts the chat's usual wait (`docs/send-later.md`), and
-Ri's Continue carries the goal. Clearing the goal takes that Continue away too,
-and leaves the person's own messages as they are (`dropLimitContinue`).
+Ri's Continue carries the goal. Claude Code doesn't call that blocked: the turn
+fails and the goal stays on, so the strip reads the chat's wait to say so.
+Clearing or pausing the goal takes that Continue away on both, and leaves the
+person's own messages as they are (`dropLimitContinue`).
 
 **Met** stays above the message box until it's dismissed or the next message
 is sent.

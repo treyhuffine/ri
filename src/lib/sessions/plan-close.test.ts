@@ -100,6 +100,23 @@ describe('work that carries on keeps its checklist', () => {
     expect(shown()).toBeNull();
   });
 
+  it('until a goal the agent was stuck on is cleared, with nothing else left to do', async () => {
+    const { clearGoal } = await import('@/lib/executor/adapter');
+    const goal = { objective: 'Ship it', typed: null, reason: null, startedAt: '2026-12-25T10:00:00.000Z', statusAt: '2026-12-25T10:00:00.000Z', activeMs: 0 };
+    // Stopped by the person or a limit, the work is still there to go on with.
+    for (const left of [{ status: 'paused', blockedReason: null }, { status: 'blocked', blockedReason: 'usage_limit' }] as const) {
+      q.setChatGoal(chat, { ...goal, ...left });
+      await clearGoal(chat);
+      expect(shown()).toEqual(['Find it', 'Fix it', 'Ship it']);
+    }
+    q.setChatGoal(chat, { ...goal, status: 'blocked', blockedReason: 'needs_input' });
+    ended();
+    expect(shown()).toEqual(['Find it', 'Fix it', 'Ship it']);
+    await clearGoal(chat);
+    expect(shown()).toBeNull();
+    expect(closedFrames).toBe(1);
+  });
+
   it('while a subagent runs, but not for a command left running', () => {
     runnerState.backgroundTasks.set(chat, new Set(['server']));
     runnerState.backgroundTaskFacts.set(chat, new Map([['server', { taskType: 'process', parentTaskId: null, backgrounded: true }]]));

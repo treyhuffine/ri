@@ -19,7 +19,7 @@ import { conservativePlanReturn } from './permission-map';
  */
 
 import type { StreamEvent, UserInputResponse } from '@agentex/agent';
-import type { ChatEventSource, CreateChatEventInput, PermissionMode } from '@/db/types';
+import type { ChatEventSource, CreateChatEventInput, PermissionMode, RunRecord } from '@/db/types';
 import { recordCoordinationProducer } from '@/lib/coordination/run-context';
 import { acceptAgentDeliveriesForRun, noteCoordinationHumanDirection } from '@/lib/db/queries';
 import {
@@ -29,6 +29,8 @@ import {
   getChatEventById,
   getChatSession,
   getRun,
+  nextQueuedMessage,
+  runFromPullWatch,
   setChatGoal,
   adoptNativeChatSessionLabel,
   setGeneratedChatSessionLabel,
@@ -60,6 +62,7 @@ import { turnFinished } from '@/lib/sessions/turn-finished';
 import { closePlanIfWorkFinished } from '@/lib/sessions/plan-close';
 import { recordAgentRequestOutput, queueAgentBlockedUpdates, recordConversationOutput, conversationThreadForSession, queueConversationOutput } from '@/lib/db/queries';
 import { isProgressNote } from '@/lib/executions/progress-note';
+import { timestampEpoch } from '@/lib/utils/timestamps';
 import { goalAfterReport, goalChangedSince, goalStopped, parseGoalCommand, type ChatGoal } from '@/lib/goals/goal';
 
 /**
@@ -191,10 +194,13 @@ export function applyRunnerSignal(
       after.tasks.push(() => {
         void settleWorkResultTurn(chatSessionId, signal).catch((error) => console.warn('[results] turn completion failed', error)).finally(() => settleTurn(signal.turnId, signal.ok ? null : signal.error ?? 'The turn failed'));
         // The chat's queue moves on only after a turn that finished normally,
-        // and not past a goal that stopped in it.
+        // and not past a goal that stopped in it. After that, what they had
+        // queued before it stopped still waits for their word: a turn from a
+        // schedule, from another chat or sent at its time isn't that.
         const run = signal.runId ? getRun(signal.runId) : null;
         const goal = getChatSession(chatSessionId)?.goal;
-        const stuck = goalStopped(goal) && goalChangedSince(goal, run?.startedAt ?? run?.createdAt ?? null);
+        const stuck = goalStopped(goal) && !!run && ((!sentByPersonNow(run) && queuedBefore(chatSessionId, goal.statusAt))
+          || goalChangedSince(goal, run.startedAt ?? run.createdAt, { onHomeClock: true }));
         noteTurnEnded(chatSessionId, signal.ok && !signal.stopped && !stuck);
         // A usage limit that stopped the turn starts the chat's wait for its
         // reset, and a normal finish ends one (docs/send-later.md).
@@ -244,6 +250,20 @@ export function applyRunnerSignal(
       });
       return;
   }
+}
+
+/** Whether the message the queue would send next was queued before then. */
+function queuedBefore(chatSessionId: string, at: string): boolean {
+  const next = nextQueuedMessage(chatSessionId);
+  return !!next && timestampEpoch(next.createdAt) < timestampEpoch(at);
+}
+
+/** Whether the person sent the run's message themselves, there and then. */
+function sentByPersonNow(run: RunRecord): boolean {
+  if (run.triggerId || runFromPullWatch(run.id)) return false;
+  const message = run.sourceEventId ? getChatEventById(run.sourceEventId) : null;
+  const raw = message?.raw as { sentLater?: unknown; limitContinue?: unknown } | null | undefined;
+  return message?.source === 'user' && !message.senderSessionId && !raw?.sentLater && !raw?.limitContinue;
 }
 
 /**

@@ -22,6 +22,8 @@
  * turn itself while the goal is on, with an empty message. A goal is saved
  * with its conversation, so a session that resumes one comes back with it.
  * `unconfirmedGoals` has the harness not answer a pause or a clear, and go on.
+ * `silentAboutGoals` has one that reopened a conversation never say whether it
+ * has a goal, and `refusesStop` one that turns a stop down.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -260,6 +262,7 @@ export class FakeSession implements AgentSession {
   }
 
   async interrupt(): Promise<void> {
+    if (this.harness.refusesStop) throw new Error('The turn could not be stopped');
     this.currentAbort?.abort(new Error('interrupted'));
   }
 
@@ -312,7 +315,10 @@ export class FakeSession implements AgentSession {
     return { armed: true, mechanism: this.harness.goalMechanism, turn };
   }
 
+  private get silent(): boolean { return this.resumed && this.harness.silentAboutGoals; }
+
   async pauseGoal(): Promise<{ paused: boolean }> {
+    if (this.silent) throw new Error("It didn't say whether this conversation has a goal");
     if (this.savedGoal?.status !== 'active' || this.harness.unconfirmedGoals.has('pause')) return { paused: false };
     await this.changeGoal('paused');
     return { paused: true };
@@ -326,13 +332,14 @@ export class FakeSession implements AgentSession {
   }
 
   async clearGoal(): Promise<{ cleared: boolean }> {
+    if (this.silent) throw new Error("It didn't say whether this conversation has a goal");
     if (!this.savedGoal || this.harness.unconfirmedGoals.has('clear')) return { cleared: false };
     await this.changeGoal('cleared');
     return { cleared: true };
   }
 
   getGoal(): GoalState | null {
-    return this.savedGoal;
+    return this.silent ? null : this.savedGoal;
   }
 
   describe() {
@@ -357,6 +364,10 @@ export class FakeHarness {
   goalMechanism: SetGoalResult['mechanism'] = 'sentinel';
   /** Goal changes it doesn't confirm: it keeps the goal on, as Codex may when it doesn't answer. */
   readonly unconfirmedGoals = new Set<'pause' | 'clear'>();
+  /** A session that resumes a conversation never says whether it has a goal. */
+  silentAboutGoals = false;
+  /** `interrupt()` fails, and the turn goes on. */
+  refusesStop = false;
   /** How long Codex takes to start its next turn toward a goal. */
   goalGapMs = 0;
   /** A session that resumes a conversation with its goal on is at work before the host can say anything, as Codex is. */

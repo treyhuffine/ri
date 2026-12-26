@@ -142,7 +142,9 @@ function setRunning(chatSessionId: string, running: boolean): void {
  * contribute the dispatch side.
  */
 function drainPendingRecycle(chatSessionId: string): void {
-  if (isRunning(chatSessionId) || hasBackgroundTasks(chatSessionId) || !state.pendingRecycles.delete(chatSessionId)) return;
+  if (isRunning(chatSessionId)) return;
+  // A goal it may still have starts more turns, so that doesn't wait for what runs in the background.
+  if (!state.unclearedGoals.delete(chatSessionId) && (hasBackgroundTasks(chatSessionId) || !state.pendingRecycles.has(chatSessionId))) return;
   void recycleForModeChange(chatSessionId).catch((err) => console.error(`[runner] deferred recycle failed for ${chatSessionId}:`, err));
 }
 
@@ -264,6 +266,7 @@ function forgetGoal(chatSessionId: string): void {
   endGoalGap(chatSessionId);
   state.goals.delete(chatSessionId);
   state.goalSends.delete(chatSessionId);
+  state.unclearedGoals.delete(chatSessionId);
 }
 
 /** Give the harness the goal, with the message that starts it. Returns the turn that began. */
@@ -272,6 +275,8 @@ async function sendGoal(chatSessionId: string, handle: AgentSession, objective: 
   state.goalSends.set(chatSessionId, send);
   try {
     const { turn, mechanism, armed } = await handle.setGoal(objective, { message });
+    // It let go of the last one for this.
+    state.unclearedGoals.delete(chatSessionId);
     if (!turn) throw new ExecutorError('unsupported', "The goal wasn't set.");
     if (armed && mechanism !== 'emulated') {
       const goal = handle.getGoal();
@@ -306,13 +311,17 @@ async function sendGoal(chatSessionId: string, handle: AgentSession, objective: 
  * it may go on toward the goal. Only closing its session is sure to stop it.
  */
 async function letGo(chatSessionId: string, handle: AgentSession, how: 'pause' | 'clear'): Promise<boolean> {
+  let failed = false;
   try {
     await (how === 'pause' ? handle.pauseGoal() : handle.clearGoal());
   } catch (error) {
+    failed = true;
     console.warn(`[runner] could not ${how} the goal of ${chatSessionId}:`, error);
   }
   const status = handle.getGoal()?.status;
-  return status !== 'active' && (how === 'pause' || !status || status === 'cleared' || status === 'met');
+  // With no goal in sight, a failure means it never said whether it has one.
+  if (!status) return !failed;
+  return status !== 'active' && (how === 'pause' || status === 'cleared' || status === 'met');
 }
 
 /**
@@ -324,14 +333,15 @@ async function letGo(chatSessionId: string, handle: AgentSession, how: 'pause' |
 async function matchReopenedGoal(chatSessionId: string, handle: AgentSession, home: ChatGoal['status'] | null | undefined): Promise<void> {
   const goal = handle.getGoal?.();
   const on = goal?.status === 'active';
-  const how = home === 'cleared' ? 'clear' : on && home && home !== 'active' ? 'pause' : null;
-  if (goal && how && !await letGo(chatSessionId, handle, how)) {
+  // No goal can also be a harness that didn't say, which is asked again. With none, asking does nothing.
+  const how = home === 'cleared' ? 'clear' : home && home !== 'active' && (on || !goal) ? 'pause' : null;
+  if (how && !await letGo(chatSessionId, handle, how)) {
     // Off already, so only the clear is left to do. The next time it opens.
-    if (!on) return;
+    if (goal && !on) return;
     await close(chatSessionId);
     throw new ExecutorError('invalid_state', `The agent didn't confirm its goal was ${how === 'clear' ? 'cleared' : 'paused'}, so this message wasn't sent. Send it again.`);
   }
-  if (on && how && handle.state !== 'idle') await handle.interrupt();
+  if (how && handle.state !== 'idle') await handle.interrupt();
   if (how === 'clear') noteGoal(chatSessionId, { objective: goal?.objective ?? '', status: 'cleared' });
   else if (on) noteGoal(chatSessionId, handle.getGoal() ?? goal);
 }
@@ -340,7 +350,8 @@ async function matchReopenedGoal(chatSessionId: string, handle: AgentSession, ho
  * Stop means stop working toward the goal too. Otherwise Codex starts the next
  * turn. `interrupt` ends the turn, and doesn't wait long for the pause. The
  * goal reads paused from here on, because it will be: a harness that never
- * confirms has its session closed, and the pause is made when it reopens.
+ * confirms has its session closed, whether or not it took the stop, and the
+ * pause is made when it reopens.
  */
 async function stopWithGoal(chatSessionId: string, handle: AgentSession, interrupt: () => Promise<void>): Promise<void> {
   if (!workingTowardGoal(chatSessionId)) return interrupt();
@@ -353,11 +364,19 @@ async function stopWithGoal(chatSessionId: string, handle: AgentSession, interru
   await Promise.race([paused, new Promise((resolve) => { timer = setTimeout(resolve, GOAL_PAUSE_MS); })]);
   clearTimeout(timer);
   note();
-  await interrupt();
-  if (await paused) return;
+  const stopping = interrupt().then(() => null, (error: unknown) => ({ error }));
+  if (await paused) {
+    const refused = await stopping;
+    if (refused) throw refused.error;
+    return;
+  }
+  // The stop had as long as the pause to get through. Closing ends the turn as well.
+  await Promise.race([stopping, new Promise((resolve) => { timer = setTimeout(resolve, GOAL_PAUSE_MS); })]);
+  clearTimeout(timer);
   note();
   console.warn(`[runner] ${chatSessionId}'s goal wasn't confirmed paused, so its session is closing`);
-  await close(chatSessionId);
+  const { closed, error } = await close(chatSessionId);
+  if (!closed) throw new ExecutorError('already_running', unconfirmedCloseRefusal(chatSessionId, error));
 }
 
 /** Claude Code's one turn is over, so the goal is met or the turn failed. Its verdict is read a moment later. */
@@ -377,10 +396,12 @@ export async function clearGoal(chatSessionId: string): Promise<void> {
     return;
   }
   // It may start another turn toward the goal, so its session goes when this
-  // one ends. The home keeps the goal as cleared, for when it reopens.
+  // one ends, with anything it left running. The home keeps the goal as
+  // cleared, for when it reopens.
   state.goals.delete(chatSessionId);
+  state.unclearedGoals.add(chatSessionId);
   if (endGoalGap(chatSessionId)) refreshRunning(chatSessionId);
-  await recycleWhenIdle(chatSessionId);
+  if (!isRunning(chatSessionId)) await recycleNow(chatSessionId);
 }
 
 /**
@@ -1550,6 +1571,10 @@ export async function recycleWhenIdle(chatSessionId: string): Promise<void> {
     state.pendingRecycles.add(chatSessionId);
     return;
   }
+  await recycleNow(chatSessionId);
+}
+
+async function recycleNow(chatSessionId: string): Promise<void> {
   try {
     await recycleForModeChange(chatSessionId);
   } catch (error) {

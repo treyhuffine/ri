@@ -12,6 +12,7 @@ import { turnUnderWay } from '@/lib/executor/live-state';
 import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
 import { effortOptionsForModel, explicitHarnessSelection } from '@/lib/harness/options';
 import { publishSessionChanged } from '@/lib/realtime/bus';
+import { dropLimitContinue } from '@/lib/sessions/chat-limit';
 import {
   GOAL_MAX_CHARS,
   GOAL_NOTE_EVENT,
@@ -135,6 +136,8 @@ async function doGoalCommand(chat: Chat, goal: ChatGoal | null, kind: Exclude<Go
       // With no agent open there is nothing to stop, only the goal to hold.
       if (turnUnderWay(chat.id)) await executor.abort(chat.id, actor);
       else { setChatGoal(chat.id, { ...goal, status: 'paused' }); publishSessionChanged(chat.id); }
+      // Waiting out a usage limit, Ri's Continue would have the agent back at work.
+      dropLimitContinue(chat.id);
       return note(chat.id, 'Goal paused.');
     case 'resume':
       if (goal.status === 'met') return note(chat.id, 'The goal is met. Set a new one with /goal.');
