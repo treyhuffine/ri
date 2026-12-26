@@ -48,3 +48,24 @@ it('pins the served release before Next reads its build', () => {
   expect(mocks.pinnedBeforePrepare).toMatchObject({ release: { build: expect.any(String) } });
   expect(globalThis.__riServedRelease).toBe(mocks.pinnedBeforePrepare);
 });
+
+it.each([
+  ['a page reading live events', 'GET', {}, true],
+  ['an MCP client listening for changes', 'POST', { 'mcp-method': 'subscriptions/listen' }, true],
+  ['a tool call streaming its answer', 'POST', { 'mcp-method': 'tools/call' }, false],
+  ['a POST that names no method', 'POST', {}, false],
+] as const)('lets an update go ahead while %s is open: %s %o -> %s', async (_who, method, headers, letsGo) => {
+  const release = vi.fn();
+  mocks.activity.mockReturnValueOnce(release);
+  const response = Object.assign(new EventEmitter(), {
+    writeHead: vi.fn().mockReturnThis(), end: vi.fn().mockReturnThis(), getHeader: () => 'text/event-stream; charset=utf-8',
+  });
+  mocks.listener!({ url: '/api/home/mcp', method, headers } as unknown as IncomingMessage, response as unknown as ServerResponse);
+  expect(release).not.toHaveBeenCalled();
+  response.writeHead(200);
+  expect(release).toHaveBeenCalledTimes(letsGo ? 1 : 0);
+  // The stream ends: whatever was still held is let go, and only once.
+  await Promise.resolve();
+  response.emit('close');
+  await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+});

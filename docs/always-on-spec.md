@@ -800,6 +800,7 @@ A real turn from a stand-in harness now runs in the qualification, on a real ser
 - Real launchd: `kill -9` of the controller or launcher is back within the OS's 30-second throttle, a switch is down about 5 s, `ri stop` stays stopped, and a simulated login brings the Home back in under 3 s.
 - A real chat turn from a stand-in harness: `ri update` waits with the Home open and nothing hashed, `--now` ends the turn and switches with 4 s down, the new server sends the message again so the chat carries on, and without `--now` it switches by itself when the turn ends.
 - A real browser tab, holding its WebSocket and SSE stream, doesn't hold up an update. An idle terminal doesn't either, and a command in a terminal nobody watches does until it ends.
+- An MCP client that is only listening for changes doesn't hold up an update. It listens with a POST (`subscriptions/listen`) whose stream stays open as long as the client does, and an idle chat's Claude Code stays connected that way after its turn ends. Any other streaming POST, such as a tool call's answer, still does. Checked on a production build with a real idle Claude Code.
 - Three switches and more in one launcher session.
 - The owner's two orders: moving the Homes as they run today, and restarting on the merged code first, then the cutover's literal commands.
 

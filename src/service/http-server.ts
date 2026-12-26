@@ -89,6 +89,10 @@ async function start() {
     const workerCompletion = request.method === 'POST' && /^\/api\/workers\/me\/(?:heartbeat|events|commands\/[^/]+\/ack|requests\/[^/]+\/result)$/.test(pathname);
     const saving = workerCompletion || isTrpcDrainSave(request.method, pathname) || request.method === 'PATCH' && /^\/api\/(tasks|notes|areas)\/[^/]+$/.test(pathname);
     const safeRead = request.method === 'GET' || request.method === 'HEAD';
+    // How an MCP client listens for changes: a POST whose stream stays open as
+    // long as the client does. MCP requires this header and refuses one that
+    // disagrees with the body, so no tool call can pass for a listener.
+    const mcpListen = request.method === 'POST' && request.headers['mcp-method'] === 'subscriptions/listen';
     if (isAgentCall(request.method, pathname)) noteUse();
     if (process.env.RI_SERVICE_VALIDATING === '1' || gate?.phase === 'offline' || (gate && !saving && !safeRead)) {
       response.writeHead(503, { 'Retry-After': '5', 'Cache-Control': 'no-store', 'Content-Type': 'application/json' });
@@ -112,11 +116,13 @@ async function start() {
     response.once('finish', responseEnded);
     response.once('close', responseEnded);
     // A passive SSE subscriber does not keep an otherwise idle Home busy.
-    // Its producer's actual work has its own admission lease.
+    // Its producer's actual work has its own admission lease. An idle chat's
+    // harness stays connected and listening after its turn, so counting it
+    // would leave an update waiting on work that already finished.
     const writeHead = response.writeHead;
     response.writeHead = function (status: number, message?: string | http.OutgoingHttpHeaders | http.OutgoingHttpHeader[], headers?: http.OutgoingHttpHeaders | http.OutgoingHttpHeader[]) {
       const result = Reflect.apply(writeHead, this, [status, message, headers]) as ReturnType<typeof writeHead>;
-      if (safeRead && String(this.getHeader('content-type')).includes('text/event-stream')) { perf.end(); finish(true); }
+      if ((safeRead || mcpListen) && String(this.getHeader('content-type')).includes('text/event-stream')) { perf.end(); finish(true); }
       return result;
     };
     void perf.run(() => handle(request, response)).then(() => { handlerDone = true; finish(); }).catch(error => {
