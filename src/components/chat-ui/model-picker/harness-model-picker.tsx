@@ -5,18 +5,20 @@ import { useMakeDefault } from '@/hooks/use-make-default';
 import { useRefreshHarnessModels } from '@/hooks/use-harness-models';
 import { usePickerRows } from '@/hooks/use-picker-rows';
 import { useSettingsLink } from '@/components/settings/settings-destination';
-import { effortOptionsForModel } from '@/lib/harness/options';
+import { defaultEffortOptionsForModel, effortOptionsForModel } from '@/lib/harness/options';
 import { serviceTierOptions } from '@/lib/harness/service-tiers';
 import { offersUltracode } from '@/lib/harness/ultracode';
 import { ModelPicker } from './model-picker';
 import type { ModelChoice, ModelDraft } from './use-model-draft';
 
 /** The picker on this Home's providers, models, favorites and history. Mounted only while the menu is open. */
-export function HarnessModelPicker({ saved, draft, currentProviderOnly, disabled, locked, starting, onAddProvider }: {
+export function HarnessModelPicker({ saved, draft, currentProviderOnly, offerPersistent, disabled, locked, starting, onAddProvider }: {
   /** What the chat or launch runs on now. */
   saved: ModelChoice;
   draft: ModelDraft;
   currentProviderOnly?: boolean;
+  /** One chat is being set up, so Persistent is on offer (docs/persistent-mode.md). */
+  offerPersistent?: boolean;
   /** Nothing can be picked right now, and there's no new chat to pick it for. */
   disabled?: boolean;
   /** Why the current model's settings can't change right now. */
@@ -50,7 +52,7 @@ export function HarnessModelPicker({ saved, draft, currentProviderOnly, disabled
       providers={providers}
       selection={{
         harness: choice.harness, label: choice.model.label,
-        efforts: effortOptionsForModel(choice.harness, model), effort: choice.effort,
+        efforts: (offerPersistent ? effortOptionsForModel : defaultEffortOptionsForModel)(choice.harness, model), effort: choice.effort,
         variants: model.variants?.map(({ id, name, description, disabled }) => ({ id, label: name, hint: description, disabled })), variant: choice.variant,
       }}
       onPick={draft.onPick}

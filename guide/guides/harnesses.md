@@ -53,6 +53,22 @@ The menu opens on the models you actually use. Your favorites come first, in the
 
 A pick stays however you close the menu, whether that's **Done**, Escape or a tap outside. To undo it, pick the model you had before. Speed and Ultracode stay how you set them while you try other models. Everything you changed takes effect together when the menu closes, and your draft stays as you wrote it.
 
+### Let a chat work for hours
+
+Some work isn't done in one sitting: watching a release, working through a long list, waiting on something and acting when it changes. **Persistent** is for that. The agent keeps going for up to a day, waits when there's nothing to do, checks again, and tells you what matters as it goes.
+
+Pick a model that has it, such as GPT-6.3 Astra on Codex, then choose **Persistent** at the end of its effort list. Other models don't show it.
+
+- It's for this chat only. It's never your default, and new chats and schedules don't use it.
+- Your messages go straight to the agent, even while it waits. To hold one until the work is done, open the arrow beside the send button and choose **Queue**. On a phone, press and hold the send button.
+- You get a notification when it has something to say or ask, without waiting for it to finish.
+- To end it early, select **Stop**. Then you can change the effort.
+- Ri waits for it to finish before [updating](/docs/guides/updates), even while it sleeps. To update sooner, select **Stop**, then send a message after the update to carry on.
+
+A long run uses more of your plan than a short one, so give it work worth the time.
+
+### Change models mid-chat
+
 Some changes need a new chat, such as switching providers after a chat has started. Those models carry a small new chat mark. The menu explains why and waits for **Start new chat**. Closing it instead starts nothing. A chat with no messages yet switches without asking. Either way, what you've typed moves to the new chat's box, ready to send. While a chat is working, its effort, Ultracode and speed wait until the turn finishes.
 
 **Add provider** opens the supported choices. Pick one to reach its install and sign-in controls. Setup names the computer where your chats run.

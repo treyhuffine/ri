@@ -8,7 +8,7 @@ import { getConfigDir } from '@/lib/config/paths';
 import { HARNESS_REGISTRY, type HarnessId } from './registry';
 import type { HarnessModelsResponse } from './options';
 import { z } from 'zod/v4';
-import { EFFORT_LEVELS } from '@/db/types';
+import { DEFAULT_EFFORT_LEVELS, EFFORT_LEVELS } from '@/db/types';
 
 export interface ModelCatalogIdentity {
   file: string;
@@ -25,7 +25,7 @@ export interface SavedModelCatalog {
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const model = z.object({
   id: z.string(), label: z.string(), hint: z.string().optional(),
-  supportedEfforts: z.array(z.enum(EFFORT_LEVELS)).optional(), defaultEffort: z.enum(EFFORT_LEVELS).optional(),
+  supportedEfforts: z.array(z.enum(EFFORT_LEVELS)).optional(), defaultEffort: z.enum(DEFAULT_EFFORT_LEVELS).optional(),
   serviceTiers: z.array(z.object({ id: z.string(), name: z.string(), description: z.string().optional(), availability: z.enum(['available', 'unavailable', 'unknown']).optional(), reason: z.string().optional() })).optional(),
   defaultServiceTier: z.string().optional(), supportsUltracode: z.boolean().optional(), provider: z.string().optional(), providerName: z.string().optional(),
   variants: z.array(z.object({ id: z.string(), name: z.string(), description: z.string().optional(), isDefault: z.boolean().optional(), disabled: z.boolean().optional() })).optional(),

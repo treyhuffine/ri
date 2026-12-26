@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendDraft, composerSendRoute, limitPlaceholder, queuePlaceholder } from './composer-send-route';
+import { appendDraft, composerSendRoute, limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from './composer-send-route';
 
 describe('composerSendRoute', () => {
   const chat = (working: boolean, takesMessagesMidTurn = true, queueAvailable = true) => ({ working, takesMessagesMidTurn, queueAvailable });
@@ -21,6 +21,13 @@ describe('composerSendRoute', () => {
     expect(composerSendRoute(chat(true, false), 'now')).toBe('queue-and-send-now');
   });
 
+  it('sends straight into a Persistent turn, and still queues when asked to', () => {
+    const persistent = { ...chat(true), persistent: true };
+    expect(composerSendRoute(persistent, 'auto')).toBe('send');
+    expect(composerSendRoute(persistent, 'now')).toBe('send');
+    expect(composerSendRoute(persistent, 'queue')).toBe('queue');
+  });
+
   it('keeps the ordinary send in a chat without a queue (a team\'s shared chat)', () => {
     expect(composerSendRoute(chat(true, true, false), 'auto')).toBe('send');
     expect(composerSendRoute(chat(true, false, false), 'now')).toBe('send');
@@ -33,6 +40,13 @@ describe('queuePlaceholder', () => {
     expect(queuePlaceholder(true)).toBe('Queue a follow-up');
     // Website voice: no long dashes or semicolons in copy.
     expect(queuePlaceholder(false)).not.toMatch(/[—;]/);
+  });
+});
+
+describe('PERSISTENT_PLACEHOLDER', () => {
+  it('says a message goes in while the agent works', () => {
+    expect(PERSISTENT_PLACEHOLDER).toBe('Send a message while it works');
+    expect(PERSISTENT_PLACEHOLDER).not.toMatch(/[—;]/);
   });
 });
 

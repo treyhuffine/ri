@@ -311,8 +311,13 @@ async function activateChat(sessionId: string): Promise<void> {
     const producer = await verifiedCoordinationRun(target).catch(() => null);
     const assigned = producer ? q.agentRequestForRun(producer) : null;
     if (!producer && owned.some(request => request.runId)) return;
+    // A Persistent turn may stay open for hours, so what this chat asked
+    // another for comes back into it too (docs/persistent-mode.md).
+    const returned = target.effort === 'persistent' && !assigned;
     // A check-in's note waits for the turn to end: it gets a reply of its own.
-    const steering = pending.filter(delivery => !inputIsPreparing(delivery.id) && delivery.kind === 'message' && !delivery.payload.checkIn && (!assigned || delivery.payload.relatedRequestId === assigned.id));
+    const steering = pending.filter(delivery => !inputIsPreparing(delivery.id)
+      && (delivery.kind === 'message' || returned && delivery.kind !== 'request' && !q.deliveryNeedsAssignmentContinuation(delivery))
+      && !delivery.payload.checkIn && (!assigned || delivery.payload.relatedRequestId === assigned.id));
     if (!steering.length) return;
     if (!await concurrentInput(target)) return;
     await activateOrdinary(target, alone(steering));

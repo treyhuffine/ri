@@ -103,7 +103,7 @@ import { useCreateTrigger, useDeleteTrigger, useTriggers, useUpdateTrigger } fro
 import { chatRepeatInput, CHECK_IN_MESSAGE } from '@/lib/triggers/chat-schedule';
 import { openSchedulesWindow } from '@/lib/client/schedules-window';
 import { apiErrorText } from '@/lib/api/client';
-import { appendDraft, composerSendRoute, limitPlaceholder, queuePlaceholder } from './composer-send-route';
+import { appendDraft, composerSendRoute, limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from './composer-send-route';
 import { ComposerSendControl } from './composer-send-control';
 import { engineName, whenSentence } from '@/components/chat-ui/queue/send-later-time';
 import { useStillBefore } from '@/hooks/use-still-before';
@@ -353,6 +353,10 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Send now goes into the turn under way only where the harness takes
     // messages mid-turn. Elsewhere it stops the turn first.
     const takesMessagesMidTurn = harnessDefinition(harness ?? DEFAULT_HARNESS).maximumCapabilities.concurrentSend;
+    // In Persistent one turn may stay open for hours, so the send key sends
+    // into it (docs/persistent-mode.md). The chat's level can't change while
+    // it works, so this is the level the turn runs at.
+    const persistent = !!isRunning && effort === 'persistent' && takesMessagesMidTurn;
 
     // Expose a narrow imperative surface — just enough for the file tree
     // (and any future panel) to drop text into the editor and focus it.
@@ -719,7 +723,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         const sendAt = queueAvailable ? opts?.sendAt ?? armedAt ?? undefined : undefined;
         // Set from the + menu: Undo arms the box again, as it was.
         const wasArmed = !opts?.sendAt && !!armedAt;
-        const route = sendAt ? 'later' : composerSendRoute({ working: !!isRunning, limited, queueAvailable, takesMessagesMidTurn }, opts?.mode ?? 'auto');
+        const route = sendAt ? 'later' : composerSendRoute({ working: !!isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent }, opts?.mode ?? 'auto');
         if (route !== 'send') {
           setSending(true);
           try {
@@ -794,7 +798,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -1093,6 +1097,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     ? `Write the message to send ${whenSentence(armedAt)}`
                     : limited && !isRunning && chatLimit
                       ? limitPlaceholder(engineName(chatLimit.harness), chatLimit.resetAt ?? limitWaitUntil!)
+                      : persistent ? PERSISTENT_PLACEHOLDER
                       : queueing ? queuePlaceholder(touchFirst) : placeholder ?? DEFAULT_COMPOSER_PLACEHOLDER}
                   // The placeholder wraps short of the focus hint rather than
                   // under it, in the composer ⌘I reaches. Held while focused
@@ -1308,7 +1313,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   </IconButton>
               ) : !voiceActive ? (
                   <ComposerSendControl
-                    state={isRunning && queueAvailable ? 'working' : queueing ? 'waiting' : 'idle'}
+                    state={isRunning && queueAvailable ? (persistent ? 'persistent' : 'working') : queueing ? 'waiting' : 'idle'}
                     canSend={canSend}
                     sending={sending}
                     touch={touchFirst}

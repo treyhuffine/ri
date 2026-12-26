@@ -2508,9 +2508,11 @@ export const chatSessions = sqliteTable(
     // native session protocol. Changing either recycles the cached session.
     //
     // Effort enum values are literal provider tokens, not display strings.
+    // `persistent` is a chat's alone: no default, schedule or review has it
+    // (docs/persistent-mode.md).
     model: text(),
     modelVariant: text(),
-    effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
+    effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] }),
     // Provider-native speed id. NULL preserves a legacy chat's native setting.
     serviceTier: text(),
     // Claude Code's Ultracode, a switch on top of whatever effort is set

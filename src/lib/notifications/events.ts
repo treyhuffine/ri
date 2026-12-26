@@ -21,7 +21,7 @@ export const EVENT_CATALOG = [
   {
     type: 'execution.needs_input',
     label: 'Agent needs input',
-    description: 'An execution is blocked waiting on you (a permission or question request).',
+    description: 'An agent asks you a question, or waits for your permission.',
     routing: 'matrix',
     defaultOn: true,
   },
@@ -48,8 +48,8 @@ export const EVENT_CATALOG = [
   },
   {
     type: 'agent.message',
-    label: 'Message from your main agent',
-    description: 'Your main agent has something worth telling you, from a background check-in.',
+    label: 'Message from an agent',
+    description: 'Something worth telling you: from your main agent after a background check-in, or from an agent still at work.',
     routing: 'matrix',
     defaultOn: true,
   },

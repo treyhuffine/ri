@@ -23,6 +23,7 @@ import { useDefaultSelection } from '@/hooks/use-default-selection';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import { ModelControl, type LaunchHarnessSelection } from '@/components/workspaces/launcher/model-controls';
 import { trpcClient } from '@/lib/trpc/client';
+import { lastingEffort } from '@/lib/harness/options';
 import { DEFAULT_HARNESS } from '@/lib/harness/registry';
 import { toast } from 'sonner';
 
@@ -68,7 +69,7 @@ function SendToChatDialog({ eventId, sessionId, size, onClose, onSendingChange }
   const { data: agents = [] } = useWorkspaces({ status: 'active' });
   const { data: chats = [], isLoading } = useQuery({ queryKey: ['coordination-targets', deferredSearch, workspaceId, sessionId], queryFn: () => trpcClient.coordination.targets.query({ search: deferredSearch, ...(workspaceId ? { workspaceId } : {}), excludeSessionId: sessionId }) });
   const send = useMutation({ mutationFn: () => trpcClient.coordination.forward.mutate({ sendId, sourceEventId: eventId, directions,
-    ...(newChat ? { launch: { workspaceId, ...(selection ? { provider: harness, ...(model ? { model } : {}), modelVariant: variant, effort, serviceTier, ultracode } : {}) } } : { target }) }),
+    ...(newChat ? { launch: { workspaceId, ...(selection ? { provider: harness, ...(model ? { model } : {}), modelVariant: variant, effort: lastingEffort(effort), serviceTier, ultracode } : {}) } } : { target }) }),
     meta: { carriesInput: true }, onMutate: () => onSendingChange(true), onSettled: () => onSendingChange(false), onSuccess: () => { toast.success('Message saved for delivery.'); onClose(); }, onError: error => toast.error(error.message) });
   // Center with auto margins, keeping transforms off the containing block
   // so in-tree model popovers can escape the dialog scroll container.

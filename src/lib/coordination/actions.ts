@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import * as q from '@/lib/db/queries';
 import type { AgentDeliveryRecord } from '@/db/types';
-import { EFFORT_LEVELS, PERMISSION_MODES } from '@/db/types';
+import { DEFAULT_EFFORT_LEVELS, PERMISSION_MODES } from '@/db/types';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import { INTEGRATION_LABELS } from '@/constants/integrations';
 import { isBrowserEnabled } from '@/lib/browser/config';
@@ -64,7 +64,7 @@ export const coordinationActions = [
       workspace_id: z.string().min(1),
       execution_id: z.string().min(1).optional().describe('Existing execution in this agent for the new chat to share. Use get_session_context session.executionId for your current execution. Cannot be combined with task_id or device_id, since the execution already owns those.'),
       prompt: requestShape.content,
-      provider: z.enum(KNOWN_HARNESS_IDS).optional(), model: z.string().min(1).optional(), effort: z.enum(EFFORT_LEVELS).optional(),
+      provider: z.enum(KNOWN_HARNESS_IDS).optional(), model: z.string().min(1).optional(), effort: z.enum(DEFAULT_EFFORT_LEVELS).optional(),
       service_tier: z.string().regex(/^[a-z][a-z0-9_-]*$/).optional(),
       ultracode: z.boolean().optional().describe('Claude Code only. Runs the chat with Ultracode on top of its effort: Claude plans and runs workflows of subagents by itself, which uses much more. Omit it unless the person asks for it.'),
       permission_mode: z.enum(PERMISSION_MODES).optional().describe('Optional. Auto (auto_all) is the default and preferred mode. Omit this to inherit your chat’s mode. Only choose another mode when the person explicitly requests it. Your chat’s stricter permissions still apply. Read-only work belongs in the prompt and does not require Ask mode.'),

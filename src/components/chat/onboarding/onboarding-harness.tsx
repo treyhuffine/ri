@@ -16,7 +16,7 @@ import { saveHarnessSetup } from '@/components/onboarding/harness-save';
 import { createMainChat, switchToMainChat, useMainChat } from '@/hooks/use-main-chat';
 import { apiErrorText } from '@/lib/api/client';
 import type { HarnessId } from '@/lib/harness/registry';
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import { Card, PrimaryButton, Says } from './onboarding-ui';
 import type { HarnessCheck } from './use-harness-check';
 import { useOnboardingProgress } from './use-onboarding-progress';
@@ -32,7 +32,7 @@ export function useApplyHarness() {
   const qc = useQueryClient();
   const { data: mainChat } = useMainChat(null);
   const progress = useOnboardingProgress();
-  return async (input: { harness: HarnessId; model?: string; variant?: string | null; effort?: EffortLevel | null; serviceTier?: string | null; ultracode?: boolean }) => {
+  return async (input: { harness: HarnessId; model?: string; variant?: string | null; effort?: DefaultEffortLevel | null; serviceTier?: string | null; ultracode?: boolean }) => {
     const saved = await saveHarnessSetup(input);
     // What reads the default (the model line, the model menus) catches up,
     // as it does after "Make default" (`useSetDefaultSelection`).

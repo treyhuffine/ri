@@ -13,14 +13,14 @@ import { apiErrorText } from '@/lib/api/client';
 import {
   defaultModelFor,
   effortForModel,
-  effortOptionsForModel,
+  defaultEffortOptionsForModel,
   explicitVariantForModel,
   type ModelOption,
   type ProviderId,
 } from '@/lib/harness/options';
 import { DEFAULT_HARNESS } from '@/lib/harness/registry';
 
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import { Switch } from '@/components/ui/switch';
 import { serviceTierForModel, serviceTierOptions } from '@/lib/harness/service-tiers';
 import { offersUltracode, ultracodeForModel, ULTRACODE_HINT } from '@/lib/harness/ultracode';
@@ -29,7 +29,7 @@ export interface DefaultSelectionDraft {
   harness: ProviderId;
   model: string;
   variant: string | null;
-  effort: EffortLevel | null;
+  effort: DefaultEffortLevel | null;
   serviceTier?: string | null;
   ultracode?: boolean;
 }
@@ -62,7 +62,7 @@ export function DefaultSelectionEditor({
   const ultracodeId = useId();
   const { models } = useHarnessModels(draft.harness);
   const option = models.find((m) => m.id === draft.model) ?? null;
-  const efforts = effortOptionsForModel(draft.harness, option);
+  const efforts = defaultEffortOptionsForModel(draft.harness, option);
   const speeds = serviceTierOptions(option);
   const changed =
     !current ||

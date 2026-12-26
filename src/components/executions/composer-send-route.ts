@@ -1,8 +1,9 @@
 /**
  * How the composer sends while its chat works (docs/message-queue.md) or
  * waits out a usage limit (docs/send-later.md): the send key queues, ⌘↩
- * sends now, and Edit on a queued message brings it back into the box. Kept
- * apart from the composer so it's plain to test.
+ * sends now, and Edit on a queued message brings it back into the box. In
+ * Persistent the send key sends (docs/persistent-mode.md). Kept apart from
+ * the composer so it's plain to test.
  */
 import { HOTKEYS } from '@/constants/commands';
 import { whenAt } from '@/components/chat-ui/queue/send-later-time';
@@ -17,6 +18,13 @@ export function queuePlaceholder(touchFirst: boolean): string {
 }
 
 /**
+ * In Persistent one turn stays open for hours, so "when this turn finishes"
+ * is no time to wait for: the send key sends, and the box says the agent
+ * reads it while it works.
+ */
+export const PERSISTENT_PLACEHOLDER = 'Send a message while it works';
+
+/**
  * While a usage limit holds the chat, the box says when it resets and that a
  * message will wait for it.
  */
@@ -28,17 +36,26 @@ export function limitPlaceholder(engine: string, resetAt: string, now = new Date
  * How a message from the composer goes. While the chat works it waits in the
  * queue, unless the person sends it now. Send now goes straight into the turn
  * on a harness that takes messages mid-turn, and through the queue (which
- * stops the turn first) on one that doesn't. While a usage limit holds an
+ * stops the turn first) on one that doesn't. In Persistent the send key goes
+ * straight in too, and only Queue waits for the turn. While a usage limit holds an
  * idle chat, a message waits for the reset, and Send now just sends: there's
  * no turn to stop. Otherwise it's an ordinary send.
  */
 export function composerSendRoute(
-  { working, limited = false, queueAvailable, takesMessagesMidTurn }: { working: boolean; limited?: boolean; queueAvailable: boolean; takesMessagesMidTurn: boolean },
+  { working, limited = false, queueAvailable, takesMessagesMidTurn, persistent = false }: {
+    working: boolean;
+    limited?: boolean;
+    queueAvailable: boolean;
+    takesMessagesMidTurn: boolean;
+    /** The chat works in Persistent. */
+    persistent?: boolean;
+  },
   mode: 'auto' | 'queue' | 'now',
 ): 'send' | 'queue' | 'queue-and-send-now' {
   if (!queueAvailable) return 'send';
   if (!working && limited) return mode === 'now' ? 'send' : 'queue';
   if (!working) return 'send';
+  if (mode === 'auto' && persistent && takesMessagesMidTurn) return 'send';
   if (mode !== 'now') return 'queue';
   return takesMessagesMidTurn ? 'send' : 'queue-and-send-now';
 }

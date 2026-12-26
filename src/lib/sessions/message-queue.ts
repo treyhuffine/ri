@@ -13,6 +13,8 @@
  * person's Send later, or the Continue Ri queues when a usage limit stops a
  * turn (`chat-limit.ts`). Once its time comes it goes as soon as the chat is
  * quiet, ahead of the rest, even while the queue is held: its time was chosen.
+ * A Persistent turn may stay open for hours, so there it goes into the turn
+ * (docs/persistent-mode.md).
  *
  * The queue lives on the home, so it keeps moving with no screen open, and
  * every screen showing the chat sees the same queue. Only personal chats
@@ -77,6 +79,11 @@ function queueChat(chatSessionId: string) {
 /** Working, by the same reading coordination uses before it delivers a message. */
 function busy(chatSessionId: string): boolean {
   return executor.isRunning(chatSessionId) || executor.hasBackgroundTasks(chatSessionId) || q.hasPendingCoordinationSend(chatSessionId);
+}
+
+/** Working in Persistent, where one turn may stay open for hours. */
+function inPersistentTurn(chatSessionId: string): boolean {
+  return executor.isRunning(chatSessionId) && q.getChatSession(chatSessionId)?.effort === 'persistent';
 }
 
 export interface QueueMessageInput {
@@ -196,14 +203,17 @@ function releaseFromSchedule(chatSessionId: string, messages: readonly QueuedMes
  * come goes first, even while the queue is held. Otherwise the oldest queued
  * message goes, once the last turn finished normally. Called when a turn
  * ends, when the chat goes quiet, when a message is queued and on the
- * scheduler's tick. A message the chat refuses (its budget is spent, a source
+ * scheduler's tick. A chat working in Persistent takes a scheduled message
+ * into its turn. A message the chat refuses (its budget is spent, a source
  * it names is gone) stays queued, without a time, and the chat says why.
  */
 export async function drainMessageQueue(chatSessionId: string): Promise<void> {
-  if (sending.has(chatSessionId) || busy(chatSessionId)) return;
+  if (sending.has(chatSessionId)) return;
+  const working = busy(chatSessionId);
+  if (working && !inPersistentTurn(chatSessionId)) return;
   const now = new Date().toISOString();
   const due = q.nextDueScheduledMessage(chatSessionId, now);
-  const next = due ?? (lastTurnFinishedNormally(chatSessionId) ? q.nextQueuedMessage(chatSessionId) : null);
+  const next = due ?? (!working && lastTurnFinishedNormally(chatSessionId) ? q.nextQueuedMessage(chatSessionId) : null);
   if (!next) return;
   const chat = q.getChatSessionWithExecution(chatSessionId);
   if (!chat) return;
@@ -218,6 +228,7 @@ export async function drainMessageQueue(chatSessionId: string): Promise<void> {
   }
   sending.add(chatSessionId);
   try {
+    if (working && !await takesMessagesMidTurn(chat)) return;
     // "Sent later" only for a message that really waited: not the limit line's Continue, sent on the click.
     const waited = !!due && Date.parse(due.sendAt!) - Date.parse(normalizeTimestamp(due.createdAt)) >= 60_000;
     await sendQueued(chat, next, { sentLater: waited });

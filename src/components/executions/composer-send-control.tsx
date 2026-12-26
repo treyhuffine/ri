@@ -7,6 +7,8 @@
  *
  * - While the chat works, or waits out a usage limit: Queue, Send now and
  *   Send later.
+ * - While it works in Persistent: Send, Queue and Send later. The button
+ *   sends, since that turn may stay open for hours (docs/persistent-mode.md).
  * - While it's idle: Send and Send later.
  *
  * Right-click on the button opens the same menu. A touch screen has no
@@ -47,8 +49,8 @@ export function ComposerSendControl({
   onSendLater,
   history,
 }: {
-  /** Idle sends. Working queues behind the turn. Waiting queues for a usage limit's reset. */
-  state: 'idle' | 'working' | 'waiting';
+  /** Idle and persistent send. Working queues behind the turn. Waiting queues for a usage limit's reset. */
+  state: 'idle' | 'working' | 'persistent' | 'waiting';
   canSend: boolean;
   sending: boolean;
   touch: boolean;
@@ -67,9 +69,9 @@ export function ComposerSendControl({
   const [page, setPage] = useState<Page | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = useRef(false);
-  const queues = state !== 'idle';
+  const queues = state === 'working' || state === 'waiting';
   // The arrow shows whenever the menu has something in it.
-  const hasMenu = queues || !!onSendLater;
+  const hasMenu = state !== 'idle' || !!onSendLater;
 
   /** Right-click or a held touch: the menu for the message written. */
   const openMenu = () => {
@@ -90,7 +92,8 @@ export function ComposerSendControl({
       onClick={() => { close(); onSend('queue'); }}
       label="Queue"
       description={state === 'waiting' && waitUntil ? `Sends ${whenAt(waitUntil)}, after the limit resets` : 'Sends when this turn finishes'}
-      trailing={touch ? undefined : <Kbd>{HOTKEYS.queueMessage.label}</Kbd>}
+      // In Persistent that key sends.
+      trailing={touch || state === 'persistent' ? undefined : <Kbd>{HOTKEYS.queueMessage.label}</Kbd>}
     />
   );
   const sendNowRow = (
@@ -111,6 +114,7 @@ export function ComposerSendControl({
       disabled={!canSend}
       onClick={() => { close(); onSend('now'); }}
       label="Send"
+      description={state === 'persistent' ? 'The agent reads it while it works' : undefined}
       trailing={touch ? undefined : <Kbd>{HOTKEYS.sendMessage.label}</Kbd>}
     />
   );
@@ -233,7 +237,7 @@ export function ComposerSendControl({
           />
         ) : (
           <>
-            {queues ? <>{queueRow}{sendNowRow}</> : sendRow}
+            {queues ? <>{queueRow}{sendNowRow}</> : <>{sendRow}{state === 'persistent' && queueRow}</>}
             {laterRow}
           </>
         )}

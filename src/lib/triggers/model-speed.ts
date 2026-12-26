@@ -3,14 +3,14 @@ import { HARNESS_REGISTRY, type HarnessId } from '@/lib/harness/registry';
 import { assertServiceTier, serviceTierForModel } from '@/lib/harness/service-tiers';
 import { ultracodeForModel } from '@/lib/harness/ultracode';
 import { explicitHarnessSelection, resolveLegacyAntigravityModel, type ModelOption } from '@/lib/harness/options';
-import type { EffortLevel, TriggerRecord } from '@/db/types';
+import type { DefaultEffortLevel, TriggerRecord } from '@/db/types';
 
 function resolveTriggerCatalogModel(
   harness: HarnessId,
   model: string | null | undefined,
-  effort: EffortLevel | null | undefined,
+  effort: DefaultEffortLevel | null | undefined,
   catalog: readonly ModelOption[],
-): { option: ModelOption | undefined; effort: EffortLevel | null | undefined } {
+): { option: ModelOption | undefined; effort: DefaultEffortLevel | null | undefined } {
   if (model == null) return { option: catalog[0], effort };
   const exact = catalog.find(option => option.id === model);
   if (exact) return { option: exact, effort };

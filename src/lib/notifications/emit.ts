@@ -3,13 +3,14 @@
  * They build the `NotificationEvent` (stable dedupeKey, title/body/deep-link) and hand it to
  * `notify()`. All best-effort — callers `void` them; nothing here throws into the lifecycle path.
  */
-import type { ChatSessionRecord, RunRecord } from '@/db/types';
-import { getRun, getExecution, getTrigger, getChatSession, getUserState } from '@/lib/db/queries';
+import type { ChatEventRecord, ChatSessionRecord, RunRecord } from '@/db/types';
+import { getRun, getExecution, getTrigger, getChatSession, getUserState, getWorkspace } from '@/lib/db/queries';
 import { notify, queueNotification, type NotifyOptions, type QueuedNotification } from './notify';
 import type { NotificationEvent } from './types';
 import { FULL_BODY_MAX, LINE_BODY_MAX, fitText, messageText, oneLine } from './message-text';
 import { turnReply, turnReplyText, nameEntity } from './turn-reply';
 import { checkInNoteForRun } from '@/lib/heartbeat/handoff';
+import { midTurnMessage } from '@/lib/executions/mid-turn-message';
 import { isNoMessageReply } from '@/lib/heartbeat/prompt';
 import { resolveCoordinatorName } from '@/lib/coordinator/name';
 import { RESERVED_TRIGGER_IDS } from '@/lib/triggers/reserved';
@@ -185,6 +186,33 @@ function needsInputNotification(args: NeedsInputArgs): NotificationEvent | null 
 export async function notifyNeedsInput(args: NeedsInputArgs): Promise<void> {
   const event = needsInputNotification(args);
   if (event) await notify(event);
+}
+
+/**
+ * A message the agent sent while its turn goes on (`midTurnMessage`), recorded
+ * inside the transaction that stored it, to send after commit. A question
+ * needs the person. Anything else is news from work still running.
+ */
+export function queueMidTurnMessage(event: ChatEventRecord): QueuedNotification | null {
+  const message = midTurnMessage(event);
+  if (!message) return null;
+  const chat = getChatSession(event.sessionId);
+  const text = messageText(event.content ?? '', nameEntity);
+  if (!chat || !text) return null;
+  const label = (chat.executionId ? getExecution(chat.executionId)?.label : null)
+    ?? chat.label
+    ?? (chat.workspaceId ? getWorkspace(chat.workspaceId)?.name : null)
+    ?? resolveCoordinatorName(getUserState()?.coordinatorName);
+  const body = fitText(oneLine(text), LINE_BODY_MAX);
+  const fullBody = fitText(text, FULL_BODY_MAX);
+  return queueNotification({
+    type: message.asks ? 'execution.needs_input' : 'agent.message',
+    userId: chat.userId,
+    dedupeKey: `mid-turn:${event.id}`,
+    title: message.asks ? turnPingTitle('needs_you', label) : label,
+    ...(fullBody === body ? { body } : { body, fullBody }),
+    url: `/?session=${chat.id}`,
+  });
 }
 
 /** What a pull request watch tells the person (src/lib/github/watch/service.ts), to send after commit. */

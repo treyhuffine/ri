@@ -1,11 +1,11 @@
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import { effortForModel, resolveLegacyAntigravityModel, type ModelOption, type ProviderId } from '@/lib/harness/options';
 
 export interface HarnessPaneDraft {
   enabled: string[];
   defaultModel: string | null;
   defaultVariant: string | null;
-  defaultEffort: EffortLevel | null;
+  defaultEffort: DefaultEffortLevel | null;
   defaultServiceTier: string | null;
   defaultUltracode: boolean;
 }
@@ -21,7 +21,7 @@ export function harnessServerSnapshot(
     enabledModelIds?: string[];
     defaultModel?: string | null;
     defaultVariant?: string | null;
-    defaultEffort?: EffortLevel | null;
+    defaultEffort?: DefaultEffortLevel | null;
     defaultServiceTier?: string | null;
     defaultUltracode?: boolean | null;
   } | undefined,
@@ -29,7 +29,7 @@ export function harnessServerSnapshot(
     enabledModels: string[];
     defaultModel: string | null;
     defaultVariant: string | null;
-    defaultEffort: EffortLevel | null;
+    defaultEffort: DefaultEffortLevel | null;
     defaultServiceTier: string | null;
     defaultUltracode?: boolean | null;
   },

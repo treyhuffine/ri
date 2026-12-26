@@ -7,7 +7,7 @@ import { trpc } from '@/lib/trpc/client';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useUserState } from '@/hooks/use-user-state';
 import { setDefaultSelection } from '@/lib/client/default-selection';
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import type { HarnessId } from '@/lib/harness/registry';
 
 /**
@@ -18,7 +18,7 @@ export function useDefaultSelection(): {
   harness: HarnessId;
   model: string | null;
   variant: string | null;
-  effort: EffortLevel | null;
+  effort: DefaultEffortLevel | null;
   serviceTier?: string | null;
   ultracode: boolean;
 } | null {
@@ -30,7 +30,7 @@ export function useDefaultSelection(): {
     variant: data.defaultVariant ?? null,
     serviceTier: data.defaultServiceTier ?? null,
     ultracode: data.defaultUltracode ?? false,
-    effort: (data.defaultEffort ?? null) as EffortLevel | null,
+    effort: (data.defaultEffort ?? null) as DefaultEffortLevel | null,
   };
 }
 
