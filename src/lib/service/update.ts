@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { readRunning } from '@/lib/backups/state';
 import { atomicWriteFile } from '@/lib/config/atomic-file';
 import { serviceIdentity } from './paths';
 import { getRuntimeInstallDir, installedRuntime, verifyRuntime } from './runtime';
@@ -351,9 +352,12 @@ export class UpdateCoordinator {
     if (this.record.reason !== step.reason) this.save({ reason: step.reason });
     return false;
   }
-  /** A connected computer keeps no Home data, so it takes no snapshot. */
-  private roomProblem() {
+  /** What stopping the server wouldn't clear, so it's asked while the Home still
+   * serves: a backup, which is a process of its own, or a disk too full for the
+   * snapshot. A connected computer keeps no Home data, so it has neither. */
+  private notYet() {
     if (this.backend.storage === 'worker') return null;
+    if (readRunning()) return 'the backup to finish';
     try { return snapshotSpaceProblem(); } catch (error) { return message(error); }
   }
   /**
@@ -375,19 +379,19 @@ export class UpdateCoordinator {
     let blocked: string[];
     try { blocked = await this.backend.compatibility?.(await this.target(id)) ?? []; }
     catch (error) { blocked = [message(error)]; }
-    const noRoom = this.roomProblem();
-    if (noRoom) blocked = [...blocked, noRoom];
+    const notYet = this.notYet();
+    if (notYet) blocked = [...blocked, notYet];
     if (blocked.length) { this.save({ reason: blocked.join(', ') }); return 'blocked'; }
     return 'clear';
   }
 
-  /** Close admission, give requests in flight a moment and, unless forced, wait
-   * for running work. Returns the exclusive activity lease when everything let
+  /** Close admission, give requests in flight a moment and wait for the work
+   * `waitFor` names. Returns the exclusive activity lease when everything let
    * go of it, or the reasons to wait. */
-  private async drain(gate: MaintenanceGate, waitFor: () => Promise<string[]>, force: boolean): Promise<{ lease?: () => void } | { reasons: string[] }> {
+  private async drain(gate: MaintenanceGate, waitFor: () => Promise<string[]>): Promise<{ lease?: () => void } | { reasons: string[] }> {
     writeMaintenance(gate);
-    try { await this.backend.prepareIdle?.(); }
-    catch (error) { if (!force) return { reasons: [message(error)] }; }
+    // An idle agent that won't close ends with the server instead.
+    await this.backend.prepareIdle?.().catch(error => console.warn('[update] Closing idle agents failed:', message(error)));
     // A server that doesn't answer for a moment is a reason to wait, not to give up.
     const check = () => waitFor().catch(() => ['the server to answer']);
     const reasons = await check();
@@ -436,11 +440,11 @@ export class UpdateCoordinator {
         const running = await this.backend.work?.() ?? [];
         if (running.length) { this.save({ phase: 'waiting', reason: running.join(', ') }); return this.status(); }
       }
-      // A disk too full for the snapshot means waiting, and costs no downtime (7.4 step 3).
-      const noRoom = this.roomProblem();
-      if (noRoom) {
+      // Waiting for these costs no downtime (7.4 step 3).
+      const notYet = this.notYet();
+      if (notYet) {
         this.drainAfter = Date.now() + DRAIN_RETRY_MS;
-        this.save({ phase: 'waiting', reason: noRoom });
+        this.save({ phase: 'waiting', reason: notYet });
         return this.status();
       }
       // The one full check of the release, while the Home still serves.
@@ -474,7 +478,7 @@ export class UpdateCoordinator {
       let access: (() => void) | undefined;
       let stopped = false;
       try {
-        const drained = await this.drain(gate, async () => [...(force ? [] : await this.backend.activity()), ...await compatibility()], force);
+        const drained = await this.drain(gate, async () => [...(force ? [] : await this.backend.activity()), ...await compatibility()]);
         if ('reasons' in drained) {
           this.drainAfter = Date.now() + DRAIN_RETRY_MS;
           clearMaintenance(); this.save({ phase: 'waiting', reason: drained.reasons.join(', ') }); return this.status();
@@ -542,17 +546,19 @@ export class UpdateCoordinator {
         access?.(); access = undefined;
         activity?.(); activity = undefined;
         // The disk filled up after the check above, or someone's `ri` command is
-        // still going. That's no fault of the release.
-        if (error instanceof CommandRunning || /^Not enough free disk space/.test(message(error))) {
+        // still going. That's no fault of the release, and it tries again by itself.
+        const again = error instanceof CommandRunning || /^Not enough free disk space/.test(message(error));
+        if (again) {
           this.drainAfter = Date.now() + DRAIN_RETRY_MS;
           this.quietFrom = Date.now();
           // Update now was about the chats running when it was asked, and it has ended those.
-          this.save({ phase: 'waiting', force: false, reason: error instanceof CommandRunning ? 'a `ri` command to finish' : message(error), error: undefined, checkpoint: undefined, priorId: undefined });
+          this.save({ phase: 'waiting', force: false, reason: error instanceof CommandRunning ? 'another Ri command to finish' : message(error), error: undefined, checkpoint: undefined, priorId: undefined });
         } else this.save({ phase: 'failed', approved: false, force: false, error: message(error), ...NOT_WAITING, rejected: this.record.release?.runtime.id });
         if (stopped) {
           try { await this.backend.restart(await this.target(prior.id)); stopped = false; }
           catch (restartError) { this.save({ error: message(restartError) }); throw restartError; }
         }
+        if (again) return this.status();
         throw error;
       } finally {
         access?.(); activity?.();
@@ -596,13 +602,14 @@ export class UpdateCoordinator {
     return this.exclusive(async () => {
       const state = this.rollbackStatus();
       if (!state.available) throw new Error(state.reason);
+      if (readRunning()) throw new Error('A backup is running. Try again when it finishes.');
       const target = await this.target(state.from!, true);
       const gate = { phase: 'draining' as const, token: randomBytes(32).toString('hex'), startedAt: new Date().toISOString() };
       let activity: (() => void) | undefined;
       let access: (() => void) | undefined;
       try {
         // Rolling back is a deliberate request: it waits for requests, not for chats.
-        const drained = await this.drain(gate, async () => [], true);
+        const drained = await this.drain(gate, async () => []);
         if ('reasons' in drained) { clearMaintenance(); throw new Error(drained.reasons.join(', ')); }
         activity = drained.lease;
         writeMaintenance({ ...gate, phase: 'offline' });

@@ -4,6 +4,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getRuntimeInstallDir, installedRuntime, stageRuntime, verifyRuntime } from './runtime';
+import { getConfigDir } from '@/lib/config/paths';
 import { writeOrigin } from './origin';
 import { readActivation } from './activation';
 import { listSnapshots, restoreSnapshot } from './snapshot';
@@ -398,7 +399,9 @@ it.each([false, true])('puts the Home back and tries again later when a `ri` com
   expect(backend.stop).toHaveBeenCalled();
   expect(backend.restart).toHaveBeenCalledOnce();
   // Nothing is wrong with the release, so it still goes in by itself.
-  expect(updater.status()).toMatchObject({ phase: 'waiting', approved: true, force: false, reason: 'a `ri` command to finish' });
+  expect(updater.status()).toMatchObject({ phase: 'waiting', approved: true, force: false, reason: 'another Ri command to finish' });
+  // It's waiting, not failing, so nothing says something went wrong.
+  expect(updater.status().error).toBeUndefined();
   expect(updater.status().rejected).toBeUndefined();
   expect(installedRuntime(directory)!.id).toBe(prior);
   expect(readMaintenance()).toBeNull();
@@ -428,17 +431,31 @@ it('stops asking after a release fails its check, until someone asks again', asy
   expect(updater.status()).toMatchObject({ phase: 'failed', approved: false, error: 'The release is damaged' });
 });
 
-it('waits when an idle agent won\'t close, and --now goes on without it', async () => {
-  backend.prepareIdle = vi.fn(async () => { throw new Error('An idle harness did not close. The update will wait.'); });
-  const waiting = coordinator();
-  await waiting.offer(candidate);
-  waiting.approve();
-  await waiting.tick();
-  expect(waiting.status()).toMatchObject({ phase: 'waiting', approved: true, reason: expect.stringContaining('did not close') });
-  expect(readMaintenance()).toBeNull();
-  await waiting.offer(candidate);
-  waiting.approve(undefined, true);
-  await waiting.tick();
+it('goes on when an idle agent won\'t close, since stopping the server ends it', async () => {
+  backend.prepareIdle = vi.fn(async () => { throw new Error('An idle harness did not close.'); });
+  const updater = coordinator();
+  await updater.offer(candidate);
+  updater.approve();
+  await updater.tick();
+  expect(installedRuntime(directory)!.id).toBe(candidate);
+});
+
+it.each(['asked for', '--now', 'automatic'])('leaves the Home running while a backup runs, then updates: %s', async kind => {
+  const mark = path.join(getConfigDir(), 'backups/running.json');
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), kind: 'backup', by: 'schedule' }));
+  const backup = beginActivity();
+  const updater = coordinator();
+  await updater.offer(candidate);
+  if (kind === 'automatic') updater.approveAutomatically(); else updater.approve(undefined, kind === '--now');
+  try {
+    await updater.tick();
+    expect(updater.status()).toMatchObject({ phase: 'waiting', approved: true, reason: 'the backup to finish' });
+    expect(backend.stop).not.toHaveBeenCalled();
+  } finally { fs.rmSync(mark); backup(); }
+  await updater.offer(candidate);
+  updater.approve();
+  await updater.tick();
   expect(installedRuntime(directory)!.id).toBe(candidate);
 });
 

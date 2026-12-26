@@ -13,7 +13,7 @@ When a new version is ready, Ri downloads it in the background and checks it. A 
 
 Ri switches over after one minute of inactivity, once running work has finished. There is no countdown. Using Ri starts that quiet minute over. It updates on its own at most once every 12 hours.
 
-Running work means chats, background tasks, questions waiting for your answer, and terminals in use. Nothing else holds up an update. While it waits, Ri says what for beside your chats and in Settings.
+Running work means chats, background tasks, questions waiting for your answer, and terminals in use. A backup that's running finishes first too. Nothing else holds up an update. While it waits, Ri says what for beside your chats and in Settings.
 
 A chat that's [working toward a goal or in Persistent](/docs/guides/harnesses) counts as running even while it waits, so it can hold an update for a day or longer. To update sooner, stop that chat first. A stopped goal waits for you to select **Resume**.
 

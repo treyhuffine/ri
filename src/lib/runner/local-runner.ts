@@ -1553,7 +1553,7 @@ export async function closeIdleForMaintenance(): Promise<void> {
     [...state.harnessSessions.keys()].map(async (id) => {
       if (isRunning(id) || hasBackgroundTasks(id) || pending.has(id)) return;
       const result = await close(id);
-      if (!result.closed) throw new Error('An idle harness did not close. The update will wait.');
+      if (!result.closed) throw new Error('An idle harness did not close.');
     }),
   );
 }

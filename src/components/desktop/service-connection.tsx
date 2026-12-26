@@ -142,7 +142,7 @@ export function ServiceConnection() {
     <Button size="sm" variant="ghost" disabled={answering} onClick={() => void answer('later')}>Not now</Button>
     <Button size="sm" variant="primary" disabled={answering} onClick={() => void answer('apply')}>Update now</Button>
   </>}>
-    <p>Ri will install it after a minute of inactivity. Running chats will finish first.</p>
+    <p>Ri will install it by itself when things are quiet. Running chats finish first.</p>
     {readyUpdate.notes.trim() && <p className="mt-3 line-clamp-3 whitespace-pre-line border-t border-border/60 pt-3 text-foreground/80">{readyUpdate.notes}</p>}
   </UpdateNotice>;
 }
