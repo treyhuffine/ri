@@ -4,7 +4,6 @@
   "private": true,
   "packageManager": "pnpm@12.26.0",
   "scripts": {
-    "postinstall": "node scripts/fetch-symbols-icons.mjs",
     "prepare": "pnpm gallery:build && tsup",
     "gallery:build": "tsx scripts/build-chat-ui-gallery.ts",
     "mcp-views:build": "tsx scripts/build-mcp-views.ts",
