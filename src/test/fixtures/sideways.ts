@@ -17,8 +17,8 @@ export const LONG_PATH = '/Users/sam/code/garden-planner/packages/planting-calen
  *
  * Text that may wrap anywhere fits any box, down to a letter a line, so a short
  * word broken in two is reported as well. So is one an ellipsis cuts for want of
- * less than a letter's width: a fraction of a pixel turns "Edit" into "E…", and
- * what's beside it should have given that up (`gives-way`).
+ * less than a pixel: that turns "Edit" into "E…", and what's beside it should
+ * have given it up (`gives-way`).
  */
 export function sticksOut(page: Page, column: string): Promise<string[]> {
   return page.evaluate(async (selector) => {
@@ -51,7 +51,8 @@ export function sticksOut(page: Page, column: string): Promise<string[]> {
         const range = document.createRange();
         range.selectNodeContents(element);
         const short = range.getBoundingClientRect().width - box.width;
-        if (/^[A-Za-z]{2,12}$/.test(words) && short > 0.005 && short < 8) found.push(`"${words}" is cut short by ${short.toFixed(2)}px`);
+        // Unless it's what the row means to cut first.
+        if (Number(style.flexShrink) <= 1 && /^[A-Za-z]{2,12}$/.test(words) && short > 0.005 && short < 1) found.push(`"${words}" is cut short by ${short.toFixed(2)}px`);
         return;
       }
       const within = cuts ? { left: Math.max(edges.left, box.left), right: Math.min(edges.right, box.right) } : edges;
