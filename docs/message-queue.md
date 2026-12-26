@@ -54,8 +54,9 @@ turn that finished normally.**
   finishes normally. So it's one per turn, and a message refused before it
   ever ran (and the quiet moment its refusal makes) never pulls the rest
   after it.
-- A goal the person paused, or that a usage limit stopped, holds the queue
-  too, even when Codex had started the turn itself (docs/goals.md).
+- A goal that's paused or stops short holds the queue too, even when Codex had
+  started the turn itself. A message queued before the agent asked something
+  isn't its answer (docs/goals.md).
 - A message queued after the chat already went quiet from a finished turn
   goes at once. That's the race where the client still showed "working".
 - After a restart nothing is known about the last turn (the turn under way

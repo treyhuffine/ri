@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendDraft, composerSendRoute, limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from './composer-send-route';
+import { appendDraft, composerSendRoute, doneByRi, limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from './composer-send-route';
 
 describe('composerSendRoute', () => {
   const chat = (working: boolean, takesMessagesMidTurn = true, queueAvailable = true) => ({ working, takesMessagesMidTurn, queueAvailable });
@@ -28,9 +28,27 @@ describe('composerSendRoute', () => {
     expect(composerSendRoute(persistent, 'queue')).toBe('queue');
   });
 
+  it('sends what Ri does itself at once, past a turn or a usage limit, and still queues it when asked to', () => {
+    for (const state of [chat(true), chat(true, false), { ...chat(false), limited: true }]) {
+      expect(composerSendRoute({ ...state, byRi: true }, 'auto')).toBe('send');
+      expect(composerSendRoute({ ...state, byRi: true }, 'now')).toBe('send');
+      expect(composerSendRoute({ ...state, byRi: true }, 'queue')).toBe('queue');
+    }
+  });
+
   it('keeps the ordinary send in a chat without a queue (a team\'s shared chat)', () => {
     expect(composerSendRoute(chat(true, true, false), 'auto')).toBe('send');
     expect(composerSendRoute(chat(true, false, false), 'now')).toBe('send');
+  });
+});
+
+describe('doneByRi', () => {
+  it('is clearing, pausing and asking about a goal, where the harness has them', () => {
+    for (const text of ['/goal clear', '/goal stop', '/goal pause', '/goal', '[[skill:goal]] clear']) expect(doneByRi(text, 'codex')).toBe(true);
+    // These go to the agent.
+    for (const text of ['/goal resume', '/goal every page has a title', 'clear the goal']) expect(doneByRi(text, 'claude')).toBe(false);
+    expect(doneByRi('/goal clear', 'cursor')).toBe(false);
+    expect(doneByRi('/goal clear', null)).toBe(false);
   });
 });
 

@@ -27,7 +27,9 @@ null where Ri doesn't offer `/goal`. Measured on Codex 0.177.3 and Claude Code
 
 On a model with Persistent, Codex's own `/goal` turns Persistent on, and so
 does Ri's. There is no goal to show there: the agent has one long turn, and the
-chat already shows that.
+chat already shows that. A goal the chat still has from another model is taken
+away first. Codex would go back to work on it when the thread reopens, beside
+the new one.
 
 Cursor, OpenCode and Antigravity have no goals of their own. agentex can
 imitate one by judging each turn with a model of its own, which adds turns
@@ -64,6 +66,11 @@ a `system` row, `goal_note`, with its words in `raw.text`.
   crash both go through `messageForAgent`
   (`src/lib/sessions/message-for-agent.ts`), so a goal is never sent again as
   plain words. A `goal_note` settles its message, so a clear isn't done twice.
+  The line that Persistent is on is the exception (`goalNoteSettles`): it goes
+  in just before the message leaves, so a crash in between still sends it.
+- **What Ri does itself doesn't wait.** `/goal clear`, `/goal pause` and
+  `/goal` go at once from the message box, past a turn or a usage limit
+  (`doneByRi`). Only Queue has them wait.
 
 ## Keeping it
 
@@ -82,7 +89,20 @@ it in. Two rules there are worth knowing:
   agrees. With no session open, that happens the next time one opens, before
   the agent gets its message (`matchReopenedGoal`). The same for one paused
   while the session was closed. Otherwise Codex would open the thread and go
-  straight back to work on it.
+  straight back to work on it. By the time Ri can say so it often has, so that
+  turn is stopped too.
+
+**Paused and cleared mean the harness said so.** Each is a request the harness
+answers, and one that isn't answered may leave it working toward a goal no
+screen shows. agentex says whether it was confirmed, and when it wasn't, Ri
+closes the session, which is the one sure stop:
+
+| Not confirmed | What Ri does |
+| --- | --- |
+| Stop | The goal reads paused, the turn ends, and the session closes |
+| Clear | The goal leaves the screen, the turn under way finishes, and the session closes. The row stays `cleared` |
+| Either, on reopening | The session closes, and the message isn't sent, with a line saying to send it again |
+| A new goal in place of the last | Refused. The chat keeps the goal it has |
 
 `session_changed` on the realtime bus tells open screens to read the chat
 again.
@@ -98,14 +118,17 @@ as one with a subagent still running, and arms the same net: if no turn
 follows, the person hears that the work stopped. Met pings Done with the reply.
 Blocked pings Needs you, and leads with why. A goal can settle a moment after
 its turn does, and then the ping goes out at that moment. Pausing or clearing
-one is the person's own doing, so it's silent (`turn-pings.ts`).
+one is the person's own doing, so it's silent, and clearing one between two
+turns drops the net with it (`noteGoalCleared` in `turn-pings.ts`).
 
-**The checklist** in Progress stays open while the goal is on (`plan-close.ts`).
+**The checklist** in Progress stays open until the goal is met or cleared.
+Paused or stuck, it's still the work to come back to (`plan-close.ts`).
 
 **Messages.** The chat may work for hours, so it's treated as Persistent is
 (`worksForHours`): Enter sends into the turn, a message sent for later goes in
 at its time, and so does what another chat was asked for. The plain queue waits
-for the end, and holds if the goal is paused or stops at a usage limit.
+for the end, and holds if the goal is paused or stops short, whoever's turn it
+stopped in. What was queued earlier isn't the answer to what the agent asks now.
 
 ## Stopping and going on
 
@@ -118,11 +141,14 @@ also picks up a goal whose agent went away, after a crash or a restart.
 
 **When the agent needs something**, Codex blocks the goal and stops. The
 person's answer is an ordinary message, and it takes the goal up again. Codex
-wouldn't by itself.
+wouldn't by itself. Only something written after it asked is an answer
+(`writtenAt`): a message sent later or from the queue goes in as a message, and
+the question stands.
 
 **A usage limit** blocks it too, often in a turn Codex started, which has no
 run to fail. The home starts the chat's usual wait (`docs/send-later.md`), and
-Ri's Continue carries the goal.
+Ri's Continue carries the goal. Clearing the goal takes that Continue away too,
+and leaves the person's own messages as they are (`dropLimitContinue`).
 
 **Met** stays above the message box until it's dismissed or the next message
 is sent.

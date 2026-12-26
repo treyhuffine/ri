@@ -21,6 +21,7 @@
  * goal with `turn.goal('met')`. A harness with `more_turns` starts another
  * turn itself while the goal is on, with an empty message. A goal is saved
  * with its conversation, so a session that resumes one comes back with it.
+ * `unconfirmedGoals` has the harness not answer a pause or a clear, and go on.
  */
 
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -146,10 +147,11 @@ export class FakeSession implements AgentSession {
     return { uuid, result };
   }
 
-  /** Codex goes back to work by itself while the goal is on. */
-  private carryOnWithGoal(): void {
+  /** Codex goes back to work by itself while the goal is on, and at once when it opens a conversation that has one. */
+  carryOnWithGoal(): void {
     if (HARNESS_REGISTRY[this.harness.harness].goals !== 'more_turns') return;
     this.turnChain = this.turnChain.then(async () => {
+      await new Promise((resolve) => setTimeout(resolve, this.harness.goalGapMs));
       if (this.savedGoal?.status !== 'active' || this.isClosed()) return;
       try { await this.runTurn('', null); }
       finally { this.carryOnWithGoal(); }
@@ -298,7 +300,10 @@ export class FakeSession implements AgentSession {
   }
 
   async setGoal(objective: string, options: GoalOptions = {}): Promise<SetGoalResult> {
-    if (this.savedGoal?.status === 'active') await this.changeGoal('cleared');
+    if (this.savedGoal?.status === 'active' && this.savedGoal.objective !== objective.trim()) {
+      if (this.harness.unconfirmedGoals.has('clear')) throw new Error("setGoal: the provider didn't confirm it let go of the goal it has, so the new one wasn't set");
+      await this.changeGoal('cleared');
+    }
     this.harness.goals.set(this.sessionId, {
       objective: objective.trim(), status: 'active', met: false, enforced: true, source: 'host', updatedAt: new Date().toISOString(),
     });
@@ -308,7 +313,7 @@ export class FakeSession implements AgentSession {
   }
 
   async pauseGoal(): Promise<{ paused: boolean }> {
-    if (this.savedGoal?.status !== 'active') return { paused: false };
+    if (this.savedGoal?.status !== 'active' || this.harness.unconfirmedGoals.has('pause')) return { paused: false };
     await this.changeGoal('paused');
     return { paused: true };
   }
@@ -321,7 +326,7 @@ export class FakeSession implements AgentSession {
   }
 
   async clearGoal(): Promise<{ cleared: boolean }> {
-    if (!this.savedGoal) return { cleared: false };
+    if (!this.savedGoal || this.harness.unconfirmedGoals.has('clear')) return { cleared: false };
     await this.changeGoal('cleared');
     return { cleared: true };
   }
@@ -350,6 +355,12 @@ export class FakeHarness {
   readonly goals = new Map<string, GoalState>();
   /** `emulated` is agentex judging the goal itself, where the harness's own goals are off. */
   goalMechanism: SetGoalResult['mechanism'] = 'sentinel';
+  /** Goal changes it doesn't confirm: it keeps the goal on, as Codex may when it doesn't answer. */
+  readonly unconfirmedGoals = new Set<'pause' | 'clear'>();
+  /** How long Codex takes to start its next turn toward a goal. */
+  goalGapMs = 0;
+  /** A session that resumes a conversation with its goal on is at work before the host can say anything, as Codex is. */
+  worksOnResume = false;
   /** Give each session a real stand-in process (see the header). */
   withProcess = false;
   /** Every stand-in process started, for cleanup. */
@@ -372,6 +383,10 @@ export class FakeHarness {
       createSession: async (ctx: SessionContext) => {
         const session = new FakeSession(this, ctx);
         this.sessions.push(session);
+        if (this.worksOnResume && session.resumed && session.getGoal()?.status === 'active') {
+          session.carryOnWithGoal();
+          while (session.state === 'idle') await new Promise((resolve) => setTimeout(resolve, 1));
+        }
         return session;
       },
     };

@@ -36,7 +36,7 @@ import {
   workResultOperationMetadata,
 } from '@/lib/db/queries';
 import { getExternalSessionImportForChat } from '@/lib/db/queries';
-import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
+import { GOAL_NOTE_EVENT, goalNoteSettles } from '@/lib/goals/goal';
 import { actorOfMessage } from '@/lib/auth/actor';
 import type { ChatEventRecord, ChatEventSource } from '@/db/types';
 import {
@@ -112,7 +112,7 @@ export function recordSendRefused(sessionId: string, messageId: string, reason: 
 /** Refused, or a goal command Ri did itself (docs/goals.md): either way the message is dealt with. */
 const isSettledWithoutAgent = (event: ChatEventRecord) =>
   (event.source === 'error' && (event.raw as { subtype?: unknown } | null)?.subtype === SEND_REFUSED_SUBTYPE)
-  || (event.source === 'system' && event.content === GOAL_NOTE_EVENT);
+  || (event.source === 'system' && event.content === GOAL_NOTE_EVENT && goalNoteSettles(event.raw));
 
 /** Window we count as "agent is doing something" for the activity probe. */
 const RECENT_ACTIVITY_MS = 60_000;

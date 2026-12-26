@@ -116,6 +116,11 @@ export function recordTurnEnd(chatSessionId: string, decision: TurnEndDecision):
   else leftRunning.delete(chatSessionId);
 }
 
+/** The person cleared the goal, so no turn toward it owes them a report. A subagent still running does. */
+export function noteGoalCleared(chatSessionId: string): void {
+  if (!subagentsRunning(chatSessionId)) leftRunning.delete(chatSessionId);
+}
+
 /** Test seam: the turn a chat is still owed a report on, if any. */
 export function _owedReport(chatSessionId: string): { at: string } | undefined {
   return leftRunning.get(chatSessionId);

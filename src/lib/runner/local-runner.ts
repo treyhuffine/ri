@@ -287,38 +287,77 @@ async function sendGoal(chatSessionId: string, handle: AgentSession, objective: 
       });
     }
     return turn;
+  } catch (error) {
+    send.setting = false;
+    const left = handle.getGoal();
+    // The goal before this one went, and then the new one didn't start.
+    if (!left || left.status === 'cleared') noteGoal(chatSessionId, { objective: state.goals.get(chatSessionId)?.objective ?? '', status: 'cleared' });
+    else if (left.status === 'active' && left.objective.trim() !== objective.trim()) {
+      throw new ExecutorError('invalid_state', "The agent didn't confirm it let go of its last goal, so the new one wasn't set. Stop the agent, then try again.");
+    }
+    throw error;
   } finally {
     send.setting = false;
   }
 }
 
 /**
- * A session just opened may come back with a goal on, and goes back to work
- * on it with the next message. One the person paused or cleared while the
- * session was closed is paused or cleared first.
+ * Have the harness pause its goal or drop it. False when it didn't confirm, so
+ * it may go on toward the goal. Only closing its session is sure to stop it.
+ */
+async function letGo(chatSessionId: string, handle: AgentSession, how: 'pause' | 'clear'): Promise<boolean> {
+  try {
+    await (how === 'pause' ? handle.pauseGoal() : handle.clearGoal());
+  } catch (error) {
+    console.warn(`[runner] could not ${how} the goal of ${chatSessionId}:`, error);
+  }
+  const status = handle.getGoal()?.status;
+  return status !== 'active' && (how === 'pause' || !status || status === 'cleared' || status === 'met');
+}
+
+/**
+ * A session just opened may come back with a goal on. Codex goes straight back
+ * to work on it, and Claude Code with the next message. One the person paused
+ * or cleared while the session was closed is paused or cleared first, and work
+ * already started on it is stopped.
  */
 async function matchReopenedGoal(chatSessionId: string, handle: AgentSession, home: ChatGoal['status'] | null | undefined): Promise<void> {
   const goal = handle.getGoal?.();
-  if (home === 'cleared') {
-    if (goal) await handle.clearGoal();
-    noteGoal(chatSessionId, { objective: goal?.objective ?? '', status: 'cleared' });
-  } else if (goal?.status === 'active') {
-    if (home && home !== 'active') await handle.pauseGoal();
-    noteGoal(chatSessionId, handle.getGoal() ?? goal);
+  const on = goal?.status === 'active';
+  const how = home === 'cleared' ? 'clear' : on && home && home !== 'active' ? 'pause' : null;
+  if (goal && how && !await letGo(chatSessionId, handle, how)) {
+    // Off already, so only the clear is left to do. The next time it opens.
+    if (!on) return;
+    await close(chatSessionId);
+    throw new ExecutorError('invalid_state', `The agent didn't confirm its goal was ${how === 'clear' ? 'cleared' : 'paused'}, so this message wasn't sent. Send it again.`);
   }
+  if (on && how && handle.state !== 'idle') await handle.interrupt();
+  if (how === 'clear') noteGoal(chatSessionId, { objective: goal?.objective ?? '', status: 'cleared' });
+  else if (on) noteGoal(chatSessionId, handle.getGoal() ?? goal);
 }
 
-/** Stop means stop working toward the goal too. Otherwise Codex starts the next turn. */
-async function pauseGoalForStop(chatSessionId: string, handle: AgentSession): Promise<void> {
-  if (!workingTowardGoal(chatSessionId)) return;
+/**
+ * Stop means stop working toward the goal too. Otherwise Codex starts the next
+ * turn. `interrupt` ends the turn, and doesn't wait long for the pause. The
+ * goal reads paused from here on, because it will be: a harness that never
+ * confirms has its session closed, and the pause is made when it reopens.
+ */
+async function stopWithGoal(chatSessionId: string, handle: AgentSession, interrupt: () => Promise<void>): Promise<void> {
+  if (!workingTowardGoal(chatSessionId)) return interrupt();
+  const note = () => {
+    const goal = handle.getGoal();
+    if (goal) noteGoal(chatSessionId, goal.status === 'active' ? { ...goal, status: 'paused' } : goal);
+  };
+  const paused = letGo(chatSessionId, handle, 'pause');
   let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    await Promise.race([handle.pauseGoal(), new Promise((resolve) => { timer = setTimeout(resolve, GOAL_PAUSE_MS); })]);
-  } catch (error) {
-    console.warn(`[runner] could not pause the goal of ${chatSessionId}:`, error);
-  } finally { clearTimeout(timer); }
-  const goal = handle.getGoal();
-  if (goal) noteGoal(chatSessionId, goal);
+  await Promise.race([paused, new Promise((resolve) => { timer = setTimeout(resolve, GOAL_PAUSE_MS); })]);
+  clearTimeout(timer);
+  note();
+  await interrupt();
+  if (await paused) return;
+  note();
+  console.warn(`[runner] ${chatSessionId}'s goal wasn't confirmed paused, so its session is closing`);
+  await close(chatSessionId);
 }
 
 /** Claude Code's one turn is over, so the goal is met or the turn failed. Its verdict is read a moment later. */
@@ -333,8 +372,15 @@ export async function clearGoal(chatSessionId: string): Promise<void> {
   // Cleared when the session next opens (`matchReopenedGoal`).
   if (!handle) return;
   const objective = handle.getGoal()?.objective ?? '';
-  await handle.clearGoal();
-  noteGoal(chatSessionId, { objective, status: 'cleared' });
+  if (await letGo(chatSessionId, handle, 'clear')) {
+    noteGoal(chatSessionId, { objective, status: 'cleared' });
+    return;
+  }
+  // It may start another turn toward the goal, so its session goes when this
+  // one ends. The home keeps the goal as cleared, for when it reopens.
+  state.goals.delete(chatSessionId);
+  if (endGoalGap(chatSessionId)) refreshRunning(chatSessionId);
+  await recycleWhenIdle(chatSessionId);
 }
 
 /**
@@ -1309,12 +1355,13 @@ export async function abort(chatSessionId: string): Promise<void> {
   const handle = state.harnessSessions.get(chatSessionId);
   if (!handle) return;
   const pendingOwner = state.sessionInfo.get(chatSessionId)?.pendingOwner;
-  await pauseGoalForStop(chatSessionId, handle);
-  await handle.interrupt();
-  // A prompt the interrupted turn was waiting on can't be answered now:
-  // deny it, so its tool call ends and the prompt leaves the screen
-  // (docs/homes-build.md, P0.4 gap 8).
-  rejectAllForSession(chatSessionId, 'Interrupted', pendingOwner);
+  await stopWithGoal(chatSessionId, handle, async () => {
+    await handle.interrupt();
+    // A prompt the interrupted turn was waiting on can't be answered now:
+    // deny it, so its tool call ends and the prompt leaves the screen
+    // (docs/homes-build.md, P0.4 gap 8).
+    rejectAllForSession(chatSessionId, 'Interrupted', pendingOwner);
+  });
 }
 
 /**

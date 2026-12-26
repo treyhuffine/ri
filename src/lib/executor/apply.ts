@@ -28,6 +28,7 @@ import {
   getAckedEventSeq,
   getChatEventById,
   getChatSession,
+  getRun,
   setChatGoal,
   adoptNativeChatSessionLabel,
   setGeneratedChatSessionLabel,
@@ -59,7 +60,7 @@ import { turnFinished } from '@/lib/sessions/turn-finished';
 import { closePlanIfWorkFinished } from '@/lib/sessions/plan-close';
 import { recordAgentRequestOutput, queueAgentBlockedUpdates, recordConversationOutput, conversationThreadForSession, queueConversationOutput } from '@/lib/db/queries';
 import { isProgressNote } from '@/lib/executions/progress-note';
-import { goalAfterReport, goalChangedSince, parseGoalCommand, type ChatGoal } from '@/lib/goals/goal';
+import { goalAfterReport, goalChangedSince, goalStopped, parseGoalCommand, type ChatGoal } from '@/lib/goals/goal';
 
 /**
  * A chat event: inserted, or for a cumulative provider part replacing an
@@ -189,8 +190,12 @@ export function applyRunnerSignal(
       if (signal.runId) finishRunInTransaction(signal.runId, turnOutcome(signal), after);
       after.tasks.push(() => {
         void settleWorkResultTurn(chatSessionId, signal).catch((error) => console.warn('[results] turn completion failed', error)).finally(() => settleTurn(signal.turnId, signal.ok ? null : signal.error ?? 'The turn failed'));
-        // The chat's queue moves on only after a turn that finished normally.
-        noteTurnEnded(chatSessionId, signal.ok && !signal.stopped);
+        // The chat's queue moves on only after a turn that finished normally,
+        // and not past a goal that stopped in it.
+        const run = signal.runId ? getRun(signal.runId) : null;
+        const goal = getChatSession(chatSessionId)?.goal;
+        const stuck = goalStopped(goal) && goalChangedSince(goal, run?.startedAt ?? run?.createdAt ?? null);
+        noteTurnEnded(chatSessionId, signal.ok && !signal.stopped && !stuck);
         // A usage limit that stopped the turn starts the chat's wait for its
         // reset, and a normal finish ends one (docs/send-later.md).
         try {
@@ -244,15 +249,14 @@ export function applyRunnerSignal(
 /**
  * The chat's goal stopped, perhaps in a turn the harness started itself,
  * which has no `turn_result` to say so. As when a turn is stopped or fails,
- * the queue waits for the person, and a usage limit starts the chat's wait
- * for its reset. Safe to call again: the failure's own row can land after the
- * goal does.
+ * the queue waits for the person: what they queued earlier isn't the answer to
+ * what the agent asks now. A usage limit also starts the chat's wait for its
+ * reset. Safe to call again: the failure's own row can land after the goal does.
  */
 function noteGoalStopped(chatSessionId: string, goal: ChatGoal | null | undefined): void {
-  const limited = goal?.status === 'blocked' && goal.blockedReason === 'usage_limit';
-  if (goal?.status !== 'paused' && !limited) return;
+  if (!goalStopped(goal)) return;
   noteTurnEnded(chatSessionId, false);
-  if (!limited) return;
+  if (goal.blockedReason !== 'usage_limit') return;
   try {
     noteTurnEndedForLimit(chatSessionId, { finished: false, stopped: false });
   } catch (error) {

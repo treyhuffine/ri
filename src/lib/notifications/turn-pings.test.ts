@@ -21,7 +21,7 @@ vi.mock('./notify', async (actual) => ({
 vi.mock('@agentex/agent', () => ({}));
 
 const { notifyRunTerminal } = await import('./emit');
-const { STOPPED_GRACE_MS, _owedReport, noteChatQuiet, notifyOwnTurnEnded } = await import('./turn-pings');
+const { STOPPED_GRACE_MS, _owedReport, noteChatQuiet, noteGoalCleared, notifyOwnTurnEnded } = await import('./turn-pings');
 
 let home: TestHome;
 let chat: ChatSessionRecord;
@@ -302,6 +302,25 @@ describe('a goal', () => {
       expect(sent).toEqual([]);
       expect(_owedReport(chat.id)).toBeUndefined();
     }
+  });
+
+  it('owes nothing once the person clears it, unless a subagent is still at work', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    await turnEndedMidGoal();
+    q.setChatGoal(chat.id, null);
+    noteGoalCleared(chat.id);
+    noteChatQuiet(chat.id);
+    vi.advanceTimersByTime(STOPPED_GRACE_MS);
+    expect(sent).toEqual([]);
+
+    await turnEndedMidGoal();
+    subagentRunning();
+    q.setChatGoal(chat.id, null);
+    noteGoalCleared(chat.id);
+    workEnded();
+    noteChatQuiet(chat.id);
+    vi.advanceTimersByTime(STOPPED_GRACE_MS);
+    expect(sent.map((e) => e.title)).toEqual(['Needs you · Fix auth']);
   });
 
   it('says the work stopped when the goal is still on and no turn follows', async () => {

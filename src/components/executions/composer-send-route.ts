@@ -7,6 +7,7 @@
  */
 import { HOTKEYS } from '@/constants/commands';
 import { whenAt } from '@/components/chat-ui/queue/send-later-time';
+import { hasGoals, parseGoalCommand } from '@/lib/goals/goal';
 
 /**
  * While the chat works, the send key queues and ⌘↩ sends now, so the box
@@ -33,26 +34,39 @@ export function limitPlaceholder(engine: string, resetAt: string, now = new Date
 }
 
 /**
+ * A goal command Ri does itself, whatever the agent is doing: clear, pause, or
+ * how the goal stands (docs/goals.md). It never reaches the agent, so it has
+ * no turn or usage limit to wait for.
+ */
+export function doneByRi(text: string, harness: string | null): boolean {
+  const kind = hasGoals(harness) ? parseGoalCommand(text)?.kind : undefined;
+  return kind === 'clear' || kind === 'pause' || kind === 'show';
+}
+
+/**
  * How a message from the composer goes. While the chat works it waits in the
  * queue, unless the person sends it now. Send now goes straight into the turn
  * on a harness that takes messages mid-turn, and through the queue (which
  * stops the turn first) on one that doesn't. In Persistent the send key goes
  * straight in too, and only Queue waits for the turn. While a usage limit holds an
  * idle chat, a message waits for the reset, and Send now just sends: there's
- * no turn to stop. Otherwise it's an ordinary send.
+ * no turn to stop. What Ri does itself goes at once. Otherwise it's an
+ * ordinary send.
  */
 export function composerSendRoute(
-  { working, limited = false, queueAvailable, takesMessagesMidTurn, persistent = false }: {
+  { working, limited = false, queueAvailable, takesMessagesMidTurn, persistent = false, byRi = false }: {
     working: boolean;
     limited?: boolean;
     queueAvailable: boolean;
     takesMessagesMidTurn: boolean;
     /** The chat works in Persistent. */
     persistent?: boolean;
+    /** Ri does it without the agent (`doneByRi`). */
+    byRi?: boolean;
   },
   mode: 'auto' | 'queue' | 'now',
 ): 'send' | 'queue' | 'queue-and-send-now' {
-  if (!queueAvailable) return 'send';
+  if (!queueAvailable || (byRi && mode !== 'queue')) return 'send';
   if (!working && limited) return mode === 'now' ? 'send' : 'queue';
   if (!working) return 'send';
   if (mode === 'auto' && persistent && takesMessagesMidTurn) return 'send';

@@ -951,7 +951,8 @@ function goalToSend(objective: string, attachments: Attachment[] | null): { obje
 /**
  * Take the chat's goal away: at once on every screen, then from its harness,
  * which may be closed or on a device that's away (`matchReopenedGoal`). The
- * turn under way finishes, and no other follows it.
+ * turn under way finishes, and no other follows it. If a usage limit had
+ * stopped the goal, Ri's Continue goes too: it was there to go on with it.
  */
 export async function clearGoal(chatSessionId: string, actor?: WorkerCommandActor): Promise<void> {
   const goal = getChatSession(chatSessionId)?.goal;
@@ -959,6 +960,8 @@ export async function clearGoal(chatSessionId: string, actor?: WorkerCommandActo
   // Met, the harness has let go of it already.
   setChatGoal(chatSessionId, goal.status === 'met' ? null : { ...goal, status: 'cleared' });
   publishSessionChanged(chatSessionId);
+  (await import('@/lib/notifications/turn-pings')).noteGoalCleared(chatSessionId);
+  if (goal.blockedReason === 'usage_limit') (await import('@/lib/sessions/chat-limit')).dropLimitContinue(chatSessionId);
   if (goal.status !== 'met') await runnerFor(chatSessionId).clearGoal(chatSessionId, actor);
 }
 

@@ -62,9 +62,12 @@ export async function goalRefusal(chatSessionId: string, content: string): Promi
   return turnUnderWay(chat.id) && chat.effort !== 'persistent' && await usesPersistent(chat) ? PERSISTENT_NEEDS_IDLE : null;
 }
 
-/** Say what Ri did with a goal command, under it in the chat. */
-function note(chatSessionId: string, text: string): null {
-  insertChatEvent({ sessionId: chatSessionId, role: 'system', source: 'system', content: GOAL_NOTE_EVENT, raw: { text } });
+/**
+ * Say what Ri did with a goal command, under it in the chat. That settles the
+ * command, unless it's still on its way to the agent (`goalNoteSettles`).
+ */
+function note(chatSessionId: string, text: string, { onItsWay = false } = {}): null {
+  insertChatEvent({ sessionId: chatSessionId, role: 'system', source: 'system', content: GOAL_NOTE_EVENT, raw: { text, ...(onItsWay ? { onItsWay } : {}) } });
   return null;
 }
 
@@ -86,20 +89,26 @@ export async function goalMessage(message: ChatEventRecord, actor: WorkerCommand
   const command = parseGoalCommand(content);
   if (command?.kind === 'set') {
     if (!await usesPersistent(chat)) return { content: command.objective, goal: 'message' };
+    // Set on another model, the last goal would come back when Codex reopens,
+    // or stand above the new work.
+    if (goal) await executor.clearGoal(chat.id, actor);
     if (chat.effort !== 'persistent') {
       updateChatSession(chat.id, { effort: 'persistent' });
       publishSessionChanged(chat.id);
       await executor.recycleForModeChange(chat.id);
-      note(chat.id, PERSISTENT_STARTED);
+      note(chat.id, PERSISTENT_STARTED, { onItsWay: true });
     }
     return { content: command.objective, goal: null };
   }
   if (command) return doGoalCommand(chat, goal, command.kind, actor);
   if (!goal) return { content, goal: null };
   // Asked for the person, the agent has its answer and goes on with the goal.
-  // Codex wouldn't by itself. Ri's Continue after a usage limit is the same.
-  const continues = (message.raw as { limitContinue?: unknown } | null)?.limitContinue === true;
-  if (goal.status === 'blocked' && (goal.blockedReason === 'needs_input' || (continues && goal.blockedReason === 'usage_limit'))) {
+  // Codex wouldn't by itself. Something they wrote before it asked, queued or
+  // for later, is no answer. Ri's Continue after a usage limit goes on too.
+  const raw = message.raw as { limitContinue?: unknown; writtenAt?: unknown } | null;
+  const writtenAt = typeof raw?.writtenAt === 'string' ? raw.writtenAt : message.createdAt;
+  const answers = goal.blockedReason === 'needs_input' && Date.parse(writtenAt) >= Date.parse(goal.statusAt);
+  if (goal.status === 'blocked' && (answers || (raw?.limitContinue === true && goal.blockedReason === 'usage_limit'))) {
     return { content, goal: { objective: goal.objective } };
   }
   // Met, and the person has moved on.

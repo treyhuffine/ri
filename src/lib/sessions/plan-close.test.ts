@@ -89,6 +89,12 @@ describe('work that carries on keeps its checklist', () => {
     q.setChatGoal(chat, { ...goal, status: 'active' });
     ended();
     expect(shown()).toEqual(['Find it', 'Fix it', 'Ship it']);
+    // Paused or stuck, it's still the work to come back to.
+    for (const status of ['paused', 'blocked'] as const) {
+      q.setChatGoal(chat, { ...goal, status });
+      ended();
+      expect(shown()).toEqual(['Find it', 'Fix it', 'Ship it']);
+    }
     q.setChatGoal(chat, { ...goal, status: 'met' });
     signal({ type: 'own_turn_ended', turnId: 't2', startedAt: new Date().toISOString(), reason: 'result' });
     expect(shown()).toBeNull();

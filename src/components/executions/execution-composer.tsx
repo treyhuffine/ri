@@ -106,7 +106,7 @@ import { useCreateTrigger, useDeleteTrigger, useTriggers, useUpdateTrigger } fro
 import { chatRepeatInput, CHECK_IN_MESSAGE } from '@/lib/triggers/chat-schedule';
 import { openSchedulesWindow } from '@/lib/client/schedules-window';
 import { apiErrorText } from '@/lib/api/client';
-import { appendDraft, composerSendRoute, limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from './composer-send-route';
+import { appendDraft, composerSendRoute, doneByRi, limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from './composer-send-route';
 import { ComposerSendControl } from './composer-send-control';
 import { engineName, whenSentence } from '@/components/chat-ui/queue/send-later-time';
 import { useStillBefore } from '@/hooks/use-still-before';
@@ -728,7 +728,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         const sendAt = queueAvailable ? opts?.sendAt ?? armedAt ?? undefined : undefined;
         // Set from the + menu: Undo arms the box again, as it was.
         const wasArmed = !opts?.sendAt && !!armedAt;
-        const route = sendAt ? 'later' : composerSendRoute({ working: !!isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent }, opts?.mode ?? 'auto');
+        const route = sendAt ? 'later' : composerSendRoute({ working: !!isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, byRi: doneByRi(text, harness) }, opts?.mode ?? 'auto');
         if (route !== 'send') {
           setSending(true);
           try {
@@ -803,7 +803,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, harness, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**

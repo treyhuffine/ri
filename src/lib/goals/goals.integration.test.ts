@@ -129,6 +129,112 @@ describe('Codex, one turn after another', () => {
     expect(sent.filter((event) => event.type === 'execution.finished')).toEqual([]);
   });
 
+  /** The turn Codex just ended may have it start another in a moment. */
+  async function betweenTurns() {
+    fake.goalGapMs = 200;
+    let turns = 0;
+    fake.onTurn(async () => { turns += 1; });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(fake.latest().state).toBe('idle'));
+    await vi.waitFor(() => expect(turns).toBe(1));
+    await pause(20);
+    expect(executor.isRunning(chatId)).toBe(true);
+    return () => turns;
+  }
+
+  it.each(['in a turn', 'between two turns'])("stops for sure when Codex doesn't confirm the pause %s", async (when) => {
+    fake.unconfirmedGoals.add('pause');
+    let turns = () => 0;
+    if (when === 'between two turns') turns = await betweenTurns();
+    else {
+      let seen = 0;
+      turns = () => seen;
+      fake.onTurn(async (turn) => { seen += 1; await new Promise((resolve) => turn.signal.addEventListener('abort', resolve)); });
+      await send('/goal Every page loads in under a second');
+      await vi.waitFor(() => expect(seen).toBe(1));
+    }
+    const working = fake.latest();
+    await executor.abort(chatId);
+    await quiet();
+    expect(goal()?.status).toBe('paused');
+    // Codex still has the goal on, so only a closed session keeps it from going on.
+    expect(fake.goals.get(working.sessionId)?.status).toBe('active');
+    expect(working.state).toBe('closed');
+    await pause(300);
+    expect(turns()).toBe(1);
+
+    // It opens at work on the goal. Not confirmed again, so the message doesn't go in beside it.
+    fake.worksOnResume = true;
+    const seen: string[] = [];
+    fake.onTurn(async (turn) => { seen.push(turn.message); if (!turn.message) await new Promise((resolve) => turn.signal.addEventListener('abort', resolve)); });
+    await send('How far did you get?');
+    await vi.waitFor(() => expect(q.listRecentChatEvents(chatId, 5).find((event) => event.source === 'error')?.content).toContain("didn't confirm its goal was paused"));
+    await quiet();
+    expect(seen).toEqual(['']);
+    expect(goal()?.status).toBe('paused');
+
+    // Confirmed: what it had started ends first, and then it reads the message.
+    fake.unconfirmedGoals.clear();
+    await send('How far did you get?');
+    await vi.waitFor(() => expect(seen).toEqual(['', '', 'How far did you get?']));
+    await quiet();
+    await pause(50);
+    expect(seen).toHaveLength(3);
+    expect(goal()?.status).toBe('paused');
+  });
+
+  it("clears for sure when Codex doesn't confirm it", async () => {
+    fake.unconfirmedGoals.add('clear');
+    let turns = 0;
+    const hold = gate();
+    fake.onTurn(async () => { turns += 1; await hold.opened; });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(turns).toBe(1));
+    const working = fake.latest();
+    await send('/goal clear');
+    // Hidden, and still owed: the agent has it.
+    expect(goal()?.status).toBe('cleared');
+    hold.open();
+    await quiet();
+    await vi.waitFor(() => expect(working.state).toBe('closed'));
+    await pause(50);
+    expect(turns).toBe(1);
+    // The next message takes it away first.
+    fake.unconfirmedGoals.clear();
+    await send('Now tidy the README');
+    await vi.waitFor(() => expect(goal()).toBeNull());
+    await quiet();
+    expect(fake.goals.size).toBe(0);
+  });
+
+  it.each([true, false])('says nothing about work stopping when the goal is cleared between two turns (confirmed: %s)', async (confirmed) => {
+    if (!confirmed) fake.unconfirmedGoals.add('clear');
+    const turns = await betweenTurns();
+    const pings = await import('@/lib/notifications/turn-pings');
+    expect(pings._owedReport(chatId)).toBeDefined();
+    await send('/goal clear');
+    await quiet();
+    await pause(300);
+    expect(turns()).toBe(1);
+    expect(pings._owedReport(chatId)).toBeUndefined();
+    expect(sent.filter((event) => event.type === 'execution.finished')).toEqual([]);
+  });
+
+  it("keeps the goal it has when Codex doesn't let go of it for a new one", async () => {
+    fake.unconfirmedGoals.add('clear');
+    const hold = gate();
+    let turns = 0;
+    fake.onTurn(async (turn) => { turns += 1; await hold.opened; await turn.goal('met'); });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(turns).toBe(1));
+    await send('/goal Every page has a title');
+    await vi.waitFor(() => expect(q.listRecentChatEvents(chatId, 5).find((event) => event.source === 'error')?.content).toContain("the new one wasn't set"));
+    expect(goal()).toMatchObject({ objective: 'Every page loads in under a second', status: 'active' });
+    hold.open();
+    await vi.waitFor(() => expect(goal()?.status).toBe('met'));
+    await quiet();
+  });
+
   it('clears the goal at once, and the turn under way is the last', async () => {
     let turns = 0;
     const hold = gate();
@@ -175,6 +281,66 @@ describe('Codex, one turn after another', () => {
     expect(seen[1]).toBe('Use the free one');
   });
 
+  const queueIt = (content: string) => queue.queueMessage({ chatSessionId: chatId, id: uuidv7(), content, attachments: [], draft: null, appContext: null, apiKeyId: null });
+
+  it.each([1, 2])("doesn't take a queued message for the answer to its question (asked in turn %i)", async (asksIn) => {
+    const seen: string[] = [];
+    const hold = gate();
+    fake.onTurn(async (turn) => {
+      seen.push(turn.message);
+      if (seen.length === asksIn) { await hold.opened; await turn.goal('blocked', { blockedReason: 'needs_input' }); }
+      if (turn.message === 'Use the free one') await turn.goal('met');
+    });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(seen).toHaveLength(asksIn));
+    queueIt('Then write it up');
+    hold.open();
+    await quiet();
+    await pause(100);
+    expect(goal()).toMatchObject({ status: 'blocked', blockedReason: 'needs_input' });
+    expect(q.listQueuedMessages(chatId)).toHaveLength(1);
+    // The answer goes on with the goal, and once it's met the queue moves.
+    await send('Use the free one');
+    await vi.waitFor(() => expect(seen.at(-1)).toBe('Then write it up'), { timeout: 5_000 });
+    expect(seen.slice(asksIn)).toEqual(['Use the free one', 'Then write it up']);
+    await quiet();
+  });
+
+  it('leaves the question open when a message written before it arrives at its time', async () => {
+    const seen: string[] = [];
+    const hold = gate();
+    fake.onTurn(async (turn) => { seen.push(turn.message); if (seen.length === 1) { await hold.opened; await turn.goal('blocked', { blockedReason: 'needs_input' }); } });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    const { message } = q.addQueuedMessage({ id: uuidv7(), chatSessionId: chatId, content: 'Check the deploy', attachments: [], draft: null, appContext: null,
+      apiKeyId: null, sendAt: new Date(Date.now() + 3_600_000).toISOString(), limitEventId: null, automatic: false });
+    await pause(10);
+    hold.open();
+    await vi.waitFor(() => expect(goal()?.status).toBe('blocked'));
+    await quiet();
+    q.updateQueuedMessage(chatId, message.id, { sendAt: new Date().toISOString() });
+    await queue.drainMessageQueue(chatId);
+    await vi.waitFor(() => expect(seen).toEqual(['Every page loads in under a second', 'Check the deploy']));
+    await quiet();
+    expect(goal()).toMatchObject({ status: 'blocked', blockedReason: 'needs_input' });
+  });
+
+  it('lets the queue move again in later turns, with the goal still paused', async () => {
+    const seen: string[] = [];
+    fake.onTurn(async (turn) => { seen.push(turn.message); if (seen.length === 1) await new Promise((resolve) => turn.signal.addEventListener('abort', resolve)); });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await executor.abort(chatId);
+    await quiet();
+    // As when the person comes back to it later.
+    q.setChatGoal(chatId, { ...goal()!, statusAt: new Date(Date.now() - 60_000).toISOString() });
+    queueIt('Then write it up');
+    await send('Tidy the README first');
+    await vi.waitFor(() => expect(seen.slice(1)).toEqual(['Tidy the README first', 'Then write it up']), { timeout: 5_000 });
+    await quiet();
+    expect(goal()?.status).toBe('paused');
+  });
+
   it('waits out a usage limit that stops it, then goes on with the goal', async () => {
     const seen: string[] = [];
     const resetsAt = Math.round(Date.now() / 1000) + 3_600;
@@ -196,6 +362,25 @@ describe('Codex, one turn after another', () => {
     await queue.continueAfterLimit(chatId);
     await vi.waitFor(() => expect(goal()?.status).toBe('met'), { timeout: 5_000 });
     expect(seen).toEqual(['Every page loads in under a second', '', 'Continue where you left off.']);
+  });
+
+  it("takes Ri's Continue away with a goal a usage limit stopped, and leaves the person's own messages", async () => {
+    fake.onTurn(async (turn) => {
+      await pause(20);
+      // Codex says when only in words.
+      q.insertChatEvent({ sessionId: chatId, role: 'system', source: 'rate_limit', toolIsError: true, raw: { providerType: 'codex', errorCode: 'rate_limited' },
+        content: "You've hit your usage limit. Try again at Nov 28th, 2099 3:15 PM." });
+      await turn.goal('blocked', { blockedReason: 'usage_limit' });
+      return { status: 'failed', errorCode: 'rate_limited', errorMessage: "You've hit your usage limit" };
+    });
+    await send('/goal Every page loads in under a second');
+    await quiet();
+    await vi.waitFor(() => expect(queue.listQueue(chatId).messages).toMatchObject([{ automatic: true }]));
+    const later = new Date(Date.now() + 7_200_000).toISOString();
+    queue.queueMessage({ chatSessionId: chatId, id: uuidv7(), content: 'Check the deploy', attachments: [], draft: null, appContext: null, apiKeyId: null, sendAt: later });
+    await send('/goal clear');
+    expect(goal()).toBeNull();
+    expect(queue.listQueue(chatId)).toMatchObject({ messages: [{ content: 'Check the deploy', sendAt: later }], limit: { autoContinue: false } });
   });
 
   it('starts nothing for a command Ri does itself', async () => {
@@ -334,6 +519,46 @@ describe('Codex, on a model with Persistent', () => {
     expect(q.getChatSession(chatId)?.effort).toBe('persistent');
     expect(goal()).toBeNull();
     expect(notes()).toEqual([expect.stringContaining('Working in Persistent.')]);
+  });
+
+  it.each(['open', 'closed'])('takes the last goal away first, set on another model, with the agent %s', async (agent) => {
+    const discovery = await import('@/lib/harness/model-discovery');
+    const astra = await discovery.getHarnessModelCatalog('codex');
+    vi.mocked(discovery.getHarnessModelCatalog).mockResolvedValue([{ id: FAKE_MODEL_ID, label: 'Fake model', supportedEfforts: ['medium'], defaultEffort: 'medium' }] as never);
+    const seen: string[] = [];
+    fake.onTurn(async (turn) => { seen.push(turn.message); if (seen.length === 1) await new Promise((resolve) => turn.signal.addEventListener('abort', resolve)); });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await executor.abort(chatId);
+    await quiet();
+    expect(goal()?.status).toBe('paused');
+    if (agent === 'closed') await closeAllSessions();
+
+    vi.mocked(discovery.getHarnessModelCatalog).mockResolvedValue(astra);
+    await send('/goal Every page has a title');
+    await vi.waitFor(() => expect(seen).toEqual(['Every page loads in under a second', 'Every page has a title']));
+    await quiet();
+    expect(goal()).toBeNull();
+    expect(fake.goals.size).toBe(0);
+    expect(q.getChatSession(chatId)?.effort).toBe('persistent');
+  });
+
+  it('sends the goal again when Ri went down just after it said Persistent was on', async () => {
+    const seen: string[] = [];
+    fake.onTurn(async (turn) => { seen.push(turn.message); });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(seen).toHaveLength(1));
+    await quiet();
+    // The same rows as then, in a chat where nothing came after them.
+    const [message, line] = q.listRecentChatEvents(chatId, 50).reverse().filter((event) => event.source === 'user' || event.content === GOAL_NOTE_EVENT);
+    const cutOff = q.createExecutionWithChat({ workspaceId: q.getChatSession(chatId)!.workspaceId!, harness: 'codex', label: 'Cut off' }).session.id;
+    q.updateChatSession(cutOff, { model: FAKE_MODEL_ID, effort: 'persistent' });
+    q.insertChatEvent({ sessionId: cutOff, role: 'user', source: 'user', content: message!.content });
+    q.insertChatEvent({ sessionId: cutOff, role: 'system', source: 'system', content: GOAL_NOTE_EVENT, raw: line!.raw });
+    const health = await import('@/lib/executor/health');
+    expect(await health.healthCheckSession(cutOff, { redispatchOrphans: true, force: true })).toMatchObject({ redispatched: true });
+    await vi.waitFor(() => expect(seen).toEqual(['Every page loads in under a second', 'Every page loads in under a second']));
+    await vi.waitFor(() => expect(executor.isRunning(cutOff)).toBe(false));
   });
 
   it("won't change the level under a turn that's running", async () => {

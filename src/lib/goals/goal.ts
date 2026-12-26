@@ -43,6 +43,15 @@ export const GOAL_TOO_LONG = 'A goal can be up to 4,000 characters, with its fil
 /** The `system` row under a goal command Ri did itself. Its `raw.text` says what happened. */
 export const GOAL_NOTE_EVENT = 'goal_note';
 
+/**
+ * Whether a goal's line says its command is done. The line that Persistent is
+ * on goes in just before the message leaves, so it says nothing about whether
+ * the message arrived.
+ */
+export function goalNoteSettles(raw: unknown): boolean {
+  return (raw as { onItsWay?: unknown } | null)?.onItsWay !== true;
+}
+
 /** What starts the work on a goal again. Codex reads it, and Claude Code is given the goal afresh. */
 export const GOAL_RESUME_MESSAGE = 'Continue working toward the goal.';
 
@@ -144,6 +153,11 @@ export function goalPickedUp(goal: ChatGoal, lastWorkedAt: string | null, now = 
 /** The agent is still after it: it carries on by itself when a turn ends. */
 export function goalActive(goal: ChatGoal | null | undefined): boolean {
   return goal?.status === 'active';
+}
+
+/** The agent stopped before the goal was met, and it's for the person to say what's next. */
+export function goalStopped(goal: ChatGoal | null | undefined): goal is ChatGoal {
+  return goal?.status === 'paused' || goal?.status === 'blocked';
 }
 
 /**

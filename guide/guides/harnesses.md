@@ -63,13 +63,13 @@ The goal stays above the message box with how long the agent has worked on it.
 - **Edit** puts the goal back in the message box so you can change it.
 - **Clear** drops it. The agent finishes what it's doing.
 - Your messages go straight to the agent while it works, so you can steer without stopping it.
-- You hear once, when the goal is met or when the agent can't go on without you. Answer it and it carries on.
-- If your plan's usage limit stops it, Ri can continue when the limit resets.
+- You hear once, when the goal is met or when the agent can't go on without you. Answer it and it carries on. Messages you queued earlier wait until you do.
+- If your plan's usage limit stops it, Ri can continue when the limit resets. **Clear** the goal and Ri won't.
 - Ri waits for it to finish before [updating](/docs/guides/updates). To update sooner, select **Pause**, then **Resume** after the update.
 
 You can type these too: `/goal pause`, `/goal resume`, `/goal clear`, or `/goal` alone to see where it stands.
 
-Goals work in Claude Code and Codex chats. On a Codex model with **Persistent**, `/goal` turns that on instead, so the agent works in one long turn with nothing to pause. Select **Stop** to end it. Like any long run, a goal uses more of your plan.
+Goals work in Claude Code and Codex chats. On a Codex model with **Persistent**, `/goal` turns that on instead, so the agent works in one long turn with nothing to pause. It takes the place of a goal the chat already had. Select **Stop** to end it. Like any long run, a goal uses more of your plan.
 
 ### Let a chat work for hours
 
