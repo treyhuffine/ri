@@ -38,7 +38,7 @@ first paint. Desktop local pages use the same theme tokens and font fallback.
 
 | Component | Drawing and role |
 | --- | --- |
-| `Button` | primary, secondary, ghost, destructive or link. Named tone, size, pressed, floating, clipping and reveal states |
+| `Button` | primary, secondary, ghost, destructive or link. Named tone, size, pressed, floating, clipping, wrapping and reveal states |
 | `IconButton` | Button drawing with a required accessible label and optional tooltip/shortcut |
 | `ChipButton` | Compact filter, toggle or disclosure, with selected state and semantic tone |
 | `ButtonGroup` | plain, toolbar or joined, horizontal or vertical |
@@ -81,8 +81,9 @@ ring either: the card or menu that holds it shows focus.
 The installed Button is the family's single native/Slot implementation.
 `ActionPrimitive` shares refs, native events and disabled behavior without
 forcing Button drawing onto rich content. Disabled Slot links cannot activate.
-`clip` contains a preview, `focus="inside"` keeps focus visible inside it, and
-`reveal` owns hover/focus/open/no-hover visibility. Named nav, tag and fold
+`clip` contains a preview, `wrap` grows a long label to a second line where
+cutting it would hide what matters, `focus="inside"` keeps focus visible inside
+it, and `reveal` owns hover/focus/open/no-hover visibility. Named nav, tag and fold
 reveal groups preserve their actual interaction boundaries.
 
 ### Space and give-way order

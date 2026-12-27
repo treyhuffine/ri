@@ -29,5 +29,5 @@ export function useMySignIn(eventId: string | null, size?: ButtonSize): React.Re
   }));
   if (!eventId || !data?.site) return null;
   // A long site wraps rather than being cut: the end of its name is what says whose it is.
-  return <Button variant="primary" size={size} className="h-auto min-h-[var(--control-size)] min-w-0 shrink py-1 leading-tight wrap-break-word whitespace-normal" disabled={lend.isPending || lend.isSuccess} onClick={() => lend.mutate({ eventId, site: data.site! })}><span className="min-w-0">Use my {data.site} sign-in</span></Button>;
+  return <Button variant="primary" size={size} wrap disabled={lend.isPending || lend.isSuccess} onClick={() => lend.mutate({ eventId, site: data.site! })}><span className="min-w-0">Use my {data.site} sign-in</span></Button>;
 }
