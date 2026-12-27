@@ -38,15 +38,22 @@ async function show(update: Record<string, unknown>) {
     policy: { auto: true, channel: 'stable', metered: false }, release: { version: '0.3.0', runtime: { id: 'a'.repeat(64) } }, ...update,
   } });
   await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(UpdatesSection))));
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+  await until(() => buttons().length > 0);
 }
+/** Let React work until this is so. A slow computer takes more than one turn. */
+const until = (so: () => unknown) => vi.waitFor(async () => {
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+  if (!so()) throw new Error('Not yet');
+}, { timeout: 5000 });
 const buttons = () => [...container.querySelectorAll('button')].map(button => button.textContent);
 const press = (text: string) => act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === text)!.click());
 
 it('names the chats an update waits for, and opens one', async () => {
   await show({ phase: 'waiting', reason: '1 chat' });
   expect(container.textContent).toContain('Waiting for 1 chat to finish');
-  expect(container.querySelector('[aria-label="Chats this update waits for"]')?.textContent).toBe('Plan the bedsGarden');
+  const list = () => container.querySelector('[aria-label="Chats this update waits for"]')?.textContent;
+  await until(list);
+  expect(list()).toBe('Plan the bedsGarden');
   await press('Plan the beds');
   expect(mocks.open).toHaveBeenCalledWith(expect.objectContaining({ kind: 'execution' }));
 });
