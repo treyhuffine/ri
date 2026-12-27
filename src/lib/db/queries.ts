@@ -11639,13 +11639,18 @@ export function getRunForSourceEvent(eventId: string): RunRecord | null {
  * fresh events land at the tail mid-scroll — offset paging would shift
  * its window under live appends and produce gaps/dupes. A short page
  * (fewer than `limit` rows) tells the client it has reached the start.
+ *
+ * `conversation` leaves out background work and the harness's own records,
+ * for a reader that wants the last things said and done: thousands of those
+ * can follow the last message.
  */
 export function listChatEvents(
   sessionId: string,
-  opts: { limit?: number; offset?: number; before?: string } = {},
+  opts: { limit?: number; offset?: number; before?: string; conversation?: boolean } = {},
 ): ChatEventRecord[] {
   const db = getDb();
   const limit = opts.limit ?? CHAT_PAGE_SIZE;
+  const inConversation = opts.conversation ? notInArray(chatEvents.source, ['system', 'background_task']) : undefined;
   const chat = getChatSession(sessionId);
   if (chat?.surfaceKind === TEAM_CHAT_SURFACE && chat.createdByMemberId == null) {
     const anchor = opts.before ? chatEventInsertionCursor(sessionId, opts.before) : undefined;
@@ -11677,6 +11682,7 @@ export function listChatEvents(
       .where(
         and(
           eq(chatEvents.sessionId, sessionId),
+          inConversation,
           or(
             lt(chatEvents.createdAt, anchor.createdAt),
             and(eq(chatEvents.createdAt, anchor.createdAt), lt(chatEvents.id, anchor.id)),
@@ -11693,7 +11699,7 @@ export function listChatEvents(
   const tail = db
     .select()
     .from(chatEvents)
-    .where(eq(chatEvents.sessionId, sessionId))
+    .where(and(eq(chatEvents.sessionId, sessionId), inConversation))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
     .limit(limit)
     .offset(offset)

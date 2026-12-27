@@ -6,7 +6,8 @@ import { AgentInitials } from '@/components/agents/agent-icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { AreaRecord, WorkspaceRecord } from '@/db/types';
 import { useAreas } from '@/hooks/use-areas';
-import { useSession, useSessionEvents } from '@/hooks/use-execution';
+import { useLoadOlderEvents, useSession, useSessionEvents } from '@/hooks/use-execution';
+import { useReadUntilShown } from '@/hooks/use-read-until-shown';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 import type { ChatEventRecord, ChatSessionRecord } from '@/lib/api/dto/records';
 import { coverAttachmentUrl } from '@/lib/attachments/view';
@@ -218,11 +219,16 @@ function PreviewBody({ sessionId }: { sessionId: string }) {
     () => pickConversationMessages(events ?? [], MAX_PREVIEW_MESSAGES),
     [events],
   );
+  const { loadOlder, hasOlder, isLoadingOlder } = useLoadOlderEvents(sessionId, events);
+  useReadUntilShown({
+    blank: messages.length === 0, hasOlder, isLoadingOlder, oldestEventId: events?.[0]?.id ?? null,
+    loadOlder: () => loadOlder().catch(() => {}),
+  });
 
   return (
     <div className="flex flex-col min-h-0">
       <PreviewHeader session={session} workspace={workspace} area={area} />
-      {isLoading && !events ? (
+      {(isLoading && !events) || (messages.length === 0 && isLoadingOlder) ? (
         <PreviewSkeleton />
       ) : messages.length === 0 ? (
         <div className="px-4 py-6 text-center text-[11px] text-muted-foreground/70 italic">
