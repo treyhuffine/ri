@@ -342,7 +342,7 @@ export function NoteSlideout({ noteId, onClose, onCloseAll, hasHistory }: NoteSl
             ) : (
               <div className="flex-1 flex overflow-hidden relative">
                 {/* Main content */}
-                <div className="flex-1 overflow-y-auto min-w-0 relative">
+                <div className="flex-1 scrolls-down min-w-0 relative">
                   {note && shared ? (
                     <SharedNoteBody note={note} />
                   ) : note ? (

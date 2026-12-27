@@ -78,7 +78,7 @@ export function EmailComposer({ id, sessionId, initial }: { id: string; sessionI
       className="min-w-0 flex-1"
       label={label}
       orientation="horizontal"
-      labelClassName="w-12 shrink-0"
+      labelClassName="min-w-14 shrink-0"
       controlClassName="min-w-0 flex-1"
       onChange={(event) => {
         setMessage(null);
@@ -101,7 +101,7 @@ export function EmailComposer({ id, sessionId, initial }: { id: string; sessionI
         {editable ? <NativeSelect
           label="From"
           orientation="horizontal"
-          labelClassName="w-12 shrink-0"
+          labelClassName="min-w-14 shrink-0"
           controlClassName="min-w-0 flex-1"
           id={`${labelId}-from`}
           value={draft.connectionId ?? ''}
@@ -120,7 +120,7 @@ export function EmailComposer({ id, sessionId, initial }: { id: string; sessionI
               {account.label} ({account.provider === 'google' ? 'Gmail' : 'Outlook'})
             </option>
           ))}
-        </NativeSelect> : <><span className="w-12 shrink-0 text-xs">From</span><span>{draft.fromLabel ?? accounts.data?.find(account => account.id === draft.connectionId)?.label ?? 'Selected account'}</span></>}
+        </NativeSelect> : <><span className="min-w-14 shrink-0 text-xs">From</span><span>{draft.fromLabel ?? accounts.data?.find(account => account.id === draft.connectionId)?.label ?? 'Selected account'}</span></>}
         {editable && <div className="flex gap-2 text-xs text-muted-foreground">
           {!showCc && !draft.cc && <Button
             type="button"

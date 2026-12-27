@@ -15,7 +15,7 @@ const PREVIEW_LINES = 4;
  */
 export function ApprovalDetails({ details, className }: { details: readonly ApprovalDetail[]; className?: string }) {
   return (
-    <dl className={cn('grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-[10.5px]', className)}>
+    <dl className={cn('grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[10.5px]', className)}>
       {details.map((detail) => (
         <div key={detail.label} className="contents">
           <dt className="text-muted-foreground/70">{detail.label}</dt>

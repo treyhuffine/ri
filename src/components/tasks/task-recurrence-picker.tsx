@@ -153,10 +153,11 @@ export function TaskRecurrenceField({ value, onChange }: {
       aria-label={`Repeat: ${label ?? 'Never'}`}
       variant="secondary"
       size="compact"
-      className="inline-flex w-fit items-center gap-1.5"
+      className="inline-flex w-fit max-w-full items-center gap-1.5"
     >
       <Repeat size={12} />
-      {label ?? 'Never'}
+      {/* A repeat Ri can't read shows as it was written, at any length. */}
+      <span className="truncate leading-normal">{label ?? 'Never'}</span>
     </ChipButton>
   );
   return (

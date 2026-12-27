@@ -73,6 +73,7 @@
 .ri-button--primary[class*='ri-tone--'] { background-color: var(--control-ink); color: var(--control-on-solid); }
 .ri-button--primary[class*='ri-tone--']:where(:hover, [aria-expanded='true']):not(:disabled, [aria-disabled='true']) { background-color: var(--button-hover-fill, color-mix(in oklab, var(--control-ink) 90%, var(--t1))); color: var(--control-on-solid); }
 .ri-button--clip { overflow: hidden; }
+.ri-button--wrap { flex-shrink: 1; min-width: 0; height: auto; min-height: var(--control-size); padding-block: 4px; line-height: 1.25; white-space: normal; overflow-wrap: break-word; }
 .ri-button--floating { background-color: var(--popover); box-shadow: var(--shadow-thumb); pointer-events: auto; }
 .ri-button--floating:where(:hover, [aria-expanded='true']):not(:disabled, [aria-disabled='true']) { background-color: var(--button-hover-fill, var(--raised)); }
 .ri-button:where(:disabled, [aria-disabled='true']) { --control-opacity: 0.5; opacity: var(--control-opacity); cursor: not-allowed; }

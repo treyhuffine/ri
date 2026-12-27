@@ -120,7 +120,7 @@ export function SourceChip({ sourceRef, onRemove, tone = 'surface' }: { sourceRe
           aria-label={`${label}, ${SOURCE_STATUS_LABELS[status]}`}
           variant="ghost"
           size="xs"
-          className="inline-flex min-w-0 items-center gap-1"
+          className="inline-flex min-w-0 shrink items-center gap-1"
         >
           <SourceMark mark={source?.mark} name={source?.service ?? chipLabel} size={13} />
           <span className="max-w-[230px] truncate">{chipLabel}</span>

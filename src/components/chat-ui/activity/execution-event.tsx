@@ -421,34 +421,38 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       const nestedIsSubagent = isSubagentTool(event.toolName);
       return (
         <div className="group/row w-full text-[11px]">
+          {/* What an agent calls its work can be any length, so on a narrow
+              screen the detail or file name goes first, then the label is
+              cut. What trails (a PR, a result) always shows. */}
           <div className="flex items-center gap-1.5 min-w-0">
             <Button
               onClick={() => setExpanded((v) => !v)}
               variant="ghost"
               size="xs"
-              className="flex flex-shrink-0 items-center gap-1.5"
+              className="flex min-w-0 shrink items-center gap-1.5"
             >
               <RowDisclosure expanded={expanded}>
                 <ToolGlyphIcon glyph={d.glyph} />
               </RowDisclosure>
-              <span className={cn(d.mono ? 'font-mono text-foreground/90' : 'font-medium text-foreground/90')}>
+              <span className={cn('truncate leading-normal', d.mono ? 'font-mono text-foreground/90' : 'font-medium text-foreground/90')}>
                 {d.verb}
               </span>
             </Button>
             {entityEdit ? (
               <EntityEditChip entityType={entityEdit.entityType} entityId={entityEdit.entityId} />
             ) : filePath ? (
-              <FileChip path={filePath} diff={editDiff} sessionId={event.sessionId} />
+              <FileChip path={filePath} diff={editDiff} sessionId={event.sessionId} className="gives-way" />
             ) : (
               <>
                 {d.target && (
-                  <StatusBadge code className="flex-shrink-0 truncate max-w-[40%]">
-                    {d.target}
+                  <StatusBadge code className="max-w-[40%]">
+                    <span className="truncate">{d.target}</span>
                   </StatusBadge>
                 )}
                 {d.detail && d.detail !== d.target && (
-                  <InlineAction code  onClick={() => setExpanded((v) => !v)} className="flex-1 truncate text-left">
-                    {d.detail}
+                  <InlineAction code  onClick={() => setExpanded((v) => !v)} className="@container flex-1 text-left">
+                    {/* Too narrow to read, it would be a stray letter. */}
+                    <span className="block truncate @max-[3rem]:hidden">{d.detail}</span>
                   </InlineAction>
                 )}
               </>
@@ -737,8 +741,8 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
         <Callout padding="sm" density="compact" tone={"info"} >
           <div className="flex items-center gap-1.5 text-[11px]">
             <ShieldCheck size={11} className="text-blue-500" />
-            <span className="text-foreground/90">Permission requested</span>
-            <span className="text-muted-foreground/60 font-mono">{tool}</span>
+            <span className="shrink-0 text-foreground/90">Permission requested</span>
+            <span className="max-w-[40%] shrink-0 truncate text-muted-foreground/60 font-mono">{tool}</span>
             {summary && <span className="text-muted-foreground/70 truncate">{summary}</span>}
           </div>
           {event.content && (
@@ -755,7 +759,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       return (
         <StatusBadge tone={allowed ? 'success' : 'danger'}>
           {allowed ? <ShieldCheck /> : <ShieldAlert />}
-          <span>{allowed ? 'Allowed' : 'Denied'}</span>
+          <span className="shrink-0">{allowed ? 'Allowed' : 'Denied'}</span>
           {event.content && event.content !== (allowed ? 'allowed' : 'denied') && (
             <span className="font-normal opacity-80">: {event.content}</span>
           )}
@@ -789,15 +793,15 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       return (
         <ChoiceRow density="compact"  aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="group/row w-full text-left"
+          className="group/row w-full flex-col items-stretch text-left"
         >
-          <div className="flex items-center gap-1.5 text-[11px]">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
             <RowDisclosure expanded={expanded}>
               <HelpCircle size={11} className="text-foreground/80" />
             </RowDisclosure>
-            <span className="text-foreground/90">Your answer</span>
+            <span className="shrink-0 text-foreground/90">Your answer</span>
             {!expanded && text && (
-              <span className="text-muted-foreground/70 truncate">: {truncate(text, 80)}</span>
+              <span className="text-muted-foreground/70 truncate">{truncate(text, 80)}</span>
             )}
           </div>
           {expanded && text && (

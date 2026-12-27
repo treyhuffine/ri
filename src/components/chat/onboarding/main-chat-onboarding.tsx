@@ -371,7 +371,7 @@ export function MainChatOnboarding() {
   const firstTurn = steps.find((s) => !(s === 'harness' && said.replies.harness === ''));
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div className="flex min-h-0 flex-1 flex-col scrolls-down wrap-break-word">
       <div ref={columnRef} className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-5 pt-4 pb-8">
         {/* Nothing works without a harness, so skipping waits until there is one. */}
         {!finished && !harnessPending && (
