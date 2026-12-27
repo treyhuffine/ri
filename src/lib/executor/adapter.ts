@@ -41,6 +41,7 @@ import {
   listMainChats,
   createRun as createRunRow,
   markRunStarted as markRunStartedRow,
+  takeRunEndedByUpdate,
   heldMessages,
   holdForTransfer,
   holdingTransfer,
@@ -809,7 +810,7 @@ async function sendAdmitted(
   if (requestRefusal) throw new ExecutorError('invalid_state', requestRefusal);
   let runId = options.runId ?? null;
   if (!options.internalCall) {
-    const created = options.runId ? getRun(options.runId)! : createRunRow({
+    const created = options.runId ? getRun(options.runId)! : takeRunEndedByUpdate(chatSessionId) ?? createRunRow({
       triggerId: null,
       workspaceId: session.workspaceId ?? null,
       executionId: session.executionId ?? null,

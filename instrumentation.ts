@@ -82,7 +82,8 @@ export async function register() {
   await import('@/lib/sessions/message-queue');
   // An update merged by an app's builder chat applies when the builder's turn finishes (src/lib/apps/update-apply.ts).
   await import('@/lib/apps/update-apply');
-  await (await import('@/lib/home/execution-startup')).startHomeExecutionRuntime();
+  const { endedChats } = await import('@/lib/service/ended-chats');
+  await (await import('@/lib/home/execution-startup')).startHomeExecutionRuntime({ carryingOn: endedChats() });
 
   // Every agent's folders are in the home's records (docs/homes-spec.md
   // §4.1): move what existed before into them, once, then check the home's
@@ -318,10 +319,8 @@ export async function register() {
   }
 
   // Scheduler tick — fires every 60s, reads enabled `schedules` whose
-  // `next_run_at` has matured, and dispatches runs. Includes its own
-  // boot recovery (reaping stuck `running` runs from a prior process)
-  // and a file lock so two ticks can't dispatch the same row. See
-  // src/lib/scheduler/runner.ts.
+  // `next_run_at` has matured, and dispatches runs. Includes a file lock
+  // so two ticks can't dispatch the same row. See src/lib/scheduler/runner.ts.
   try {
     const { startScheduler } = await import('@/lib/scheduler/runner');
     startScheduler();

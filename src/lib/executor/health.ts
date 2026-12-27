@@ -31,6 +31,7 @@ import { turnUnderWay } from './live-state';
 import {
   chatPlacement,
   agentDeliveryForEvent,
+  failRunsEndedByUpdate,
   getChatSession,
   listRecentChatEvents,
   workResultOperationForMessage,
@@ -96,6 +97,11 @@ export interface HealthCheckOptions {
    * dispatch doesn't loop on every check.
    */
   force?: boolean;
+  /**
+   * An update ended this chat's agent a moment ago, so recent activity in it
+   * says nothing about whether the agent has the message at the end.
+   */
+  endedByUpdate?: boolean;
 }
 
 /**
@@ -109,6 +115,7 @@ export const SEND_REFUSED_SUBTYPE = 'send_refused';
 /** Say in the chat that a message wasn't sent, and why. */
 export function recordSendRefused(sessionId: string, messageId: string, reason: string) {
   recordChatSendRefusal(sessionId, messageId, reason);
+  failRunsEndedByUpdate(sessionId);
   // A goal that never started has no turn to end, which is what puts the
   // chat's own level back (docs/goals.md).
   if (parseGoalCommand(getChatEventById(messageId)?.content ?? '')?.kind === 'set' && !turnUnderWay(sessionId)
@@ -225,7 +232,7 @@ export async function healthCheckSession(
     return { classification: 'healthy', fixes, redispatched, replayed, error };
   }
 
-  if (activity.hasRecentAgentEvent) {
+  if (activity.hasRecentAgentEvent && !options.endedByUpdate) {
     return { classification: 'healthy', fixes, redispatched, replayed, error };
   }
 

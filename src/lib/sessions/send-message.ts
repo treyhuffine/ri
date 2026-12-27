@@ -109,7 +109,7 @@ export interface HumanMessageInput {
   sentLater?: { sendAt: string; afterLimit?: true } | null;
   /** Ri's own Continue after a usage limit, so a limit that stops it again counts toward the stops in a row. */
   limitContinue?: boolean;
-  /** Ri's own message taking a goal up again after a restart (docs/goals.md), saved in its `raw`. */
+  /** Ri's own message taking the work up again after a restart (docs/goals.md), saved in its `raw`. */
   afterRestart?: boolean;
   /** The row exists already: health's orphan logic decides whether it goes. */
   isExistingRetry: boolean;
@@ -194,7 +194,8 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
       // means a write torn between sessions or schema drift.
       return reply({ error: 'failed to persist user message' }, { status: 500 });
     }
-    if (!isRetry) queueConversationHumanMessage(id, row.id);
+    // Ri's own message after a restart is for the agent, not for people in a connected thread.
+    if (!isRetry && !afterRestart) queueConversationHumanMessage(id, row.id);
 
     if (row.sessionId !== id || row.content !== content || row.role !== 'user' || row.source !== 'user' || (row.senderSessionId ?? null) !== senderSessionId)
       return reply({ error: 'This message ID already belongs to different content or a different chat.' }, { status: 409 });

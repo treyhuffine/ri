@@ -52,6 +52,7 @@ import {
   getChatSession,
   listRecentChatEvents,
   markSessionUnread,
+  failRunsEndedByUpdate,
   chatPlacement,
 } from '@/lib/db/queries';
 import { isImportMirror } from '@/lib/import/mirror';
@@ -499,7 +500,7 @@ export async function reconcileAllSessions(options: { redispatchOrphans?: boolea
   replayed: number;
   redispatched: number;
   interrupted: number;
-  /** Goals taken up again. */
+  /** Goals, and chats an update ended, taken up again. */
   pickedUp: number;
   reapedStuckBootstraps: number;
   importsChecked: number;
@@ -537,6 +538,10 @@ export async function reconcileAllSessions(options: { redispatchOrphans?: boolea
   }
 
   const sessions: ChatSessionRecord[] = listReconcilableSessions().filter(session => !options.teamOnly || session.surfaceKind === 'team_chat' || session.surfaceKind === 'result_review');
+  const { takeEndedChats } = await import('@/lib/service/ended-chats');
+  const endedByUpdate = options.markInterrupted ? takeEndedChats() : new Set<string>();
+  // Chats whose next turn is on its way, and finishes the run the update ended.
+  const carriedOn = new Set<string>();
   let checked = 0;
   let drifted = 0;
   let replayed = 0;
@@ -548,20 +553,23 @@ export async function reconcileAllSessions(options: { redispatchOrphans?: boolea
   for (const session of sessions) {
     checked++;
     try {
-      const report = await healthCheckSession(session.id, { redispatchOrphans: options.redispatchOrphans ?? true });
+      const report = await healthCheckSession(session.id, { redispatchOrphans: options.redispatchOrphans ?? true, endedByUpdate: endedByUpdate.has(session.id) });
       if (report.replayed > 0) drifted++;
       replayed += report.replayed;
-      if (report.redispatched) redispatched++;
+      if (report.redispatched) { redispatched++; carriedOn.add(session.id); }
       // A restart ended this chat's harness. Work toward a goal goes on by
-      // itself (docs/goals.md), and anything else it cut off that nothing
-      // sends again shows as needing the person (docs/always-on-spec.md 6.3).
-      // A chat on another device kept running there.
+      // itself (docs/goals.md), and so does a chat Update now ended. Anything
+      // else it cut off that nothing sends again shows as needing the person
+      // (docs/always-on-spec.md 6.3). A chat on another device kept running there.
       else if (options.markInterrupted && !isImportMirror(session) && chatPlacement(session.id)?.isHome !== false) {
         const current = getChatSession(session.id);
-        const lastEvent = current ? cutOffAt(listRecentChatEvents(session.id, 30)) : null;
+        const recent = listRecentChatEvents(session.id, 30);
+        // One waiting on a subagent had ended its turn, so nothing in it looks cut off.
+        const ended = endedByUpdate.has(session.id);
+        const lastEvent = current ? cutOffAt(recent) ?? (ended ? recent[0] : null) : null;
         if (current && lastEvent) {
           const { pickUpAfterRestart } = await import('@/lib/goals/after-restart');
-          if (await pickUpAfterRestart(current.id, lastEvent)) pickedUp++;
+          if (await pickUpAfterRestart(current.id, lastEvent, { endedByUpdate: ended })) { pickedUp++; carriedOn.add(session.id); }
           else if (cutOffUnseen(lastEvent, current)) {
             markSessionUnread(session.id);
             interrupted++;
@@ -573,6 +581,8 @@ export async function reconcileAllSessions(options: { redispatchOrphans?: boolea
       console.error(`[reconcile] session ${session.id} threw:`, err);
     }
   }
+
+  for (const chat of endedByUpdate) if (!carriedOn.has(chat)) failRunsEndedByUpdate(chat);
 
   // Imported chats are invisible to `listReconcilableSessions` (no
   // `externalSessionId`), so they get their own pass. One shared provider

@@ -9,7 +9,16 @@ Ri keeps itself up to date without interrupting your agents. An update waits for
 
 Ri checks for new releases shortly after it starts, then every 15 to 20 minutes. You can also check right away in Settings.
 
-When a new version is ready, Ri downloads it in the background and checks it. A card at the bottom right shows the version and release notes. **View update** opens the full details in Settings. **Not now** postpones it for an hour, and **Update now** installs it as soon as running work finishes.
+When a new version is ready, Ri downloads it in the background and checks it. A card at the bottom right shows the version and release notes. **What's new** opens the full notes in Settings. Then you have two choices:
+
+- **Update when idle** puts the card away. Ri updates by itself at the next quiet moment, and never ends a chat to do it. If a newer version comes out before then, you get that one.
+- **Update now** starts right away. If work is running, the card first says what the update would end, such as 2 chats and 3 background tasks. **End them and update** goes ahead, and **Cancel** goes back.
+
+You don't have to choose. If you leave the card alone, Ri updates when things are quiet. The card comes back if an update you asked for fails, and says why.
+
+Changed your mind after **Update when idle**? Select **Don't update yet** in **Settings**. With automatic updates on, Ri asks again after an hour. With them off, it waits until you choose.
+
+In your own Ri, chats that were working when you chose **End them and update** pick up where they left off once Ri is back. Each one gets a message from Ri, so you can see it happened. If another agent, a schedule or a Slack thread asked for the work, the result still goes back there. Commands an agent left running, like a dev server or a test run, end with the update, and so do terminals. In a team, ended chats wait for the next message.
 
 Ri switches over after one minute of inactivity, once running work has finished. There is no countdown. Using Ri starts that quiet minute over. It updates on its own at most once every 12 hours.
 
@@ -24,7 +33,7 @@ Updates apply to every Ri on the computer: your own and any team it hosts.
 A chat that's [working toward a goal or in Persistent](/docs/guides/harnesses) counts as running even while it waits, so it can hold an update for a day or longer. To update sooner:
 
 - **Stop the chat**, then pick the work up again after the update. Select **Resume** for a goal. In Persistent, send a message, or `/goal` again if that's how it started.
-- **Update now and end them** in **Settings**, or `ri update --now` in a terminal, ends every running chat and updates right away. Ri picks goals back up by itself once it's running again. Other chats wait for your next message.
+- **Update now**, then **End them and update**, on the card or in **Settings**, ends every running chat and updates right away. In a terminal, that's `ri update --now`. The chats and their goals pick up by themselves once Ri is running again.
 
 Goals also carry on by themselves after a crash or a restart. If it happens twice within an hour, the goal waits for you.
 
@@ -56,7 +65,7 @@ Change it in **Settings**, or from a terminal with `ri update --channel latest` 
 | Command | What it does |
 | --- | --- |
 | `ri update` | Gets the newest version now and switches every Ri on the computer once running chats finish. |
-| `ri update --now` | Switches right away, which ends running chats. Chats with a goal pick up where they left off. |
+| `ri update --now` | Switches right away, which ends running chats. In your own Ri, they pick up where they left off. |
 | `ri update --auto off` | Turns automatic updates off. `on` turns them back on. |
 | `ri update --rollback` | Goes back one version, after showing what that would lose. |
 

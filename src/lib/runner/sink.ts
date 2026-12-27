@@ -20,6 +20,21 @@ export function runnerSink(): RunnerSink {
   return sink;
 }
 
+/**
+ * This process is about to exit and closes its harnesses itself, as it must on
+ * Windows. A turn that ends now was cut off. Nobody stopped it, and it didn't
+ * fail, so nothing says so: the next server settles it, or carries its chat on
+ * (docs/always-on-spec.md 6.3), as it does where harnesses end with the process.
+ */
+export function leaveTurnsToNextServer(): void {
+  const sink = globalRef[SINK_KEY];
+  if (!sink) return;
+  globalRef[SINK_KEY] = { ...sink, signal: (chatSessionId, signal) => {
+    if (signal.type === 'turn_result' && (!signal.ok || signal.stopped)) return;
+    sink.signal(chatSessionId, signal);
+  } };
+}
+
 export function hasRunnerSink(): boolean {
   return globalRef[SINK_KEY] !== undefined;
 }

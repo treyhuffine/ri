@@ -18,11 +18,12 @@ export const MaintenanceWindowSchema = z.object({
 }).strict();
 
 /** `offer` hands the controller a release built on this computer from a
- * checkout (docs/always-on-spec.md section 8). `apply-now` switches without
- * waiting for running chats. `rollback` goes back one release (section 7.6). */
+ * checkout (docs/always-on-spec.md section 8). `apply` waits only for running
+ * work, `when-idle` for a quiet moment too, and `apply-now` for neither. `rollback` goes back one release (section 7.6). */
 export const UpdateActionSchema = z.object({
   action: z.enum(['check', 'download', 'apply', 'when-idle', 'later', 'offer', 'apply-now', 'rollback']),
-  window: MaintenanceWindowSchema.optional(),
+  /** Left out keeps the window there is, and null removes it. */
+  window: MaintenanceWindowSchema.nullable().optional(),
   release: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   local: z.object({
     commit: z.string().regex(/^[a-f0-9]{40}$/).optional(),
