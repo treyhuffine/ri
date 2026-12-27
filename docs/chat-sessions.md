@@ -630,6 +630,8 @@ For **externally-spawned** sessions the user imports into the app, there is no s
 
 UI renders from `chat_events` throughout — the source of the rows is invisible to the UI layer.
 
+**A page can draw nothing.** Pages are `chat_events` rows as stored, and only the client knows which of them draw. Background work can fill whole pages that don't, so while the page loaded last shows nothing, the transcript and the hover preview load the one before (`useReadUntilShown`). Readers that want only what was said and done (`get_session_messages`, titles, handoffs between computers) ask `listChatEvents` for `conversation: true`.
+
 **What happens on rollover.** Any of these triggers a new CLI session: prior session file is gone, prior session failed to resume, user hit `+`, machine changed. In all cases:
 
 1. We generate a handoff message describing the prior context (recent conversation, relevant tasks/notes, outstanding questions) — this is a real row in `chat_events` with `source: "system"` and distinct rendering
@@ -754,6 +756,7 @@ Since agentex splits assistant `message.content` arrays into one StreamEvent per
 | `type=system` + `subtype=api_error` | 1 row: `role="system"`, `source="error"`, content = the error text |
 | `type=system` + `subtype=turn_duration` / `local_command` / `informational` | skip (timing telemetry, CLI command echoes, one-off UI banners) |
 | `type=file-history-snapshot` / `last-prompt` / `progress` / `permission-mode` / `attachment` / `queue-operation` / `ai-title` | skip (CLI plumbing, UI state, or session-attribute updates — `ai-title` writes to `chat_sessions.title` instead) |
+| Any other `type` with no `subtype`, text or `uuid` (`data-flow-records`, `api-request-blob`, …) | skip (Claude Code's own bookkeeping, told by shape because new kinds arrive with its releases) |
 | Any other unknown `type` | 1 row: `source="unknown"`, full entry in `raw`; do not crash |
 
 `created_at` = parsed `timestamp`. `raw` = the full JSONL entry, preserved verbatim via a tolerant Zod schema with `.passthrough()` so forward-compatible fields survive.

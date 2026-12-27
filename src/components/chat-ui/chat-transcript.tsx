@@ -15,6 +15,8 @@ import {
 	ConversationScrollButton,
 } from '@/components/ai-elements/conversation';
 import type { ClientEventStatus } from '@/hooks/use-execution';
+import { useReadUntilShown } from '@/hooks/use-read-until-shown';
+import { CHAT_PAGE_SIZE } from '@/constants/chat';
 import { hot } from '@/lib/_debug/hot-path';
 import type { ChatEventDTO } from '@/lib/api/dto/chat-event';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
@@ -31,7 +33,7 @@ import { isPlanRow } from '@/lib/executions/plan';
 import { waitingUntil } from '@/lib/executions/waiting';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { ActivityGroup } from '@/components/chat-ui/activity/activity-group';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
@@ -202,6 +204,12 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
   // re-anchor: the RAW oldest event (unfiltered — that's what the pager
   // sends as `before` and what changes when an older page lands).
   const oldestEventId = rawEvents && rawEvents.length > 0 ? rawEvents[0].id : null;
+  // The page loaded last draws no row of its own (background work, a
+  // harness's own records), so there is nothing to read or scroll yet.
+  const topPageBlank = useMemo(() => {
+    const firstDrawn = (rawEvents ?? []).findIndex((e) => eventIndex.has(e.id));
+    return firstDrawn === -1 || firstDrawn >= CHAT_PAGE_SIZE;
+  }, [rawEvents, eventIndex]);
 
   // Latest user-event id — when this changes, the user just hit send
   // and the view should snap to the bottom regardless of where they
@@ -237,6 +245,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
           isLoadingOlder={isLoadingOlder}
           loadOlder={loadOlder}
           oldestEventId={oldestEventId}
+          topPageBlank={topPageBlank}
         />
         {hasOlder && <Button
           type="button"
@@ -459,12 +468,14 @@ function ScrollUpPager({
   isLoadingOlder,
   loadOlder,
   oldestEventId,
+  topPageBlank,
 }: {
   ready: boolean;
   hasOlder: boolean;
   isLoadingOlder: boolean;
   loadOlder: () => Promise<number>;
   oldestEventId: string | null;
+  topPageBlank: boolean;
 }) {
   const { scrollRef } = useStickToBottomContext();
   // Scroll metrics captured at trigger time; consumed by the layout
@@ -481,6 +492,21 @@ function ScrollUpPager({
   // costs nothing; a genuine user scroll still pages normally.
   const justAnchored = useRef(false);
 
+  const loadAnchored = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || pending.current) return;
+    pending.current = { prevHeight: el.scrollHeight, prevTop: el.scrollTop };
+    loadOlder()
+      .then((added) => {
+        // Empty page → no commit will change `oldestEventId`, so the
+        // anchor effect won't run to clear this. Release it here.
+        if (!added) pending.current = null;
+      })
+      .catch(() => {
+        pending.current = null;
+      });
+  }, [scrollRef, loadOlder]);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -489,22 +515,15 @@ function ScrollUpPager({
         justAnchored.current = false;
         return;
       }
-      if (!ready || !hasOlder || isLoadingOlder || pending.current) return;
+      if (!ready || !hasOlder || isLoadingOlder) return;
       if (el.scrollTop > SCROLL_UP_THRESHOLD_PX) return;
-      pending.current = { prevHeight: el.scrollHeight, prevTop: el.scrollTop };
-      loadOlder()
-        .then((added) => {
-          // Empty page → no commit will change `oldestEventId`, so the
-          // anchor effect won't run to clear this. Release it here.
-          if (!added) pending.current = null;
-        })
-        .catch(() => {
-          pending.current = null;
-        });
+      loadAnchored();
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
-  }, [scrollRef, ready, hasOlder, isLoadingOlder, loadOlder]);
+  }, [scrollRef, ready, hasOlder, isLoadingOlder, loadAnchored]);
+
+  useReadUntilShown({ blank: topPageBlank, hasOlder, isLoadingOlder, loadOlder: loadAnchored, oldestEventId });
 
   useIsoLayoutEffect(() => {
     const el = scrollRef.current;

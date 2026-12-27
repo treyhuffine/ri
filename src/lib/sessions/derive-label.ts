@@ -48,7 +48,7 @@ const RETRO_MAX_EXCERPTS = 10;
  * shipping a whole transcript to the titling model.
  */
 export function buildRetrospectiveSample(sessionId: string): string | null {
-  const tail = listChatEvents(sessionId, { limit: RETRO_TAIL_EVENTS });
+  const tail = listChatEvents(sessionId, { limit: RETRO_TAIL_EVENTS, conversation: true });
   const prose = tail.filter(
     (e) =>
       (e.source === 'user' || e.source === 'agent') &&

@@ -2100,7 +2100,7 @@ const get_session_messages_action = defineAction({
     const session = getChatSession(sessionId);
     if (!session) throw new ActionError('not_found', `Session not found: ${sessionId}`);
 
-    const events = listChatEvents(sessionId, { limit: limit ?? 40 });
+    const events = listChatEvents(sessionId, { limit: limit ?? 40, conversation: true });
     const pending = derivePendingFromEvents(events);
     const live = await fetchLiveSignals();
 

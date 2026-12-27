@@ -104,4 +104,13 @@ describe('listChatEvents paging', () => {
     const { q, sessionId } = await seed();
     expect(q.listChatEvents(sessionId, { before: 'does-not-exist' })).toEqual([]);
   });
+
+  it('finds the conversation behind background work for a reader that wants only that', async () => {
+    const { q, sessionId, ids } = await seed();
+    for (const source of ['system', 'background_task'] as const) {
+      for (let i = 0; i < 5; i++) q.insertChatEvent({ sessionId, role: 'system', source, content: 'x', createdAt: `2026-01-02T00:00:0${i}.000Z` });
+    }
+    expect(q.listChatEvents(sessionId, { limit: 2, conversation: true }).map((e) => e.content)).toEqual(['e5', 'e6']);
+    expect(q.listChatEvents(sessionId, { limit: 2, conversation: true, before: ids[4] }).map((e) => e.content)).toEqual(['e3', 'e4']);
+  });
 });
