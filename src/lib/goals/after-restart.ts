@@ -1,0 +1,40 @@
+/**
+ * Work toward a goal goes on by itself after a restart (docs/goals.md).
+ *
+ * The person asked for work that goes on until it's done, so a crash or
+ * `ri update --now` in the middle of it isn't theirs to notice and undo. Ri
+ * sends the message that takes it up again, and the chat says so.
+ */
+import type { ChatEventRecord } from '@/db/types';
+import { getChatSessionWithExecution, pickedUpAfterRestartSince } from '@/lib/db/queries';
+import { CONTINUE_MESSAGE } from '@/lib/sessions/queue-view';
+import { admitNewMessage, sendHumanMessage } from '@/lib/sessions/send-message';
+import { RESUME_GOAL_MESSAGE, goalActive } from './goal';
+
+/** Work that itself brings Ri down, or the computer, is taken up again once, not every time. */
+const ONCE_IN_MS = 60 * 60_000;
+
+/**
+ * Take the chat's goal up again after a restart cut its turn off, at
+ * `lastEvent`. False when there's none to take up, or it's for the person.
+ */
+export async function pickUpAfterRestart(chatSessionId: string, lastEvent: ChatEventRecord, now = Date.now()): Promise<boolean> {
+  const chat = getChatSessionWithExecution(chatSessionId);
+  if (!chat) return false;
+  // In Persistent there's no goal to resume, only the turn `/goal` started.
+  const content = goalActive(chat.goal) ? RESUME_GOAL_MESSAGE : chat.effortBeforeGoal ? CONTINUE_MESSAGE : null;
+  // What they wrote last may never have reached the agent, and only they can say it again.
+  if (!content || chat.limitState || lastEvent.role === 'user') return false;
+  if (pickedUpAfterRestartSince(chat.id, new Date(now - ONCE_IN_MS).toISOString())) return false;
+  if (await admitNewMessage(chat.id, content)) return false;
+  const sent = await sendHumanMessage(chat, {
+    content,
+    attachments: [],
+    senderSessionId: null,
+    actor: { source: 'human', sessionId: null, apiKeyId: null },
+    connectedContext: null,
+    afterRestart: true,
+    isExistingRetry: false,
+  });
+  return sent.ok;
+}

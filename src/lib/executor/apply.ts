@@ -191,6 +191,7 @@ export function applyRunnerSignal(
       return;
     case 'turn_result':
       if (signal.runId) finishRunInTransaction(signal.runId, turnOutcome(signal), after);
+      if (signal.ok) revertFromGoalLevel(chatSessionId, after);
       after.tasks.push(() => {
         void settleWorkResultTurn(chatSessionId, signal).catch((error) => console.warn('[results] turn completion failed', error)).finally(() => settleTurn(signal.turnId, signal.ok ? null : signal.error ?? 'The turn failed'));
         // The chat's queue moves on only after a turn that finished normally,
@@ -262,8 +263,8 @@ function queuedBefore(chatSessionId: string, at: string): boolean {
 function sentByPersonNow(run: RunRecord): boolean {
   if (run.triggerId || runFromPullWatch(run.id)) return false;
   const message = run.sourceEventId ? getChatEventById(run.sourceEventId) : null;
-  const raw = message?.raw as { sentLater?: unknown; limitContinue?: unknown } | null | undefined;
-  return message?.source === 'user' && !message.senderSessionId && !raw?.sentLater && !raw?.limitContinue;
+  const raw = message?.raw as { sentLater?: unknown; limitContinue?: unknown; afterRestart?: unknown } | null | undefined;
+  return message?.source === 'user' && !message.senderSessionId && !raw?.sentLater && !raw?.limitContinue && !raw?.afterRestart;
 }
 
 /**
@@ -463,6 +464,18 @@ function revertFromPlanMode(chatSessionId: string): void {
   if (!session || session.permissionMode !== 'plan' || session.surfaceKind === 'result_review') return;
   const target: PermissionMode = (session.prePlanMode as PermissionMode | null) ?? (getHome()?.kind === 'team' ? conservativePlanReturn(session.harness) : DEFAULT_PERMISSION_MODE);
   updateChatSession(chatSessionId, { permissionMode: target, prePlanMode: null });
+}
+
+/**
+ * `/goal` turned Persistent on for one piece of work, which has ended: met, or
+ * stopped by the person. A turn that failed keeps it, so Ri's Continue after a
+ * usage limit goes on in it.
+ */
+function revertFromGoalLevel(chatSessionId: string, after: AfterCommit): void {
+  const effort = getChatSession(chatSessionId)?.effortBeforeGoal;
+  if (!effort) return;
+  updateChatSession(chatSessionId, { effort, effortBeforeGoal: null });
+  after.tasks.push(() => publishSessionChanged(chatSessionId));
 }
 
 function buildPendingRequestEvent(chatSessionId: string, pending: PendingInput): CreateChatEventInput {

@@ -1189,6 +1189,7 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
     prePlanMode: spec.prePlanMode,
     nativeSessionId: spec.nativeSessionId,
     selectionKey: sessionSelectionKey(spec),
+    effort: spec.effort,
     standingInstructions: spec.standingInstructions,
     messagePreamble,
     conversationInstructions: spec.conversationInstructions,

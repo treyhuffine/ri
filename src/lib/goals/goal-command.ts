@@ -10,7 +10,7 @@ import { getChatSession, insertChatEvent, lastChatEventBefore, setChatGoal, upda
 import * as executor from '@/lib/executor/adapter';
 import { turnUnderWay } from '@/lib/executor/live-state';
 import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
-import { effortOptionsForModel, explicitHarnessSelection } from '@/lib/harness/options';
+import { effortOptionsForModel, explicitHarnessSelection, type EffortOption } from '@/lib/harness/options';
 import { publishSessionChanged } from '@/lib/realtime/bus';
 import { dropLimitContinue } from '@/lib/sessions/chat-limit';
 import {
@@ -38,19 +38,18 @@ export interface GoalMessage {
 
 export const PERSISTENT_NEEDS_IDLE = 'This model works on a goal in Persistent, which starts with a new turn. Queue this message, or stop the agent first.';
 
-const PERSISTENT_STARTED = 'Working in Persistent. The agent keeps going, waiting when it needs to, until the goal is met.';
-
 /**
  * Codex works toward a goal two ways. A model with Persistent keeps one turn
  * open for it (docs/persistent-mode.md), as Codex's own `/goal` does. The
- * others start turn after turn.
+ * others start turn after turn, and get null here. Otherwise, the level the
+ * chat has now.
  */
-async function usesPersistent(chat: Chat): Promise<boolean> {
-  if (chat.harness !== 'codex') return false;
+async function levelBesidePersistent(chat: Chat): Promise<EffortOption | null> {
+  if (chat.harness !== 'codex') return null;
   const catalog = await getHarnessModelCatalog(chat.harness);
-  const { model } = explicitHarnessSelection(chat.harness, { model: chat.model, variant: chat.modelVariant, effort: chat.effort }, catalog);
-  return effortOptionsForModel(chat.harness, catalog.find((option) => option.id === model) ?? null)
-    .some((option) => option.id === 'persistent');
+  const { model, effort } = explicitHarnessSelection(chat.harness, { model: chat.model, variant: chat.modelVariant, effort: chat.effort }, catalog);
+  const levels = effortOptionsForModel(chat.harness, catalog.find((option) => option.id === model) ?? null);
+  return levels.some((level) => level.id === 'persistent') ? levels.find((level) => level.id === effort) ?? null : null;
 }
 
 /** Why a goal can't be set with this message, before it's saved. Null for any other message. */
@@ -60,7 +59,7 @@ export async function goalRefusal(chatSessionId: string, content: string): Promi
   if (command?.kind !== 'set' || !chat || !hasGoals(chat.harness)) return null;
   if (command.objective.length > GOAL_MAX_CHARS) return GOAL_TOO_LONG;
   // A turn keeps the level it started with.
-  return turnUnderWay(chat.id) && chat.effort !== 'persistent' && await usesPersistent(chat) ? PERSISTENT_NEEDS_IDLE : null;
+  return turnUnderWay(chat.id) && chat.effort !== 'persistent' && await levelBesidePersistent(chat) ? PERSISTENT_NEEDS_IDLE : null;
 }
 
 /**
@@ -89,15 +88,16 @@ export async function goalMessage(message: ChatEventRecord, actor: WorkerCommand
   }
   const command = parseGoalCommand(content);
   if (command?.kind === 'set') {
-    if (!await usesPersistent(chat)) return { content: command.objective, goal: 'message' };
+    const level = await levelBesidePersistent(chat);
+    if (!level) return { content: command.objective, goal: 'message' };
     // Set on another model, the last goal would come back when Codex reopens,
     // or stand above the new work.
     if (goal) await executor.clearGoal(chat.id, actor);
     if (chat.effort !== 'persistent') {
-      updateChatSession(chat.id, { effort: 'persistent' });
+      updateChatSession(chat.id, { effort: 'persistent', effortBeforeGoal: level.id });
       publishSessionChanged(chat.id);
       await executor.recycleForModeChange(chat.id);
-      note(chat.id, PERSISTENT_STARTED, { onItsWay: true });
+      note(chat.id, `Working in Persistent. The agent keeps going, waiting when it needs to, until the goal is met. Then this chat goes back to ${level.label}.`, { onItsWay: true });
     }
     return { content: command.objective, goal: null };
   }

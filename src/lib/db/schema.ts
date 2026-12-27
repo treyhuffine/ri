@@ -2518,6 +2518,9 @@ export const chatSessions = sqliteTable(
     model: text(),
     modelVariant: text(),
     effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] }),
+    // The level the chat had when `/goal` turned Persistent on, to go back to
+    // when that work ends (docs/goals.md). Null when the person chose the level.
+    effortBeforeGoal: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] }),
     // Provider-native speed id. NULL preserves a legacy chat's native setting.
     serviceTier: text(),
     // Claude Code's Ultracode, a switch on top of whatever effort is set

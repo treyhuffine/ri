@@ -11,6 +11,7 @@ import { FAKE_MODEL_ID, installFakeHarness, type FakeHarness, type FakeSession, 
 import { getDb } from '@/lib/db';
 import { queuedMessages } from '@/lib/db/schema';
 import type { NotificationEvent } from '@/lib/notifications/types';
+import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { GOAL_MAX_CHARS, GOAL_NOTE_EVENT, GOAL_RESUME_MESSAGE, goalActiveMs } from './goal';
 
 const sent = vi.hoisted(() => [] as NotificationEvent[]);
@@ -63,6 +64,22 @@ const goal = () => q.getChatSession(chatId)?.goal ?? null;
 const quiet = () => vi.waitFor(() => expect(executor.isRunning(chatId)).toBe(false), { timeout: 5_000, interval: 10 });
 const notes = () => q.listRecentChatEvents(chatId, 50).reverse()
   .filter((event) => event.content === GOAL_NOTE_EVENT).map((event) => (event.raw as { text: string }).text);
+/** Ri goes down in the middle of a turn, comes back, and looks at what it cut off. */
+async function restart() {
+  // Its agents go with it, so nothing says how their turns ended.
+  for (const session of fake.sessions) session.emit = async () => {};
+  await closeAllSessions();
+  await vi.waitFor(() => expect(executor.isRunning(chatId)).toBe(false), { timeout: 5_000 });
+  executor._resetExecutorState();
+  const { reconcileAllSessions } = await import('@/lib/executor/reconcile');
+  return (await reconcileAllSessions({ markInterrupted: true })).pickedUp;
+}
+/** Whether the chat shows as unread, so the person knows it needs them. */
+function unread() {
+  const chat = q.getChatSession(chatId)!;
+  return [chat.unreadMarkerAt, chat.lastOutcomeEventAt].some((at) => !!at && at > (chat.lastViewedAt ?? ''));
+}
+const lastMessage = () => q.listRecentChatEvents(chatId, 50).find((event) => event.source === 'user')!;
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Holds a turn open until the test lets it go. */
 function gate() {
@@ -632,6 +649,60 @@ describe('Codex, one turn after another', () => {
   });
 });
 
+describe.each(['codex', 'claude'] as const)('after a restart in the middle of a turn, on %s', (harness) => {
+  beforeEach(() => start(harness));
+
+  /** Works on the goal until Ri goes down. The turns after that run `then`. */
+  async function cutOffAtWork(then: (turn: FakeTurn) => Promise<void>) {
+    const seen: string[] = [];
+    fake.onTurn(async (turn) => {
+      seen.push(turn.message);
+      await turn.say('Home is done.');
+      if (seen.length > 1) return then(turn);
+      await new Promise((resolve) => turn.signal.addEventListener('abort', resolve));
+    });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(q.listRecentChatEvents(chatId, 5)[0]).toMatchObject({ source: 'agent', content: 'Home is done.' }));
+    return seen;
+  }
+
+  it('goes on with the goal by itself, and says Ri sent the message', async () => {
+    const seen = await cutOffAtWork(async (turn) => { await turn.goal('met'); });
+    expect(await restart()).toBe(1);
+    await vi.waitFor(() => expect(goal()?.status).toBe('met'), { timeout: 5_000 });
+    await quiet();
+    expect(seen).toEqual(['Every page loads in under a second', GOAL_RESUME_MESSAGE]);
+    expect(toChatEventDTO(lastMessage())).toMatchObject({ content: '/goal resume', sentAfterRestart: true });
+  });
+
+  it('leaves it for the person when it brings Ri down again within the hour', async () => {
+    const seen = await cutOffAtWork((turn) => new Promise((resolve) => { turn.signal.addEventListener('abort', () => resolve()); }));
+    expect(await restart()).toBe(1);
+    const seenAt = new Date().toISOString();
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    await pause(20);
+    q.updateChatSession(chatId, { lastViewedAt: seenAt });
+    expect(await restart()).toBe(0);
+    expect(unread()).toBe(true);
+    expect(goal()?.status).toBe('active');
+  });
+
+  it("doesn't start a goal the person paused", async () => {
+    await cutOffAtWork(async () => {});
+    await executor.abort(chatId);
+    await quiet();
+    expect(await restart()).toBe(0);
+    expect(goal()?.status).toBe('paused');
+  });
+
+  it("marks the chat unread when the person's own message may not have arrived", async () => {
+    await cutOffAtWork(async () => {});
+    q.insertChatEvent({ sessionId: chatId, role: 'user', source: 'user', content: 'Start with the slow ones' });
+    expect(await restart()).toBe(0);
+    expect(unread()).toBe(true);
+  });
+});
+
 describe('Codex, on a model with Persistent', () => {
   beforeEach(async () => {
     await start('codex');
@@ -642,15 +713,111 @@ describe('Codex, on a model with Persistent', () => {
   });
   afterEach(() => { vi.restoreAllMocks(); });
 
+  const level = () => q.getChatSession(chatId)?.effort;
+  /** What each agent process was opened at. */
+  const openedAt = () => fake.sessions.map((session) => (session.ctx.config as { effort?: string }).effort);
+
   it('turns Persistent on and sends the goal as the message, in one turn', async () => {
-    const seen: string[] = [];
-    fake.onTurn(async (turn) => { seen.push(turn.message); });
+    const seen: { message: string; level: unknown }[] = [];
+    fake.onTurn(async (turn) => { seen.push({ message: turn.message, level: level() }); });
     await send('/goal Every page loads in under a second');
-    await vi.waitFor(() => expect(seen).toEqual(['Every page loads in under a second']));
+    await vi.waitFor(() => expect(seen).toEqual([{ message: 'Every page loads in under a second', level: 'persistent' }]));
     await quiet();
-    expect(q.getChatSession(chatId)?.effort).toBe('persistent');
     expect(goal()).toBeNull();
-    expect(notes()).toEqual([expect.stringContaining('Working in Persistent.')]);
+    expect(notes()).toEqual([expect.stringContaining('Then this chat goes back to Medium.')]);
+  });
+
+  it('goes back to the level the chat had once the work ends, and the next message runs at it', async () => {
+    await send('Look around first');
+    await quiet();
+    await send('/goal Every page loads in under a second');
+    await quiet();
+    expect(q.getChatSession(chatId)).toMatchObject({ effort: 'medium', effortBeforeGoal: null });
+    // The agent stays open, with whatever it left running to look at.
+    expect(fake.latest().state).not.toBe('closed');
+    const running: boolean[] = [];
+    fake.onTurn(async () => { running.push(executor.isRunning(chatId)); });
+    await send('Now the README');
+    await vi.waitFor(() => expect(running).toEqual([true]));
+    await quiet();
+    expect(openedAt()).toEqual(['medium', 'persistent', 'medium']);
+    expect(fake.latest().resumed).toBe(true);
+    // And the one after that goes to the same agent.
+    await send('Thanks');
+    await quiet();
+    expect(fake.sessions).toHaveLength(3);
+  });
+
+  it('goes back when the person stops it', async () => {
+    fake.onTurn(async (turn) => { await new Promise((resolve) => turn.signal.addEventListener('abort', resolve)); });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(executor.isRunning(chatId)).toBe(true));
+    await vi.waitFor(() => expect(fake.sessions).toHaveLength(1));
+    await vi.waitFor(() => expect(fake.latest().messages).toHaveLength(1));
+    await executor.abort(chatId);
+    await quiet();
+    expect(level()).toBe('medium');
+  });
+
+  it('stays in Persistent when the turn fails, and goes back once the work is taken up and ends', async () => {
+    fake.onTurn(async () => ({ status: 'failed', errorMessage: 'The connection dropped.' }));
+    await send('/goal Every page loads in under a second');
+    await quiet();
+    expect(level()).toBe('persistent');
+    fake.onTurn(async () => {});
+    await send('Carry on');
+    await quiet();
+    expect(level()).toBe('medium');
+    expect(openedAt().at(-1)).toBe('persistent');
+  });
+
+  it('goes on in Persistent after a restart, then goes back', async () => {
+    const seen: { message: string; level: unknown }[] = [];
+    fake.onTurn(async (turn) => {
+      seen.push({ message: turn.message, level: level() });
+      await turn.say('Home is done.');
+      if (seen.length === 1) await new Promise((resolve) => turn.signal.addEventListener('abort', resolve));
+    });
+    await send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(q.listRecentChatEvents(chatId, 5)[0]).toMatchObject({ content: 'Home is done.' }));
+    expect(await restart()).toBe(1);
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    await quiet();
+    expect(seen[1]).toEqual({ message: 'Continue where you left off.', level: 'persistent' });
+    expect(level()).toBe('medium');
+
+    // Persistent the person picked is theirs to take up again.
+    q.updateChatSession(chatId, { effort: 'persistent' });
+    q.insertChatEvent({ sessionId: chatId, role: 'assistant', source: 'agent', content: 'Halfway through.' });
+    expect(await restart()).toBe(0);
+    expect(unread()).toBe(true);
+  });
+
+  it('leaves a level the person picked alone', async () => {
+    const { PATCH } = await import('@/lib/server/operations/sessions/[id]');
+    const pick = async (effort: 'medium' | 'persistent') => {
+      const input = { params: { id: chatId }, body: { effort } };
+      expect((await PATCH(input, operationContext(new Request('http://fixture/'), input, '/sessions/[id]'))).ok).toBe(true);
+    };
+    await pick('persistent');
+    await send('/goal Every page loads in under a second');
+    await quiet();
+    expect(level()).toBe('persistent');
+    expect(notes()).toEqual([]);
+
+    // Picked while a goal's Persistent waits after a failure, it's theirs too.
+    await pick('medium');
+    fake.onTurn(async () => ({ status: 'failed', errorMessage: 'The connection dropped.' }));
+    await send('/goal Every page has a title');
+    await quiet();
+    expect(q.getChatSession(chatId)).toMatchObject({ effort: 'persistent', effortBeforeGoal: 'medium' });
+    await pick('medium');
+    expect(q.getChatSession(chatId)).toMatchObject({ effort: 'medium', effortBeforeGoal: null });
+    await pick('persistent');
+    fake.onTurn(async () => {});
+    await send('Carry on');
+    await quiet();
+    expect(level()).toBe('persistent');
   });
 
   it.each(['open', 'closed'])('takes the last goal away first, set on another model, with the agent %s', async (agent) => {
@@ -672,7 +839,7 @@ describe('Codex, on a model with Persistent', () => {
     await quiet();
     expect(goal()).toBeNull();
     expect(fake.goals.size).toBe(0);
-    expect(q.getChatSession(chatId)?.effort).toBe('persistent');
+    expect(openedAt().at(-1)).toBe('persistent');
   });
 
   it('sends the goal again when Ri went down just after it said Persistent was on', async () => {

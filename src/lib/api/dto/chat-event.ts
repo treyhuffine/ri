@@ -50,6 +50,8 @@ export type ChatEventDTO = Serialize<Omit<ChatEventRecord, 'raw'> & {
   sentLaterAt?: string;
   /** It was the Continue Ri queued for a usage limit's reset. */
   sentAfterLimit?: true;
+  /** Ri sent it to take a goal up again after a restart (docs/goals.md). */
+  sentAfterRestart?: true;
   /** A schedule sent it (its `[from trigger …]` header): which one. */
   fromSchedule?: { name: string; triggerId: string };
   /** Provider payload, present only when it is actually decodable. */
@@ -82,6 +84,7 @@ export function toChatEventDTO(row: ChatEventRecord): ChatEventDTO {
     ...(isChatRateLimitFailure(row) ? { limitFailure: true as const } : {}),
     ...(str(sentLater?.sendAt) ? { sentLaterAt: str(sentLater!.sendAt)! } : {}),
     ...(str(sentLater?.sendAt) && sentLater?.afterLimit === true ? { sentAfterLimit: true as const } : {}),
+    ...(row.source === 'user' && raw?.afterRestart === true ? { sentAfterRestart: true as const } : {}),
     ...(row.source === 'user' && scheduleOrigin(row.content) ? { fromSchedule: scheduleOrigin(row.content)! } : {}),
     // Background tasks and device continuations retain their existing payloads.
     raw: decodeBackgroundTaskEvent(row.raw) || row.source === 'continuation' ? row.raw

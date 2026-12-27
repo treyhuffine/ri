@@ -132,7 +132,7 @@ export async function register() {
     perfScope('startup:reconcile', () => reconcileAllSessions({ markInterrupted: true }))
       .then((stats) => {
         console.log(
-          `[reconcile] startup sweep: checked=${stats.checked} drifted=${stats.drifted} replayed=${stats.replayed} redispatched=${stats.redispatched} interrupted=${stats.interrupted} reapedStuckBootstraps=${stats.reapedStuckBootstraps} importsChecked=${stats.importsChecked} importsSynced=${stats.importsSynced} errors=${stats.errors}`,
+          `[reconcile] startup sweep: checked=${stats.checked} drifted=${stats.drifted} replayed=${stats.replayed} redispatched=${stats.redispatched} interrupted=${stats.interrupted} pickedUp=${stats.pickedUp} reapedStuckBootstraps=${stats.reapedStuckBootstraps} importsChecked=${stats.importsChecked} importsSynced=${stats.importsSynced} errors=${stats.errors}`,
         );
       })
       .catch((err) => {

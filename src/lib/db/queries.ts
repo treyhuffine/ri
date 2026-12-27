@@ -11756,6 +11756,15 @@ export function listTimedMessages(sessionId: string, limit = TIMED_HISTORY_LIMIT
     .limit(limit).all();
 }
 
+/** Whether Ri has taken the chat's goal up again after a restart since then (docs/goals.md). Walks the same small index. */
+export function pickedUpAfterRestartSince(sessionId: string, since: string): boolean {
+  return !!getDb().select({ id: chatEvents.id }).from(chatEvents)
+    .where(and(
+      eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents), gte(chatEvents.createdAt, since),
+      sql`${chatEvents.raw} LIKE '%"afterRestart"%'`,
+    )).limit(1).get();
+}
+
 /**
  * Most recent event of a given source for a session. Backs the
  * coordinator-chat history's snippet (last user message) — a cheap
