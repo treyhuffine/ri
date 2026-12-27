@@ -426,18 +426,6 @@ ri backup check [options] [name]
 | `--place <place>` | which folder place, by number, name or folder (the first folder when not given) |
 | `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
-### ri backup recovery-key
-
-Show the key that opens your backups' Connectors and sign-ins when you restore.
-
-```sh
-ri backup recovery-key [options]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
-
 ## ri export
 
 Force a full sync of the live markdown mirror.
@@ -858,7 +846,7 @@ ri home import [options] <dir>
 
 | Option | What it does |
 | --- | --- |
-| `--recovery-key <key>` | a backup's recovery key, which restores its Connectors and sign-ins too |
+| `--recovery-key <key>` | only for an older backup whose sign-ins are locked: the key that opens them |
 | `--root <dir>` | the empty folder to import into, when it isn't this computer's default Home |
 
 ### ri home retire

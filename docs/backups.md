@@ -17,7 +17,7 @@ Ri owns the parts that have to be right every time and can never fail quietly:
   it, and checksums every file.
 - **The schedule.** Every Home, on every platform, with nothing to install.
 - **Knowing when it stopped working.** A failure notification and a status in Settings.
-- **Restore.** `ri home import <backup> --recovery-key <key>`, then `ri home claim`.
+- **Restore.** `ri home import <backup>`, then `ri home claim`.
 
 Where backups end up varies with each person's setup, so a place is one of two kinds, and there can be
 any number of each:
@@ -37,8 +37,8 @@ any number of each:
 
 | File | What it does |
 | --- | --- |
-| `state.ts` | `.config/backups/`: `settings.json` (places, keep, recovery key), `status.json` (last run, each place's last result and listing, failing streak, checks), `running.json` (the backup or check running now, by pid). Machine-local: `CONFIG_MACHINE_LOCAL` keeps the folder out of every backup and every move. |
-| `pack.ts` | zstd (built into Node, gzip on an older Node), the recovery key, and locking secrets. |
+| `state.ts` | `.config/backups/`: `settings.json` (places, keep, and an older Home's recovery key), `status.json` (last run, each place's last result and listing, failing streak, checks), `running.json` (the backup or check running now, by pid). Machine-local: `CONFIG_MACHINE_LOCAL` keeps the folder out of every backup and every move. |
+| `pack.ts` | zstd (built into Node, gzip on an older Node), and opening older backups' locked secrets. |
 | `run.ts` | One backup, start to finish, to every place. Pruning. Checking a backup. |
 | `cloud.ts` | rclone: find it, list its remotes, upload, list this Home's backups, remove. |
 | `manage.ts` | Adding and removing places and setting a place's own keep, for Settings and the CLI. |
@@ -62,14 +62,11 @@ Also: `src/cli/commands/backup.ts` (`ri backup`), `src/lib/actions/backup-action
    38 GB Home needed 56 GB free to make a 6 GB backup, and a nearly full disk had no backups.
 2. Packed once into `<work dir>/backup-staging/ri-<stamp>.packed`:
    - `data.db.zst`, compressed as it streams.
-   - `secrets.enc`: every file under `.config/` that the backup carries (Connector tokens, the
-     host token, VAPID keys, team keys), locked with AES-256-GCM. A per-file key comes from the
-     recovery key with HKDF and a fresh salt. The header is authenticated data.
-   - Everything else as it was.
+   - Everything else as it was, `.config/` included (Connector tokens, the host token, VAPID keys,
+     team keys), readable only by this account.
    - `manifest.json`, format 2. `files` lists every file as it was in the Home, with checksums.
-     `packed` says where the database and the secrets went, with the packed files' checksums and
-     the key's id.
-   - `ri-backup.json`, a small summary (home id, root, size, key id), written first so a partial
+     `packed` says where the database went, with the packed file's checksum.
+   - `ri-backup.json`, a small summary (home id, root, size), written first so a partial
      run is known as this Home's.
 3. Sent to each place in turn. A folder gets a copy (cloned file by file where the disk allows)
    as `ri-<stamp>.partial`, renamed to `ri-<stamp>` when complete. Cloud storage gets it through
@@ -99,19 +96,29 @@ In cloud storage, a backup with no summary is removed after a day only when rclo
 summary isn't there. A summary it couldn't read (a network blip, an expired key) fails that
 place, and nothing is removed.
 
-## The recovery key
+## No key: the place protects the backup
 
-32 random bytes, shown as 13 groups of 4 base32 characters. It is not a password (nobody types it
-from memory), so it needs no stretching. It is made the first time anything reads the settings,
-never changes (backups already locked with it would stop opening), and never travels in a backup.
+A backup is a full copy, and Ri doesn't encrypt any of it. The drive or the cloud account does that,
+as it does for the Home itself, whose `.config` sits unlocked on the computer's own disk. The guide
+says how to encrypt a drive and how to put rclone's crypt remote in front of a bucket.
 
-Losing it costs reconnecting Connectors, pairing devices and rejoining teams. It never costs data:
-`restoreHomeBackup` restores everything else and reports `secretsLeftOut`. A wrong key is refused by
-its id before anything is written.
+Until December 2026, `.config` was packed into `secrets.enc`, locked
+with a recovery key Ri made by itself. That was removed because:
 
-The recovery key is optional, and costs nothing until a restore. That's why it was chosen over
-leaving secrets out (which makes every restore a reconnect) and over encrypting the whole backup
-with a passphrase (where losing the passphrase loses the backup).
+- It was easy not to know you had a key. It was made silently, shown only at the bottom of Settings,
+  Backups, and needed only after the computer it was stored on was gone. Someone who hadn't saved it
+  would have restored without their sign-ins.
+- It protected part of a backup. Every chat, note and file sat beside it readable, so a place still had
+  to be private.
+- Making it work would have meant asking everyone to save a key before anything went wrong.
+
+What it cost: someone who gets into the place can now use the connected accounts, not only read what's
+in the Home. Settings, `ri backup add` and the guide say so where a place is chosen.
+
+Backups made with a key still open. `restoreHomeBackup` takes `--recovery-key`, restores everything else
+without it and reports `secretsLeftOut`, and refuses a wrong key by its id before writing anything. A
+Home that had a key keeps it in its settings, for `ri backup check` and the hidden
+`ri backup recovery-key`. New Homes never get one.
 
 ## When backups run
 
@@ -136,8 +143,8 @@ Node and the CLI entry (`ownCliCommand`, no shell), and gives up after 20 second
 stopped answering fails that request instead of freezing the server, and the suggestions fall back
 to this computer with a note.
 
-Staging happens in `<Home>/.work/backup-staging` whatever `RI_WORK_DIR` says, since the secrets
-sit there unlocked until they're packed. Restoring checks every path a manifest names stays inside
+Staging happens in `<Home>/.work/backup-staging` whatever `RI_WORK_DIR` says, since a copy holds
+the Home's sign-ins and only leaves for a place the person chose. Restoring checks every path a manifest names stays inside
 the backup and the folder it's restored into.
 
 ## Teams
@@ -146,7 +153,7 @@ A team's Home backs itself up nightly like a personal one (`startTeamSpace` star
 beside its folder until its owner adds places. The CLI picks a Home by `--root`, never by the
 terminal's folder, so every `ri backup` command takes `--root` (before or after its subcommand),
 and `ri home import` and `ri home claim` do too. The role guard lets a team's folder run `backup`
-and `home claim`, so a team restored with its key can be claimed. Not yet: a Backups section in
+and `home claim`, so a restored team can be claimed. Not yet: a Backups section in
 the team's Settings and failure alerts that reach its owner.
 
 A Home restored on another computer has no backup settings there (they stay with the computer),
@@ -157,21 +164,21 @@ A Home renamed before it was restored carries on in the folder that holds its ba
 
 - **Settings, Backups**: the last run, any error in plain words, a warning while every place is
   on this computer, Back up now, the places with each one's last result and backups (Check and
-  Reveal on folders), Add a place (suggestions, another folder, cloud storage), Remove, how many
-  each place keeps, and the recovery key.
+  Reveal on folders), Add a place (suggestions, another folder, cloud storage), Remove, and how
+  many each place keeps. One sentence says a backup holds sign-ins, so choose places only you can open.
 - **Get started**: "Choose where backups go", done once a place is chosen, the default included.
 - **A notification**, `system.backup_failed`, on the first failure of a streak. The streak's
   start is kept in the status file, so it holds across restarts and never repeats. A success ends
   the streak.
 - **Chats**: `backup_status` answers "are my backups working?". Where backups go stays the
-  person's choice in Settings, so no action changes it, and no action shows the key.
+  person's choice in Settings, so no action changes it.
 
 ## Checking a backup
 
 Checking works on folder places: downloading a whole backup from cloud storage to check it isn't
 worth the time and the bill. `checkBackup` re-reads every file against its checksum, decompresses the database while hashing
-it (nothing written) and compares that with the checksum taken before it was packed, and unlocks
-the secrets with this Home's key and compares each file. It runs as `ri backup check` in its own
+it (nothing written) and compares that with the checksum taken before it was packed. An older
+backup's locked secrets are opened with this Home's key and compared too. It runs as `ri backup check` in its own
 process, like a backup.
 
 ## Ideas, not built

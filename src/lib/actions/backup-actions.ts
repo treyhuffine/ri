@@ -2,8 +2,7 @@
  * Backups for chats (docs/backups.md): how they're going, and one now. A
  * main chat that's asked "are my backups working?" reads `backup_status`
  * rather than guessing. Where backups go stays a person's choice in Settings,
- * so there's no action to change it, and the recovery key never leaves
- * Settings and `ri backup recovery-key`.
+ * so there's no action to change it.
  */
 
 import { backupOverview, startBackupProcess } from '@/lib/backups/schedule';

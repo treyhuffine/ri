@@ -2,7 +2,7 @@
 
 import { useId, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronRight, Cloud, Copy, Eye, EyeOff, Folder, FolderOpen, Laptop, Plus } from 'lucide-react';
+import { ChevronRight, Cloud, Folder, FolderOpen, Laptop, Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
 import { Callout } from '@/components/system/callout';
@@ -72,10 +72,9 @@ const PLACE_TONE: Record<BackupTone, string> = {
 /**
  * Settings, Backups (docs/backups.md): whether backups are working, every
  * place they go (folders and cloud storage) with each one's own result and
- * backups, how many each keeps, and the recovery key that opens their
- * secrets. A folder's backups each have a check that proves it would
- * restore. The runs happen in their own process on the computer running Ri,
- * so this only reads and starts them.
+ * backups, and how many each keeps. A folder's backups each have a check
+ * that proves it would restore. The runs happen in their own process on the
+ * computer running Ri, so this only reads and starts them.
  */
 export function BackupsSection() {
   const client = useQueryClient();
@@ -101,7 +100,6 @@ export function BackupsSection() {
       <BackupStatus overview={data} starting={starting} onStarted={() => kicked('backup')} onSaved={saved} />
       <Places overview={data} places={places.data} starting={starting} onSaved={saved} onStarted={() => kicked('check')} />
       <KeepSetting overview={data} onSaved={saved} />
-      <RecoveryKey />
     </div>
   );
 }
@@ -209,7 +207,7 @@ function Places({ overview, places, starting, onSaved, onStarted }: {
   return (
     <section className="space-y-3" aria-labelledby={`${id}-title`}>
       <SectionTitle id={`${id}-title`} title="Where backups go">
-        Every backup goes to each place here. Somewhere other than this computer survives it dying: a cloud drive, another drive, a network share or cloud storage.
+        Every backup goes to each place here. Somewhere other than this computer survives it dying: a cloud drive, another drive, a network share or cloud storage. A backup is a full copy, with your sign-ins, so choose places only you can open.
       </SectionTitle>
       <ul aria-labelledby={`${id}-title`} className="divide-y rounded-lg border">
         {overview.places.map((place) => (
@@ -598,44 +596,6 @@ function KeepSetting({ overview, onSaved }: { overview: BackupOverview; onSaved:
           {keepChoices(overview.keep).map((n) => <SelectItem key={n} value={String(n)}>{n} backups</SelectItem>)}
         </SelectContent>
       </Select>
-    </section>
-  );
-}
-
-function RecoveryKey() {
-  const id = useId();
-  const client = useQueryClient();
-  const [shown, setShown] = useState(false);
-  const key = useQuery(trpc.backups.recoveryKey.queryOptions(undefined, { enabled: shown, staleTime: Infinity }));
-  const copy = async () => {
-    try {
-      const value = key.data?.key ?? (await client.fetchQuery(trpc.backups.recoveryKey.queryOptions(undefined, { staleTime: Infinity }))).key;
-      await navigator.clipboard.writeText(value);
-      toast.success('Recovery key copied');
-    } catch (error) {
-      toast.error(apiErrorText(error));
-    }
-  };
-  return (
-    <section className="space-y-3" aria-labelledby={`${id}-title`}>
-      <SectionTitle id={`${id}-title`} title="Recovery key">
-        Each backup locks your Connectors, paired devices and teams with this key. You need it to bring them back when you restore. Without it, everything else still restores and you reconnect them. Save it in a password manager, somewhere other than this computer.
-      </SectionTitle>
-      <div className="ri-backups-key flex flex-wrap items-center gap-2">
-        <code className="min-w-0 flex-1 break-all rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs" aria-live="polite">
-          {shown ? (key.data?.key ?? (key.error ? apiErrorText(key.error) : 'Loading…')) : '••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••-••••'}
-        </code>
-        <div className="flex gap-1">
-          <Button variant="secondary" size="sm" onClick={() => setShown((v) => !v)}>
-            {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
-            {shown ? 'Hide' : 'Show'}
-          </Button>
-          <Button variant="secondary" size="sm" onClick={() => void copy()}>
-            <Copy aria-hidden />
-            Copy
-          </Button>
-        </div>
-      </div>
     </section>
   );
 }
