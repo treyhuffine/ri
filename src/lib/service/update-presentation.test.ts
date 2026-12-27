@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Release } from './release-trust';
 import type { UpdateRecord } from './update';
-import { maintenanceWindowText, railUpdateNotice, readyUpdateNotice, releaseLabel, updateProgress, updateStatusText } from './update-presentation';
+import { answeredUpdate, askedUpdateNotice, maintenanceWindowText, railUpdateNotice, readyUpdateNotice, releaseLabel, updateProgress, updateStatusText } from './update-presentation';
 
 const record: UpdateRecord = { format: 1, phase: 'downloading', changedAt: '', release: { runtime: { size: 4 * 1024 ** 2 } } as Release };
 it('distinguishes byte transfer from verification after the last byte', () => {
@@ -65,4 +65,36 @@ it('keeps a postponed notice hidden until the hold ends', () => {
   const update = { ...record, phase: 'waiting' as const, automatic: true, heldUntil: new Date(now + 60_000).toISOString() };
   expect(readyUpdateNotice({ canUseUpdates: true, update }, now)).toBeNull();
   expect(readyUpdateNotice({ canUseUpdates: true, update }, now + 60_000)).not.toBeNull();
+});
+
+it('tells the person who asked what happens next, until it starts', () => {
+  const update: UpdateRecord = { ...record, phase: 'waiting', approved: true, now: true, reason: 'Getting ready to update', release: { version: '0.2.0', runtime: { id: 'a'.repeat(64) } } };
+  expect(askedUpdateNotice(update)).toEqual({ title: 'Updating to Ri 0.2.0', detail: 'Getting ready. You can keep working until Ri restarts.', endsWork: false, failed: false });
+  expect(askedUpdateNotice({ ...update, reason: '2 chats' })).toEqual({ title: 'Ri 0.2.0 is waiting to update', detail: 'Waiting for 2 chats to finish. Ri updates by itself after that.', endsWork: true, failed: false });
+  // Ending chats wouldn't help with these.
+  expect(askedUpdateNotice({ ...update, reason: 'the backup to finish' })).toMatchObject({ detail: 'Waiting for the backup to finish. Ri updates by itself after that.', endsWork: false });
+  expect(askedUpdateNotice({ ...update, reason: 'Not enough free disk space to update safely.' })).toMatchObject({ detail: 'Not enough free disk space to update safely.', endsWork: false });
+  expect(askedUpdateNotice({ ...update, phase: 'failed', error: 'A file changed on disk' })).toMatchObject({ title: "Ri 0.2.0 didn't install", detail: 'A file changed on disk', failed: true });
+  for (const phase of ['ready', 'draining', 'committed', 'idle'] as const) expect(askedUpdateNotice({ ...update, phase })).toBeNull();
+  expect(askedUpdateNotice({ ...update, automatic: true })).toBeNull();
+});
+
+it('shows an answer before the Home has taken it in', () => {
+  const now = Date.now();
+  const waiting = { ...record, phase: 'waiting' as const, approved: true, automatic: true, reason: 'a quiet moment', busy: false };
+  const status = (update: UpdateRecord) => ({ canUseUpdates: true, update });
+  const held = answeredUpdate(waiting, { action: 'later' }, now);
+  expect(readyUpdateNotice(status(held), now)).toBeNull();
+  expect(railUpdateNotice(status(held), now)).toMatch(/^You asked to update later/);
+  for (const action of ['apply', 'apply-now'] as const) {
+    const asked = answeredUpdate({ ...waiting, reason: '2 chats' }, { action }, now);
+    expect(readyUpdateNotice(status(asked), now)).toBeNull();
+    expect(updateStatusText(asked)).toBe('Getting ready to update');
+  }
+  // One a person asked for goes back to asking them, rather than waiting an hour.
+  expect(answeredUpdate({ ...waiting, automatic: false }, { action: 'later' }, now)).toMatchObject({ phase: 'ready', approved: false });
+  // Update now fetches a release it doesn't have yet.
+  expect(updateStatusText(answeredUpdate({ ...waiting, phase: 'available' }, { action: 'apply' }, now))).toBe('Getting the update…');
+  expect(updateStatusText(answeredUpdate({ ...waiting, phase: 'idle' }, { action: 'check' }, now))).toBe('Checking for updates…');
+  expect(updateStatusText(answeredUpdate({ ...waiting, phase: 'available' }, { action: 'download' }, now))).toBe('Downloading update…');
 });

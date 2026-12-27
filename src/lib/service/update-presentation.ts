@@ -1,5 +1,6 @@
 import type { LocalRelease, RollbackStatus, UpdateRecord, UpdateRelease } from './update';
-import type { MaintenanceWindow } from './update-settings';
+import type { MaintenanceWindow, UpdateAction } from './update-settings';
+import { GETTING_READY, updateTiming } from './update-timing';
 
 export function maintenanceWindowText(window: MaintenanceWindow) {
   const time = (hour: number) => `${String(hour % 24).padStart(2, '0')}:00`;
@@ -9,7 +10,7 @@ export function maintenanceWindowText(window: MaintenanceWindow) {
 /** What a waiting update is waiting for, as Settings and `ri status` say it (7.1). */
 export function updateWaitingText(update: Pick<UpdateRecord, 'reason' | 'heldUntil'>, now = Date.now()) {
   if (update.heldUntil && Date.parse(update.heldUntil) > now) return `You asked to update later. Ri asks again when it's quiet after ${new Date(update.heldUntil).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-  const reason = (update.reason ?? 'Getting ready to update').replace(/^waiting for /i, '').replace(/\.$/, '');
+  const reason = (update.reason ?? GETTING_READY).replace(/^waiting for /i, '').replace(/\.$/, '');
   if (countsRunningWork(update.reason)) return `Waiting for ${reason} to finish`;
   // A problem, such as a full disk, is already a sentence.
   return /^[A-Z]/.test(reason) ? reason : `Waiting for ${reason}`;
@@ -46,7 +47,43 @@ export function readyUpdateNotice(status: { canUseUpdates: boolean; update?: Pic
   return { label: releaseLabel(update.release, update.local), notes: update.release.notes ?? '' };
 }
 
+/** What the card tells the person who selected Update now there: that it was heard,
+ * what it waits for and, if it comes to that, that it failed. Null once there's nothing to say. */
+export function askedUpdateNotice(update: Pick<UpdateRecord, 'phase' | 'reason' | 'heldUntil' | 'release' | 'automatic' | 'approved' | 'local' | 'error'>) {
+  if (!update.release) return null;
+  const label = releaseLabel(update.release, update.local);
+  if (update.phase === 'failed') return { title: `Ri ${label} didn't install`, detail: update.error ?? 'Ri is still on the version it had.', endsWork: false, failed: true };
+  if (update.phase !== 'waiting' || update.automatic || !update.approved) return null;
+  if (gettingReady(update)) return { title: `Updating to Ri ${label}`, detail: 'Getting ready. You can keep working until Ri restarts.', endsWork: false, failed: false };
+  const waiting = updateWaitingText(update);
+  return { title: `Ri ${label} is waiting to update`, detail: waiting.startsWith('Waiting for') ? `${waiting}. Ri updates by itself after that.` : `${waiting}.`,
+    endsWork: countsRunningWork(update.reason), failed: false };
+}
+
+/** Asked for, and nothing found to wait for yet. */
+export function gettingReady(update: Pick<UpdateRecord, 'phase' | 'reason'>) {
+  return update.phase === 'waiting' && (update.reason ?? GETTING_READY) === GETTING_READY;
+}
+
+/** The update as it will be once the Home takes this in, so the screen changes on
+ * the click. The Home's own answer replaces it, and a refusal puts it back. */
+export function answeredUpdate<T extends UpdateRecord & { busy: boolean }>(update: T, { action }: Pick<UpdateAction, 'action'>, now = Date.now()): T {
+  if (action === 'later') {
+    if (update.phase !== 'waiting') return update;
+    return update.automatic ? { ...update, heldUntil: new Date(now + updateTiming().holdMs).toISOString() }
+      : { ...update, phase: 'ready', approved: false, reason: undefined };
+  }
+  if (action === 'apply' || action === 'apply-now') {
+    const asked = { ...update, approved: true, now: true, automatic: false, reason: GETTING_READY, error: undefined, heldUntil: undefined };
+    return ['ready', 'waiting'].includes(update.phase) ? { ...asked, phase: 'waiting' } : { ...asked, busy: true };
+  }
+  if (action === 'download') return { ...update, phase: 'downloading', bytes: 0, error: undefined, busy: true };
+  return { ...update, busy: true };
+}
+
 export function updateStatusText(update: UpdateRecord & { busy?: boolean }) {
+  // Update now fetches a release it doesn't have yet, and looks it up first.
+  if (update.approved && update.busy && ['available', 'failed'].includes(update.phase)) return 'Getting the update…';
   if (update.phase === 'downloading') return (update.bytes ?? 0) >= (update.release?.runtime.size ?? Infinity) ? 'Verifying and preparing the downloaded runtime…' : 'Downloading update…';
   if (update.phase === 'waiting') return updateWaitingText(update);
   const phases: Record<UpdateRecord['phase'], string> = {

@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ owner: vi.fn(() => false), team: vi.fn(() => f
 vi.mock('./owner-auth', () => ({ isInstallationOwner: mocks.owner }));
 vi.mock('@/lib/home/authority', () => ({ isTeamAuthority: mocks.team }));
 vi.mock('./home-lookup', () => ({ isDefaultHomeTeam: mocks.teamDefault }));
-const { mayRunUpdateAction, updateRights, visibleServiceStatus } = await import('./update-rights');
+const { mayRunUpdateAction, updateRights, visibleServiceStatus, visibleUpdate } = await import('./update-rights');
 
 beforeEach(() => { mocks.owner.mockReturnValue(false); mocks.team.mockReturnValue(false); mocks.teamDefault.mockReturnValue(false); });
 const request = (scope?: string, role?: string) => ({ headers: new Headers({ ...(scope ? { [API_KEY_ID_HEADER]: 'key', [API_KEY_SCOPE_HEADER]: scope } : {}), ...(role ? { [MEMBER_ROLE_HEADER]: role } : {}) }) });
@@ -62,6 +62,14 @@ describe('what a caller sees of the service', () => {
     expect(seen).not.toContain('/Users/owner');
     expect(JSON.parse(seen)).toMatchObject({ phase: 'running', version: '0.2.0', update: { phase: 'waiting', reason: 'a quiet moment', origin: { source: 'checkout' } } });
     expect(JSON.parse(seen).origin).toBeUndefined();
+  });
+  it('answers an update with no more than the status shows', () => {
+    const { update } = status as { update: Parameters<typeof visibleUpdate>[0] };
+    expect(visibleUpdate(update, { manage: true, use: true })).toBe(update);
+    for (const team of [false, true]) {
+      mocks.team.mockReturnValue(team);
+      expect(visibleUpdate(update, { manage: false, use: true })).toEqual(visibleServiceStatus(status, { manage: false, use: true })!.update);
+    }
   });
 });
 

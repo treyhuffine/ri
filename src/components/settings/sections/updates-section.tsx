@@ -9,17 +9,16 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/system/select';
 import { Switch } from '@/components/ui/switch';
 import { apiErrorText } from '@/lib/api/client';
-import { documentSaves } from '@/lib/client/document-saves';
 import type { UpdateRecord } from '@/lib/service/update';
-import { countsRunningWork, describeRollback, maintenanceWindowText, releaseLabel, updateProgress, updateStatusText } from '@/lib/service/update-presentation';
+import { countsRunningWork, describeRollback, gettingReady, maintenanceWindowText, releaseLabel, updateProgress, updateStatusText } from '@/lib/service/update-presentation';
 import { MaintenanceWindowSchema, type ReleasePreferences, type UpdateAction, type UpdatePreferences } from '@/lib/service/update-settings';
 import { trpcClient } from '@/lib/trpc/client';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { closeSettings } from '@/components/settings/settings-store';
 import { usePersonalServices } from '@/components/home/use-personal-services';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { executionView } from '@/lib/client/active-view';
-import { SERVICE_STATUS_KEY, serviceStatusQuery } from '@/hooks/use-service-status';
+import { useServiceStatus, useUpdateChange } from '@/hooks/use-service-status';
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -126,12 +125,14 @@ function WhatIsWaiting({ update, canUse, disabled, onAction }: {
 }) {
   const waiting = update.phase === 'waiting';
   const running = waiting && countsRunningWork(update.reason);
+  // Update now was heard, and there's nothing yet to answer about it.
+  const asked = !!update.now && gettingReady(update);
   const personal = usePersonalServices();
   return <div className="space-y-2">
     {running && personal && <HoldingChats />}
     {update.waitingLong && <p role="status" className="text-muted-foreground">This update has been waiting for over a day.</p>}
     {canUse && <div className="flex flex-wrap gap-2">
-      {!running && <Button
+      {!running && !asked && <Button
         disabled={disabled}
         onClick={() => void onAction({ action: 'apply' })}
         variant="primary"
@@ -198,28 +199,12 @@ function GoBack({ disabled, onConfirm }: { disabled: boolean; onConfirm: () => P
 
 export function UpdatesSection() {
   const id = useId();
-  const client = useQueryClient();
-  const [working, setWorking] = useState(false);
-  const status = useQuery(serviceStatusQuery(2000));
+  const status = useServiceStatus(2000);
+  const change = useUpdateChange();
   const data = status.data;
   const update = data && 'update' in data ? data.update : undefined;
-  const action = async (input: UpdateAction) => {
-    setWorking(true);
-    try {
-      if (input.action === 'apply' || input.action === 'apply-now' || input.action === 'when-idle') await documentSaves.flushAll();
-      await trpcClient.service.updatePost.mutate({body: input});
-      await client.invalidateQueries({ queryKey: SERVICE_STATUS_KEY });
-    } catch (error) { toast.error(apiErrorText(error)); }
-    finally { setWorking(false); }
-  };
-  const savePreferences = async (preferences: UpdatePreferences) => {
-    setWorking(true);
-    try {
-      await trpcClient.service.updatePolicyPatch.mutate({body: preferences});
-      await client.invalidateQueries({ queryKey: SERVICE_STATUS_KEY });
-    } catch (error) { toast.error(apiErrorText(error)); }
-    finally { setWorking(false); }
-  };
+  const action = async (input: UpdateAction) => { await change.answer(input); };
+  const savePreferences = (preferences: UpdatePreferences) => change.prefer(preferences);
   if (!data) return <p className="text-sm text-muted-foreground">{status.error ? 'The service is reconnecting. Your drafts remain on this device.' : 'Checking the local service…'}</p>;
   if (data.platform === 'win32') return <div className="space-y-5 text-sm">
     <div><p>{'version' in data ? `Ri ${data.version}` : 'Ri Windows preview'}</p><p className="text-muted-foreground">This Windows preview runs while Ri is open. Close Ri before installing a newer installer. Your tasks and notes stay on this computer.</p></div>
@@ -227,7 +212,9 @@ export function UpdatesSection() {
     {data.canManage && <RuntimeSetup />}
   </div>;
   if (data.phase === 'unmanaged') return <p className="text-sm text-muted-foreground">This Ri runs from a source checkout, started by hand. To keep it running and update it safely, run <code>pnpm cli:dev update --from .</code> and then <code>ri start</code>.</p>;
-  const disabled = working || !!update?.busy || !!status.error;
+  const disabled = change.working || !!update?.busy || !!status.error;
+  // A release is checked before anything starts, so Not now and Update now still count then.
+  const unanswerable = change.working || !!status.error || (!!update?.busy && !['ready', 'waiting'].includes(update.phase));
   const progress = update ? updateProgress(update) : null;
   const fromCheckout = update?.origin.source === 'checkout';
   const inProgress = update && ['ready', 'waiting'].includes(update.phase);
@@ -247,7 +234,7 @@ export function UpdatesSection() {
       </div>}
       {update.error && <p role="alert" className="text-destructive">{update.error}</p>}
     </div>}
-    {update && (inProgress || canFetch) && <WhatIsWaiting update={update} canUse={data.canUseUpdates} disabled={disabled} onAction={action} />}
+    {update && (inProgress || canFetch) && <WhatIsWaiting update={update} canUse={data.canUseUpdates} disabled={unanswerable} onAction={action} />}
     {fromCheckout && <p className="text-muted-foreground">This computer builds Ri from {update?.origin.checkout ?? 'a checkout'} when someone runs <code>ri update</code>. Automatic updates apply to published releases.</p>}
     {update && !fromCheckout && !update.configured && <p className="text-muted-foreground">This build has no release publisher configured, so it can&apos;t update itself. Install a published release to enable updates.</p>}
     {update?.configured && !fromCheckout && update.policy && <div className="ri-updates-section-frame flex items-center justify-between gap-4 rounded-lg border p-4">

@@ -9,13 +9,13 @@ import { countUnsavedMutations } from '@/lib/query/mutation-meta';
 import { API_PROTOCOL, apiCompatibilityIssue } from '@/lib/releases/api-contract';
 import { trpcClient } from '@/lib/trpc/client';
 import { rpcOptions } from '@/lib/trpc/request-options';
-import { useQueryClient } from '@tanstack/react-query';
+import { CancelledError, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
-import { SERVICE_STATUS_KEY } from '@/hooks/use-service-status';
-import { CircleArrowUp, CircleCheck } from 'lucide-react';
+import { SERVICE_STATUS_KEY, serviceStatusQuery, useServiceStatus, useUpdateChange, whileGettingReady } from '@/hooks/use-service-status';
+import { CircleAlert, CircleArrowUp, CircleCheck, type LucideIcon } from 'lucide-react';
 import { Button } from '@/components/system/button';
 import { openSettings, useSettingsStore } from '@/components/settings/settings-store';
-import { readyUpdateNotice } from '@/lib/service/update-presentation';
+import { askedUpdateNotice, readyUpdateNotice } from '@/lib/service/update-presentation';
 
 /** At most this often, a window says a person is using it (docs/always-on-spec.md 7.2). */
 const USE_EVERY_MS = 30_000;
@@ -29,9 +29,13 @@ export function ServiceConnection() {
    * reloading under whoever is reading it (section 4.3). */
   const [refresh, setRefresh] = useState<'' | 'updated' | 'required'>('');
   const [reloading, setReloading] = useState(false);
-  const [readyUpdate, setReadyUpdate] = useState<ReturnType<typeof readyUpdateNotice>>(null);
-  const [answering, setAnswering] = useState(false);
+  /** The release this window's Update now was for. The card stays to say what
+   * happens next, until it's hidden. A failure shows even then. */
+  const [asked, setAsked] = useState<{ release: string; hidden?: boolean } | null>(null);
+  const { data: status } = useServiceStatus(asked ? whileGettingReady : false);
+  const { answer } = useUpdateChange();
   const settings = useSettingsStore();
+  const update = status && 'update' in status ? status.update : undefined;
   useEffect(() => {
     let disposed = false;
     let checking = false;
@@ -42,7 +46,6 @@ export function ServiceConnection() {
       if (!issue || disposed) return false;
       setMessage(issue.message);
       setRefresh(issue.update === 'client' ? 'required' : '');
-      setReadyUpdate(null);
       return true;
     };
     /** A tab in the background saves its drafts and reloads by itself. If it
@@ -67,22 +70,18 @@ export function ServiceConnection() {
           updated = true;
           setMessage('Ri was updated.');
           setRefresh('updated');
-          setReadyUpdate(null);
           // The new server answers for the rail and Settings, not the old one's last word.
           void queryClient.invalidateQueries({ queryKey: SERVICE_STATUS_KEY });
           await reloadIfHidden();
           return;
         }
-        const status = await trpcClient.service.list.query({}, rpcOptions({ timeoutMs: 3000 }));
         // One poll per window: the rail's update row and Settings read this answer.
-        queryClient.setQueryData(SERVICE_STATUS_KEY, status);
-        const update = 'update' in status ? status.update : undefined;
-        setReadyUpdate(readyUpdateNotice({ canUseUpdates: status.canUseUpdates, update }));
-        if (update?.phase === 'draining') {
-          setMessage('Preparing an update. Saving your changes.');
-          await documentSaves.flushAll();
-        } else { setMessage(status.phase === 'updating' ? 'Updating Ri. Your drafts are retained on this device.' : ''); setRefresh(''); }
-      } catch {
+        const status = await queryClient.fetchQuery({ ...serviceStatusQuery(false), staleTime: 0 });
+        setMessage(''); setRefresh('');
+        if ('update' in status && status.update?.phase === 'draining') await documentSaves.flushAll();
+      } catch (error) {
+        // Someone answered the update meanwhile, which asks again by itself.
+        if (error instanceof CancelledError) return;
         // Connection loss has one shared, delayed notice. A slow version or
         // service request alone must not interrupt an otherwise usable app.
         if (!showIssue() && !disposed) void reportNetworkFailure();
@@ -117,43 +116,54 @@ export function ServiceConnection() {
     try { await reloadVersion(() => countUnsavedMutations(queryClient), true); }
     catch (error) { setMessage(error instanceof Error ? error.message : 'Keep this view open until your drafts can be saved.'); setReloading(false); }
   };
-  const answer = async (action: 'apply' | 'later') => {
-    setAnswering(true);
-    try {
-      if (action === 'apply') await documentSaves.flushAll();
-      await trpcClient.service.updatePost.mutate({ body: { action } });
-      setReadyUpdate(null);
-    } catch { /* The next check shows where things stand. */ }
-    finally { setAnswering(false); }
+  const updateNow = async () => {
+    setAsked({ release: update!.release!.runtime.id });
+    // Refused: the card is back to asking, with the reason in a toast.
+    if (!await answer({ action: 'apply' })) setAsked(null);
   };
-  const viewUpdate = () => { setReadyUpdate(null); openSettings('updates'); };
-  if (refresh === 'updated' && settings.open && settings.section === 'updates') return null;
+  const viewUpdate = () => openSettings('updates');
+  const viewing = settings.open && settings.section === 'updates';
+  if (refresh === 'updated' && viewing) return null;
   if (message) {
-    return <UpdateNotice title={refresh === 'updated' ? 'Ri was updated' : refresh === 'required' ? 'Refresh Ri' : 'Ri update'} complete={refresh === 'updated'} actions={<>
+    return <UpdateNotice title={refresh === 'updated' ? 'Ri was updated' : refresh === 'required' ? 'Refresh Ri' : 'Ri update'} icon={refresh === 'updated' ? CircleCheck : CircleArrowUp} actions={<>
       {refresh === 'updated' && <Button size="sm" variant="secondary" onClick={viewUpdate}>View update</Button>}
       {refresh && <Button size="sm" variant="primary" disabled={reloading} onClick={() => void reload()}>{reloading ? 'Saving drafts…' : 'Refresh'}</Button>}
     </>}>
       <p>{message === 'Ri was updated.' ? 'Refresh to use the latest version. Your drafts will be saved before reloading.' : message}</p>
     </UpdateNotice>;
   }
-  if (!readyUpdate || (settings.open && settings.section === 'updates')) return null;
+  if (!status) return null;
+  const underWay = update?.phase === 'draining' ? 'Preparing an update. Saving your changes.' : status.phase === 'updating' ? 'Updating Ri. Your drafts are retained on this device.' : '';
+  if (underWay) return <UpdateNotice title="Ri update"><p>{underWay}</p></UpdateNotice>;
+  if (!update || viewing) return null;
+  const next = asked && asked.release === update.release?.runtime.id ? askedUpdateNotice(update) : null;
+  if (next && (next.failed || !asked?.hidden)) {
+    // Hide covers where Update now was, so a second quick press there never ends a chat.
+    return <UpdateNotice title={next.title} icon={next.failed ? CircleAlert : CircleArrowUp} actions={<>
+      {next.endsWork && <Button key="end" size="sm" variant="ghost" className="-ml-2.5 mr-auto" onClick={() => void answer({ action: 'apply-now' })}>Update now and end them</Button>}
+      <Button key="hide" size="sm" variant="secondary" className="min-w-24" onClick={() => setAsked(next.failed ? null : { ...asked!, hidden: true })}>Hide</Button>
+    </>}>
+      <p>{next.detail} <Button variant="link" className="align-baseline" onClick={viewUpdate}>View update</Button></p>
+    </UpdateNotice>;
+  }
+  const readyUpdate = readyUpdateNotice({ canUseUpdates: status.canUseUpdates, update });
+  if (!readyUpdate) return null;
   return <UpdateNotice title={`Ri ${readyUpdate.label} is ready to update`} actions={<>
     <Button size="sm" variant="secondary" onClick={viewUpdate}>View update</Button>
-    <Button size="sm" variant="ghost" disabled={answering} onClick={() => void answer('later')}>Not now</Button>
-    <Button size="sm" variant="primary" disabled={answering} onClick={() => void answer('apply')}>Update now</Button>
+    <Button size="sm" variant="ghost" onClick={() => void answer({ action: 'later' })}>Not now</Button>
+    <Button size="sm" variant="primary" onClick={() => void updateNow()}>Update now</Button>
   </>}>
     <p>Ri will install it by itself when things are quiet. Running chats finish first.</p>
     {readyUpdate.notes.trim() && <p className="mt-3 line-clamp-3 whitespace-pre-line border-t border-border/60 pt-3 text-foreground/80">{readyUpdate.notes}</p>}
   </UpdateNotice>;
 }
 
-function UpdateNotice({ title, children, actions, complete = false }: { title: string; children: ReactNode; actions: ReactNode; complete?: boolean }) {
-  const Icon = complete ? CircleCheck : CircleArrowUp;
+function UpdateNotice({ title, children, actions, icon: Icon = CircleArrowUp }: { title: string; children: ReactNode; actions?: ReactNode; icon?: LucideIcon }) {
   return <OverlaySurface as="section" kind="toast" padding="xl" role="status" data-corner-card aria-label={title} className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] right-4 z-[100] w-[calc(100vw-2rem)] max-w-sm">
     <div className="flex items-start gap-3">
       <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted"><Icon size={19} aria-hidden /></div>
       <div className="min-w-0 flex-1"><p className="font-semibold leading-snug">{title}</p><div className="mt-2 text-xs leading-relaxed text-muted-foreground">{children}</div></div>
     </div>
-    <div className="mt-4 flex flex-wrap justify-end gap-2">{actions}</div>
+    {actions && <div className="mt-4 flex flex-wrap justify-end gap-2">{actions}</div>}
   </OverlaySurface>;
 }

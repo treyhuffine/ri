@@ -622,6 +622,76 @@ describe('the automatic update rule (section 7.2)', () => {
     expect(updater.status().heldUntil).toBeTruthy();
   });
 
+  describe('while it checks every file of the release, which takes up to half a minute', () => {
+    /** Starts the check and leaves it running until `finish`. */
+    async function checking(updater: Awaited<ReturnType<typeof waiting>>) {
+      let finish!: () => void;
+      const checked = new Promise<void>(resolve => { finish = resolve; });
+      backend.verify = vi.fn(async (resources: string) => { await checked; return verifyRuntime(resources); });
+      const deciding = updater.tick();
+      await vi.waitFor(() => expect(backend.verify).toHaveBeenCalled());
+      expect(updater.status()).toMatchObject({ phase: 'waiting', busy: true });
+      return async () => { finish(); await deciding; };
+    }
+
+    it('takes Not now, and holds the update', async () => {
+      const updater = await waiting();
+      advance(MINUTE);
+      const finish = await checking(updater);
+      expect(updater.later().heldUntil).toBeTruthy();
+      await finish();
+      expect(backend.stop).not.toHaveBeenCalled();
+      expect(updater.status()).toMatchObject({ phase: 'waiting', automatic: true, busy: false, reason: 'you asked to update later' });
+    });
+
+    it('takes Update now, and goes ahead as soon as the check is done', async () => {
+      const updater = await waiting();
+      advance(MINUTE);
+      const finish = await checking(updater);
+      // Using Ri starts the quiet minute over, which someone asking doesn't wait for.
+      lastUseAt = now;
+      expect(updater.approve()).toMatchObject({ phase: 'waiting', automatic: false, reason: 'Getting ready to update' });
+      await finish();
+      expect(updater.status().phase).toBe('committed');
+      expect(backend.verify).toHaveBeenCalledOnce();
+    });
+
+    it('takes back an update someone asked for', async () => {
+      const updater = coordinator();
+      await updater.offer(candidate);
+      updater.approve();
+      const finish = await checking(updater);
+      expect(updater.later()).toMatchObject({ phase: 'ready', approved: false });
+      await finish();
+      expect(backend.stop).not.toHaveBeenCalled();
+      expect(updater.status()).toMatchObject({ phase: 'ready', approved: false });
+    });
+
+    it('takes Update now and end them, for a chat that started meanwhile', async () => {
+      const updater = coordinator();
+      await updater.offer(candidate);
+      updater.approve();
+      const finish = await checking(updater);
+      work = ['1 chat'];
+      backend.activity = vi.fn(async () => work);
+      updater.approve(undefined, true);
+      await finish();
+      expect(updater.status().phase).toBe('committed');
+    });
+  });
+
+  it('says the update has started, rather than taking an answer it can no longer act on', async () => {
+    const updater = await waiting();
+    advance(MINUTE);
+    backend.stop = vi.fn(async () => {
+      expect(() => updater.later()).toThrow('already started');
+      expect(() => updater.approve()).toThrow('already started');
+    });
+    await updater.tick();
+    expect(backend.stop).toHaveBeenCalledOnce();
+    expect(updater.status().phase).toBe('committed');
+  });
+
   it('does not hold a shutdown mid-check against the release', async () => {
     backend.verify = vi.fn(async () => { throw Object.assign(new Error('The service stopped this runtime job'), { stopped: true }); });
     const updater = await waiting();

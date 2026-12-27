@@ -261,7 +261,7 @@ Automatic updates apply to published releases only. A checkout builds only when 
 
 Every Home follows one rule, whether it was set up from the desktop app or the CLI, and whether it sits on a laptop or a server nobody watches:
 
-1. **Show the downloaded update immediately.** A taller card at the bottom right of each window shows the release version, a short preview of its notes, **View update**, **Not now** and **Update now**. View update opens Settings, Updates with the full notes. The card stays visible while work finishes or Ri is in use, and hides while those details are open. It goes once someone selects Update now, since there's nothing left to answer, and the row beside the chats says what the update waits for.
+1. **Show the downloaded update immediately.** A taller card at the bottom right of each window shows the release version, a short preview of its notes, **View update**, **Not now** and **Update now**. View update opens Settings, Updates with the full notes. The card stays visible while work finishes or Ri is in use, and hides while those details are open. Every press shows on the click, before the Home has answered (`useUpdateChange` in `src/hooks/use-service-status.ts`), and one the Home refuses goes back with the reason. After Update now, the card in that window says what the update waits for, and offers to end running work. That button never sits where Update now was, so pressing twice can't end a chat. **Hide** puts the card away, and it comes back only to say the update failed. Other windows just lose the card, since there's nothing left to answer, and the row beside the chats says what the update waits for.
 2. **Wait for one quiet minute.** There is no countdown or extra warning minute. Quiet means all of these:
    - **Nothing is running that an update would cut off:** no chat turn, no app task, no agent background task, no permission waiting on someone, and no terminal a window is showing or that's running a command. A request in flight finishes during the restart's drain (section 7.4).
    - **Nobody is looking at a preview:** a preview counts as use, though it never holds up someone pressing Update now.
@@ -276,6 +276,7 @@ Every Home follows one rule, whether it was set up from the desktop app or the C
 Around that rule:
 
 - **Not now** holds the update for an hour. After that, the card returns and the next quiet stretch can install it. There is no extra countdown.
+- **An answer counts until the switch starts.** Checking every file of a release takes up to half a minute, and Not now or Update now during it is taken and acted on as soon as the check is done.
 - **Update now** (in the update notice, in Settings, or `ri update`) skips the wait, and fetches the release first if it hasn't downloaded, as with automatic updates off. If chats are running, it says which and offers to wait for them or stop them.
 - **Automatic updates never stop running work.** A Home that is never quiet for a minute keeps its version, and after 24 hours `ri status` and Settings say what it is waiting for.
 - **At most one automatic update every 12 hours,** so a Home on `latest` doesn't restart for every release. A release that arrives in between is picked up at the next one.

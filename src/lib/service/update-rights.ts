@@ -39,13 +39,19 @@ export function updateRights(request: Pick<Request, 'headers'>): UpdateRights {
  */
 export function visibleServiceStatus(status: ServiceStatus | null, rights: UpdateRights) {
   if (!status || rights.manage) return status;
-  const genericError = 'Service needs attention. Check this device’s local recovery window.';
-  const redacted = { ...status, ...(status.error ? { error: genericError } : {}), ...(status.update?.error ? { update: { ...status.update, error: genericError } } : {}) };
-  if (!isTeamAuthority()) return redacted;
-  if (!redacted.update) return { phase: status.phase, version: status.version } as ServiceStatus;
-  const update = { ...redacted.update, origin: { source: redacted.update.origin?.source } };
-  for (const local of ['checkpoint', 'rollback', 'local'] as const) delete update[local];
-  return { phase: status.phase, version: status.version, update } as ServiceStatus;
+  const update = status.update && visibleUpdate(status.update, rights);
+  if (isTeamAuthority()) return { phase: status.phase, version: status.version, ...(update ? { update } : {}) } as ServiceStatus;
+  return { ...status, ...(status.error ? { error: GENERIC_ERROR } : {}), ...(update ? { update } : {}) };
+}
+const GENERIC_ERROR = 'Service needs attention. Check this device’s local recovery window.';
+
+/** The update alone, as `visibleServiceStatus` shows it: what an answer to one returns. */
+export function visibleUpdate<T extends NonNullable<ServiceStatus['update']>>(update: T, rights: UpdateRights): T {
+  if (rights.manage) return update;
+  const visible = { ...update, ...(update.error ? { error: GENERIC_ERROR } : {}) };
+  if (!isTeamAuthority()) return visible;
+  for (const local of ['checkpoint', 'rollback', 'local'] as const) delete visible[local];
+  return { ...visible, origin: { source: update.origin?.source } };
 }
 
 const PERSON_ACTIONS: readonly UpdateAction['action'][] = ['apply', 'apply-now', 'later'];

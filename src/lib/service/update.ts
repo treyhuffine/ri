@@ -16,7 +16,7 @@ import { withStoreLock } from './store';
 import { checkRelease, checkReleaseVersion, downloadRelease, releasePolicy, type Release } from './release';
 import { MaintenanceWindowSchema, type MaintenanceWindow } from './update-settings';
 import { readOrigin } from './origin';
-import { nextTimingStep, QUIET_REASON, updateTiming } from './update-timing';
+import { GETTING_READY, nextTimingStep, QUIET_REASON, updateTiming } from './update-timing';
 import { compareVersions } from './version-order';
 
 export type UpdatePhase = 'idle' | 'available' | 'downloading' | 'ready' | 'waiting' | 'draining' | 'checkpointing' | 'validating' | 'committed' | 'failed' | 'recovery-required';
@@ -139,6 +139,8 @@ export class UpdateCoordinator {
   private drainAfter = 0;
   /** The quiet stretch starts no earlier than this: the wait began, or work was seen. */
   private quietFrom = Date.now();
+  /** Counts Update now and Not now, so a step under way sees one arrive and starts over with it. */
+  private answers = 0;
   private record: UpdateRecord;
   private readonly file: string;
   constructor(private backend: UpdateBackend, private directory = getRuntimeInstallDir(), private timing = { drain: 15_000, poll: 500, grace: 2000 }) {
@@ -276,16 +278,18 @@ export class UpdateCoordinator {
    * `now` is false for a scheduled update, which leaves the rule in charge. */
   approve(window?: UpdateRecord['window'], force = false, now = !window) {
     if (window) window = MaintenanceWindowSchema.parse(window);
+    this.assertAnswerable();
     // Update now also works before the release has downloaded: with automatic
     // updates off, or on a limited connection, nothing else would fetch it.
     const fetchFirst = !this.busy && !!this.record.release && !this.record.local && ['available', 'failed'].includes(this.record.phase);
-    if (this.busy || (!fetchFirst && !['ready', 'waiting'].includes(this.record.phase))) {
+    if (!fetchFirst && !['ready', 'waiting'].includes(this.record.phase)) {
       // A window can be chosen before any release exists, and applies to the next one.
-      if (window && !this.busy) { this.save({ window }); return this.status(); }
+      if (window) { this.save({ window }); return this.status(); }
       throw new Error('Download an update before scheduling activation');
     }
     this.drainAfter = 0;
-    const waiting = { approved: true, window: now ? this.record.window : window, now, force, reason: 'Getting ready to update', automatic: false, heldUntil: undefined, waitingSince: this.record.waitingSince ?? new Date().toISOString() };
+    this.answers++;
+    const waiting = { approved: true, window: now ? this.record.window : window, now, force, reason: GETTING_READY, error: undefined, automatic: false, heldUntil: undefined, waitingSince: this.record.waitingSince ?? new Date().toISOString() };
     if (fetchFirst) {
       this.save(waiting);
       void this.download().catch(error => console.warn('[update] Download failed:', message(error)));
@@ -303,16 +307,29 @@ export class UpdateCoordinator {
     this.save({ approved: true, automatic: true, phase: 'waiting', force: false, reason: QUIET_REASON, heldUntil: undefined, waitingSince: new Date().toISOString() });
     return this.status();
   }
+  /** Checking a release keeps this busy for up to half a minute, and nothing has
+   * started by then, so a person's answer still counts. */
+  private assertAnswerable() {
+    if (transient.has(this.record.phase)) throw new Error('The update has already started');
+    if (this.busy && !['ready', 'waiting'].includes(this.record.phase)) throw new Error('Ri is busy getting the update. Try again in a moment');
+  }
   /** Not now. The rule asks again after the hold. A wait a person approved goes
    * back to ready, since they can ask again themselves. */
   later() {
-    if (this.busy || transient.has(this.record.phase)) throw new Error('The update is already in progress');
+    this.assertAnswerable();
     if (this.record.phase !== 'waiting') return this.status();
+    this.answers++;
     if (this.record.automatic) this.save({ heldUntil: new Date(Date.now() + updateTiming().holdMs).toISOString(), reason: 'you asked to update later' });
     else this.save({ approved: false, force: false, phase: 'ready', window: undefined, reason: undefined, ...NOT_WAITING });
     return this.status();
   }
   async tick() {
+    const answers = this.answers;
+    await this.step();
+    // Someone answered during that step. Act on it now, not at the next tick.
+    if (this.answers !== answers) await this.tick();
+  }
+  private async step() {
     if (this.busy || !this.record.approved || this.record.phase !== 'waiting') return;
     // The switch went off after the rule took this release on. Someone can still
     // press Update now. A connected computer has no switch: it follows its Home.
@@ -329,10 +346,11 @@ export class UpdateCoordinator {
   }
   /** One step of the rule in section 7.2. A server that doesn't answer isn't quiet. */
   private async quietEnough(): Promise<boolean> {
+    const answers = this.answers;
     let facts: { work: string[]; lastUseAt: number };
     try { facts = await this.backend.quiet!(); } catch { return false; }
-    // A check may have replaced the release while that was running.
-    if (this.record.phase !== 'waiting' || !this.record.approved) return false;
+    // A check may have replaced the release while that was running, or someone answered.
+    if (this.record.phase !== 'waiting' || !this.record.approved || this.answers !== answers) return false;
     const now = Date.now();
     if (facts.work.length) this.quietFrom = now;
     const time = (value?: string) => value ? Date.parse(value) : undefined;
@@ -341,10 +359,10 @@ export class UpdateCoordinator {
     let step = decide();
     if (step.step !== 'wait') {
       const clear = await this.clearToSwitch();
+      if (this.answers !== answers) return false;
       // Checking the release took a while, so the facts it decided on have gone stale.
       if (clear === 'checked') return this.quietEnough();
       if (clear === 'blocked') return false;
-      // Someone may have answered while that was running.
       if (this.record.phase !== 'waiting' || !this.record.approved) return false;
       step = decide();
     }
@@ -361,12 +379,12 @@ export class UpdateCoordinator {
     try { return snapshotSpaceProblem(); } catch (error) { return message(error); }
   }
   /**
-   * What could stop a switch, settled before anyone sees the notice. Hashing a
-   * release takes a while and nothing can be answered during it, so doing it after
-   * the minute would leave Not now doing nothing just when someone presses it.
+   * What could stop a switch, settled while the Home still serves. Hashing a
+   * release takes a while, and an answer during it is acted on as soon as it's done.
    */
   private async clearToSwitch(): Promise<'clear' | 'checked' | 'blocked'> {
     const id = this.record.release!.runtime.id;
+    const answers = this.answers;
     if (this.busy) return 'blocked';
     if (this.verified !== id) {
       try { await this.exclusive(() => this.target(id, true)); this.verified = id; return 'checked'; }
@@ -381,6 +399,7 @@ export class UpdateCoordinator {
     catch (error) { blocked = [message(error)]; }
     const notYet = this.notYet();
     if (notYet) blocked = [...blocked, notYet];
+    if (this.answers !== answers) return 'blocked';
     if (blocked.length) { this.save({ reason: blocked.join(', ') }); return 'blocked'; }
     return 'clear';
   }
@@ -433,11 +452,15 @@ export class UpdateCoordinator {
       // Update now still drains requests and keeps peers compatible. It only
       // stops waiting for running chats, which the restart then ends.
       const force = !!this.record.force;
+      // Until draining starts, Not now or Update now and end them changes what this does.
+      const answers = this.answers;
+      const answered = () => this.answers !== answers;
       // This runs every 30 seconds for as long as a chat takes. Waiting costs
       // nothing: the Home stays open, nothing is hashed, and a later `--now` is
       // free to act.
       if (!force) {
         const running = await this.backend.work?.() ?? [];
+        if (answered()) return this.status();
         if (running.length) { this.save({ phase: 'waiting', reason: running.join(', ') }); return this.status(); }
       }
       // Waiting for these costs no downtime (7.4 step 3).
@@ -462,6 +485,7 @@ export class UpdateCoordinator {
           const eligible = await checkReleaseVersion(this.record.release.version);
           if (eligible.runtime.id !== target.id) throw new Error('This release is no longer eligible. Check for updates again.');
         } catch (error) {
+          if (answered()) return this.status();
           // Do not repeatedly hash/retry a withdrawn or untrusted release every
           // idle tick. A fresh check and approval are required after failure.
           this.save({ phase: 'failed', approved: false, error: message(error), ...NOT_WAITING });
@@ -470,6 +494,7 @@ export class UpdateCoordinator {
       }
       const compatibility = () => this.backend.compatibility?.(target) ?? Promise.resolve([]);
       const blocked = await compatibility();
+      if (answered()) return this.status();
       if (blocked.length) { this.save({ phase: 'waiting', reason: blocked.join(', ') }); return this.status(); }
       const token = randomBytes(32).toString('hex');
       const gate = { phase: 'draining' as const, token, startedAt: new Date().toISOString() };

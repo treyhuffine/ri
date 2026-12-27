@@ -11,6 +11,8 @@ Ri checks for new releases shortly after it starts, then every 15 to 20 minutes.
 
 When a new version is ready, Ri downloads it in the background and checks it. A card at the bottom right shows the version and release notes. **View update** opens the full details in Settings. **Not now** postpones it for an hour, and **Update now** installs it as soon as running work finishes.
 
+After you select **Update now**, the card says what the update is waiting for. If chats are running, you can let them finish or select **Update now and end them**. **Hide** puts the card away without canceling the update. The card comes back if the update fails, and says why.
+
 Ri switches over after one minute of inactivity, once running work has finished. There is no countdown. Using Ri starts that quiet minute over. It updates on its own at most once every 12 hours.
 
 Running work means chats, background tasks, questions waiting for your answer, and terminals in use. A backup that's running finishes first too. Nothing else holds up an update. While it waits, Ri says what for beside your chats. In your own Ri, **Settings** lists those chats by name, so you can open one and stop it.
@@ -24,7 +26,7 @@ Updates apply to every Ri on the computer: your own and any team it hosts.
 A chat that's [working toward a goal or in Persistent](/docs/guides/harnesses) counts as running even while it waits, so it can hold an update for a day or longer. To update sooner:
 
 - **Stop the chat**, then pick the work up again after the update. Select **Resume** for a goal. In Persistent, send a message, or `/goal` again if that's how it started.
-- **Update now and end them** in **Settings**, or `ri update --now` in a terminal, ends every running chat and updates right away. Ri picks goals back up by itself once it's running again. Other chats wait for your next message.
+- **Update now and end them**, on the card or in **Settings**, or `ri update --now` in a terminal, ends every running chat and updates right away. Ri picks goals back up by itself once it's running again. Other chats wait for your next message.
 
 Goals also carry on by themselves after a crash or a restart. If it happens twice within an hour, the goal waits for you.
 
