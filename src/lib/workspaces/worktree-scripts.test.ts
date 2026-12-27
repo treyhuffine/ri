@@ -15,6 +15,8 @@ const alive = (pid: number) => {
     return false;
   }
 };
+// Linux still answers for a process that has just died, until init collects it.
+const gone = (pid: number) => vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 5_000 });
 
 describe('runWorktreeScript', () => {
   it('runs in the worktree with its context, and returns what it printed', async () => {
@@ -35,14 +37,14 @@ describe('runWorktreeScript', () => {
     const pid = await started('stopped');
     await stopWorktreeSetup(ROOT);
     expect(await script).toMatchObject({ ok: false, stopped: true });
-    expect(alive(pid)).toBe(false);
+    await gone(pid);
   });
 
   it('ends it when it runs out of time, and calls that a failure even if it exits 0', async () => {
     const script = run(`trap 'exit 0' TERM; ${background('timed-out')}`, 3_000);
     const pid = await started('timed-out');
     expect(await script).toMatchObject({ ok: false, output: expect.stringMatching(/^The script was stopped after/) });
-    expect(alive(pid)).toBe(false);
+    await gone(pid);
   });
 
   it('returns after running out of time even when a daemon it left holds its output open', async () => {

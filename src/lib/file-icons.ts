@@ -1,7 +1,6 @@
 // Resolves filenames and folder names to SVG URLs from the Symbols
 // icon theme by Miguel Solorio (https://github.com/miguelsolorio/vscode-symbols).
-// SVGs + manifest are vendored into public/symbols-icons/ at install time
-// by scripts/fetch-symbols-icons.mjs and pinned to a known-good commit.
+// SVGs + manifest are kept in public/symbols-icons/ (see its README).
 
 import manifest from '../../public/symbols-icons/manifest.json';
 
