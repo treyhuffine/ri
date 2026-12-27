@@ -370,6 +370,8 @@ export function pinnedModelOption(id: string, discovered: readonly ModelOption[]
   return {
     ...customModelOption(id),
     ...(discovered.some((model) => model.supportsUltracode) ? { supportsUltracode: true } : {}),
+    // Nothing offers a speed on an exact id, so a chat moved to one leaves Fast behind.
+    ...(discovered.some((model) => model.serviceTiers) ? { serviceTiers: [] } : {}),
   };
 }
 

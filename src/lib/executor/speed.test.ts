@@ -126,6 +126,19 @@ describe('saved model speed reaches the harness', () => {
     expect(fake.sessions).toHaveLength(0);
   });
 
+  it('leaves Fast behind on a pinned model, which has no speed control to turn it off', async () => {
+    const q = await import('@/lib/db/queries');
+    const { dispatch } = await import('./adapter');
+    const { PATCH } = await import('@/lib/server/operations/sessions/[id]');
+    q.addCustomHarnessModel('claude', 'pinned-model');
+    const chat = q.createChatSession({ type: 'coordinator', harness: 'claude', model: 'opus', serviceTier: 'fast' });
+    expect((await PATCH({ params: { id: chat.id }, body: { model: 'pinned-model' } }, ctx)).status).toBe(200);
+    expect(q.getChatSession(chat.id)).toMatchObject({ model: 'pinned-model', serviceTier: null });
+    expect((await PATCH({ params: { id: chat.id }, body: { serviceTier: 'fast' } }, ctx)).status).toBe(400);
+    await dispatch(chat.id, 'Go');
+    expect(fake.latest().ctx.config?.serviceTier).toBeUndefined();
+  });
+
   it('preserves legacy native defaults until an explicit speed is selected', async () => {
     const q = await import('@/lib/db/queries');
     const { dispatch } = await import('./adapter');

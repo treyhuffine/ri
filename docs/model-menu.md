@@ -37,8 +37,9 @@ refuse a message the agent would have taken.
 A lookup that fails doesn't say no:
 
 - **Speed:** a model with no speeds listed is one nothing is known about, so it
-  keeps the speed asked for (`service-tiers.ts`), like Ultracode. Claude and
-  Codex list at least Normal for every model once their list loads.
+  keeps the speed asked for (`service-tiers.ts`), like Ultracode. Once their
+  list loads, Claude and Codex list at least Normal for each of their models,
+  and a pinned id is known to offer none.
 - **A new chat** on a Claude or Codex model the stand-in list lacks starts on
   that model. It isn't refused or swapped for another.
 - **A schedule** still reads the list, to settle a model it leaves open and the
