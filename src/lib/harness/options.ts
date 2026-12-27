@@ -231,6 +231,11 @@ const PRESERVE_EXTERNALLY_VALIDATED_EFFORT = new Set<HarnessId>(['codex', 'openc
 
 const LEGACY_ANTIGRAVITY_EFFORT_SUFFIX_RE = /^(.+)-(none|minimal|low|medium|high|xhigh|max)$/;
 
+/** Whether an Antigravity id may carry its effort, which only the live catalog can tell. */
+export function isLegacyAntigravityModelId(modelId: string): boolean {
+  return LEGACY_ANTIGRAVITY_EFFORT_SUFFIX_RE.test(modelId);
+}
+
 /**
  * Resolve a pre-0.0.55 effort-suffixed Antigravity model id (such as
  * `gemini-4-hydrogen-high`) against the live catalog. Matches only when the
@@ -352,9 +357,8 @@ export function explicitModelForProvider(
   const modelId = preferred?.trim();
   // Discovery-only harnesses (Cursor, OpenCode, Antigravity) have no bundled
   // catalog. This branch preserves a tuple already validated by async
-  // `resolveHarnessSelection`, or one that the executor's live-catalog
-  // preflight will reject before provider launch. It is deliberately not
-  // standalone validation for user input.
+  // `resolveHarnessSelection`, or one the harness itself will refuse. It is
+  // deliberately not standalone validation for user input.
   const externallyValidatedDynamicModel =
     modelId && catalog.length === 0 && discoversModelsOnly(providerId);
   if (modelId && (modelBelongsToProvider(providerId, modelId, catalog) || externallyValidatedDynamicModel)) {
@@ -426,8 +430,7 @@ export function explicitVariantForModel(
 ): string | null {
   const variants = model.variants?.filter((variant) => !variant.disabled) ?? [];
   // Dynamic-only providers are validated against their live catalog before
-  // reaching this synchronous boundary. The executor repeats validation before
-  // launch, which also protects scheduled and internal creation paths.
+  // reaching this synchronous boundary, and the harness refuses what it lacks.
   if (preferred && variants.length === 0) return preferred;
   if (preferred && variants.some((variant) => variant.id === preferred)) return preferred;
   return variants.find((variant) => variant.isDefault)?.id ?? null;
@@ -456,12 +459,38 @@ export function explicitHarnessSelection(
     providerId,
     model: model.id,
     variant: explicitVariantForModel(model, preferred.variant),
-    serviceTier: preferred.serviceTier ?? null,
+    // Normal on a harness without speeds is how it runs anyway, so there is nothing to set.
+    serviceTier: preferred.serviceTier === 'default' && !HARNESS_REGISTRY[providerId].maximumCapabilities.serviceTiers
+      ? null : preferred.serviceTier ?? null,
     effort: modelHasEffort(providerId, model, effort, models.some((option) => option.id === model.id))
       ? explicitEffortForModel(providerId, model, effort)
       : null,
     ultracode: ultracodeForModel(providerId, model, ultracode),
   };
+}
+
+/** What a chat or schedule already runs on, as it was saved. */
+export type SavedHarnessChoice = HarnessPreference & { model: string };
+
+/**
+ * A saved choice as a catalog of its own, for code that reads one to insert or
+ * normalize a selection. It lists what was saved, so the choice comes back
+ * unchanged. Only what Ri itself no longer uses is translated (`ultra`).
+ */
+export function savedChoiceCatalog(providerId: ProviderId, saved: SavedHarnessChoice): ModelOption[] {
+  const { effort } = splitLegacyUltracode(providerId, saved);
+  return [{ id: saved.model, label: saved.model, ...(effort ? { supportedEfforts: [effort] } : {}) }];
+}
+
+/**
+ * The selection to run a saved choice on, without asking what the harness
+ * offers. The choice was checked when it was picked, and only the agent knows
+ * what it can run now: it refuses a model it doesn't have and says so. Checking
+ * again before each message can only refuse one the agent would have taken,
+ * which is what happened whenever the lookup failed.
+ */
+export function savedHarnessSelection(providerId: ProviderId, saved: SavedHarnessChoice): ExplicitHarnessSelection {
+  return explicitHarnessSelection(providerId, saved, savedChoiceCatalog(providerId, saved));
 }
 
 /**

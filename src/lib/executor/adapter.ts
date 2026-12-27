@@ -17,9 +17,9 @@ import { assertPersonalCapability } from '@/lib/home/authority';
  * are the local runner's, re-exported.
  */
 
-import { assertServiceTier } from '@/lib/harness/service-tiers';
 import { beginActivity, readMaintenance } from '@/lib/service/maintenance';
 import { existsSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { uuidv7 } from 'uuidv7';
 import type { StreamEvent, UserInputResponse } from '@agentex/agent';
 import {
@@ -55,10 +55,9 @@ import { finishRun } from '@/lib/runs/finish';
 import { bindConversationRun } from '@/lib/db/queries';
 import { claimPreparingInputs } from '@/lib/coordination/input-reservations';
 import { isUnacceptedCoordinationRun, humanCoordinationContext, noteCoordinationHumanDirection, agentRequestMessageRefusal, agentMessageAdmission } from '@/lib/db/queries';
-import { explicitHarnessSelection, resolveLegacyAntigravityModel, type ProviderId } from '@/lib/harness/options';
+import { explicitHarnessSelection, isLegacyAntigravityModelId, resolveLegacyAntigravityModel, savedHarnessSelection, type ExplicitHarnessSelection, type HarnessPreference, type ProviderId } from '@/lib/harness/options';
 import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
-import { isHarnessEnabled } from '@/lib/harness/registry';
-import { splitLegacyUltracode } from '@/lib/harness/ultracode';
+import { isHarnessEnabled, type HarnessId } from '@/lib/harness/registry';
 import { ExecutorError } from '@/lib/runner/errors';
 import { IMPORT_MIRROR_REFUSAL, isImportMirror } from '@/lib/import/mirror';
 import { announceDelivery, announceHeld } from '@/lib/workers/delivery';
@@ -510,6 +509,27 @@ interface Delivered {
   acceptsMore: boolean;
 }
 
+/**
+ * What a saved choice runs on. Two old kinds of chat still need the harness's
+ * list, once, since what it resolves is then saved: one from before a chat
+ * always kept its model, and an Antigravity one whose model id carries its
+ * effort.
+ */
+async function selectionToSend(
+  saved: HarnessPreference & { harness: HarnessId },
+  cwd: string | undefined,
+): Promise<ExplicitHarnessSelection> {
+  const { harness } = saved;
+  const model = saved.model?.trim();
+  if (model && !(harness === 'antigravity' && isLegacyAntigravityModelId(model))) {
+    return savedHarnessSelection(harness, { ...saved, model });
+  }
+  const catalog = await getHarnessModelCatalog(harness, { cwd });
+  if (!model) return explicitHarnessSelection(harness, saved, catalog);
+  const legacy = resolveLegacyAntigravityModel(model, saved.effort, catalog);
+  return savedHarnessSelection(harness, { ...saved, model: legacy?.model ?? model, effort: legacy?.effort ?? saved.effort });
+}
+
 async function dispatchTo(
   chatSessionId: string,
   userMessage: string,
@@ -532,63 +552,20 @@ async function dispatchTo(
   }
   if (cwd === null || (!cwd && !preparing)) throw new ExecutorError('invalid_state', 'Session has no resolvable cwd');
 
-  // Final provider-boundary guard. Live discovery is authoritative for new
-  // sends. Historical unavailable selections remain readable, but a missing
-  // or disconnected model cannot silently fall through to another model.
   const providerId = session.harness;
   if (!isHarnessEnabled(providerId)) {
     throw new ExecutorError('unsupported', `${providerId} is disabled by the rollout configuration`);
   }
-  // Personal devices use the Home's account catalog. Shared work uses the
-  // selected worker account's approved catalog and never discovers host auth.
-  const catalog = policy.catalog ?? await getHarnessModelCatalog(providerId, { cwd: remote ? undefined : cwd });
-  let sessionModel = session.model;
-  let sessionEffort = session.effort;
-  if (providerId === 'antigravity' && sessionModel) {
-    const legacy = resolveLegacyAntigravityModel(sessionModel, sessionEffort, catalog);
-    if (legacy) {
-      sessionModel = legacy.model;
-      sessionEffort = legacy.effort;
-    }
-  }
-  if (sessionModel && !catalog.some((model) => model.id === sessionModel)) {
-    throw new ExecutorError(
-      'invalid_state',
-      `Model ${sessionModel} is unavailable. Reconnect the provider or choose another enabled model.`,
-    );
-  }
-  const selection = explicitHarnessSelection(
-    providerId,
-    { model: sessionModel, variant: session.modelVariant, effort: sessionEffort, serviceTier: session.serviceTier, ultracode: session.ultracode },
-    catalog,
-  );
-  const selectedModel = catalog.find(model => model.id === selection.model);
-  try { assertServiceTier(selectedModel, session.serviceTier); }
-  catch (error) { throw new ExecutorError('unsupported', error instanceof Error ? error.message : String(error)); }
-  selection.serviceTier = session.serviceTier ?? null;
+  // The chat's saved choice goes to its agent, which knows what it can run.
+  const catalogCwd = remote ? undefined : cwd;
+  const selection = await selectionToSend({ ...session, variant: session.modelVariant }, catalogCwd);
   if (session.surfaceKind === 'result_review' && session.surfaceRef) {
     const assigned = getWorkResultAiReview(session.surfaceRef, session.userId);
-    const assignedLegacy = assigned?.selection.harness === 'antigravity'
-      ? resolveLegacyAntigravityModel(assigned.selection.model, assigned.selection.effort, catalog)
-      : null;
-    const assignedModel = assignedLegacy?.model ?? assigned?.selection.model;
-    const assignedTuning = splitLegacyUltracode(assigned?.selection.harness, {
-      effort: assignedLegacy?.effort ?? assigned?.selection.effort,
-      ultracode: assigned?.selection.ultracode,
-    });
-    if (!assigned || assigned.reviewerSessionId !== session.id || assigned.selection.harness !== selection.providerId
-      || assignedModel !== selection.model || assigned.selection.variant !== selection.variant
-      || assignedTuning.effort !== selection.effort
-      || (assigned.selection.serviceTier ?? null) !== (selection.serviceTier ?? null)
-      || (assignedTuning.ultracode ?? false) !== selection.ultracode) {
+    const harness = assigned?.reviewerSessionId === session.id ? assigned.selection.harness : null;
+    const expected = harness ? await selectionToSend({ ...assigned?.selection, harness }, catalogCwd) : null;
+    if (!expected || !isDeepStrictEqual(expected, selection)) {
       throw new ExecutorError('unsupported', 'The saved reviewer selection is no longer available. Start a deliberate new review with an available selection.');
     }
-  }
-  if (session.modelVariant && selection.variant !== session.modelVariant) {
-    throw new ExecutorError(
-      'invalid_state',
-      `Variant ${session.modelVariant} is unavailable for model ${selection.model}.`,
-    );
   }
   if (
     selection.model !== session.model

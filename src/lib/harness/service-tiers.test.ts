@@ -31,12 +31,17 @@ describe('model speed choices', () => {
     expect(serviceTierForModel(null, 'priority')).toBeNull();
   });
 
+  it('never refuses Normal, even for a model whose speeds are unknown', () => {
+    expect(() => assertServiceTier({ id: 'opus', label: 'Opus' }, 'default')).not.toThrow();
+    expect(() => assertServiceTier(null, 'default')).not.toThrow();
+  });
+
   it('rejects unsupported or explicitly disabled selections without inventing entitlement', () => {
     expect(() => assertServiceTier(model, 'priority')).not.toThrow();
     expect(() => assertServiceTier(model, 'fast')).not.toThrow();
     expect(() => assertServiceTier(model, 'ultrafast')).toThrow('Disabled by the provider');
     expect(() => assertServiceTier(model, 'unknown')).toThrow('does not offer');
-    expect(() => assertServiceTier(null, 'default')).toThrow('does not offer');
+    expect(() => assertServiceTier(null, 'fast')).toThrow('does not offer');
     expect(() => assertServiceTier(null, null)).not.toThrow();
   });
 });

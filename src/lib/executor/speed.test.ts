@@ -135,12 +135,38 @@ describe('saved model speed reaches the harness', () => {
     expect(q.getChatSession(chat.id)?.serviceTier).toBeNull();
   });
 
-  it('rejects a saved unsupported speed at dispatch before opening a harness', async () => {
+  it.each([
+    { model: 'opus', effort: 'xhigh' as const, serviceTier: 'default' },
+    { model: 'opus', effort: 'max' as const, serviceTier: 'fast' },
+    // A pinned model Ri has no list entry for.
+    { model: 'gateway-model', effort: 'low' as const, serviceTier: null },
+  ])('sends on what the chat saved without asking what the harness offers: $model $serviceTier', async (saved) => {
     const q = await import('@/lib/db/queries');
     const { dispatch } = await import('./adapter');
-    const chat = q.createChatSession({ type: 'coordinator', harness: 'claude', model: 'sonnet', serviceTier: 'fast' });
-    await expect(dispatch(chat.id, 'Must not run')).rejects.toThrow('does not offer Fast');
-    expect(fake.sessions).toHaveLength(0);
+    const listModels = vi.fn(async () => { throw new Error('claude --help didn\'t finish in 15 seconds'); });
+    getProvider('claude').listModels = listModels;
+    const chat = q.createChatSession({ type: 'coordinator', harness: 'claude', model: 'opus' });
+    q.updateChatSession(chat.id, saved);
+    await dispatch(chat.id, 'Go');
+    expect(fake.latest().ctx.config).toMatchObject({ model: saved.model, effort: saved.effort });
+    expect(fake.latest().ctx.config?.serviceTier).toBe(saved.serviceTier ?? undefined);
+    expect(q.getChatSession(chat.id)).toMatchObject(saved);
+    expect(listModels).not.toHaveBeenCalled();
+  });
+
+  it('starts chats and schedules at the speed asked for when the harness can\'t say what it offers', async () => {
+    const q = await import('@/lib/db/queries');
+    const { resolveStartSelection } = await import('@/lib/harness/start-selection');
+    const { resolveTriggerSelection } = await import('@/lib/triggers/model-speed');
+    getProvider('claude').listModels = async () => { throw new Error('claude --help didn\'t finish in 15 seconds'); };
+    q.setHomeDefaultSelection({ harness: 'claude', model: 'opus', variant: null, effort: 'medium', serviceTier: 'default' });
+    expect(await resolveStartSelection({})).toMatchObject({ model: 'opus', serviceTier: 'default' });
+    expect(await resolveStartSelection({ providerId: 'claude', model: 'opus', serviceTier: 'fast' })).toMatchObject({ serviceTier: 'fast' });
+    const schedule = { harness: 'claude' as const, effort: 'high' as const };
+    expect((await resolveTriggerSelection({ ...schedule, model: null, serviceTier: 'default' })).selection).toMatchObject({ model: 'opus', serviceTier: 'default' });
+    // Not in the stand-in list, so only Claude knows whether it exists.
+    expect((await resolveTriggerSelection({ ...schedule, model: 'claude-pinned', serviceTier: 'fast' })).selection)
+      .toMatchObject({ model: 'claude-pinned', effort: 'high', serviceTier: 'fast' });
   });
 
   it('retains speed in deliberate defaults, chat creation, and trigger actions', async () => {

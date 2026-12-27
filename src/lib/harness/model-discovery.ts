@@ -199,10 +199,11 @@ async function discoverModels(
           models: mapped,
         };
       }
-    } catch {
+    } catch (error) {
       // Fall through to the bundled catalog. Discovery throws rather than
       // returning an empty list when a provider's probe mechanism is broken,
       // so this catch is the intended landing spot for that case.
+      console.warn(`[agent-models] ${providerId} discovery failed, using the bundled list: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -379,7 +380,8 @@ export function customModelCatalog(providerId: ProviderId, discovered: readonly 
 }
 
 /**
- * Catalog used for server-side validation: what this install can run. Bundled
+ * Catalog used when a model, effort or speed is picked: what this install can
+ * run. Sending doesn't read it (`savedHarnessSelection`). Bundled
  * models stay alongside live discovery so stable aliases such as `opus` remain
  * valid whatever a probe says, except where the live catalog is authoritative
  * (see `withBundledFallback`): there a model the installed CLI does not offer
@@ -391,11 +393,15 @@ export async function getHarnessModelCatalog(
   providerId: ProviderId,
   options: { cwd?: string; refresh?: boolean } = {},
 ): Promise<ModelOption[]> {
-  return (await validationCatalog(providerId, options)).models;
+  return (await readRunnableModels(providerId, options)).models;
 }
 
-/** The validation catalog, and whether it came from the harness itself rather than the bundled stand-in. */
-async function validationCatalog(
+/**
+ * The validation catalog, and whether it came from the harness itself. When it
+ * didn't, the bundled stand-in knows the usual models and none of their speeds,
+ * so what it leaves out may still be there.
+ */
+export async function readRunnableModels(
   providerId: ProviderId,
   options: { cwd?: string; refresh?: boolean },
 ): Promise<{ models: ModelOption[]; live: boolean }> {
@@ -522,13 +528,13 @@ export async function resolveHarnessSelection(
   options: ResolveSelectionOptions = {},
 ): Promise<ExplicitHarnessSelection> {
   assertHarnessEnabled(providerId);
-  const first = await validationCatalog(providerId, { cwd: options.cwd, refresh: options.refresh });
-  let catalog = first.models;
+  const first = await readRunnableModels(providerId, { cwd: options.cwd, refresh: options.refresh });
+  let { models: catalog, live } = first;
   // A cached catalog can predate a release. Recheck before refusing an
   // explicit choice. Defaults retain their existing repair policy once a live
   // catalog is known, while a stand-in is checked again before any repair.
   if (!options.refresh && (!first.live || !options.repairInvalidModel) && !catalogOffers(providerId, catalog, preferred)) {
-    catalog = (await validationCatalog(providerId, { cwd: options.cwd, refresh: true })).models;
+    ({ models: catalog, live } = await readRunnableModels(providerId, { cwd: options.cwd, refresh: true }));
   }
   if (catalog.length === 0) {
     throw new HarnessSelectionError(`No models are available for ${providerId}. Connect the harness and refresh its catalog.`, 'unsupported');
@@ -555,9 +561,13 @@ export async function resolveHarnessSelection(
   if (preferred.variant && selection.variant !== preferred.variant) {
     throw new HarnessSelectionError(`Variant ${preferred.variant} is unavailable for model ${selection.model}`);
   }
-  const selectedModel = catalog.find(model => model.id === selection.model);
-  assertServiceTier(selectedModel, preferred.serviceTier);
-  selection.serviceTier = serviceTierForModel(selectedModel, preferred.serviceTier);
+  // The stand-in catalog lists no speeds, which says nothing about the model.
+  // Without the harness's own list a speed goes along as asked.
+  if (live) {
+    const selectedModel = catalog.find(model => model.id === selection.model);
+    assertServiceTier(selectedModel, preferred.serviceTier);
+    selection.serviceTier = serviceTierForModel(selectedModel, preferred.serviceTier);
+  }
   return selection;
 }
 

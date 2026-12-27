@@ -33,9 +33,12 @@ export function serviceTierForModel(model: ModelOption | null | undefined, prefe
   return options.some(option => option.id === 'default' && !option.disabled) ? 'default' : null;
 }
 
-/** Reject explicit unsupported selections at every server and runner boundary. */
+/**
+ * Refuse a faster speed the model doesn't list, when one is picked. Normal is
+ * what every model runs at, so it's never refused, whatever the catalog says.
+ */
 export function assertServiceTier(model: ModelOption | null | undefined, requested?: string | null): void {
-  if (requested == null) return;
+  if (requested == null || requested === 'default') return;
   const id = requested === 'fast' && model?.serviceTiers?.some(tier => tier.id === 'priority') ? 'priority' : requested;
   const tier = model?.serviceTiers?.find(option => option.id === id);
   if (!tier || tier.availability === 'unavailable') {

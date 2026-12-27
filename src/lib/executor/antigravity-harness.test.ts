@@ -187,8 +187,8 @@ describe('Antigravity chats through the real runner', () => {
     expect(argv).not.toContain('--dangerously-skip-permissions');
   });
 
-  it('omits --effort on non-effort models like Orchestrator and clears stale saved effort', async () => {
-    const session = await chat({ model: ORCHESTRATOR, effort: 'medium' });
+  it('omits --effort on non-effort models like Orchestrator', async () => {
+    const session = await chat({ model: ORCHESTRATOR, effort: null });
     const { dispatch } = await import('@/lib/executor/adapter');
     const q = await import('@/lib/db/queries');
 
@@ -344,12 +344,14 @@ describe('Antigravity chats through the real runner', () => {
       effort: null,
     });
 
-    await expect(resolveTriggerSelection({
+    // An id the list can't place runs as saved, and Antigravity says if it's gone.
+    const unlisted = await resolveTriggerSelection({
       harness: 'antigravity',
       model: 'gemini-4-hydrogen-xhigh',
       effort: 'high',
       serviceTier: null,
-    })).rejects.toThrow(/unavailable/);
+    });
+    expect(unlisted.selection).toMatchObject({ model: 'gemini-4-hydrogen-xhigh', effort: 'high' });
   });
 
   it("gives an agent's main chat its brief ahead of the first message, and writes nothing into its folder", async () => {
