@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.stubGlobal('Event', window.Event);
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  mocks.holding.mockResolvedValue({ chats: [{ id: 'chat-1', label: 'Plan the beds', agent: 'Garden' }] });
+  mocks.holding.mockResolvedValue({ work: [], chats: [{ id: 'chat-1', label: 'Plan the beds', agent: 'Garden' }] });
 });
 afterEach(async () => { await act(async () => root.unmount()); client.clear(); vi.unstubAllGlobals(); });
 
@@ -65,31 +65,61 @@ it('names none in a team, or while it waits for anything else', async () => {
   mocks.personal = true;
   client.clear();
   await show({ phase: 'waiting', reason: 'the backup to finish' });
-  expect(mocks.holding).not.toHaveBeenCalled();
+  await until(() => mocks.holding.mock.calls.length);
+  expect(container.textContent).not.toContain('Plan the beds');
 });
 
 const status = () => container.querySelector('[role="status"]')?.textContent;
 
-it('shows an answer on the click, without waiting for the Home', async () => {
-  mocks.update.mockImplementation(() => new Promise(() => {}));
-  await show({ phase: 'waiting', approved: true, automatic: true, reason: '1 chat' });
-  await press('Update now and end them');
+const never = () => new Promise(() => {});
+const asks = () => container.textContent?.includes('This ends');
+
+it('asks before Update now ends running work, and shows the answer on the click', async () => {
+  mocks.update.mockImplementation(never);
+  mocks.holding.mockResolvedValue({ work: ['1 chat', '2 background tasks'], chats: [{ id: 'chat-1', label: 'Plan the beds', agent: 'Garden' }] });
+  await show({ phase: 'waiting', approved: true, automatic: true, reason: '1 chat, 2 background tasks' });
+  await press('Update now');
+  expect(container.textContent).toContain('This ends 1 chat and 2 background tasks. Chats pick up where they left off after the update.');
+  expect(mocks.update).not.toHaveBeenCalled();
+  await press('Cancel');
+  expect(asks()).toBe(false);
+  await press('Update now');
+  await press('End them and update');
   await until(() => status() === 'Getting ready to update');
-  expect(buttons()).not.toContain('Update now and end them');
+  expect(mocks.update).toHaveBeenCalledWith({ body: { action: 'apply-now' } });
+  expect(asks()).toBe(false);
   expect(buttons()).not.toContain('Update now');
 });
 
-it('postpones on the click', async () => {
-  mocks.update.mockImplementation(() => new Promise(() => {}));
+it('updates without asking when nothing runs', async () => {
   await show({ phase: 'waiting', approved: true, automatic: true, reason: 'a quiet moment' });
-  await press('Not now');
-  await until(() => status()?.startsWith('You asked to update later'));
-  expect(buttons()).not.toContain('Not now');
+  await until(() => mocks.holding.mock.calls.length);
+  await press('Update now');
+  await until(() => mocks.update.mock.calls.length);
+  expect(mocks.update).toHaveBeenCalledWith({ body: { action: 'apply' } });
+});
+
+it('knows from what a team update waits for what it would end, and that its chats stay put', async () => {
+  mocks.personal = false;
+  await show({ phase: 'waiting', approved: true, automatic: true, reason: '2 chats' });
+  await press('Update now');
+  expect(container.textContent).toContain('This ends 2 chats. Ended chats wait for the next message.');
+  expect(mocks.holding).not.toHaveBeenCalled();
+});
+
+it('updates when idle on the click, keeping the maintenance window', async () => {
+  mocks.update.mockImplementation(never);
+  await show({ phase: 'ready', window: { hour: 3, durationHours: 2, timeZone: 'UTC' } });
+  await press('Update when idle');
+  await until(() => status() === 'Waiting for a quiet moment');
+  expect(mocks.update).toHaveBeenCalledWith({ body: { action: 'when-idle' } });
+  expect(buttons()).not.toContain('Update when idle');
+  expect(buttons()).toContain('Don\'t update yet');
 });
 
 it('still takes an answer while the release is being checked', async () => {
   await show({ phase: 'waiting', approved: true, automatic: true, reason: 'a quiet moment', busy: true });
-  for (const text of ['Update now', 'Not now']) expect([...container.querySelectorAll('button')].find(button => button.textContent === text)!.hasAttribute('disabled')).toBe(false);
+  expect([...container.querySelectorAll('button')].find(button => button.textContent === 'Update now')!.hasAttribute('disabled')).toBe(false);
 });
 
 it('flips the automatic updates switch on the click, and back if the Home refuses', async () => {
@@ -106,9 +136,13 @@ it('flips the automatic updates switch on the click, and back if the Home refuse
   await until(() => on() === 'true');
 });
 
-it('has one button to update, and another only to change a maintenance window', async () => {
+it('has two ways to update, one when it already waits, and another only to change a maintenance window', async () => {
+  const updates = () => buttons().filter(text => /update/i.test(text ?? '') && !/check/i.test(text ?? ''));
   await show({ phase: 'ready' });
-  expect(buttons().filter(text => /update/i.test(text ?? '') && !/check/i.test(text ?? ''))).toEqual(['Update now']);
+  expect(updates()).toEqual(['Update now', 'Update when idle']);
+  client.clear();
+  await show({ phase: 'waiting', approved: true, automatic: true, reason: 'a quiet moment' });
+  expect(updates()).toEqual(['Update now']);
   client.clear();
   await show({ phase: 'waiting', approved: 'a'.repeat(64), window: { hour: 3, durationHours: 2, timeZone: 'UTC' }, reason: 'the maintenance window (UTC)' });
   expect(buttons()).toContain('Schedule update');

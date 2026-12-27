@@ -187,7 +187,9 @@ it, so finding it stopped the next morning is the failure that matters. The
 startup sweep already knows which chats a restart cut off (`cutOffAt`). One
 with an active goal is sent `/goal resume`, and one `/goal` put in Persistent
 is sent Continue. It goes in as an ordinary message, with a line saying Ri sent
-it, so nothing about the chat is hidden.
+it, so nothing about the chat is hidden. A chat that Update now ended is picked
+up the same way with or without a goal, and that one isn't held to once an hour
+(`docs/always-on-spec.md` 6.3).
 
 It leaves the chat for the person, marked unread, when:
 
@@ -196,15 +198,15 @@ It leaves the chat for the person, marked unread, when:
   reached the agent, and sending something else would talk over it.
 - **A usage limit is being waited out.** That wait has its own Continue. Once
   the agent has worked since the limit, it isn't.
-- **Ri already did this in the last hour.** The work itself may be what brings
-  the computer down.
+- **Ri already did this in the last hour**, unless Update now is what ended it.
+  The work itself may be what brings the computer down.
 
 A restart while the agent waited for an answer to a question takes the work up
 too, and the agent asks again.
 
 Two gaps. A chat that runs on a connected device isn't picked up, since its
-agent may still be working there. And Codex cut off in the second or two between
-two turns looks finished, so that goal waits for Resume.
+agent may still be working there. And Codex cut off by a crash in the second or
+two between two turns looks finished, so that goal waits for Resume.
 
 ## Connected devices
 

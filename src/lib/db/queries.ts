@@ -11772,7 +11772,7 @@ export function listTimedMessages(sessionId: string, limit = TIMED_HISTORY_LIMIT
     .limit(limit).all();
 }
 
-/** Whether Ri has taken the chat's goal up again after a restart since then (docs/goals.md). Walks the same small index. */
+/** Whether Ri has taken the chat's work up again after a restart since then (docs/goals.md). Walks the same small index. */
 export function pickedUpAfterRestartSince(sessionId: string, since: string): boolean {
   return !!getDb().select({ id: chatEvents.id }).from(chatEvents)
     .where(and(

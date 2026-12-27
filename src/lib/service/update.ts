@@ -78,6 +78,8 @@ export interface UpdateBackend {
   verifyDatabase?(target: RuntimeTarget): Promise<unknown>;
   prepareIdle?(): Promise<void>;
   resumeAdmission?(): Promise<void>;
+  /** Write down the chats `stop` is about to end, so the next server carries them on. */
+  noteEndedWork?(): Promise<void>;
   stop(): Promise<void>;
   /** The check-only start. `migrations` it will apply, which can take minutes. */
   validate(target: RuntimeTarget, token: string, migrations?: number): Promise<void>;
@@ -139,7 +141,7 @@ export class UpdateCoordinator {
   private drainAfter = 0;
   /** The quiet stretch starts no earlier than this: the wait began, or work was seen. */
   private quietFrom = Date.now();
-  /** Counts Update now and Not now, so a step under way sees one arrive and starts over with it. */
+  /** Counts the answers people give, so a step under way sees one arrive and starts over with it. */
   private answers = 0;
   private record: UpdateRecord;
   private readonly file: string;
@@ -275,8 +277,9 @@ export class UpdateCoordinator {
   }
   /** A person asking: Update now in Settings or the update notice, or `ri update`. It
    * skips the quiet stretch, and waits for running chats unless told not to.
-   * `now` is false for a scheduled update, which leaves the rule in charge. */
-  approve(window?: UpdateRecord['window'], force = false, now = !window) {
+   * `now` is false for Update when idle and a scheduled update, which wait for a
+   * quiet moment. A window left out keeps the one there is, and null removes it. */
+  approve(window?: UpdateRecord['window'] | null, force = false, now = !window) {
     if (window) window = MaintenanceWindowSchema.parse(window);
     this.assertAnswerable();
     // Update now also works before the release has downloaded: with automatic
@@ -284,12 +287,13 @@ export class UpdateCoordinator {
     const fetchFirst = !this.busy && !!this.record.release && !this.record.local && ['available', 'failed'].includes(this.record.phase);
     if (!fetchFirst && !['ready', 'waiting'].includes(this.record.phase)) {
       // A window can be chosen before any release exists, and applies to the next one.
-      if (window) { this.save({ window }); return this.status(); }
+      if (window !== undefined) { this.save({ window: window ?? undefined }); return this.status(); }
       throw new Error('Download an update before scheduling activation');
     }
     this.drainAfter = 0;
     this.answers++;
-    const waiting = { approved: true, window: now ? this.record.window : window, now, force, reason: GETTING_READY, error: undefined, automatic: false, heldUntil: undefined, waitingSince: this.record.waitingSince ?? new Date().toISOString() };
+    if (!now) this.quietFrom = Date.now();
+    const waiting = { approved: true, window: window === undefined ? this.record.window : window ?? undefined, now, force, reason: now ? GETTING_READY : QUIET_REASON, error: undefined, automatic: false, heldUntil: undefined, waitingSince: this.record.waitingSince ?? new Date().toISOString() };
     if (fetchFirst) {
       this.save(waiting);
       void this.download().catch(error => console.warn('[update] Download failed:', message(error)));
@@ -340,8 +344,8 @@ export class UpdateCoordinator {
       const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: window.timeZone }).format(new Date()));
       if ((hour - window.hour + 24) % 24 >= window.durationHours) { this.save({ reason: `Waiting for the maintenance window (${window.timeZone})` }); return; }
     }
-    // A window narrows when the rule can run, so a scheduled update follows it too.
-    if ((this.record.automatic || window) && this.backend.quiet && !(await this.quietEnough())) return;
+    // Update now is the only one that doesn't wait for a quiet moment.
+    if (!this.record.now && this.backend.quiet && !(await this.quietEnough())) return;
     await this.apply().catch(() => {});
   }
   /** One step of the rule in section 7.2. A server that doesn't answer isn't quiet. */
@@ -355,7 +359,9 @@ export class UpdateCoordinator {
     if (facts.work.length) this.quietFrom = now;
     const time = (value?: string) => value ? Date.parse(value) : undefined;
     const decide = () => nextTimingStep({ now, work: facts.work, lastUseAt: facts.lastUseAt, quietFrom: this.quietFrom,
-      heldUntil: time(this.record.heldUntil), lastAutomaticAt: time(this.record.lastAutomaticAt) });
+      heldUntil: time(this.record.heldUntil),
+      // The 12 hours between updates are for the ones nobody asked for.
+      lastAutomaticAt: this.record.automatic ? time(this.record.lastAutomaticAt) : undefined });
     let step = decide();
     if (step.step !== 'wait') {
       const clear = await this.clearToSwitch();
@@ -452,7 +458,7 @@ export class UpdateCoordinator {
       // Update now still drains requests and keeps peers compatible. It only
       // stops waiting for running chats, which the restart then ends.
       const force = !!this.record.force;
-      // Until draining starts, Not now or Update now and end them changes what this does.
+      // Until draining starts, another answer changes what this does.
       const answers = this.answers;
       const answered = () => this.answers !== answers;
       // This runs every 30 seconds for as long as a chat takes. Waiting costs
@@ -509,6 +515,7 @@ export class UpdateCoordinator {
           clearMaintenance(); this.save({ phase: 'waiting', reason: drained.reasons.join(', ') }); return this.status();
         }
         activity = drained.lease;
+        if (force) await this.backend.noteEndedWork?.().catch(error => console.warn('[update] Noting the chats this ends failed:', message(error)));
         writeMaintenance({ ...gate, phase: 'offline' });
         stopped = true;
         await this.backend.stop();

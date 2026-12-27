@@ -41,10 +41,12 @@ it('lets a team server\'s owner use updates, and never a member', () => {
 
 it('keeps channel, download, rollback and offers with the computer\'s own key', () => {
   const device = { manage: false, use: true };
-  for (const action of ['apply', 'apply-now', 'later'] as const) expect(mayRunUpdateAction(device, action)).toBe(true);
-  for (const action of ['check', 'download', 'when-idle', 'offer', 'rollback'] as const) expect(mayRunUpdateAction(device, action)).toBe(false);
-  expect(mayRunUpdateAction({ manage: true, use: true }, 'rollback')).toBe(true);
-  expect(mayRunUpdateAction({ manage: false, use: false }, 'apply')).toBe(false);
+  for (const action of ['apply', 'apply-now', 'when-idle', 'later'] as const) expect(mayRunUpdateAction(device, { action })).toBe(true);
+  // The maintenance window is the computer's, to set or to remove.
+  for (const window of [null, { hour: 3, durationHours: 2, timeZone: 'UTC' }]) expect(mayRunUpdateAction(device, { action: 'when-idle', window })).toBe(false);
+  for (const action of ['check', 'download', 'offer', 'rollback'] as const) expect(mayRunUpdateAction(device, { action })).toBe(false);
+  expect(mayRunUpdateAction({ manage: true, use: true }, { action: 'rollback' })).toBe(true);
+  expect(mayRunUpdateAction({ manage: false, use: false }, { action: 'apply' })).toBe(false);
 });
 
 describe('what a caller sees of the service', () => {

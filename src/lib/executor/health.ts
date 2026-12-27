@@ -96,6 +96,11 @@ export interface HealthCheckOptions {
    * dispatch doesn't loop on every check.
    */
   force?: boolean;
+  /**
+   * An update ended this chat's agent a moment ago, so recent activity in it
+   * says nothing about whether the agent has the message at the end.
+   */
+  endedByUpdate?: boolean;
 }
 
 /**
@@ -225,7 +230,7 @@ export async function healthCheckSession(
     return { classification: 'healthy', fixes, redispatched, replayed, error };
   }
 
-  if (activity.hasRecentAgentEvent) {
+  if (activity.hasRecentAgentEvent && !options.endedByUpdate) {
     return { classification: 'healthy', fixes, redispatched, replayed, error };
   }
 

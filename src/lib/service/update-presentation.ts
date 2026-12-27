@@ -1,6 +1,6 @@
 import type { LocalRelease, RollbackStatus, UpdateRecord, UpdateRelease } from './update';
 import type { MaintenanceWindow, UpdateAction } from './update-settings';
-import { GETTING_READY, updateTiming } from './update-timing';
+import { GETTING_READY, QUIET_REASON, updateTiming } from './update-timing';
 
 export function maintenanceWindowText(window: MaintenanceWindow) {
   const time = (hour: number) => `${String(hour % 24).padStart(2, '0')}:00`;
@@ -38,7 +38,8 @@ export function releaseLabel(release: Pick<UpdateRelease, 'version'>, local?: Lo
 }
 
 /** The card for an update Ri will install by itself, until it does or the person
- * postpones it. One they asked for needs no answer: the rail says what it waits for. */
+ * answers. One they asked for, now or when idle, needs no answer: the rail says
+ * what it waits for. */
 export function readyUpdateNotice(status: { canUseUpdates: boolean; update?: Pick<UpdateRecord, 'phase' | 'heldUntil' | 'release' | 'automatic' | 'local'> }, now = Date.now()) {
   const update = status.update;
   if (!status.canUseUpdates || update?.phase !== 'waiting' || !update.automatic || !update.release) return null;
@@ -60,6 +61,14 @@ export function askedUpdateNotice(update: Pick<UpdateRecord, 'phase' | 'reason' 
     endsWork: countsRunningWork(update.reason), failed: false };
 }
 
+/** What Update now would end, as the card and Settings ask about it first.
+ * `resumes` where the chats carry on by themselves afterwards. */
+export function endsWorkText({ work, resumes }: { work: string[]; resumes: boolean }) {
+  const all = work.length > 1 ? `${work.slice(0, -1).join(', ')} and ${work.at(-1)}` : work[0];
+  if (!work.some(item => / chats?$/.test(item))) return `This ends ${all}.`;
+  return `This ends ${all}. ${resumes ? 'Chats pick up where they left off after the update.' : 'Ended chats wait for the next message.'}`;
+}
+
 /** Asked for, and nothing found to wait for yet. */
 export function gettingReady(update: Pick<UpdateRecord, 'phase' | 'reason'>) {
   return update.phase === 'waiting' && (update.reason ?? GETTING_READY) === GETTING_READY;
@@ -75,6 +84,10 @@ export function answeredUpdate<T extends UpdateRecord & { busy: boolean }>(updat
   }
   if (action === 'apply' || action === 'apply-now') {
     const asked = { ...update, approved: true, now: true, automatic: false, reason: GETTING_READY, error: undefined, heldUntil: undefined };
+    return ['ready', 'waiting'].includes(update.phase) ? { ...asked, phase: 'waiting' } : { ...asked, busy: true };
+  }
+  if (action === 'when-idle') {
+    const asked = { ...update, approved: true, now: false, automatic: false, reason: QUIET_REASON, error: undefined, heldUntil: undefined };
     return ['ready', 'waiting'].includes(update.phase) ? { ...asked, phase: 'waiting' } : { ...asked, busy: true };
   }
   if (action === 'download') return { ...update, phase: 'downloading', bytes: 0, error: undefined, busy: true };

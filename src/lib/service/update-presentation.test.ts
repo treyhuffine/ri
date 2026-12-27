@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { Release } from './release-trust';
 import type { UpdateRecord } from './update';
-import { answeredUpdate, askedUpdateNotice, maintenanceWindowText, railUpdateNotice, readyUpdateNotice, releaseLabel, updateProgress, updateStatusText } from './update-presentation';
+import { answeredUpdate, askedUpdateNotice, endsWorkText, maintenanceWindowText, railUpdateNotice, readyUpdateNotice, releaseLabel, updateProgress, updateStatusText } from './update-presentation';
 
 const record: UpdateRecord = { format: 1, phase: 'downloading', changedAt: '', release: { runtime: { size: 4 * 1024 ** 2 } } as Release };
 it('distinguishes byte transfer from verification after the last byte', () => {
@@ -91,10 +91,23 @@ it('shows an answer before the Home has taken it in', () => {
     expect(readyUpdateNotice(status(asked), now)).toBeNull();
     expect(updateStatusText(asked)).toBe('Getting ready to update');
   }
+  // Update when idle says what it waits for beside the chats, and the card is done.
+  const idle = answeredUpdate({ ...waiting, reason: '2 chats' }, { action: 'when-idle' }, now);
+  expect(readyUpdateNotice(status(idle), now)).toBeNull();
+  expect(railUpdateNotice(status(idle), now)).toBe('Waiting for a quiet moment');
+  expect(answeredUpdate({ ...waiting, phase: 'ready' }, { action: 'when-idle' }, now)).toMatchObject({ phase: 'waiting', now: false, automatic: false });
+  expect(updateStatusText(answeredUpdate({ ...waiting, phase: 'available' }, { action: 'when-idle' }, now))).toBe('Getting the update…');
   // One a person asked for goes back to asking them, rather than waiting an hour.
   expect(answeredUpdate({ ...waiting, automatic: false }, { action: 'later' }, now)).toMatchObject({ phase: 'ready', approved: false });
   // Update now fetches a release it doesn't have yet.
   expect(updateStatusText(answeredUpdate({ ...waiting, phase: 'available' }, { action: 'apply' }, now))).toBe('Getting the update…');
   expect(updateStatusText(answeredUpdate({ ...waiting, phase: 'idle' }, { action: 'check' }, now))).toBe('Checking for updates…');
   expect(updateStatusText(answeredUpdate({ ...waiting, phase: 'available' }, { action: 'download' }, now))).toBe('Downloading update…');
+});
+
+it('says what Update now ends, and promises chats carry on only where they do', () => {
+  expect(endsWorkText({ work: ['2 chats', '3 background tasks'], resumes: true })).toBe('This ends 2 chats and 3 background tasks. Chats pick up where they left off after the update.');
+  expect(endsWorkText({ work: ['1 chat'], resumes: false })).toBe('This ends 1 chat. Ended chats wait for the next message.');
+  expect(endsWorkText({ work: ['1 chat', '2 background tasks', '1 busy terminal'], resumes: true })).toMatch(/^This ends 1 chat, 2 background tasks and 1 busy terminal\. /);
+  expect(endsWorkText({ work: ['1 busy terminal'], resumes: true })).toBe('This ends 1 busy terminal.');
 });

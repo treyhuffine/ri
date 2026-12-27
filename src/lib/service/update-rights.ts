@@ -16,7 +16,7 @@ import type { UpdateAction } from './update-settings';
 export interface UpdateRights {
   /** Everything: the channel, the origin, rollback and uninstalling. */
   manage: boolean;
-  /** The automatic updates switch, Update now and Not now. */
+  /** The automatic updates switch, Update now and Update when idle. */
   use: boolean;
 }
 
@@ -54,7 +54,8 @@ export function visibleUpdate<T extends NonNullable<ServiceStatus['update']>>(up
   return { ...visible, origin: { source: update.origin?.source } };
 }
 
-const PERSON_ACTIONS: readonly UpdateAction['action'][] = ['apply', 'apply-now', 'later'];
-export function mayRunUpdateAction(rights: UpdateRights, action: UpdateAction['action']) {
-  return rights.manage || (rights.use && PERSON_ACTIONS.includes(action));
+const PERSON_ACTIONS: readonly UpdateAction['action'][] = ['apply', 'apply-now', 'when-idle', 'later'];
+/** The maintenance window is a setting of the computer's, so changing it takes its own key. */
+export function mayRunUpdateAction(rights: UpdateRights, { action, window }: Pick<UpdateAction, 'action' | 'window'>) {
+  return rights.manage || (rights.use && PERSON_ACTIONS.includes(action) && window === undefined);
 }

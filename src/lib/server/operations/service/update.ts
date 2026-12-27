@@ -9,7 +9,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
   try {
     const body = UpdateActionSchema.parse(boundedInput(rpcInput.body, 4096));
     const rights = updateRights(request);
-    if (!mayRunUpdateAction(rights, body.action)) return reply({ error: 'Manage updates from the owner’s desktop or local CLI.' }, { status: 403 });
+    if (!mayRunUpdateAction(rights, body)) return reply({ error: 'Manage updates from the owner’s desktop or local CLI.' }, { status: 403 });
     const { update } = rpcZ.object({ update: updateStatusSchema }).parse(await serviceRequest('/update', 'POST', 3000, body));
     return reply({ update: visibleUpdate(update, rights) });
   } catch (error) { return reply({ error: error instanceof Error ? error.message : 'Update action failed' }, { status: 400 }); }

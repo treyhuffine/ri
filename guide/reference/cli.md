@@ -1259,7 +1259,7 @@ ri update apply [options]
 
 ### ri update when-idle
 
-Remember approval and wait for work to finish.
+Update at the next quiet moment, once running work has finished.
 
 ```sh
 ri update when-idle [options]

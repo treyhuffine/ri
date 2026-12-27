@@ -33,17 +33,21 @@ beforeAll(async () => {
         const q=new URLSearchParams(location.search);
         const home=window.home={calls:[],update:{format:1,phase:'waiting',changedAt:'',configured:true,busy:false,waitingLong:false,policy:null,origin:{source:'published'},approved:true,automatic:true,reason:'2 chats, 3 background tasks',
           release:{version:'0.2.0',runtime:{id:'a'.repeat(64)},notes:'Chats that ended in a lot of background work open on their messages again.\\nEmail drafts keep their spacing.'}}};
+        if(q.get('idle'))home.update.reason='a quiet moment';
+        const work=()=>q.get('idle')?[]:['2 chats','3 background tasks'];
         const later=ms=>new Promise(resolve=>setTimeout(resolve,ms));
         export const trpcClient={service:{
           list:{query:async()=>structuredClone({phase:'running',version:'0.1.0',canManage:true,canUseUpdates:true,platform:'darwin',update:home.update})},
+          holdingGet:{query:async()=>({work:work(),chats:[]})},
           touchPost:{mutate:async()=>({})},
           updatePost:{mutate:async({body:{action}})=>{home.calls.push(action);await later(${HOME_MS});
             if(q.get('refuse'))throw new Error('The update has already started');
-            home.update=action==='later'?{...home.update,heldUntil:new Date(Date.now()+3600000).toISOString()}:{...home.update,automatic:false,now:true,reason:'Getting ready to update'};
+            home.update={...home.update,automatic:false,now:action!=='when-idle',reason:action==='when-idle'?'a quiet moment':'Getting ready to update'};
             const answer=structuredClone(home.update);
             if(action==='apply')setTimeout(()=>{home.update={...home.update,reason:'2 chats, 3 background tasks'};},200);
             return {update:answer};}}}};`,
       '@/lib/api/client': `export const api={get:async()=>({release:{build:'one'},apiProtocols:[1,2,3,4,5,6,7,8,9]})};export const apiErrorText=error=>error.message;`,
+      '@/components/home/use-personal-services': 'export const usePersonalServices=()=>true;',
       '@/lib/client/version-reload': 'export const reloadVersion=async()=>{};',
       '@/lib/releases/api-contract': `export const API_PROTOCOL=1;export const apiCompatibilityIssue=()=>null;`,
     };
@@ -73,49 +77,73 @@ const seenAfterPressing = (page: Page, name: string) => page.evaluate(async labe
   return document.querySelector('[data-corner-card]')?.textContent ?? null;
 }, name);
 
-it('hides on Not now at once, and says so beside the chats', async () => {
+/** The card's buttons are inside it, on one line. */
+async function fits(page: Page) {
+  const box = (await card(page).boundingBox())!;
+  const tops = new Set<number>();
+  for (const button of await card(page).locator('.mt-4 button').all()) {
+    const { x, y, width } = (await button.boundingBox())!;
+    expect(x).toBeGreaterThanOrEqual(box.x);
+    expect(x + width).toBeLessThanOrEqual(box.x + box.width);
+    tops.add(Math.round(y));
+  }
+  expect(tops.size).toBe(1);
+}
+const looks = [['wide', {}, 900], ['dark', { theme: 'dark' }, 900], ['phone', {}, 360]] as const;
+
+it('goes away on Update when idle at once, and says what it waits for beside the chats', async () => {
   const page = await open();
   try {
-    await shot(page, 'ready');
-    expect(await seenAfterPressing(page, 'Not now')).toBeNull();
-    expect(await page.locator('aside').textContent()).toContain('You asked to update later');
+    expect(await seenAfterPressing(page, 'Update when idle')).toBeNull();
+    expect(await page.locator('aside').textContent()).toContain('Waiting for a quiet moment');
+    await shot(page, 'when-idle');
     await page.waitForTimeout(HOME_MS + 500);
     expect(await card(page).count()).toBe(0);
-    expect(await calls(page)).toEqual(['later']);
+    expect(await calls(page)).toEqual(['when-idle']);
   } finally { await page.close(); }
 }, 30_000);
 
-it('changes on Update now at once, then says what it waits for', async () => {
-  for (const [name, params, width] of [['wide', {}, 900], ['dark', { theme: 'dark' }, 900], ['phone', {}, 360]] as const) {
+it('says at once what Update now would end, then that it was heard', async () => {
+  for (const [name, params, width] of looks) {
     const page = await open(params, width);
     try {
-      expect(await seenAfterPressing(page, 'Update now')).toContain('Updating to Ri 0.2.0');
+      await fits(page);
+      await shot(page, `ready-${name}`);
+      expect(await seenAfterPressing(page, 'Update now')).toContain('This ends 2 chats and 3 background tasks. Chats pick up where they left off after the update.');
+      expect(await calls(page)).toEqual([]);
+      await fits(page);
+      await shot(page, `confirm-${name}`);
+      expect(await seenAfterPressing(page, 'End them and update')).toContain('Updating to Ri 0.2.0');
       await shot(page, `asked-${name}`);
-      await card(page).getByText('Waiting for 2 chats, 3 background tasks to finish').waitFor();
-      await shot(page, `waiting-${name}`);
-      const box = (await card(page).boundingBox())!;
-      for (const button of await card(page).getByRole('button').all()) {
-        const { x, width: wide } = (await button.boundingBox())!;
-        expect(x).toBeGreaterThanOrEqual(box.x);
-        expect(x + wide).toBeLessThanOrEqual(box.x + box.width);
-      }
-      expect(await seenAfterPressing(page, 'Update now and end them')).toContain('Updating to Ri 0.2.0');
-      expect(await calls(page)).toEqual(['apply', 'apply-now']);
+      expect(await calls(page)).toEqual(['apply-now']);
     } finally { await page.close(); }
   }
 }, 60_000);
 
-it('never ends a chat, however often someone presses where Update now was', async () => {
-  for (const width of [900, 360]) {
-    const page = await open({}, width);
+it('updates on the first press when nothing runs, and offers to end a chat that started meanwhile', async () => {
+  const page = await open({ idle: '1' });
+  try {
+    expect(await seenAfterPressing(page, 'Update now')).toContain('Updating to Ri 0.2.0');
+    await card(page).getByText('Waiting for 2 chats, 3 background tasks to finish').waitFor();
+    await fits(page);
+    await shot(page, 'waiting');
+    expect(await seenAfterPressing(page, 'End them and update')).toContain('Updating to Ri 0.2.0');
+    expect(await calls(page)).toEqual(['apply', 'apply-now']);
+  } finally { await page.close(); }
+}, 30_000);
+
+it('never ends a chat, however often someone presses where Update now is', async () => {
+  for (const width of [900, 360]) for (const params of [{}, { idle: '1' }] as Record<string, string>[]) {
+    const page = await open(params, width);
     try {
       const spot = (await card(page).getByRole('button', { name: 'Update now' }).boundingBox())!;
-      await page.mouse.click(spot.x + 2, spot.y + spot.height / 2);
-      // Once it says what it waits for, the button that ends chats is on the card too.
-      await card(page).getByRole('button', { name: 'Update now and end them' }).waitFor();
-      for (const across of [2, spot.width / 2, spot.width - 2]) await page.mouse.click(spot.x + across, spot.y + spot.height / 2);
-      expect(await card(page).count()).toBe(0);
-      expect(await calls(page)).toEqual(['apply']);
+      for (const across of [2, spot.width / 2, spot.width - 2]) for (let press = 0; press < 3; press++) await page.mouse.click(spot.x + across, spot.y + spot.height / 2);
+      if (params.idle) {
+        // The button that ends chats comes up once it says what it waits for.
+        await page.waitForTimeout(HOME_MS + 1500);
+        for (const across of [2, spot.width / 2, spot.width - 2]) await page.mouse.click(spot.x + across, spot.y + spot.height / 2);
+      }
+      expect(await calls(page)).not.toContain('apply-now');
     } finally { await page.close(); }
   }
 }, 60_000);
@@ -123,7 +151,7 @@ it('never ends a chat, however often someone presses where Update now was', asyn
 it('comes back with the reason when the Home refuses', async () => {
   const page = await open({ refuse: '1' });
   try {
-    expect(await seenAfterPressing(page, 'Not now')).toBeNull();
+    expect(await seenAfterPressing(page, 'Update when idle')).toBeNull();
     await page.getByText('The update has already started').waitFor();
     expect(await card(page).textContent()).toContain('Ri 0.2.0 is ready to update');
     await shot(page, 'refused');

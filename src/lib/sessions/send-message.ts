@@ -109,7 +109,7 @@ export interface HumanMessageInput {
   sentLater?: { sendAt: string; afterLimit?: true } | null;
   /** Ri's own Continue after a usage limit, so a limit that stops it again counts toward the stops in a row. */
   limitContinue?: boolean;
-  /** Ri's own message taking a goal up again after a restart (docs/goals.md), saved in its `raw`. */
+  /** Ri's own message taking the work up again after a restart (docs/goals.md), saved in its `raw`. */
   afterRestart?: boolean;
   /** The row exists already: health's orphan logic decides whether it goes. */
   isExistingRetry: boolean;

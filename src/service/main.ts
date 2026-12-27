@@ -35,6 +35,7 @@ import { negotiateWorker } from '@/lib/releases/compatibility';
 import { readOrigin } from '@/lib/service/origin';
 import { updateReleasePreferences } from '@/lib/service/release-trust';
 import { updateCheckIntervalMs } from '@/lib/service/update-timing';
+import { countOf, describeWork, type RunningWork } from '@/lib/service/running-work';
 import { ServiceControlCoordination } from '@/lib/service/control-coordination';
 import { consumeDesktopInitialization } from '@/lib/service/initialization';
 import { redactServiceLine, rotateServiceLog } from '@/lib/service/logging';
@@ -331,25 +332,19 @@ async function probeBackend() {
     await killBackendTree('The server stopped answering, so it was restarted');
   } finally { probing = false; }
 }
-/** What a restart would cut off (docs/always-on-spec.md 7.2). Not every process
- * under the server: an idle agent resumes when its chat continues, and the agent
- * browser is meant to outlive the server. */
-const count = (total: number, one: string) => total ? `${total} ${one}${total === 1 ? '' : 's'}` : '';
-interface ServerActivity { executions: number; background: number; permissions: number; terminals: number; previews: number; lastUseAt: number }
+interface ServerActivity extends RunningWork { previews: number; lastUseAt: number }
 const serverActivity = () => backendRequest<ServerActivity>('/__ri_activity');
-const workOf = (state: ServerActivity) => [count(state.executions, 'chat'), count(state.background, 'background task'),
-  count(state.permissions, 'pending permission'), count(state.terminals, 'busy terminal')].filter(Boolean);
 async function activity() {
   if (!servesHome(role)) return worker ? worker.activity() : [];
   if (!next?.pid) return ['the server to come back'];
-  return workOf(await serverActivity());
+  return describeWork(await serverActivity());
 }
 /** What the update rule reads (7.2). A person asking with `ri update` isn't held
  * up by a preview left open, but a Home updating by itself is. */
 async function quiet() {
   if (!next?.pid) throw new Error('The server is not running');
   const state = await serverActivity();
-  return { work: [...workOf(state), count(state.previews, 'open preview')].filter(Boolean), lastUseAt: state.lastUseAt };
+  return { work: [...describeWork(state), countOf(state.previews, 'open preview')].filter(Boolean), lastUseAt: state.lastUseAt };
 }
 
 const control = http.createServer(async (request, response) => {
@@ -402,7 +397,7 @@ const control = http.createServer(async (request, response) => {
           void promise.catch(error => console.error('[update]', error instanceof Error ? error.message : 'Failed'));
         } else if (body.action === 'apply' || body.action === 'when-idle' || body.action === 'apply-now') {
           updater.approve(body.window, body.action === 'apply-now', body.action !== 'when-idle');
-          if (body.action !== 'when-idle') setImmediate(() => void updateTick());
+          setImmediate(() => void updateTick());
         } else if (body.action === 'later') updater.later();
         else if (body.action === 'offer') return updater.offer(body.release!, body.local).then(update => reply({ update }));
         else if (body.action === 'rollback') {
@@ -537,6 +532,7 @@ async function start() {
     verifyDatabase: target => servesHome(role) ? runtimeJob(target.repo, 'validate-database', paths.identity.database, undefined, target.node) : Promise.resolve(assertWorkerStorage()),
     prepareIdle: async () => { if (servesHome(role)) await backendRequest('/__ri_prepare', 30_000); else await worker?.prepareIdle(); },
     resumeAdmission: async () => { if (!stopping) { if (servesHome(role)) await backendRequest('/__ri_resume', 30_000); else await worker?.resumeAdmission(); } },
+    noteEndedWork: async () => { if (servesHome(role)) await backendRequest('/__ri_ending'); },
     stop: async () => { status.phase = 'updating'; await stopBackend(); },
     validate: async (target, secret, migrations = 0) => {
       // A start that migrates gets longer: minutes on a 20 GiB database (6.2).

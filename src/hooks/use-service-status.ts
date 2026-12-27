@@ -3,9 +3,10 @@
 import { queryOptions, useMutation, useMutationState, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { toast } from 'sonner';
+import { usePersonalServices } from '@/components/home/use-personal-services';
 import { apiErrorText } from '@/lib/api/client';
 import { documentSaves } from '@/lib/client/document-saves';
-import { answeredUpdate, gettingReady } from '@/lib/service/update-presentation';
+import { answeredUpdate, countsRunningWork, gettingReady } from '@/lib/service/update-presentation';
 import type { UpdateAction, UpdatePreferences } from '@/lib/service/update-settings';
 import { trpcClient } from '@/lib/trpc/client';
 import { rpcOptions } from '@/lib/trpc/request-options';
@@ -54,7 +55,20 @@ export function useServiceStatus(refetchInterval: Every) {
 }
 
 /**
- * Update now, Not now and the update settings. The press shows at once through
+ * What's running right now, which Update now would end, and its chats by name.
+ * Asked for ahead of the press, so the question can come up on the click. A team
+ * isn't told more than what its update waits for.
+ */
+export function useRunningWork(reason: string | undefined, enabled: boolean) {
+  const personal = usePersonalServices();
+  const { data } = useQuery({ queryKey: [...SERVICE_STATUS_KEY, 'holding'], queryFn: () => trpcClient.service.holdingGet.query({}), refetchInterval: 5_000, retry: false, enabled: enabled && personal });
+  if (personal && data) return { ...data, resumes: true };
+  // A team's chats are left for whoever is in them.
+  return { work: countsRunningWork(reason) ? reason!.split(', ') : [], chats: [], resumes: personal };
+}
+
+/**
+ * Update now, Update when idle and the update settings. The press shows at once through
  * `useServiceStatus`, and one the Home refuses goes back with the reason.
  */
 export function useUpdateChange() {

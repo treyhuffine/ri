@@ -14,6 +14,8 @@ import type { ChatLimitState } from './chat-limit-state';
 
 /** Ri's message when a usage limit's wait ends. */
 export const CONTINUE_MESSAGE = 'Continue where you left off.';
+/** Ri's own message to a chat Update now ended. The agent can't tell that what it left running is gone. */
+export const CONTINUE_AFTER_UPDATE_MESSAGE = 'Continue where you left off. Updating Ri ended your turn, along with any subagents and commands you had running.';
 
 /** Limit stops in a row after which Ri stops queueing the Continue on its own. */
 export const MAX_LIMIT_STOPS = 3;

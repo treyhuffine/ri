@@ -76,6 +76,26 @@ it('waits for running chats, unless asked to update now', async () => {
   expect(installedRuntime()?.id).toBe(candidate);
 });
 
+it('notes the chats it ends while the server can still say, and only when it ends some', async () => {
+  const steps: string[] = [];
+  backend.noteEndedWork = vi.fn(async () => { steps.push('note'); });
+  backend.stop = vi.fn(async () => { steps.push('stop'); });
+  const quiet = coordinator(); await quiet.offer(candidate); quiet.approve(); await quiet.apply();
+  expect(quiet.status().phase).toBe('committed');
+  expect(backend.noteEndedWork).not.toHaveBeenCalled();
+  steps.length = 0;
+  backend.activity = vi.fn(async () => ['1 chat']);
+  const now = coordinator(); await now.offer(prior); now.approve(undefined, true); await now.apply();
+  expect(now.status().phase).toBe('committed');
+  expect(steps.slice(0, 2)).toEqual(['note', 'stop']);
+});
+
+it('updates even when the chats it ends cannot be noted', async () => {
+  backend.noteEndedWork = vi.fn(async () => { throw new Error('The server did not answer'); });
+  const now = coordinator(); await now.offer(candidate); now.approve(undefined, true); await now.apply();
+  expect(now.status().phase).toBe('committed');
+});
+
 it('checks the database only when the update changes the schema', async () => {
   const updater = coordinator(); await updater.offer(candidate); await updater.apply();
   expect(backend.verifyDatabase).not.toHaveBeenCalled();
@@ -797,6 +817,50 @@ describe('the automatic update rule (section 7.2)', () => {
     work = [];
     await updater.tick();
     expect(backend.stop).toHaveBeenCalledOnce();
+  });
+
+  it('waits for a quiet minute after Update when idle, with automatic updates off too', async () => {
+    writeOrigin({ auto: false });
+    work = ['1 chat'];
+    const updater = coordinator();
+    await updater.offer(candidate);
+    updater.approve(undefined, false, false);
+    expect(updater.status()).toMatchObject({ phase: 'waiting', automatic: false, now: false, reason: 'a quiet moment' });
+    await updater.tick();
+    expect(updater.status().reason).toBe('1 chat');
+    work = [];
+    advance(MINUTE - 1000);
+    await updater.tick();
+    expect(backend.stop).not.toHaveBeenCalled();
+    advance(MINUTE);
+    await updater.tick();
+    expect(updater.status().phase).toBe('committed');
+  });
+
+  it("doesn't hold Update when idle to the 12 hours between automatic updates", async () => {
+    const updater = await waiting();
+    advance(MINUTE);
+    await updater.tick();
+    expect(installedRuntime(directory)!.id).toBe(candidate);
+    await updater.offer(prior);
+    updater.approve(undefined, false, false);
+    advance(MINUTE);
+    await updater.tick();
+    expect(installedRuntime(directory)!.id).toBe(prior);
+  });
+
+  it('keeps the maintenance window through Update when idle, until it is removed', async () => {
+    const outside = { hour: (new Date(now).getUTCHours() + 6) % 24, durationHours: 1, timeZone: 'UTC' };
+    const updater = coordinator();
+    await updater.offer(candidate);
+    updater.approve(outside, false, false);
+    updater.approve(undefined, false, false);
+    expect(updater.status().window).toEqual(outside);
+    updater.approve(null, false, false);
+    expect(updater.status().window).toBeUndefined();
+    advance(MINUTE);
+    await updater.tick();
+    expect(updater.status().phase).toBe('committed');
   });
 
   it('updates by itself at most every 12 hours', async () => {

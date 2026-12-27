@@ -12,7 +12,7 @@ import { RailIconButton } from './rail-icon-button';
  * An update that is installed and waiting on running work (`ri update`, or an
  * automatic one waiting for quiet). The rail keeps a quiet row near Settings
  * even when the update card is postponed. It leads to Settings, Updates,
- * which has Update now and end them. It goes away when the Home switches.
+ * which has Update now. It goes away when the Home switches.
  */
 export function RailUpdateRow({ collapsed }: { collapsed: boolean }) {
   // ServiceConnection keeps this entry current, so the interval is a fallback.

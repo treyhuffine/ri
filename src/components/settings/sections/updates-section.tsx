@@ -10,15 +10,13 @@ import { Select, SelectContent, SelectItem, SelectValue } from '@/components/sys
 import { Switch } from '@/components/ui/switch';
 import { apiErrorText } from '@/lib/api/client';
 import type { UpdateRecord } from '@/lib/service/update';
-import { countsRunningWork, describeRollback, gettingReady, maintenanceWindowText, releaseLabel, updateProgress, updateStatusText } from '@/lib/service/update-presentation';
+import { countsRunningWork, describeRollback, endsWorkText, gettingReady, maintenanceWindowText, releaseLabel, updateProgress, updateStatusText } from '@/lib/service/update-presentation';
 import { MaintenanceWindowSchema, type ReleasePreferences, type UpdateAction, type UpdatePreferences } from '@/lib/service/update-settings';
 import { trpcClient } from '@/lib/trpc/client';
-import { useQuery } from '@tanstack/react-query';
 import { closeSettings } from '@/components/settings/settings-store';
-import { usePersonalServices } from '@/components/home/use-personal-services';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { executionView } from '@/lib/client/active-view';
-import { useServiceStatus, useUpdateChange } from '@/hooks/use-service-status';
+import { useRunningWork, useServiceStatus, useUpdateChange } from '@/hooks/use-service-status';
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -45,7 +43,7 @@ function ActivationSettings({ update, disabled, onAction }: {
   const schedule = () => {
     const result = MaintenanceWindowSchema.safeParse({ hour: Number(hour), durationHours: Number(duration), timeZone });
     if (scheduled && !result.success) { toast.error(result.error.issues[0]?.message ?? 'Check the maintenance window'); return; }
-    void onAction({ action: 'when-idle', ...(scheduled && result.success ? { window: result.data } : {}) });
+    void onAction({ action: 'when-idle', window: scheduled && result.success ? result.data : null });
   };
 
   return <div className="ri-updates-section-frame space-y-4 rounded-lg border p-4">
@@ -100,13 +98,12 @@ function ActivationSettings({ update, disabled, onAction }: {
   </div>;
 }
 
-/** The chats an update waits for, each a click away. */
-function HoldingChats() {
+/** The chats an update waits for, or would end, each a click away. */
+function HoldingChats({ chats }: { chats: { id: string; label: string; agent: string | null }[] }) {
   const { setActiveView } = useDashboard();
-  const { data } = useQuery({ queryKey: ['local-service', 'holding'], queryFn: () => trpcClient.service.holdingGet.query({}), refetchInterval: 5_000, retry: false });
-  if (!data?.chats.length) return null;
+  if (!chats.length) return null;
   return <ul aria-label="Chats this update waits for" className="space-y-1">
-    {data.chats.map(chat => <li key={chat.id} className="flex min-w-0 items-baseline gap-1.5">
+    {chats.map(chat => <li key={chat.id} className="flex min-w-0 items-baseline gap-1.5">
       <Button
         variant="link"
         className="min-w-0"
@@ -123,39 +120,28 @@ function WhatIsWaiting({ update, canUse, disabled, onAction }: {
   disabled: boolean;
   onAction: (action: UpdateAction) => Promise<void>;
 }) {
+  const [confirming, setConfirming] = useState(false);
+  const running = useRunningWork(update.reason, true);
+  const { work, chats } = running;
   const waiting = update.phase === 'waiting';
-  const running = waiting && countsRunningWork(update.reason);
   // Update now was heard, and there's nothing yet to answer about it.
   const asked = !!update.now && gettingReady(update);
-  const personal = usePersonalServices();
+  const act = (action: 'apply' | 'apply-now' | 'when-idle' | 'later') => { setConfirming(false); void onAction({ action }); };
   return <div className="space-y-2">
-    {running && personal && <HoldingChats />}
+    {(confirming || (waiting && countsRunningWork(update.reason))) && <HoldingChats chats={chats} />}
     {update.waitingLong && <p role="status" className="text-muted-foreground">This update has been waiting for over a day.</p>}
-    {canUse && <div className="flex flex-wrap gap-2">
-      {!running && !asked && <Button
-        disabled={disabled}
-        onClick={() => void onAction({ action: 'apply' })}
-        variant="primary"
-        size="md"
-      >Update now</Button>}
-      {running && <Button
-        disabled={disabled}
-        onClick={() => void onAction({ action: 'apply-now' })}
-        variant="secondary"
-        size="sm"
-      >Update now and end them</Button>}
-      {waiting && update.automatic && !update.heldUntil && <Button
-        disabled={disabled}
-        onClick={() => void onAction({ action: 'later' })}
-        variant="ghost"
-        size="sm"
-      >Not now</Button>}
-      {waiting && !update.automatic && <Button
-        disabled={disabled}
-        onClick={() => void onAction({ action: 'later' })}
-        variant="ghost"
-        size="sm"
-      >Don&apos;t update yet</Button>}
+    {canUse && confirming && work.length > 0 && <div className="space-y-2">
+      <p>{endsWorkText(running)}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={disabled} onClick={() => setConfirming(false)} variant="secondary" size="md">Cancel</Button>
+        <Button disabled={disabled} onClick={() => act('apply-now')} variant="destructive" size="md">End them and update</Button>
+      </div>
+    </div>}
+    {canUse && !(confirming && work.length > 0) && <div className="flex flex-wrap gap-2">
+      {!asked && <Button disabled={disabled} onClick={() => { if (work.length) setConfirming(true); else act('apply'); }} variant="primary" size="md">Update now</Button>}
+      {/* One that waits already does this, whether Ri or a person started it. */}
+      {!waiting && <Button disabled={disabled} onClick={() => act('when-idle')} variant="secondary" size="md">Update when idle</Button>}
+      {waiting && !update.automatic && <Button disabled={disabled} onClick={() => act('later')} variant="ghost" size="md">Don&apos;t update yet</Button>}
     </div>}
   </div>;
 }
@@ -213,7 +199,7 @@ export function UpdatesSection() {
   </div>;
   if (data.phase === 'unmanaged') return <p className="text-sm text-muted-foreground">This Ri runs from a source checkout, started by hand. To keep it running and update it safely, run <code>pnpm cli:dev update --from .</code> and then <code>ri start</code>.</p>;
   const disabled = change.working || !!update?.busy || !!status.error;
-  // A release is checked before anything starts, so Not now and Update now still count then.
+  // A release is checked before anything starts, so an answer still counts then.
   const unanswerable = change.working || !!status.error || (!!update?.busy && !['ready', 'waiting'].includes(update.phase));
   const progress = update ? updateProgress(update) : null;
   const fromCheckout = update?.origin.source === 'checkout';
