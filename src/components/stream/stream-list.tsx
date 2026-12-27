@@ -317,7 +317,7 @@ function StreamRow({
                 <RefreshCw size={12} />
               </IconButton>
           )}
-          {isPending && !needsRetry && (
+          {isPending && !reading && !needsRetry && (
             <>
               <TaskActions onPromote={onPromoteTask} onMerge={onMergeTask} />
               <NoteActions onPromote={onPromoteNote} onMerge={onMergeNote} />
