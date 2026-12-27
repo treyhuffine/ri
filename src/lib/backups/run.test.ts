@@ -8,7 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as cloneSupport from '@/lib/service/clone';
 import { readBackupManifest, restoreHomeBackup } from '@/lib/home/backup';
 import { BACKUP_SUMMARY, checkBackup, homeFolderName, listBackups, pruneBackups, refreshListings, runBackup, runCheck } from './run';
 import { backupOverview } from './schedule';
@@ -17,6 +18,7 @@ import {
   defaultPlace,
   readBackupSettings,
   readBackupStatus,
+  recordBackupRun,
   releaseRunning,
   updateBackupSettings,
   type BackupPlace,
@@ -79,6 +81,46 @@ afterEach(() => {
     else process.env[k] = v;
   }
   fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+describe('room to make a backup', () => {
+  const GiB = 1024 ** 3;
+  const statfs = fs.statfsSync;
+  const free = (bytes: number) => {
+    vi.spyOn(fs, 'statfsSync').mockImplementation(((dir: string) => ({ ...statfs(dir), bsize: 1, bavail: bytes })) as typeof fs.statfsSync);
+  };
+  /** The database's size as a full Home's, without writing one. */
+  const bigDatabase = (bytes: number) => {
+    const stat = fs.statSync;
+    vi.spyOn(fs, 'statSync').mockImplementation(((file: string, options?: fs.StatSyncOptions) => {
+      const found = stat(file, options);
+      if (found && String(file) === path.join(root, 'data.db')) found.size = bytes;
+      return found;
+    }) as typeof fs.statSync);
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('is about the size of the last backup where the disk clones, however big the Home is', async () => {
+    seedHome().close();
+    vi.spyOn(cloneSupport, 'clonesInto').mockReturnValue(true);
+    bigDatabase(38 * GiB);
+    updateBackupSettings({ places: [folder(place)], placeChosen: true });
+    recordBackupRun({ startedAt: '2026-12-09T03:30:00Z', finishedAt: '2026-12-09T03:34:00Z', ok: true, by: 'schedule', bytes: 6 * GiB });
+
+    free(8 * GiB);
+    expect((await runBackup({ by: 'person' }))?.error).toContain('it needs about 8.5 GB');
+    free(9 * GiB);
+    expect((await runBackup({ by: 'person' }))?.error).toBeUndefined();
+  });
+
+  it('is the whole Home again where it can\'t', async () => {
+    seedHome().close();
+    vi.spyOn(cloneSupport, 'clonesInto').mockReturnValue(false);
+    bigDatabase(38 * GiB);
+    updateBackupSettings({ places: [folder(place)], placeChosen: true });
+    free(40 * GiB);
+    expect((await runBackup({ by: 'person' }))?.error).toContain('it needs about 58.0 GB');
+  });
 });
 
 describe('runBackup', () => {

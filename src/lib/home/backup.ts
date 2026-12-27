@@ -10,7 +10,7 @@
  * Layout of a backup directory (0700, files 0600):
  *
  *   manifest.json        what was copied, checksums, row counts, what was skipped
- *   data.db              consistent copy through SQLite's online backup API
+ *   data.db              consistent copy, cloned where the disk can (source-db.ts)
  *   attachments/ .archive/ skills/ CLAUDE.md MEMORY.md ...
  *   .config/config.json .config/integrations/ ...
  *
@@ -29,6 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { codecFor, decompressFile, parseRecoveryKey, recoveryKeyId, unlockSecrets } from '@/lib/backups/pack';
+import { cloneOrCopy } from '@/lib/service/clone';
 import { copySourceDatabase } from './source-db';
 
 export const BACKUP_MANIFEST = 'manifest.json';
@@ -160,7 +161,7 @@ function mkdirPrivate(dir: string): void {
 /** Copy one file with 0600 permissions and return its manifest entry. */
 function copyPrivate(src: string, dest: string, rel: string): BackupFileEntry {
   mkdirPrivate(path.dirname(dest));
-  fs.copyFileSync(src, dest);
+  cloneOrCopy(src, dest);
   fs.chmodSync(dest, 0o600);
   const size = fs.statSync(dest).size;
   return { path: toPosix(rel), size, sha256: sha256File(dest) };

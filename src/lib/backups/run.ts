@@ -35,6 +35,7 @@ import {
   type BackupManifest,
 } from '@/lib/home/backup';
 import { withSourceDatabase } from '@/lib/home/source-db';
+import { cloneOrCopy, clonesInto } from '@/lib/service/clone';
 import { CloudError, listRemoteBackups, listRemoteFolders, remoteJoin, removeRemoteBackup, uploadBackup } from './cloud';
 import { BACKUP_NAME, BACKUP_SUMMARY, PARTIAL_NAME, listBackups, thisHomeId, type BackupSummary, type ListedBackup } from './list';
 import { codecFor, compressFile, decompressFile, lockSecrets, recoveryKeyId, unlockSecrets, writeCodec } from './pack';
@@ -45,6 +46,7 @@ import {
   isFolderName,
   keepFor,
   readBackupSettings,
+  readBackupStatus,
   recordBackupCheck,
   recordBackupRun,
   recordListing,
@@ -124,7 +126,7 @@ function moveInto(src: string, dest: string): void {
     fs.renameSync(/* turbopackIgnore: true */ src, dest);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err;
-    fs.copyFileSync(/* turbopackIgnore: true */ src, dest, fs.constants.COPYFILE_FICLONE);
+    fs.copyFileSync(/* turbopackIgnore: true */ src, dest);
     fs.chmodSync(/* turbopackIgnore: true */ dest, 0o600);
     fs.rmSync(/* turbopackIgnore: true */ src, { force: true });
   }
@@ -214,7 +216,7 @@ function copyFolder(src: string, dest: string): void {
     const to = path.join(/* turbopackIgnore: true */ dest, e.name);
     if (e.isDirectory()) copyFolder(from, to);
     else if (e.isFile()) {
-      fs.copyFileSync(/* turbopackIgnore: true */ from, to, fs.constants.COPYFILE_FICLONE);
+      cloneOrCopy(from, to);
       fs.chmodSync(/* turbopackIgnore: true */ to, 0o600);
     }
   }
@@ -260,14 +262,12 @@ async function backupOnce(opts: Required<Pick<RunBackupOptions, 'now' | 'log'>> 
   if (!fs.existsSync(/* turbopackIgnore: true */ dbPath)) throw new BackupError(`There's no Home in ${root} to back up.`);
   const settings = readBackupSettings();
 
-  // Room to stage the full copy and the packed one beside the Home.
-  const dbBytes = fs.statSync(/* turbopackIgnore: true */ dbPath).size;
-  const attachmentBytes = folderBytes(getAttachmentsDir());
-  const stageNeeds = dbBytes * 1.5 + attachmentBytes * 2 + GiB;
   // Inside the Home's own work folder, whatever RI_WORK_DIR says: the
   // secrets sit here in the clear until they're locked, so they never leave
   // the Home's folder.
   const stagingParent = path.join(/* turbopackIgnore: true */ root, '.work', 'backup-staging');
+  fs.mkdirSync(/* turbopackIgnore: true */ stagingParent, { recursive: true, mode: 0o700 });
+  const stageNeeds = stagingBytes(dbPath, stagingParent);
   if (freeBytes(stagingParent) < stageNeeds) {
     throw new BackupError(`Not enough free space on this computer to make a backup: it needs about ${gib(stageNeeds)}. Free up some space, then back up again.`);
   }
@@ -317,6 +317,23 @@ async function backupOnce(opts: Required<Pick<RunBackupOptions, 'now' | 'log'>> 
     fs.rmSync(/* turbopackIgnore: true */ staging, { recursive: true, force: true });
     fs.rmSync(/* turbopackIgnore: true */ packedDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Room to make a backup in: the packed backup, plus the copy it's packed from.
+ * Where the disk clones, that copy costs only what the database's log changes
+ * in it. Elsewhere it's the whole Home again. The packed size is the last
+ * backup's, and a quarter for growth, or half the database before there is one.
+ */
+function stagingBytes(dbPath: string, stagingParent: string): number {
+  const size = (file: string) => fs.statSync(/* turbopackIgnore: true */ file, { throwIfNoEntry: false })?.size ?? 0;
+  const dbBytes = size(dbPath);
+  const attachmentBytes = folderBytes(getAttachmentsDir());
+  const status = readBackupStatus();
+  const last = status.lastAttempt?.bytes ?? status.lastSuccess?.bytes;
+  const packed = last ? last * 1.25 : dbBytes / 2 + attachmentBytes;
+  const copy = clonesInto(dbPath, stagingParent) ? size(`${dbPath}-wal`) * 2 : dbBytes + attachmentBytes;
+  return packed + copy + GiB;
 }
 
 /** "A", "A and B", "A, B and C". */
@@ -375,7 +392,7 @@ function deliverToFolder(packed: PackedBackup, place: Extract<BackupPlace, { kin
   const homeDir = homeDirIn(place, homeFolder, root);
   fs.mkdirSync(/* turbopackIgnore: true */ homeDir, { recursive: true, mode: 0o700 });
   clearStalePartials(homeDir, now);
-  const needs = packed.bytes + GiB / 2;
+  const needs = (clonesInto(packed.dir, homeDir) ? 0 : packed.bytes) + GiB / 2;
   if (freeBytes(homeDir) < needs) {
     throw new BackupError(`Not enough free space in ${folder}: a backup needs about ${gib(needs)}. Free some up, or keep fewer backups.`);
   }
