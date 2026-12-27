@@ -23,7 +23,7 @@ const ONCE_IN_MS = 60 * 60_000;
 export async function pickUpAfterRestart(chatSessionId: string, lastEvent: ChatEventRecord, { endedByUpdate = false, now = Date.now() } = {}): Promise<boolean> {
   const chat = getChatSessionWithExecution(chatSessionId);
   if (!chat) return false;
-  // A review of a result runs again by its own rules (`recoverWorkResultOperations`).
+  // Ri started this review, and its result already says it was interrupted (`recoverWorkResultOperations`).
   if (chat.surfaceKind === 'result_review') return false;
   // In Persistent there's no goal to resume, only the turn `/goal` started.
   const content = goalActive(chat.goal) ? RESUME_GOAL_MESSAGE : endedByUpdate ? CONTINUE_AFTER_UPDATE_MESSAGE : chat.effortBeforeGoal ? CONTINUE_MESSAGE : null;
@@ -41,7 +41,8 @@ export async function pickUpAfterRestart(chatSessionId: string, lastEvent: ChatE
     content,
     attachments: [],
     senderSessionId: null,
-    actor: { source: 'human', sessionId: null, apiKeyId: null },
+    // Not a person stepping in, which a chat waiting on this one would be told.
+    actor: { source: 'system' },
     connectedContext: null,
     afterRestart: true,
     isExistingRetry: false,

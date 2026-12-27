@@ -15,7 +15,7 @@ import os from 'node:os';
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import { assertPersonalCapability, registerHomeKindReader } from '@/lib/home/authority';
 import { getDb, getRawDb, isDatabaseOpen } from '@/lib/db';
-import { agentMessageAdmission, settleCoordinationForDeletedChat } from './coordination-queries';
+import { agentMessageAdmission, agentRequestForRun, settleCoordinationForDeletedChat } from './coordination-queries';
 import { processState } from '@/lib/process-state';
 export { getModelFavorites, setModelFavorite } from './model-favorites';
 import { defaultPersonalArea, recordReferenceAreaChoice, referenceAreaChoice } from './private-area-defaults';
@@ -13076,6 +13076,9 @@ export const HELD_BY_MOVE = 'held_by_move';
 /** An unaccepted coordination input keeps its reservation while it waits or retries. */
 export const WAITING_FOR_COORDINATION = 'coordination_wait';
 
+/** An update someone asked for ended this run's turn, and its chat is about to carry on (docs/always-on-spec.md 6.3). */
+export const ENDED_BY_UPDATE = 'ended_by_update';
+
 export function markRunWaitingForCoordination(id: string): RunRecord | null {
   return (
     getDb()
@@ -13200,10 +13203,13 @@ export function markRunCancelled(id: string, reason: string | null = null): RunR
  * Unaccepted coordination reservations are also durable. Their scheduler
  * retries the saved input with the same run. Once started, local work is
  * interrupted on restart rather than replayed.
+ *
+ * `carryingOn` names the chats an update ended, which the startup sweep is
+ * about to carry on. Their runs wait for that instead of failing, since
+ * whoever asked for the work would hear it failed while the chat finishes it.
  */
-export function reapStaleRunningRuns(): number {
+export function reapStaleRunningRuns(carryingOn: ReadonlySet<string> = new Set()): number {
   const db = getDb();
-  const now = new Date().toISOString();
   const active = db
     .select({ id: runs.id, chatSessionId: runs.chatSessionId, status: runs.status, statusReason: runs.statusReason })
     .from(runs)
@@ -13211,21 +13217,53 @@ export function reapStaleRunningRuns(): number {
     .all();
   const ghosts = active
     .filter((r) => !(r.status === 'queued' && (r.statusReason === HELD_BY_MOVE || r.statusReason === WAITING_FOR_COORDINATION)))
-    .filter((r) => !r.chatSessionId || getChatDeviceId(r.chatSessionId) === null || !hasSendForRun(r.id))
-    .map((r) => r.id);
-  if (ghosts.length === 0) return 0;
-  const result = db
+    .filter((r) => !r.chatSessionId || getChatDeviceId(r.chatSessionId) === null || !hasSendForRun(r.id));
+  const [kept, gone] = [true, false].map((keep) =>
+    ghosts.filter((r) => (!!r.chatSessionId && carryingOn.has(r.chatSessionId)) === keep).map((r) => r.id));
+  if (kept.length) db.update(runs).set({ status: 'queued', statusReason: ENDED_BY_UPDATE }).where(inArray(runs.id, kept)).run();
+  return failInterruptedRuns(gone);
+}
+
+function failInterruptedRuns(ids: string[]): number {
+  if (ids.length === 0) return 0;
+  return getDb()
     .update(runs)
     .set({
       status: 'failed',
+      statusReason: null,
       errorCode: 'process_restart',
       errorMessage: 'Process restarted while this run was active.',
-      completedAt: now,
+      completedAt: new Date().toISOString(),
     })
-    .where(and(inArray(runs.id, ghosts), inArray(runs.status, ['queued', 'running'])))
-    .returning()
+    .where(and(inArray(runs.id, ids), inArray(runs.status, ['queued', 'running'])))
+    .run().changes;
+}
+
+function runsEndedByUpdate(chatSessionId: string): RunRecord[] {
+  return getDb()
+    .select()
+    .from(runs)
+    .where(and(eq(runs.status, 'queued'), eq(runs.statusReason, ENDED_BY_UPDATE), eq(runs.chatSessionId, chatSessionId)))
+    .orderBy(runs.createdAt, runs.id)
     .all();
-  return result.length;
+}
+
+/**
+ * The run the chat's next turn finishes, when an update ended the turn before.
+ * One turn finishes one run, so it's the one somebody waits on: another chat's
+ * request, then a schedule's, then the newest. Messages sent into the same turn
+ * had runs of their own, and those end here.
+ */
+export function takeRunEndedByUpdate(chatSessionId: string): RunRecord | null {
+  const left = runsEndedByUpdate(chatSessionId);
+  const run = left.find((r) => agentRequestForRun(r.id)) ?? left.find((r) => r.triggerId) ?? left.at(-1) ?? null;
+  failInterruptedRuns(left.filter((r) => r !== run).map((r) => r.id));
+  return run;
+}
+
+/** Nothing carries the chat on after all, so its work failed, as it does after a crash. */
+export function failRunsEndedByUpdate(chatSessionId: string): void {
+  failInterruptedRuns(runsEndedByUpdate(chatSessionId).map((r) => r.id));
 }
 
 /** The execution-level mutex check — one row max in `running`. */

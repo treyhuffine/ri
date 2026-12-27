@@ -76,10 +76,10 @@ export function gettingReady(update: Pick<UpdateRecord, 'phase' | 'reason'>) {
 
 /** The update as it will be once the Home takes this in, so the screen changes on
  * the click. The Home's own answer replaces it, and a refusal puts it back. */
-export function answeredUpdate<T extends UpdateRecord & { busy: boolean }>(update: T, { action }: Pick<UpdateAction, 'action'>, now = Date.now()): T {
+export function answeredUpdate<T extends UpdateRecord & { busy: boolean; policy?: { auto: boolean } | null }>(update: T, { action }: Pick<UpdateAction, 'action'>, now = Date.now()): T {
   if (action === 'later') {
     if (update.phase !== 'waiting') return update;
-    return update.automatic ? { ...update, heldUntil: new Date(now + updateTiming().holdMs).toISOString() }
+    return update.automatic || (update.policy?.auto && !update.local) ? { ...update, automatic: true, now: undefined, heldUntil: new Date(now + updateTiming().holdMs).toISOString() }
       : { ...update, phase: 'ready', approved: false, reason: undefined };
   }
   if (action === 'apply' || action === 'apply-now') {

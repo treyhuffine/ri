@@ -8,8 +8,9 @@ export function executionRecoveryProblem() { return recovery.get(getDbPath()) ??
 
 /** Optional cleanup never prevents the Home serving content. Known surviving
  * process records quarantine their chats. Unreadable or otherwise unsafe
- * recovery disables AI until a successful startup retry. */
-export async function startHomeExecutionRuntime() {
+ * recovery disables AI until a successful startup retry. `carryingOn` is the
+ * chats an update ended, whose work the caller's startup sweep takes up again. */
+export async function startHomeExecutionRuntime({ carryingOn }: { carryingOn?: ReadonlySet<string> } = {}) {
   const root = getDbPath();
   recovery.delete(root);
   async function step(name: string, action: () => unknown | Promise<unknown>, requiredForAi = false) {
@@ -31,7 +32,7 @@ export async function startHomeExecutionRuntime() {
   await step('installing harness exit cleanup', async () => (await import('@/lib/runner/harness-processes')).installHarnessExitHook(), true);
   await step('recovering result operations', async () => (await import('@/lib/work-results/runtime')).recoverWorkResultOperations(), true);
   await step('reconciling result capabilities', async () => (await import('@/lib/work-results/runtime')).reconcileWorkResultCapabilities(), true);
-  await step('settling interrupted runs', async () => (await import('@/lib/db/queries')).reapStaleRunningRuns());
+  await step('settling interrupted runs', async () => (await import('@/lib/db/queries')).reapStaleRunningRuns(carryingOn));
   await step('resetting setup scripts', async () => (await import('@/lib/db/queries')).resetOrphanedSetupScripts());
   void step('stopping leftover previews', async () => (await import('@/lib/preview/pid-store')).sweepOrphans());
   await step('registering preview providers', async () => { await import('@/lib/preview/providers'); });

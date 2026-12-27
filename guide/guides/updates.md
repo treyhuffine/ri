@@ -11,12 +11,14 @@ Ri checks for new releases shortly after it starts, then every 15 to 20 minutes.
 
 When a new version is ready, Ri downloads it in the background and checks it. A card at the bottom right shows the version and release notes. **What's new** opens the full notes in Settings. Then you have two choices:
 
-- **Update when idle** puts the card away. Ri updates by itself at the next quiet moment, and never ends a chat to do it.
+- **Update when idle** puts the card away. Ri updates by itself at the next quiet moment, and never ends a chat to do it. If a newer version comes out before then, you get that one.
 - **Update now** starts right away. If work is running, the card first says what the update would end, such as 2 chats and 3 background tasks. **End them and update** goes ahead, and **Cancel** goes back.
 
 You don't have to choose. If you leave the card alone, Ri updates when things are quiet. The card comes back if an update you asked for fails, and says why.
 
-In your own Ri, chats that were working when you chose **End them and update** pick up where they left off once Ri is back. Each one gets a message from Ri, so you can see it happened. Commands an agent left running, like a dev server or a test run, end with the update, and so do terminals. In a team, ended chats wait for the next message.
+Changed your mind after **Update when idle**? Select **Don't update yet** in **Settings**. With automatic updates on, Ri asks again after an hour. With them off, it waits until you choose.
+
+In your own Ri, chats that were working when you chose **End them and update** pick up where they left off once Ri is back. Each one gets a message from Ri, so you can see it happened. If another agent, a schedule or a Slack thread asked for the work, the result still goes back there. Commands an agent left running, like a dev server or a test run, end with the update, and so do terminals. In a team, ended chats wait for the next message.
 
 Ri switches over after one minute of inactivity, once running work has finished. There is no countdown. Using Ri starts that quiet minute over. It updates on its own at most once every 12 hours.
 

@@ -31,6 +31,7 @@ import { turnUnderWay } from './live-state';
 import {
   chatPlacement,
   agentDeliveryForEvent,
+  failRunsEndedByUpdate,
   getChatSession,
   listRecentChatEvents,
   workResultOperationForMessage,
@@ -114,6 +115,7 @@ export const SEND_REFUSED_SUBTYPE = 'send_refused';
 /** Say in the chat that a message wasn't sent, and why. */
 export function recordSendRefused(sessionId: string, messageId: string, reason: string) {
   recordChatSendRefusal(sessionId, messageId, reason);
+  failRunsEndedByUpdate(sessionId);
   // A goal that never started has no turn to end, which is what puts the
   // chat's own level back (docs/goals.md).
   if (parseGoalCommand(getChatEventById(messageId)?.content ?? '')?.kind === 'set' && !turnUnderWay(sessionId)

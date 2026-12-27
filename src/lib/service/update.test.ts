@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRuntimeManifest, stageRuntime, installedRuntime, getRuntimeInstallDir } from './runtime';
+import { createRuntimeManifest, stageRuntime, installedRuntime, getRuntimeInstallDir, verifyRuntime } from './runtime';
 import { readMaintenance, acquireDatabaseAccess, beginActivity } from './maintenance';
 import { createCheckpoint } from './checkpoint';
 import { UpdateCoordinator, type UpdateBackend, type UpdateRecord } from './update';
@@ -358,6 +358,42 @@ describe('what a check of the feed leaves alone', () => {
   });
 });
 
+describe('a newer release while one waits', () => {
+  const next = 'f'.repeat(64);
+  const newer = () => ({ ...release, runtime: { ...release.runtime, id: next }, version: '0.3.0' }) as Release;
+  beforeEach(() => { mocked.check.mockResolvedValue(newer()); backend.download = vi.fn(async () => {}); });
+
+  it('takes its place in Update when idle, and is fetched without asking again', async () => {
+    const waitingSince = '2026-12-26T09:00:00.000Z';
+    const window = { hour: 3, durationHours: 2, timeZone: 'UTC' };
+    save({ phase: 'waiting', approved: true, automatic: false, now: false, reason: 'a quiet moment', waitingSince, window });
+    const updater = coordinator();
+    await updater.check(true);
+    expect(backend.download).toHaveBeenCalledOnce();
+    expect(updater.status()).toMatchObject({ phase: 'waiting', release: { version: '0.3.0' }, approved: true, automatic: false, now: false, reason: 'a quiet moment', waitingSince, window });
+  });
+
+  it('says so when it cannot be fetched, rather than dropping what they asked for quietly', async () => {
+    save({ phase: 'waiting', approved: true, automatic: false, now: false });
+    backend.download = vi.fn(async () => { throw new Error('offline'); });
+    const updater = coordinator();
+    await expect(updater.check(true)).rejects.toThrow('offline');
+    expect(updater.status()).toMatchObject({ phase: 'failed', approved: false, error: 'offline', release: { version: '0.3.0' } });
+  });
+
+  it.each([
+    ['Update now, which was about the one on screen', { automatic: false, now: true }],
+    ['the rule, which takes it on by itself after the download', { automatic: true }],
+    ['Update when idle, when the newer one already failed here', { automatic: false, now: false, rejected: next }],
+  ])('asks again after %s', async (_, record) => {
+    save({ phase: 'waiting', approved: true, ...record });
+    const updater = coordinator();
+    await updater.check(true);
+    expect(backend.download).not.toHaveBeenCalled();
+    expect(updater.status()).toMatchObject({ phase: 'available', approved: false, release: { version: '0.3.0' } });
+  });
+});
+
 describe('a check that fails', () => {
   it('stops showing once the next one works', async () => {
     save({ phase: 'committed', committedAt: new Date().toISOString() });
@@ -394,6 +430,29 @@ describe('Update now before the release has downloaded', () => {
     finish();
     await vi.waitFor(() => expect(updater.status().phase).toBe('waiting'));
     expect(updater.status()).toMatchObject({ approved: true });
+  });
+  it('goes on as soon as it has it, without reading every file the download just checked', async () => {
+    save({ phase: 'available' });
+    const installed = path.join(root, 'installed/releases', candidate);
+    fs.renameSync(installed, `${installed}-kept`);
+    backend.download = vi.fn(async () => { fs.renameSync(`${installed}-kept`, installed); });
+    backend.verify = vi.fn(async (resources: string) => verifyRuntime(resources));
+    const updater = coordinator();
+    updater.approve();
+    await updater.fetched;
+    await updater.tick();
+    expect(updater.status().phase).toBe('committed');
+    expect(backend.verify).not.toHaveBeenCalled();
+  });
+  it('reads them all when another Home on this computer fetched it', async () => {
+    save({ phase: 'available' });
+    backend.verify = vi.fn(async (resources: string) => verifyRuntime(resources));
+    const updater = coordinator();
+    updater.approve();
+    await updater.fetched;
+    await updater.tick();
+    expect(updater.status().phase).toBe('committed');
+    expect(backend.verify).toHaveBeenCalledOnce();
   });
   it('gives up the approval if the release can\'t even be looked up', async () => {
     save({ phase: 'failed', error: 'offline' });

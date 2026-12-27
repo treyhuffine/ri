@@ -159,6 +159,7 @@ async function start() {
     void (async () => {
       if (process.platform === 'win32') {
         (await import('@/lib/terminal/pty-manager')).killAllTerminals();
+        (await import('@/lib/runner/sink')).leaveTurnsToNextServer();
         await (await import('@/lib/runner/local-runner')).closeAllSessions();
       }
       await globalThis.__riTRPCWebSocket?.close();

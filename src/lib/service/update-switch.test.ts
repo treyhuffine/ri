@@ -849,6 +849,24 @@ describe('the automatic update rule (section 7.2)', () => {
     expect(installedRuntime(directory)!.id).toBe(prior);
   });
 
+  it("holds off on Don't update yet, though automatic updates would have taken it on again", async () => {
+    mocked.check.mockResolvedValue({ version: '0.2.0', runtime: { id: candidate } });
+    fs.writeFileSync(path.join(directory, 'update.json'), JSON.stringify({ format: 1, phase: 'ready', release: { version: '0.2.0', runtime: { id: candidate } }, changedAt: new Date(now).toISOString() }));
+    const updater = coordinator();
+    updater.approve(undefined, false, false);
+    expect(updater.later()).toMatchObject({ phase: 'waiting', automatic: true, reason: 'you asked to update later' });
+    // What the next check of the feed does.
+    updater.approveAutomatically();
+    advance(59 * MINUTE);
+    await updater.tick();
+    expect(backend.stop).not.toHaveBeenCalled();
+    // With them off, nothing happens until they ask again.
+    writeOrigin({ auto: false });
+    updater.approve(undefined, false, false);
+    expect(updater.later()).toMatchObject({ phase: 'ready', approved: false });
+    expect(updater.status().heldUntil).toBeUndefined();
+  });
+
   it('keeps the maintenance window through Update when idle, until it is removed', async () => {
     const outside = { hour: (new Date(now).getUTCHours() + 6) % 24, durationHours: 1, timeZone: 'UTC' };
     const updater = coordinator();

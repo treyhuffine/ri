@@ -32,7 +32,7 @@ export function updateRights(request: Pick<Request, 'headers'>): UpdateRights {
 }
 
 /**
- * What service status a caller sees. The local recovery window can show redacted
+ * What service status a caller sees. The computer's own recovery window can show redacted
  * Next.js startup diagnostics, so anyone else gets the state without local error
  * excerpts, including errors the updater kept after a release failed to boot. A
  * team's members get the update state and nothing about the computer hosting it.
@@ -43,7 +43,7 @@ export function visibleServiceStatus(status: ServiceStatus | null, rights: Updat
   if (isTeamAuthority()) return { phase: status.phase, version: status.version, ...(update ? { update } : {}) } as ServiceStatus;
   return { ...status, ...(status.error ? { error: GENERIC_ERROR } : {}), ...(update ? { update } : {}) };
 }
-const GENERIC_ERROR = 'Service needs attention. Check this device’s local recovery window.';
+const GENERIC_ERROR = 'Something went wrong. Open Ri on the computer it runs on to see what.';
 
 /** The update alone, as `visibleServiceStatus` shows it: what an answer to one returns. */
 export function visibleUpdate<T extends NonNullable<ServiceStatus['update']>>(update: T, rights: UpdateRights): T {

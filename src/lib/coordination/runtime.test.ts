@@ -5,6 +5,7 @@ import { getProvider, type AgentSession } from '@agentex/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { installFakeHarness, type FakeHarness } from '@/test/fixtures/fake-harness';
+import { restartRi } from '@/test/fixtures/restart';
 import { operationResponse, type OperationContext } from '@/lib/server/operation';
 import { verifySessionCredential } from '@/lib/actions/session-credential';
 import * as q from '@/lib/db/queries';
@@ -544,3 +545,39 @@ it('refuses a send whose scratchpad copy came from an out-of-date load, saving n
   expect(q.getChatEventById('stale-copy-0001')).toBeFalsy();
   expect(q.sharedScratchpadFor('stale-copy-0001')).toBeUndefined();
 }, 20_000);
+
+it.each([
+  { update: true, status: 'completed', kind: 'answer', told: 'The palette passes review.' },
+  { update: false, status: 'failed', kind: 'failed', told: 'Process restarted while this run was active.' },
+])('an assignment cut off by Ri going down is $status (someone pressed Update now: $update), and the chat that asked hears it once', async ({ update, status, kind, told }) => {
+  const { workspace, runAction } = await setupRuntime();
+  const source = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const target = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const heard: string[] = [];
+  let turns = 0;
+  harness!.onTurn(async turn => {
+    if (verifySessionCredential(turn.session.ctx.env?.RI_SESSION_CREDENTIAL, home!.token) === source.id) { heard.push(turn.message); await turn.say('Noted.'); return; }
+    if (++turns === 1) {
+      await turn.say('Looking at the palette.');
+      await new Promise<void>(resolve => { turn.signal.addEventListener('abort', () => resolve()); });
+      return;
+    }
+    expect(turn.message).toContain('Continue where you left off.');
+    await turn.say('The palette passes review.');
+  });
+  const { drainAgentCoordination, recoverAgentCoordination } = await import('./service');
+  await runAction('message_agent', { target: `session:${target.id}`, request_id: 'palette', content: 'Review the palette.', response: 'required' }, { remote: true, actor: { source: 'ai', sessionId: source.id } });
+  await drainAgentCoordination();
+  await vi.waitFor(() => expect(q.listRecentChatEvents(target.id, 5).some(event => event.content === 'Looking at the palette.')).toBe(true));
+
+  await restartRi(harness!, { update });
+  recoverAgentCoordination();
+  await vi.waitFor(async () => { await drainAgentCoordination(); expect(q.listAgentRequests(source.id)[0].status).toBe(status); }, { timeout: 10_000 });
+  await vi.waitFor(async () => { await drainAgentCoordination(); expect(heard).toHaveLength(1); }, { timeout: 10_000 });
+  expect(heard[0]).toContain(told);
+  expect(heard[0]).not.toContain('Human direction');
+  const [request] = q.listAgentRequests(source.id);
+  expect(q.listAgentDeliveries(request.id).filter(row => row.kind !== 'request').map(row => row.kind)).toEqual([kind]);
+  expect(q.getRun(request.runId!)?.status).toBe(status);
+  expect(turns).toBe(update ? 2 : 1);
+}, 30_000);

@@ -8,6 +8,7 @@ import { SESSION_CREDENTIAL_ENV, SESSION_CREDENTIAL_HEADER, sessionCredential } 
 import { assertPersonalCapability, isTeamAuthority } from '@/lib/home/authority';
 import { processState } from '@/lib/process-state';
 import { perfScope } from '@/lib/perf/recorder';
+import { isRunning } from '@/lib/executor/live-state';
 import { inputIsPreparing } from './input-reservations';
 import { retryableCoordinationDispatch } from './retry';
 import { addressOf } from './address';
@@ -431,7 +432,8 @@ export function recoverAgentCoordination(): void {
       }
       const run = q.getRun(request.runId);
       const placement = request.targetSessionId ? q.chatPlacement(request.targetSessionId) : null;
-      if (run?.status === 'running' && placement?.isHome !== false) {
+      // A chat an update ended may be back at work on it already.
+      if (run?.status === 'running' && placement?.isHome !== false && !isRunning(request.targetSessionId!)) {
         q.finishAgentRequest(request.id, 'failed', 'Ri restarted while this work was running. Its execution is interrupted and was not repeated. Inspect the responding chat before continuing.');
       }
     }

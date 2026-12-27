@@ -56,7 +56,7 @@ describe('what a caller sees of the service', () => {
     expect(visibleServiceStatus(status, { manage: true, use: true })).toBe(status);
   });
   it('keeps local errors from a paired device', () => {
-    expect(visibleServiceStatus(status, { manage: false, use: true })).toMatchObject({ repo: '/Users/owner/release', error: expect.stringContaining('local recovery window'), update: { error: expect.stringContaining('local recovery window') } });
+    expect(visibleServiceStatus(status, { manage: false, use: true })).toMatchObject({ repo: '/Users/owner/release', error: expect.stringContaining('Open Ri on the computer it runs on'), update: { error: expect.stringContaining('Open Ri on the computer it runs on') } });
   });
   it('gives a team\'s people the update state and nothing about the computer', () => {
     mocks.team.mockReturnValue(true);

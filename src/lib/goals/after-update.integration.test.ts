@@ -6,6 +6,7 @@ import { uuidv7 } from 'uuidv7';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { FAKE_MODEL_ID, installFakeHarness, type FakeHarness, type FakeTurn } from '@/test/fixtures/fake-harness';
+import { restartRi } from '@/test/fixtures/restart';
 import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { CONTINUE_AFTER_UPDATE_MESSAGE } from '@/lib/sessions/queue-view';
 import { runnerState } from '@/lib/runner/live-state';
@@ -16,7 +17,6 @@ const { operationContext } = await import('@/lib/server/operation');
 const { POST } = await import('@/lib/server/operations/sessions/[id]/messages');
 const { closeAllSessions } = await import('@/lib/runner/local-runner');
 const { workingChats } = await import('@/lib/sessions/working-chats');
-const { saveEndedChats } = await import('@/lib/service/ended-chats');
 
 let home: TestHome;
 let fake: FakeHarness;
@@ -61,16 +61,7 @@ function work(first: (turn: FakeTurn) => Promise<unknown>) {
     await untilStopped(turn);
   });
 }
-/** Ri goes down and comes back. An update someone asked for now notes the chats at work first. */
-async function restart({ update }: { update: boolean }) {
-  if (update) saveEndedChats(workingChats());
-  for (const session of fake.sessions) session.emit = async () => {};
-  await closeAllSessions();
-  await quiet();
-  executor._resetExecutorState();
-  const { reconcileAllSessions } = await import('@/lib/executor/reconcile');
-  return reconcileAllSessions({ markInterrupted: true });
-}
+const restart = (options: { update: boolean }) => restartRi(fake, options);
 
 it('carries on a chat an update ended, and the chat says Ri sent the message', async () => {
   work((turn) => turn.say('The beds are planned.'));
@@ -139,4 +130,36 @@ it('leaves one that already said it needs the person', async () => {
   runnerState.backgroundTaskFacts.set(chatId, new Map([['task-1', { taskType: 'local_agent' }]]) as never);
   q.updateChatSession(chatId, { turnStatus: { line: 'Pick a bed', needsYou: true } as never });
   expect(workingChats()).toEqual([]);
+});
+
+const runs = () => q.listRuns().map(({ status, errorCode, statusReason }) => ({ status, errorCode, statusReason }));
+it('finishes the run the update ended, rather than failing it and starting another', async () => {
+  work((turn) => turn.say('The beds are planned.'));
+  await send('Plan the garden');
+  await vi.waitFor(() => expect(events()[0]).toMatchObject({ source: 'agent' }));
+  await restart({ update: true });
+  await vi.waitFor(() => expect(events().some((event) => event.content === 'Done.')).toBe(true), { timeout: 5_000 });
+  await quiet();
+  expect(runs()).toEqual([{ status: 'completed', errorCode: null, statusReason: null }]);
+});
+
+it('fails the run of a chat the update ended that cannot carry on, as a crash does', async () => {
+  work((turn) => turn.say('The beds are planned.'));
+  await send('Plan the garden');
+  await vi.waitFor(() => expect(events()[0]).toMatchObject({ source: 'agent' }));
+  // A usage limit keeps its own Continue.
+  q.updateChatSession(chatId, { limitState: { at: new Date(Date.now() + 1000).toISOString() } as never });
+  expect(await restart({ update: true })).toMatchObject({ pickedUp: 0 });
+  expect(runs()).toEqual([{ status: 'failed', errorCode: 'process_restart', statusReason: null }]);
+});
+
+it("finishes that run with the person's own message, when that is what goes again", async () => {
+  work((turn) => turn.say('The beds are planned.'));
+  await send('Plan the garden');
+  await vi.waitFor(() => expect(events()[0]).toMatchObject({ source: 'agent' }));
+  q.insertChatEvent({ sessionId: chatId, role: 'user', source: 'user', content: 'Start with the roses' });
+  expect(await restart({ update: true })).toMatchObject({ redispatched: 1 });
+  await vi.waitFor(() => expect(events().some((event) => event.content === 'Done.')).toBe(true), { timeout: 5_000 });
+  await quiet();
+  expect(runs()).toEqual([{ status: 'completed', errorCode: null, statusReason: null }]);
 });

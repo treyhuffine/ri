@@ -397,7 +397,7 @@ const control = http.createServer(async (request, response) => {
           void promise.catch(error => console.error('[update]', error instanceof Error ? error.message : 'Failed'));
         } else if (body.action === 'apply' || body.action === 'when-idle' || body.action === 'apply-now') {
           updater.approve(body.window, body.action === 'apply-now', body.action !== 'when-idle');
-          setImmediate(() => void updateTick());
+          void updater.fetched.then(() => setImmediate(() => void updateTick()));
         } else if (body.action === 'later') updater.later();
         else if (body.action === 'offer') return updater.offer(body.release!, body.local).then(update => reply({ update }));
         else if (body.action === 'rollback') {

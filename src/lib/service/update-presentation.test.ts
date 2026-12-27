@@ -99,6 +99,8 @@ it('shows an answer before the Home has taken it in', () => {
   expect(updateStatusText(answeredUpdate({ ...waiting, phase: 'available' }, { action: 'when-idle' }, now))).toBe('Getting the update…');
   // One a person asked for goes back to asking them, rather than waiting an hour.
   expect(answeredUpdate({ ...waiting, automatic: false }, { action: 'later' }, now)).toMatchObject({ phase: 'ready', approved: false });
+  // With automatic updates on, Ri asks by itself after the hold.
+  expect(answeredUpdate({ ...waiting, automatic: false, policy: { auto: true } }, { action: 'later' }, now)).toMatchObject({ phase: 'waiting', automatic: true, heldUntil: held.heldUntil });
   // Update now fetches a release it doesn't have yet.
   expect(updateStatusText(answeredUpdate({ ...waiting, phase: 'available' }, { action: 'apply' }, now))).toBe('Getting the update…');
   expect(updateStatusText(answeredUpdate({ ...waiting, phase: 'idle' }, { action: 'check' }, now))).toBe('Checking for updates…');

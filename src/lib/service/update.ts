@@ -141,6 +141,8 @@ export class UpdateCoordinator {
   private drainAfter = 0;
   /** The quiet stretch starts no earlier than this: the wait began, or work was seen. */
   private quietFrom = Date.now();
+  /** Settles when the download an answer started is over, so the update goes on from there without waiting for a tick. */
+  fetched = Promise.resolve();
   /** Counts the answers people give, so a step under way sees one arrive and starts over with it. */
   private answers = 0;
   private record: UpdateRecord;
@@ -199,12 +201,14 @@ export class UpdateCoordinator {
     finally { this.busy = false; }
   }
   async check(background = false) {
-    return this.exclusive(async () => {
+    await this.exclusive(async () => {
       if (transient.has(this.record.phase) || this.record.phase === 'recovery-required') throw new Error('Resolve the current update before checking another release');
       // A release built from a checkout waits for its switch. The feed doesn't replace it.
       if (this.record.local && ['ready', 'waiting'].includes(this.record.phase)) return this.status();
       return this.considerRelease(await checkRelease());
     }, background);
+    // Already asked for, so nothing else is going to fetch it.
+    return this.record.approved && this.record.phase === 'available' ? this.download() : this.status();
   }
   /** A connected computer asks for its Home's version rather than the newest. */
   async checkVersion(version: string) {
@@ -229,10 +233,15 @@ export class UpdateCoordinator {
       if (!['idle', 'committed'].includes(this.record.phase)) this.save({ release, phase: 'idle', local: undefined, approved: false, force: false, bytes: 0, error: undefined, reason: undefined, ...NOT_WAITING });
       return settled();
     }
-    this.save({ release, phase: 'available', local: undefined, approved: false, force: false, bytes: 0, error: undefined,
+    const rejected = release.runtime.id === this.record.rejected;
+    // Update when idle asked for a quiet moment, so it holds for a newer release
+    // too. Update now was about the one on screen, so that's asked again.
+    const { approved, automatic, now, waitingSince } = this.record;
+    const whenIdle = !!approved && !automatic && !now && !rejected;
+    this.save({ release, phase: 'available', local: undefined, approved: whenIdle, force: false, bytes: 0, error: undefined,
       // Rolled back from this one: the reason it isn't moving stays on show.
-      reason: release.runtime.id === this.record.rejected ? this.record.reason : undefined,
-      committedAt: undefined, checkpoint: undefined, priorId: undefined, ...NOT_WAITING });
+      reason: rejected ? this.record.reason : whenIdle ? QUIET_REASON : undefined,
+      committedAt: undefined, checkpoint: undefined, priorId: undefined, ...NOT_WAITING, ...(whenIdle ? { automatic: false, now: false, waitingSince } : {}) });
     return this.status();
   }
   private isOlder(release: Release, repo: string) {
@@ -254,6 +263,8 @@ export class UpdateCoordinator {
         this.save({ phase: 'downloading', bytes: 0, error: undefined });
         let lastProgress = 0;
         await (this.backend.download ?? downloadRelease)(release, bytes => { if (Date.now() - lastProgress > 1000 || bytes === release.runtime.size) { lastProgress = Date.now(); this.save({ bytes }); } });
+        // The download checked every file, so Update now doesn't read them all again.
+        this.verified = release.runtime.id;
         this.save({ phase: this.afterDownload(), bytes: release.runtime.size });
       } catch (error) { this.save({ phase: 'failed', approved: false, force: false, error: message(error), ...NOT_WAITING }); throw error; }
       return this.status();
@@ -296,7 +307,7 @@ export class UpdateCoordinator {
     const waiting = { approved: true, window: window === undefined ? this.record.window : window ?? undefined, now, force, reason: now ? GETTING_READY : QUIET_REASON, error: undefined, automatic: false, heldUntil: undefined, waitingSince: this.record.waitingSince ?? new Date().toISOString() };
     if (fetchFirst) {
       this.save(waiting);
-      void this.download().catch(error => console.warn('[update] Download failed:', message(error)));
+      this.fetched = this.download().then(() => {}, error => console.warn('[update] Download failed:', message(error)));
       return this.status();
     }
     this.save({ ...waiting, phase: 'waiting' });
@@ -317,13 +328,15 @@ export class UpdateCoordinator {
     if (transient.has(this.record.phase)) throw new Error('The update has already started');
     if (this.busy && !['ready', 'waiting'].includes(this.record.phase)) throw new Error('Ri is busy getting the update. Try again in a moment');
   }
-  /** Not now. The rule asks again after the hold. A wait a person approved goes
-   * back to ready, since they can ask again themselves. */
+  /** Don't update yet. With automatic updates on, the rule asks again after the
+   * hold. Otherwise the update goes back to ready, for them to ask again. */
   later() {
     this.assertAnswerable();
     if (this.record.phase !== 'waiting') return this.status();
     this.answers++;
-    if (this.record.automatic) this.save({ heldUntil: new Date(Date.now() + updateTiming().holdMs).toISOString(), reason: 'you asked to update later' });
+    const { automatic, local, rejected, release } = this.record;
+    if (automatic || (this.backend.quiet && readOrigin().auto && !local && rejected !== release?.runtime.id)) this.save({ automatic: true, now: undefined, force: false,
+      heldUntil: new Date(Date.now() + updateTiming().holdMs).toISOString(), reason: 'you asked to update later' });
     else this.save({ approved: false, force: false, phase: 'ready', window: undefined, reason: undefined, ...NOT_WAITING });
     return this.status();
   }
