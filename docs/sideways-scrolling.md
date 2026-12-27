@@ -25,7 +25,6 @@ One layer at a time, from the outside in:
 
 | Layer | What it does | Where |
 |---|---|---|
-| Every page | A word too long for its line wraps (`overflow-wrap: break-word`) | `body` in `globals.css` |
 | What scrolls a chat or a body | Goes down only | `scrolls-down`, a utility in `globals.css` |
 | What people and agents write | Wraps at any letter if it must, so it fits any row (`overflow-wrap: anywhere`) | The chat column (`execution-chat-column.tsx`, `harness-chat.tsx`), `Conversation`, and `.chat-markdown` and `.rich-editor-body` in `globals.css` |
 | What can't wrap | Scrolls inside itself: code, tables, formulas | `globals.css`, and Streamdown for code and tables |
@@ -51,7 +50,8 @@ for anything it cuts.
 - What the row is for, such as its pull request or its result, stays at full
   size and always shows.
 - `Button` doesn't shrink by itself. One with a name in it needs
-  `min-w-0 shrink`, and a `truncate` span inside.
+  `min-w-0 shrink`, and a `truncate` span inside. A web address wraps instead,
+  since the end of it says whose site it is.
 - `truncate` does nothing on a flex or grid box. Put it on a `span` inside.
 - Don't reach for `overflow-hidden` to stop a row sticking out. It cuts the words
   off without saying so, and the tests reject it.

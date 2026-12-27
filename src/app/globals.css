@@ -243,8 +243,6 @@ html[data-ri-desktop='darwin'] [data-slot='sheet-content']:is([data-side='left']
   }
   body {
     @apply bg-background text-foreground;
-    /* A path or a web address wraps before it runs past its box. */
-    overflow-wrap: break-word;
   }
   button,
   [role="button"] {
