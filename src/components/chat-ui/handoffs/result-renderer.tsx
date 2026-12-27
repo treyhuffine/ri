@@ -64,7 +64,7 @@ function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResu
   const reviewStatus = primary && !exact ? <HandoffReviewStatus result={result} reviews={aiReviews} canAsk={actionable} /> : null;
 
   return (
-    <Card as="article" padding="none" surface={exact ? 'plain' : 'raised'} className="@container" aria-label={reportTargetId ? 'AI review' : 'Handoff'} data-handoff="card">
+    <Card as="article" padding="none" surface={exact ? 'plain' : 'raised'} className="@container wrap-anywhere" aria-label={reportTargetId ? 'AI review' : 'Handoff'} data-handoff="card">
       <div className={exact ? 'space-y-3.5 pb-3.5' : 'space-y-3.5 px-4 py-3.5'}>
         {(!summarized || reportTargetId) && (
           <div className="min-w-0">

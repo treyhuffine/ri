@@ -27,12 +27,13 @@ export type ConversationContentProps = ComponentProps<
 
 export const ConversationContent = ({
   className,
-  scrollClassName,
   ...props
 }: ConversationContentProps) => (
+  // Clipped in here, not with `scrolls-down` on the box that scrolls. The library
+  // finds that box by `overflow: auto`, and unless it does, scrolling up with a
+  // wheel while text streams in doesn't stop it following.
   <StickToBottom.Content
-    className={cn("flex flex-col gap-8 p-4 pb-24", className)}
-    scrollClassName={cn("scrolls-down", scrollClassName)}
+    className={cn("flex flex-col gap-8 overflow-x-clip p-4 pb-24", className)}
     {...props}
   />
 );

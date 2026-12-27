@@ -1,16 +1,21 @@
 /** The page `sideways.browser.test.ts` measures: a chat with every kind of row,
- *  and a note and a task holding everything the editor can. `?text=` picks the
- *  long text all of it is written in. */
+ *  a note and a task holding everything the editor can, and what an agent writes
+ *  outside a chat: a brief and a handoff on its own page. `?text=` picks the long
+ *  text all of it is written in. */
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ChatEventRecord, ChatEventSource, TaskRecord, WorkResultRecord } from '@/db/types';
+import type { ChatEventRecord, ChatEventSource, TaskRecord, WorkResultDetail, WorkResultRecord } from '@/db/types';
 import { toChatEventDTOs } from '@/lib/api/dto/chat-event';
 import { TipProvider } from '@/components/ui/tip';
 import { ArtifactPreviewProvider } from '@/components/chat-ui/artifacts/artifact-preview-provider';
 import { ChatTranscript } from '@/components/chat-ui/chat-transcript';
+import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
+import { EntityBriefCard } from '@/components/entities/entity-brief-card';
 import { NoteEditor } from '@/components/editor/rich-editor';
 import { PersonalTaskDocument } from '@/components/tasks/personal-task-document';
 import { WorkContext, type WorkActivity, type WorkNavigation } from '@/contexts/work-context';
+import type { EntityBriefHandle } from '@/hooks/use-entity-brief';
+import { resultKey } from '@/hooks/use-results';
 import { trpc } from '@/lib/trpc/client';
 import { LONG_PATH, LONG_WORDS } from './sideways';
 
@@ -98,12 +103,31 @@ const task = {
   energy: 'deep', effort: 'large', recurrence: long, nextRecurrenceAt: '2026-12-07', blockedOn: long, blockedSince: at,
 } as unknown as TaskRecord;
 
+const brief: EntityBriefHandle = {
+  state: {
+    status: 'fresh', contentHash: '',
+    brief: { version: 1, entityType: 'task', entityId: 'task', contentHash: '', generatedAt: at, provider: 'codex', model: null, summary: long, points: [long], open: [long], suggestions: [long] },
+  },
+  isLoading: false, isGenerating: false, loadError: null, generateError: null, refresh: () => {},
+};
+const handoff = {
+  result: {
+    id: 'handoff', createdAt: at, updatedAt: at, title: long, body: long, attention: long, links: [{ kind: 'url', label: long, url: `https://example.com${LONG_PATH}` }], attachments: [], sourceChatSessionId: null,
+    walkthrough: {
+      calls: [{ call: long, why: long }], steps: [{ step: long, expect: long }], checked: [long], notChecked: [long], details: long,
+      decision: { question: long, options: [{ label: long, detail: long, message: long, recommended: true }, { label: 'Wait', message: 'Wait' }] },
+    },
+  },
+  taskIds: [], reviews: [], aiReviews: [], supersedes: null, successor: null, successorId: 'newer', reviewTargetId: null,
+} as unknown as WorkResultDetail;
+
 // Only what's put here: nothing on this page has a Home to ask.
 window.fetch = () => new Promise(() => {});
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity, enabled: false } } });
 client.setQueryData(trpc.tasks.list.queryKey({ parentId: task.id }), [{ ...task, id: 'subtask', parentId: task.id }] as never);
 client.setQueryData(trpc.entities.backlinksTypeGet.queryKey({ params: { type: 'task', id: task.id } }), { backlinks: [{ sourceType: 'note', sourceId: 'note', title: long }], outgoing: [] });
 client.setQueryData(['results', 'list', { taskId: task.id, limit: 5 }], [{ id: 'result', createdAt: at, title: long, content: long, attachments: [] } as unknown as WorkResultRecord]);
+client.setQueryData(resultKey('handoff'), handoff);
 
 const stay = () => {};
 const navigation: WorkNavigation = { openAgent: stay, openExecution: stay, openTask: stay, openNote: stay, goHome: stay };
@@ -115,5 +139,7 @@ createRoot(document.getElementById('root')!).render(
     </div>
     <div data-body="note" className="h-[600px] scrolls-down"><div className="px-6"><NoteEditor title={long} body={body} onBodyChange={stay} /></div></div>
     <div data-body="task" className="h-[600px] scrolls-down"><PersonalTaskDocument task={task} parentTask={{ ...task, id: 'parent' }} openTask={stay} save={stay} autosave={stay} bodyEditor={{ content: body, onChange: stay }} /></div>
+    <div data-body="brief" className="h-[600px] scrolls-down"><div className="px-4"><EntityBriefCard entityType="task" body={body} brief={brief} onSuggestion={stay} onOpenDocument={stay} canSend /></div></div>
+    <div data-body="handoff" className="h-[600px] scrolls-down"><div className="px-4"><ResultRenderer resultId="handoff" exact /></div></div>
   </ArtifactPreviewProvider></TipProvider></WorkContext></QueryClientProvider>,
 );

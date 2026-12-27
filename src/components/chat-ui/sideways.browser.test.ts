@@ -38,7 +38,7 @@ beforeAll(async () => {
 afterAll(async () => { await Promise.all([fixture?.close(), safari?.close()]); });
 
 /** The box that scrolls the chat, inside the column `use-stick-to-bottom` draws. */
-const TRANSCRIPT = '[role=log] > .scrolls-down';
+const TRANSCRIPT = '[role=log] > :first-child';
 
 /** Each row that sticks out, by the kind of event it draws. */
 async function wideRows(page: Page) {
@@ -60,8 +60,15 @@ async function openEveryRow(page: Page) {
   }).toBe(0);
 }
 
-/** Whether a swipe could move it: how far its content runs past it, and what CSS does about that. */
-const sideways = (page: Page, box: string) => page.locator(box).evaluate((element) => ({ past: element.scrollWidth - element.clientWidth, overflowX: getComputedStyle(element).overflowX }));
+/** Whether a swipe could move it, were something in it ever too wide. */
+const slides = (page: Page, box: string) => page.locator(box).evaluate((element) => {
+  const wide = document.createElement('div');
+  wide.style.cssText = 'width: 3000px; height: 1px; flex-shrink: 0';
+  element.firstElementChild!.append(wide);
+  const past = element.scrollWidth - element.clientWidth;
+  wide.remove();
+  return past > 0 && getComputedStyle(element).overflowX !== 'hidden';
+});
 
 for (const engine of ['chromium', 'webkit'] as const) for (const width of [320, 390]) for (const text of ['words', 'path']) {
   it(`a chat, a note and a task in long ${text} fit a ${width}px phone in ${engine}`, async () => {
@@ -78,9 +85,9 @@ for (const engine of ['chromium', 'webkit'] as const) for (const width of [320, 
       await openEveryRow(page);
       expect(await wideRows(page)).toEqual({});
       // The whole column too: what sits between and around the rows.
-      for (const box of [TRANSCRIPT, '[data-body=note]', '[data-body=task]']) {
+      for (const box of [TRANSCRIPT, '[data-body=note]', '[data-body=task]', '[data-body=brief]', '[data-body=handoff]']) {
         expect(await sticksOut(page, box), box).toEqual([]);
-        expect(await sideways(page, box), box).toEqual({ past: 0, overflowX: 'hidden' });
+        expect(await slides(page, box), box).toBe(false);
       }
       expect(crashes).toEqual([]);
     } finally { await page.close(); }

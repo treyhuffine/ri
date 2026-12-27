@@ -78,7 +78,9 @@ export function sticksOut(page: Page, column: string): Promise<string[]> {
       }
     };
     const box = root.getBoundingClientRect();
-    visit(root, { left: box.left, right: box.left + root.clientWidth });
+    // Inside the space kept for a scrollbar, which may be on the left as well.
+    const left = box.left + root.clientLeft;
+    visit(root, { left, right: left + root.clientWidth });
     return found;
   }, column);
 }

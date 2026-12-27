@@ -186,6 +186,7 @@
     "get-port": "^7.2.0",
     "googleapis": "^171.4.0",
     "jsonc-parser": "^3.3.1",
+    "katex": "^0.16.40",
     "libheif-js": "^1.23.5",
     "linkedom": "0.18.13",
     "lowlight": "^3.3.0",

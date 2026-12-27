@@ -25,14 +25,22 @@ One layer at a time, from the outside in:
 
 | Layer | What it does | Where |
 |---|---|---|
-| What scrolls a chat or a body | Goes down only | `scrolls-down`, a utility in `globals.css` |
-| What people and agents write | Wraps at any letter if it must, so it fits any row (`overflow-wrap: anywhere`) | The chat column (`execution-chat-column.tsx`, `harness-chat.tsx`), `Conversation`, and `.chat-markdown` and `.rich-editor-body` in `globals.css` |
+| What scrolls a chat or a body | Goes down only | `scrolls-down`, a utility in `globals.css`. A chat's own box is the exception, below |
+| What people and agents write | Wraps at any letter if it must, so it fits any row (`overflow-wrap: anywhere`) | The chat column (`execution-chat-column.tsx`, `harness-chat.tsx`), `Conversation`, handoffs and briefs, and `.chat-markdown` and `.rich-editor-body` in `globals.css` |
 | What can't wrap | Scrolls inside itself: code, tables, formulas | `globals.css`, and Streamdown for code and tables |
 | Chips, badges and buttons | Never wider than their row. A badge wraps in a chat. A name ends in an ellipsis | `content.css`, and each component |
 
 Wrapping at any letter is for text someone wrote, never for the page around it.
 It tells a row or a grid that a label could be one letter wide, and on a phone
 the row takes it at its word: a task's "Status" and "Deadline" stood on end.
+
+A chat's box is `overflow: auto` and the content inside it is clipped
+(`ConversationContent`). `use-stick-to-bottom` looks for a box with exactly that
+to know a wheel turned over it, and with `scrolls-down` there, scrolling up while
+a reply streamed in didn't stop the chat following it.
+
+A formula in a line of text breaks between its terms, and one on its own line
+scrolls. KaTeX's stylesheet does the first, so it has to be loaded.
 
 `scrolls-down` hides what runs past the edge, so on its own it would cut words
 off. The other layers make sure nothing gets that far, and the tests below look
@@ -67,6 +75,10 @@ want of a pixel. Two tests run it at phone widths:
   Chromium and WebKit. All of it is written in one long sentence, then in one
   long path. Its page lists rows by `ChatEventSource`, so a new kind doesn't
   typecheck until it's there.
+  A brief and a handoff on its own page are there too, outside a chat column.
 - `scripts/chat-ui-gallery-phone.test.ts`: everything in the chat interface
   gallery, in every state, as drawn and with its words made long. A new interface
   is covered once it's in the gallery's catalog.
+
+`src/components/ai-elements/conversation.browser.test.ts` checks the other half:
+a chat still stops following a reply when you scroll up.

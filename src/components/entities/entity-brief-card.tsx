@@ -189,7 +189,7 @@ const INLINE_SUGGESTIONS: Record<BriefEntityType, string[]> = {
 
 function Frame({ children }: { children: React.ReactNode }) {
   return (
-    <Card padding="lg" density="comfortable" shadow >
+    <Card padding="lg" density="comfortable" shadow className="wrap-anywhere">
       {children}
     </Card>
   );

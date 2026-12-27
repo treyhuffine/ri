@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
+@import 'katex/dist/katex.min.css';
 @import '../styles/theme.css';
 @import '../components/system/button.css';
 @import '../components/system/segmented-control.css';
@@ -333,22 +334,10 @@ html:has([data-slot='home-shell']) body {
 .chat-markdown [data-streamdown="inline-code"] > .ri-inline-action {
   max-width: calc(100% - 0.75rem);
 }
-.chat-markdown .katex {
-  display: inline-block;
-  max-width: 100%;
+/* A formula in a line of text breaks between its terms by itself. */
+.chat-markdown .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
-  vertical-align: middle;
-}
-.chat-markdown .katex-display {
-  display: block;
-  margin: 0.75em 0;
-  text-align: center;
-}
-/* KaTeX writes each formula twice, as MathML and as HTML that means nothing
-   without its stylesheet and fonts. The browser draws the MathML. */
-.chat-markdown .katex-html {
-  display: none;
 }
 
 /* ============================================
