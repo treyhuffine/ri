@@ -52,6 +52,8 @@ Each place keeps the newest 7 backups, and Ri removes older ones there. Change t
 
 A backup is smaller than your Home, because Ri compresses the database. Files you attached are copied as they are. **Settings** shows the size of each backup, so multiply that by how many you keep to see how much room each place needs.
 
+Ri makes each backup on the computer your Home is on before it sends it anywhere, so that computer needs room for one too. If there isn't enough, the backup fails and Ri says how much it needs. On most Macs that's a little more than the size of your last backup. On other disks, Ri needs room for a second copy of your Home while it works.
+
 Every backup is a full copy. A cloud folder uploads the whole thing each night, so a slow connection may still be uploading in the morning. That's fine, as long as it finishes before the next one.
 
 ## Restore from a backup

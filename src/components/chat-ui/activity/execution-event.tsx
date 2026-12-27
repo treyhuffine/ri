@@ -258,6 +258,12 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
           {metadata?.deliveryId && !metadata.pullWatch?.note && sessionId && <IncomingDeliveryStatus sessionId={sessionId} deliveryId={metadata.deliveryId} />}
           {voiceSent && <VoiceSentBadge />}
           {event.sentLaterAt && <SentLaterLine sendAt={event.sentLaterAt} sentAt={event.createdAt} afterLimit={event.sentAfterLimit === true} />}
+          {event.sentAfterRestart && (
+            <div className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
+              <RefreshCw size={10} aria-hidden />
+              <span>Ri restarted and sent this to carry on</span>
+            </div>
+          )}
           {event.fromSchedule && !origin && (
             <div className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
               <Repeat size={10} aria-hidden />

@@ -37,6 +37,8 @@ export interface LiveSessionInfo {
   /** The native session id last reported to the sink. */
   nativeSessionId: string | null;
   selectionKey?: string;
+  /** The level its turns run at, fixed when it opened. */
+  effort?: SessionSpec['effort'];
   standingInstructions?: string;
   messagePreamble?: string | null;
   conversationInstructions?: string | null;
@@ -225,6 +227,12 @@ export function activeSendCount(chatSessionId: string): number {
 /** A turn under way or about to follow one, apart from a message only being prepared. */
 export function turnUnderWay(chatSessionId: string): boolean {
   return activeSendCount(chatSessionId) > 0 || runnerState.openStreamTurns.has(chatSessionId) || runnerState.goalGaps.has(chatSessionId);
+}
+
+/** Whether the chat's live harness opened at another level than this one. */
+export function openedAtAnotherLevel(chatSessionId: string, effort: SessionSpec['effort']): boolean {
+  const info = runnerState.sessionInfo.get(chatSessionId);
+  return info?.effort !== undefined && info.effort !== effort;
 }
 
 /** A close not yet confirmed. The next send, mode change or Restart retries it before another harness starts. */

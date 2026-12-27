@@ -16,7 +16,8 @@ vi.mock('node:http', () => ({ default: { createServer: (listener: typeof mocks.l
   return { on: vi.fn(), once: vi.fn(), listen: (_port: number, _host: string, ready: () => void) => ready() };
 } } }));
 vi.mock('@/lib/service/maintenance', () => ({ readMaintenance: mocks.maintenance, beginActivity: mocks.activity }));
-vi.mock('@/lib/executor/status-snapshot', () => ({ listRunningSessions: () => [], listBackgroundTaskSessions: () => [], listSessionsWithPending: () => [] }));
+vi.mock('@/lib/runner/live-state', () => ({ listRunningSessions: () => [], listBackgroundTaskSessions: () => [] }));
+vi.mock('@/lib/runner/pending', () => ({ listSessionsWithPending: () => [] }));
 vi.mock('./watchdog', () => ({}));
 
 beforeAll(async () => {

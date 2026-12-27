@@ -499,6 +499,8 @@ export async function reconcileAllSessions(options: { redispatchOrphans?: boolea
   replayed: number;
   redispatched: number;
   interrupted: number;
+  /** Goals taken up again. */
+  pickedUp: number;
   reapedStuckBootstraps: number;
   importsChecked: number;
   importsSynced: number;
@@ -506,7 +508,7 @@ export async function reconcileAllSessions(options: { redispatchOrphans?: boolea
 }> {
   // Local import — health.ts imports reconcileSession from this file,
   // so the top-of-file import would loop.
-  const { healthCheckSession, cutOffByRestart } = await import('./health');
+  const { healthCheckSession, cutOffAt, cutOffUnseen } = await import('./health');
 
   // Reap stuck bootstraps before the main sweep so they get a
   // setupError visible in the rail by the time the UI loads. The
@@ -540,6 +542,7 @@ export async function reconcileAllSessions(options: { redispatchOrphans?: boolea
   let replayed = 0;
   let redispatched = 0;
   let interrupted = 0;
+  let pickedUp = 0;
   let errors = 0;
 
   for (const session of sessions) {
@@ -549,14 +552,20 @@ export async function reconcileAllSessions(options: { redispatchOrphans?: boolea
       if (report.replayed > 0) drifted++;
       replayed += report.replayed;
       if (report.redispatched) redispatched++;
-      // A restart ended this chat's harness. Work it cut off that nothing
+      // A restart ended this chat's harness. Work toward a goal goes on by
+      // itself (docs/goals.md), and anything else it cut off that nothing
       // sends again shows as needing the person (docs/always-on-spec.md 6.3).
       // A chat on another device kept running there.
       else if (options.markInterrupted && !isImportMirror(session) && chatPlacement(session.id)?.isHome !== false) {
         const current = getChatSession(session.id);
-        if (current && cutOffByRestart(listRecentChatEvents(session.id, 30), current)) {
-          markSessionUnread(session.id);
-          interrupted++;
+        const lastEvent = current ? cutOffAt(listRecentChatEvents(session.id, 30)) : null;
+        if (current && lastEvent) {
+          const { pickUpAfterRestart } = await import('@/lib/goals/after-restart');
+          if (await pickUpAfterRestart(current.id, lastEvent)) pickedUp++;
+          else if (cutOffUnseen(lastEvent, current)) {
+            markSessionUnread(session.id);
+            interrupted++;
+          }
         }
       }
     } catch (err) {
@@ -591,6 +600,7 @@ export async function reconcileAllSessions(options: { redispatchOrphans?: boolea
     replayed,
     redispatched,
     interrupted,
+    pickedUp,
     reapedStuckBootstraps,
     importsChecked,
     importsSynced,

@@ -24,7 +24,7 @@ import { isImportMirror } from '@/lib/import/mirror';
 import { isProgressNote } from '@/lib/executions/progress-note';
 import type { ChatLimitState } from './chat-limit-state';
 import {
-  LIMIT_CONTINUE_MESSAGE,
+  CONTINUE_MESSAGE,
   MAX_LIMIT_STOPS,
   limitAutoContinueDefault,
   limitResumeAt,
@@ -70,7 +70,7 @@ function armContinue(chatSessionId: string, state: ChatLimitState, sendAt: strin
   q.addQueuedMessage({
     id: uuidv7(),
     chatSessionId,
-    content: LIMIT_CONTINUE_MESSAGE,
+    content: CONTINUE_MESSAGE,
     attachments: [],
     draft: null,
     appContext: null,

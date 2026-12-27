@@ -37,6 +37,7 @@ import { StreamTriage } from './stream-triage';
 import { StreamDigest } from './stream-digest';
 import { TaskActions, NoteActions } from './promote-actions';
 import { StreamAttachments } from './stream-attachments';
+import { isBeingRead, isCapturePlaceholder } from '@/lib/stream-triage/placeholder';
 import type { StreamRecordWithOutcomes, StreamStatus } from '@/db/types';
 import { Tip } from '@/components/ui/tip';
 
@@ -64,15 +65,6 @@ const STATUS_COLORS: Record<StreamStatus, string> = {
   dismissed: 'bg-muted-foreground',
   incubating: 'bg-sky-400',
 };
-
-function isPreprocessingPlaceholder(item: StreamRecordWithOutcomes): boolean {
-  const head = item.rawText.trimStart();
-  return (
-    head.startsWith('[Voice memo, transcription failed]') ||
-    head.startsWith('[Voice memo, pending transcription]') ||
-    head.startsWith('[Images, extraction pending]')
-  );
-}
 
 export function StreamList() {
   const { theme, openTask, openNote } = useDashboard();
@@ -242,7 +234,8 @@ function StreamRow({
   const isPending = item.status === 'pending';
   const isProposed = item.status === 'proposed';
   const isSettled = item.status === 'promoted' || item.status === 'reviewed' || item.status === 'dismissed' || item.status === 'incubating';
-  const needsRetry = isPending && isPreprocessingPlaceholder(item);
+  const reading = isPending && isBeingRead(item);
+  const needsRetry = isPending && !reading && isCapturePlaceholder(item.rawText);
   const label = STATUS_LABELS[item.status];
 
   return (
@@ -268,9 +261,9 @@ function StreamRow({
               {new Date(item.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
             </MetaItem>
 
-            {needsRetry && (
+            {(reading || needsRetry) && (
               <MetaItem kind="processing">
-                Your recording is saved. Reading it needs another try.
+                {reading ? 'Saved. Reading it now.' : 'Saved. Reading it needs another try.'}
               </MetaItem>
             )}
 
@@ -324,7 +317,7 @@ function StreamRow({
                 <RefreshCw size={12} />
               </IconButton>
           )}
-          {isPending && !needsRetry && (
+          {isPending && !reading && !needsRetry && (
             <>
               <TaskActions onPromote={onPromoteTask} onMerge={onMergeTask} />
               <NoteActions onPromote={onPromoteNote} onMerge={onMergeNote} />

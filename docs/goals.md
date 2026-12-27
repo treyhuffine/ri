@@ -31,6 +31,16 @@ chat already shows that. A goal the chat still has from another model is taken
 away first. Codex would go back to work on it when the thread reopens, beside
 the new one.
 
+The level is for that work only. Ri notes the chat's own level first
+(`chat_sessions.effort_before_goal`), says in the line under the command which
+one it goes back to, and puts it back when the turn finishes, the person stops
+it (`revertFromGoalLevel` in `executor/apply.ts`), or it never got to start
+(`recordSendRefused`). A turn that failed, or ended to ask the person something,
+keeps Persistent, since the work isn't done. A level the person picks meanwhile
+is theirs to keep. The agent that's open has the old level until its next
+message, which opens it again (`openedAtAnotherLevel`), so what it left running
+stays up until then.
+
 Cursor, OpenCode and Antigravity have no goals of their own. agentex can
 imitate one by judging each turn with a model of its own, which adds turns
 nobody asked for and spends on a second model unseen, so Ri doesn't offer it.
@@ -145,7 +155,7 @@ the turn would have Codex start the next one. Pause on the strip is the same
 button.
 
 **Resume** sends the agent a message to continue, with the goal set again. It
-also picks up a goal whose agent went away, after a crash or a restart.
+also picks up a goal whose agent went away and that Ri didn't take up itself.
 
 **When the agent needs something**, Codex blocks the goal and stops. The
 person's answer is an ordinary message, and it takes the goal up again. Codex
@@ -170,9 +180,31 @@ Persistent (`docs/persistent-mode.md`). The gap between two of Codex's turns
 counts as running too (`goalGaps`), so neither can slip in there and end the
 work.
 
-`ri update --now` ends the turn under way. The goal stays on the chat, which
-says the agent stopped before it was met. Resume, or any message, takes it up
-again. Nothing starts it by itself.
+A crash, `ri update --now` or a computer that restarts ends the turn under
+way, and Ri takes the work up again when it's back
+(`src/lib/goals/after-restart.ts`). Someone who set a goal went away counting on
+it, so finding it stopped the next morning is the failure that matters. The
+startup sweep already knows which chats a restart cut off (`cutOffAt`). One
+with an active goal is sent `/goal resume`, and one `/goal` put in Persistent
+is sent Continue. It goes in as an ordinary message, with a line saying Ri sent
+it, so nothing about the chat is hidden.
+
+It leaves the chat for the person, marked unread, when:
+
+- **The goal is paused, met or blocked.** There's nothing to take up.
+- **The last thing in the chat is the person's own message.** It may not have
+  reached the agent, and sending something else would talk over it.
+- **A usage limit is being waited out.** That wait has its own Continue. Once
+  the agent has worked since the limit, it isn't.
+- **Ri already did this in the last hour.** The work itself may be what brings
+  the computer down.
+
+A restart while the agent waited for an answer to a question takes the work up
+too, and the agent asks again.
+
+Two gaps. A chat that runs on a connected device isn't picked up, since its
+agent may still be working there. And Codex cut off in the second or two between
+two turns looks finished, so that goal waits for Resume.
 
 ## Connected devices
 
@@ -188,6 +220,7 @@ its own, `clear_goal`, safe to repeat.
 | --- | --- |
 | The command, the rules and the words | `src/lib/goals/goal.ts` (pure, used by screens too) |
 | What the home does with a command | `src/lib/goals/goal-command.ts` |
+| Taking the work up after a restart | `src/lib/goals/after-restart.ts` |
 | Set, pause, clear, and the gap between turns | "Goals" in `src/lib/runner/local-runner.ts` |
 | Folding in what the runner says | `case 'goal'` in `src/lib/executor/apply.ts` |
 | Strip and phone pill | `src/components/chat-ui/goal/goal-strip.tsx` |

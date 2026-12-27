@@ -1,4 +1,5 @@
-import { recordChatSendRefusal } from '@/lib/db/queries';
+import { getChatEventById, recordChatSendRefusal, restoreLevelBeforeGoal } from '@/lib/db/queries';
+import { turnUnderWay } from './live-state';
 /**
  * Session health check — three things, in order:
  *
@@ -36,7 +37,8 @@ import {
   workResultOperationMetadata,
 } from '@/lib/db/queries';
 import { getExternalSessionImportForChat } from '@/lib/db/queries';
-import { GOAL_NOTE_EVENT, goalNoteSettles } from '@/lib/goals/goal';
+import { GOAL_NOTE_EVENT, goalNoteSettles, parseGoalCommand } from '@/lib/goals/goal';
+import { publishSessionChanged } from '@/lib/realtime/bus';
 import { actorOfMessage } from '@/lib/auth/actor';
 import type { ChatEventRecord, ChatEventSource } from '@/db/types';
 import {
@@ -107,6 +109,10 @@ export const SEND_REFUSED_SUBTYPE = 'send_refused';
 /** Say in the chat that a message wasn't sent, and why. */
 export function recordSendRefused(sessionId: string, messageId: string, reason: string) {
   recordChatSendRefusal(sessionId, messageId, reason);
+  // A goal that never started has no turn to end, which is what puts the
+  // chat's own level back (docs/goals.md).
+  if (parseGoalCommand(getChatEventById(messageId)?.content ?? '')?.kind === 'set' && !turnUnderWay(sessionId)
+    && restoreLevelBeforeGoal(sessionId)) publishSessionChanged(sessionId);
 }
 
 /** Refused, or a goal command Ri did itself (docs/goals.md): either way the message is dealt with. */
@@ -374,7 +380,7 @@ function inspectActivity(recentDesc: ChatEventRecord[]): ActivityProbe {
  * keep a Home down for hours before it starts again. */
 const CUT_OFF_WINDOW_MS = 24 * 60 * 60_000;
 
-/** The facts about a chat that `cutOffByRestart` reads. */
+/** The facts about a chat that `cutOffUnseen` reads. */
 export interface CutOffFacts {
   lastViewedAt: string | null;
   unreadMarkerAt: string | null;
@@ -384,34 +390,39 @@ export interface CutOffFacts {
 const time = (value: string | null | undefined) => (value ? Date.parse(value) : 0) || 0;
 
 /**
- * Whether a restart cut this chat off and nothing sends it again, so it must
- * show as needing the person (docs/always-on-spec.md 6.3). Its newest turn
- * event, read newest first, is the agent at work (a reply, thinking, a tool,
- * a permission question whose prompt died with the server) or the person's
- * own message sent from this app, not a turn's end. It happened in the last day, after the
- * person last looked. And the chat doesn't already show as unread, so a
- * restart never adds noise or moves a chat that already asks for them.
- * The caller rules out chats the startup sent again, chats on another
- * device and import mirrors.
+ * The last thing a chat did before a restart cut its turn off, or null when
+ * none was. Its newest turn event, read newest first, is the agent at work (a
+ * reply, thinking, a tool, a permission question whose prompt died with the
+ * server) or the person's own message sent from this app, not a turn's end,
+ * and it happened in the last day. The caller rules out chats the startup sent
+ * again, chats on another device and import mirrors.
  */
-export function cutOffByRestart(recentDesc: ChatEventRecord[], session: CutOffFacts, now = Date.now()): boolean {
+export function cutOffAt(recentDesc: ChatEventRecord[], now = Date.now()): ChatEventRecord | null {
   for (const e of recentDesc) {
-    if (isSettledWithoutAgent(e)) return false;
+    if (isSettledWithoutAgent(e)) return null;
     const fromPerson = e.role === 'user' || e.source === 'permission_response';
     if (!fromPerson && !AGENT_ACTIVITY_SOURCES.has(e.source as ChatEventSource) && e.source !== 'result') continue;
-    if (e.source === 'result') return false;
+    if (e.source === 'result') return null;
     // Only a person's message says where it came from: this app's sends carry
     // no ID, and one mirrored from a terminal does. Every other row has an ID
     // of this app's own: `parseStreamEvent` on agent events, and
     // `pending-response:` on an answer to a permission prompt.
-    if (e.role === 'user' && e.externalEventId) return false;
-    const at = time(e.createdAt);
-    if (now - at > CUT_OFF_WINDOW_MS) return false;
-    const seen = Math.max(time(session.lastViewedAt), time(session.unreadMarkerAt));
-    const unread = Math.max(time(session.lastOutcomeEventAt), time(session.unreadMarkerAt)) > time(session.lastViewedAt);
-    return at > seen && !unread;
+    if (e.role === 'user' && e.externalEventId) return null;
+    return now - time(e.createdAt) > CUT_OFF_WINDOW_MS ? null : e;
   }
-  return false;
+  return null;
+}
+
+/**
+ * Whether a chat cut off there must show as needing the person
+ * (docs/always-on-spec.md 6.3): it was after they last looked, and the chat
+ * doesn't already show as unread, so a restart never adds noise or moves a
+ * chat that already asks for them.
+ */
+export function cutOffUnseen(lastEvent: ChatEventRecord, session: CutOffFacts): boolean {
+  const seen = Math.max(time(session.lastViewedAt), time(session.unreadMarkerAt));
+  const unread = Math.max(time(session.lastOutcomeEventAt), time(session.unreadMarkerAt)) > time(session.lastViewedAt);
+  return time(lastEvent.createdAt) > seen && !unread;
 }
 
 // Exported only for tests.

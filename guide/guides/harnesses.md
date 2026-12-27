@@ -65,11 +65,12 @@ The goal stays above the message box with how long the agent has worked on it.
 - Your messages go straight to the agent while it works, so you can steer without stopping it.
 - You hear once, when the goal is met or when the agent can't go on without you. Answer it and it carries on. Messages you queued earlier wait until you do.
 - If your plan's usage limit stops it, Ri can continue when the limit resets. **Clear** or pause the goal and Ri won't.
-- Ri waits for it to finish before [updating](/docs/guides/updates). To update sooner, select **Pause**, then **Resume** after the update.
+- If Ri or your computer restarts in the middle, the agent picks the work back up by itself.
+- An update waits for it. See [Chats that work for hours](/docs/guides/updates#chats-that-work-for-hours).
 
 You can type these too: `/goal pause`, `/goal resume`, `/goal clear`, or `/goal` alone to see where it stands.
 
-Goals work in Claude Code and Codex chats. On a Codex model with **Persistent**, `/goal` turns that on instead, so the agent works in one long turn with nothing to pause. It takes the place of a goal the chat already had. Select **Stop** to end it. Like any long run, a goal uses more of your plan.
+Goals work in Claude Code and Codex chats. On a Codex model with **Persistent**, `/goal` turns that on instead, so the agent works in one long turn with nothing to pause. It takes the place of a goal the chat already had. Select **Stop** to end it. When it ends, the chat goes back to the effort you had. Like any long run, a goal uses more of your plan.
 
 ### Let a chat work for hours
 
@@ -82,7 +83,7 @@ Pick a model that has it, such as GPT-6.3 Astra on Codex, then choose **Persiste
 - Your messages go straight to the agent, even while it waits. To hold one until the work is done, open the arrow beside the send button and choose **Queue**. On a phone, press and hold the send button.
 - You get a notification when it has something to say or ask, without waiting for it to finish.
 - To end it early, select **Stop**. Then you can change the effort.
-- Ri waits for it to finish before [updating](/docs/guides/updates), even while it sleeps. To update sooner, select **Stop**, then send a message after the update to carry on.
+- An update waits for it, even while it sleeps. See [Chats that work for hours](/docs/guides/updates#chats-that-work-for-hours).
 
 A long run uses more of your plan than a short one, so give it work worth the time.
 

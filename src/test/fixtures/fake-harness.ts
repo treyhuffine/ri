@@ -152,6 +152,8 @@ export class FakeSession implements AgentSession {
   /** Codex goes back to work by itself while the goal is on, and at once when it opens a conversation that has one. */
   carryOnWithGoal(): void {
     if (HARNESS_REGISTRY[this.harness.harness].goals !== 'more_turns') return;
+    // A turn that ends with the goal stopped plans nothing more, even if it's on again a moment later.
+    if (this.savedGoal?.status !== 'active') return;
     this.turnChain = this.turnChain.then(async () => {
       await new Promise((resolve) => setTimeout(resolve, this.harness.goalGapMs));
       if (this.savedGoal?.status !== 'active' || this.isClosed()) return;

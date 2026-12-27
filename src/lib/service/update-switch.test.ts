@@ -4,6 +4,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getRuntimeInstallDir, installedRuntime, stageRuntime, verifyRuntime } from './runtime';
+import { getConfigDir } from '@/lib/config/paths';
 import { writeOrigin } from './origin';
 import { readActivation } from './activation';
 import { listSnapshots, restoreSnapshot } from './snapshot';
@@ -336,24 +337,38 @@ it('still drains a Home with only idle agent processes, because draining is what
   expect(installedRuntime(directory)!.id).toBe(candidate);
 });
 
-it('reopens a Home when it can\'t drain, tries again after a while, and hashes once', async () => {
-  // A lease nothing reports as work: a message queued for a device that's away.
-  const held = beginActivity();
+it.each(['asked for', 'automatic'] as const)('an update %s goes ahead when only a request is left open', async kind => {
+  // A page on a laptop that went to sleep, or an app that only listens.
+  const open = beginActivity();
+  backend.stop = vi.fn(async () => { open(); });
+  const updater = coordinator();
+  await updater.offer(candidate);
+  if (kind === 'automatic') updater.approveAutomatically(); else updater.approve();
+  await updater.tick();
+  expect(backend.stop).toHaveBeenCalledOnce();
+  expect(updater.status().phase).toBe('committed');
+  expect(installedRuntime(directory)!.id).toBe(candidate);
+  expect(readMaintenance()).toBeNull();
+});
+
+it('reopens a Home when work turns up as it drains, tries again after a while, and hashes once', async () => {
+  let running = ['1 chat'];
   backend.work = vi.fn(async () => []);
+  backend.activity = vi.fn(async () => running);
   backend.prepareIdle = vi.fn(async () => {});
   backend.verify = vi.fn(async (folder: string) => (await import('./runtime-manifest')).verifyRuntime(folder));
   const updater = coordinator();
   await updater.offer(candidate);
   updater.approve();
   await updater.tick();
-  expect(updater.status()).toMatchObject({ phase: 'waiting', reason: expect.stringContaining('active requests'), busy: false });
+  expect(updater.status()).toMatchObject({ phase: 'waiting', reason: '1 chat', busy: false });
   expect(readMaintenance()).toBeNull();
   // The next ticks leave the Home open, rather than closing it half the time.
   await updater.tick(); await updater.tick();
   expect(backend.prepareIdle).toHaveBeenCalledOnce();
   expect(backend.stop).not.toHaveBeenCalled();
   // Asking again tries again, and the release isn't hashed a second time.
-  held();
+  running = [];
   await updater.offer(candidate);
   updater.approve();
   await updater.tick();
@@ -375,18 +390,25 @@ it('--now goes through while a chat turn holds its lease, because stopping the s
   expect(readMaintenance()).toBeNull();
 });
 
-it('--now gives up honestly if something outside the server won\'t let go, and restarts what ran', async () => {
-  const stuck = beginActivity();
+it.each([false, true])('puts the Home back and tries again later when a `ri` command outlives the server (--now: %s)', async force => {
+  const command = beginActivity();
   const updater = coordinator();
   await updater.offer(candidate);
-  updater.approve(undefined, true);
+  updater.approve(undefined, force);
   await updater.tick();
   expect(backend.stop).toHaveBeenCalled();
   expect(backend.restart).toHaveBeenCalledOnce();
-  expect(updater.status()).toMatchObject({ phase: 'failed', approved: false, force: false });
+  // Nothing is wrong with the release, so it still goes in by itself.
+  expect(updater.status()).toMatchObject({ phase: 'waiting', approved: true, force: false, reason: 'another Ri command to finish' });
+  // It's waiting, not failing, so nothing says something went wrong.
+  expect(updater.status().error).toBeUndefined();
+  expect(updater.status().rejected).toBeUndefined();
   expect(installedRuntime(directory)!.id).toBe(prior);
   expect(readMaintenance()).toBeNull();
-  stuck();
+  vi.mocked(backend.stop).mockClear();
+  await updater.tick();
+  expect(backend.stop).not.toHaveBeenCalled();
+  command();
 });
 
 it('rolling back goes through while a chat turn holds its lease', async () => {
@@ -409,17 +431,31 @@ it('stops asking after a release fails its check, until someone asks again', asy
   expect(updater.status()).toMatchObject({ phase: 'failed', approved: false, error: 'The release is damaged' });
 });
 
-it('waits when an idle agent won\'t close, and --now goes on without it', async () => {
-  backend.prepareIdle = vi.fn(async () => { throw new Error('An idle harness did not close. The update will wait.'); });
-  const waiting = coordinator();
-  await waiting.offer(candidate);
-  waiting.approve();
-  await waiting.tick();
-  expect(waiting.status()).toMatchObject({ phase: 'waiting', approved: true, reason: expect.stringContaining('did not close') });
-  expect(readMaintenance()).toBeNull();
-  await waiting.offer(candidate);
-  waiting.approve(undefined, true);
-  await waiting.tick();
+it('goes on when an idle agent won\'t close, since stopping the server ends it', async () => {
+  backend.prepareIdle = vi.fn(async () => { throw new Error('An idle harness did not close.'); });
+  const updater = coordinator();
+  await updater.offer(candidate);
+  updater.approve();
+  await updater.tick();
+  expect(installedRuntime(directory)!.id).toBe(candidate);
+});
+
+it.each(['asked for', '--now', 'automatic'])('leaves the Home running while a backup runs, then updates: %s', async kind => {
+  const mark = path.join(getConfigDir(), 'backups/running.json');
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), kind: 'backup', by: 'schedule' }));
+  const backup = beginActivity();
+  const updater = coordinator();
+  await updater.offer(candidate);
+  if (kind === 'automatic') updater.approveAutomatically(); else updater.approve(undefined, kind === '--now');
+  try {
+    await updater.tick();
+    expect(updater.status()).toMatchObject({ phase: 'waiting', approved: true, reason: 'the backup to finish' });
+    expect(backend.stop).not.toHaveBeenCalled();
+  } finally { fs.rmSync(mark); backup(); }
+  await updater.offer(candidate);
+  updater.approve();
+  await updater.tick();
   expect(installedRuntime(directory)!.id).toBe(candidate);
 });
 

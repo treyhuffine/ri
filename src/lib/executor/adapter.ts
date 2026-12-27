@@ -82,7 +82,8 @@ import { withWorkResultSessionInstructions } from '@/lib/work-results/instructio
 import { turnStatusInstructions } from '@/lib/sessions/turn-status-instructions';
 import { workResultOperationMetadata } from '@/lib/db/queries';
 import { isRunning, hasBackgroundTasks } from './live-state';
-import { activeSendCount } from './live-state';
+import { activeSendCount, turnUnderWay } from './live-state';
+import { openedAtAnotherLevel } from '@/lib/runner/live-state';
 import { runnerFor } from './placement';
 import { GOALS_CAPABILITY, GOALS_NEED_UPDATE } from './remote-runner';
 import { displaySkillReferences } from '@/lib/agent-skills/parse-invocation';
@@ -659,6 +660,11 @@ async function dispatchTo(
       || !runtime.admitWorkResultOperationDispatch(options.resultOperationRunId, chatSessionId, resultAuthorBusy)) {
       throw new ExecutorError('unsupported', 'This result operation is no longer eligible for dispatch.');
     }
+  }
+  // A harness runs every turn at the level it opened with, so one still open
+  // from a goal's Persistent (docs/goals.md) opens again at the chat's own.
+  if (!remote && !turnUnderWay(chatSessionId) && openedAtAnotherLevel(chatSessionId, selection.effort)) {
+    await localRecycleForModeChange(chatSessionId);
   }
   const starting = startingSends.get(chatSessionId) ?? 0;
   if (!remote && !caps.concurrentSend && activeSendCount(chatSessionId) + starting > 0) {

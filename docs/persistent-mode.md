@@ -21,8 +21,8 @@ Measured on Codex 0.177.3:
   doesn't wait for the answer: an answer is the person's next message.
 - A message sent during the turn (`turn/start` while one is active) joins it
   and wakes a sleep at once.
-- Codex's own TUI turns Persistent on with `/goal` on Astra. So does Ri
-  (`docs/goals.md`).
+- Codex's own TUI turns Persistent on with `/goal` on Astra. So does Ri, which
+  puts the chat's own level back when that work ends (`docs/goals.md`).
 
 ## One chat's choice, never a default
 
@@ -90,5 +90,7 @@ update that can wait. The rail, Settings and `ri status` say what the update is
 waiting for, and Settings and `ri status` say when it has waited over a day.
 
 To update sooner, stop the chat, or run `ri update --now`, which ends its turn.
-The conversation is kept, and nothing starts it again by itself. The next
-message opens a new turn at the same level.
+The conversation is kept, and the next message opens a new turn at the same
+level. When `/goal` started the turn, Ri sends that message itself (Updates and
+restarts in `docs/goals.md`). A level someone picked in the menu says nothing
+about when the work is done, so there it's theirs to send.

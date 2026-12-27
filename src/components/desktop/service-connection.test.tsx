@@ -48,7 +48,7 @@ it('shows the version, notes and actions as soon as a downloaded update is waiti
   await mount();
   expect(container.textContent).toContain('Ri 0.2.0 is ready to update');
   expect(container.textContent).toContain('Faster chats and clearer updates.');
-  expect(container.textContent).toContain('after a minute of inactivity');
+  expect(container.textContent).toContain('by itself when things are quiet');
   expect(container.textContent).not.toContain('will update in');
   expect(button('View update')).toBeDefined();
   expect(button('Not now')).toBeDefined();

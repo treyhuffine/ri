@@ -53,8 +53,13 @@ Also: `src/cli/commands/backup.ts` (`ri backup`), `src/lib/actions/backup-action
 ## A backup
 
 1. `createHomeBackup` into `<work dir>/backup-staging/ri-<stamp>`. The work folder is never
-   backed up, so staging there is allowed. The raw database copy needs the space, so there's a
-   free-space check first, for staging and for the place.
+   backed up, so staging there is allowed. Where the disk can clone (APFS, btrfs, xfs), this is
+   instant and takes no space: the database's file and its log are cloned while a read holds them
+   in place (`cloneInUse` in `src/lib/home/source-db.ts`), and opening the clone replays the log.
+   Elsewhere SQLite's online backup copies every page. A free-space check comes first, here and at
+   the place. With a clone it asks for the last backup's size and a quarter more, plus 1 GiB.
+   Without one it asks for the Home again on top. A full copy used to be made everywhere, so a
+   38 GB Home needed 56 GB free to make a 6 GB backup, and a nearly full disk had no backups.
 2. Packed once into `<work dir>/backup-staging/ri-<stamp>.packed`:
    - `data.db.zst`, compressed as it streams.
    - `secrets.enc`: every file under `.config/` that the backup carries (Connector tokens, the

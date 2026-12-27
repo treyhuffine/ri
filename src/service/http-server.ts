@@ -5,7 +5,9 @@ import next from 'next';
 import { beginActivity, readMaintenance } from '@/lib/service/maintenance';
 import './watchdog';
 import { isTrpcDrainSave } from '@/lib/trpc/admission';
-import { listRunningSessions, listBackgroundTaskSessions, listSessionsWithPending } from '@/lib/executor/status-snapshot';
+// This computer's chats only. One on a connected computer carries on while the Home restarts.
+import { listRunningSessions, listBackgroundTaskSessions } from '@/lib/runner/live-state';
+import { listSessionsWithPending } from '@/lib/runner/pending';
 import { isWebSocketPath } from '@/lib/trpc/ws-runtime';
 import { terminalsInUse } from '@/lib/terminal/in-use';
 import { isAgentCall, lastUseAt, noteUse } from '@/lib/service/last-use';

@@ -55,6 +55,7 @@ function s(id: string, iso: string): RailSession {
     modelVariant: null,
     effort: null,
     prePlanMode: null,
+    effortBeforeGoal: null,
     location: null,
     startedAt: iso,
     archivedAt: null,

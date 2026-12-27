@@ -283,6 +283,8 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
           }, { status: 409 });
         }
         updates.effort = nextSelection.effort;
+        // The person's own choice, so a goal's end has nothing to put back.
+        (updates as Record<string, unknown>).effortBeforeGoal = null;
         executorChanged = true;
       }
     }

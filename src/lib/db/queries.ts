@@ -32,6 +32,7 @@ import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, execut
 import { decodeBackgroundTaskEvent, isSubagentTaskType, SUBAGENT_TASK_TYPES } from '@/lib/executor/background-task-event';
 import { normalizeNoteRow } from '@/lib/notes/kind';
 import { eq, ne, and, or, desc, asc, sql, gt, lt, inArray, notInArray, isNull, isNotNull, notExists, gte, lte, getTableColumns, type SQL } from 'drizzle-orm';
+import { isCapturePlaceholder } from '@/lib/stream-triage/placeholder';
 import { uuidv7 } from 'uuidv7';
 import slugify from '@sindresorhus/slugify';
 import { scheduleEmbedding, deleteEmbedding } from '@/lib/embeddings/embed';
@@ -2864,12 +2865,7 @@ export function createExternalStream(
  * in `updateStream` and docs/streaming-spec-tasks.md §1.2.
  */
 export function streamRawTextIsPlaceholder(rawText: string): boolean {
-  const head = rawText.trimStart();
-  return (
-    head.startsWith('[Voice memo, transcription failed]') ||
-    head.startsWith('[Voice memo, pending transcription]') ||
-    head.startsWith('[Images, extraction pending]')
-  );
+  return isCapturePlaceholder(rawText);
 }
 
 export function updateStream(id: string, input: UpdateStreamInput): StreamRecord | null {
@@ -10600,6 +10596,12 @@ export function setChatGoal(id: string, goal: ChatGoal | null): void {
   getDb().update(chatSessions).set({ goal }).where(eq(chatSessions.id, id)).run();
 }
 
+/** Give a chat back the level it had before `/goal` turned Persistent on (docs/goals.md). False when there's none to give back. */
+export function restoreLevelBeforeGoal(id: string): boolean {
+  return getDb().update(chatSessions).set({ effort: sql`${chatSessions.effortBeforeGoal}`, effortBeforeGoal: null })
+    .where(and(eq(chatSessions.id, id), isNotNull(chatSessions.effortBeforeGoal))).run().changes > 0;
+}
+
 /** When the newest event before `at` landed in a chat: the end of whatever it did last. */
 export function lastChatEventBefore(sessionId: string, at: string): string | null {
   return getDb().select({ at: chatEvents.createdAt }).from(chatEvents)
@@ -11754,6 +11756,15 @@ export function listTimedMessages(sessionId: string, limit = TIMED_HISTORY_LIMIT
     ))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
     .limit(limit).all();
+}
+
+/** Whether Ri has taken the chat's goal up again after a restart since then (docs/goals.md). Walks the same small index. */
+export function pickedUpAfterRestartSince(sessionId: string, since: string): boolean {
+  return !!getDb().select({ id: chatEvents.id }).from(chatEvents)
+    .where(and(
+      eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents), gte(chatEvents.createdAt, since),
+      sql`${chatEvents.raw} LIKE '%"afterRestart"%'`,
+    )).limit(1).get();
 }
 
 /**

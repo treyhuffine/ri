@@ -414,6 +414,13 @@
       "when": 1798187119617,
       "tag": "0058_chat-goal",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1798329392635,
+      "tag": "0059_level-before-goal",
+      "breakpoints": true
     }
   ]
 }

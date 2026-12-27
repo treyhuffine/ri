@@ -13,7 +13,7 @@ import { publishMessageQueue } from '@/lib/realtime/bus';
 import type { ChatLimitState } from './chat-limit-state';
 
 /** Ri's message when a usage limit's wait ends. */
-export const LIMIT_CONTINUE_MESSAGE = 'Continue where you left off.';
+export const CONTINUE_MESSAGE = 'Continue where you left off.';
 
 /** Limit stops in a row after which Ri stops queueing the Continue on its own. */
 export const MAX_LIMIT_STOPS = 3;
