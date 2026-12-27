@@ -91,6 +91,23 @@ it('asks before Update now ends running work, and shows the answer on the click'
   expect(buttons()).not.toContain('Update now');
 });
 
+it('asks only about the work running when Update now was pressed', async () => {
+  const chat = { work: ['1 chat'], chats: [] };
+  const runs = async (holding: typeof chat) => {
+    mocks.holding.mockResolvedValue(holding);
+    await act(async () => client.invalidateQueries({ queryKey: ['local-service', 'holding'] }));
+  };
+  mocks.holding.mockResolvedValue(chat);
+  await show({ phase: 'waiting', approved: true, automatic: true, reason: '1 chat' });
+  await press('Update now');
+  expect(asks()).toBe(true);
+  await runs({ work: [], chats: [] });
+  expect(asks()).toBe(false);
+  await runs(chat);
+  expect(asks()).toBe(false);
+  expect(mocks.update).not.toHaveBeenCalled();
+});
+
 it('updates without asking when nothing runs', async () => {
   await show({ phase: 'waiting', approved: true, automatic: true, reason: 'a quiet moment' });
   await until(() => mocks.holding.mock.calls.length);

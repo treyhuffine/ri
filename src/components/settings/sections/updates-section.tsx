@@ -123,6 +123,8 @@ function WhatIsWaiting({ update, canUse, disabled, onAction }: {
   const [confirming, setConfirming] = useState(false);
   const running = useRunningWork(update.reason, true);
   const { work, chats } = running;
+  // What it asked about finished by itself. The next chat to start mustn't bring the question back.
+  if (confirming && !work.length) setConfirming(false);
   const waiting = update.phase === 'waiting';
   // Update now was heard, and there's nothing yet to answer about it.
   const asked = !!update.now && gettingReady(update);
@@ -130,14 +132,14 @@ function WhatIsWaiting({ update, canUse, disabled, onAction }: {
   return <div className="space-y-2">
     {(confirming || (waiting && countsRunningWork(update.reason))) && <HoldingChats chats={chats} />}
     {update.waitingLong && <p role="status" className="text-muted-foreground">This update has been waiting for over a day.</p>}
-    {canUse && confirming && work.length > 0 && <div className="space-y-2">
+    {canUse && confirming && <div className="space-y-2">
       <p>{endsWorkText(running)}</p>
       <div className="flex flex-wrap gap-2">
         <Button disabled={disabled} onClick={() => setConfirming(false)} variant="secondary" size="md">Cancel</Button>
         <Button disabled={disabled} onClick={() => act('apply-now')} variant="destructive" size="md">End them and update</Button>
       </div>
     </div>}
-    {canUse && !(confirming && work.length > 0) && <div className="flex flex-wrap gap-2">
+    {canUse && !confirming && <div className="flex flex-wrap gap-2">
       {!asked && <Button disabled={disabled} onClick={() => { if (work.length) setConfirming(true); else act('apply'); }} variant="primary" size="md">Update now</Button>}
       {/* One that waits already does this, whether Ri or a person started it. */}
       {!waiting && <Button disabled={disabled} onClick={() => act('when-idle')} variant="secondary" size="md">Update when idle</Button>}

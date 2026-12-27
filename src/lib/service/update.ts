@@ -337,7 +337,7 @@ export class UpdateCoordinator {
     const { automatic, local, rejected, release } = this.record;
     if (automatic || (this.backend.quiet && readOrigin().auto && !local && rejected !== release?.runtime.id)) this.save({ automatic: true, now: undefined, force: false,
       heldUntil: new Date(Date.now() + updateTiming().holdMs).toISOString(), reason: 'you asked to update later' });
-    else this.save({ approved: false, force: false, phase: 'ready', window: undefined, reason: undefined, ...NOT_WAITING });
+    else this.save({ approved: false, force: false, phase: 'ready', reason: undefined, ...NOT_WAITING });
     return this.status();
   }
   async tick() {

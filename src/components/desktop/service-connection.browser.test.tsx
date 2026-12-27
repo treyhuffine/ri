@@ -31,14 +31,13 @@ beforeAll(async () => {
     const stubs: Record<string, string> = {
       '@/lib/trpc/client': `
         const q=new URLSearchParams(location.search);
-        const home=window.home={calls:[],update:{format:1,phase:'waiting',changedAt:'',configured:true,busy:false,waitingLong:false,policy:null,origin:{source:'published'},approved:true,automatic:true,reason:'2 chats, 3 background tasks',
+        const home=window.home={calls:[],asked:0,work:q.get('idle')?[]:['2 chats','3 background tasks'],update:{format:1,phase:'waiting',changedAt:'',configured:true,busy:false,waitingLong:false,policy:null,origin:{source:'published'},approved:true,automatic:true,reason:'2 chats, 3 background tasks',
           release:{version:'0.2.0',runtime:{id:'a'.repeat(64)},notes:'Chats that ended in a lot of background work open on their messages again.\\nEmail drafts keep their spacing.'}}};
         if(q.get('idle'))home.update.reason='a quiet moment';
-        const work=()=>q.get('idle')?[]:['2 chats','3 background tasks'];
         const later=ms=>new Promise(resolve=>setTimeout(resolve,ms));
         export const trpcClient={service:{
           list:{query:async()=>structuredClone({phase:'running',version:'0.1.0',canManage:true,canUseUpdates:true,platform:'darwin',update:home.update})},
-          holdingGet:{query:async()=>({work:work(),chats:[]})},
+          holdingGet:{query:async()=>{home.asked++;return {work:home.work,chats:[]};}},
           touchPost:{mutate:async()=>({})},
           updatePost:{mutate:async({body:{action}})=>{home.calls.push(action);await later(${HOME_MS});
             if(q.get('refuse'))throw new Error('The update has already started');
@@ -129,6 +128,30 @@ it('updates on the first press when nothing runs, and offers to end a chat that 
     await shot(page, 'waiting');
     expect(await seenAfterPressing(page, 'End them and update')).toContain('Updating to Ri 0.2.0');
     expect(await calls(page)).toEqual(['apply', 'apply-now']);
+  } finally { await page.close(); }
+}, 30_000);
+
+it('asks only about the work running when Update now was pressed', async () => {
+  const page = await open();
+  /** Coming back to the window asks the Home what runs, ahead of the next check. */
+  const runs = async (work: string[]) => {
+    const asked = await page.evaluate(work => {
+      const { home } = window as unknown as { home: { work: string[]; asked: number } };
+      home.work = work;
+      window.dispatchEvent(new Event('visibilitychange'));
+      return home.asked;
+    }, work);
+    await page.waitForFunction(asked => (window as unknown as { home: { asked: number } }).home.asked > asked, asked);
+    await page.waitForTimeout(100);
+  };
+  try {
+    expect(await seenAfterPressing(page, 'Update now')).toContain('End running work and update?');
+    await runs([]);
+    expect(await card(page).textContent()).toContain('Ri 0.2.0 is ready to update');
+    await runs(['1 chat']);
+    expect(await card(page).textContent()).toContain('Ri 0.2.0 is ready to update');
+    expect(await seenAfterPressing(page, 'Update now')).toContain('This ends 1 chat.');
+    expect(await calls(page)).toEqual([]);
   } finally { await page.close(); }
 }, 30_000);
 

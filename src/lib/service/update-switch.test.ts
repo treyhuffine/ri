@@ -860,10 +860,12 @@ describe('the automatic update rule (section 7.2)', () => {
     advance(59 * MINUTE);
     await updater.tick();
     expect(backend.stop).not.toHaveBeenCalled();
-    // With them off, nothing happens until they ask again.
+    // With them off, nothing happens until they ask again. The maintenance window
+    // is a setting of its own, for whichever release comes next.
     writeOrigin({ auto: false });
-    updater.approve(undefined, false, false);
-    expect(updater.later()).toMatchObject({ phase: 'ready', approved: false });
+    const window = { hour: 3, durationHours: 2, timeZone: 'UTC' };
+    updater.approve(window, false, false);
+    expect(updater.later()).toMatchObject({ phase: 'ready', approved: false, window });
     expect(updater.status().heldUntil).toBeUndefined();
   });
 

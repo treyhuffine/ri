@@ -40,6 +40,8 @@ export function ServiceConnection() {
   const update = status && 'update' in status ? status.update : undefined;
   const readyUpdate = status ? readyUpdateNotice({ canUseUpdates: status.canUseUpdates, update }) : null;
   const running = useRunningWork(update?.reason, !!readyUpdate);
+  // What it asked about finished by itself. The next chat to start mustn't bring the question back.
+  if (confirming && !(readyUpdate && running.work.length)) setConfirming(false);
   useEffect(() => {
     let disposed = false;
     let checking = false;
@@ -151,7 +153,7 @@ export function ServiceConnection() {
     </UpdateNotice>;
   }
   if (!readyUpdate) return null;
-  if (confirming && running.work.length) return <UpdateNotice title="End running work and update?" actions={<>
+  if (confirming) return <UpdateNotice title="End running work and update?" actions={<>
     <EndAndUpdate onClick={() => void respond('apply-now')} />
     <Button key="hide" size="sm" variant="secondary" className="min-w-24" onClick={() => setConfirming(false)}>Cancel</Button>
   </>}>
