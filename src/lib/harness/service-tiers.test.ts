@@ -24,19 +24,37 @@ describe('model speed choices', () => {
   });
 
   it('never chooses a paid catalog default without an explicit preference', () => {
-    expect(serviceTierForModel(model)).toBe('default');
-    expect(serviceTierForModel(model, 'fast')).toBe('priority');
-    expect(serviceTierForModel(model, 'future-speed')).toBe('future-speed');
-    expect(serviceTierForModel(model, 'ultrafast')).toBe('default');
-    expect(serviceTierForModel(null, 'priority')).toBeNull();
+    expect(serviceTierForModel('codex', model)).toBe('default');
+    expect(serviceTierForModel('codex', model, 'fast')).toBe('priority');
+    expect(serviceTierForModel('codex', model, 'future-speed')).toBe('future-speed');
+    expect(serviceTierForModel('codex', model, 'ultrafast')).toBe('default');
+  });
+
+  it('never refuses Normal, even for a model whose speeds are unknown', () => {
+    expect(() => assertServiceTier('claude', { id: 'opus', label: 'Opus' }, 'default')).not.toThrow();
+    expect(() => assertServiceTier('opencode', null, 'default')).not.toThrow();
+  });
+
+  it('keeps the speed asked for on a model nothing is known about, on a harness with speeds', () => {
+    const unknown: ModelOption = { id: 'claude-opus-exact', label: 'claude-opus-exact' };
+    for (const model of [unknown, null]) {
+      expect(() => assertServiceTier('claude', model, 'fast')).not.toThrow();
+      expect(serviceTierForModel('claude', model, 'fast')).toBe('fast');
+      expect(serviceTierForModel('claude', model, 'default')).toBe('default');
+      // Asking for nothing still never turns one on.
+      expect(serviceTierForModel('claude', model)).toBeNull();
+      expect(() => assertServiceTier('opencode', model, 'fast')).toThrow('does not offer Fast speed');
+      expect(serviceTierForModel('opencode', model, 'fast')).toBeNull();
+    }
+    // One the harness lists as having none beyond Normal is known.
+    expect(() => assertServiceTier('codex', { ...unknown, serviceTiers: model.serviceTiers!.slice(0, 1) }, 'priority')).toThrow('does not offer');
   });
 
   it('rejects unsupported or explicitly disabled selections without inventing entitlement', () => {
-    expect(() => assertServiceTier(model, 'priority')).not.toThrow();
-    expect(() => assertServiceTier(model, 'fast')).not.toThrow();
-    expect(() => assertServiceTier(model, 'ultrafast')).toThrow('Disabled by the provider');
-    expect(() => assertServiceTier(model, 'unknown')).toThrow('does not offer');
-    expect(() => assertServiceTier(null, 'default')).toThrow('does not offer');
-    expect(() => assertServiceTier(null, null)).not.toThrow();
+    expect(() => assertServiceTier('codex', model, 'priority')).not.toThrow();
+    expect(() => assertServiceTier('codex', model, 'fast')).not.toThrow();
+    expect(() => assertServiceTier('codex', model, 'ultrafast')).toThrow('Disabled by the provider');
+    expect(() => assertServiceTier('codex', model, 'unknown')).toThrow('does not offer');
+    expect(() => assertServiceTier('codex', null, null)).not.toThrow();
   });
 });

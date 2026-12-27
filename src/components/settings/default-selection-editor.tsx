@@ -78,7 +78,7 @@ export function DefaultSelectionEditor({
       harness,
       model: model.id,
       variant: explicitVariantForModel(model, d.harness === harness ? d.variant : null),
-      serviceTier: serviceTierForModel(model, d.harness === harness ? d.serviceTier : null),
+      serviceTier: serviceTierForModel(harness, model, d.harness === harness ? d.serviceTier : null),
       // Keep the effort already chosen when the new model has it, else its own
       // (or null when the model exposes no effort levels).
       effort: effortForModel(harness, model, d.effort),
@@ -91,7 +91,7 @@ export function DefaultSelectionEditor({
       await onSave({
         ...draft,
         effort: option ? effortForModel(draft.harness, option, draft.effort) : draft.effort,
-        serviceTier: draft.serviceTier ?? serviceTierForModel(option),
+        serviceTier: draft.serviceTier ?? serviceTierForModel(draft.harness, option),
         ultracode: ultracodeForModel(draft.harness, option, draft.ultracode),
       });
       onClose();

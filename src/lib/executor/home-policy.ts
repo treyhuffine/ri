@@ -12,7 +12,7 @@ export function executionDispatchPolicy(session: ChatSessionWithExecution, input
     if (chatLifecycleClosing(session.id) || executionLifecycleClosing(current.executionId)) throw new ExecutorError('already_running', chatLifecycleReason(session.id) ?? 'This chat is being closed. Try again after it finishes.');
   };
   verifyOpen();
-  if (q.getHome()?.kind !== 'team') return { personalContext: true, teamTurnId: undefined, catalog: null, verify: verifyOpen, requestingMemberId: null };
+  if (q.getHome()?.kind !== 'team') return { personalContext: true, teamTurnId: undefined, verify: verifyOpen, requestingMemberId: null };
   const verify = () => {
     verifyOpen();
     const authority = authorizeTeamActorExecution(input.actor, { operation: 'run', chatId: session.id, turnId: input.teamTurnId });
@@ -22,5 +22,5 @@ export function executionDispatchPolicy(session: ChatSessionWithExecution, input
     return authority;
   };
   const authority = verify();
-  return { personalContext: false, teamTurnId: input.teamTurnId, catalog: null, verify, requestingMemberId: authority.member.id };
+  return { personalContext: false, teamTurnId: input.teamTurnId, verify, requestingMemberId: authority.member.id };
 }

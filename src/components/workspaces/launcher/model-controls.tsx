@@ -72,7 +72,7 @@ export function ModelControl({
   const variantLabel = variant ? currentModel?.variants?.find(option => option.id === variant)?.name ?? variant : undefined;
   // An omitted value initializes a new draft. Explicit NULL is a saved
   // legacy selection that still inherits the native provider setting.
-  const speed = serviceTier === undefined ? serviceTierForModel(currentModel) : serviceTier;
+  const speed = serviceTier === undefined ? serviceTierForModel(selection.harness, currentModel) : serviceTier;
   const saved: ModelChoice = {
     harness: selection.harness, model: { ...(currentModel ?? { id: selection.model }), label }, variant, effort, serviceTier: speed, ultracode,
   };
@@ -84,7 +84,7 @@ export function ModelControl({
       return {
         variant: explicitVariantForModel(model, null),
         effort: effortForModel(harness, model, rememberedEfforts?.[harness] ?? (here ? effort : null)),
-        serviceTier: serviceTierForModel(model, here ? speed : readProviderSpeed(harness, storageScope)),
+        serviceTier: serviceTierForModel(harness, model, here ? speed : readProviderSpeed(harness, storageScope)),
         ultracode: ultracodeForModel(harness, model, here && ultracode),
       };
     },

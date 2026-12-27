@@ -203,10 +203,10 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
       // Explicit speed must be honored. A different model may safely drop an
       // incompatible old speed, without enabling another paid tier.
       if ('serviceTier' in body) {
-        assertServiceTier(targetModel, body.serviceTier);
+        assertServiceTier(providerId, targetModel, body.serviceTier);
       }
-      const nextTier = 'serviceTier' in body ? serviceTierForModel(targetModel, body.serviceTier) : requestedModel !== existing.model
-        ? serviceTierForModel(targetModel, existing.serviceTier) : existing.serviceTier;
+      const nextTier = 'serviceTier' in body ? serviceTierForModel(providerId, targetModel, body.serviceTier) : requestedModel !== existing.model
+        ? serviceTierForModel(providerId, targetModel, existing.serviceTier) : existing.serviceTier;
       if (nextTier !== (existing.serviceTier ?? null)) {
         if (executor.isRunning(id)) return selectionChangeWhileRunningResponse();
         if (nextTier && !runtime.capabilities.serviceTiers.supported) {

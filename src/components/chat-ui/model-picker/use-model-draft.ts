@@ -91,7 +91,7 @@ export function useModelDraft({ saved, settingsFor, newChatReason, showModel, on
       : { harness: row.harness, model: row.model, ...settingsFor(row.harness, row.model) };
     const { serviceTier, ultracode } = draft?.picked ?? {};
     // Speeds are each provider's own.
-    const speed = serviceTier && row.harness === choice.harness && serviceTierForModel(row.model, serviceTier) === serviceTier ? { serviceTier } : {};
+    const speed = serviceTier && row.harness === choice.harness && serviceTierForModel(row.harness, row.model, serviceTier) === serviceTier ? { serviceTier } : {};
     if (ultracode === undefined) return { choice: { ...starts, ...speed }, picked: speed, listed: row.listed };
     return {
       choice: { ...starts, ...speed, ultracode: ultracodeForModel(row.harness, row.model, ultracode) },

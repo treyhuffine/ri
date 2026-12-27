@@ -10155,6 +10155,14 @@ export function updateChatSession(id: string, input: UpdateChatSessionInput): Ch
   return row ?? null;
 }
 
+/** Chats saved with an effort on models that take none run without one. */
+export function clearChatEffort(harness: ChatSessionRecord['harness'], models: string[]): void {
+  if (models.length === 0) return;
+  getDb().update(chatSessions).set({ effort: null })
+    .where(and(eq(chatSessions.harness, harness), isNotNull(chatSessions.effort), inArray(chatSessions.model, models)))
+    .run();
+}
+
 /** Accept an automatic suggestion only while the title revision and ownership still match. */
 export function setGeneratedChatSessionLabel(id: string, input: {
   label: string;

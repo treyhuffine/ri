@@ -306,7 +306,7 @@ function LaunchModalInner({
     [models, selection.model],
   );
   const modelLabel = selectedModelOption?.label ?? selection.model;
-  const serviceTier = serviceTierForModel(selectedModelOption, harnessPick?.serviceTier
+  const serviceTier = serviceTierForModel(selection.harness, selectedModelOption, harnessPick?.serviceTier
     ?? (selection.harness === userState?.defaultHarness && selection.model === userState.defaultModel ? userState.defaultServiceTier : null));
   // Like speed, the default's applies only while the model is still the default.
   const modelDefault = selection.harness === defaultSelection?.harness && selection.model === defaultSelection.model ? defaultSelection : null;

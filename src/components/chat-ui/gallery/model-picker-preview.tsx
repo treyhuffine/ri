@@ -37,7 +37,7 @@ const MODELS: PickerRow[] = [
 const PROVIDERS = [...new Set(MODELS.map(item => item.harness))];
 const find = (id: string) => MODELS.find(item => item.model.id === id)!;
 const choiceOf = ({ harness, model }: PickerRow, effort: EffortLevel | null, serviceTier: string | null, ultracode = false): ModelChoice =>
-  ({ harness, model, variant: explicitVariantForModel(model, null), effort: effortForModel(harness, model, effort), serviceTier: serviceTierForModel(model, serviceTier), ultracode: ultracodeForModel(harness, model, ultracode) });
+  ({ harness, model, variant: explicitVariantForModel(model, null), effort: effortForModel(harness, model, effort), serviceTier: serviceTierForModel(harness, model, serviceTier), ultracode: ultracodeForModel(harness, model, ultracode) });
 
 export function ModelPickerPreview({ state }: { state: string }) {
   const [saved, setSaved] = useState(() => state === 'ultracode' ? choiceOf(find('opus'), 'xhigh', 'default', true)

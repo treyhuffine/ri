@@ -84,10 +84,10 @@ export async function PUT(rpcInput: rpcZ.infer<typeof PUTInput>, _request: Opera
     const requestedTier = body.defaultServiceTier === undefined
       ? (defaultModel === existing.defaultModel ? existing.defaultServiceTier : null)
       : typeof body.defaultServiceTier === 'string' ? body.defaultServiceTier : null;
-    if (body.defaultServiceTier != null) assertServiceTier(selectedModel, requestedTier);
+    if (body.defaultServiceTier != null) assertServiceTier(body.harness, selectedModel, requestedTier);
     if (selection) assertUltracode(body.harness, selectedModel, asked.ultracode);
     const speed = body.defaultServiceTier === undefined && defaultModel === existing.defaultModel
-      ? existing.defaultServiceTier : serviceTierForModel(selectedModel, requestedTier);
+      ? existing.defaultServiceTier : serviceTierForModel(body.harness, selectedModel, requestedTier);
     let settings = setEnabledHarnessModels(body.harness, enabled, defaultModel);
     if (settings.defaultModel) {
       const retainingUnavailable = !catalogIds.has(settings.defaultModel)

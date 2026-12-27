@@ -107,7 +107,7 @@ export function ComposerProviderMenu({
     return {
       variant: explicitVariantForModel(option, null),
       effort: effortForModel(harness, option, here ? effort : readProviderEffort(harness, storageScope)),
-      serviceTier: serviceTierForModel(option, here ? serviceTier : readProviderSpeed(harness, storageScope)),
+      serviceTier: serviceTierForModel(harness, option, here ? serviceTier : readProviderSpeed(harness, storageScope)),
       ultracode: ultracodeForModel(harness, option, here && ultracode),
     };
   };
