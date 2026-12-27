@@ -7,9 +7,8 @@
  * 1. A full `createHomeBackup` into a staging folder in the Home's work
  *    folder: a consistent database copy while Ri keeps running, attachments,
  *    persona, skills and config, with a checksum per file.
- * 2. Packed once, beside it: the database compressed (`data.db.zst`), the
- *    secrets locked with the recovery key (`secrets.enc`), everything else
- *    as it is, and a format-2 manifest.
+ * 2. Packed once, beside it: the database compressed (`data.db.zst`),
+ *    everything else as it is, sign-ins included, and a format-2 manifest.
  * 3. Sent to every place, one after another. A folder gets it as
  *    `ri-<stamp>.partial`, renamed when complete. Cloud storage gets it
  *    through rclone, its summary last. Then that place's oldest backups past
@@ -27,7 +26,6 @@ import { getAppRoot, getAttachmentsDir } from '@/lib/config/paths';
 import {
   BACKUP_MANIFEST,
   PACKED_BACKUP_FORMAT_VERSION,
-  SECRETS_PREFIX,
   createHomeBackup,
   isPackedEntry,
   readBackupManifest,
@@ -38,10 +36,9 @@ import { withSourceDatabase } from '@/lib/home/source-db';
 import { cloneOrCopy, clonesInto } from '@/lib/service/clone';
 import { CloudError, listRemoteBackups, listRemoteFolders, remoteJoin, removeRemoteBackup, uploadBackup } from './cloud';
 import { BACKUP_NAME, BACKUP_SUMMARY, PARTIAL_NAME, listBackups, thisHomeId, type BackupSummary, type ListedBackup } from './list';
-import { codecFor, compressFile, decompressFile, lockSecrets, recoveryKeyId, unlockSecrets, writeCodec } from './pack';
+import { codecFor, compressFile, decompressFile, parseRecoveryKey, recoveryKeyId, unlockSecrets, writeCodec } from './pack';
 import {
   claimRunning,
-  currentKeyId,
   folderOf,
   isFolderName,
   keepFor,
@@ -50,13 +47,11 @@ import {
   recordBackupCheck,
   recordBackupRun,
   recordListing,
-  recoveryKeyBytes,
   releaseRunning,
   updateBackupSettings,
   type BackupCheckRecord,
   type BackupPlace,
   type BackupRunRecord,
-  type BackupSettings,
   type PlaceResult,
 } from './state';
 
@@ -262,9 +257,8 @@ async function backupOnce(opts: Required<Pick<RunBackupOptions, 'now' | 'log'>> 
   if (!fs.existsSync(/* turbopackIgnore: true */ dbPath)) throw new BackupError(`There's no Home in ${root} to back up.`);
   const settings = readBackupSettings();
 
-  // Inside the Home's own work folder, whatever RI_WORK_DIR says: the
-  // secrets sit here in the clear until they're locked, so they never leave
-  // the Home's folder.
+  // Inside the Home's own work folder, whatever RI_WORK_DIR says: a copy
+  // holds the Home's sign-ins, so it only ever leaves for a place the person chose.
   const stagingParent = path.join(/* turbopackIgnore: true */ root, '.work', 'backup-staging');
   fs.mkdirSync(/* turbopackIgnore: true */ stagingParent, { recursive: true, mode: 0o700 });
   const stageNeeds = stagingBytes(dbPath, stagingParent);
@@ -279,7 +273,7 @@ async function backupOnce(opts: Required<Pick<RunBackupOptions, 'now' | 'log'>> 
   fs.rmSync(/* turbopackIgnore: true */ packedDir, { recursive: true, force: true });
   try {
     opts.log('Copying the Home...');
-    const packed = await stageAndPack(root, settings, staging, packedDir, name);
+    const packed = await stageAndPack(root, staging, packedDir, name);
     fs.rmSync(/* turbopackIgnore: true */ staging, { recursive: true, force: true });
 
     const homeFolder = await homeFolderName(root);
@@ -342,7 +336,7 @@ function listWords(items: string[]): string {
 }
 
 /** Copy the Home into `staging`, then pack it into `packedDir`. */
-async function stageAndPack(root: string, settings: BackupSettings, staging: string, packedDir: string, name: string): Promise<PackedBackup> {
+async function stageAndPack(root: string, staging: string, packedDir: string, name: string): Promise<PackedBackup> {
   const manifest = await createHomeBackup({ root, outDir: staging });
   if (manifest.database.quickCheck !== 'ok') {
     throw new BackupError(`The copy of your Home's database failed its integrity check (${manifest.database.quickCheck}). The backups you already have were kept.`);
@@ -354,24 +348,13 @@ async function stageAndPack(root: string, settings: BackupSettings, staging: str
   const db = await compressFile(path.join(/* turbopackIgnore: true */ staging, 'data.db'), path.join(/* turbopackIgnore: true */ packedDir, dbFile), codec);
   const packed: NonNullable<BackupManifest['packed']> = { database: { file: dbFile, ...db } };
 
-  const keyId = currentKeyId(settings);
-  const secretEntries = manifest.files.filter((f) => f.path.startsWith(SECRETS_PREFIX));
-  if (secretEntries.length > 0) {
-    const locked = lockSecrets(
-      secretEntries.map((f) => ({ path: f.path, data: fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ staging, ...f.path.split('/'))) })),
-      recoveryKeyBytes(settings),
-    );
-    fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ packedDir, 'secrets.enc'), locked, { mode: 0o600 });
-    packed.secrets = { file: 'secrets.enc', size: locked.length, sha256: crypto.createHash('sha256').update(locked).digest('hex'), keyId };
-  }
-
   const finalManifest: BackupManifest = { ...manifest, format: PACKED_BACKUP_FORMAT_VERSION, packed };
   for (const f of manifest.files) {
     if (isPackedEntry(finalManifest, f.path)) continue;
     moveInto(path.join(/* turbopackIgnore: true */ staging, ...f.path.split('/')), path.join(/* turbopackIgnore: true */ packedDir, ...f.path.split('/')));
   }
   fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ packedDir, BACKUP_MANIFEST), JSON.stringify(finalManifest, null, 2) + '\n', { mode: 0o600 });
-  const summary: BackupSummary = { homeId: manifest.database.homeId ?? thisHomeId(), root, createdAt: manifest.createdAt, totalBytes: 0, keyId };
+  const summary: BackupSummary = { homeId: manifest.database.homeId ?? thisHomeId(), root, createdAt: manifest.createdAt, totalBytes: 0 };
   summary.totalBytes = folderBytes(packedDir) + Buffer.byteLength(JSON.stringify(summary, null, 2) + '\n');
   fs.writeFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ packedDir, BACKUP_SUMMARY), JSON.stringify(summary, null, 2) + '\n', { mode: 0o600 });
   return { dir: packedDir, name, bytes: summary.totalBytes };
@@ -449,8 +432,8 @@ export interface CheckResult extends BackupCheckRecord {
 /**
  * Read a backup back and prove it would restore: every file's checksum, the
  * database decompressed and matched against the checksum taken before it was
- * packed, and the secrets unlocked with this Home's key and matched too.
- * Nothing is written. A packed database is only hashed as it streams.
+ * packed. An older backup's locked secrets are opened with this Home's key and
+ * matched too. Nothing is written. A packed database is only hashed as it streams.
  */
 export async function checkBackup(dir: string): Promise<CheckResult> {
   const problems: string[] = [];
@@ -476,13 +459,11 @@ export async function checkBackup(dir: string): Promise<CheckResult> {
 
   const secrets = manifest.packed?.secrets;
   if (secrets && !problems.some((p) => p.startsWith(secrets.file))) {
-    const settings = readBackupSettings();
-    if (secrets.keyId !== currentKeyId(settings)) {
-      notes.push("Its secrets are locked with another recovery key, so they weren't checked.");
+    const key = parseRecoveryKey(readBackupSettings().recoveryKey ?? '');
+    if (!key || recoveryKeyId(key) !== secrets.keyId) {
+      notes.push("Its sign-ins are locked with a key this Home doesn't have, so they weren't checked.");
     } else {
       try {
-        const key = recoveryKeyBytes(settings);
-        if (recoveryKeyId(key) !== secrets.keyId) throw new Error('key mismatch');
         for (const f of unlockSecrets(fs.readFileSync(/* turbopackIgnore: true */ path.join(/* turbopackIgnore: true */ dir, secrets.file)), key)) {
           if (crypto.createHash('sha256').update(f.data).digest('hex') !== expected.get(f.path)) problems.push(`${f.path} inside the secrets doesn't match.`);
         }

@@ -10,14 +10,14 @@
  *   ri backup remove <place>         stop sending backups there (they stay where they are)
  *   ri backup keep <n>               how many each place keeps
  *   ri backup check [name]           read a backup back and prove it would restore
- *   ri backup recovery-key           the key that opens a backup's secrets
  *   ri backup run --scheduled        what the Home's nightly timer starts
  *
  * Every one takes --root <dir> for a Home other than the default, like a
  * team's (`ri status` lists their folders).
  *
- * Restoring is `ri home import <backup> --recovery-key <key>` in an empty
- * folder, then `ri home claim` and `ri start`.
+ * Restoring is `ri home import <backup>` in an empty folder, then
+ * `ri home claim` and `ri start`. `ri backup recovery-key` (hidden) shows the
+ * key a backup from December 2026 needs, when Ri locked the sign-ins inside.
  */
 
 import pc from 'picocolors';
@@ -144,6 +144,7 @@ export function registerBackupCommand(program: Command) {
         }
         const where = placeLocation(place) === place.label ? place.label : `${place.label} (${placeLocation(place)})`;
         console.log(pc.green(`Backups go to ${where} too.`), pc.dim(`${settings.places.length} places now. Run \`ri backup\` to make one now.`));
+        console.log(pc.dim('A backup is a full copy, with your sign-ins, so keep it somewhere only you can open.'));
       } catch (err) {
         if (!(err instanceof PlaceError)) throw err;
         if (opts.json) console.log(JSON.stringify({ ok: false, error: err.message }));
@@ -229,13 +230,16 @@ export function registerBackupCommand(program: Command) {
       console.log(pc.green(`${target} is good: every file matches, and the database inside is the one that was backed up.`));
     });
 
+  // Only for backups from when Ri locked the sign-ins inside, so it isn't in the help.
   backup
-    .command('recovery-key')
-    .description("Show the key that opens your backups' Connectors and sign-ins when you restore")
+    .command('recovery-key', { hidden: true })
+    .description('Show the key that opens the sign-ins in this Home\'s older backups')
     .action(async () => {
       const { readBackupSettings } = await import('@/lib/backups/state');
-      console.log(readBackupSettings().recoveryKey);
-      console.log(pc.dim('Keep it somewhere other than this computer, like a password manager.'));
+      const key = readBackupSettings().recoveryKey;
+      if (!key) return console.log('This Home\'s backups open without a key.');
+      console.log(key);
+      console.log(pc.dim('Only older backups need it. Ri no longer locks the sign-ins inside a backup.'));
     });
 
   // A team's Home, or any Home that isn't this computer's default, by its

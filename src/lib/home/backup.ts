@@ -35,7 +35,7 @@ import { copySourceDatabase } from './source-db';
 export const BACKUP_MANIFEST = 'manifest.json';
 /** A backup as `createHomeBackup` writes it: every file as it was. */
 export const BACKUP_FORMAT_VERSION = 1;
-/** A backup packed for its place (`src/lib/backups/run.ts`): the database compressed, the secrets locked. */
+/** A backup packed for its place (`src/lib/backups/run.ts`): the database compressed. Older ones have the secrets locked too. */
 export const PACKED_BACKUP_FORMAT_VERSION = 2;
 
 /** Top-level content copied as-is when present. */
@@ -56,9 +56,8 @@ const CONTENT_FILES = [
  * which must never travel, or a restored copy would take itself for the
  * original host), a worker's key for its home (`worker.json`), the agent
  * browser's profiles (logins), local TLS material, CLI editor preference,
- * integration lock files, and where this computer sends backups with the
- * recovery key that locks them (`backups`), which must never be inside what
- * it locks.
+ * integration lock files, and where this computer sends backups (`backups`),
+ * with the recovery key that opens older ones.
  */
 const CONFIG_MACHINE_LOCAL = new Set(['backups', 'browser', 'tls', 'cli-config.json', 'machine.json', 'worker.json']);
 const CONFIG_SKIPPED_NAMES = new Set(['locks']);
@@ -104,16 +103,16 @@ export interface BackupManifest {
     quickCheck: string;
   };
   /**
-   * Every file as it was in the Home. In a packed backup, the database and
-   * the secrets are stored as `packed` says, and these entries are what
-   * unpacking them must give back.
+   * Every file as it was in the Home. In a packed backup, the database (and
+   * an older one's secrets) is stored as `packed` says, and these entries are
+   * what unpacking must give back.
    */
   files: BackupFileEntry[];
   skipped: { entry: string; reason: string }[];
   /** Format 2 only. */
   packed?: {
     database: { file: string; size: number; sha256: string };
-    /** Absent when the Home had no secrets to lock. */
+    /** Only in a backup made while Ri locked them (December 2026). Now they're files like any other. */
     secrets?: { file: string; size: number; sha256: string; keyId: string };
   };
 }
@@ -399,7 +398,7 @@ export interface RestoreOptions {
   backupDir: string;
   /** Target root. It must not contain a database yet. */
   root: string;
-  /** Opens a packed backup's secrets. Without it they're left out, and everything else restores. */
+  /** Opens an older backup's locked secrets. Without it they're left out, and everything else restores. */
   recoveryKey?: string;
 }
 
@@ -415,8 +414,8 @@ export class RecoveryKeyError extends Error {}
  * Restore a verified backup into `root`, then verify the restored files the
  * same way. Refuses a root that already has a database, so a restore never
  * overwrites a home. A packed backup's database is decompressed and checked
- * against the checksum taken before it was packed, and its secrets are
- * unlocked with the recovery key, or left out when there's no key.
+ * against the checksum taken before it was packed. An older backup's locked
+ * secrets are opened with its recovery key, or left out when there's no key.
  */
 export async function restoreHomeBackup(opts: RestoreOptions): Promise<RestoreResult> {
   const backupDir = path.resolve(opts.backupDir);
@@ -437,7 +436,7 @@ export async function restoreHomeBackup(opts: RestoreOptions): Promise<RestoreRe
     const key = parseRecoveryKey(opts.recoveryKey);
     if (!key) throw new RecoveryKeyError("That isn't a recovery key. It's 13 groups of 4 letters and numbers.");
     if (recoveryKeyId(key) !== lockedSecrets.keyId) {
-      throw new RecoveryKeyError("That recovery key belongs to different backups. Find the key that was showing in Settings, Backups when this backup was made.");
+      throw new RecoveryKeyError("That recovery key belongs to different backups. Use the key from the Home that made this one.");
     }
     const files = unlockSecrets(fs.readFileSync(path.join(backupDir, lockedSecrets.file)), key);
     // Only what the manifest lists is ever written, so a secret can't name its own way out.
