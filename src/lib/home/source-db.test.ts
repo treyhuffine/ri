@@ -83,6 +83,16 @@ describe('copySourceDatabase', () => {
     copy.close();
   });
 
+  it("won't fill the disk a running Home writes to with a full copy", async () => {
+    vi.spyOn(cloneSupport, 'cloneFile').mockReturnValue(false);
+    vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail: 1000, bsize: 4096 } as fs.StatsFs);
+    const live = makeDb(7);
+    const dest = path.join(tmp, 'out', 'data.db');
+    await expect(copySourceDatabase(dbPath, dest)).rejects.toThrow('enough free space');
+    live.close();
+    expect(fs.existsSync(dest)).toBe(false);
+  });
+
   it('is whole every time while another process keeps writing and checkpointing', async () => {
     const live = new Database(dbPath);
     live.pragma('journal_mode = WAL');

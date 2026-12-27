@@ -33,8 +33,9 @@ the new one.
 
 The level is for that work only. Ri notes the chat's own level first
 (`chat_sessions.effort_before_goal`), says in the line under the command which
-one it goes back to, and puts it back when the turn finishes or the person
-stops it (`revertFromGoalLevel` in `executor/apply.ts`). A turn that failed
+one it goes back to, and puts it back when the turn finishes, the person stops
+it (`revertFromGoalLevel` in `executor/apply.ts`), or it never got to start
+(`recordSendRefused`). A turn that failed, or ended to ask the person something,
 keeps Persistent, since the work isn't done. A level the person picks meanwhile
 is theirs to keep. The agent that's open has the old level until its next
 message, which opens it again (`openedAtAnotherLevel`), so what it left running
@@ -193,9 +194,13 @@ It leaves the chat for the person, marked unread, when:
 - **The goal is paused, met or blocked.** There's nothing to take up.
 - **The last thing in the chat is the person's own message.** It may not have
   reached the agent, and sending something else would talk over it.
-- **A usage limit is being waited out.** That wait has its own Continue.
+- **A usage limit is being waited out.** That wait has its own Continue. Once
+  the agent has worked since the limit, it isn't.
 - **Ri already did this in the last hour.** The work itself may be what brings
   the computer down.
+
+A restart while the agent waited for an answer to a question takes the work up
+too, and the agent asks again.
 
 Two gaps. A chat that runs on a connected device isn't picked up, since its
 agent may still be working there. And Codex cut off in the second or two between

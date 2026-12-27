@@ -7,6 +7,7 @@
  */
 import type { ChatEventRecord } from '@/db/types';
 import { getChatSessionWithExecution, pickedUpAfterRestartSince } from '@/lib/db/queries';
+import { isRunning } from '@/lib/executor/live-state';
 import { CONTINUE_MESSAGE } from '@/lib/sessions/queue-view';
 import { admitNewMessage, sendHumanMessage } from '@/lib/sessions/send-message';
 import { RESUME_GOAL_MESSAGE, goalActive } from './goal';
@@ -24,7 +25,12 @@ export async function pickUpAfterRestart(chatSessionId: string, lastEvent: ChatE
   // In Persistent there's no goal to resume, only the turn `/goal` started.
   const content = goalActive(chat.goal) ? RESUME_GOAL_MESSAGE : chat.effortBeforeGoal ? CONTINUE_MESSAGE : null;
   // What they wrote last may never have reached the agent, and only they can say it again.
-  if (!content || chat.limitState || lastEvent.role === 'user') return false;
+  if (!content || lastEvent.role === 'user') return false;
+  // A usage limit keeps its own Continue, until the agent has worked since: the
+  // wait is only cleared by a turn that finishes, which this one didn't.
+  if (chat.limitState && Date.parse(chat.limitState.at) >= Date.parse(lastEvent.createdAt)) return false;
+  // They wrote to it before the sweep got here.
+  if (isRunning(chat.id)) return false;
   if (pickedUpAfterRestartSince(chat.id, new Date(now - ONCE_IN_MS).toISOString())) return false;
   if (await admitNewMessage(chat.id, content)) return false;
   const sent = await sendHumanMessage(chat, {

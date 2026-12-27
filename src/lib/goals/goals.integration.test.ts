@@ -687,6 +687,25 @@ describe.each(['codex', 'claude'] as const)('after a restart in the middle of a 
     expect(goal()?.status).toBe('active');
   });
 
+  it('goes on with one that has worked since a usage limit, and leaves one still waiting to its Continue', async () => {
+    const seen = await cutOffAtWork(async (turn) => { await turn.goal('met'); });
+    const limit = { eventId: 'limit', resetAt: null, limit: null, stops: 1 };
+    // Only a turn that finishes clears the wait, and this one worked for hours after it.
+    q.setChatLimitState(chatId, { ...limit, at: new Date(Date.now() + 60_000).toISOString() });
+    expect(await restart()).toBe(0);
+    q.setChatLimitState(chatId, { ...limit, at: new Date(Date.now() - 3_600_000).toISOString() });
+    expect(await restart()).toBe(1);
+    await vi.waitFor(() => expect(goal()?.status).toBe('met'), { timeout: 5_000 });
+    expect(seen).toHaveLength(2);
+  });
+
+  it("doesn't talk over a turn that started before Ri looked", async () => {
+    const seen = await cutOffAtWork(async () => {});
+    const { pickUpAfterRestart } = await import('./after-restart');
+    expect(await pickUpAfterRestart(chatId, q.listRecentChatEvents(chatId, 1)[0]!)).toBe(false);
+    expect(seen).toHaveLength(1);
+  });
+
   it("doesn't start a goal the person paused", async () => {
     await cutOffAtWork(async () => {});
     await executor.abort(chatId);
@@ -769,6 +788,38 @@ describe('Codex, on a model with Persistent', () => {
     await quiet();
     expect(level()).toBe('medium');
     expect(openedAt().at(-1)).toBe('persistent');
+  });
+
+  it('stays in Persistent while it asks the person something, and goes on in it with the answer', async () => {
+    const seen: { message: string; level: unknown }[] = [];
+    fake.onTurn(async (turn) => {
+      seen.push({ message: turn.message, level: level() });
+      if (seen.length === 1) q.setChatTurnStatus(chatId, { line: 'Pick a host to measure', needsYou: true, effort: null, unblocks: null, at: new Date().toISOString() });
+    });
+    await send('/goal Every page loads in under a second');
+    await quiet();
+    expect(level()).toBe('persistent');
+    await send('The staging one');
+    await quiet();
+    expect(seen).toEqual([{ message: 'Every page loads in under a second', level: 'persistent' }, { message: 'The staging one', level: 'persistent' }]);
+    expect(level()).toBe('medium');
+  });
+
+  it('goes back when the person stops it before it starts', async () => {
+    const { getProvider } = await import('@agentex/agent');
+    const provider = getProvider(fake.providerType) as { createSession: (config: unknown) => Promise<unknown> };
+    const createSession = provider.createSession.bind(provider);
+    const opening = gate();
+    vi.spyOn(provider, 'createSession').mockImplementation(async (config) => { await opening.opened; return createSession(config); });
+    const sending = send('/goal Every page loads in under a second');
+    await vi.waitFor(() => expect(provider.createSession).toHaveBeenCalled());
+    expect(level()).toBe('persistent');
+    await executor.abort(chatId);
+    opening.open();
+    await sending;
+    await quiet();
+    await vi.waitFor(() => expect(level()).toBe('medium'));
+    expect(fake.sessions.flatMap((session) => session.messages)).toEqual([]);
   });
 
   it('goes on in Persistent after a restart, then goes back', async () => {

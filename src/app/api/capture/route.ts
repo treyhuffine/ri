@@ -36,6 +36,7 @@ import { createStream, getStream, getUserState, streamRawTextIsPlaceholder, upda
 import { saveAttachment, attachmentPath } from '@/lib/attachments/save';
 import { transcribe, resolveVoiceModel } from '@/lib/stt/transcribe';
 import { extractImageContent } from '@/lib/capture/extract-image';
+import { IMAGES_FAILED, IMAGES_PENDING, VOICE_FAILED, VOICE_PENDING } from '@/lib/stream-triage/placeholder';
 import { onStreamCaptured } from '@/lib/stream-triage/triggers';
 import type { Attachment, StreamRecord } from '@/db/types';
 import { readLimitedFormData, readLimitedJson, RequestBodyTooLargeError } from '@/lib/api/limited-body';
@@ -96,7 +97,7 @@ export async function POST(request: NextRequest) {
           const imageRefs = imageAttachments.map(a => `![${a.originalName}](/api/attachments/${a.fileName})`).join('\n\n');
           const userText = (formData.get('text') as string | null) ?? null;
           let row = createStream({
-            rawText: `[Images, extraction pending]${userText?.trim() ? `\n\n${userText.trim()}` : ''}\n\n${imageRefs}`,
+            rawText: `${IMAGES_PENDING}${userText?.trim() ? `\n\n${userText.trim()}` : ''}\n\n${imageRefs}`,
             source,
             media,
             status: 'pending',
@@ -118,6 +119,8 @@ export async function POST(request: NextRequest) {
           if (filled) {
             row = filled;
             onStreamCaptured(row.id);
+          } else {
+            row = fillCapture(row.id, row.rawText.replace(IMAGES_PENDING, IMAGES_FAILED)) ?? row;
           }
 
           return Response.json(
@@ -138,7 +141,7 @@ export async function POST(request: NextRequest) {
         const audioLink = `[${attachment.originalName}](/api/attachments/${attachment.fileName})`;
         // Triage sees it once it can be read: here, or after a Retry.
         let row = createStream({
-          rawText: `[Voice memo, pending transcription]\n\n${audioLink}`,
+          rawText: `${VOICE_PENDING}\n\n${audioLink}`,
           source,
           media,
           status: 'pending',
@@ -153,7 +156,7 @@ export async function POST(request: NextRequest) {
         try {
           voiceModel = await resolveVoiceModel(explicitModel || getUserState()?.voiceModel || null);
         } catch {
-          // No provider available: it stays pending, with its audio.
+          // No provider available: it keeps its audio, for a Retry.
         }
 
         let transcript: string | undefined;
@@ -161,7 +164,6 @@ export async function POST(request: NextRequest) {
           try {
             transcript = await transcribe(file, voiceModel);
           } catch (err) {
-            row = fillCapture(row.id, `[Voice memo, transcription failed]\n\n${audioLink}`) ?? row;
             console.warn('[POST /api/capture] Transcription failed, audio saved:', attachment.fileName, err);
           }
         }
@@ -170,6 +172,8 @@ export async function POST(request: NextRequest) {
           row = filled;
           await unlink(attachmentPath(attachment.fileName)).catch((err) => console.warn('[POST /api/capture] Could not remove transcribed audio:', attachment.fileName, err));
           onStreamCaptured(row.id);
+        } else {
+          row = fillCapture(row.id, `${VOICE_FAILED}\n\n${audioLink}`) ?? row;
         }
 
         return Response.json(

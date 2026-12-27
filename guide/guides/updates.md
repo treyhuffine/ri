@@ -15,16 +15,18 @@ Ri switches over after one minute of inactivity, once running work has finished.
 
 Running work means chats, background tasks, questions waiting for your answer, and terminals in use. A backup that's running finishes first too. Nothing else holds up an update. While it waits, Ri says what for beside your chats. In your own Ri, **Settings** lists those chats by name, so you can open one and stop it.
 
+Before it changes anything, Ri takes a snapshot of your database, so the update can be undone. The snapshot is kept until the next update, and for at most 7 days.
+
+Updates apply to every Ri on the computer: your own and any team it hosts.
+
 ### Chats that work for hours
 
 A chat that's [working toward a goal or in Persistent](/docs/guides/harnesses) counts as running even while it waits, so it can hold an update for a day or longer. To update sooner:
 
-- **Stop the chat**, then start it again after the update. Select **Resume** for a goal, or send a message in Persistent.
-- **Run `ri update --now`** to end every running chat and update right away. Ri picks goals back up by itself once it's running again, and does the same after a crash or a restart. Other chats wait for your next message.
+- **Stop the chat**, then pick the work up again after the update. Select **Resume** for a goal. In Persistent, send a message, or `/goal` again if that's how it started.
+- **Update now and end them** in **Settings**, or `ri update --now` in a terminal, ends every running chat and updates right away. Ri picks goals back up by itself once it's running again. Other chats wait for your next message.
 
-Before it changes anything, Ri takes a snapshot of your database, so the update can be undone. The snapshot is kept until the next update, and for at most 7 days.
-
-Updates apply to every Ri on the computer: your own and any team it hosts.
+Goals also carry on by themselves after a crash or a restart. If it happens twice within an hour, the goal waits for you.
 
 ## Settings
 

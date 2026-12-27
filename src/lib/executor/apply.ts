@@ -37,6 +37,7 @@ import {
   heldPlacement,
   insertChatEvent,
   replaceChatEventPart,
+  restoreLevelBeforeGoal,
   sendForRun,
   sendForTurn,
   setAckedEventSeq,
@@ -191,7 +192,7 @@ export function applyRunnerSignal(
       return;
     case 'turn_result':
       if (signal.runId) finishRunInTransaction(signal.runId, turnOutcome(signal), after);
-      if (signal.ok) revertFromGoalLevel(chatSessionId, after);
+      if (signal.ok) revertFromGoalLevel(chatSessionId, !!signal.stopped, after);
       after.tasks.push(() => {
         void settleWorkResultTurn(chatSessionId, signal).catch((error) => console.warn('[results] turn completion failed', error)).finally(() => settleTurn(signal.turnId, signal.ok ? null : signal.error ?? 'The turn failed'));
         // The chat's queue moves on only after a turn that finished normally,
@@ -468,14 +469,13 @@ function revertFromPlanMode(chatSessionId: string): void {
 
 /**
  * `/goal` turned Persistent on for one piece of work, which has ended: met, or
- * stopped by the person. A turn that failed keeps it, so Ri's Continue after a
- * usage limit goes on in it.
+ * stopped by the person. One that ended to ask them something hasn't, so their
+ * answer goes on in it. Nor has one that failed, and Ri's Continue after a
+ * usage limit does the same.
  */
-function revertFromGoalLevel(chatSessionId: string, after: AfterCommit): void {
-  const effort = getChatSession(chatSessionId)?.effortBeforeGoal;
-  if (!effort) return;
-  updateChatSession(chatSessionId, { effort, effortBeforeGoal: null });
-  after.tasks.push(() => publishSessionChanged(chatSessionId));
+function revertFromGoalLevel(chatSessionId: string, stopped: boolean, after: AfterCommit): void {
+  if (!stopped && getChatSession(chatSessionId)?.turnStatus?.needsYou) return;
+  if (restoreLevelBeforeGoal(chatSessionId)) after.tasks.push(() => publishSessionChanged(chatSessionId));
 }
 
 function buildPendingRequestEvent(chatSessionId: string, pending: PendingInput): CreateChatEventInput {

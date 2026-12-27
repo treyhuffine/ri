@@ -1,6 +1,7 @@
 /** A voice note or a photo is in the stream before anything reads it, so Ri stopping meanwhile loses nothing. */
 import fs from 'node:fs';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { VOICE_FAILED, isBeingRead } from '@/lib/stream-triage/placeholder';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 
 const mocks = vi.hoisted(() => ({ transcribe: vi.fn(), model: vi.fn(), extract: vi.fn(), captured: vi.fn() }));
@@ -55,14 +56,14 @@ it('has the recording in the stream while it transcribes, then only the words', 
 });
 
 it.each([
-  ['fails', () => mocks.transcribe.mockRejectedValue(new Error('no speech server')), '[Voice memo, transcription failed]'],
-  ['hears nothing', () => mocks.transcribe.mockResolvedValue(' '), '[Voice memo, pending transcription]'],
-  ['has no provider', () => mocks.model.mockRejectedValue(new Error('none')), '[Voice memo, pending transcription]'],
-])('keeps the recording when transcription %s', async (_what, arrange, line) => {
+  ['fails', () => mocks.transcribe.mockRejectedValue(new Error('no speech server'))],
+  ['hears nothing', () => mocks.transcribe.mockResolvedValue(' ')],
+  ['has no provider', () => mocks.model.mockRejectedValue(new Error('none'))],
+])('keeps the recording when transcription %s', async (_what, arrange) => {
   arrange();
   const { audioSaved } = await capture('audio/webm');
   expect(audioSaved).toBe(true);
-  expect(saved()).toEqual({ text: expect.stringContaining(line), file: true });
+  expect(saved()).toEqual({ text: expect.stringContaining(VOICE_FAILED), file: true });
   expect(mocks.captured).not.toHaveBeenCalled();
 });
 
@@ -82,4 +83,20 @@ it('has a photo in the stream, with what was written under it, while its content
   await capture('image/png', 'For spring');
   expect(during).toEqual({ text: expect.stringMatching(/^\[Images, extraction pending\]\n\nFor spring\n\n!\[/), file: true });
   expect(saved()).toEqual({ text: expect.stringMatching(/^A plan of six beds\n\n!\[/), file: true });
+});
+
+it('keeps a photo that could not be read, for a Retry', async () => {
+  mocks.extract.mockRejectedValue(new Error('signed out'));
+  await capture('image/png', 'For spring');
+  expect(saved()).toEqual({ text: expect.stringMatching(/^\[Images, extraction failed\]\n\nFor spring\n\n!\[/), file: true });
+});
+
+it('says a capture is being read only while something reads it', () => {
+  const at = (rawText: string, minutesAgo: number, source = 'capture') => isBeingRead({ rawText, source, createdAt: new Date(Date.now() - minutesAgo * 60_000).toISOString() });
+  expect(at('[Voice memo, pending transcription]\n\n[memo](/x)', 1)).toBe(true);
+  expect(at('[Images, extraction pending]\n\n![photo](/x)', 1)).toBe(true);
+  // Ri stopped in the middle, it failed, or it only ever waited for a Retry.
+  expect(at('[Voice memo, pending transcription]\n\n[memo](/x)', 10)).toBe(false);
+  expect(at('[Voice memo, transcription failed]\n\n[memo](/x)', 1)).toBe(false);
+  expect(at('[Voice memo, pending transcription]\n\n[memo](/x)', 1, 'webhook')).toBe(false);
 });

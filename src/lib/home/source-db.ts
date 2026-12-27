@@ -19,6 +19,8 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { cloneFile, cloneOrCopy } from '@/lib/service/clone';
 
+const GiB = 1024 ** 3;
+
 export function hasSidecars(dbPath: string): boolean {
   return fs.existsSync(`${dbPath}-wal`) || fs.existsSync(`${dbPath}-shm`);
 }
@@ -64,12 +66,17 @@ export async function copySourceDatabase(dbPath: string, destPath: string): Prom
   if (!copied) {
     const source = new Database(dbPath, { readonly: true, fileMustExist: true });
     try {
-      // Where the disk can't clone, SQLite's online backup copies every page.
+      // Where the disk can't clone, SQLite's online backup copies every page,
+      // as long as that leaves room for the Home that may be writing there.
       // It restarts whenever another connection writes to the source between
       // steps, and a running home writes chat events all the time. After the
       // first step, copy every remaining page in one step so a busy home can't
       // keep it restarting.
-      if (!cloneInUse(source, dbPath, destPath)) await source.backup(destPath, { progress: ({ totalPages }) => totalPages });
+      if (!cloneInUse(source, dbPath, destPath)) {
+        const { bavail, bsize } = fs.statfsSync(path.dirname(destPath));
+        if (bavail * bsize < fs.statSync(dbPath).size + GiB) throw new Error('There isn\'t enough free space to copy the database.');
+        await source.backup(destPath, { progress: ({ totalPages }) => totalPages });
+      }
     } finally {
       source.close();
     }
