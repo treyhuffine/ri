@@ -15,6 +15,10 @@ import { countsRunningWork, describeRollback, maintenanceWindowText, releaseLabe
 import { MaintenanceWindowSchema, type ReleasePreferences, type UpdateAction, type UpdatePreferences } from '@/lib/service/update-settings';
 import { trpcClient } from '@/lib/trpc/client';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { closeSettings } from '@/components/settings/settings-store';
+import { usePersonalServices } from '@/components/home/use-personal-services';
+import { useDashboard } from '@/contexts/dashboard-context';
+import { executionView } from '@/lib/client/active-view';
 import { SERVICE_STATUS_KEY, serviceStatusQuery } from '@/hooks/use-service-status';
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
@@ -86,15 +90,32 @@ function ActivationSettings({ update, disabled, onAction }: {
       />
     </div>}
     {update.approved && !update.now && update.window && <p className="text-muted-foreground">Scheduled {maintenanceWindowText(update.window)}.</p>}
-    <div className="flex flex-wrap gap-2">
+    {(scheduled || update.window) && <div className="flex flex-wrap gap-2">
       <Button
         disabled={disabled}
         onClick={schedule}
         variant="primary"
         size="md"
-      >{scheduled ? 'Schedule update' : 'Update when idle'}</Button>
-    </div>
+      >{scheduled ? 'Schedule update' : 'Remove the window'}</Button>
+    </div>}
   </div>;
+}
+
+/** The chats an update waits for, each a click away. */
+function HoldingChats() {
+  const { setActiveView } = useDashboard();
+  const { data } = useQuery({ queryKey: ['local-service', 'holding'], queryFn: () => trpcClient.service.holdingGet.query({}), refetchInterval: 5_000, retry: false });
+  if (!data?.chats.length) return null;
+  return <ul aria-label="Chats this update waits for" className="space-y-1">
+    {data.chats.map(chat => <li key={chat.id} className="flex min-w-0 items-baseline gap-1.5">
+      <Button
+        variant="link"
+        className="min-w-0"
+        onClick={() => { closeSettings(); setActiveView(executionView(chat.id)); }}
+      ><span className="truncate">{chat.label}</span></Button>
+      {chat.agent && <span className="shrink-0 text-xs text-muted-foreground">{chat.agent}</span>}
+    </li>)}
+  </ul>;
 }
 
 function WhatIsWaiting({ update, canUse, disabled, onAction }: {
@@ -105,7 +126,9 @@ function WhatIsWaiting({ update, canUse, disabled, onAction }: {
 }) {
   const waiting = update.phase === 'waiting';
   const running = waiting && countsRunningWork(update.reason);
+  const personal = usePersonalServices();
   return <div className="space-y-2">
+    {running && personal && <HoldingChats />}
     {update.waitingLong && <p role="status" className="text-muted-foreground">This update has been waiting for over a day.</p>}
     {canUse && <div className="flex flex-wrap gap-2">
       {!running && <Button

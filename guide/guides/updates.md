@@ -13,9 +13,14 @@ When a new version is ready, Ri downloads it in the background and checks it. A 
 
 Ri switches over after one minute of inactivity, once running work has finished. There is no countdown. Using Ri starts that quiet minute over. It updates on its own at most once every 12 hours.
 
-Running work means chats, background tasks, questions waiting for your answer, and terminals in use. A backup that's running finishes first too. Nothing else holds up an update. While it waits, Ri says what for beside your chats and in Settings.
+Running work means chats, background tasks, questions waiting for your answer, and terminals in use. A backup that's running finishes first too. Nothing else holds up an update. While it waits, Ri says what for beside your chats. In your own Ri, **Settings** lists those chats by name, so you can open one and stop it.
 
-A chat that's [working toward a goal or in Persistent](/docs/guides/harnesses) counts as running even while it waits, so it can hold an update for a day or longer. To update sooner, stop that chat first. A stopped goal waits for you to select **Resume**.
+### Chats that work for hours
+
+A chat that's [working toward a goal or in Persistent](/docs/guides/harnesses) counts as running even while it waits, so it can hold an update for a day or longer. To update sooner:
+
+- **Stop the chat**, then start it again after the update. Select **Resume** for a goal, or send a message in Persistent.
+- **Run `ri update --now`** to end every running chat and update right away. Ri picks goals back up by itself once it's running again, and does the same after a crash or a restart. Other chats wait for your next message.
 
 Before it changes anything, Ri takes a snapshot of your database, so the update can be undone. The snapshot is kept until the next update, and for at most 7 days.
 
@@ -49,7 +54,7 @@ Change it in **Settings**, or from a terminal with `ri update --channel latest` 
 | Command | What it does |
 | --- | --- |
 | `ri update` | Gets the newest version now and switches every Ri on the computer once running chats finish. |
-| `ri update --now` | Switches right away, which ends running chats. |
+| `ri update --now` | Switches right away, which ends running chats. Chats with a goal pick up where they left off. |
 | `ri update --auto off` | Turns automatic updates off. `on` turns them back on. |
 | `ri update --rollback` | Goes back one version, after showing what that would lose. |
 
