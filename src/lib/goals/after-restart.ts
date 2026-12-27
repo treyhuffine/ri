@@ -7,7 +7,7 @@
  * chat Update now ended: whoever pressed it was told the chats carry on.
  */
 import type { ChatEventRecord } from '@/db/types';
-import { getChatSessionWithExecution, pickedUpAfterRestartSince } from '@/lib/db/queries';
+import { agentDeliveryForEvent, getChatSessionWithExecution, pickedUpAfterRestartSince } from '@/lib/db/queries';
 import { isRunning } from '@/lib/executor/live-state';
 import { CONTINUE_AFTER_UPDATE_MESSAGE, CONTINUE_MESSAGE } from '@/lib/sessions/queue-view';
 import { admitNewMessage, sendHumanMessage } from '@/lib/sessions/send-message';
@@ -27,8 +27,9 @@ export async function pickUpAfterRestart(chatSessionId: string, lastEvent: ChatE
   if (chat.surfaceKind === 'result_review') return false;
   // In Persistent there's no goal to resume, only the turn `/goal` started.
   const content = goalActive(chat.goal) ? RESUME_GOAL_MESSAGE : endedByUpdate ? CONTINUE_AFTER_UPDATE_MESSAGE : chat.effortBeforeGoal ? CONTINUE_MESSAGE : null;
-  // What they wrote last may never have reached the agent, and only they can say it again.
-  if (!content || lastEvent.role === 'user') return false;
+  // What they wrote last may never have reached the agent, and only they can say it
+  // again. Another chat's message that the agent took is in its own transcript.
+  if (!content || (lastEvent.role === 'user' && agentDeliveryForEvent(lastEvent.id)?.status !== 'accepted')) return false;
   // A usage limit keeps its own Continue, until the agent has worked since: the
   // wait is only cleared by a turn that finishes, which this one didn't.
   if (chat.limitState && Date.parse(chat.limitState.at) >= Date.parse(lastEvent.createdAt)) return false;

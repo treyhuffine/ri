@@ -195,7 +195,8 @@ It leaves the chat for the person, marked unread, when:
 
 - **The goal is paused, met or blocked.** There's nothing to take up.
 - **The last thing in the chat is the person's own message.** It may not have
-  reached the agent, and sending something else would talk over it.
+  reached the agent, and sending something else would talk over it. A message
+  from another chat that the agent took is no reason to stop.
 - **A usage limit is being waited out.** That wait has its own Continue. Once
   the agent has worked since the limit, it isn't.
 - **Ri already did this in the last hour**, unless Update now is what ended it.

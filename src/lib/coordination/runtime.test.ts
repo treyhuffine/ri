@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { getProvider, type AgentSession } from '@agentex/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
-import { installFakeHarness, type FakeHarness } from '@/test/fixtures/fake-harness';
+import { installFakeHarness, type FakeHarness, type FakeTurn } from '@/test/fixtures/fake-harness';
 import { restartRi } from '@/test/fixtures/restart';
 import { operationResponse, type OperationContext } from '@/lib/server/operation';
 import { verifySessionCredential } from '@/lib/actions/session-credential';
@@ -580,4 +580,50 @@ it.each([
   expect(q.listAgentDeliveries(request.id).filter(row => row.kind !== 'request').map(row => row.kind)).toEqual([kind]);
   expect(q.getRun(request.runId!)?.status).toBe(status);
   expect(turns).toBe(update ? 2 : 1);
+}, 30_000);
+
+/** A chat that asks another, and what each heard. `work` is the asked chat's turn, by number. */
+async function askedAcrossUpdate(work: (turn: FakeTurn, number: number) => Promise<unknown>) {
+  const { workspace, runAction } = await setupRuntime();
+  const chat = () => q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const [source, target] = [chat(), chat()];
+  const heard: string[] = [];
+  const seen: string[] = [];
+  harness!.onTurn(async turn => {
+    if (verifySessionCredential(turn.session.ctx.env?.RI_SESSION_CREDENTIAL, home!.token) === source.id) { heard.push(turn.message); await turn.say('Noted.'); return; }
+    seen.push(turn.message);
+    await work(turn, seen.length);
+  });
+  const { drainAgentCoordination } = await import('./service');
+  await runAction('message_agent', { target: `session:${target.id}`, request_id: 'palette', content: 'Review the palette.', response: 'required' }, { remote: true, actor: { source: 'ai', sessionId: source.id } });
+  await drainAgentCoordination();
+  await vi.waitFor(() => { expect(seen).toHaveLength(1); expect(q.listAgentRequests(source.id)[0].status).toBe('working'); });
+  const answered = () => vi.waitFor(async () => { await drainAgentCoordination(); expect(heard).toHaveLength(1); }, { timeout: 10_000 });
+  return { source, target, heard, seen, answered };
+}
+const untilEnded = (turn: FakeTurn) => new Promise<void>(resolve => { turn.signal.addEventListener('abort', () => resolve()); });
+
+it("carries on an assignment the update ended before the agent's first word", async () => {
+  const { heard, seen, answered } = await askedAcrossUpdate(async (turn, number) => {
+    if (number === 1) await untilEnded(turn);
+    else await turn.say('The palette passes review.');
+  });
+  expect(await restartRi(harness!, { update: true })).toMatchObject({ pickedUp: 1 });
+  await answered();
+  expect(seen[1]).toContain('Continue where you left off.');
+  expect(heard[0]).toContain('The palette passes review.');
+}, 30_000);
+
+it('tells the chat that asked when the one the update ended cannot be started again', async () => {
+  const { source, target, heard, answered } = await askedAcrossUpdate(async turn => { await turn.say('Looking at the palette.'); await untilEnded(turn); });
+  await vi.waitFor(() => expect(q.listRecentChatEvents(target.id, 5).some(event => event.content === 'Looking at the palette.')).toBe(true));
+  const dispatch = await import('@/lib/runs/dispatch');
+  const ready = vi.spyOn(dispatch, 'ensureWorktreeReady').mockResolvedValue({ ok: false, error: 'The folder is gone.' } as never);
+  try {
+    expect(await restartRi(harness!, { update: true })).toMatchObject({ pickedUp: 1 });
+    await vi.waitFor(() => expect(q.listRecentChatEvents(target.id, 5).some(event => event.content?.includes('The folder is gone.'))).toBe(true));
+  } finally { ready.mockRestore(); }
+  await answered();
+  expect(q.listAgentRequests(source.id)[0].status).toBe('failed');
+  expect(heard[0]).toContain('Process restarted while this run was active.');
 }, 30_000);
