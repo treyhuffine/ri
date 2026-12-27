@@ -1223,6 +1223,9 @@ function reportNativeSession(chatSessionId: string, nativeSessionId: string | nu
   report(chatSessionId, { type: 'native_session', nativeSessionId });
 }
 
+/** What a reviewer gets from Ri's results server (`/api/home/results`). */
+const REVIEW_TOOLS = new Set(['mcp__results__get_result', 'mcp__results__report_result_review']);
+
 /**
  * Translate an agentex tool-permission request into a pending prompt, report
  * it, then await the answer. Called once per tool call that needs approval
@@ -1236,9 +1239,13 @@ async function handleUserInputRequest(chatSessionId: string, req: UserInputReque
   const info = state.sessionInfo.get(chatSessionId);
   const mode = info?.permissionMode ?? DEFAULT_PERMISSION_MODE;
   const pending = classifyRequest(chatSessionId, req);
-  if ((info?.readOnlyReview || assignedReview) && pending.kind === 'permission'
-    && ['ExitPlanMode', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'ApplyPatch'].includes(pending.toolName)) {
-    return { allow: false, message: 'This reviewer is authorized to inspect and report only. It cannot edit the deliverable or enter implementation mode.' };
+  if ((info?.readOnlyReview || assignedReview) && pending.kind === 'permission') {
+    if (['ExitPlanMode', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'ApplyPatch'].includes(pending.toolName)) {
+      return { allow: false, message: 'This reviewer is authorized to inspect and report only. It cannot edit the deliverable or enter implementation mode.' };
+    }
+    // Reading its assignment and reporting on it is the whole job. Claude Code
+    // asks about both in plan mode, where the review would wait for an answer.
+    if (REVIEW_TOOLS.has(pending.toolName)) return { allow: true, updatedInput: req.input };
   }
 
   // auto_all: only AskUserQuestion still needs UI. Auto-allowing a question
