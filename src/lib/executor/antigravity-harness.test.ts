@@ -187,11 +187,16 @@ describe('Antigravity chats through the real runner', () => {
     expect(argv).not.toContain('--dangerously-skip-permissions');
   });
 
-  it('omits --effort on non-effort models like Orchestrator', async () => {
-    const session = await chat({ model: ORCHESTRATOR, effort: null });
+  it('omits --effort on Orchestrator, once the list loads and clears one an old chat saved', async () => {
+    const session = await chat({ model: ORCHESTRATOR, effort: 'medium' });
+    const other = await chat({ model: MODEL, effort: 'high' });
     const { dispatch } = await import('@/lib/executor/adapter');
+    const { getHarnessModelsForDisplay } = await import('@/lib/harness/model-discovery');
     const q = await import('@/lib/db/queries');
 
+    // Opening the chat loads the list for its model menu.
+    await getHarnessModelsForDisplay('antigravity');
+    expect(q.getChatSession(other.id)?.effort).toBe('high');
     await dispatch(session.id, 'coordinate');
 
     const [argv] = agy.sessionSpawns();

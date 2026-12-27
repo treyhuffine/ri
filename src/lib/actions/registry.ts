@@ -2331,7 +2331,7 @@ async function validateTriggerSpeed(harness: HarnessId, model: string | null | u
   if (serviceTier == null) return;
   try {
     const { assertServiceTier } = await import('@/lib/harness/service-tiers');
-    assertServiceTier(await triggerSpeedModel(harness, model), serviceTier);
+    assertServiceTier(harness, await triggerSpeedModel(harness, model), serviceTier);
   } catch (error) {
     throw new ActionError('invalid_params', error instanceof Error ? error.message : String(error));
   }

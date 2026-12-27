@@ -4,6 +4,7 @@ import {
   explicitHarnessSelection,
   modelsForProvider,
   resolveLegacyAntigravityModel,
+  savedHarnessSelection,
   MODEL_CATALOG_REFRESH_MS,
   MODEL_CATALOG_RETRY_MS,
   type ExplicitHarnessSelection,
@@ -13,6 +14,7 @@ import {
   type ProviderId,
 } from '@/lib/harness/options';
 import {
+  clearChatEffort,
   ensureHarnessSettings,
   getHarnessSettings,
   getUserState,
@@ -286,7 +288,11 @@ export async function getHarnessModelsForDisplay(providerId: ProviderId, options
       // not install that older account's result as the current display list.
       const latest = modelCatalogIdentity(providerId, cwd, runtime);
       if (entries.get(identity.file) === current && latest.account === identity.account) {
-        if (providerId === 'antigravity') migrateLegacyAntigravitySettings(withBundledFallback(providerId, value));
+        if (providerId === 'antigravity') {
+          migrateLegacyAntigravitySettings(withBundledFallback(providerId, value));
+          // Chats once saved an effort on models without one (Orchestrator), which Antigravity refuses.
+          clearChatEffort(providerId, value.models.filter((model) => !model.supportedEfforts?.length).map((model) => model.id));
+        }
         current.saved = writeModelCatalog(identity, value);
         current.retryAt = 0;
         current.needsCheck = false;
@@ -393,15 +399,11 @@ export async function getHarnessModelCatalog(
   providerId: ProviderId,
   options: { cwd?: string; refresh?: boolean } = {},
 ): Promise<ModelOption[]> {
-  return (await readRunnableModels(providerId, options)).models;
+  return (await validationCatalog(providerId, options)).models;
 }
 
-/**
- * The validation catalog, and whether it came from the harness itself. When it
- * didn't, the bundled stand-in knows the usual models and none of their speeds,
- * so what it leaves out may still be there.
- */
-export async function readRunnableModels(
+/** The validation catalog, and whether it came from the harness itself rather than the bundled stand-in. */
+async function validationCatalog(
   providerId: ProviderId,
   options: { cwd?: string; refresh?: boolean },
 ): Promise<{ models: ModelOption[]; live: boolean }> {
@@ -528,13 +530,13 @@ export async function resolveHarnessSelection(
   options: ResolveSelectionOptions = {},
 ): Promise<ExplicitHarnessSelection> {
   assertHarnessEnabled(providerId);
-  const first = await readRunnableModels(providerId, { cwd: options.cwd, refresh: options.refresh });
+  const first = await validationCatalog(providerId, { cwd: options.cwd, refresh: options.refresh });
   let { models: catalog, live } = first;
   // A cached catalog can predate a release. Recheck before refusing an
   // explicit choice. Defaults retain their existing repair policy once a live
-  // catalog is known, while a stand-in is checked again before any repair.
+  // catalog is known, while a stand-in is checked again first.
   if (!options.refresh && (!first.live || !options.repairInvalidModel) && !catalogOffers(providerId, catalog, preferred)) {
-    ({ models: catalog, live } = await readRunnableModels(providerId, { cwd: options.cwd, refresh: true }));
+    ({ models: catalog, live } = await validationCatalog(providerId, { cwd: options.cwd, refresh: true }));
   }
   if (catalog.length === 0) {
     throw new HarnessSelectionError(`No models are available for ${providerId}. Connect the harness and refresh its catalog.`, 'unsupported');
@@ -548,6 +550,9 @@ export async function resolveHarnessSelection(
     }
   }
   if (requestedModel && !catalog.some((model) => model.id === requestedModel)) {
+    // Only the harness's own list can say a model is gone. The stand-in lacks
+    // plenty it can run, so the model goes along as asked, not swapped for another.
+    if (!live) return savedHarnessSelection(providerId, { ...preferred, model: requestedModel });
     if (!options.repairInvalidModel) {
       throw new HarnessSelectionError(`Model ${requestedModel} is unavailable for ${providerId}`);
     }
@@ -561,13 +566,9 @@ export async function resolveHarnessSelection(
   if (preferred.variant && selection.variant !== preferred.variant) {
     throw new HarnessSelectionError(`Variant ${preferred.variant} is unavailable for model ${selection.model}`);
   }
-  // The stand-in catalog lists no speeds, which says nothing about the model.
-  // Without the harness's own list a speed goes along as asked.
-  if (live) {
-    const selectedModel = catalog.find(model => model.id === selection.model);
-    assertServiceTier(selectedModel, preferred.serviceTier);
-    selection.serviceTier = serviceTierForModel(selectedModel, preferred.serviceTier);
-  }
+  const selectedModel = catalog.find(model => model.id === selection.model);
+  assertServiceTier(providerId, selectedModel, preferred.serviceTier);
+  selection.serviceTier = serviceTierForModel(providerId, selectedModel, preferred.serviceTier);
   return selection;
 }
 

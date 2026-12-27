@@ -169,6 +169,25 @@ describe('saved model speed reaches the harness', () => {
       .toMatchObject({ model: 'claude-pinned', effort: 'high', serviceTier: 'fast' });
   });
 
+  it('takes a speed picked for a chat or a schedule while the harness can\'t say what it offers', async () => {
+    const q = await import('@/lib/db/queries');
+    const { PATCH } = await import('@/lib/server/operations/sessions/[id]');
+    const { actions } = await import('@/lib/actions/registry');
+    getProvider('claude').listModels = async () => { throw new Error('claude --help didn\'t finish in 15 seconds'); };
+    const chat = q.createChatSession({ type: 'coordinator', harness: 'claude', model: 'opus', serviceTier: 'default' });
+    const pick = async (body: { serviceTier?: string; model?: string }) => {
+      expect((await PATCH({ params: { id: chat.id }, body }, ctx)).status).toBe(200);
+      return q.getChatSession(chat.id);
+    };
+    expect(await pick({ serviceTier: 'fast' })).toMatchObject({ serviceTier: 'fast' });
+    expect(await pick({ model: 'sonnet' })).toMatchObject({ model: 'sonnet', serviceTier: 'fast' });
+    expect(await pick({ serviceTier: 'default' })).toMatchObject({ serviceTier: 'default' });
+    const created = await actions.find(action => action.name === 'create_trigger')!.handler({ remote: false }, {
+      name: 'Fast schedule', prompt: 'Check in', targetKind: 'coordinator', kind: 'manual', provider: 'claude', model: 'opus', serviceTier: 'fast',
+    } as never) as { trigger: { id: string } };
+    expect(q.getTrigger(created.trigger.id)?.serviceTier).toBe('fast');
+  });
+
   it('retains speed in deliberate defaults, chat creation, and trigger actions', async () => {
     const q = await import('@/lib/db/queries');
     const { resolveStartSelection } = await import('@/lib/harness/start-selection');

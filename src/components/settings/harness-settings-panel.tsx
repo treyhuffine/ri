@@ -278,7 +278,7 @@ function HarnessPane({
                   defaultModel: fallbackId,
                   defaultVariant: fallbackModel?.variants?.find((variant) => variant.isDefault)?.id ?? null,
                   defaultEffort: effortForModel(harness.id, fallbackModel, prev.defaultEffort),
-                  defaultServiceTier: serviceTierForModel(fallbackModel ?? undefined, prev.defaultServiceTier),
+                  defaultServiceTier: serviceTierForModel(harness.id, fallbackModel, prev.defaultServiceTier),
                 };
               }
               if (checked && !prev.defaultModel) {
@@ -289,7 +289,7 @@ function HarnessPane({
                   defaultModel: id,
                   defaultVariant: model?.variants?.find((variant) => variant.isDefault)?.id ?? null,
                   defaultEffort: effortForModel(harness.id, model, prev.defaultEffort),
-                  defaultServiceTier: serviceTierForModel(model ?? undefined, prev.defaultServiceTier),
+                  defaultServiceTier: serviceTierForModel(harness.id, model, prev.defaultServiceTier),
                 };
               }
               return { ...prev, enabled: next };
@@ -331,7 +331,7 @@ function HarnessPane({
                   defaultModel: value,
                   defaultVariant: model?.variants?.find((variant) => variant.isDefault)?.id ?? null,
                   defaultEffort: effortForModel(harness.id, model, prev.defaultEffort),
-                  defaultServiceTier: serviceTierForModel(model ?? undefined, prev.defaultServiceTier),
+                  defaultServiceTier: serviceTierForModel(harness.id, model, prev.defaultServiceTier),
                 }));
               }}
             />

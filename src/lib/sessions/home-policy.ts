@@ -78,7 +78,7 @@ export async function executionStartPolicy(workspace: WorkspaceRecord, input: {
     const sender = q.getChatSession(input.actor.sessionId);
     if (sender?.harness === selection.providerId) {
       const model = (await getHarnessModelCatalog(selection.providerId, { cwd: workspace.cwd })).find(model => model.id === selection.model);
-      selection.serviceTier = serviceTierForModel(model, sender.serviceTier);
+      selection.serviceTier = serviceTierForModel(selection.providerId, model, sender.serviceTier);
     }
   }
   assertTeamModelSelection(input.actor, selection.providerId, selection.model);

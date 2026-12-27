@@ -34,16 +34,26 @@ waited 45 seconds, then was refused with "Opus does not offer Normal speed": the
 stand-in list Ri falls back to has no speeds in it. A second check can only
 refuse a message the agent would have taken.
 
-A lookup that fails is never a no:
+A lookup that fails doesn't say no:
 
-- `readRunnableModels` says whether its list came from the harness (`live`).
-  A new chat or a schedule on the stand-in list keeps the speed it asked for.
-- A schedule still reads the list, to settle a model it leaves open and the
+- **Speed:** a model with no speeds listed is one nothing is known about, so it
+  keeps the speed asked for (`service-tiers.ts`), like Ultracode. Claude and
+  Codex list at least Normal for every model once their list loads.
+- **A new chat** on a Claude or Codex model the stand-in list lacks starts on
+  that model. It isn't refused or swapped for another.
+- **A schedule** still reads the list, to settle a model it leaves open and the
   effort that model takes. A model it names that isn't listed runs as saved.
+- **Moving a chat to another model** still needs that model in the list, so it's
+  refused until the next read works.
 - The server log has why a lookup failed (`[agent-models]`).
 
-Two old kinds of chat read the list once more, and save what it resolves: a chat
-with no saved model, and an Antigravity one whose model id carries its effort.
+agentex checks one thing before a run: Fast on a model without it. Claude Code
+and Codex don't refuse that. They run at Normal and say nothing.
+
+Old chats are repaired rather than checked. One with no saved model, or an
+Antigravity one whose model id carries its effort, reads the list once and saves
+what it resolves. An effort saved on an Antigravity model that takes none
+(Orchestrator) is cleared when the list loads.
 
 ## What it lists
 
