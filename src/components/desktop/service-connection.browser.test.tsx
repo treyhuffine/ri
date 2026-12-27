@@ -26,18 +26,19 @@ beforeAll(async () => {
     import {RailUpdateRow} from '@/components/workspaces/rail-update-row';
     const q=new URLSearchParams(location.search);
     document.documentElement.classList.toggle('dark',q.get('theme')==='dark');
-    createRoot(document.getElementById('root')).render(<QueryClientProvider client={new QueryClient()}><TipProvider><aside style={{width:240,padding:8}}><RailUpdateRow collapsed={false}/></aside><ServiceConnection/><Toaster position="bottom-left"/></TipProvider></QueryClientProvider>);
+    const client=window.client=new QueryClient();
+    createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TipProvider><aside style={{width:240,padding:8}}><RailUpdateRow collapsed={false}/></aside><ServiceConnection/><Toaster position="bottom-left"/></TipProvider></QueryClientProvider>);
   `, [{ name: 'update-card-home', setup(build) {
     const stubs: Record<string, string> = {
       '@/lib/trpc/client': `
         const q=new URLSearchParams(location.search);
-        const home=window.home={calls:[],asked:0,work:q.get('idle')?[]:['2 chats','3 background tasks'],update:{format:1,phase:'waiting',changedAt:'',configured:true,busy:false,waitingLong:false,policy:null,origin:{source:'published'},approved:true,automatic:true,reason:'2 chats, 3 background tasks',
+        const home=window.home={calls:[],work:q.get('idle')?[]:['2 chats','3 background tasks'],update:{format:1,phase:'waiting',changedAt:'',configured:true,busy:false,waitingLong:false,policy:null,origin:{source:'published'},approved:true,automatic:true,reason:'2 chats, 3 background tasks',
           release:{version:'0.2.0',runtime:{id:'a'.repeat(64)},notes:'Chats that ended in a lot of background work open on their messages again.\\nEmail drafts keep their spacing.'}}};
         if(q.get('idle'))home.update.reason='a quiet moment';
         const later=ms=>new Promise(resolve=>setTimeout(resolve,ms));
         export const trpcClient={service:{
           list:{query:async()=>structuredClone({phase:'running',version:'0.1.0',canManage:true,canUseUpdates:true,platform:'darwin',update:home.update})},
-          holdingGet:{query:async()=>{home.asked++;return {work:home.work,chats:[]};}},
+          holdingGet:{query:async()=>({work:home.work,chats:[]})},
           touchPost:{mutate:async()=>({})},
           updatePost:{mutate:async({body:{action}})=>{home.calls.push(action);await later(${HOME_MS});
             if(q.get('refuse'))throw new Error('The update has already started');
@@ -135,14 +136,13 @@ it('asks only about the work running when Update now was pressed', async () => {
   const page = await open();
   /** Coming back to the window asks the Home what runs, ahead of the next check. */
   const runs = async (work: string[]) => {
-    const asked = await page.evaluate(work => {
-      const { home } = window as unknown as { home: { work: string[]; asked: number } };
-      home.work = work;
+    await page.evaluate(work => {
+      (window as unknown as { home: { work: string[] } }).home.work = work;
       window.dispatchEvent(new Event('visibilitychange'));
-      return home.asked;
     }, work);
-    await page.waitForFunction(asked => (window as unknown as { home: { asked: number } }).home.asked > asked, asked);
-    await page.waitForTimeout(100);
+    await page.waitForFunction(work => (window as unknown as { client: { getQueryData(key: string[]): { work: string[] } } }).client
+      .getQueryData(['local-service', 'holding']).work.join() === work, work.join());
+    await page.waitForTimeout(250);
   };
   try {
     expect(await seenAfterPressing(page, 'Update now')).toContain('End running work and update?');

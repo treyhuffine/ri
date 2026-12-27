@@ -92,13 +92,17 @@ it('asks before Update now ends running work, and shows the answer on the click'
 });
 
 it('asks only about the work running when Update now was pressed', async () => {
-  const chat = { work: ['1 chat'], chats: [] };
+  const chat = { work: ['1 chat'], chats: [{ id: 'chat-1', label: 'Plan the beds', agent: 'Garden' }] };
+  const named = () => !!container.textContent?.includes('Plan the beds');
+  /** Its chats are on screen, or gone from it, once what runs is known there. */
   const runs = async (holding: typeof chat) => {
     mocks.holding.mockResolvedValue(holding);
     await act(async () => client.invalidateQueries({ queryKey: ['local-service', 'holding'] }));
+    await until(() => named() === holding.chats.length > 0);
   };
   mocks.holding.mockResolvedValue(chat);
   await show({ phase: 'waiting', approved: true, automatic: true, reason: '1 chat' });
+  await until(named);
   await press('Update now');
   expect(asks()).toBe(true);
   await runs({ work: [], chats: [] });
