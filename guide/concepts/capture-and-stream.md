@@ -14,6 +14,8 @@ A thought you don't write down keeps nagging at you. Capture is the fastest way 
 
 To change the desktop controls while a note is open, choose **Desktop Settings** from Ri's application menu. Returning to Quick Capture keeps your note and saved capture draft.
 
+When you speak, Ri turns it into text. It keeps the recording until that works, so a note is never lost.
+
 When you capture an image, Ri saves it and reads it for you, so a photo of a whiteboard becomes text you can search. Add a line with it to say what you want, like "just the phone numbers".
 
 ## The Stream
