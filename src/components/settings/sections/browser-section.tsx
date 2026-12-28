@@ -145,7 +145,7 @@ export function BrowserSection() {
           <div>
             <p className="text-sm font-medium text-foreground">Agent browser</p>
             <p className="text-[11px] text-muted-foreground/60">
-              Let your agents read and act on web pages. Sign in to a site once, and they're all signed in.
+              Let your agents read and act on web pages. Sign in to a site once, and they&apos;re all signed in.
             </p>
           </div>
         </div>

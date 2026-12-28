@@ -406,7 +406,7 @@ export function WorkspaceCreateModal({ open, onOpenChange }: WorkspaceCreateModa
                   <span>
                     <span className="block text-[13px] font-medium text-foreground">Agent browser</span>
                     <span className="mt-0.5 block text-[11.5px] leading-relaxed text-muted-foreground/80">
-                      Lets its chats read and act on the web, signed in wherever you've signed in here.
+                      Lets its chats read and act on the web, signed in wherever you&apos;ve signed in here.
                     </span>
                   </span>
                   <Switch checked={browserEnabled} onCheckedChange={setBrowserEnabled} disabled={createWs.isPending} aria-label="Agent browser" />
