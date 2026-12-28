@@ -23,7 +23,7 @@ vi.mock('@/lib/trpc/client', () => ({
     prepare: { mutate: async (input: { model: string }) => { live.prepared.push(input.model); } },
   } },
 }));
-const mic = vi.hoisted(() => ({ available: true, onSound: (_sound: Int16Array) => {}, onLost: () => {}, stopped: 0, cancelled: 0, refuse: null as Error | null, allowed: null as Promise<void> | null, ending: null as Promise<void> | null, whole: true }));
+const mic = vi.hoisted(() => ({ available: true, onSound: (_sound: Int16Array) => {}, onLost: () => {}, stopped: 0, cancelled: 0, refuse: null as Error | null, allowed: null as Promise<void> | null, ending: null as Promise<void> | null, whole: true, atOnce: false }));
 vi.mock('@/lib/voice/capture', async (original) => ({
   ...await original<typeof import('@/lib/voice/capture')>(),
   canCapture: () => mic.available,
@@ -31,7 +31,7 @@ vi.mock('@/lib/voice/capture', async (original) => ({
     await mic.allowed;
     if (mic.refuse) throw mic.refuse;
     Object.assign(mic, options);
-    return { stream: 'microphone', stop: async () => { mic.stopped++; await mic.ending; return mic.whole; }, cancel: () => { mic.cancelled++; } };
+    return { stream: 'microphone', stop: async (now = false) => { mic.stopped++; mic.atOnce = now; await mic.ending; return mic.whole; }, cancel: () => { mic.cancelled++; } };
   },
 }));
 const user = vi.hoisted(() => ({ state: undefined as { voiceModel?: string } | undefined }));
@@ -126,7 +126,7 @@ beforeEach(() => {
   home.personal = true;
   user.state = undefined;
   Object.assign(live, { on: null, model: '', sounds: 0, finished: 0, dropped: 0, prepared: [] });
-  Object.assign(mic, { available: true, stopped: 0, cancelled: 0, refuse: null, allowed: null, ending: null, whole: true });
+  Object.assign(mic, { available: true, stopped: 0, cancelled: 0, refuse: null, allowed: null, ending: null, whole: true, atOnce: false });
   toast.error.mockReset();
   Object.assign(drafts, { full: false, saved: [] });
   Recognition.asking = false;
@@ -531,7 +531,8 @@ describe('a model in Ri', () => {
     const first = live.on!;
     await act(async () => { first.onData({ type: 'ready' }); first.onData({ type: 'live', live: true }); first.onData({ type: 'text', text: 'the first' }); });
     await act(async () => { boxes.two.startRecording(); });
-    expect(mic.stopped).toBe(1);
+    // At once: what's said from here on is for the second one.
+    expect([mic.stopped, mic.atOnce]).toEqual([1, true]);
     expect(boxes.one).toMatchObject({ isRecording: false, isTranscribing: true });
     expect(boxes.two).toMatchObject({ isRecording: true, liveText: '' });
     await act(async () => { first.onData({ type: 'done', text: 'the first thought' }); });
@@ -562,6 +563,15 @@ describe('a model in Ri', () => {
     await act(async () => { voice.stopRecording(); });
     await say({ type: 'done', text: 'pay the invoice, but not' });
     expect(voice).toMatchObject({ transcript: 'pay the invoice, but not', transcriptComplete: false, error: expect.stringContaining('may be missing') });
+  });
+
+  it('keeps the words that were on screen when all of it reads as silence, for the person to read', async () => {
+    await mount(english); await start(); await say({ type: 'ready' });
+    await say({ type: 'text', text: 'pay the' });
+    await act(async () => { voice.stopRecording(); });
+    expect(mic.atOnce).toBe(false);
+    await say({ type: 'done', text: '' });
+    expect(voice).toMatchObject({ transcript: 'pay the', transcriptComplete: false, error: expect.stringContaining('may be missing') });
   });
 
   it('puts the words in the draft of a chat left right after Stop, and holds nothing up', async () => {
@@ -687,6 +697,14 @@ describe('browser speech', () => {
     expect(voice.isTranscribing).toBe(false);
     expect(voice).toMatchObject({ transcript: 'buy milk and eggs', transcriptComplete: true, error: null });
     expect(hasActiveInput()).toBe(false);
+  });
+
+  it('ends at the longest a recording can be, like any other', async () => {
+    await mount(web); await start();
+    await act(async () => { recognition().say(0, 'so much'); await vi.advanceTimersByTimeAsync(19 * 60_000); });
+    expect(voice).toMatchObject({ nearLimit: true, isRecording: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); recognition().onend?.(); });
+    expect(voice).toMatchObject({ nearLimit: false, isRecording: false, transcript: 'so much', transcriptComplete: false, error: expect.stringContaining('20 minutes') });
   });
 
   it('isn’t recording while the browser asks for the microphone', async () => {

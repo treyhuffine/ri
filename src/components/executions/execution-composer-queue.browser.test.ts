@@ -33,11 +33,12 @@ beforeAll(async () => {
     client.setQueryData(['session','chat-queue','events'],[{id:'sent-schedule',sessionId:'chat-queue',role:'user',source:'user',content:'Check on progress',createdAt:'2026-12-01T09:00:00.000Z',attachments:[]}]);
     const navigation={openAgent(){},openExecution(){},openTask(){},openNote(){},goHome(){}};
     const activity={activeSessionId:null,streamingSessionIds:new Set(),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set(),setActiveExecutionId(){},setSessionStreaming(){}};
+    function Box(props){const [chat,setChat]=React.useState('chat-queue');window.__chat=setChat;return <ExecutionComposer sessionId={chat} {...props}/>;}
     createRoot(document.getElementById('root')).render(
       <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}>
         <main className="bg-background text-foreground p-4" style={{paddingTop:200}}><div style={{width:720}}>
           <div data-event-id="sent-schedule">Check on progress</div>
-          <ExecutionComposer sessionId="chat-queue" autoFocus={false} permissionMode="auto_all" harness={params.get('harness')} model={null} effort={null}
+          <Box autoFocus={false} permissionMode="auto_all" harness={params.get('harness')} model={null} effort={null}
             isRunning={params.get('running')==='1'} onStop={()=>{}} onSend={(text)=>{window.__sends.push(text);if(params.get('refuses'))return new Promise((_,refuse)=>{window.__refuse=()=>refuse(new Error('refused'));});}}/>
         </div></main>
       </WorkContext></TipProvider></QueryClientProvider>);
@@ -174,6 +175,29 @@ it('puts a message that couldn’t be sent back in the box, and never over what�
     await page.keyboard.type('and the second');
     fail();
     await expect.poll(async () => (await boxText(page)).split(/\s*\n\s*/).filter(Boolean)).toEqual(['The first', 'and the second']);
+  } finally { fail(); await page.close(); }
+});
+
+it('puts a message that couldn’t be queued back in the chat it was written in, not the one on screen', async () => {
+  const boxText = async (page: Page) => (await page.locator('.ProseMirror').innerText()).trim();
+  const go = (page: Page, chat: string) => page.evaluate((id) => (window as unknown as { __chat(id: string): void }).__chat(id), chat);
+  const { page } = await open({ harness: 'claude', running: true });
+  let fail!: () => void;
+  const held = new Promise<void>((resolve) => { fail = resolve; });
+  await page.route('**/api/trpc/messageQueue.add**', async (route) => { await held; await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'no', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } }) }); });
+  try {
+    const refused = page.waitForResponse((response) => response.url().includes('messageQueue.add'));
+    await type(page, 'For the first chat');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => boxText(page)).toBe('');
+    await go(page, 'chat-other');
+    await type(page, 'For the other');
+    fail();
+    await refused;
+    await page.waitForTimeout(300);
+    expect(await boxText(page)).toBe('For the other');
+    await go(page, 'chat-queue');
+    await expect.poll(() => boxText(page)).toBe('For the first chat');
   } finally { fail(); await page.close(); }
 });
 

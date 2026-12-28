@@ -92,7 +92,7 @@ comes from the recording instead. That happens when
 - a finished dictation has waited 5 seconds, or a file 60.
 
 If the whole recording then reads as silence, the words the person watched
-appear are kept.
+appear are kept, to be read before they're sent.
 
 Live text is read in steps, each with some sound before and after it. Small
 steps show words sooner. Wide ones take under a third of the computing. The
@@ -131,9 +131,13 @@ goes back to the box. An upload that fails, before or after the words are in,
 leaves the sending to them. Up and Down don't bring back sent messages while
 someone speaks, since the words belong to the draft they started in.
 
+A spoken message that can't be sent stays in the chat with its Retry, and isn't
+put back in the box, or it would go again with the next words.
+
 A page has one microphone, and one box it belongs to (`speaking` in
-`use-voice-input.ts`). Starting in a second box ends the first as Stop does,
-with its words kept there to be read. Without that, a note spoken into Quick
+`use-voice-input.ts`). Starting in a second box ends the first, at once and
+without Stop's quarter second for a last word, and its words are kept there to
+be read. Without that, a note spoken into Quick
 Capture would also go to the chat behind it.
 
 A box moves between chats, and closes with its view. That ends a recording

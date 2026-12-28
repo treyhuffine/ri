@@ -64,6 +64,9 @@ export class Recording {
     });
   }
 
+  /** The last words that came while it was going. */
+  seen = '';
+
   get seconds(): number { return this.samples / VOICE_SAMPLE_RATE; }
 
   add(sound: Int16Array): void {
@@ -100,7 +103,7 @@ export class Recording {
     if (this.link === 'lost' || this.abort.signal.aborted) return;
     if (event.type === 'ready') { this.link = 'open'; void this.send(); }
     else if (event.type === 'live') this.options.onLive(event.live);
-    else if (event.type === 'text') this.options.onText(event.text);
+    else if (event.type === 'text') { this.seen = event.text; this.options.onText(event.text); }
     else { this.link = 'lost'; this.subscription.unsubscribe(); this.done.resolve(event.text); }
   }
 

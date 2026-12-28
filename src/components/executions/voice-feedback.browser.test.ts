@@ -322,6 +322,37 @@ describe('chat composer', () => {
     }
   });
 
+  it('never sends a message that failed along with the next words', async () => {
+    const { page, held, close } = await open({ model: PARAKEET });
+    const speak = async (text: string, during?: () => Promise<void>) => {
+      const before = held.length;
+      await page.getByRole('button', { name: 'Voice input', exact: true }).click();
+      await page.getByRole('button', { name: 'Stop recording', exact: true }).waitFor();
+      await during?.();
+      await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+      await expect.poll(() => held.length).toBe(before + 1);
+      await answer(held[before]!, text);
+    };
+    const refuse = async () => { await page.evaluate(() => { window.voiceFixture.hold = false; window.voiceFixture.refuse(); }); await page.waitForTimeout(200); };
+    try {
+      // A spoken one stays in the chat, with its Retry, and nowhere else.
+      await page.evaluate(() => { window.voiceFixture.hold = true; });
+      await speak('the first');
+      await expect.poll(() => sent(page)).toHaveLength(1);
+      await refuse();
+      expect(await draft(page)).toBe('');
+      // A typed one isn't put back under someone who's already speaking.
+      await page.evaluate(() => { window.voiceFixture.hold = true; });
+      await editor(page).click();
+      await page.keyboard.type('the second');
+      await page.getByRole('button', { name: 'Send message' }).click();
+      await expect.poll(() => sent(page)).toHaveLength(2);
+      await speak('the third', refuse);
+      await expect.poll(() => sent(page)).toHaveLength(3);
+      expect((await sent(page)).map((message) => message.text)).toEqual(['the first', 'the second', 'the third']);
+    } finally { await close(); }
+  });
+
   it('keeps the draft someone is speaking into, instead of bringing back a sent message', async () => {
     const { page, held, close } = await open({ model: PARAKEET, autoSend: false });
     try {

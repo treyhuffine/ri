@@ -24,7 +24,7 @@ import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import { LiveWaveform } from '@/components/ui/live-waveform';
-import { addToChatDraft } from '@/components/chat/editor/draft-storage';
+import { addToChatDraft, changeChatDraft } from '@/components/chat/editor/draft-storage';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { useConversationAudience } from '@/hooks/use-conversation-audience';
 import { useTouchFirst } from '@/hooks/use-touch-first';
@@ -395,7 +395,11 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const updateUserState = useUpdateUserState();
     const homeScope = useHomeDocumentScope();
     const personalDrafts = useOptionalHomeContext()?.capabilities.privatePlanning ?? !homeScope;
-    const voice = useVoiceInput(undefined, sessionId || undefined, (chat, text) => addToChatDraft(chat, text, homeScope, personalDrafts));
+    /** Whose draft is in the box. It changes as the box moves from chat to chat. */
+    const boxKey = draftKey ?? (sessionId ? `exec:${sessionId}` : undefined);
+    const boxRef = useRef<string | null | undefined>(null);
+    useLayoutEffect(() => { boxRef.current = boxKey; return () => { boxRef.current = null; }; }, [boxKey]);
+    const voice = useVoiceInput(undefined, boxKey, (key, text) => addToChatDraft(key, text, homeScope, personalDrafts));
     const clearVoiceError = voice.clearError;
     const autoSend = userState?.voiceAutoSend ?? true;
     const updateSession = useUpdateSession();
@@ -681,9 +685,13 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         }
         clearVoiceError();
         // The box stays open while a message goes, so what's been typed since is
-        // kept, after what's put back.
+        // kept, after what's put back. By then it may be another chat's, or gone.
         const putBack = () => {
           if (!snapshot || !editor) return;
+          if (boxRef.current !== boxKey) {
+            if (boxKey) changeChatDraft(boxKey, homeScope, personalDrafts, (doc) => appendDraft(snapshot.doc, doc));
+            return;
+          }
           const since = editor.snapshot();
           editor.restore(since ? { doc: appendDraft(snapshot.doc, since.doc) } : snapshot);
           setHasContent(true);
@@ -796,16 +804,18 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           }
         } catch (err) {
           // Round-trip failed (network, 500, a refused send, etc.). Put
-          // the user's content back so they can correct and retry. Its
-          // bubble stays too, with a Retry, so once they've started on the
-          // next message that one is left alone.
-          if (editor?.isEmpty()) putBack();
+          // the user's content back so they can correct and retry. In a
+          // chat its bubble stays too, with a Retry. So once they've moved on
+          // to the next message that one is left alone, and a spoken message
+          // isn't put back at all: it could go again with the next words.
+          const free = boxRef.current === boxKey && editor?.isEmpty() && !editor.dictation.active();
+          if (!sessionId || (free && !opts?.viaVoice)) putBack();
           throw err;
         } finally {
           setSending(false);
         }
       },
-      [sending, disabled, switchingProvider, onSend, clearVoiceError, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, harness, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, switchingProvider, onSend, clearVoiceError, sessionId, boxKey, homeScope, personalDrafts, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, harness, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -1174,7 +1184,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   mentionScratchpad={inWorkstream}
                   prs={prMentions}
                   issues={issueMentions}
-                  draftKey={draftKey ?? (sessionId ? `exec:${sessionId}` : undefined)}
+                  draftKey={boxKey}
                   history={messageHistory}
                 />
               {/* Floating focus hint — only when the editor is the empty

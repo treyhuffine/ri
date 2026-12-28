@@ -140,7 +140,7 @@ export interface ChatInputEditorHandle {
    * caret's place, `show` draws the words so far there, and `finish` puts the
    * finished text in, once. `cancel` leaves the draft as it was.
    */
-  dictation: { start(): void; show(text: string): void; finish(text: string): boolean; cancel(): void };
+  dictation: { start(): void; active(): boolean; show(text: string): void; finish(text: string): boolean; cancel(): void };
   /**
    * Put an app's prompt in the draft at the caret: the app's chip (so its
    * tools come with the message), then its text, titled items and files, as
@@ -1165,6 +1165,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           editor.chain().focus().insertContent(text).run();
         },
         dictation: {
+          active: () => !!editor && isDictating(editor),
           start: () => { if (editor && !editor.isDestroyed) startDictation(editor); },
           show: (text) => { if (editor && !editor.isDestroyed) showDictation(editor, text); },
           finish: (text) => {

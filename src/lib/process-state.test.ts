@@ -83,7 +83,6 @@ const PER_COPY: Record<string, string> = {
   'src/lib/embeddings/local/engine.ts:session': "the search model's child process source string: it runs in that process, never in a server bundle",
   'src/lib/stt/managed/decoder.ts:memory': "the audio decoder's child process source string: it runs in that process, never in a server bundle",
   'src/lib/stt/managed/engine.ts:model': "the speech engine's child process source string: it runs in that process, never in a server bundle",
-  'src/lib/stt/managed/engine.ts:queue': "the speech engine's child process source string: it runs in that process, never in a server bundle",
   'src/lib/service/runtime-job.ts:owner': 'controller process only',
   'src/lib/service/runtime-job.ts:stopping': 'controller process only',
   'src/lib/worker/agent-folder.ts:book': 'worker process only',

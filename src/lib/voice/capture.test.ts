@@ -170,6 +170,18 @@ it('knows whether it has the end of what was said', async () => {
   }
 });
 
+it('listens for a last word after Stop, and not when someone is already speaking elsewhere', async () => {
+  for (const now of [false, true]) {
+    track = new Track();
+    let over = false;
+    void (await start()).stop(now).then(() => { over = true; });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(over).toBe(now);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(over).toBe(true);
+  }
+});
+
 it('doesn’t begin with a microphone that went away while the audio thread was loading', async () => {
   track.readyState = 'ended';
   const problem = await start().catch((error: unknown) => error);

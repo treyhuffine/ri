@@ -143,14 +143,6 @@ describe('live dictation', () => {
     await expect(dictation.finish()).resolves.toMatch(/^word1 .* word14$/);
   });
 
-  it('keeps the words that were seen when the whole recording reads as silence', async () => {
-    const { dictation, texts } = listen();
-    dictation.push(seconds(1, 2));
-    await until(() => texts.at(-1) === 'word1 word2');
-    fake.behave({ silent: true });
-    await expect(dictation.finish()).resolves.toBe('word1 word2');
-  });
-
   it('doesn’t keep the next person waiting on a cancelled recording that’s stuck', async () => {
     const { dictation } = listen();
     fake.behave({ hang: 'feed' });

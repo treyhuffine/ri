@@ -457,14 +457,17 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
     unwatchLimit();
     setStream(null);
     if (problem) capture.cancel();
+    /** The words they watched appear are better than none, if all of it reads as silence. */
+    const heard = (text: string, whole: boolean): Said => ({ text: text || recording.seen, ending: ending ?? (whole && (text || !recording.seen) ? undefined : CUT_SHORT) });
     const said = async (): Promise<Said> => {
       if (problem) throw problem;
-      const whole = await capture.stop();
-      return { text: await recording.finish(), ending: ending ?? (whole ? undefined : CUT_SHORT) };
+      // Whoever speaks next may already be speaking, into another box.
+      const whole = await capture.stop(ending === ELSEWHERE);
+      return heard(await recording.finish(), whole);
     };
     void transcribe(new Finished(
       said(),
-      () => recording.retry().then((text) => ({ text })),
+      () => recording.retry().then((text) => heard(text, true)),
       () => { capture.cancel(); recording.cancel(); },
     ));
   }, [getStatus, unwatchLimit, transcribe]);
@@ -561,7 +564,8 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
         unwatchLimit();
         const stop = () => { if (recorder.state !== 'inactive') recorder.stop(); };
         let flushed: ReturnType<typeof setTimeout> | undefined;
-        if (recorder.state === 'recording') {
+        if (ending === ELSEWHERE) stop();
+        else if (recorder.state === 'recording') {
           // Flush buffered audio, then stop once it has come through.
           recorder.requestData();
           flushed = setTimeout(stop, 500);
@@ -646,6 +650,7 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
     const finish = (byItself: boolean, ending?: string) => {
       if (!current() || !['starting', 'recording'].includes(getStatus())) return;
       recognitionRef.current = null;
+      unwatchLimit();
       // The browser's last results arrive before its end.
       if (!byItself) recognition.stop();
       const words = over.then((problem) => {
@@ -659,12 +664,16 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
     endRef.current = (ending) => finish(false, ending);
 
     // It may be asking whether it can use the microphone until then.
-    recognition.onstart = () => { if (current() && getStatus() === 'starting') setVoiceStatus('recording'); };
+    recognition.onstart = () => {
+      if (!current() || getStatus() !== 'starting') return;
+      setVoiceStatus('recording');
+      watchLimit(() => finish(false, LONGEST));
+    };
     recognitionRef.current = recognition;
     setVoiceStatus('starting');
     try { recognition.start(); }
     catch { recognitionRef.current = null; setError('Could not start browser speech recognition'); setVoiceStatus('idle'); }
-  }, [setVoiceStatus, getStatus, transcribe]);
+  }, [setVoiceStatus, getStatus, transcribe, watchLimit, unwatchLimit]);
 
   // ─── Unified controls ────────────────────────────────────
 

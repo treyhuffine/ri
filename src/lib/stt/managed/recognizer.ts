@@ -392,9 +392,7 @@ export class Recognizer {
     this.waiting.push(dictation);
   }
   private transcribeDictation(dictation: Dictation): void {
-    // The words they watched appear are better than none, if the whole recording reads as silence.
-    const seen = dictation.text;
-    dictation.job = this.job('dictation', dictation.model, dictation.recording(), dictation.words.vocabulary, (text) => dictation.settle(text.trim() || seen), (error) => dictation.fail(error));
+    dictation.job = this.job('dictation', dictation.model, dictation.recording(), dictation.words.vocabulary, (text) => dictation.settle(text), (error) => dictation.fail(error));
     this.enqueue(dictation.job);
   }
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
-import { addToChatDraft, DRAFT_STORAGE_PREFIX, draftStorageAction, restoreChatDraft, saveChatDraft } from './draft-storage';
+import { addToChatDraft, DRAFT_STORAGE_PREFIX, draftStorageAction, restoreChatDraft, saveChatDraft, scopedDraftKey } from './draft-storage';
 
 describe('draftStorageAction', () => {
   // The regression this whole module exists for: a freshly-mounted editor
@@ -43,25 +43,31 @@ describe('addToChatDraft', () => {
 
   it('goes after what’s there, or starts a draft', () => {
     vi.stubGlobal('window', { localStorage: storage });
-    expect(addToChatDraft('one', 'first words', null, true)).toBe(true);
+    expect(addToChatDraft('exec:one', 'first words', null, true)).toBe(true);
     expect(restoreChatDraft(storage, 'exec:one', null, true)).toEqual({ type: 'doc', content: [text('first words')] });
-    addToChatDraft('one', 'and more', null, true);
+    addToChatDraft('exec:one', 'and more', null, true);
     expect(restoreChatDraft(storage, 'exec:one', null, true)).toEqual({ type: 'doc', content: [text('first words', ' and more')] });
     // After a list, on a line of its own. After an empty line, in it.
     const list = { type: 'bulletList', content: [] };
     saveChatDraft('two', { type: 'doc', content: [list] }, null);
-    addToChatDraft('two', 'below', null, true);
+    addToChatDraft('exec:two', 'below', null, true);
     expect(restoreChatDraft(storage, 'exec:two', null, true)).toEqual({ type: 'doc', content: [list, text('below')] });
     saveChatDraft('three', { type: 'doc', content: [{ type: 'paragraph' }] }, null);
-    addToChatDraft('three', 'in it', null, true);
+    addToChatDraft('exec:three', 'in it', null, true);
     expect(restoreChatDraft(storage, 'exec:three', null, true)).toEqual({ type: 'doc', content: [text('in it')] });
+  });
+
+  it('is there again for the first message to a Team’s agent, which has no chat yet', () => {
+    vi.stubGlobal('window', { localStorage: storage });
+    addToChatDraft('main-new:agent', 'hello', team, false);
+    expect(restoreChatDraft(storage, scopedDraftKey('main-new:agent', team), team, false)).toEqual({ type: 'doc', content: [text('hello')] });
   });
 
   it('stays with whoever said it, and says when it couldn’t be saved', () => {
     vi.stubGlobal('window', { localStorage: storage });
-    addToChatDraft('one', 'for the team', team, false);
+    addToChatDraft('exec:one', 'for the team', team, false);
     expect([...store.keys()]).toEqual([`${DRAFT_STORAGE_PREFIX}team:viewer:exec:one`]);
     vi.stubGlobal('window', { localStorage: { ...storage, setItem: () => { throw new Error('full'); } } });
-    expect(addToChatDraft('one', 'lost?', null, true)).toBe(false);
+    expect(addToChatDraft('exec:one', 'lost?', null, true)).toBe(false);
   });
 });

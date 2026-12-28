@@ -12,8 +12,8 @@ const LOST_MS = 3_000;
 export interface Capture {
   /** For drawing the waveform. */
   stream: MediaStream;
-  /** Ends the recording. Its sound has been handed over once this resolves. False: the end of it may be missing. */
-  stop: () => Promise<boolean>;
+  /** Ends the recording. Its sound has been handed over once this resolves. False: the end of it may be missing. `now`: without listening for a last word. */
+  stop: (now?: boolean) => Promise<boolean>;
   /** Ends it now. No more sound is handed over. */
   cancel: () => void;
 }
@@ -94,9 +94,9 @@ export async function startCapture({ signal, onSound, onLost }: { signal: AbortS
 
     return {
       stream: mic,
-      async stop() {
+      async stop(now = false) {
         if (over) return true;
-        if (track.readyState === 'live' && context.state === 'running') await new Promise((resolve) => setTimeout(resolve, TAIL_MS));
+        if (!now && track.readyState === 'live' && context.state === 'running') await new Promise((resolve) => setTimeout(resolve, TAIL_MS));
         node?.port.postMessage('stop');
         // The audio thread answers in a millisecond, unless the browser has already taken it away.
         const whole = await Promise.race([allSent.then(() => true), new Promise<boolean>((resolve) => setTimeout(resolve, 1_000, false))]);

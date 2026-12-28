@@ -28,6 +28,9 @@ declare global {
       capture(open: boolean): void;
       /** Moves the message box to another chat. */
       chat(id: string): void;
+      /** Holds every message that's sent from now on, until it's refused. */
+      hold: boolean;
+      refuse(): void;
       /** Deliver final results to the running recognition, from `index`. */
       say(index: number, ...texts: string[]): void;
       /** The browser ends recognition (after Stop, or on its own). */
@@ -98,6 +101,8 @@ window.voiceFixture = {
   recognitions: 0,
   aborted: 0,
   microphones: () => tracks.filter((track) => track.readyState === 'live').length,
+  hold: false,
+  refuse() {},
   capture() {},
   chat() {},
   say(index, ...texts) {
@@ -139,7 +144,10 @@ function Composer() {
     harness="claude"
     model="opus"
     effort="medium"
-    onSend={(text, opts) => { window.voiceFixture.sent.push({ text, viaVoice: opts?.viaVoice }); }}
+    onSend={(text, opts) => {
+      window.voiceFixture.sent.push({ text, viaVoice: opts?.viaVoice });
+      if (window.voiceFixture.hold) return new Promise((_, refuse) => { window.voiceFixture.refuse = () => refuse(new Error('refused')); });
+    }}
   />;
 }
 createRoot(document.getElementById('root')!).render(
