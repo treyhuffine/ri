@@ -15,11 +15,13 @@ export interface BrowserRequestView {
   site: string | null;
   /** The tab it was asked about. It's gone once the browser has been closed, and then the site finds it. */
   tabId: string | null;
+  /** It's to sign in, and that signs in every agent and the person's own browser. */
+  everywhere: boolean;
 }
 
 export interface BrowserHandedBackView {
   requestId: string | null;
-  how: 'done' | 'idle' | 'lent';
+  how: 'done' | 'idle';
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
@@ -28,13 +30,15 @@ export function browserRequestView(raw: unknown): BrowserRequestView | null {
   const value = raw as Partial<BrowserRequestView> | null;
   const profile = text(value?.profile);
   const reason = text(value?.reason);
-  return profile && reason ? { profile, reason, workspaceId: text(value?.workspaceId), site: text(value?.site), tabId: text(value?.tabId) } : null;
+  return profile && reason ? { profile, reason, workspaceId: text(value?.workspaceId), site: text(value?.site), tabId: text(value?.tabId), everywhere: value?.everywhere === true } : null;
 }
 
 export function browserHandedBackView(raw: unknown): BrowserHandedBackView {
   const value = raw as Partial<BrowserHandedBackView> | null;
-  return { requestId: text(value?.requestId), how: value?.how === 'idle' || value?.how === 'lent' ? value.how : 'done' };
+  return { requestId: text(value?.requestId), how: value?.how === 'idle' ? 'idle' : 'done' };
 }
+
+export const asksToSignIn = (reason: string): boolean => /^(please\s+)?(sign|log)[\s-]?in(to)?\b/i.test(reason.trim());
 
 /** "Planning needs you to sign in to Northwind", from a reason that starts with a verb as asked, or the reason as it is. */
 export function needsYou(reason: string): string {

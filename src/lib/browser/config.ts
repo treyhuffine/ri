@@ -95,9 +95,10 @@ export interface ProfileInfo {
 }
 
 /**
- * The agent browser profiles that exist on disk. Each is a separate logged-in
- * identity (its own cookie jar). The `agent` profile is the default. Pass
- * `profile=<name>` to any browser action to use a different one.
+ * The agent browser profiles that exist on disk. The `agent` profile is the
+ * default. An agent's has only its history while it shares the person's browser,
+ * and any other is a browser of its own. Pass `profile=<name>` to any browser
+ * action to use a different one.
  */
 export function listBrowserProfiles(): ProfileInfo[] {
   const dir = getBrowserProfilesDir();

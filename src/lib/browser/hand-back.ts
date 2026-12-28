@@ -35,9 +35,6 @@ export function handBackNote(how: HandBack, request: BrowserRequest | null): str
   if (how === 'idle') {
     return 'The person was using your browser and has been away from it for a few minutes without handing it back. Read the page before you do anything: what they were doing, such as signing in, may not be finished. If it isn\'t finished, leave the page as it is and tell them what is still needed.';
   }
-  if (how === 'lent') {
-    return `The person let you use their own sign-in after you asked: "${request?.reason ?? 'Sign in'}". Your browser has it now and the page was loaded again. Read it and carry on. If it still isn't signed in, they aren't signed in there themselves, so ask them again. Don't sign out of that site: it would sign them out too.`;
-  }
   return request
     ? `The person handed the browser back after you asked: "${request.reason}". Read the page again, check that it's done, and carry on.`
     : 'The person handed the browser back. The page may have changed, so read it again before you carry on.';

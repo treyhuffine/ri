@@ -4,6 +4,7 @@ import { getRequestKey } from '@/lib/auth/request-key';
 import { gitFactsAt } from '@/lib/workspaces';
 import { workspaceAuthority, executionOperationFailure } from '@/lib/workspaces/access';
 import { stopTeamAiWork } from '@/lib/team/ai/chat';
+import { agentBrowserProfile } from '@/lib/browser/agent-profile';
 import { chatLifecycleClosing, closeChatAdmission } from '@/lib/sessions/lifecycle-admission';
 import { wakeHomeChatQueues } from '@/lib/sessions/home-policy';
 
@@ -53,9 +54,9 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
     // must go through PUT /integration-scopes, which validates pins and recycles live sessions. Strip it
     // here so the generic PATCH can't write scopes unvalidated and without a session recycle.
     const raw = rpcInput.body;
-    if (['workResultGuidance', 'reviewBeforeHandoff', 'reviewDefaults'].some((field) => field in raw)
+    if (['workResultGuidance', 'reviewBeforeHandoff', 'reviewDefaults', 'ownSignIns'].some((field) => field in raw)
       && requestHasSessionAuthority(request.headers)) {
-      return reply({ error: 'Only the owner can change handoff and review preferences.', code: 'unsupported' }, { status: 403 });
+      return reply({ error: 'Only the owner can change handoff, review and sign-in preferences.', code: 'unsupported' }, { status: 403 });
     }
     // Check the whole patch before changing anything, so a bad field can't
     // leave the folder already moved.
@@ -123,6 +124,10 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
       const { reconcileAutomaticWorkResultReviewPreferences } = await import('@/lib/work-results/automatic');
       reconcileAutomaticWorkResultReviewPreferences(id);
     }
+    if ((body.ownSignIns ?? false) !== (before.ownSignIns ?? false) && 'ownSignIns' in body) {
+      const { leaveOtherBrowser } = await import('@/lib/browser/runtime');
+      await leaveOtherBrowser(agentBrowserProfile(id));
+    }
     // Session config is fixed at spawn (the browser changes the tool set, the
     // instructions and folder are read at spawn), so recycle live sessions to
     // apply a change now rather than only on the next session. The next
@@ -147,4 +152,4 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
 }
 
 export const GETInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict() }).strict();
-export const PATCHInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: createInsertSchema(workspaces).pick({ "name": true, "status": true, "slug": true, "emoji": true, "cwd": true, "isGit": true, "baseBranch": true, "remoteName": true, "worktreeRoot": true, "setupCommand": true, "teardownCommand": true, "startCommand": true, "updatedAt": true, "areaId": true, "purpose": true, "instructions": true, "defaultDeviceId": true, "position": true, "collapsed": true, "skipLiveConfirm": true, "browserEnabled": true, "archivedAt": true }).partial().extend({ "workResultGuidance": rpcZ.unknown().optional(), "reviewBeforeHandoff": rpcZ.unknown().optional(), "reviewDefaults": rpcZ.unknown().optional(), "attachments": rpcZ.union([rpcZ.null(), rpcZ.array(rpcZ.object({ "fileName": rpcZ.string(), "originalName": rpcZ.string(), "mimeType": rpcZ.string(), "size": rpcZ.number().finite(), "uploadedAt": rpcZ.string() }).strict())]).optional(), "filesToCopy": rpcZ.array(rpcZ.string()).optional() }).strip().default({}) }).strict();
+export const PATCHInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: createInsertSchema(workspaces).pick({ "name": true, "status": true, "slug": true, "emoji": true, "cwd": true, "isGit": true, "baseBranch": true, "remoteName": true, "worktreeRoot": true, "setupCommand": true, "teardownCommand": true, "startCommand": true, "updatedAt": true, "areaId": true, "purpose": true, "instructions": true, "defaultDeviceId": true, "position": true, "collapsed": true, "skipLiveConfirm": true, "browserEnabled": true, "ownSignIns": true, "archivedAt": true }).partial().extend({ "workResultGuidance": rpcZ.unknown().optional(), "reviewBeforeHandoff": rpcZ.unknown().optional(), "reviewDefaults": rpcZ.unknown().optional(), "attachments": rpcZ.union([rpcZ.null(), rpcZ.array(rpcZ.object({ "fileName": rpcZ.string(), "originalName": rpcZ.string(), "mimeType": rpcZ.string(), "size": rpcZ.number().finite(), "uploadedAt": rpcZ.string() }).strict())]).optional(), "filesToCopy": rpcZ.array(rpcZ.string()).optional() }).strip().default({}) }).strict();

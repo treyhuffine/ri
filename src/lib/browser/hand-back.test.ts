@@ -35,7 +35,7 @@ describe('asking the person into the browser', () => {
     const chat = queries.createChatSession({ harness: 'claude', type: 'execution', userId: 'local' }).id;
     return { queries, handBack, events, chat };
   }
-  const view = { profile: 'ws-1', workspaceId: '1', reason: 'Sign in to Northwind', site: 'northwind.com', tabId: null };
+  const view = { profile: 'ws-1', workspaceId: '1', reason: 'Sign in to Northwind', site: 'northwind.com', tabId: null, everywhere: true };
 
   it('keeps the request in the chat, so its card still works after a restart', async () => {
     const { handBack, events, queries, chat } = await load();
@@ -54,9 +54,6 @@ describe('asking the person into the browser', () => {
     const rows = queries.listRecentChatEvents(chat);
     expect(events.browserHandedBackView(rows[0].raw)).toEqual({ requestId: id, how: 'done' });
     expect(wakeChat).toHaveBeenCalledExactlyOnceWith(chat, expect.stringContaining('after you asked: "Sign in to Northwind"'));
-    handBack.browserIsBack(chat, 'lent', { id, chat, name: 'Planning', reason: view.reason });
-    expect(events.browserHandedBackView(queries.listRecentChatEvents(chat).find(row => (row.raw as { how?: string }).how === 'lent')!.raw)).toEqual({ requestId: id, how: 'lent' });
-    expect(wakeChat).toHaveBeenLastCalledWith(chat, expect.stringContaining('let you use their own sign-in'));
     handBack.browserIsBack(chat, 'idle', null);
     expect(wakeChat).toHaveBeenLastCalledWith(chat, expect.stringContaining('may not be finished'));
   });

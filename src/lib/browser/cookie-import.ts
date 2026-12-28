@@ -18,8 +18,9 @@ import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { ActionError } from '@/lib/actions/types';
-import { getSession } from './runtime';
-import { getHeadlessDefault } from './config';
+import { getDefaultProfile } from './config';
+import { browserOf } from './profiles';
+import { giveCookies } from './session';
 
 export type CookieSource = 'chrome' | 'brave';
 
@@ -201,7 +202,6 @@ export async function importCookies(opts: ImportOptions): Promise<ImportResult> 
     throw new ActionError('not_found', `No cookies matched "${opts.domain}" in ${source} (profile "${profile}").`);
   }
 
-  const session = await getSession({ profile: opts.profile, headless: getHeadlessDefault() });
-  await session.agent.context.addCookies(cookies);
+  await giveCookies(browserOf(opts.profile ?? getDefaultProfile()), cookies);
   return { imported: cookies.length, domain: opts.domain, source };
 }
