@@ -1084,6 +1084,7 @@ export function useUpdateSession() {
       modelVariant?: string | null;
       effort?: EffortLevel | null;
       serviceTier?: string | null;
+      ultracode?: boolean;
       prNumber?: number | null;
     }) => sessionsApi.update(id, input),
     onSuccess: (data, input) => {

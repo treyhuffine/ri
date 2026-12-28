@@ -12,7 +12,8 @@ export function HomeShell({ header, navigation, phoneHeader, phoneNavigation, ov
   return (
     <div
       data-slot="home-shell"
-      className="flex h-dvh min-h-0 flex-col overflow-hidden overscroll-none bg-background font-sans text-foreground antialiased transition-colors duration-300"
+      // On a phone the tab bar clears the home indicator itself.
+      className="flex h-dvh min-h-0 flex-col overflow-hidden overscroll-none bg-background font-sans text-foreground antialiased transition-colors duration-300 md:pb-[env(safe-area-inset-bottom)]"
     >
       {header}
       <div className="flex min-h-0 flex-1 overflow-hidden">

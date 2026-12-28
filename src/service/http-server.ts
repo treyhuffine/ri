@@ -5,9 +5,9 @@ import next from 'next';
 import { beginActivity, readMaintenance } from '@/lib/service/maintenance';
 import './watchdog';
 import { isTrpcDrainSave } from '@/lib/trpc/admission';
-import { listRunningSessions, listBackgroundTaskSessions, listSessionsWithPending } from '@/lib/executor/status-snapshot';
+// This computer's chats only. One on a connected computer carries on while the Home restarts.
+import { runningWork } from '@/lib/runner/running-work';
 import { isWebSocketPath } from '@/lib/trpc/ws-runtime';
-import { terminalsInUse } from '@/lib/terminal/in-use';
 import { isAgentCall, lastUseAt, noteUse } from '@/lib/service/last-use';
 import { viewedPreviews } from '@/lib/preview/viewed';
 import { DEFAULT_PORT } from '@/lib/auth/port';
@@ -47,7 +47,7 @@ async function start() {
     const gate = readMaintenance();
     // Readiness is private to the local controller. During validation the
     // public gateway is still closed, including to ordinary read requests.
-    if (pathname === '/__ri_ready' || pathname === '/__ri_activity' || pathname === '/__ri_prepare' || pathname === '/__ri_resume' || pathname === '/__ri_compatibility') {
+    if (pathname === '/__ri_ready' || pathname === '/__ri_activity' || pathname === '/__ri_prepare' || pathname === '/__ri_ending' || pathname === '/__ri_resume' || pathname === '/__ri_compatibility') {
       if (!process.env.RI_SERVICE_CONTROL_TOKEN || request.headers['x-ri-service-control'] !== process.env.RI_SERVICE_CONTROL_TOKEN) { response.writeHead(404).end(); return; }
       if (pathname === '/__ri_compatibility') {
         if (request.method !== 'POST') { response.writeHead(405).end(); return; }
@@ -68,6 +68,15 @@ async function start() {
         void prepare().then(() => response.end('{}')).catch(() => response.writeHead(409).end());
         return;
       }
+      if (pathname === '/__ri_ending') {
+        // Update now is about to end whatever runs. The next server carries those chats on.
+        void (async () => {
+          const { workingChats } = await import('@/lib/sessions/working-chats');
+          (await import('@/lib/service/ended-chats')).saveEndedChats(workingChats());
+          response.end('{}');
+        })().catch(error => { console.warn('[service] Noting the chats an update ends failed', error); response.writeHead(409).end(); });
+        return;
+      }
       if (pathname === '/__ri_resume') {
         // Nothing pauses for maintenance beyond the harnesses, which start again on their next turn.
         response.end('{}');
@@ -75,7 +84,7 @@ async function start() {
       }
       if (pathname === '/__ri_activity') {
         response.setHeader('content-type', 'application/json');
-        response.end(JSON.stringify({ executions: listRunningSessions().length, background: listBackgroundTaskSessions().length, permissions: listSessionsWithPending().length, terminals: terminalsInUse(), previews: viewedPreviews(), lastUseAt: lastUseAt() }));
+        response.end(JSON.stringify({ ...runningWork(), previews: viewedPreviews(), lastUseAt: lastUseAt() }));
         return;
       }
       response.setHeader('content-type', 'application/json');
@@ -150,6 +159,7 @@ async function start() {
     void (async () => {
       if (process.platform === 'win32') {
         (await import('@/lib/terminal/pty-manager')).killAllTerminals();
+        (await import('@/lib/runner/sink')).leaveTurnsToNextServer();
         await (await import('@/lib/runner/local-runner')).closeAllSessions();
       }
       await globalThis.__riTRPCWebSocket?.close();

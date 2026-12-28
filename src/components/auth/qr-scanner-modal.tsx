@@ -90,7 +90,7 @@ export function QrScannerModal({ open, onClose, onDecoded }: QrScannerModalProps
   const showVideo = status.kind === 'running' || status.kind === 'starting' || status.kind === 'decoded';
 
   return (
-    <div className="fixed inset-0 z-[100] flex flex-col bg-black">
+    <div className="fixed inset-0 z-[100] flex flex-col bg-black pb-[env(safe-area-inset-bottom)]">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 text-white border-b border-white/10">
         <div className="flex items-center gap-2">

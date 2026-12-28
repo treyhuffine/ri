@@ -4,21 +4,24 @@ import {
   explicitHarnessSelection,
   modelsForProvider,
   resolveLegacyAntigravityModel,
+  savedHarnessSelection,
   MODEL_CATALOG_REFRESH_MS,
   MODEL_CATALOG_RETRY_MS,
   type ExplicitHarnessSelection,
   type HarnessModelsResponse,
+  type HarnessPreference,
   type ModelOption,
   type ProviderId,
 } from '@/lib/harness/options';
 import {
+  clearChatEffort,
   ensureHarnessSettings,
   getHarnessSettings,
   getUserState,
   setHomeDefaultSelection,
   upsertHarnessSettings,
 } from '@/lib/db/queries';
-import { EFFORT_LEVELS, type EffortLevel, type HarnessSettingsRecord } from '@/db/types';
+import { DEFAULT_EFFORT_LEVELS, EFFORT_LEVELS, type DefaultEffortLevel, type EffortLevel, type HarnessSettingsRecord } from '@/db/types';
 import { getHarnessRuntime, runtimeContextForHarness } from '@/lib/harness/runtime';
 import { assertHarnessEnabled, HARNESS_IDS, HARNESS_REGISTRY } from '@/lib/harness/registry';
 import { getAppRoot } from '@/lib/config/paths';
@@ -125,19 +128,19 @@ function modelLabel(displayName: string): string {
   return displayName.replace(/^GPT-/i, '').replaceAll('-', ' ');
 }
 
-function parseEffortLevel(value: unknown): EffortLevel | null {
-  return typeof value === 'string' && EFFORT_LEVELS.includes(value as EffortLevel)
-    ? value as EffortLevel
+function parseDefaultEffort(value: unknown): DefaultEffortLevel | null {
+  return typeof value === 'string' && DEFAULT_EFFORT_LEVELS.includes(value as DefaultEffortLevel)
+    ? value as DefaultEffortLevel
     : null;
 }
 
-function providerModelOption(
+export function providerModelOption(
   providerId: ProviderId,
   model: import('@agentex/agent').ProviderModel,
 ): ModelOption {
   const supportedEfforts = (model.supportedEfforts ?? [])
     .filter((value): value is EffortLevel => EFFORT_LEVELS.includes(value as EffortLevel));
-  const defaultEffort = parseEffortLevel(model.defaultEffort);
+  const defaultEffort = parseDefaultEffort(model.defaultEffort);
   return {
     id: model.id,
     label: providerId === 'codex' ? modelLabel(model.name) : model.name,
@@ -149,6 +152,7 @@ function providerModelOption(
     ...(defaultEffort ? { defaultEffort } : {}),
     ...(model.serviceTiers ? { serviceTiers: model.serviceTiers } : {}),
     ...(model.defaultServiceTier ? { defaultServiceTier: model.defaultServiceTier } : {}),
+    ...(model.supportsUltracode !== undefined ? { supportsUltracode: model.supportsUltracode } : {}),
     ...(model.contextWindow !== undefined ? { contextWindow: model.contextWindow } : {}),
     ...(model.maxOutputTokens !== undefined ? { maxOutputTokens: model.maxOutputTokens } : {}),
     ...(model.inputCostPerMillion !== undefined ? { inputCostPerMillion: model.inputCostPerMillion } : {}),
@@ -197,10 +201,11 @@ async function discoverModels(
           models: mapped,
         };
       }
-    } catch {
+    } catch (error) {
       // Fall through to the bundled catalog. Discovery throws rather than
       // returning an empty list when a provider's probe mechanism is broken,
       // so this catch is the intended landing spot for that case.
+      console.warn(`[agent-models] ${providerId} discovery failed, using the bundled list: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -283,7 +288,11 @@ export async function getHarnessModelsForDisplay(providerId: ProviderId, options
       // not install that older account's result as the current display list.
       const latest = modelCatalogIdentity(providerId, cwd, runtime);
       if (entries.get(identity.file) === current && latest.account === identity.account) {
-        if (providerId === 'antigravity') migrateLegacyAntigravitySettings(withBundledFallback(providerId, value));
+        if (providerId === 'antigravity') {
+          migrateLegacyAntigravitySettings(withBundledFallback(providerId, value));
+          // Chats once saved an effort on models without one (Orchestrator), which Antigravity refuses.
+          clearChatEffort(providerId, value.models.filter((model) => !model.supportedEfforts?.length).map((model) => model.id));
+        }
         current.saved = writeModelCatalog(identity, value);
         current.retryAt = 0;
         current.needsCheck = false;
@@ -352,6 +361,21 @@ export function withBundledFallback(
 }
 
 /**
+ * What a pinned id takes from the discovered models. Discovery only asks about
+ * the models a harness lists, so a pinned one offers Ultracode when they do,
+ * the way it offers every effort. Opus 4.6 and older ignore the switch and run
+ * at their effort. Hiding it would keep it from every newer exact id.
+ */
+export function pinnedModelOption(id: string, discovered: readonly ModelOption[]): ModelOption {
+  return {
+    ...customModelOption(id),
+    ...(discovered.some((model) => model.supportsUltracode) ? { supportsUltracode: true } : {}),
+    // Nothing offers a speed on an exact id, so a chat moved to one leaves Fast behind.
+    ...(discovered.some((model) => model.serviceTiers) ? { serviceTiers: [] } : {}),
+  };
+}
+
+/**
  * User-pinned exact model ids for one provider, as catalog entries.
  *
  * Read straight from settings rather than through the discovery cache: a pin
@@ -359,12 +383,13 @@ export function withBundledFallback(
  * survive a provider being offline. A pin that collides with a real catalog id
  * keeps the discovered metadata (see the merge order in `getHarnessModelCatalog`).
  */
-export function customModelCatalog(providerId: ProviderId): ModelOption[] {
-  return (getHarnessSettings(providerId)?.customModels ?? []).map(customModelOption);
+export function customModelCatalog(providerId: ProviderId, discovered: readonly ModelOption[] = []): ModelOption[] {
+  return (getHarnessSettings(providerId)?.customModels ?? []).map((id) => pinnedModelOption(id, discovered));
 }
 
 /**
- * Catalog used for server-side validation: what this install can run. Bundled
+ * Catalog used when a model, effort or speed is picked: what this install can
+ * run. Sending doesn't read it (`savedHarnessSelection`). Bundled
  * models stay alongside live discovery so stable aliases such as `opus` remain
  * valid whatever a probe says, except where the live catalog is authoritative
  * (see `withBundledFallback`): there a model the installed CLI does not offer
@@ -388,7 +413,7 @@ async function validationCatalog(
   const runnable = withBundledFallback(providerId, discovered)
     .filter((model) => model.availability !== 'unavailable');
   const byId = new Map<string, ModelOption>();
-  for (const model of [...runnable, ...customModelCatalog(providerId)]) {
+  for (const model of [...runnable, ...customModelCatalog(providerId, runnable)]) {
     if (!byId.has(model.id)) byId.set(model.id, model);
   }
   return { models: [...byId.values()], live: discovered.source === 'provider' };
@@ -464,6 +489,7 @@ export function migrateLegacyAntigravitySettings(catalog: readonly ModelOption[]
         variant: state.defaultVariant ?? null,
         effort: legacyHome.effort,
         serviceTier: state.defaultServiceTier ?? null,
+        ultracode: false,
       });
     } else {
       const current = catalog.find((entry) => entry.id === state.defaultModel);
@@ -474,6 +500,7 @@ export function migrateLegacyAntigravitySettings(catalog: readonly ModelOption[]
           variant: state.defaultVariant ?? null,
           effort: null,
           serviceTier: state.defaultServiceTier ?? null,
+          ultracode: false,
         });
       }
     }
@@ -494,25 +521,24 @@ function catalogOffers(
   return providerId === 'antigravity' && resolveLegacyAntigravityModel(requested, preferred.effort, catalog) !== null;
 }
 
+interface ResolveSelectionOptions { cwd?: string; refresh?: boolean; repairInvalidModel?: boolean }
+
 /** Resolve and validate the explicit tuple used when a server creates a chat. */
+export function resolveHarnessSelection(providerId: ProviderId, preferred?: HarnessPreference<DefaultEffortLevel>, options?: ResolveSelectionOptions): Promise<ExplicitHarnessSelection<DefaultEffortLevel>>;
+export function resolveHarnessSelection(providerId: ProviderId, preferred: HarnessPreference, options?: ResolveSelectionOptions): Promise<ExplicitHarnessSelection>;
 export async function resolveHarnessSelection(
   providerId: ProviderId,
-  preferred: {
-    model?: string | null;
-    variant?: string | null;
-    effort?: EffortLevel | null;
-    serviceTier?: string | null;
-  } = {},
-  options: { cwd?: string; refresh?: boolean; repairInvalidModel?: boolean } = {},
+  preferred: HarnessPreference = {},
+  options: ResolveSelectionOptions = {},
 ): Promise<ExplicitHarnessSelection> {
   assertHarnessEnabled(providerId);
   const first = await validationCatalog(providerId, { cwd: options.cwd, refresh: options.refresh });
-  let catalog = first.models;
+  let { models: catalog, live } = first;
   // A cached catalog can predate a release. Recheck before refusing an
   // explicit choice. Defaults retain their existing repair policy once a live
-  // catalog is known, while a stand-in is checked again before any repair.
+  // catalog is known, while a stand-in is checked again first.
   if (!options.refresh && (!first.live || !options.repairInvalidModel) && !catalogOffers(providerId, catalog, preferred)) {
-    catalog = (await validationCatalog(providerId, { cwd: options.cwd, refresh: true })).models;
+    ({ models: catalog, live } = await validationCatalog(providerId, { cwd: options.cwd, refresh: true }));
   }
   if (catalog.length === 0) {
     throw new HarnessSelectionError(`No models are available for ${providerId}. Connect the harness and refresh its catalog.`, 'unsupported');
@@ -526,6 +552,9 @@ export async function resolveHarnessSelection(
     }
   }
   if (requestedModel && !catalog.some((model) => model.id === requestedModel)) {
+    // Only the harness's own list can say a model is gone. The stand-in lacks
+    // plenty it can run, so the model goes along as asked, not swapped for another.
+    if (!live) return savedHarnessSelection(providerId, { ...preferred, model: requestedModel });
     if (!options.repairInvalidModel) {
       throw new HarnessSelectionError(`Model ${requestedModel} is unavailable for ${providerId}`);
     }
@@ -540,8 +569,8 @@ export async function resolveHarnessSelection(
     throw new HarnessSelectionError(`Variant ${preferred.variant} is unavailable for model ${selection.model}`);
   }
   const selectedModel = catalog.find(model => model.id === selection.model);
-  assertServiceTier(selectedModel, preferred.serviceTier);
-  selection.serviceTier = serviceTierForModel(selectedModel, preferred.serviceTier);
+  assertServiceTier(providerId, selectedModel, preferred.serviceTier);
+  selection.serviceTier = serviceTierForModel(providerId, selectedModel, preferred.serviceTier);
   return selection;
 }
 

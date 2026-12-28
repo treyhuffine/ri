@@ -5,8 +5,8 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { build, type Plugin } from 'esbuild';
 import { chromium } from 'playwright-core';
-export async function browserFixture(contents: string, plugins: Plugin[] = [], options: { css?: boolean } = {}) {
-  const bundle = await build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', contents }, bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', define: { 'process.env': '{"NODE_ENV":"development"}' }, loader: { '.css': 'empty' }, plugins });
+export async function browserFixture(contents: string, plugins: Plugin[] = [], options: { css?: boolean; define?: Record<string, string> } = {}) {
+  const bundle = await build({ stdin: { resolveDir: process.cwd(), loader: 'tsx', contents }, bundle: true, write: false, platform: 'browser', format: 'iife', jsx: 'automatic', define: { 'process.env': '{"NODE_ENV":"development"}', ...options.define }, loader: { '.css': 'empty' }, plugins });
   let css = '';
   if (options.css) {
     const require = createRequire(import.meta.url);

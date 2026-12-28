@@ -65,6 +65,14 @@ describe('a stand-in catalog is checked again before a model is refused', () => 
     await expect(resolveHarnessSelection('opencode', { model: OPUS })).rejects.toThrow('No models are available for opencode');
     expect(listModels).toHaveBeenCalledTimes(2);
   });
+
+  it('keeps a model and speed only the harness knows when it cannot be read, named or default', async () => {
+    listModels.mockRejectedValue(new Error('codex debug models timed out'));
+    const asked = { model: 'gpt-newer-than-ri', effort: 'high', serviceTier: 'priority' } as const;
+    for (const repairInvalidModel of [false, true]) {
+      expect(await resolveHarnessSelection('codex', asked, { repairInvalidModel })).toMatchObject(asked);
+    }
+  });
 });
 
 describe('a live catalog is trusted as it is', () => {

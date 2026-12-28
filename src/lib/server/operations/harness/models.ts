@@ -2,8 +2,8 @@ import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 
 import { getAppRoot } from '@/lib/config/paths';
 import { ensureHarnessSettings, upsertHarnessSettings } from '@/lib/db/queries';
-import { getHarnessModelsForDisplay, withBundledFallback } from '@/lib/harness/model-discovery';
-import { customModelOption, modelsForProvider, type ModelOption } from '@/lib/harness/options';
+import { getHarnessModelsForDisplay, pinnedModelOption, withBundledFallback } from '@/lib/harness/model-discovery';
+import { modelsForProvider, type ModelOption } from '@/lib/harness/options';
 import { isHarnessId } from '@/lib/harness/registry';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
@@ -60,7 +60,7 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
   for (const id of settings.customModels) {
     const existing = catalogById.get(id);
     if (existing && existing.availability !== 'unavailable') continue;
-    catalogById.set(id, customModelOption(id));
+    catalogById.set(id, pinnedModelOption(id, discovery.models));
   }
   const catalog = [...catalogById.values()];
   const byId = new Map(catalog.map((model) => [model.id, model]));
@@ -94,6 +94,7 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     defaultVariant: settings.defaultVariant,
     defaultEffort: settings.defaultEffort,
     defaultServiceTier: settings.defaultServiceTier,
+    defaultUltracode: settings.defaultUltracode,
     catalogRefreshedAt: settings.catalogRefreshedAt,
   });
 }

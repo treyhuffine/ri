@@ -1,0 +1,1 @@
+ALTER TABLE `chat_sessions` ADD `effort_before_goal` text;

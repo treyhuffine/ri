@@ -54,6 +54,29 @@ describe('riMcpHandler', () => {
     } finally { await client.close(); }
   });
 
+  it('offers no change notices, which it never sends, so a client that wants them opens no stream', async () => {
+    const asked: string[] = [];
+    const serve = riMcpHandler(server => {
+      server.registerTool('ping', {}, async () => ({ content: [] }));
+      server.registerResource('view', 'ui://view', {}, () => ({ contents: [] }));
+      server.registerResourceTemplate('task', 'ri://task/{id}', {}, () => ({ contents: [] }));
+    }, { name: 'ri-test', version: '1.0.0' });
+    const client = new Client({ name: 'listener', version: '1' }, { versionNegotiation: { mode: 'auto' }, listChanged: { tools: { onChanged: () => {} }, resources: { onChanged: () => {} } } });
+    await client.connect(new StreamableHTTPClientTransport(new URL('http://ri.test/api/home/mcp'), {
+      fetch: async (url, init) => {
+        const request = new Request(url, init);
+        if (request.method === 'POST') asked.push((await request.clone().json() as { method: string }).method);
+        return serve(request);
+      },
+    }));
+    try {
+      expect(client.getServerCapabilities()).toMatchObject({ tools: { listChanged: false }, resources: { listChanged: false } });
+      expect((await client.listTools()).tools).toHaveLength(1);
+      expect(asked).toContain('tools/list');
+      expect(asked).not.toContain('subscriptions/listen');
+    } finally { await client.close(); }
+  });
+
   it('answers MCP only at …/mcp', () => {
     expect(isMcpTransport('mcp')).toBe(true);
     for (const other of ['sse', 'message', 'anything', undefined]) expect(isMcpTransport(other)).toBe(false);

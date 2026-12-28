@@ -23,7 +23,7 @@ vi.mock('@/components/dashboard/quick-capture-host', () => ({ QuickCaptureHost: 
 vi.mock('@/components/team/team-root', () => ({ TeamRoot: 'team-root' }));
 vi.mock('@/components/chat-ui/artifacts/artifact-preview-provider', () => ({ ArtifactPreviewProvider: 'artifact-preview-provider' }));
 vi.mock('@/components/spaces/space-root', () => ({ SpaceRoot: 'space-root' }));
-import RootLayout from './layout';
+import RootLayout, { viewport } from './layout';
 
 function components(node: ReactNode): unknown[] {
   if (Array.isArray(node)) return node.flatMap(components);
@@ -64,4 +64,9 @@ it.each(['disconnected', 'revoked'])('keeps the desktop guard outside the %s tea
   const tree = components(layout);
   expect(tree.indexOf('desktop-chrome')).toBeLessThan(tree.indexOf('space-root'));
   expect(tree).not.toContain('service-connection');
+});
+
+it('asks iOS for the safe areas, which are all 0 without it', () => {
+  // Every env(safe-area-inset-*) in the app depends on this (docs/safe-areas.md).
+  expect(viewport.viewportFit).toBe('cover');
 });

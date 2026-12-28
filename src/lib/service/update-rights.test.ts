@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ owner: vi.fn(() => false), team: vi.fn(() => f
 vi.mock('./owner-auth', () => ({ isInstallationOwner: mocks.owner }));
 vi.mock('@/lib/home/authority', () => ({ isTeamAuthority: mocks.team }));
 vi.mock('./home-lookup', () => ({ isDefaultHomeTeam: mocks.teamDefault }));
-const { mayRunUpdateAction, updateRights, visibleServiceStatus } = await import('./update-rights');
+const { mayRunUpdateAction, updateRights, visibleServiceStatus, visibleUpdate } = await import('./update-rights');
 
 beforeEach(() => { mocks.owner.mockReturnValue(false); mocks.team.mockReturnValue(false); mocks.teamDefault.mockReturnValue(false); });
 const request = (scope?: string, role?: string) => ({ headers: new Headers({ ...(scope ? { [API_KEY_ID_HEADER]: 'key', [API_KEY_SCOPE_HEADER]: scope } : {}), ...(role ? { [MEMBER_ROLE_HEADER]: role } : {}) }) });
@@ -41,10 +41,12 @@ it('lets a team server\'s owner use updates, and never a member', () => {
 
 it('keeps channel, download, rollback and offers with the computer\'s own key', () => {
   const device = { manage: false, use: true };
-  for (const action of ['apply', 'apply-now', 'later'] as const) expect(mayRunUpdateAction(device, action)).toBe(true);
-  for (const action of ['check', 'download', 'when-idle', 'offer', 'rollback'] as const) expect(mayRunUpdateAction(device, action)).toBe(false);
-  expect(mayRunUpdateAction({ manage: true, use: true }, 'rollback')).toBe(true);
-  expect(mayRunUpdateAction({ manage: false, use: false }, 'apply')).toBe(false);
+  for (const action of ['apply', 'apply-now', 'when-idle', 'later'] as const) expect(mayRunUpdateAction(device, { action })).toBe(true);
+  // The maintenance window is the computer's, to set or to remove.
+  for (const window of [null, { hour: 3, durationHours: 2, timeZone: 'UTC' }]) expect(mayRunUpdateAction(device, { action: 'when-idle', window })).toBe(false);
+  for (const action of ['check', 'download', 'offer', 'rollback'] as const) expect(mayRunUpdateAction(device, { action })).toBe(false);
+  expect(mayRunUpdateAction({ manage: true, use: true }, { action: 'rollback' })).toBe(true);
+  expect(mayRunUpdateAction({ manage: false, use: false }, { action: 'apply' })).toBe(false);
 });
 
 describe('what a caller sees of the service', () => {
@@ -54,7 +56,7 @@ describe('what a caller sees of the service', () => {
     expect(visibleServiceStatus(status, { manage: true, use: true })).toBe(status);
   });
   it('keeps local errors from a paired device', () => {
-    expect(visibleServiceStatus(status, { manage: false, use: true })).toMatchObject({ repo: '/Users/owner/release', error: expect.stringContaining('local recovery window'), update: { error: expect.stringContaining('local recovery window') } });
+    expect(visibleServiceStatus(status, { manage: false, use: true })).toMatchObject({ repo: '/Users/owner/release', error: expect.stringContaining('Open Ri on the computer it runs on'), update: { error: expect.stringContaining('Open Ri on the computer it runs on') } });
   });
   it('gives a team\'s people the update state and nothing about the computer', () => {
     mocks.team.mockReturnValue(true);
@@ -62,6 +64,14 @@ describe('what a caller sees of the service', () => {
     expect(seen).not.toContain('/Users/owner');
     expect(JSON.parse(seen)).toMatchObject({ phase: 'running', version: '0.2.0', update: { phase: 'waiting', reason: 'a quiet moment', origin: { source: 'checkout' } } });
     expect(JSON.parse(seen).origin).toBeUndefined();
+  });
+  it('answers an update with no more than the status shows', () => {
+    const { update } = status as { update: Parameters<typeof visibleUpdate>[0] };
+    expect(visibleUpdate(update, { manage: true, use: true })).toBe(update);
+    for (const team of [false, true]) {
+      mocks.team.mockReturnValue(team);
+      expect(visibleUpdate(update, { manage: false, use: true })).toEqual(visibleServiceStatus(status, { manage: false, use: true })!.update);
+    }
   });
 });
 

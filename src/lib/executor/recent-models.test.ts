@@ -48,8 +48,10 @@ describe('deliberate model choices populate recents', () => {
     const { dispatch } = await import('./adapter');
     const { PATCH } = await import('@/lib/server/operations/sessions/[id]');
     const draft = q.createChatSession({ type: 'coordinator', harness: 'claude', model: 'opus' });
-    const invalid = q.createChatSession({ type: 'coordinator', harness: 'claude', model: 'sonnet', serviceTier: 'fast' });
-    await expect(dispatch(invalid.id, 'Must not start')).rejects.toThrow();
+    // A session its harness won't open, as agentex refuses Fast on a model without it.
+    const refused = q.createChatSession({ type: 'coordinator', harness: 'claude', model: 'sonnet', serviceTier: 'fast' });
+    getProvider('claude').createSession = async () => { throw new Error('Claude Fast mode requires a supported Opus model'); };
+    await expect(dispatch(refused.id, 'Must not start')).rejects.toThrow('requires a supported Opus model');
     expect((await PATCH({ params: { id: draft.id }, body: { model: 'no-such-model' } }, ctx)).status).toBe(400);
     expect(await recent()).toEqual([]);
     expect(fake.sessions).toHaveLength(0);

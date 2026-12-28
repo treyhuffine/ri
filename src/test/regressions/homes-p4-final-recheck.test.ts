@@ -118,12 +118,12 @@ it('the retry HTTP route refuses a concurrent retry and sends a held message onc
 it('does not acknowledge a held event merely because an earlier dispatch is still preparing it', async () => {
   const q = await import('@/lib/db/queries');
   const executor = await import('@/lib/executor/adapter');
-  const models = await import('@/lib/harness/model-discovery');
+  const devices = await import('@/lib/executor/devices');
   let release!: () => void;
   let entered!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const reached = new Promise<void>((resolve) => { entered = resolve; });
-  vi.spyOn(models, 'getHarnessModelCatalog').mockImplementationOnce(async () => {
+  vi.spyOn(devices, 'harnessCapabilitiesOn').mockImplementationOnce(async () => {
     entered();
     await gate;
     throw new Error('preparation failed before acceptance');

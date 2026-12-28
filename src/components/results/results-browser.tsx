@@ -57,7 +57,7 @@ export function ResultsBrowser({ executionId, taskId, resultId, onSelect, empty 
                 All results
               </Button>
             </div>
-            <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
+            <div ref={scroller} className="min-h-0 flex-1 scrolls-down">
               <div className="mx-auto max-w-3xl px-4 py-4">
                 <ResultRenderer resultId={resultId} exact />
               </div>

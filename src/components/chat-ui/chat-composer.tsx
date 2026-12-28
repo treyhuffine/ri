@@ -13,7 +13,7 @@ export function ChatComposer({ children, disabled, hint, status, statusIsError, 
   /** Keep the status row's height reserved on phones while a transient state (like voice) transitions. */
   reserveStatus?: boolean;
 }) {
-  return <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pb-1.5 sm:px-5 sm:pb-3">
+  return <div className="mx-auto w-full max-w-3xl shrink-0 px-3 pb-2 sm:px-5 sm:pb-3">
     <div data-slot="chat-composer-card" className={cn('@container/composer flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-card transition-colors focus-within:border-primary/50', disabled && 'opacity-60')}>
       {children}
     </div>

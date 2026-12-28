@@ -138,6 +138,7 @@ describe('harness registry', () => {
       modelVariants: false,
       reasoningEffort: true,
       serviceTiers: false,
+      ultracode: false,
       permissionRequests: false,
       questionRequests: false,
       planMode: true,

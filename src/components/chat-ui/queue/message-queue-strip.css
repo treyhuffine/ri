@@ -9,6 +9,8 @@ html:root .ri-message-queue {
   font-size: 12.5px;
   line-height: 18px;
 }
+/* The chat's goal sits on the queue the same way, split from it by the hairline. */
+html:root [data-goal-strip] + * > .ri-message-queue { border-radius: 0; border-top: 1px solid var(--line); }
 html:root .ri-message-queue-note {
   padding: 6px 12px 0;
   color: var(--t3);

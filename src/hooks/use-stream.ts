@@ -6,6 +6,7 @@ import {
   type TriageCorrectionInput,
   type StreamAutomationMode,
 } from '@/lib/api/stream';
+import { isBeingRead } from '@/lib/stream-triage/placeholder';
 import type { CreateStreamInput, StreamFilter, StreamAutonomyConfig } from '@/db/types';
 
 const STREAM_KEY = ['stream'] as const;
@@ -28,6 +29,8 @@ export function useStream(filter?: StreamFilter, enabled = true) {
     enabled,
     queryKey: [...STREAM_KEY, filter],
     queryFn: () => streamApi.list(filter),
+    // A photo or voice memo being read gets its words in a moment.
+    refetchInterval: (query) => query.state.data?.some((item) => isBeingRead(item)) ? 5_000 : false,
   });
 }
 

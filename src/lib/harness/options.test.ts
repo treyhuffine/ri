@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  defaultEffortOptionsForModel,
+  lastingEffort,
   EFFORT_OPTIONS,
   MODEL_OPTIONS,
   PROVIDERS,
@@ -63,9 +65,7 @@ describe('agent effort options', () => {
     ).toEqual(['low', 'medium', 'high', 'xhigh']);
   });
 
-  // Ri holds only canonical ids. The per-CLI rename (Claude spells this top
-  // rung `ultracode`) happens in agentex at the flag boundary, so a second
-  // mapping here would be a competing source of truth for the same fact.
+  // Claude's old top rung is a switch of its own now (ultracode.test.ts).
   it('keeps Claude on its provider-supported levels', () => {
     expect(effortOptionsForModel('claude', null).map((option) => option.id)).toEqual([
       'low',
@@ -73,15 +73,12 @@ describe('agent effort options', () => {
       'high',
       'xhigh',
       'max',
-      'ultra',
     ]);
-    expect(EFFORT_OPTIONS.at(-1)?.id).toBe('ultra');
+    // Ultra is the top rung. Persistent comes after it because it isn't one.
+    expect(EFFORT_OPTIONS.slice(-2).map((option) => option.id)).toEqual(['ultra', 'persistent']);
   });
 
-  it('names the top rung the way each provider names it', () => {
-    const claude = effortOptionsForModel('claude', null).at(-1);
-    expect(claude).toMatchObject({ id: 'ultra', label: 'Ultracode', shortLabel: 'ultracode' });
-
+  it('keeps Codex’s ultra as a level', () => {
     const codex = effortOptionsForModel('codex', {
       id: 'gpt-test',
       label: 'GPT Test',
@@ -92,7 +89,7 @@ describe('agent effort options', () => {
 
   it('resolves null values to an explicit model and effort', () => {
     expect(explicitHarnessSelection('claude')).toEqual({
-      serviceTier: null, providerId: 'claude',
+      serviceTier: null, ultracode: false, providerId: 'claude',
       model: 'opus',
       variant: null,
       effort: 'medium',
@@ -173,6 +170,40 @@ describe('agent effort options', () => {
   });
 });
 
+describe('Persistent', () => {
+  const astra: ModelOption = {
+    id: 'gpt-6.3-astra', label: 'GPT-6.3 Astra', supportedEfforts: ['low', 'medium', 'high', 'persistent'], defaultEffort: 'medium',
+  };
+
+  it('is a chat\'s to pick, after the other levels, on a model that has it', () => {
+    expect(effortOptionsForModel('codex', astra).map((option) => option.id)).toEqual(['low', 'medium', 'high', 'persistent']);
+    expect(effortOptionsForModel('codex', { ...astra, supportedEfforts: ['low', 'high'] }).map((option) => option.id)).toEqual(['low', 'high']);
+    expect(effortOptionsForModel('codex', null).map((option) => option.id)).not.toContain('persistent');
+  });
+
+  it('is never offered for a default, a schedule or a review', () => {
+    expect(defaultEffortOptionsForModel('codex', astra).map((option) => option.id)).toEqual(['low', 'medium', 'high']);
+  });
+
+  it('is only ever what was asked for', () => {
+    expect(explicitEffortForModel('codex', astra, 'persistent')).toBe('persistent');
+    expect(explicitEffortForModel('codex', astra, null)).toBe('medium');
+    // A model that has it and nothing else to say still doesn't start on it.
+    expect(explicitEffortForModel('codex', { id: 'x', label: 'X', supportedEfforts: ['persistent', 'ultra'] }, null)).toBe('ultra');
+  });
+
+  it('gives way to the model\'s own level on a model without it', () => {
+    expect(explicitEffortForModel('codex', { ...astra, supportedEfforts: ['low', 'medium', 'high'], defaultEffort: 'high' }, 'persistent')).toBe('high');
+    expect(explicitHarnessSelection('codex', { model: 'gpt-6.3-astra', effort: 'persistent' }, [astra]).effort).toBe('persistent');
+  });
+
+  it('leaves nothing behind for what starts from the chat', () => {
+    expect(lastingEffort('persistent')).toBeNull();
+    expect(lastingEffort('high')).toBe('high');
+    expect(lastingEffort(null)).toBeNull();
+  });
+});
+
 describe('Antigravity selection', () => {
   const catalog: ModelOption[] = [
     { id: 'gemini-4-neon', label: 'Gemini 4 Neon', supportedEfforts: ['low', 'medium', 'high', 'xhigh'] },
@@ -199,14 +230,14 @@ describe('Antigravity selection', () => {
 
   it('keeps supported efforts including xhigh, clears effort on non-effort models, and falls back to medium when unsupported', () => {
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon', effort: 'xhigh' }, catalog))
-      .toEqual({ serviceTier: null, providerId: 'antigravity', model: 'gemini-4-neon', variant: null, effort: 'xhigh' });
+      .toEqual({ serviceTier: null, ultracode: false, providerId: 'antigravity', model: 'gemini-4-neon', variant: null, effort: 'xhigh' });
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-carbon', effort: 'xhigh' }, catalog).effort)
       .toBe('medium');
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon', effort: 'ultra' }, catalog).effort)
       .toBe('medium');
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon' }, catalog).effort).toBe('medium');
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-pro-orchestrator-neon', effort: 'high' }, catalog))
-      .toEqual({ serviceTier: null, providerId: 'antigravity', model: 'gemini-pro-orchestrator-neon', variant: null, effort: null });
+      .toEqual({ serviceTier: null, ultracode: false, providerId: 'antigravity', model: 'gemini-pro-orchestrator-neon', variant: null, effort: null });
   });
 
   it('ships no bundled models and preserves a live-validated model and effort (including xhigh) at the DB boundary', () => {
@@ -217,13 +248,13 @@ describe('Antigravity selection', () => {
     expect(discoversModelsOnly('claude')).toBe(false);
     expect(discoversModelsOnly('codex')).toBe(false);
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-4-neon', effort: 'xhigh' })).toEqual({
-      serviceTier: null, providerId: 'antigravity',
+      serviceTier: null, ultracode: false, providerId: 'antigravity',
       model: 'gemini-4-neon',
       variant: null,
       effort: 'xhigh',
     });
     expect(explicitHarnessSelection('antigravity', { model: 'gemini-pro-orchestrator-neon' })).toEqual({
-      serviceTier: null, providerId: 'antigravity',
+      serviceTier: null, ultracode: false, providerId: 'antigravity',
       model: 'gemini-pro-orchestrator-neon',
       variant: null,
       effort: null,
@@ -310,7 +341,7 @@ describe('pinned model ids', () => {
   it('resolves a pin like any other catalog model once merged in', () => {
     const catalog = [...MODEL_OPTIONS.claude, customModelOption('claude-opus-4-8')];
     expect(explicitHarnessSelection('claude', { model: 'claude-opus-4-8' }, catalog)).toEqual({
-      serviceTier: null, providerId: 'claude',
+      serviceTier: null, ultracode: false, providerId: 'claude',
       model: 'claude-opus-4-8',
       variant: null,
       effort: 'medium',
