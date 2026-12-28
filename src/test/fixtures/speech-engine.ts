@@ -41,6 +41,8 @@ interface Behavior {
   count: boolean;
   /** Stops listening after this many seconds of sound, unless silence comes first (as Parakeet V3 can). */
   stopsAfter: number | null;
+  /** Hears nothing when it goes over a whole recording. */
+  silent: boolean;
 }
 
 const SOURCE = String.raw`
@@ -80,6 +82,7 @@ export class TranscribeModel {
         log(['run', length, ...(options.vocabulary ?? [])].join(' '));
         const until = performance.now() + meet('run', length);
         while (performance.now() < until) { options.signal.throwIfAborted(); await new Promise((next) => setTimeout(next, 5)); }
+        if (behavior().silent) return { text: '', tokens: [] };
         if (options.timestamps !== 'token') return { text: words(pcm) };
         const { stopsAfter, count } = behavior();
         const tokens = [];
@@ -112,7 +115,7 @@ export class TranscribeModel {
 export function fakeEngine(folder: string): FakeEngine {
   fs.mkdirSync(folder, { recursive: true });
   const at = (name: string) => path.join(folder, name);
-  let behavior: Behavior = { crash: null, hang: null, refuse: null, loadMs: 0, pace: 0, streaming: true, gpu: false, count: false, stopsAfter: null };
+  let behavior: Behavior = { crash: null, hang: null, refuse: null, loadMs: 0, pace: 0, streaming: true, gpu: false, count: false, stopsAfter: null, silent: false };
   const behave = (how: Partial<Behavior>) => { behavior = { ...behavior, ...how }; fs.writeFileSync(at('behavior.json'), JSON.stringify(behavior)); };
   behave({});
   fs.writeFileSync(at('log'), '');

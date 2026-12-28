@@ -142,6 +142,18 @@ describe('extractTextFromAttachment', () => {
     expect(result).toBeNull();
   });
 
+  it('goes by the voice model the person chose', async () => {
+    writeFixture('memo.webm', Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+    const pickProvider = vi.fn().mockRejectedValue(new Error('none'));
+    vi.doMock('@/lib/stt/transcribe', () => ({ pickProvider, transcribe: vi.fn() }));
+    vi.doMock('@/lib/db/queries', () => ({ getUserState: () => ({ voiceModel: 'local/parakeet-unified-en-0.6b' }) }));
+    try {
+      const { extractTextFromAttachment } = await import('./extract-text');
+      await extractTextFromAttachment(mkAtt('memo.webm', { mimeType: 'audio/webm' }));
+      expect(pickProvider).toHaveBeenCalledWith('local/parakeet-unified-en-0.6b');
+    } finally { vi.doUnmock('@/lib/db/queries'); }
+  });
+
   it('returns null when STT returns empty string', async () => {
     writeFixture('silent.webm', Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
     vi.doMock('@/lib/stt/transcribe', () => ({

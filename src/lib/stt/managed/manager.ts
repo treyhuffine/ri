@@ -206,13 +206,13 @@ export class ManagedSpeech {
       await this.finishInstall(paths.folder, model, paths.file);
       return;
     }
-    const here = await fs.promises.stat(/* turbopackIgnore: true */ `${staged}.partial`).then((stat) => stat.size, () => 0);
+    // Paused while it was being checked, all of it is here under its own name.
+    const sizeOf = (file: string) => fs.promises.stat(/* turbopackIgnore: true */ file).then((stat) => stat.size, () => 0);
+    const here = await sizeOf(staged) || await sizeOf(`${staged}.partial`);
     const disk = fs.statfsSync(/* turbopackIgnore: true */ root);
     const needed = model.file.size - here + SPARE_BYTES;
     if (disk.bavail * disk.bsize < needed) throw new Error(`Local speech needs ${Math.ceil(needed / 1e8) / 10} GB of free disk space`);
-    await downloadModelFile({ directory: paths.staging, spec: model.file, url: speechModelUrl(model), signal, progress: (bytes) => { this.downloaded = bytes; } });
-    if (this.download) this.download.phase = 'verifying';
-    if (!(await verifyModelFile(staged, model.file))) throw new Error('Model verification failed');
+    await downloadModelFile({ directory: paths.staging, spec: model.file, url: speechModelUrl(model), signal, progress: (bytes) => { this.downloaded = bytes; }, verifying: () => { if (this.download) this.download.phase = 'verifying'; } });
     signal.throwIfAborted();
     await this.markVerified(paths.staging, model, staged);
     // The model that was here stays usable until the complete new one is in its place.

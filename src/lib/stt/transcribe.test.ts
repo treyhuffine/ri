@@ -72,6 +72,22 @@ it('goes on with the model that works, but never puts English in for the one tha
   await expect(pickProvider()).rejects.toThrow('It’s damaged.');
 });
 
+it('never sends a file to Groq for someone who chose something else', async () => {
+  mock.preferences = { enabled: true, cloudFallback: true };
+  const { pickProvider } = await import('./transcribe');
+  mock.status = has(ENGLISH, V3);
+  await expect(pickProvider(ENGLISH)).resolves.toBe(V3);
+  (mock.status as ReturnType<typeof has>).models[1].error = 'It’s damaged.';
+  // English is what they chose, so it's better than nothing, and than the cloud.
+  await expect(pickProvider(ENGLISH)).resolves.toBe(ENGLISH);
+  await expect(pickProvider(V3)).rejects.toThrow('It’s damaged.');
+  mock.status = { ...has(), helperAvailable: false };
+  await expect(pickProvider(ENGLISH)).rejects.toThrow();
+  await expect(pickProvider('web/speech-recognition')).rejects.toThrow();
+  await expect(pickProvider('groq/whisper-large-v3-turbo')).resolves.toBe('groq/whisper-large-v3-turbo');
+  await expect(pickProvider(null)).resolves.toBe('groq/whisper-large-v3-turbo');
+});
+
 it('says a new model is needed, wherever the sound came from', async () => {
   mock.preferences.enabled = true; mock.status = { ...has(), needsNewModel: true };
   const { pickProvider } = await import('./transcribe');

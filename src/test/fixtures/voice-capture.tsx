@@ -113,6 +113,8 @@ const client = new QueryClient({ defaultOptions: { queries: { retry: false, stal
 client.setQueryData(trpc.transcribe.status.queryKey({}), {
   providers: { local: { available: true, configured: true }, groq: { available: true, configured: true }, web: { available: true, configured: true } },
 });
+// An empty transcript, so messages sent before can be brought back.
+client.setQueryData(['session', 'chat-voice', 'events'], []);
 // Only the fields the voice controls read. The rest of the record doesn't matter here.
 client.setQueryData(trpc.userState.list.queryKey({}), { voiceModel: model, voiceAutoSend: autoSend } as never);
 

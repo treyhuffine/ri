@@ -3,7 +3,7 @@ title: Voice
 description: Talk to Ri instead of typing, with speech recognition on your own computer, in the cloud or in your browser.
 ---
 
-Saying a thought is faster than typing it, especially on a phone. Anywhere Ri takes text, you can speak instead: a message to a chat, a quick capture, a reply to an agent's question. Press ⌘J (Ctrl+J on Windows and Linux) for a voice chat, or use **Speak** in Quick Capture.
+Saying a thought is faster than typing it, especially on a phone. Tap the microphone in any chat to speak your message, or use **Speak** in Quick Capture.
 
 ## Choose how speech becomes text
 
@@ -26,11 +26,13 @@ Tap the microphone and speak. With Parakeet Unified English your words appear in
 
 Tap stop when you're done. You see **Transcribing…** or **Finishing…** until the final words are in. They can differ a little from the preview, because Ri reads the whole recording once more to get them right. To stop and send in one step, press Enter.
 
-**Cancel** stays in the same place the whole time. Tap it while recording or transcribing and nothing you said is kept or sent. Opening another chat while you speak cancels too, so your words never land in the wrong one. Once you've tapped stop, they wait for you in the chat you said them in.
+**Cancel** stays in the same place the whole time. Tap it while recording or transcribing and nothing you said is kept or sent.
+
+Opening another chat while you speak turns the microphone off, just like stop. Your words go in the draft of the chat you said them in, and wait there for you to read and send. Closing Quick Capture works the same way. There's one microphone, so if you start speaking in a second place, the first one stops and keeps its words.
 
 A recording can be 20 minutes long. Ri warns you in the last minute, then stops and keeps what you said.
 
-With auto-send on, Ri sends everything in the box, what you typed and what you said, once. If a recording ends without you, because the microphone was unplugged, your browser stopped listening or the 20 minutes ran out, your words wait in the box for you to check. If a photo or file is still uploading, Ri waits for it and sends everything together.
+With auto-send on, Ri sends everything in the box, what you typed and what you said, once. If a recording ends without you, because the microphone was unplugged, your browser stopped listening or the 20 minutes ran out, your words wait in the box for you to check. If a photo or file is still uploading, Ri waits for it and sends everything together. If the upload fails, your message stays in the box.
 
 ## When something goes wrong
 
@@ -56,7 +58,7 @@ Names and unusual words are where speech recognition slips. Under **Your words**
 
 ## Audio files
 
-Attach an M4A, MP3, WAV, Ogg, WebM, FLAC or other audio file to a message, and Ri gives your agent the transcript. Local speech reads files up to an hour long.
+Attach an M4A, MP3, WAV, Ogg, WebM, FLAC or other audio file to a message, and Ri gives your agent the transcript. Local speech reads files up to an hour long. If you have Parakeet V3, Ri uses it for files, since it knows the most languages. Files follow the same rule as speaking: if you chose a model on your computer, they're never sent to Groq.
 
 ## Groq
 

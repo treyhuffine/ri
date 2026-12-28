@@ -54,9 +54,3 @@ export function withoutPendingFiles(doc: ProseMirrorJSONNode, chipType = 'fileCh
   const rest = keep(doc);
   return anything ? rest : null;
 }
-
-/** How many files the draft holds, uploaded or on their way. One that fails leaves. */
-export function fileChipCount(node: ProseMirrorJSONNode | null | undefined, chipType = 'fileChip'): number {
-  if (!node) return 0;
-  return (node.type === chipType ? 1 : 0) + (node.content ?? []).reduce((count, child) => count + fileChipCount(child, chipType), 0);
-}

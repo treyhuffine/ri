@@ -50,6 +50,8 @@ const operations = {
   // What the engine has settled on. It never takes these words back.
   async feed({ pcm }) { await stream.feed(samples(pcm)); return { text: stream.text.committed }; },
   async close({ finalize }) {
+    // This helper took over from one that stopped, and never heard any of it.
+    if (!stream && finalize) throw new Error('No stream is open.');
     if (!stream) return { text: '' };
     if (finalize) await stream.finalize();
     const text = stream.text.full;
@@ -58,14 +60,11 @@ const operations = {
     return { text };
   },
 };
-let queue = Promise.resolve();
-process.on('message', (message) => {
+process.on('message', async (message) => {
   if (message.cancel) { if (running) running.abort(); return; }
-  queue = queue.then(async () => {
-    const started = performance.now();
-    try { process.send({ id: message.id, ...(await operations[message.op](message)), ms: performance.now() - started }); }
-    catch (error) { process.send({ id: message.id, error: String((error && error.message) || error) }); }
-  });
+  const started = performance.now();
+  try { process.send({ id: message.id, ...(await operations[message.op](message)), ms: performance.now() - started }); }
+  catch (error) { process.send({ id: message.id, error: String((error && error.message) || error) }); }
 });
 // Without the server there's nothing to do, and a computation can't be waited for.
 process.on('disconnect', () => process.kill(process.pid, 'SIGKILL'));

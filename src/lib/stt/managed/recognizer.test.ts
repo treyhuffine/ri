@@ -1,3 +1,5 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -127,6 +129,40 @@ describe('live dictation', () => {
     dictation.push(second(3));
     await expect(dictation.finish()).resolves.toBe('word1 word2 word3');
   });
+
+  it('goes over the recording when the helper stops just before the end', async () => {
+    let helper!: ChildProcess;
+    recognizer = make({ spawnChild: ((...how: Parameters<typeof spawn>) => (helper = spawn(...how))) as typeof spawn });
+    const { dictation, texts } = listen();
+    // Too long for a second pass, so nothing else would notice.
+    dictation.push(seconds(...Array.from({ length: 14 }, (_, index) => index + 1)));
+    await until(() => texts.at(-1)?.endsWith('word14'));
+    const gone = once(helper, 'exit');
+    helper.kill('SIGKILL');
+    await gone;
+    await expect(dictation.finish()).resolves.toMatch(/^word1 .* word14$/);
+  });
+
+  it('keeps the words that were seen when the whole recording reads as silence', async () => {
+    const { dictation, texts } = listen();
+    dictation.push(seconds(1, 2));
+    await until(() => texts.at(-1) === 'word1 word2');
+    fake.behave({ silent: true });
+    await expect(dictation.finish()).resolves.toBe('word1 word2');
+  });
+
+  it('doesn’t keep the next person waiting on a cancelled recording that’s stuck', async () => {
+    const { dictation } = listen();
+    fake.behave({ hang: 'feed' });
+    dictation.push(second(1));
+    await until(() => fake.log().includes('feed 1'));
+    dictation.cancel();
+    fake.behave({ hang: null });
+    const cancelled = performance.now();
+    await expect(recognizer.transcribe(LIVE, second(2))).resolves.toBe('word2');
+    expect(performance.now() - cancelled).toBeLessThan(8_000);
+    await expect(dictation.result).rejects.toThrow('cancelled');
+  }, 15_000);
 
   const opened = () => fake.log().filter((line) => line.startsWith('open'));
   /** Speaks faster than the engine can listen, until it gives up on live words. */

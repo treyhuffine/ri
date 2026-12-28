@@ -34,7 +34,7 @@ beforeEach(() => {
   fake = fakeEngine(path.join(root, 'engine'));
   manager = make();
 });
-afterEach(async () => { clearMaintenance(); await manager.dispose(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); fs.rmSync(root, { recursive: true, force: true }); });
+afterEach(async () => { vi.restoreAllMocks(); clearMaintenance(); await manager.dispose(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); fs.rmSync(root, { recursive: true, force: true }); });
 
 async function installed(id: typeof LIVE | typeof MANY) {
   manager.install(id);
@@ -108,6 +108,21 @@ describe('getting a model', () => {
     });
     await installed(LIVE);
     expect(has(LIVE)).toBe(true);
+  });
+
+  it('checks what’s already here on a disk without room for it twice, and downloads none of it again', async () => {
+    const { bavail, bsize } = { bavail: 256 * 1024 ** 2 + 5, bsize: 1 };
+    vi.spyOn(fs, 'statfsSync').mockReturnValue({ bavail, bsize } as ReturnType<typeof fs.statfsSync>);
+    for (const ending of ['', '.partial']) {
+      const { staging } = speechModelPaths(SPEECH_MODELS[LIVE]);
+      fs.mkdirSync(staging, { recursive: true });
+      fs.writeFileSync(path.join(staging, SPEECH_MODELS[LIVE].file.name + ending), LIVE);
+      await installed(LIVE);
+      expect(manager.status().downloadError).toBeUndefined();
+      expect(has(LIVE)).toBe(true);
+      await manager.uninstall(LIVE);
+    }
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('goes on with the model that works while another’s download is paused or fails', async () => {

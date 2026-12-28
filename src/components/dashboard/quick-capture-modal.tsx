@@ -99,10 +99,10 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
   }, [voice, text, edit]);
 
   useEffect(() => { if (!open) { setDragging(false); dragDepth.current = 0; } }, [open]);
-  // Closing ends a recording, whichever way it's closed. One that's already
-  // finished still joins the draft, or is kept to be tried again.
-  const { failed, isTranscribing, cancelRecording } = voice;
-  useEffect(() => { if (!open && !failed && !isTranscribing) cancelRecording(); }, [open, failed, isTranscribing, cancelRecording]);
+  // Closing ends a recording, whichever way it's closed. What was said joins
+  // the draft, as what's typed stays in it, or is kept to be tried again.
+  const { failed, isRecording, isTranscribing, stopRecording, cancelRecording } = voice;
+  useEffect(() => { if (!open && !failed && !isTranscribing) (isRecording ? stopRecording : cancelRecording)(); }, [open, failed, isRecording, isTranscribing, stopRecording, cancelRecording]);
   useEffect(() => {
     if (!open) return;
     // A file dropped on the dimmed area must not navigate the browser away.

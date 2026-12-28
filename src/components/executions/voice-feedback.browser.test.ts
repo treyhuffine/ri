@@ -258,8 +258,8 @@ describe('chat composer', () => {
     } finally { await close(); }
   });
 
-  /** Pastes a photo whose upload the test holds, then says something that's sent when it stops. */
-  async function speakOverUpload(page: Page, held: Route[]) {
+  /** Pastes a photo whose upload the test holds. */
+  async function pastePhoto(page: Page) {
     const uploads: Route[] = [];
     await page.route('**/api/attachments', (route) => { uploads.push(route); });
     await editor(page).evaluate((box) => {
@@ -268,6 +268,12 @@ describe('chat composer', () => {
       box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
     });
     await expect.poll(() => uploads.length).toBe(1);
+    return uploads[0]!;
+  }
+  const refused = { status: 500, contentType: 'application/json', body: '{"error":"no"}' };
+  /** Then says something that's sent when it stops. */
+  async function speakOverUpload(page: Page, held: Route[]) {
+    const upload = await pastePhoto(page);
     await page.getByRole('button', { name: 'Voice input', exact: true }).click();
     await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
     await expect.poll(() => held.length).toBe(1);
@@ -275,7 +281,7 @@ describe('chat composer', () => {
     await expect.poll(() => draft(page)).toContain('file this receipt');
     await page.waitForTimeout(300);
     expect(await sent(page)).toEqual([]);
-    return uploads[0]!;
+    return upload;
   }
   const uploaded = (route: Route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ fileName: '0190.png', originalName: 'receipt.png', mimeType: 'image/png', size: 5, uploadedAt: '2026-01-01T00:00:00Z' }) });
 
@@ -308,12 +314,59 @@ describe('chat composer', () => {
       try {
         const upload = await speakOverUpload(page, held);
         if (goOn) { await editor(page).press('End'); await page.keyboard.type(' please'); await uploaded(upload); }
-        else await upload.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"no"}' });
+        else await upload.fulfill(refused);
         await page.waitForTimeout(700);
         expect(await sent(page)).toEqual([]);
         expect(await draft(page)).toContain('file this receipt');
       } finally { await close(); }
     }
+  });
+
+  it('keeps the draft someone is speaking into, instead of bringing back a sent message', async () => {
+    const { page, held, close } = await open({ model: PARAKEET, autoSend: false });
+    try {
+      await page.route('**/api/trpc/messageRecall.list**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: {
+        authorMemberId: null, messages: [{ id: 'older', content: 'an earlier message', createdAt: '2026-11-29T00:00:00.000Z', role: 'user', source: 'user', senderSessionId: null, authorMemberId: null }],
+      } } }) }));
+      await page.reload();
+      await editor(page).click();
+      await page.keyboard.type('Remind me');
+      await expect.poll(async () => { await page.keyboard.press('ArrowUp'); return draft(page); }).toBe('an earlier message');
+      await page.keyboard.press('ArrowDown');
+      expect(await draft(page)).toBe('Remind me');
+      await page.getByRole('button', { name: 'Voice input', exact: true }).click();
+      await page.getByRole('button', { name: 'Stop recording', exact: true }).waitFor();
+      await editor(page).click();
+      for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowUp');
+      expect(await draft(page)).not.toContain('an earlier message');
+      await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+      await expect.poll(() => held.length).toBe(1);
+      await answer(held[0]!, 'to call Sam');
+      await expect.poll(() => draft(page)).toBe('Remind me to call Sam');
+    } finally { await close(); }
+  });
+
+  it('leaves sending to the person when the photo fails before the words are there', async () => {
+    const { page, held, close } = await open({ model: PARAKEET });
+    try {
+      const upload = await pastePhoto(page);
+      await page.getByRole('button', { name: 'Voice input', exact: true }).click();
+      await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+      await expect.poll(() => held.length).toBe(1);
+      await upload.fulfill(refused);
+      await page.locator('.ProseMirror [data-file-chip]').waitFor({ state: 'detached' });
+      await page.waitForTimeout(200);
+      await answer(held[0]!, 'here is the receipt');
+      await expect.poll(() => draft(page)).toBe('here is the receipt');
+      await page.waitForTimeout(500);
+      expect(await sent(page)).toEqual([]);
+      // Only that once. The next one goes as usual.
+      await page.getByRole('button', { name: 'Voice input', exact: true }).click();
+      await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+      await expect.poll(() => held.length).toBe(2);
+      await answer(held[1]!, 'I will send it later');
+      await expect.poll(() => sent(page)).toEqual([{ text: 'here is the receipt I will send it later', viaVoice: true }]);
+    } finally { await close(); }
   });
 
   for (const width of [360, 390]) {
@@ -456,18 +509,23 @@ describe('Quick Capture', () => {
     } finally { await close(); }
   });
 
-  it('turns the microphone off however it’s closed', async () => {
-    const { page, close } = await open({ surface: 'capture', model: PARAKEET });
+  it('turns the microphone off however it’s closed, and has the words when it’s next open', async () => {
+    const { page, held, close } = await open({ surface: 'capture', model: PARAKEET });
     const microphones = () => page.evaluate(() => window.voiceFixture.microphones());
     try {
       await ready(page);
-      for (const shut of [() => page.keyboard.press('Escape'), () => page.evaluate(() => window.voiceFixture.capture(false))]) {
+      let typed = '';
+      for (const [at, shut] of [() => page.keyboard.press('Escape'), () => page.evaluate(() => window.voiceFixture.capture(false))].entries()) {
         await page.getByRole('button', { name: 'Voice capture' }).click();
         await expect.poll(microphones).toBe(1);
         await shut();
         await expect.poll(microphones).toBe(0);
+        await expect.poll(() => held.length).toBe(at + 1);
+        await answer(held[at]!, `thought ${at + 1}`);
         await page.evaluate(() => window.voiceFixture.capture(true));
         await ready(page);
+        typed = `${typed} thought ${at + 1}`.trim();
+        await expect.poll(() => text(page).inputValue()).toBe(typed);
         expect(await panel(page).count()).toBe(0);
       }
     } finally { await close(); }

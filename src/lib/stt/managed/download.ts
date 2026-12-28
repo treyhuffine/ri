@@ -18,7 +18,7 @@ export async function verifyModelFile(file: string, spec: ModelFile): Promise<bo
  * untrusted until the complete app-pinned hash matches and activation renames them. */
 export async function downloadModelFile(options: {
   directory: string; spec: ModelFile; url: string; signal: AbortSignal;
-  progress: (bytes: number) => void; fetcher?: typeof fetch;
+  progress: (bytes: number) => void; verifying?: () => void; fetcher?: typeof fetch;
 }) {
   const { directory, spec, signal, progress } = options;
   signal.throwIfAborted();
@@ -69,6 +69,7 @@ export async function downloadModelFile(options: {
       await handle.sync();
     } finally { await handle.close(); }
   }
+  options.verifying?.();
   if (!(await verifyModelFile(partial, spec))) {
     await fs.promises.rm(/* turbopackIgnore: true */ partial, { force: true });
     throw new Error(`Model checksum verification failed: ${spec.name}`);

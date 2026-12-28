@@ -6,6 +6,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVoiceInput, type UseVoiceInputReturn } from './use-voice-input';
 
+const toast = vi.hoisted(() => ({ error: vi.fn() }));
+vi.mock('sonner', () => ({ toast }));
+
 const home = vi.hoisted(() => ({ personal: true }));
 vi.mock('@/components/home/use-personal-services', () => ({ usePersonalServices: () => home.personal }));
 const client = vi.hoisted(() => ({ get: vi.fn(), upload: vi.fn() }));
@@ -20,7 +23,7 @@ vi.mock('@/lib/trpc/client', () => ({
     prepare: { mutate: async (input: { model: string }) => { live.prepared.push(input.model); } },
   } },
 }));
-const mic = vi.hoisted(() => ({ available: true, onSound: (_sound: Int16Array) => {}, onLost: () => {}, stopped: 0, cancelled: 0, refuse: null as Error | null, allowed: null as Promise<void> | null, ending: null as Promise<void> | null }));
+const mic = vi.hoisted(() => ({ available: true, onSound: (_sound: Int16Array) => {}, onLost: () => {}, stopped: 0, cancelled: 0, refuse: null as Error | null, allowed: null as Promise<void> | null, ending: null as Promise<void> | null, whole: true }));
 vi.mock('@/lib/voice/capture', async (original) => ({
   ...await original<typeof import('@/lib/voice/capture')>(),
   canCapture: () => mic.available,
@@ -28,7 +31,7 @@ vi.mock('@/lib/voice/capture', async (original) => ({
     await mic.allowed;
     if (mic.refuse) throw mic.refuse;
     Object.assign(mic, options);
-    return { stream: 'microphone', stop: async () => { mic.stopped++; await mic.ending; }, cancel: () => { mic.cancelled++; } };
+    return { stream: 'microphone', stop: async () => { mic.stopped++; await mic.ending; return mic.whole; }, cancel: () => { mic.cancelled++; } };
   },
 }));
 const user = vi.hoisted(() => ({ state: undefined as { voiceModel?: string } | undefined }));
@@ -97,15 +100,22 @@ const web = 'web/speech-recognition';
 const drafts = { full: false, saved: [] as string[], save: (chat: string, text: string) => { if (!drafts.full) drafts.saved.push(`${chat}: ${text}`); return !drafts.full; } };
 /** What each chat's box was ever given, on any render. */
 const given = new Set<string>();
+/** Each box on the page, by its chat. */
+const boxes: Record<string, UseVoiceInputReturn> = {};
 function Harness({ model = local, chat }: { model?: string; chat?: string }) {
   const value = useVoiceInput(model === 'none' ? undefined : model, chat, drafts.save);
-  useLayoutEffect(() => { voice = value; if (value.transcript) given.add(`${chat}: ${value.transcript}`); });
+  useLayoutEffect(() => { voice = value; boxes[chat ?? ''] = value; if (value.transcript) given.add(`${chat}: ${value.transcript}`); });
   return null;
 }
 
 async function mount(model = local, chat?: string) {
   root ??= createRoot(document.createElement('div'));
   await act(async () => { root!.render(createElement(QueryClientProvider, { client: queries }, createElement(Harness, { model, chat }))); });
+}
+/** A chat with Quick Capture over it, say: two boxes at once. */
+async function mountTwo(model: string) {
+  root ??= createRoot(document.createElement('div'));
+  await act(async () => { root!.render(createElement(QueryClientProvider, { client: queries }, createElement(Harness, { model, chat: 'one' }), createElement(Harness, { model, chat: 'two' }))); });
 }
 async function start() { await act(async () => { voice.startRecording(); }); }
 async function finish() {
@@ -116,7 +126,8 @@ beforeEach(() => {
   home.personal = true;
   user.state = undefined;
   Object.assign(live, { on: null, model: '', sounds: 0, finished: 0, dropped: 0, prepared: [] });
-  Object.assign(mic, { available: true, stopped: 0, cancelled: 0, refuse: null, allowed: null, ending: null });
+  Object.assign(mic, { available: true, stopped: 0, cancelled: 0, refuse: null, allowed: null, ending: null, whole: true });
+  toast.error.mockReset();
   Object.assign(drafts, { full: false, saved: [] });
   Recognition.asking = false;
   given.clear();
@@ -267,6 +278,37 @@ describe('voice privacy and asynchronous lifecycle', () => {
     expect(track.stop).toHaveBeenCalled();
     expect(drafts.saved).toEqual(['one: recognized words']);
     expect(hasActiveInput()).toBe(false);
+  });
+
+  it('ends a recording when its chat is left, and keeps what was said in that chat', async () => {
+    await mount(groq, 'one'); await start();
+    await mount(groq, 'two');
+    expect(voice).toMatchObject({ isRecording: false, isTranscribing: false, stream: null });
+    expect(hasActiveInput()).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    expect(track.stop).toHaveBeenCalled();
+    expect(drafts.saved).toEqual(['one: recognized words']);
+    expect(hasActiveInput()).toBe(false);
+  });
+
+  it('records nothing until it knows how a model that was just chosen listens', async () => {
+    managed(local);
+    await mount();
+    expect(voice.captureMode).toBe('live');
+    const answer = deferred<unknown>();
+    client.get.mockReturnValue(answer.promise);
+    vi.setSystemTime(Date.now() + 61_000);
+    await mount(groq);
+    expect(voice).toMatchObject({ captureMode: null, isSupported: false });
+    await start();
+    expect(voice.isRecording).toBe(false);
+    expect(live.on).toBeNull();
+    expect(microphone).not.toHaveBeenCalled();
+    await act(async () => { answer.resolve({ providers: { local: { available: true, configured: true, managedModels: [local] }, groq: { available: true, configured: true } } }); });
+    expect(voice.captureMode).toBe('media-recorder');
+    await start(); await finish();
+    expect((client.upload.mock.calls[0][1] as FormData).get('voiceModel')).toBe(groq);
+    expect(live.on).toBeNull();
   });
 
   it('aborts transcription on unmount', async () => {
@@ -436,8 +478,10 @@ describe('a model in Ri', () => {
     // Hiding the window loses nothing, and there's nothing on screen to finish.
     expect(hasInputOnScreen()).toBe(false);
     await start(); await say({ type: 'ready' });
-    // Back again, even after the box was closed. What was being said in the other chat is over.
+    // Back again, even after the box was closed. What was being said in the other chat is over, and stays there.
     await act(async () => { root!.unmount(); root = undefined; });
+    await say({ type: 'done', text: 'over there' });
+    expect(drafts.saved).toEqual(['two: over there']);
     await mount(english, 'one');
     expect(voice).toMatchObject({ failed: 'Groq error 500', isRecording: false });
     await act(async () => { voice.retryRecording(); });
@@ -447,6 +491,77 @@ describe('a model in Ri', () => {
     await mount(english, 'two');
     expect(voice).toMatchObject({ failed: null, transcript: '' });
     expect(hasActiveInput()).toBe(false);
+  });
+
+  it('turns the microphone off when its chat is left, and puts every word in that chat’s draft', async () => {
+    const lastSound = deferred<void>(); mic.ending = lastSound.promise;
+    await mount(english, 'one'); await start(); await say({ type: 'ready' }); await say({ type: 'live', live: true });
+    await say({ type: 'text', text: 'I was just' });
+    await mount(english, 'two');
+    expect([mic.stopped, mic.cancelled]).toEqual([1, 0]);
+    expect(voice).toMatchObject({ isRecording: false, isTranscribing: false, liveText: '', stream: null, error: null });
+    await act(async () => { lastSound.resolve(); });
+    expect(live.finished).toBe(1);
+    await say({ type: 'done', text: 'I was just saying.' });
+    expect(drafts.saved).toEqual(['one: I was just saying.']);
+    expect([...given]).toEqual([]);
+    expect(hasActiveInput()).toBe(false);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('says so when what was said in a chat that’s been left can’t be had, and still has it there', async () => {
+    await mount(english, 'one'); await start(); await say({ type: 'ready' });
+    client.upload.mockRejectedValueOnce(new Error('Speech recognition is busy.'));
+    await act(async () => { mic.onSound(new Int16Array(1600)); live.on!.onError(new Error('closed')); });
+    await mount(english, 'two');
+    await act(async () => {});
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error.mock.calls[0][0]).toContain('another chat');
+    expect(hasActiveInput()).toBe(true);
+    await mount(english, 'one');
+    expect(voice.failed).toBe('Speech recognition is busy.');
+    await act(async () => { voice.retryRecording(); });
+    expect(voice).toMatchObject({ failed: null, transcript: 'recognized words', transcriptComplete: false });
+    expect(hasActiveInput()).toBe(false);
+  });
+
+  it('listens for one box at a time, and each keeps its own words', async () => {
+    await mountTwo(english);
+    await act(async () => { boxes.one.startRecording(); });
+    const first = live.on!;
+    await act(async () => { first.onData({ type: 'ready' }); first.onData({ type: 'live', live: true }); first.onData({ type: 'text', text: 'the first' }); });
+    await act(async () => { boxes.two.startRecording(); });
+    expect(mic.stopped).toBe(1);
+    expect(boxes.one).toMatchObject({ isRecording: false, isTranscribing: true });
+    expect(boxes.two).toMatchObject({ isRecording: true, liveText: '' });
+    await act(async () => { first.onData({ type: 'done', text: 'the first thought' }); });
+    // Nobody pressed Stop here, so it's to be read before it's sent.
+    expect(boxes.one).toMatchObject({ transcript: 'the first thought', transcriptComplete: false, error: expect.stringContaining('somewhere else') });
+    await act(async () => { boxes.two.stopRecording(); });
+    await say({ type: 'done', text: 'the second' });
+    expect(boxes.two).toMatchObject({ transcript: 'the second', transcriptComplete: true, error: null });
+    expect(boxes.one.transcript).toBe('the first thought');
+    expect(hasActiveInput()).toBe(false);
+  });
+
+  it('gives the microphone to the box that asked last, even while the browser is still asking', async () => {
+    const asking = deferred<void>(); mic.allowed = asking.promise;
+    await mountTwo(english);
+    await act(async () => { boxes.one.startRecording(); });
+    await act(async () => { boxes.two.startRecording(); });
+    await act(async () => { asking.resolve(); });
+    expect(boxes.one).toMatchObject({ isRecording: false, error: null, stream: null });
+    expect(boxes.two).toMatchObject({ isRecording: true, isStarting: false });
+    expect(mic.cancelled).toBe(1);
+    await act(async () => { boxes.two.cancelRecording(); });
+  });
+
+  it('leaves sending to the person when the end of the recording may be missing', async () => {
+    mic.whole = false;
+    await mount(english); await start(); await say({ type: 'ready' });
+    await act(async () => { voice.stopRecording(); });
+    await say({ type: 'done', text: 'pay the invoice, but not' });
+    expect(voice).toMatchObject({ transcript: 'pay the invoice, but not', transcriptComplete: false, error: expect.stringContaining('may be missing') });
   });
 
   it('puts the words in the draft of a chat left right after Stop, and holds nothing up', async () => {
@@ -586,6 +701,15 @@ describe('browser speech', () => {
     await mount(web, 'one'); await start();
     await act(async () => { recognition().say(0, 'buy milk'); voice.stopRecording(); });
     await mount(web, 'two');
+    await act(async () => { recognition().say(1, 'and eggs'); recognition().onend?.(); });
+    expect(drafts.saved).toEqual(['one: buy milk and eggs']);
+  });
+
+  it('stops listening when its chat is left, and keeps what was said there', async () => {
+    await mount(web, 'one'); await start();
+    await act(async () => { recognition().say(0, 'buy milk'); });
+    await mount(web, 'two');
+    expect(recognition().aborted).toBe(false);
     await act(async () => { recognition().say(1, 'and eggs'); recognition().onend?.(); });
     expect(drafts.saved).toEqual(['one: buy milk and eggs']);
   });

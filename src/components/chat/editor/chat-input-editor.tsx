@@ -62,9 +62,9 @@ import { uploadAttachment } from '@/lib/attachments/client';
 import { attachmentUrl } from '@/lib/attachments/view';
 import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import type { Attachment } from '@/db/types';
-import { cancelDictation, DictationExtension, finishDictation, showDictation, startDictation } from './dictation';
+import { cancelDictation, DictationExtension, finishDictation, isDictating, showDictation, startDictation } from './dictation';
 import { FileChipNode, FILE_CHIP_NAME, type FileChipAttrs } from './file-chip-node';
-import { fileChipCount, hasPendingFileChip, withoutPendingFiles, type ProseMirrorJSONNode } from './pending-uploads';
+import { hasPendingFileChip, withoutPendingFiles, type ProseMirrorJSONNode } from './pending-uploads';
 import {
   draftStorageAction,
   scopedDraftKey, draftIdentity, encodeChatDraft, restoreChatDraft,
@@ -121,8 +121,8 @@ export interface ChatInputEditorHandle {
    * disabled state has re-rendered.
    */
   hasPendingUploads(): boolean;
-  /** How many files the draft holds, uploaded or on their way. */
-  fileCount(): number;
+  /** How many files have failed to upload here. Each left the draft, so a message sent now would go without it. */
+  failedUploads(): number;
   /** The keyboard is in this draft. */
   isFocused(): boolean;
   /** Current plain text length (chips don't count). */
@@ -491,6 +491,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     onBackspaceRef.current = onBackspaceOnEmpty;
     const onUploadErrorRef = useRef(onUploadError);
     onUploadErrorRef.current = onUploadError;
+    const failedUploadsRef = useRef(0);
     // Mirror slashCommands in a ref so the suggestion extension's
     // closure always reads the latest list without re-creating the
     // editor when TanStack Query refreshes the data.
@@ -629,8 +630,9 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         // extend/collapse it rather than hijacking for recall.
         if (!selection.empty) return false;
         // A pending upload would be stashed as an unrestorable spinner chip;
-        // skip recall until it resolves (Send is disabled then too).
-        if (editorHasPendingChip(ed)) return false;
+        // skip recall until it resolves (Send is disabled then too). And words
+        // being spoken belong to the draft they were started in.
+        if (editorHasPendingChip(ed) || isDictating(ed)) return false;
         const { $from } = selection;
         // Defensive: a doc-level / gap-cursor selection has no enclosing
         // textblock, so `before()`/`after()` below would throw. Never happens
@@ -796,6 +798,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           const att = await uploadAttachment(file, name);
           replacePendingChip(ed, pendingId, att);
         } catch (err) {
+          failedUploadsRef.current++; // First: a message waiting for this file looks once the chip is gone.
           removePendingChip(ed, pendingId);
           throw err;
         }
@@ -1132,7 +1135,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       (): ChatInputEditorHandle => ({
         isEmpty: () => editor?.isEmpty ?? true,
         hasPendingUploads: () => (editor ? editorHasPendingChip(editor) : false),
-        fileCount: () => (editor ? fileChipCount(editor.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME) : 0),
+        failedUploads: () => failedUploadsRef.current,
         isFocused: () => editor?.isFocused ?? false,
         textLength: () => (editor ? editor.state.doc.textContent.length : 0),
         focus: (opts) => {

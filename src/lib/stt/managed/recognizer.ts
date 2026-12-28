@@ -46,6 +46,8 @@ const FELL_BEHIND_MS = 60 * 60_000;
 const FEED_BYTES = 2 * BYTES_PER_SECOND;
 /** One step takes a fraction of a second. Past this the helper is stuck. */
 const STEP_TIMEOUT_MS = 60_000;
+/** Giving a stream up takes no computing. */
+const RESET_TIMEOUT_MS = 5_000;
 /** Text that arrives this late isn't live. */
 const BEHIND_MS = 3_000;
 const SECOND_PASS_MS = 1_500;
@@ -106,6 +108,8 @@ export class Dictation {
   /** Its text, or its failure, has been reported. */
   over = false;
   job?: Job;
+  /** Stops what the helper is doing for its stream. */
+  readonly abort = new AbortController();
   private resolve!: (text: string) => void;
   private reject!: (error: Error) => void;
   readonly result = new Promise<string>((resolve, reject) => { this.resolve = resolve; this.reject = reject; });
@@ -133,8 +137,10 @@ export class Dictation {
   cancel(): void {
     if (this.over) return;
     this.cancelled = true;
-    this.job?.abort.abort(new Error('The recording was cancelled.'));
-    this.fail(new Error('The recording was cancelled.'));
+    const cancelled = new Error('The recording was cancelled.');
+    this.job?.abort.abort(cancelled);
+    this.abort.abort(cancelled);
+    this.fail(cancelled);
     this.wake(this);
   }
 
@@ -343,14 +349,14 @@ export class Recognizer {
       const windows = ready.gpu ? WINDOWS.gpu : WINDOWS.cpu;
       const fits = windows.findIndex(({ leftMs, chunkMs, rightMs }) => ((leftMs + chunkMs + rightMs) / chunkMs) * this.perSecond(dictation.model) <= SPARE * 1000);
       dictation.window = Math.min(windows.length - 1, Math.max(this.tooSmall(dictation.model), fits === -1 ? windows.length : fits));
-      await this.compute(dictation.model, 'open', windows[dictation.window], this.stepTimeout);
+      await this.compute(dictation.model, 'open', windows[dictation.window], this.stepTimeout, dictation.abort.signal);
       dictation.setLive(true);
     } catch { await this.close(dictation); }
   }
   private async feed(dictation: Dictation): Promise<void> {
     const pcm = dictation.take();
     try {
-      const reply = await this.compute(dictation.model, 'feed', { pcm }, this.stepTimeout);
+      const reply = await this.compute(dictation.model, 'feed', { pcm }, this.stepTimeout, dictation.abort.signal);
       dictation.spentMs += reply.ms;
       dictation.heard(reply.text ?? '');
     } catch { await this.close(dictation); return; }
@@ -367,7 +373,7 @@ export class Recognizer {
       return;
     }
     try {
-      const reply = await this.compute(dictation.model, 'close', { finalize: true }, this.stepTimeout);
+      const reply = await this.compute(dictation.model, 'close', { finalize: true }, this.stepTimeout, dictation.abort.signal);
       this.open = undefined;
       dictation.settle(reply.text ?? '');
     } catch { await this.close(dictation); }
@@ -375,7 +381,7 @@ export class Recognizer {
   /** Gives the stream up. The recording, if it's still wanted, is transcribed whole. */
   private async close(dictation: Dictation): Promise<void> {
     // Nothing to close in a helper that stopped: its stream went with it.
-    if (this.engine?.running) await this.engine.request('close', { finalize: false }, this.stepTimeout).catch(() => {});
+    if (this.engine?.running) await this.engine.request('close', { finalize: false }, Math.min(this.stepTimeout, RESET_TIMEOUT_MS)).catch(() => {});
     this.fallBack(dictation);
   }
   private fallBack(dictation: Dictation): void {
@@ -386,7 +392,9 @@ export class Recognizer {
     this.waiting.push(dictation);
   }
   private transcribeDictation(dictation: Dictation): void {
-    dictation.job = this.job('dictation', dictation.model, dictation.recording(), dictation.words.vocabulary, (text) => dictation.settle(text), (error) => dictation.fail(error));
+    // The words they watched appear are better than none, if the whole recording reads as silence.
+    const seen = dictation.text;
+    dictation.job = this.job('dictation', dictation.model, dictation.recording(), dictation.words.vocabulary, (text) => dictation.settle(text.trim() || seen), (error) => dictation.fail(error));
     this.enqueue(dictation.job);
   }
 

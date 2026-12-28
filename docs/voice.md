@@ -58,7 +58,9 @@ thread turns whatever rate the microphone runs at into 16 kHz mono and hands
 over a tenth of a second at a time. A quarter of a second is kept after Stop,
 since people press it as they say the last word. A microphone that goes away
 for three seconds (unplugged, a phone call, a locked screen) ends the
-recording and keeps what was said. A browser without AudioWorklet records
+recording and keeps what was said. So does an audio thread that never hands
+over its last sound after Stop: the words are kept, to be read before they're
+sent. A browser without AudioWorklet records
 with MediaRecorder and uploads, as Groq always does.
 
 The audio thread's code is fetched when the box appears, not when someone taps
@@ -89,6 +91,9 @@ comes from the recording instead. That happens when
 - this computer can't keep up with live text,
 - a finished dictation has waited 5 seconds, or a file 60.
 
+If the whole recording then reads as silence, the words the person watched
+appear are kept.
+
 Live text is read in steps, each with some sound before and after it. Small
 steps show words sooner. Wide ones take under a third of the computing. The
 recognizer takes the smallest step that this computer, by its last measured
@@ -107,7 +112,7 @@ download that failed or is paused, never turns off one that works.
 **The helper** (`engine.ts`). A Node process running the native engine and
 nothing else, with none of Ri's environment or keys. Every request has a
 deadline. A helper that misses one, or takes more than two seconds to give up
-a cancelled one, is killed. Three crashes in a minute stop the retries until
+a cancelled one, live or not, is killed. Three crashes in a minute stop the retries until
 the minute is up. It loads as someone reaches for the microphone, and leaves
 after five quiet minutes with its memory.
 
@@ -122,15 +127,28 @@ the 20 minute limit, browser speech that stopped by itself) or that they had
 to retry waits in the box to be read, with the reason under it. Auto-send
 never moves the keyboard: someone typing in another field stays there. With a
 file still uploading, the message goes once that's done, unless the person
-goes back to the box or the upload fails.
+goes back to the box. An upload that fails, before or after the words are in,
+leaves the sending to them. Up and Down don't bring back sent messages while
+someone speaks, since the words belong to the draft they started in.
+
+A page has one microphone, and one box it belongs to (`speaking` in
+`use-voice-input.ts`). Starting in a second box ends the first as Stop does,
+with its words kept there to be read. Without that, a note spoken into Quick
+Capture would also go to the chat behind it.
 
 A box moves between chats, and closes with its view. That ends a recording
-still going. One that's finished stays with the chat it was said in (`kept` in
-`use-voice-input.ts`), and its words go at the end of that chat's saved draft
-when they come. Coming back sooner takes up the same attempt, never a new one.
+still going, as Stop does, so a microphone is never on out of sight and
+nothing said is lost. It stays with the chat it was said in (`kept`), and its
+words go at the end of that chat's saved draft when they come. If they can't
+be had, a message says so. Coming back sooner takes up the same attempt, never a new one.
 If it failed, coming back shows why and offers to try again. It's never sent
 by itself after that. Until it's text it goes with the page, so leaving the
-page asks first. Hiding the window doesn't. Quick Capture keeps its own.
+page asks first. Hiding the window doesn't. Quick Capture keeps
+its own, and closing it works the same way.
+
+How a model listens is known per model, so right after someone picks another
+one nothing can be recorded until Ri knows how that one works. Otherwise the
+last one could still get the sound.
 
 **Files** (`decoder.ts`, `assets/audio-decoder/`). FFmpeg's audio parts, built
 to one WebAssembly file that runs everywhere Node does, in a process of its
@@ -158,6 +176,32 @@ words, and of 70 that began mid-speech, 12.
 second and a half of speech and no words, that stretch alone is read again,
 up to three ways, and the best reading is kept. After it, none of the 140
 lost words. Silence, noise, hum, music and typing still give no text.
+
+Files use V3 when it's there, then the model the person chose. Having chosen
+anything but Groq, a file never goes to Groq either (`pickProvider`).
+
+## Compared with T3 Code
+
+Reviewed 2026-12-28 against T3 Code at `49ade3db`, whose voice input uses the
+same engine and English model. From it: the killable helper with half the
+cores, the audio thread and a bounded live connection, loading ahead and idle
+release, and one owner for the microphone. Where Ri differs, on purpose:
+
+- **A lost connection or microphone keeps the recording.** T3 discards it
+  (`interruptRecording`), and has no retry for a live one.
+- **A recording that starts or stops mid-word is checked for skipped speech.**
+  T3's worker, with its silence filter, lost a fifth or more of the words in
+  11 of the 140 cut recordings below. Ri loses none.
+- **Two people can speak at once.** T3 answers that it's busy.
+- **Leaving a chat ends the recording and keeps the words.** T3 goes on
+  recording in the background, with an indicator.
+- **Words are placed by the editor's own positions,** where T3 compares texts.
+
+T3 also has a choice of microphone and a retry on the processor when a graphics
+chip fails. Ri has neither yet. And its catalog has two models that stream many
+languages: Nemotron Streaming 3.5 (28, with more errors) and Nemotron Labs
+Unified (25, with listed error rates near V3's). The second could one day be the
+only model Ri needs. It hasn't been tried here.
 
 ## Models
 

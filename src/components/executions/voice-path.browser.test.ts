@@ -238,15 +238,23 @@ describe('the message box', () => {
     } finally { await first.context.close(); await other.context.close(); }
   }, 60_000);
 
-  it('drops a recording when the box moves to another chat', async () => {
+  it('ends a recording when the box moves to another chat, and keeps the words in the first one', async () => {
     const { page, context } = await home.open({ model: LIVE, sound });
     try {
+      await editor(page).click();
+      await page.keyboard.type('Please');
       await mic(page).click();
-      await expect.poll(() => spoken(page), slow).toMatch(/^one/);
+      await expect.poll(() => spoken(page), slow).toMatch(/^one two/);
       await page.evaluate(() => window.voicePath.chat('chat-two'));
+      // Nothing is listening any more, and nothing of it shows up here.
       await mic(page).waitFor();
-      await page.waitForTimeout(1_000);
+      await page.waitForTimeout(2_000);
       expect(await draft(page)).toBe('');
+      expect(await spoken(page)).toBe('');
+      await page.evaluate(() => window.voicePath.chat('chat-one'));
+      await expect.poll(() => draft(page), slow).toMatch(/^Please one two/);
+      await page.waitForTimeout(500);
+      expect((await draft(page)).match(/one/g)).toHaveLength(1);
       expect(await sent(page)).toEqual([]);
     } finally { await context.close(); }
   }, 40_000);

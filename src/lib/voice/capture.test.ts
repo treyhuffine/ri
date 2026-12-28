@@ -160,6 +160,24 @@ it('says so when the audio thread fails, and doesn’t wait on it for long', asy
   expectReleased();
 });
 
+it('knows whether it has the end of what was said', async () => {
+  for (const there of [true, false]) {
+    track = new Track();
+    answers = there;
+    const stopped = (await start()).stop();
+    await vi.advanceTimersByTimeAsync(1_300);
+    expect(await stopped).toBe(there);
+  }
+});
+
+it('doesn’t begin with a microphone that went away while the audio thread was loading', async () => {
+  track.readyState = 'ended';
+  const problem = await start().catch((error: unknown) => error);
+  expect(microphoneProblem(problem)).toContain('microphone');
+  expect((problem as DOMException).name).toBe('NotReadableError');
+  expectReleased();
+});
+
 it('leaves no microphone on when it’s canceled while the browser is still asking', async () => {
   let allow!: () => void;
   ask.mockReturnValue(new Promise((resolve) => { allow = () => resolve(mic()); }));

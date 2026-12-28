@@ -38,7 +38,7 @@ beforeAll(async () => {
         <main className="bg-background text-foreground p-4" style={{paddingTop:200}}><div style={{width:720}}>
           <div data-event-id="sent-schedule">Check on progress</div>
           <ExecutionComposer sessionId="chat-queue" autoFocus={false} permissionMode="auto_all" harness={params.get('harness')} model={null} effort={null}
-            isRunning={params.get('running')==='1'} onStop={()=>{}} onSend={(text)=>{window.__sends.push(text);}}/>
+            isRunning={params.get('running')==='1'} onStop={()=>{}} onSend={(text)=>{window.__sends.push(text);if(params.get('refuses'))return new Promise((_,refuse)=>{window.__refuse=()=>refuse(new Error('refused'));});}}/>
         </div></main>
       </WorkContext></TipProvider></QueryClientProvider>);
   `, [], { css: true });
@@ -49,7 +49,7 @@ afterAll(async () => { await fixture?.close(); });
 interface Home { adds: Record<string, unknown>[]; removes: Record<string, unknown>[]; schedules: Record<string, unknown>[] }
 
 /** Open the composer with the home's queue procedures answered, recording what was asked. */
-async function open(options: { harness: string; running: boolean; queued?: unknown[]; limit?: unknown; triggers?: unknown[]; phone?: boolean }): Promise<{ page: Page; home: Home }> {
+async function open(options: { harness: string; running: boolean; queued?: unknown[]; limit?: unknown; triggers?: unknown[]; phone?: boolean; refuses?: boolean }): Promise<{ page: Page; home: Home }> {
   const page = await fixture.browser.newPage(options.phone ? { viewport: { width: 800, height: 844 }, hasTouch: true, isMobile: true } : { viewport: { width: 1000, height: 700 } });
   const home: Home = { adds: [], removes: [], schedules: [] };
   const body = (request: Request) => JSON.parse(request.postData() ?? '{}') as Record<string, unknown>;
@@ -82,7 +82,7 @@ async function open(options: { harness: string; running: boolean; queued?: unkno
   });
   const queued = encodeURIComponent(JSON.stringify(options.queued ?? []));
   const limit = encodeURIComponent(JSON.stringify(options.limit ?? null));
-  await page.goto(`${fixture.url}/?harness=${options.harness}&running=${options.running ? 1 : 0}&queued=${queued}&limit=${limit}`);
+  await page.goto(`${fixture.url}/?harness=${options.harness}&running=${options.running ? 1 : 0}&queued=${queued}&limit=${limit}${options.refuses ? '&refuses=1' : ''}`);
   await page.locator('.ProseMirror').waitFor();
   return { page, home };
 }
@@ -144,6 +144,37 @@ it('sends as before when the chat is idle', async () => {
     await expect.poll(() => sends(page)).toEqual(['start the work']);
     expect(home.adds).toEqual([]);
   } finally { await page.close(); }
+});
+
+it('puts a message that couldn’t be sent back in the box, and never over what’s been typed since', async () => {
+  const boxText = (page: Page) => page.locator('.ProseMirror').innerText();
+  const refuse = (page: Page) => page.evaluate(() => (window as unknown as { __refuse(): void }).__refuse());
+  for (const next of ['', 'and the second']) {
+    const { page } = await open({ harness: 'claude', running: false, refuses: true });
+    try {
+      await type(page, 'The first');
+      await page.keyboard.press('Enter');
+      await expect.poll(() => sends(page)).toEqual(['The first']);
+      await page.keyboard.type(next);
+      await refuse(page);
+      await page.waitForTimeout(200);
+      // The one that failed is in the chat with a Retry too, so the next one is left alone.
+      expect((await boxText(page)).trim()).toBe(next || 'The first');
+    } finally { await page.close(); }
+  }
+  // One that couldn't be queued is nowhere else, so both are kept.
+  const { page } = await open({ harness: 'claude', running: true });
+  let fail!: () => void;
+  const held = new Promise<void>((resolve) => { fail = resolve; });
+  await page.route('**/api/trpc/messageQueue.add**', async (route) => { await held; await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'no', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } }) }); });
+  try {
+    await type(page, 'The first');
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await boxText(page)).trim()).toBe('');
+    await page.keyboard.type('and the second');
+    fail();
+    await expect.poll(async () => (await boxText(page)).split(/\s*\n\s*/).filter(Boolean)).toEqual(['The first', 'and the second']);
+  } finally { fail(); await page.close(); }
 });
 
 it('shows both ways to send, with their keys, under the arrow beside the send button while the chat works', async () => {

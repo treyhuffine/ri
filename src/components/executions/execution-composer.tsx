@@ -622,23 +622,21 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
     const handleSend = useCallback(
       async (
-        override?: { text: string; attachments: Attachment[] },
         opts?: { viaVoice?: boolean; mode?: 'auto' | 'queue' | 'now'; sendAt?: string; repeat?: RepeatChoice },
       ) => {
         // A new chat is taking over with this draft in its box.
-        if (sending || disabled || (switchingProvider && !override)) return;
+        if (sending || disabled || switchingProvider) return;
         // Clicking Send closes the model menu and saves its pick. The message
         // waits for that, or it would run on the model just left. If the save
-        // fails the words stay in the box. Spoken ones aren't in it, so they go.
+        // fails the words stay in the box.
         if (modelChange.current) {
           setSending(true);
           const saved = await modelChange.current;
           setSending(false);
-          if (!saved && !override) return;
+          if (!saved) return;
         }
         const editor = editorRef.current;
-        const out = override ??
-          editor?.getMarkerOutput() ?? { text: '', attachments: [] };
+        const out = editor?.getMarkerOutput() ?? { text: '', attachments: [] };
         // A typed `#193` stays literal text — PR context only rides along
         // when the user explicitly picks a PR from the `@#` picker, which
         // inserts a chip that serializes to the full context line on its
@@ -651,9 +649,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         // Block while any attached file is still uploading. The button is
         // already disabled in this state, but Enter / Cmd+Enter can race
         // the upload round-trip — read the editor synchronously so we
-        // catch it even before the disabled re-render lands. The voice
-        // override path carries no editor chips, so let it through.
-        if (!override && editor?.hasPendingUploads()) return;
+        // catch it even before the disabled re-render lands.
+        if (editor?.hasPendingUploads()) return;
         // `@scratchpad` shares the pad as this window has it at the press.
         // Until the pad has loaded there is nothing to take, so the message
         // stays in the box (docs/scratchpad.md).
@@ -669,40 +666,42 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         // Clear the editor synchronously so the textarea empties in the
         // same paint as the optimistic transcript bubble. Snapshot first
         // so a failed POST can restore the user's text + inline chips
-        // exactly as they were typed. Voice auto-send (override) never
-        // put text in the editor, so nothing to snapshot or clear there.
+        // exactly as they were typed.
         // Re-focus right after clearing so the user can type the next
         // message without clicking back into the textarea — Tiptap's
         // `clearContent` blurs the contenteditable in some cases.
         // A spoken message goes by itself, so it never takes the keyboard from
         // another field, or raises a phone's.
-        const snapshot = override ? null : editor?.snapshot() ?? null;
+        const snapshot = editor?.snapshot() ?? null;
         const typingHere = !opts?.viaVoice || !!editor?.isFocused();
-        if (!override && editor) {
+        if (editor) {
           editor.clear();
           if (typingHere) editor.focus();
           setHasContent(false);
         }
         clearVoiceError();
+        // The box stays open while a message goes, so what's been typed since is
+        // kept, after what's put back.
+        const putBack = () => {
+          if (!snapshot || !editor) return;
+          const since = editor.snapshot();
+          editor.restore(since ? { doc: appendDraft(snapshot.doc, since.doc) } : snapshot);
+          setHasContent(true);
+        };
 
         // Repeat: picked from the send button's menu, or set from the + menu.
         // It becomes a schedule that sends this message into this chat.
         const repeat = queueAvailable && sessionId ? opts?.repeat ?? (opts?.sendAt ? undefined : armedRepeat ?? undefined) : undefined;
         if (repeat) {
-          const restore = () => {
-            if (!snapshot) return;
-            editor?.restore(snapshot);
-            setHasContent(true);
-          };
           if (out.attachments.length > 0) {
-            restore();
+            putBack();
             toast.error("A repeating message can't carry files yet", { description: 'Send the files once, then repeat the words.' });
             return;
           }
           // Each repeat goes out with nobody pressing Send, so none of them
           // could share the scratchpad as the person saw it (docs/scratchpad.md).
           if (text.includes('[[scratchpad]]')) {
-            restore();
+            putBack();
             toast.error("A repeating message can't share the scratchpad", { description: 'Send it once, or take out @scratchpad to repeat it.' });
             return;
           }
@@ -718,14 +717,14 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                 label: 'Undo',
                 onClick: () => deleteTrigger.mutate(trigger.id, {
                   onSuccess: () => {
-                    restore();
+                    putBack();
                     if (wasArmedRepeat) setArmedChoice({ kind: 'repeat', repeat });
                   },
                 }),
               },
             });
           } catch (error) {
-            restore();
+            putBack();
             toast.error("Couldn't set that to repeat", { description: apiErrorText(error) });
           } finally {
             setSending(false);
@@ -775,10 +774,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             }
           } catch {
             // The hook said why. Put the message back to try again.
-            if (snapshot) {
-              editor?.restore(snapshot);
-              setHasContent(true);
-            }
+            putBack();
           } finally {
             setSending(false);
           }
@@ -800,13 +796,10 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           }
         } catch (err) {
           // Round-trip failed (network, 500, a refused send, etc.). Put
-          // the user's content back so they can correct and retry —
-          // the optimistic bubble is rolled back by the send mutation's
-          // onError; the snapshot restore handles the editor side.
-          if (snapshot) {
-            editor?.restore(snapshot);
-            setHasContent(true);
-          }
+          // the user's content back so they can correct and retry. Its
+          // bubble stays too, with a Retry, so once they've started on the
+          // next message that one is left alone.
+          if (editor?.isEmpty()) putBack();
           throw err;
         } finally {
           setSending(false);
@@ -866,15 +859,18 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // sent as it stands when auto-send is on or Enter asked for it, but
     // never when the recording ended without the person. A canceled one
     // never arrives. With a file still on its way up, it goes once that's
-    // there, unless the person takes the box back or the file fails.
+    // there, unless the person takes the box back. A file that fails, before
+    // or after the words are in, leaves the sending to them.
     const voiceActive = voice.isRecording || voice.isTranscribing;
     const sendWhenSpoken = useRef<'auto' | 'now' | null>(null);
-    const [sendWhenUploaded, setSendWhenUploaded] = useState<{ mode: 'auto' | 'now'; files: number } | null>(null);
+    const [sendWhenUploaded, setSendWhenUploaded] = useState<'auto' | 'now' | null>(null);
+    const failedUploads = useRef(0);
     const { transcript, transcriptComplete, clearTranscript, cancelRecording, failed } = voice;
     useLayoutEffect(() => {
       if (!voice.isRecording) return;
       sendWhenSpoken.current = null;
       setSendWhenUploaded(null);
+      failedUploads.current = editorRef.current?.failedUploads() ?? 0;
       editorRef.current?.dictation.start();
     }, [voice.isRecording]);
     // With no words to show yet, their place says they're coming.
@@ -887,15 +883,15 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       if (!editor?.dictation.finish(transcript)) return;
       setHasContent(true);
       const mode = sendWhenSpoken.current ?? (autoSend ? 'auto' : null);
-      if (!transcriptComplete || !mode) return;
-      if (editor.hasPendingUploads()) setSendWhenUploaded({ mode, files: editor.fileCount() });
-      else void handleSend(undefined, { viaVoice: true, mode });
+      if (!transcriptComplete || !mode || editor.failedUploads() !== failedUploads.current) return;
+      if (editor.hasPendingUploads()) setSendWhenUploaded(mode);
+      else void handleSend({ viaVoice: true, mode });
     }, [transcript, transcriptComplete, clearTranscript, voiceActive, autoSend, handleSend]);
     useEffect(() => {
       const editor = editorRef.current;
       if (!sendWhenUploaded || hasPendingUploads || !editor || editor.hasPendingUploads()) return;
       setSendWhenUploaded(null);
-      if (editor.fileCount() === sendWhenUploaded.files) void handleSend(undefined, { viaVoice: true, mode: sendWhenUploaded.mode });
+      if (editor.failedUploads() === failedUploads.current) void handleSend({ viaVoice: true, mode: sendWhenUploaded });
     }, [sendWhenUploaded, hasPendingUploads, handleSend]);
     useEffect(() => () => setSendWhenUploaded(null), [sessionId]);
     /** The person is in the box: it's read, and it's theirs to send. */
@@ -910,7 +906,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         if (voice.isRecording) voice.stopRecording();
         return;
       }
-      void handleSend(undefined, { mode: key === 'mod-enter' ? 'now' : 'auto' });
+      void handleSend({ mode: key === 'mod-enter' ? 'now' : 'auto' });
     };
 
     const handleEditorBackspaceOnEmpty = useCallback(() => {
@@ -1398,9 +1394,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     takesMessagesMidTurn={takesMessagesMidTurn}
                     limit={limited ? chatLimit : null}
                     waitUntil={limitWaitUntil}
-                    onSend={(mode) => handleSend(undefined, { mode })}
+                    onSend={(mode) => handleSend({ mode })}
                     onSendLater={queueAvailable ? (choice) => (canSend
-                      ? handleSend(undefined, choice.kind === 'once' ? { sendAt: choice.at.toISOString() } : { repeat: choice.repeat })
+                      ? handleSend(choice.kind === 'once' ? { sendAt: choice.at.toISOString() } : { repeat: choice.repeat })
                       : armSendLater(choice)) : undefined}
                     history={sentHistory}
                   />
