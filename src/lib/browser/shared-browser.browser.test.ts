@@ -387,6 +387,33 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect(paths(yours).sort()).toEqual(['/login', '/person']);
   }, 60_000);
 
+  it('gives everyone their own back when a crash was only noticed later, and opens tabs together where the person can see', async () => {
+    const planning = makeAgent('Planning');
+    await at('agent', '/person');
+    await at(planning, '/plan');
+    // Chromium notes the tabs it brings back every few seconds.
+    await new Promise(resolve => setTimeout(resolve, 3_000));
+    const { agent } = await start('agent');
+    process.kill(Number(fs.readFileSync(path.join(home.root, '.work', 'browser', 'agent.pid'), 'utf8')), 'SIGKILL');
+    await vi.waitFor(() => expect(agent.browser.isConnected()).toBe(false));
+    // As when nobody used it for a while, or the person pressed Stop.
+    await stopBrowser('agent', { whole: true });
+    const yours = await start('agent');
+    expect(paths(yours)).toEqual(['/person']);
+    expect(paths(await start(planning))).toEqual(['/plan']);
+
+    const windows = (session: BrowserSession) => Promise.all(openPages(session).map(async page => {
+      const cdp = await page.context().newCDPSession(page);
+      try { return (await cdp.send('Browser.getWindowForTarget')).windowId; } finally { await cdp.detach(); }
+    }));
+    await openTab(yours);
+    expect(new Set(await windows(yours)).size).toBe(2);
+    // In a real window a tab is a tab. This one only says it has one.
+    yours.browser.hidden = false;
+    await openTab(yours);
+    expect(new Set(await windows(yours)).size).toBe(2);
+  }, 60_000);
+
   it('goes on trying the page a tab was on while its site is off', async () => {
     const [planning, writing] = [makeAgent('Planning'), makeAgent('Writing')];
     await at(writing, '/write');

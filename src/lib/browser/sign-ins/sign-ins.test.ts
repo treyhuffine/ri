@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getBrowserProfileDir } from '@/lib/config/paths';
-import { cookieKey, cookieValue, differs, markOf, readCookie, sharedCookie, signInsOf, siteKey, type JarCookie } from './model';
+import { cookieKey, cookieValue, differs, markOf, readCookie, sharedCookie, SIGNS_OUT, signInsOf, siteKey, type JarCookie } from './model';
 import { createReplica, newReplica, type Jar, type SignInRequest } from './replica';
 import { exchangeSignIns, signInStore, type SignInStore } from './store';
 
@@ -365,6 +365,11 @@ describe('what is shared', () => {
     send('nonsense', 'x');
     expect(store.entries.size).toBe(0);
   });
+});
+
+it('knows an address that signs out from one that only has the letters', () => {
+  for (const url of ['/logout', '/wp-login.php?action=logout', '/users/sign_out', '/auth/log-out?next=/', '/doLogout', '/signOff']) expect([url, SIGNS_OUT.test(`https://northwind.example${url}`)]).toEqual([url, true]);
+  for (const url of ['/', '/blog-outage', '/catalog-offers', '/design-offer', '/login', '/sign-in']) expect([url, SIGNS_OUT.test(`https://northwind.example${url}`)]).toEqual([url, false]);
 });
 
 describe('the record on the Home', () => {

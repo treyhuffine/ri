@@ -167,6 +167,7 @@ const targetIds = processState('browser.target-ids', () => new WeakMap<Page, Pro
 const REOPENED_TABS = 10;
 /** A person misses one that's gone, and their main chat leaves some of its own among them. */
 const THEIR_REOPENED_TABS = 30;
+const mostTabs = (profile: string) => (profile === getDefaultProfile() ? THEIR_REOPENED_TABS : REOPENED_TABS);
 /** A tab that comes back should show its page by the time it's read, and a slow site doesn't hold anything up. */
 const COME_BACK_MS = 3_000;
 const SAVE_DELAY_MS = 300;
@@ -445,7 +446,7 @@ async function openBrowser(opts: OpenOptions & { profile: string }): Promise<Ope
       void sweepUploads().catch(() => {});
       const main = browser.sessions.get(profile);
       const pages = main ? openPages(main) : [];
-      const kept = new Set(latest(pages, profile === getDefaultProfile() ? THEIR_REOPENED_TABS : REOPENED_TABS, (page) => page === main!.activePage));
+      const kept = new Set(latest(pages, mostTabs(profile), (page) => page === main!.activePage));
       await Promise.all(pages.filter((page) => !kept.has(page)).map((page) => page.close().catch(() => {})));
     }
   } finally {
@@ -546,7 +547,7 @@ function newSession(browser: OpenBrowser, id: string, activePage: Page): Browser
 async function comeBack(browser: OpenBrowser, id: string): Promise<BrowserSession> {
   let session = browser.sessions.get(id);
   // Asking a site to sign out again would do it for everyone.
-  const tabs = latest((browser.away.get(id) ?? []).filter(({ url }) => !isBlankPage(url) && !SIGNS_OUT.test(url)), REOPENED_TABS, ({ front }) => !!front);
+  const tabs = latest((browser.away.get(id) ?? []).filter(({ url }) => !isBlankPage(url) && !SIGNS_OUT.test(url)), mostTabs(id), ({ front }) => !!front);
   if (session && !tabs.length && openPages(session).length) return session;
   let front: Promise<unknown> | null = null;
   for (const [index, tab] of (tabs.length ? tabs : [null]).entries()) {
@@ -569,12 +570,13 @@ async function comeBack(browser: OpenBrowser, id: string): Promise<BrowserSessio
 /**
  * A tab in a window of its own, for whoever `whose` says. Several use the
  * browser at once, and only the tab in front of its window runs at full speed.
- * Where the person can see the browser, it opens behind what they're doing.
+ * A browser the person can see has one window, and it opens behind what they're
+ * doing there.
  */
 async function makePage(browser: OpenBrowser, whose: (page: Page) => BrowserSession): Promise<Page> {
   let give!: (session: BrowserSession | null) => void;
   const owner = new Promise<BrowserSession | null>((resolve) => { give = resolve; });
-  const asked = browser.cdp.send('Target.createTarget', { url: 'about:blank', newWindow: true, background: !browser.hidden }).then(({ targetId }) => {
+  const asked = browser.cdp.send('Target.createTarget', { url: 'about:blank', newWindow: browser.hidden, background: !browser.hidden }).then(({ targetId }) => {
     browser.made.set(targetId, owner);
     return targetId;
   });
@@ -824,8 +826,10 @@ function stopWhole(profile: string, by = profile): Promise<{ closed: boolean }> 
     if (browser) browser.saved = true;
     // Chromium brings back what's open now, and only the person's own come back that way.
     const others = open.filter(({ id }) => id !== profile).flatMap(openPages);
+    // One that crashed took everyone's pages with it, and brings everyone's back.
+    const alive = browser?.agent.browser.isConnected();
     if (others.length < (browser ? allPages(browser).length : 0)) await withTimeout(Promise.all(others.map((page) => page.close().catch(() => {}))), LIVENESS_PING_MS).catch(() => {});
-    if (browser && others.every((page) => page.isClosed())) await writeTabs(profile, readTabs(profile).tabs, true).catch(() => {});
+    if (alive && others.every((page) => page.isClosed())) await writeTabs(profile, readTabs(profile).tabs, true).catch(() => {});
     const result = await closeBrowser(profile);
     await Promise.all(before.map((other) => other.work.catch(() => {})));
     forgetBrowser(profile);

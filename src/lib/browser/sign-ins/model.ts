@@ -158,4 +158,4 @@ export function acceptable(key: SignInKey, value: string | null): boolean {
 }
 
 /** Fetching a page like this again would sign them out of what they just signed in to. */
-export const SIGNS_OUT = /(log|sign)[-_]?(out|off)/i;
+export const SIGNS_OUT = /(log|sign)(out|off)|(?<![a-z])(log|sign)[-_](out|off)(?![a-z])/i;

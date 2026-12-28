@@ -400,6 +400,8 @@ export const browser_open_action = defineAction({
       if (target) await goto(target, session, turn);
       await flushBrowserHistory(profile);
       const page = await getActivePage(session);
+      // A window was asked for to look at this.
+      if (input.headless === false) await page.bringToFront().catch(() => {});
       sawTab(session, chatOf(ctx) ?? null);
       const url = page.url();
       const tabId = reason ? await targetIdOf(session, page).catch(() => null) : null;
