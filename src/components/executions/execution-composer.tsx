@@ -398,7 +398,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     /** Whose draft is in the box. It changes as the box moves from chat to chat. */
     const boxKey = draftKey ?? (sessionId ? `exec:${sessionId}` : undefined);
     const boxRef = useRef<string | null | undefined>(null);
-    useLayoutEffect(() => { boxRef.current = boxKey; return () => { boxRef.current = null; }; }, [boxKey]);
+    /** A message that couldn't be sent is back in the box. Until the person sends it, nothing spoken takes it along by itself. */
+    const cameBack = useRef(false);
+    useLayoutEffect(() => { boxRef.current = boxKey; cameBack.current = false; return () => { boxRef.current = null; }; }, [boxKey]);
     const voice = useVoiceInput(undefined, boxKey, (key, text) => addToChatDraft(key, text, homeScope, personalDrafts));
     const clearVoiceError = voice.clearError;
     const autoSend = userState?.voiceAutoSend ?? true;
@@ -680,6 +682,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         const typingHere = !opts?.viaVoice || !!editor?.isFocused();
         if (editor) {
           editor.clear();
+          cameBack.current = false;
           if (typingHere) editor.focus();
           setHasContent(false);
         }
@@ -694,6 +697,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           }
           const since = editor.snapshot();
           editor.restore(since ? { doc: appendDraft(snapshot.doc, since.doc) } : snapshot);
+          cameBack.current = true;
           setHasContent(true);
         };
 
@@ -805,11 +809,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         } catch (err) {
           // Round-trip failed (network, 500, a refused send, etc.). Put
           // the user's content back so they can correct and retry. In a
-          // chat its bubble stays too, with a Retry. So once they've moved on
-          // to the next message that one is left alone, and a spoken message
-          // isn't put back at all: it could go again with the next words.
-          const free = boxRef.current === boxKey && editor?.isEmpty() && !editor.dictation.active();
-          if (!sessionId || (free && !opts?.viaVoice)) putBack();
+          // chat its bubble stays too, with a Retry, so once they're typing
+          // or speaking the next message that one is left alone.
+          if (!sessionId || (boxRef.current === boxKey && editor?.isEmpty() && !editor.dictation.active())) putBack();
           throw err;
         } finally {
           setSending(false);
@@ -870,7 +872,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // never when the recording ended without the person. A canceled one
     // never arrives. With a file still on its way up, it goes once that's
     // there, unless the person takes the box back. A file that fails, before
-    // or after the words are in, leaves the sending to them.
+    // or after the words are in, leaves the sending to them. So does a message
+    // that came back.
     const voiceActive = voice.isRecording || voice.isTranscribing;
     const sendWhenSpoken = useRef<'auto' | 'now' | null>(null);
     const [sendWhenUploaded, setSendWhenUploaded] = useState<'auto' | 'now' | null>(null);
@@ -880,6 +883,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       if (!voice.isRecording) return;
       sendWhenSpoken.current = null;
       setSendWhenUploaded(null);
+      if (editorRef.current?.isEmpty()) cameBack.current = false;
       failedUploads.current = editorRef.current?.failedUploads() ?? 0;
       editorRef.current?.dictation.start();
     }, [voice.isRecording]);
@@ -893,7 +897,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       if (!editor?.dictation.finish(transcript)) return;
       setHasContent(true);
       const mode = sendWhenSpoken.current ?? (autoSend ? 'auto' : null);
-      if (!transcriptComplete || !mode || editor.failedUploads() !== failedUploads.current) return;
+      if (!transcriptComplete || !mode || cameBack.current || editor.failedUploads() !== failedUploads.current) return;
       if (editor.hasPendingUploads()) setSendWhenUploaded(mode);
       else void handleSend({ viaVoice: true, mode });
     }, [transcript, transcriptComplete, clearTranscript, voiceActive, autoSend, handleSend]);
@@ -901,7 +905,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       const editor = editorRef.current;
       if (!sendWhenUploaded || hasPendingUploads || !editor || editor.hasPendingUploads()) return;
       setSendWhenUploaded(null);
-      if (editor.failedUploads() === failedUploads.current) void handleSend({ viaVoice: true, mode: sendWhenUploaded });
+      if (!cameBack.current && editor.failedUploads() === failedUploads.current) void handleSend({ viaVoice: true, mode: sendWhenUploaded });
     }, [sendWhenUploaded, hasPendingUploads, handleSend]);
     useEffect(() => () => setSendWhenUploaded(null), [sessionId]);
     /** The person is in the box: it's read, and it's theirs to send. */
@@ -913,6 +917,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const handleSubmitKey = (key: SubmitKey) => {
       if (voiceActive) {
         sendWhenSpoken.current = key === 'mod-enter' ? 'now' : 'auto';
+        cameBack.current = false; // They've seen it, and said to send it.
         if (voice.isRecording) voice.stopRecording();
         return;
       }

@@ -14,7 +14,7 @@ import { QuickCaptureModal } from '@/components/dashboard/quick-capture-modal';
 // (provider status and user state, seeded in the cache). Transcription
 // requests go to `/api/transcribe`, which the test holds and answers.
 //
-//   ?surface=composer|capture  &model=<voice model id>  &autoSend=0|1
+//   ?surface=composer|capture  &model=<voice model id>  &autoSend=0|1  &working=1
 
 declare global {
   interface Window {
@@ -144,6 +144,8 @@ function Composer() {
     harness="claude"
     model="opus"
     effort="medium"
+    isRunning={params.get('working') === '1'}
+    onStop={() => {}}
     onSend={(text, opts) => {
       window.voiceFixture.sent.push({ text, viaVoice: opts?.viaVoice });
       if (window.voiceFixture.hold) return new Promise((_, refuse) => { window.voiceFixture.refuse = () => refuse(new Error('refused')); });

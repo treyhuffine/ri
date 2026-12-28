@@ -32,7 +32,7 @@ Opening another chat while you speak turns the microphone off, just like stop. Y
 
 A recording can be 20 minutes long. Ri warns you in the last minute, then stops and keeps what you said.
 
-With auto-send on, Ri sends everything in the box, what you typed and what you said, once. If a recording ends without you, because the microphone was unplugged, your browser stopped listening or the 20 minutes ran out, your words wait in the box for you to check. If a photo or file is still uploading, Ri waits for it and sends everything together. If the upload fails, your message stays in the box.
+With auto-send on, Ri sends everything in the box, what you typed and what you said, once. If a recording ends without you, because the microphone was unplugged, your browser stopped listening or the 20 minutes ran out, your words wait in the box for you to check. If a photo or file is still uploading, Ri waits for it and sends everything together. If the upload fails, your message stays in the box. A message that couldn't be sent comes back to the box too, and Ri won't send it along with your next words by itself.
 
 ## When something goes wrong
 

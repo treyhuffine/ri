@@ -26,13 +26,13 @@ const BROWSER = 'web/speech-recognition';
 interface Opened { page: Page; held: Route[]; close(): Promise<void> }
 
 /** Open a surface on a phone-sized screen, holding every transcription request. */
-async function open(query: { surface?: 'composer' | 'capture'; model: string; autoSend?: boolean; width?: number }): Promise<Opened> {
+async function open(query: { surface?: 'composer' | 'capture'; model: string; autoSend?: boolean; width?: number; working?: boolean }): Promise<Opened> {
   const width = query.width ?? 390;
   const context = await fixture.browser.newContext({ viewport: { width, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   const held: Route[] = [];
   await page.route('**/api/transcribe', (route) => { held.push(route); });
-  const search = new URLSearchParams({ surface: query.surface ?? 'composer', model: query.model, autoSend: query.autoSend === false ? '0' : '1' });
+  const search = new URLSearchParams({ surface: query.surface ?? 'composer', model: query.model, autoSend: query.autoSend === false ? '0' : '1', working: query.working ? '1' : '0' });
   await page.goto(`${fixture.url}/?${search}`);
   return { page, held, close: () => context.close() };
 }
@@ -322,34 +322,59 @@ describe('chat composer', () => {
     }
   });
 
+  /** Says something and stops. `during` happens while it's being said. */
+  async function speak(page: Page, held: Route[], text: string, during?: () => Promise<void>) {
+    const before = held.length;
+    await page.getByRole('button', { name: 'Voice input', exact: true }).click();
+    await page.getByRole('button', { name: 'Stop recording', exact: true }).waitFor();
+    await during?.();
+    await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
+    await expect.poll(() => held.length).toBe(before + 1);
+    await answer(held[before]!, text);
+  }
+
   it('never sends a message that failed along with the next words', async () => {
     const { page, held, close } = await open({ model: PARAKEET });
-    const speak = async (text: string, during?: () => Promise<void>) => {
-      const before = held.length;
-      await page.getByRole('button', { name: 'Voice input', exact: true }).click();
-      await page.getByRole('button', { name: 'Stop recording', exact: true }).waitFor();
-      await during?.();
-      await page.getByRole('button', { name: 'Stop recording', exact: true }).click();
-      await expect.poll(() => held.length).toBe(before + 1);
-      await answer(held[before]!, text);
-    };
     const refuse = async () => { await page.evaluate(() => { window.voiceFixture.hold = false; window.voiceFixture.refuse(); }); await page.waitForTimeout(200); };
     try {
-      // A spoken one stays in the chat, with its Retry, and nowhere else.
       await page.evaluate(() => { window.voiceFixture.hold = true; });
-      await speak('the first');
+      await speak(page, held, 'the first');
       await expect.poll(() => sent(page)).toHaveLength(1);
       await refuse();
-      expect(await draft(page)).toBe('');
-      // A typed one isn't put back under someone who's already speaking.
+      // It's back where drafts are saved, and what's said next joins it, for the person to send.
+      expect(await draft(page)).toBe('the first');
+      await speak(page, held, 'and more');
+      await expect.poll(() => draft(page)).toBe('the first and more');
+      await page.waitForTimeout(300);
+      expect(await sent(page)).toHaveLength(1);
       await page.evaluate(() => { window.voiceFixture.hold = true; });
-      await editor(page).click();
-      await page.keyboard.type('the second');
       await page.getByRole('button', { name: 'Send message' }).click();
       await expect.poll(() => sent(page)).toHaveLength(2);
-      await speak('the third', refuse);
+      // It isn't put back under someone who's already speaking. The chat still has it.
+      await speak(page, held, 'the third', refuse);
       await expect.poll(() => sent(page)).toHaveLength(3);
-      expect((await sent(page)).map((message) => message.text)).toEqual(['the first', 'the second', 'the third']);
+      expect((await sent(page)).map((message) => message.text)).toEqual(['the first', 'the first and more', 'the third']);
+    } finally { await close(); }
+  });
+
+  it('never queues a message that couldn’t be queued along with the next words', async () => {
+    const { page, held, close } = await open({ model: PARAKEET, working: true });
+    const queued: Route[] = [];
+    await page.route('**/api/trpc/messageQueue.add**', (route) => { queued.push(route); });
+    try {
+      await speak(page, held, 'the first');
+      await expect.poll(() => queued.length).toBe(1);
+      await speak(page, held, 'and more', async () => {
+        await queued[0]!.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'no', code: -32603, data: { code: 'INTERNAL_SERVER_ERROR', httpStatus: 500 } } }) });
+        await expect.poll(() => draft(page)).toContain('the first');
+      });
+      await expect.poll(() => draft(page)).toContain('and more');
+      expect(await draft(page)).toContain('the first');
+      await page.waitForTimeout(300);
+      expect(queued).toHaveLength(1);
+      // Asked for by name, it goes.
+      await page.getByRole('button', { name: 'Queue message' }).click();
+      await expect.poll(() => queued.length).toBe(2);
     } finally { await close(); }
   });
 
