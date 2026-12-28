@@ -357,6 +357,21 @@ describe('chat composer', () => {
     } finally { await close(); }
   });
 
+  it('has a message that failed after its chat was left, in that chat only', async () => {
+    const { page, held, close } = await open({ model: PARAKEET });
+    try {
+      await page.evaluate(() => { window.voiceFixture.hold = true; });
+      await speak(page, held, 'the first');
+      await expect.poll(() => sent(page)).toHaveLength(1);
+      await page.evaluate(() => window.voiceFixture.chat('another'));
+      await page.evaluate(() => window.voiceFixture.refuse());
+      await page.waitForTimeout(300);
+      expect(await draft(page)).toBe('');
+      await page.evaluate(() => window.voiceFixture.chat('chat-voice'));
+      await expect.poll(() => draft(page)).toBe('the first');
+    } finally { await close(); }
+  });
+
   it('never queues a message that couldn’t be queued along with the next words', async () => {
     const { page, held, close } = await open({ model: PARAKEET, working: true });
     const queued: Route[] = [];

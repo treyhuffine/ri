@@ -810,8 +810,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           // Round-trip failed (network, 500, a refused send, etc.). Put
           // the user's content back so they can correct and retry. In a
           // chat its bubble stays too, with a Retry, so once they're typing
-          // or speaking the next message that one is left alone.
-          if (!sessionId || (boxRef.current === boxKey && editor?.isEmpty() && !editor.dictation.active())) putBack();
+          // or speaking the next message there, that one is left alone.
+          const writing = boxRef.current === boxKey && editor && (!editor.isEmpty() || editor.dictation.active());
+          if (!sessionId || !writing) putBack();
           throw err;
         } finally {
           setSending(false);
