@@ -30,7 +30,7 @@ The fuller product thinking lives in [`docs/prd.md`](docs/prd.md).
 - **UI:** Tailwind CSS v4, shadcn/ui (Radix), Vercel AI Elements, Tiptap
 - **State:** TanStack Query
 - **CLI:** Commander, packaged via tsup
-- **Voice (optional):** Parakeet STT — git submodule at `modules/parakeet-stt`, runs as a Docker sidecar
+- **Voice (optional):** NVIDIA Parakeet on transcribe.cpp, on the computer, with models downloaded from Settings (docs/voice.md). A Docker sidecar (`modules/parakeet-stt`) is an alternative
 - **Package manager:** pnpm (required)
 
 ## Install
@@ -73,8 +73,7 @@ Build an unsigned app with `pnpm desktop:package`. On macOS arm64 the output is 
 The [Windows x64 preview](docs/windows-first-version.md) builds an unsigned
 `.exe` installer on GitHub Actions. It runs while the desktop app is open and
 keeps the Home in AppData across reinstalls. Windows 10 version 1809 or newer
-is required. This preview has no start at login, self-updates or bundled local
-speech helper. Downloading is limited to Actions artifacts during qualification.
+is required. This preview has no start at login or self-updates. Downloading is limited to Actions artifacts during qualification.
 
 Desktop and CLI can share one explicitly selected local service. Quitting the GUI leaves that service running, and the desktop flushes pending edits before closing. Login supervision, persistent runtime setup, verified updates and SQLite migration/recovery are implemented. Default desktop homes remain isolated. Signed distribution and additional host/provider qualification are still required. The [desktop implementation and delivery plan](docs/desktop.md) covers setup, current verification, publisher configuration and conditional multi-device integration.
 

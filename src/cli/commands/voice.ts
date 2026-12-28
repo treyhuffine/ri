@@ -29,7 +29,7 @@ import { getVoiceEnabled, setVoiceEnabled } from '@/lib/config/voice';
 export function registerVoiceCommand(program: Command) {
   const voice = program
     .command('voice')
-    .description('Manage speech recognition: optional packaged model or external Docker sidecar');
+    .description('Manage speech recognition: models on this computer, or an external Docker sidecar');
 
   registerManagedSpeechCommand(voice);
 

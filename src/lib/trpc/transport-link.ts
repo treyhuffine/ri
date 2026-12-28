@@ -28,6 +28,8 @@ interface Options {
   WebSocket?: typeof WebSocket;
   /** An independent socket with no HTTP negotiation, fallback or API telemetry. */
   websocketOnly?: boolean;
+  /** Keep working while the page is hidden, for what goes on without anyone looking at it (a recording). */
+  background?: boolean;
 }
 type Socket = { client: ReturnType<typeof createWSClient>; link: TRPCLink<AppRouter>; active: number; retired: boolean; credentials: string };
 
@@ -45,7 +47,7 @@ export function createTransportLink(options: Options): { link: TRPCLink<AppRoute
   let retry: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   let attempt: { stop: AbortController; candidate?: Socket } | undefined;
-  const doc = typeof document === 'undefined' ? undefined : document;
+  const doc = typeof document === 'undefined' || options.background ? undefined : document;
   let hidden = doc?.visibilityState === 'hidden';
   let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
   const pending = new Set<() => void>();
@@ -118,7 +120,12 @@ export function createTransportLink(options: Options): { link: TRPCLink<AppRoute
           keepAlive: { enabled: true, intervalMs: 25_000, pongTimeoutMs: 5_000 },
           // Recovery is handled by the circuit and terminal subscription. Do not
           // leave a second background reconnect loop running after fallback.
-          onClose: () => { if (candidate && !candidate.retired && !disposed) fallback('WebSocket disconnected. Using HTTP while reconnecting.'); },
+          onClose: () => {
+            if (!candidate || candidate.retired || disposed) return;
+            // An idle one closes by itself. That's no reason to hold off the next.
+            if (strict && candidate.active === 0) retire();
+            else fallback('WebSocket disconnected. Using HTTP while reconnecting.');
+          },
           onError: () => { if (candidate && !candidate.retired && !disposed) fallback('WebSocket could not connect. Using HTTP while reconnecting.'); },
         });
         candidate = { client, link: wsLink<AppRouter>({ client }), active: 0, retired: false, credentials: JSON.stringify(options.transport.connectionParams()) };

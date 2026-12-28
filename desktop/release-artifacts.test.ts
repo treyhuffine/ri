@@ -67,10 +67,10 @@ it('streams and verifies an actual runtime tar against the reviewed manifest and
 it('rejects modified reviewed resources before archive inspection', () => {
   const f = releaseFixture(); fs.writeFileSync(path.join(f.resources, 'server/app'), 'changed'); expect(() => reviewedRuntime(f.resources)).toThrow('differ from their manifest');
 });
-it('rejects a different runtime and an unreviewed speech helper hidden in a no-speech archive', async () => {
+it('rejects a different runtime and an unreviewed program hidden in the archive', async () => {
   const f = releaseFixture(); const reviewed = reviewedRuntime(f.resources);
   fs.writeFileSync(path.join(f.resources, 'server/app'), 'changed application'); await expect(verifyRuntimeArtifact(await f.archive(), reviewed)).rejects.toThrow(/differs|differ/);
-  fs.writeFileSync(path.join(f.resources, 'server/app'), 'reviewed application'); fs.mkdirSync(path.join(f.resources, 'server/speech-helper')); fs.writeFileSync(path.join(f.resources, 'server/speech-helper/ri-speech-helper'), 'unreviewed');
+  fs.writeFileSync(path.join(f.resources, 'server/app'), 'reviewed application'); fs.mkdirSync(path.join(f.resources, 'server/helper')); fs.writeFileSync(path.join(f.resources, 'server/helper/extra'), 'unreviewed');
   await expect(verifyRuntimeArtifact(await f.archive(), reviewed)).rejects.toThrow('differs from reviewed');
 });
 it('rejects duplicate tar entries and escaping links without extracting', async () => {
@@ -122,10 +122,10 @@ it('requires a ZIP64 locator for sentinels and rejects the same malformed last e
   bytes.writeUInt16LE(22, end + 20); const comment = Buffer.alloc(22); comment.writeUInt32LE(0x06054b50); comment.writeUInt16LE(1, 20); fs.writeFileSync(zip, Buffer.concat([bytes, comment]));
   await expect(verifyShellArtifact(zip, reviewed)).rejects.toThrow('Invalid ZIP end directory comment length');
 });
-it('refuses shell-only helper substitution, extra speech files, and missing reviewed files', async () => {
+it('refuses shell-only substitutions, extra files, and missing reviewed files', async () => {
   const f = releaseFixture(); const reviewed = reviewedRuntime(f.resources); const items = zipItems(reviewed); const zip = path.join(f.root, 'Ri.zip');
   items.find(item => item.name.endsWith('/server/app'))!.bytes = Buffer.from('different application'); await expect(verifyShellArtifact(zipFile(zip, items), reviewed)).rejects.toThrow(/differs|differ/);
-  const extra = [...zipItems(reviewed), { name: 'Ri.app/Contents/Resources/server/speech-helper/ri-speech-helper', bytes: Buffer.from('hidden') }]; await expect(verifyShellArtifact(zipFile(zip, extra), reviewed)).rejects.toThrow('differs from reviewed');
+  const extra = [...zipItems(reviewed), { name: 'Ri.app/Contents/Resources/server/helper/extra', bytes: Buffer.from('hidden') }]; await expect(verifyShellArtifact(zipFile(zip, extra), reviewed)).rejects.toThrow('differs from reviewed');
   await expect(verifyShellArtifact(zipFile(zip, zipItems(reviewed).slice(1)), reviewed)).rejects.toThrow('missing reviewed');
 });
 it('rejects ZIP traversal, duplicate paths and symlink parent overlays', async () => {
@@ -185,10 +185,6 @@ it('rejects macOS case aliases that would overwrite the reviewed runtime', async
 it('rejects conflicting ZIP local filenames even when central names are reviewed', async () => {
   const f = releaseFixture(); const reviewed = reviewedRuntime(f.resources); const zip = zipFile(path.join(f.root, 'Ri.zip'), zipItems(reviewed)); const bytes = fs.readFileSync(zip); bytes[30] = 0x78; fs.writeFileSync(zip, bytes);
   await expect(verifyShellArtifact(zip, reviewed)).rejects.toThrow('Conflicting local');
-});
-it('rejects a captured helper carrying another build inventory before archive scans', () => {
-  const f = releaseFixture(); const helper = path.join(f.resources, 'server/speech-helper'); fs.mkdirSync(helper); fs.writeFileSync(path.join(helper, 'ri-speech-helper'), 'build A'); fs.writeFileSync(path.join(helper, 'native-inventory.json'), JSON.stringify({ format: 1, files: { 'ri-speech-helper': { sha256: hash('build B'), size: 7 } } })); f.manifest();
-  expect(() => reviewedRuntime(f.resources)).toThrow('Captured helper files');
 });
 it('reads the AppImage ELF boundary without invoking its executable', () => {
   const f = releaseFixture('linux'); const file = path.join(f.root, 'Ri.AppImage'); const bytes = Buffer.alloc(132); bytes.write('\x7fELF'); bytes[4] = 2; bytes[5] = 1; bytes.write('AI\x02', 8); bytes.writeBigUInt64LE(BigInt(64), 40); bytes.writeUInt16LE(64, 58); bytes.writeUInt16LE(1, 60); bytes.write('hsqs', 128); fs.writeFileSync(file, bytes);

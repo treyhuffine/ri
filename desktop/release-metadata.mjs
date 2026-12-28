@@ -17,9 +17,6 @@ const base = new URL(v['base-url'].endsWith('/') ? v['base-url'] : `${v['base-ur
 if (base.protocol !== 'https:' || base.username || base.password) throw new Error('Artifact URLs must use HTTPS');
 const reviewed = reviewedRuntime(v.resources);
 const { manifest } = reviewed;
-if (fs.existsSync(path.join(v.resources, 'server/speech-helper')) || manifest.files?.some(file => file.name?.startsWith('server/speech-helper/'))) {
-  throw new Error('This build carries the speech helper, which has its own publisher review. Sign it with desktop/sign-release.mjs.');
-}
 const migrationHistory = reviewed.expected.get('server/drizzle/meta/_journal.json')?.sha256;
 if (!migrationHistory) throw new Error('Reviewed runtime is missing its migration journal');
 // Asked of the build itself, on the machine that built it: what it can talk to.

@@ -34,6 +34,9 @@ it('never reloads when storage cannot retain a failed document, chat, or capture
 it('blocks active voice/input and in-flight mutations', async () => {
   const owner = {}; retainActiveInput(owner, true); dispose.push(() => retainActiveInput(owner, false));
   await expect(prepareVersionReload(() => 0, true)).rejects.toThrow('active input');
+  // Kept for a chat that isn't open, so it says where to look.
+  retainActiveInput(owner, true, false);
+  await expect(prepareVersionReload(() => 0, true)).rejects.toThrow('a chat you left');
   retainActiveInput(owner, false);
   await expect(prepareVersionReload(() => 1, true)).rejects.toThrow('request');
 });

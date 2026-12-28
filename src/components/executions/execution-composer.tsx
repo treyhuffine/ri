@@ -6,7 +6,7 @@ import { MenuAction } from '@/components/system/menu-action';
 import { IconButton } from '@/components/system/icon-button';
 import { ComposerControls } from './composer-controls';
 import { ChipButton } from '@/components/system/chip-button';
-import { useHomeStorageScope } from '@/components/home/home-context';
+import { useHomeDocumentScope, useHomeStorageScope, useOptionalHomeContext } from '@/components/home/home-context';
 
 import {
   type ReactNode,
@@ -14,6 +14,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -23,6 +24,7 @@ import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import { LiveWaveform } from '@/components/ui/live-waveform';
+import { addToChatDraft, changeChatDraft } from '@/components/chat/editor/draft-storage';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { useConversationAudience } from '@/hooks/use-conversation-audience';
 import { useTouchFirst } from '@/hooks/use-touch-first';
@@ -391,7 +393,16 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const storageScope = useHomeStorageScope();
     const { data: userState } = useUserState();
     const updateUserState = useUpdateUserState();
-    const voice = useVoiceInput();
+    const homeScope = useHomeDocumentScope();
+    const personalDrafts = useOptionalHomeContext()?.capabilities.privatePlanning ?? !homeScope;
+    /** Whose draft is in the box. It changes as the box moves from chat to chat. */
+    const boxKey = draftKey ?? (sessionId ? `exec:${sessionId}` : undefined);
+    const boxRef = useRef<string | null | undefined>(null);
+    /** A message that couldn't be sent is back in the box. Until the person sends it, nothing spoken takes it along by itself. */
+    const cameBack = useRef(false);
+    useLayoutEffect(() => { boxRef.current = boxKey; cameBack.current = false; return () => { boxRef.current = null; }; }, [boxKey]);
+    const voice = useVoiceInput(undefined, boxKey, (key, text) => addToChatDraft(key, text, homeScope, personalDrafts));
+    const clearVoiceError = voice.clearError;
     const autoSend = userState?.voiceAutoSend ?? true;
     const updateSession = useUpdateSession();
 
@@ -617,23 +628,21 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
     const handleSend = useCallback(
       async (
-        override?: { text: string; attachments: Attachment[] },
         opts?: { viaVoice?: boolean; mode?: 'auto' | 'queue' | 'now'; sendAt?: string; repeat?: RepeatChoice },
       ) => {
         // A new chat is taking over with this draft in its box.
-        if (sending || disabled || (switchingProvider && !override)) return;
+        if (sending || disabled || switchingProvider) return;
         // Clicking Send closes the model menu and saves its pick. The message
         // waits for that, or it would run on the model just left. If the save
-        // fails the words stay in the box. Spoken ones aren't in it, so they go.
+        // fails the words stay in the box.
         if (modelChange.current) {
           setSending(true);
           const saved = await modelChange.current;
           setSending(false);
-          if (!saved && !override) return;
+          if (!saved) return;
         }
         const editor = editorRef.current;
-        const out = override ??
-          editor?.getMarkerOutput() ?? { text: '', attachments: [] };
+        const out = editor?.getMarkerOutput() ?? { text: '', attachments: [] };
         // A typed `#193` stays literal text — PR context only rides along
         // when the user explicitly picks a PR from the `@#` picker, which
         // inserts a chip that serializes to the full context line on its
@@ -646,9 +655,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         // Block while any attached file is still uploading. The button is
         // already disabled in this state, but Enter / Cmd+Enter can race
         // the upload round-trip — read the editor synchronously so we
-        // catch it even before the disabled re-render lands. The voice
-        // override path carries no editor chips, so let it through.
-        if (!override && editor?.hasPendingUploads()) return;
+        // catch it even before the disabled re-render lands.
+        if (editor?.hasPendingUploads()) return;
         // `@scratchpad` shares the pad as this window has it at the press.
         // Until the pad has loaded there is nothing to take, so the message
         // stays in the box (docs/scratchpad.md).
@@ -664,36 +672,48 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         // Clear the editor synchronously so the textarea empties in the
         // same paint as the optimistic transcript bubble. Snapshot first
         // so a failed POST can restore the user's text + inline chips
-        // exactly as they were typed. Voice auto-send (override) never
-        // put text in the editor, so nothing to snapshot or clear there.
+        // exactly as they were typed.
         // Re-focus right after clearing so the user can type the next
         // message without clicking back into the textarea — Tiptap's
         // `clearContent` blurs the contenteditable in some cases.
-        const snapshot = override ? null : editor?.snapshot() ?? null;
-        if (!override && editor) {
+        // A spoken message goes by itself, so it never takes the keyboard from
+        // another field, or raises a phone's.
+        const snapshot = editor?.snapshot() ?? null;
+        const typingHere = !opts?.viaVoice || !!editor?.isFocused();
+        if (editor) {
           editor.clear();
-          editor.focus();
+          cameBack.current = false;
+          if (typingHere) editor.focus();
           setHasContent(false);
         }
+        clearVoiceError();
+        // The box stays open while a message goes, so what's been typed since is
+        // kept, after what's put back. By then it may be another chat's, or gone.
+        const putBack = () => {
+          if (!snapshot || !editor) return;
+          if (boxRef.current !== boxKey) {
+            if (boxKey) changeChatDraft(boxKey, homeScope, personalDrafts, (doc) => appendDraft(snapshot.doc, doc));
+            return;
+          }
+          const since = editor.snapshot();
+          editor.restore(since ? { doc: appendDraft(snapshot.doc, since.doc) } : snapshot);
+          cameBack.current = true;
+          setHasContent(true);
+        };
 
         // Repeat: picked from the send button's menu, or set from the + menu.
         // It becomes a schedule that sends this message into this chat.
         const repeat = queueAvailable && sessionId ? opts?.repeat ?? (opts?.sendAt ? undefined : armedRepeat ?? undefined) : undefined;
         if (repeat) {
-          const restore = () => {
-            if (!snapshot) return;
-            editor?.restore(snapshot);
-            setHasContent(true);
-          };
           if (out.attachments.length > 0) {
-            restore();
+            putBack();
             toast.error("A repeating message can't carry files yet", { description: 'Send the files once, then repeat the words.' });
             return;
           }
           // Each repeat goes out with nobody pressing Send, so none of them
           // could share the scratchpad as the person saw it (docs/scratchpad.md).
           if (text.includes('[[scratchpad]]')) {
-            restore();
+            putBack();
             toast.error("A repeating message can't share the scratchpad", { description: 'Send it once, or take out @scratchpad to repeat it.' });
             return;
           }
@@ -709,14 +729,14 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                 label: 'Undo',
                 onClick: () => deleteTrigger.mutate(trigger.id, {
                   onSuccess: () => {
-                    restore();
+                    putBack();
                     if (wasArmedRepeat) setArmedChoice({ kind: 'repeat', repeat });
                   },
                 }),
               },
             });
           } catch (error) {
-            restore();
+            putBack();
             toast.error("Couldn't set that to repeat", { description: apiErrorText(error) });
           } finally {
             setSending(false);
@@ -766,10 +786,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             }
           } catch {
             // The hook said why. Put the message back to try again.
-            if (snapshot) {
-              editor?.restore(snapshot);
-              setHasContent(true);
-            }
+            putBack();
           } finally {
             setSending(false);
           }
@@ -791,19 +808,17 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           }
         } catch (err) {
           // Round-trip failed (network, 500, a refused send, etc.). Put
-          // the user's content back so they can correct and retry —
-          // the optimistic bubble is rolled back by the send mutation's
-          // onError; the snapshot restore handles the editor side.
-          if (snapshot) {
-            editor?.restore(snapshot);
-            setHasContent(true);
-          }
+          // the user's content back so they can correct and retry. In a
+          // chat its bubble stays too, with a Retry, so once they're typing
+          // or speaking the next message there, that one is left alone.
+          const writing = boxRef.current === boxKey && editor && (!editor.isEmpty() || editor.dictation.active());
+          if (!sessionId || !writing) putBack();
           throw err;
         } finally {
           setSending(false);
         }
       },
-      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, harness, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, switchingProvider, onSend, clearVoiceError, sessionId, boxKey, homeScope, personalDrafts, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, harness, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -851,31 +866,64 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // What connected apps attached to the next message, one group per app.
     const contextGroups = useConnectedContextGroups(sessionId || null);
 
-    // Voice transcript → composer. Auto-send dispatches a synthesized
-    // payload (text only, no attachments). Manual mode inserts the text
-    // at the editor's current cursor position so existing typed prefix
-    // and any inline chips stay where they were. The transcript arrives
-    // whole (the hook holds browser speech until recognition ends), and a
-    // canceled one never arrives.
-    const lastTranscriptRef = useRef('');
+    // Voice → the draft. The words show at the caret's place while they're
+    // spoken, drawn beside the draft rather than in it, so typing goes on
+    // around them. The finished text goes in there once. Then the box is
+    // sent as it stands when auto-send is on or Enter asked for it, but
+    // never when the recording ended without the person. A canceled one
+    // never arrives. With a file still on its way up, it goes once that's
+    // there, unless the person takes the box back. A file that fails, before
+    // or after the words are in, leaves the sending to them. So does a message
+    // that came back.
+    const voiceActive = voice.isRecording || voice.isTranscribing;
+    const sendWhenSpoken = useRef<'auto' | 'now' | null>(null);
+    const [sendWhenUploaded, setSendWhenUploaded] = useState<'auto' | 'now' | null>(null);
+    const failedUploads = useRef(0);
+    const { transcript, transcriptComplete, clearTranscript, cancelRecording, failed } = voice;
+    useLayoutEffect(() => {
+      if (!voice.isRecording) return;
+      sendWhenSpoken.current = null;
+      setSendWhenUploaded(null);
+      if (editorRef.current?.isEmpty()) cameBack.current = false;
+      failedUploads.current = editorRef.current?.failedUploads() ?? 0;
+      editorRef.current?.dictation.start();
+    }, [voice.isRecording]);
+    // With no words to show yet, their place says they're coming.
+    const placeText = voice.liveText || (voice.isTranscribing ? 'Transcribing…' : '');
+    useLayoutEffect(() => { if (voiceActive || failed) editorRef.current?.dictation.show(voiceActive ? placeText : ''); }, [voiceActive, failed, placeText]);
+    useLayoutEffect(() => {
+      if (!transcript || voiceActive) return;
+      clearTranscript();
+      const editor = editorRef.current;
+      if (!editor?.dictation.finish(transcript)) return;
+      setHasContent(true);
+      const mode = sendWhenSpoken.current ?? (autoSend ? 'auto' : null);
+      if (!transcriptComplete || !mode || cameBack.current || editor.failedUploads() !== failedUploads.current) return;
+      if (editor.hasPendingUploads()) setSendWhenUploaded(mode);
+      else void handleSend({ viaVoice: true, mode });
+    }, [transcript, transcriptComplete, clearTranscript, voiceActive, autoSend, handleSend]);
     useEffect(() => {
-      if (!voice.transcript || voice.isRecording || voice.isTranscribing) return;
-      if (voice.transcript === lastTranscriptRef.current) return;
+      const editor = editorRef.current;
+      if (!sendWhenUploaded || hasPendingUploads || !editor || editor.hasPendingUploads()) return;
+      setSendWhenUploaded(null);
+      if (!cameBack.current && editor.failedUploads() === failedUploads.current) void handleSend({ viaVoice: true, mode: sendWhenUploaded });
+    }, [sendWhenUploaded, hasPendingUploads, handleSend]);
+    useEffect(() => () => setSendWhenUploaded(null), [sessionId]);
+    /** The person is in the box: it's read, and it's theirs to send. */
+    const engage = () => { readOnEngage(); setSendWhenUploaded(null); };
+    // Canceled, or nothing was heard. After a failure its place is kept for the next try.
+    useLayoutEffect(() => { if (!voiceActive && !failed && !transcript) editorRef.current?.dictation.cancel(); }, [voiceActive, failed, transcript]);
 
-      lastTranscriptRef.current = voice.transcript;
-      if (autoSend) {
-        handleSend({ text: voice.transcript, attachments: [] }, { viaVoice: true });
-        voice.clearTranscript();
-      } else {
-        const editor = editorRef.current;
-        if (editor) {
-          const prefix = editor.textLength() > 0 ? ' ' : '';
-          editor.insertTextAtCursor(`${prefix}${voice.transcript}`);
-          editor.focus();
-        }
-        voice.clearTranscript();
+    /** Enter ends a recording and sends once its words are in. */
+    const handleSubmitKey = (key: SubmitKey) => {
+      if (voiceActive) {
+        sendWhenSpoken.current = key === 'mod-enter' ? 'now' : 'auto';
+        cameBack.current = false; // They've seen it, and said to send it.
+        if (voice.isRecording) voice.stopRecording();
+        return;
       }
-    }, [voice, autoSend, handleSend]);
+      void handleSend({ mode: key === 'mod-enter' ? 'now' : 'auto' });
+    };
 
     const handleEditorBackspaceOnEmpty = useCallback(() => {
       // No-op for execution composer — the coordinator may use this
@@ -905,10 +953,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     }, [onStop, stopping]);
 
     const canSend = hasContent && !sending && !disabled && !switchingProvider && !hasPendingUploads;
-    const showVoiceButton = voice.isSupported;
-    // From the mic until the words arrive (or fail, or are canceled): the
-    // editor steps aside for the waveform, then the Transcribing label.
-    const voiceActive = voice.isRecording || voice.isTranscribing;
+    // While recording it's how to stop, whatever has become of the provider since.
+    const showVoiceButton = voice.isSupported || voiceActive;
     // Send/Stop button slot:
     //   has text   → Send (even mid-turn; the harness queues internally)
     //   no text + running → Stop
@@ -924,11 +970,11 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     };
 
     // Status line below the composer — voice / error / disabled / helper.
-    // Transcribing shows inside the composer, where it can be read.
+    // Transcribing shows inside the composer, where the words will be.
     // Voice unavailability moves to a quiet muted mic button in the toolbar so
     // it never takes permanent lines below every chat box.
     const statusLine = voice.isRecording
-      ? 'Recording, tap stop when you’re done'
+      ? voice.isStarting ? 'Starting the microphone…' : voice.nearLimit ? 'Recording, and it ends by itself in less than a minute' : voice.wordsLater ?? 'Recording, tap stop when you’re done'
       : voice.isTranscribing
         ? null
         : voice.error
@@ -1072,11 +1118,17 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                 </IconButton>
               </div>
             )}
-            {/* Top: rich editor, or the voice row while a recording is under
-              way: the live waveform, then Transcribing… from Stop until the
-              words arrive. The editor stays mounted underneath (hidden), so
-              typed text, inline chips, the cursor and uploads in flight are
-              all where they were when the transcript goes in. Native
+            {failed && (
+              // What was said is kept until it's transcribed or let go.
+              <div data-slot="composer-band" data-voice-failed role="alert" className="flex items-center gap-2">
+                <MicOff size={13} aria-hidden className="shrink-0" />
+                <span className="min-w-0 flex-1">Your recording is kept, but it isn’t text yet. {failed}</span>
+                <Button type="button" size="xs" variant="secondary" onClick={voice.retryRecording}>Try again</Button>
+                <Button type="button" size="xs" variant="ghost" onClick={cancelRecording}>Discard</Button>
+              </div>
+            )}
+            {/* Top: rich editor. It stays while someone speaks, with their
+              words at the caret's place, so they can go on typing. Native
               contenteditable auto-grows; max-height + overflow keep tall
               pastes scrollable.
 
@@ -1091,48 +1143,16 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               className="relative"
               onFocus={() => setEditorFocused(true)}
               onBlur={() => setEditorFocused(false)}
-              onPointerDown={readOnEngage}
-              onInput={readOnEngage}
-              onPaste={readOnEngage}
+              onPointerDown={engage}
+              onInput={engage}
+              onPaste={engage}
             >
-              {/* Both voice rows are the editor's one-line height, so the
-                composer keeps its size from the mic to the transcript. */}
-              {voice.isRecording && (
-                <div className="flex min-h-10 items-center px-3 pt-2.5 pb-1">
-                  {voice.stream ? (
-                    <LiveWaveform
-                      active={voice.isRecording}
-                      height={24}
-                      barWidth={2}
-                      barGap={1}
-                      barRadius={1}
-                      sensitivity={1.2}
-                      mode="static"
-                      fadeEdges
-                      className="text-destructive flex-1"
-                      stream={voice.stream}
-                    />
-                  ) : (
-                    // Browser speech has no audio of its own to draw.
-                    <span role="status" className="text-[13px] text-muted-foreground">Listening…</span>
-                  )}
-                </div>
-              )}
-              {voice.isTranscribing && (
-                <div
-                  role="status"
-                  data-voice-transcribing
-                  className="flex min-h-10 items-center gap-2 px-3 pt-2.5 pb-1 text-[13px] text-foreground"
-                >
-                  <Loader2 size={14} className="flex-shrink-0 animate-spin text-muted-foreground" aria-hidden />
-                  <span>Transcribing…</span>
-                </div>
-              )}
-              <div className={cn(voiceActive && 'hidden')}>
                 <ChatInputEditor
                   sourceChatId={sessionId ?? undefined}
                   ref={editorRef}
-                  placeholder={armedRepeat
+                  placeholder={voiceActive
+                    ? voice.live === null ? 'Your words appear here' : voice.live ? 'Your words appear here as you speak' : 'Your words appear here when you stop'
+                    : armedRepeat
                     ? `Write the message to send ${describeRepeat(armedRepeat).toLowerCase()}`
                     : armedAt
                     ? `Write the message to send ${whenSentence(armedAt)}`
@@ -1155,7 +1175,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   disabled={disabled}
                   onContentChange={setHasContent}
                   onPendingUploadsChange={setHasPendingUploads}
-                  onSubmit={(key: SubmitKey) => handleSend(undefined, { mode: key === 'mod-enter' ? 'now' : 'auto' })}
+                  onSubmit={handleSubmitKey}
                   onBackspaceOnEmpty={handleEditorBackspaceOnEmpty}
                   onHotkeyTargetChange={setHotkeyTarget}
                   slashCommands={slashCommands}
@@ -1170,10 +1190,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   mentionScratchpad={inWorkstream}
                   prs={prMentions}
                   issues={issueMentions}
-                  draftKey={draftKey ?? (sessionId ? `exec:${sessionId}` : undefined)}
+                  draftKey={boxKey}
                   history={messageHistory}
                 />
-              </div>
               {/* Floating focus hint — only when the editor is the empty
                 "placeholder" state, mirroring the placeholder's tone. */}
               {showFocusHint && (
@@ -1189,7 +1208,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             {/* Bottom toolbar. Two layouts behind the same flex row so
               vertical height stays steady:
                 · idle  : [+][mode]  ………  [model][effort][context][mic][send]
-                · voice : [auto-send labeled toggle]  …  [Cancel][stop]
+                · voice : [waveform, then a spinner]  [auto-send labeled toggle][Cancel][stop]
               The voice layout holds from the mic until the transcript
               arrives, fails or is canceled, so Cancel never moves: after
               Stop its neighbor just goes quiet. While recording the
@@ -1199,11 +1218,38 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               Stop will do. */}
             <ComposerControls rowRef={controlsRow} touch={touchFirst}>{modeIconOnly => <>
               {voiceActive ? (
-                // Push everything to the right so the recording cluster
-                // (Auto-send + X + stop) reads as one unit. Auto-send sits
-                // immediately next to the cancel/stop pair so it's
-                // obviously part of the recording controls.
-                <div className="flex-1" />
+                // What the microphone is doing, then the recording cluster
+                // (Auto-send + X + stop) as one unit on the right. A phone
+                // has room for the picture but not its label.
+                <div className="@container flex min-w-0 flex-1 items-center px-1.5 text-[13px]">
+                  {voice.isTranscribing ? (
+                    <span role="status" data-voice-transcribing className="flex items-center gap-2 text-foreground">
+                      <Loader2 size={14} className="flex-shrink-0 animate-spin text-muted-foreground" aria-hidden />
+                      <span className="sr-only">Transcribing…</span>
+                      {voice.liveText && <span aria-hidden className="hidden @min-[100px]:inline">Finishing…</span>}
+                    </span>
+                  ) : voice.stream ? (
+                    <LiveWaveform
+                      active
+                      height={24}
+                      barWidth={2}
+                      barGap={1}
+                      barRadius={1}
+                      sensitivity={1.2}
+                      mode="static"
+                      fadeEdges
+                      className="min-w-0 flex-1 text-destructive"
+                      stream={voice.stream}
+                    />
+                  ) : (
+                    // Browser speech has no audio of its own to draw.
+                    <span role="status" className="flex items-center gap-2 text-muted-foreground">
+                      <Mic size={14} className="flex-shrink-0 animate-pulse text-destructive" aria-hidden />
+                      <span className="sr-only">{voice.isStarting ? 'Starting the microphone…' : 'Listening…'}</span>
+                      <span aria-hidden className="hidden @min-[100px]:inline">{voice.isStarting ? 'Starting…' : 'Listening…'}</span>
+                    </span>
+                  )}
+                </div>
               ) : (
                 <>
                   {/* ─── Left: add · mode ─────────────────── */}
@@ -1295,7 +1341,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   <IconButton
                     type="button"
                     onClick={voice.toggleRecording}
-                    disabled={voice.isTranscribing || disabled}
+                    onPointerEnter={voice.prepare}
+                    // A kept recording is tried again or discarded before the next.
+                    disabled={voice.isTranscribing || !!failed || disabled}
                     label={voice.isRecording ? 'Stop recording' : voice.isTranscribing ? 'Recording stopped' : 'Voice input'}
                     tooltip={voice.isRecording
                       ? 'Stop recording (transcribe)'
@@ -1362,9 +1410,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     takesMessagesMidTurn={takesMessagesMidTurn}
                     limit={limited ? chatLimit : null}
                     waitUntil={limitWaitUntil}
-                    onSend={(mode) => handleSend(undefined, { mode })}
+                    onSend={(mode) => handleSend({ mode })}
                     onSendLater={queueAvailable ? (choice) => (canSend
-                      ? handleSend(undefined, choice.kind === 'once' ? { sendAt: choice.at.toISOString() } : { repeat: choice.repeat })
+                      ? handleSend(choice.kind === 'once' ? { sendAt: choice.at.toISOString() } : { repeat: choice.repeat })
                       : armSendLater(choice)) : undefined}
                     history={sentHistory}
                   />

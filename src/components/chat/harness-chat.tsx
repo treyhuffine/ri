@@ -328,7 +328,7 @@ function NewAgentConversation({ scope, intro, placeholder, clearBox }: { scope: 
       size="sm"
       className="mx-4 mb-2 self-start"
     >Retry agent availability</Button>}
-    <ExecutionComposer ref={composer} sessionId="" draftKey={`main:new:${scope}`} permissionMode={DEFAULT_PERMISSION_MODE} model={null} effort={null} harness={null}
+    <ExecutionComposer ref={composer} sessionId="" draftKey={`main-new:${scope}`} permissionMode={DEFAULT_PERMISSION_MODE} model={null} effort={null} harness={null}
       placeholder={placeholder} helperText="Starts with the team's default model and permissions." disabled={send.isPending || !choice?.available}
       disabledReason={availability.isPending ? 'Checking agent availability…' : availability.error ? 'Agent availability could not be checked.' : choice?.unavailableReason ?? undefined}
       onSend={(content, opts) => send.mutateAsync({ content, attachments: opts?.attachments }).then(() => {})} />

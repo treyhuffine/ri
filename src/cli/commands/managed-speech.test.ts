@@ -38,7 +38,11 @@ it('routes managed CLI commands through the backend rather than a second helper 
   const voice = new Command('voice'); registerManagedSpeechCommand(voice);
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   await voice.parseAsync(['node', 'voice', 'managed', 'install']);
-  expect(JSON.parse(posted!)).toEqual({ action: 'install' });
+  expect(JSON.parse(posted!)).toEqual({ action: 'install', model: 'local/parakeet-tdt-0.6b-v3' });
+  await voice.parseAsync(['node', 'voice', 'managed', 'install', 'english']);
+  expect(JSON.parse(posted!)).toEqual({ action: 'install', model: 'local/parakeet-unified-en-0.6b' });
+  await voice.parseAsync(['node', 'voice', 'managed', 'remove']);
+  expect(JSON.parse(posted!)).toEqual({ action: 'uninstall' });
   expect(log).toHaveBeenCalledWith(expect.stringContaining('installed'));
 });
 it('exposes explicit cloud opt-in and an independent local-only action', async () => {

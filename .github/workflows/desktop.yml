@@ -31,9 +31,6 @@ jobs:
         # Native builds, never cross-compiled native dependencies. Labels are
         # explicit so a change to a *-latest alias cannot silently change CPU.
         # https://docs.github.com/en/actions/reference/runners/github-hosted-runners
-        # `speech` is whether the package includes the optional local speech
-        # helper, and `no_speech` says why not where it doesn't. Ri offers the
-        # other providers there (docs/desktop.md).
         # `timeout` is each job's budget in minutes, and each platform has four
         # jobs (desktop-target.yml). On Intel, the slowest, the tests take about
         # 80 minutes, the build 30 and each half of the packaged-app steps 45
@@ -48,7 +45,6 @@ jobs:
             platform: darwin
             arch: arm64
             package: release/desktop/mac-arm64/Ri.app
-            speech: true
             timeout: 150
             smoke_minutes: 40
             smokes_minutes: 60
@@ -56,8 +52,6 @@ jobs:
             platform: darwin
             arch: x64
             package: release/desktop/mac/Ri.app
-            speech: false
-            no_speech: The speech helper's engine (onnxruntime) has no build for Intel Macs.
             timeout: 150
             smoke_minutes: 40
             smokes_minutes: 60
@@ -65,8 +59,6 @@ jobs:
             platform: linux
             arch: x64
             package: release/desktop/linux-unpacked
-            speech: false
-            no_speech: The speech helper bundles PyAV's X11 and DRM libraries here, and their sources aren't recorded yet.
             timeout: 90
             smoke_minutes: 15
             smokes_minutes: 30
@@ -74,8 +66,6 @@ jobs:
             platform: linux
             arch: arm64
             package: release/desktop/linux-arm64-unpacked
-            speech: false
-            no_speech: The speech helper bundles PyAV's X11 and DRM libraries here, and their sources aren't recorded yet.
             timeout: 90
             smoke_minutes: 15
             smokes_minutes: 30
@@ -87,8 +77,6 @@ jobs:
       platform: ${{ matrix.platform }}
       arch: ${{ matrix.arch }}
       package: ${{ matrix.package }}
-      speech: ${{ matrix.speech }}
-      no_speech: ${{ matrix.no_speech }}
       timeout: ${{ matrix.timeout }}
       smoke_minutes: ${{ matrix.smoke_minutes }}
       smokes_minutes: ${{ matrix.smokes_minutes }}
