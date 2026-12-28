@@ -20,7 +20,7 @@ You'll find all of this in the agent's **Setup** tab.
 | **Connectors** | Which of your connected accounts its chats may use. See [Connectors](/docs/concepts/connectors). |
 | **Apps** | Which of your [apps](/docs/concepts/apps) it may use. |
 | **Skills** | The [skills](/docs/concepts/skills) its chats can use. |
-| **Browser** | Whether its chats may read and act on web pages. |
+| **Browser** | Whether its chats may read and act on web pages, and whose sign-ins they use. |
 | **Git**, **Scripts and preview**, **Files to copy** | For a git repo: how chats branch, the commands that set up each chat's copy of the project and start its preview, and ignored files like `.env` to copy into each new copy. |
 
 A folder is optional. An agent for planning a trip doesn't need one, and Ri makes a folder for its files and tells you where.
@@ -49,13 +49,13 @@ Each agent has its own main chat, which coordinates that agent's work. Talk to i
 
 ## The agent browser
 
-Agents can read and act on web pages with the agent browser, a Chromium browser on your Home's computer. Turn it on in **Settings**, under **Browser**. Its sign-ins are kept for later, and apart from yours. To see it from any device, open [Browser](/docs/guides/browser).
+Agents can read and act on web pages with the agent browser, a Chromium browser on your Home's computer. Turn it on in **Settings**, under **Browser**. Sign in to a site once and all your agents are signed in, until you sign out. To see it from any device, open [Browser](/docs/guides/browser).
 
-When you ask an agent to work in an account, it can sign in as part of that work. It uses the saved session or credentials for that account that you've given it, including through a password vault it can access. It doesn't ask for separate login permission. If it lacks the credentials or needs verification only you can complete, a card in the chat opens the page for you. Sign in, hand it back, and the agent continues with the saved session. If you're already signed in there in your own Ri browser, the card offers to use your sign-in instead. You don't need to share your password. It can also test login forms, including with test accounts.
+When you ask an agent to work in an account, it can sign in as part of that work. It uses the saved session or credentials for that account that you've given it, including through a password vault it can access. It doesn't ask for separate login permission. If it lacks the credentials or needs verification only you can complete, a card in the chat opens the page for you. Sign in, hand it back, and the agent continues with the saved session. You don't need to share your password. It can also test login forms, including with test accounts.
 
 The agent can try CAPTCHAs and other verification steps through the page's normal controls. If it can't complete one or the site blocks the browser, it asks for your help.
 
-Your main chat can use the sites you've signed in to. An agent's chats and its main chat browse with a profile of their own instead, kept apart from your signed-in one. Turn the browser off for an agent with **Let this agent use the browser** in its Setup.
+Your agents work in one browser with you, each in its own tabs. If an agent needs a different account, turn on **Its own sign-ins** in its Setup, and it gets a separate browser. To keep an agent off the web, turn off **Let this agent use the browser** there.
 
 ## Archiving an agent
 

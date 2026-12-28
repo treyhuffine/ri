@@ -3,10 +3,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { getBrowserProfileDir } from '@/lib/config/paths';
-import { cookieKey, cookieValue, differs, markOf, readCookie, sharedCookie, signInsOf, siteKey, type JarCookie } from './model';
+import { cookieKey, cookieValue, differs, markOf, readCookie, sharedCookie, SIGNS_OUT, signInsOf, siteKey, type JarCookie } from './model';
 import { createReplica, newReplica, type Jar, type SignInRequest } from './replica';
 import { exchangeSignIns, signInStore, type SignInStore } from './store';
-import { signedInSite, siteOf } from './home';
 
 let root: string;
 let clock: number;
@@ -368,6 +367,11 @@ describe('what is shared', () => {
   });
 });
 
+it('knows an address that signs out from one that only has the letters', () => {
+  for (const url of ['/logout', '/wp-login.php?action=logout', '/users/sign_out', '/auth/log-out?next=/', '/doLogout', '/signOff']) expect([url, SIGNS_OUT.test(`https://northwind.example${url}`)]).toEqual([url, true]);
+  for (const url of ['/', '/blog-outage', '/catalog-offers', '/design-offer', '/login', '/sign-in']) expect([url, SIGNS_OUT.test(`https://northwind.example${url}`)]).toEqual([url, false]);
+});
+
 describe('the record on the Home', () => {
   it('is a private file that comes back as it was', async () => {
     const store = signInStore('kept');
@@ -381,12 +385,11 @@ describe('the record on the Home', () => {
     expect([saved.id, saved.rev, saved.entries.length]).toEqual([store.id, store.rev, 1]);
   });
 
-  it('knows a whole site from one of its addresses, and whether the person is signed in there', async () => {
-    const store = signInStore('agent');
-    const desk = browser(store);
-    desk.set(SID, cookie('guest', 'x', { domain: 'shop.example', httpOnly: false }), cookie('sid', 'x', { domain: 'www.alone.co.example' }));
-    await desk.sync();
-    expect([siteOf(store, 'app.northwind.example'), siteOf(store, 'www.shop.example'), siteOf(store, 'other.example:8443')]).toEqual(['northwind.example', 'shop.example', 'other.example']);
-    expect([signedInSite('app.northwind.example'), signedInSite('shop.example'), signedInSite('alone.co.example'), signedInSite('other.example')]).toEqual(['northwind.example', null, 'alone.co.example', null]);
+  it('still knows what the browser last agreed on when it was written with the ones it lent to', () => {
+    const file = path.join(getBrowserProfileDir('lent-before'), 'ri-sign-ins.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const agreed = { store: 'one', rev: 3, marks: {}, untold: {} };
+    fs.writeFileSync(file, JSON.stringify({ version: 1, id: 'one', rev: 3, lent: { 'ws-1': ['northwind.example'] }, replicas: { 'lent-before': agreed, 'ws-1': { ...agreed, rev: 1 } }, entries: [] }));
+    expect(signInStore('lent-before')).toMatchObject({ id: 'one', rev: 3, replica: agreed });
   });
 });

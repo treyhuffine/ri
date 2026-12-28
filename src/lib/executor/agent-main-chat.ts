@@ -94,7 +94,7 @@ export async function prepareAgentMainChatSpawn(args: AgentMainChatSpawnArgs): P
   if (hasScopes && !args.strictMcpIsolation) {
     warnings.push(`${INTEGRATION_LABELS.plural.toLowerCase()} are unavailable (this harness does not enforce strict MCP tool-filtering)`);
   }
-  // Same isolated per-workspace profile the agent's executions browse with.
+  // The same profile the agent's executions browse with.
   const browser = args.strictMcpIsolation && args.appBrowserEnabled && ws.browserEnabled
     ? browserMcpServer(args.port, { profile: agentBrowserProfile(ws.id), sessionId: args.chatSessionId })
     : null;

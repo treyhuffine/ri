@@ -26,7 +26,7 @@ import { AreaSlideout } from '@/components/dashboard/area-slideout';
 import { AreasSheet } from '@/components/dashboard/areas-sheet';
 import { SettingsModal } from '@/components/settings/settings-modal';
 import { closeSettings } from '@/components/settings/settings-store';
-import { ANYWHERE, showBrowser } from '@/components/browser/show-browser';
+import { ANYWHERE, OPEN_BROWSER, showBrowser } from '@/components/browser/show-browser';
 import { useOutsideLinks } from '@/components/browser/use-outside-links';
 import { HERE } from '@/hooks/use-native-browser';
 import { FeedbackDialog } from '@/components/feedback/feedback-trigger';
@@ -218,6 +218,11 @@ export function DashboardShell() {
     // Whatever was on screen last may have no tools to show it in.
     if (!settled && target !== 'home') setTimeout(() => { if (takeWorkbenchView(target)) openTool.current(true, 'browser'); }, 3_000);
   });
+  useEffect(() => {
+    const show = () => { closeSettings(); openTool.current(true, 'browser'); };
+    window.addEventListener(OPEN_BROWSER, show);
+    return () => window.removeEventListener(OPEN_BROWSER, show);
+  }, []);
   // The main chat asks for them in the browser. A phone has no tab to show it in, so its card opens it instead.
   useWorkbenchViewRequests(isHome && !team && (tier === 'desktop' || tier === 'tablet') ? 'home' : null, useCallback(({ view }) => {
     if (view !== 'browser') return;

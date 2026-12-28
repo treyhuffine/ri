@@ -51,7 +51,7 @@
   /* Real enough for the system's keyboard, and invisible over the picture. */
   .ri-browser-keys { position: absolute; width: 2px; height: 22px; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; font-size: 16px; outline: none; pointer-events: none; white-space: pre; }
 
-  .ri-browser-notice-space { display: flex; justify-content: center; container-type: inline-size; }
+  .ri-browser-notice-space { display: flex; justify-content: center; }
   .ri-browser-notice {
     display: flex; align-items: center; gap: 10px; max-width: 100%; min-height: 40px; padding: 5px 6px 5px 12px; border-radius: 999px;
     background: var(--popover); color: var(--t1); box-shadow: var(--shadow-pop); font-size: 13px; line-height: 1.35; pointer-events: auto;
@@ -59,11 +59,6 @@
   /* In a row of its own there's nothing to float over. */
   .ri-browser-notice-space--row .ri-browser-notice { background: none; box-shadow: none; }
   .ri-browser-notice__action { display: flex; flex-shrink: 0; align-items: center; gap: 2px; }
-  @container (max-width: 560px) {
-    .ri-browser-notice--roomy { flex-wrap: wrap; border-radius: 22px; padding: 10px 10px 8px 14px; }
-    .ri-browser-notice--roomy > :nth-child(2) { flex: 1; }
-    .ri-browser-notice--roomy > .ri-browser-notice__action { width: 100%; flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; row-gap: 4px; }
-  }
   .ri-browser-notice--nudge { animation: ri-browser-nudge 320ms ease-in-out; }
   @keyframes ri-browser-nudge { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
   @media (prefers-reduced-motion: reduce) { .ri-browser-notice--nudge { animation: none; outline: 2px solid var(--ring); } }

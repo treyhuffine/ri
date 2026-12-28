@@ -4,15 +4,16 @@ import os from 'node:os';
 import path from 'node:path';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 import { APP_ROOT_ENV } from '@/lib/config/paths';
+import { browserOf } from '@/lib/browser/profiles';
 import { forgetSession } from '@/lib/browser/runtime';
 import { closeBrowser } from '@/lib/browser/session';
 import { acknowledgeBrowserFrame, sendBrowserInput, streamBrowserView } from '@/lib/browser/viewer-service';
 import type { SoundPackets } from '@/lib/browser/sound';
 import type { BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewPoint, BrowserViewSize, BrowserViewState, BrowserViewTarget } from '@/lib/browser/viewer-contract';
 
-/** Done with these browsers. Closed after each test, or a file with thirty tests ends with thirty of them running. */
+/** Done with these profiles' browsers. Closed after each test, or a file with thirty tests ends with thirty of them running. */
 export async function closeBrowsers(profiles: Set<string>): Promise<void> {
-  const names = [...profiles];
+  const names = [...new Set([...profiles].map(browserOf))];
   profiles.clear();
   await Promise.all(names.map(async name => { await closeBrowser(name).catch(() => {}); forgetSession(name); }));
 }
