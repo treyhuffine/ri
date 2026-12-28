@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { writeRuntimeFixture } from './runtime-fixture';
 import { stageRelease } from './store';
-import { installedRuntime, stageRuntime } from './runtime';
+import { installedRuntime, stageRuntime, writeRuntimeLauncher } from './runtime';
 import { beginActivation, readActivation } from './activation';
 import { getRuntimeInstallDir } from './paths';
 
@@ -119,6 +119,19 @@ it('forwards a stop from the OS to the controller and exits with it', async () =
   expect(runs()).toEqual(['waiting', 'trapped']);
 });
 
+// A crash between the two would leave a launcher the OS can't run, and nothing
+// else brings the Home back.
+it('replaces the launcher with one that can already run', () => {
+  first(controller('only', 'exit 0'));
+  const launcher = path.join(install, 'launch');
+  fs.writeFileSync(launcher, '#!/bin/sh\n# Ri stable runtime launcher\n# From an earlier Ri.\n');
+  const chmod = vi.spyOn(fs, 'chmodSync').mockImplementation(() => { throw new Error('The computer lost power'); });
+  try { expect(() => writeRuntimeLauncher()).toThrow('lost power'); }
+  finally { chmod.mockRestore(); }
+  expect(fs.readFileSync(launcher, 'utf8')).not.toContain('From an earlier Ri');
+  expect(fs.statSync(launcher).mode & 0o777).toBe(0o700);
+});
+
 it('runs the CLI of the release the Home points at', async () => {
   const cli = controller('cli', 'exit 0');
   first(cli);
@@ -138,6 +151,18 @@ it('on a Mac, starts every release from the same place', async () => {
     'old dist/service/main.cjs', `at ${path.join(install, 'Ri')}`, 'next dist/service/main.cjs', `at ${path.join(install, 'Ri')}`,
   ]);
   expect(fs.readdirSync(install)).not.toContain('Ri.new');
+  // A file of its own. A hard link to a release's Node would have that
+  // release's name too, and macOS may go by either.
+  expect(fs.statSync(path.join(install, 'Ri')).nlink).toBe(1);
+});
+
+it('on a Mac, copies its Node again when the copy there cannot run', async () => {
+  const id = controller('only', `echo "at $0" >> "$RI_TEST_LOG"; exit 0`);
+  first(id);
+  fs.copyFileSync(path.join(root, 'installed/releases', id, 'node/bin/node'), path.join(install, 'Ri'));
+  fs.chmodSync(path.join(install, 'Ri'), 0o600);
+  expect(await launch(system('Darwin')).exit).toBe(0);
+  expect(fs.readFileSync(log, 'utf8')).toContain(`at ${path.join(install, 'Ri')}\n`);
 });
 
 it('on a Mac, still starts the release when its Node cannot be copied', async () => {

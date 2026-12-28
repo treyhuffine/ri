@@ -2,13 +2,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-/** Publish a complete private file and sync its containing directory. */
-export function atomicWriteFile(file: string, contents: string | Buffer): void {
+/** Publish a complete file, private unless `mode` says otherwise, and sync its
+ * containing directory. It has its mode before it's published, so a program
+ * can always be run from the moment it's there. */
+export function atomicWriteFile(file: string, contents: string | Buffer, mode = 0o600): void {
   fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const temporary = `${file}.${randomUUID()}.tmp`;
   let fd: number | undefined;
   try {
-    fd = fs.openSync(temporary, 'wx', 0o600);
+    fd = fs.openSync(temporary, 'wx', mode);
     fs.writeFileSync(fd, contents);
     fs.fsyncSync(fd);
     fs.closeSync(fd);

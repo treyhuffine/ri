@@ -33,7 +33,8 @@ export function installedRuntime(install = getRuntimeInstallDir()) {
  * `Ri` beside it (section 6.5). macOS remembers what the person let a program
  * open by where that program is, and counts everything it starts as that
  * program. A release's folder is new with every update, so without this macOS
- * asked again after each one. */
+ * asked again after each one. It has to be a copy, never a link: releases share
+ * one Node file through hard links, and macOS may go by any of its names. */
 export function runtimeLauncherScript(install: string, base: string) {
   return `${LAUNCHER_HEADER}# Format 2. Written by src/lib/service/runtime.ts.
 home=${shellQuote(install)}
@@ -57,7 +58,7 @@ enter() {
   PATH="$runtime/node/bin:$launcher_path"; export PATH
   cd "$runtime/server"
 }
-copied() { cmp -s "$runtime/node/bin/node" "$home/Ri"; }
+copied() { [ -x "$home/Ri" ] && cmp -s "$runtime/node/bin/node" "$home/Ri"; }
 copy() { { cp -c "$node" "$home/Ri.new" || cp "$node" "$home/Ri.new"; } && mv -f "$home/Ri.new" "$home/Ri"; }
 program() {
   node="$runtime/node/bin/node"
@@ -129,7 +130,7 @@ export function writeRuntimeLauncher(install = getRuntimeInstallDir(), base = ge
   const launcher = path.join(/* turbopackIgnore: true */ install, 'launch');
   if (fs.existsSync(/* turbopackIgnore: true */ launcher) && !fs.readFileSync(/* turbopackIgnore: true */ launcher, 'utf8').startsWith(LAUNCHER_HEADER)) throw new Error('The launcher path belongs to another program');
   const script = runtimeLauncherScript(install, base);
-  if (!fs.existsSync(/* turbopackIgnore: true */ launcher) || fs.readFileSync(/* turbopackIgnore: true */ launcher, 'utf8') !== script) atomicWriteFile(launcher, script);
+  if (!fs.existsSync(/* turbopackIgnore: true */ launcher) || fs.readFileSync(/* turbopackIgnore: true */ launcher, 'utf8') !== script) atomicWriteFile(launcher, script, 0o700);
   fs.chmodSync(/* turbopackIgnore: true */ launcher, 0o700);
   return launcher;
 }
@@ -193,7 +194,7 @@ export function installCommandLauncher(base = getRuntimeBaseDir()) {
     if (!own) return { file, installed: false as const, reason: `${file} already exists and isn't Ri's launcher. It was left unchanged.` };
   }
   fs.mkdirSync(/* turbopackIgnore: true */ path.dirname(file), { recursive: true, mode: 0o755 });
-  atomicWriteFile(file, commandLauncherScript(base));
+  atomicWriteFile(file, commandLauncherScript(base), 0o755);
   fs.chmodSync(/* turbopackIgnore: true */ file, 0o755);
   return { file, installed: true as const };
 }
