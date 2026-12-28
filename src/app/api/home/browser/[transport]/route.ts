@@ -7,10 +7,9 @@ import { registerActionTool } from '@/lib/actions/mcp-registration';
  * runs the same gated `runAction` as the full home MCP route, so nothing
  * new bypasses the action layer.
  *
- * An optional `?profile=<name>` locks every call to a fixed browsing identity:
- * the execution cannot switch to a different logged-in profile (e.g. the user's
- * default one). This is how a workspace confines its executions to an isolated
- * browsing profile. Built per-request so the forced profile can vary per call.
+ * An optional `?profile=<name>` locks every call to one profile, so an agent's
+ * chats keep to their own tabs, and to its own browser when the person gave it
+ * its own sign-ins. Built per-request so the forced profile can vary per call.
  *
  * Bearer auth is enforced globally by the proxy (this path is not public). The
  * session's signed credential names the calling chat, so the audit trail says

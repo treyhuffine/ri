@@ -130,7 +130,7 @@ The one honest caveat, stated so it is a knowing choice. The risk login scope do
 - The risk exists only where a login exists. On a site the profile is not signed into, a script can do nothing the page's own scripts couldn't.
 - The gate was never a wall. On the home, `ri agent browser_act` from an agent's shell runs as a trusted local caller, so any agent with a shell could already evaluate anywhere. The gate only blocked well-behaved agents.
 - It is the integration rule again: connecting an account is the user saying act there.
-- Each agent browses its own profile (`ws-<workspaceId>`), so login scope is already per agent.
+- Each agent browses its own profile (`ws-<workspaceId>`). Since December 2026 that's its own tabs in the person's browser, unless they give it sign-ins of its own, so login scope is what the person signs in to here (docs/shared-home-browser.md, "One browser for everyone").
 
 What evaluate adds is held by guards that block nothing a legitimate script needs (`src/lib/browser/evaluate.ts`):
 

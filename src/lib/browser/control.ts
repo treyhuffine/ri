@@ -71,8 +71,7 @@ export interface BrowserControl {
   waiting: boolean;
 }
 
-/** `lent`: they let the agent use their own sign-in instead of going to the page. */
-export type HandBack = 'done' | 'idle' | 'lent';
+export type HandBack = 'done' | 'idle';
 type HandBackListener = (chat: string, how: HandBack, request: BrowserRequest | null) => void;
 
 export interface AgentTurn {
@@ -390,14 +389,6 @@ export function handBackBrowser(name: string, requestId: string | null): void {
   // They said they're finished, so whoever was using it doesn't wait to see if they are.
   slot.lastInputAt = 0;
   release(slot, 'done', { request });
-}
-
-/** What the agent asked for is done, and nobody had to come to the page for it. */
-export function answerBrowserRequest(name: string, request: BrowserRequest): void {
-  const slot = slotFor(resolveProfile(name));
-  // Asked again, since a restart forgets what was open.
-  putRequest(slot, request);
-  release(slot, 'lent', { request });
 }
 
 /** An agent needs the person here. The newest is shown, and the ones before it come back once it's done. */

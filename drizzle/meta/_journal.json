@@ -421,6 +421,13 @@
       "when": 1798329392635,
       "tag": "0059_level-before-goal",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1798481789793,
+      "tag": "0060_agent-own-sign-ins",
+      "breakpoints": true
     }
   ]
 }

@@ -60,7 +60,7 @@ export function BrowserTabs({ state, run, onNewTab, children }: {
   );
 }
 
-/** Whose browser this is. Each agent signs in to its own, apart from yours. */
+/** Whose tabs these are. An agent has its own, beside yours. */
 export function BrowserSwitcher({ name, profile, browsers, onPick }: { name: string; profile: string | null; browsers: BrowserChoice[]; onPick: (profile: string) => void }) {
   if (browsers.length < 2) return null;
   return (

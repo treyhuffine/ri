@@ -64,6 +64,8 @@ export interface BrowserViewState {
   profile: string;
   /** "Your browser", or the agent's name. */
   name: string;
+  /** Signing in here signs in all their agents. */
+  sharesSignIns: boolean;
   tabs: BrowserViewTab[];
   activeTabId: string | null;
   canGoBack: boolean;
@@ -78,8 +80,6 @@ export interface BrowserViewState {
   /** Something here can be heard, or could be if it weren't muted. */
   playing: boolean;
   control: BrowserControl;
-  /** This agent uses the person's own sign-in on the page in front. */
-  lent: boolean;
 }
 
 export interface BrowserViewFrame {
@@ -179,7 +179,7 @@ export const browserViewCommandSchema = z.discriminatedUnion('kind', [
   /** `request`: what the agent had asked for when they pressed it, if anything. */
   z.object({ kind: z.literal('hand-back'), request: id.nullable() }).strict(),
   z.object({ kind: z.literal('dismiss-request'), request: id }).strict(),
-  z.object({ kind: z.enum(['take-over', 'take-back-sign-in', 'clear-history', 'clear-downloads']) }).strict(),
+  z.object({ kind: z.enum(['take-over', 'clear-history', 'clear-downloads']) }).strict(),
 ]);
 export type BrowserViewCommand = z.infer<typeof browserViewCommandSchema>;
 
@@ -219,5 +219,3 @@ export const browserViewHistorySchema = browserViewTargetSchema.extend({
   limit: z.number().int().min(1).max(200).optional(),
 }).strict();
 export const browserViewRequestSchema = z.object({ eventId: id }).strict();
-/** `site`: the one they were shown. It never lends more than that. */
-export const browserViewLendSchema = browserViewRequestSchema.extend({ site: z.string().min(1).max(253) }).strict();

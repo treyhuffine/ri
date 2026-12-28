@@ -18,7 +18,8 @@
  *     transcript or the audit, so agent-written code can't send it elsewhere.
  *
  * The guard stays on from just before the script until the act settles, which
- * covers the requests the script awaits and the ones it fires and forgets.
+ * covers the requests the script awaits and the ones it fires and forgets. It
+ * watches this tab and any it opens, since others share the browser.
  */
 
 import type { BrowserContext, CDPSession, Page, Route, Request } from 'playwright-core';
@@ -123,7 +124,8 @@ export class EvaluateGuard {
   private readonly notFilled = new Set<string>();
   private readonly refused: string[] = [];
   private cdp: CDPSession | null = null;
-  private armed = false;
+  private readonly guarded = new Set<Page>();
+  private readonly onPopup = (popup: Page) => { void this.guard(popup).then(() => this.refusePopup(popup)).catch(() => {}); };
 
   private readonly handler = async (route: Route, request: Request) => {
     try {
@@ -141,9 +143,22 @@ export class EvaluateGuard {
     readonly origin: string | null,
   ) {}
 
+  private async guard(page: Page): Promise<void> {
+    this.guarded.add(page);
+    page.on('popup', this.onPopup);
+    await page.route('**/*', this.handler);
+  }
+
+  /** A new tab's first request leaves before the guard is on it, so a page from a private address is closed unread. */
+  private async refusePopup(popup: Page): Promise<void> {
+    const url = popup.url();
+    if (!url || url === 'about:blank' || isRequestAllowed(url)) return;
+    this.refused.push(reportUrl(url));
+    await popup.close();
+  }
+
   async arm(): Promise<void> {
-    await this.context.route('**/*', this.handler);
-    this.armed = true;
+    await this.guard(this.page);
     // A service worker would answer the tab's requests itself and its own fetch
     // isn't routed, so the guard would never see them. Bypass it for the window.
     try {
@@ -156,10 +171,12 @@ export class EvaluateGuard {
   }
 
   async disarm(): Promise<void> {
-    if (this.armed) {
-      this.armed = false;
-      await this.context.unroute('**/*', this.handler).catch(() => {});
-    }
+    const pages = [...this.guarded];
+    this.guarded.clear();
+    await Promise.all(pages.map(async (page) => {
+      page.off('popup', this.onPopup);
+      await page.unroute('**/*', this.handler).catch(() => {});
+    }));
     if (this.cdp) {
       const cdp = this.cdp;
       this.cdp = null;
