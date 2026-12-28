@@ -387,11 +387,12 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await new Promise(resolve => setTimeout(resolve, 1_000));
     expect(screen.state!.tabs.map(tab => tab.title)).toEqual(['Nag']);
     // An agent's step does count, and then it opens behind.
+    const from = screen.state!.activeTabId;
     await (await page('nag')).evaluate(() => { window.open('/still'); });
     await screen.until('the one nobody asked for', view => view.state!.tabs.some(tab => tab.title === 'Still'));
+    await screen.until('that it counted', view => view.state!.tabs.some(tab => tab.title === 'Touched'));
     await new Promise(resolve => setTimeout(resolve, 300));
-    expect(screen.tab?.title).toBe('Touched');
-    const from = screen.state!.activeTabId;
+    expect(screen.state!.activeTabId).toBe(from);
     // What the person picks from a dropdown does count.
     await chooseBrowserOption(screen.id, screen.key, (await openBrowserList(screen.id, screen.key, screen.at(100, 140)))!.id, 1);
     await screen.until('what they picked', view => view.tab?.title === 'Still' && view.state!.activeTabId !== from);
