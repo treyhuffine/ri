@@ -253,6 +253,8 @@ export function useSessionStream(sessionId: string | null): void {
       // Queue changes aren't replayed either, and nor are turn changes.
       queryClient.invalidateQueries({ queryKey: queueKey });
       invalidateTurnChanges(queryClient, sessionId);
+      // Nor is a goal's news.
+      void queryClient.invalidateQueries({ queryKey: ['session', sessionId], exact: true });
     };
 
     // The transcript read afresh, then acknowledged to the page stream once
@@ -279,6 +281,8 @@ export function useSessionStream(sessionId: string | null): void {
         void queryClient.invalidateQueries({ queryKey: ['session', sessionId], exact: true });
         invalidateRail();
       },
+      // Its goal or level changed (docs/goals.md).
+      session_changed: () => void queryClient.invalidateQueries({ queryKey: ['session', sessionId], exact: true }),
       chat_event: handleChatEvent,
       // The work finished and closed its checklist (sessions/plan-close.ts).
       plan_closed: () => void queryClient.invalidateQueries({ queryKey: planKey }),

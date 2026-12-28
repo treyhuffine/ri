@@ -30,11 +30,15 @@ To stop using a place, click **Remove** next to it. The backups already there st
 
 In a terminal, `ri backup places` lists what Ri can see, `ri backup add` followed by a folder adds one, and `ri backup remove` takes a place away.
 
-## Save your recovery key
+## Keep your backups private
 
-A backup includes what connects your Ri to the rest of your life: your Connectors, your paired devices and your teams. Ri locks those with a recovery key, so they stay safe even in a cloud folder. Everything else in a backup opens without the key.
+A backup is a full copy of your Home, sign-ins included. That's how a restore brings back your Connectors, your paired devices and your teams. It also means that anyone who can open a backup can read what's in it and use those accounts. Choose places only you can open.
 
-Copy the key from **Settings**, under **Backups**, or run `ri backup recovery-key`. Keep it somewhere other than this computer, like a password manager. Without it, a restore still brings back all your data, and you reconnect your Connectors and pair your devices again.
+The place you choose is what protects a backup:
+
+- **An external drive:** encrypt the drive. On a Mac, Control-click it in Finder and choose Encrypt. On Windows, use BitLocker.
+- **iCloud Drive, Dropbox or another cloud drive:** anyone signed in to your account can open your backups. Use a strong password with two-step sign-in, and don't share the folder.
+- **Cloud storage:** keep the bucket private. rclone can also encrypt your backups before they leave. See [Send backups to cloud storage](/docs/guides/cloud-backups).
 
 ## See that backups work
 
@@ -52,6 +56,8 @@ Each place keeps the newest 7 backups, and Ri removes older ones there. Change t
 
 A backup is smaller than your Home, because Ri compresses the database. Files you attached are copied as they are. **Settings** shows the size of each backup, so multiply that by how many you keep to see how much room each place needs.
 
+Ri makes each backup on the computer your Home is on before it sends it anywhere, so that computer needs room for one too. If there isn't enough, the backup fails and Ri says how much it needs. On most Macs that's a little more than the size of your last backup. On other disks, Ri needs room for a second copy of your Home while it works.
+
 Every backup is a full copy. A cloud folder uploads the whole thing each night, so a slow connection may still be uploading in the morning. That's fine, as long as it finishes before the next one.
 
 ## Restore from a backup
@@ -61,10 +67,16 @@ A restore puts a backup into an empty Home folder, checking every file as it goe
 1. On the computer you're restoring to, install Ri if it isn't there yet. See [Install Ri](/docs/getting-started/install). With the desktop app, turn on **Add `ri` to Terminal** in **Settings**, under **This computer**.
 2. If Ri is running there, stop it with `ri stop`. If an old Home is in the way, rename its folder to set it aside. [Your Home](/docs/concepts/home) says where the folder is.
 3. Get the backup onto this computer. It's a folder named for its date, like ri-20261208-033004, inside your Home's folder in the place your backups went.
-4. Restore it with your recovery key: `ri home import ~/Downloads/ri-20261208-033004 --recovery-key` followed by your key.
+4. Restore it: `ri home import ~/Downloads/ri-20261208-033004`.
 5. Run `ri home claim`, then `ri start`.
 
 If you restored onto a new computer, your phone and other devices need its address. Pair them again, or run `ri connect --address` with the new address on each one.
+
+### If an older backup's sign-ins are locked
+
+For a while, Ri locked the sign-ins inside each backup with a recovery key. If you restore one of those, Ri says they were left out. Everything else is restored, and you can reconnect your Connectors, pair your devices and join your teams again.
+
+To bring the sign-ins back too, you need the key. If the Home that made the backup still runs, `ri backup recovery-key` shows it there. Import the backup into an empty folder, with `--recovery-key` and the key at the end.
 
 ## Teams
 
@@ -75,7 +87,7 @@ ri backup add "/Volumes/Backup Drive/Ri Backups" --root ~/Teams/Acme
 ri backup status --root ~/Teams/Acme
 ```
 
-To restore a team, import its backup into an empty folder with `ri home import` followed by the backup, `--recovery-key` and your key, and `--root` with the new folder. Then run `ri home claim --root` with that folder.
+To restore a team, import its backup into an empty folder with `ri home import` followed by the backup, and `--root` with the new folder. Then run `ri home claim --root` with that folder.
 
 ## Other ways to keep a copy
 

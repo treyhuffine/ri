@@ -1,15 +1,16 @@
 import { getAppRoot } from '@/lib/config/paths';
-import { HARNESS_REGISTRY, type HarnessId } from '@/lib/harness/registry';
-import { assertServiceTier, serviceTierForModel } from '@/lib/harness/service-tiers';
-import { explicitHarnessSelection, resolveLegacyAntigravityModel, type ModelOption } from '@/lib/harness/options';
-import type { EffortLevel, TriggerRecord } from '@/db/types';
+import type { HarnessId } from '@/lib/harness/registry';
+import { assertServiceTier, harnessHasSpeeds, serviceTierForModel } from '@/lib/harness/service-tiers';
+import { ultracodeForModel } from '@/lib/harness/ultracode';
+import { explicitHarnessSelection, resolveLegacyAntigravityModel, savedChoiceCatalog, savedHarnessSelection, type ModelOption } from '@/lib/harness/options';
+import type { DefaultEffortLevel, TriggerRecord } from '@/db/types';
 
 function resolveTriggerCatalogModel(
   harness: HarnessId,
   model: string | null | undefined,
-  effort: EffortLevel | null | undefined,
+  effort: DefaultEffortLevel | null | undefined,
   catalog: readonly ModelOption[],
-): { option: ModelOption | undefined; effort: EffortLevel | null | undefined } {
+): { option: ModelOption | undefined; effort: DefaultEffortLevel | null | undefined } {
   if (model == null) return { option: catalog[0], effort };
   const exact = catalog.find(option => option.id === model);
   if (exact) return { option: exact, effort };
@@ -34,21 +35,36 @@ export async function triggerSpeedModel(harness: HarnessId, model: string | null
 
 /** Only new or changed selections initialize speed. Never retune an existing NULL row. */
 export async function speedForTriggerModel(harness: HarnessId, model: string | null | undefined, preferred?: string | null) {
-  if (!HARNESS_REGISTRY[harness].maximumCapabilities.serviceTiers) return null;
-  return serviceTierForModel(await triggerSpeedModel(harness, model), preferred);
+  if (!harnessHasSpeeds(harness)) return null;
+  return serviceTierForModel(harness, await triggerSpeedModel(harness, model), preferred);
 }
 
-/** One live model/effort/speed snapshot for every chat created by a fire. */
-export async function resolveTriggerSelection(trigger: Pick<TriggerRecord, 'harness' | 'model' | 'effort' | 'serviceTier'>) {
+/** A schedule moving to another model keeps Ultracode only where that model can use it, like speed. */
+export async function ultracodeForTriggerModel(harness: HarnessId, model: string | null | undefined, preferred: boolean | null | undefined) {
+  return preferred ? ultracodeForModel(harness, await triggerSpeedModel(harness, model), preferred) : false;
+}
+
+/**
+ * One model, effort, speed and Ultracode snapshot for every chat created by a
+ * fire. A schedule saves what it was asked for, so the harness's list settles
+ * the model it leaves open and the effort that model takes. A named model the
+ * list doesn't have runs as saved: it may be gone or the lookup may have
+ * failed, and the agent knows which.
+ */
+export async function resolveTriggerSelection(trigger: Pick<TriggerRecord, 'harness' | 'model' | 'effort' | 'serviceTier'> & Partial<Pick<TriggerRecord, 'ultracode'>>) {
   const { getHarnessModelCatalog } = await import('@/lib/harness/model-discovery');
   const catalog = await getHarnessModelCatalog(trigger.harness, { cwd: getAppRoot() });
   const { option: model, effort } = resolveTriggerCatalogModel(trigger.harness, trigger.model, trigger.effort, catalog);
-  if (!model) throw new Error(`Model ${trigger.model ?? '(provider default)'} is unavailable for ${trigger.harness}. Refresh models or choose an available model.`);
-  assertServiceTier(model, trigger.serviceTier);
+  if (!model) {
+    if (!trigger.model) throw new Error(`No models are available for ${trigger.harness}. Refresh models or choose one for this schedule.`);
+    const saved = { ...trigger, model: trigger.model };
+    return { selection: savedHarnessSelection(trigger.harness, saved), modelCatalog: savedChoiceCatalog(trigger.harness, saved) };
+  }
+  assertServiceTier(trigger.harness, model, trigger.serviceTier);
   const modelCatalog = [model];
   const selection = explicitHarnessSelection(trigger.harness, { ...trigger, model: model.id, effort }, modelCatalog);
   // Dispatch never initializes a legacy NULL. An explicit tier is canonicalized
   // against this same model, without inheriting a provider's paid default.
-  selection.serviceTier = trigger.serviceTier == null ? null : serviceTierForModel(model, trigger.serviceTier);
+  selection.serviceTier = trigger.serviceTier == null ? null : serviceTierForModel(trigger.harness, model, trigger.serviceTier);
   return { selection, modelCatalog };
 }

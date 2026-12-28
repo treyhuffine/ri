@@ -5,23 +5,25 @@
  * CLI scripts, etc.). Accepts either:
  *
  *   1. Audio file (multipart/form-data with `file` field)
- *      → transcribes server-side using the user's saved voice model,
- *        creates a stream item with media='voice'
- *      → if no STT provider is available, saves the audio file to the
- *        attachments dir and creates a stream item noting the pending
- *        transcription. The rawText embeds `/api/attachments/<fileName>`
- *        so the saved audio shows up in the stream's attachments manifest.
+ *      → saves the audio and a stream item with media='voice' that says its
+ *        transcription is pending, then transcribes it with the user's saved
+ *        voice model. The transcript takes the audio's place.
+ *      → if there's no STT provider or it fails, the item keeps the audio:
+ *        its rawText embeds `/api/attachments/<fileName>`, and Retry in the
+ *        stream transcribes it.
  *
  *   2. Image file (multipart/form-data with `file` field, image/* MIME)
- *      → saves the image as an attachment (always), then extracts its
- *        content through the default subscription harness, with an optional
+ *      → saves the image and a stream item with media='image', then extracts
+ *        its content through the default subscription harness, with an optional
  *        user-provided `text` field. The model decides
  *        whether the user text is additional content to append or an
  *        instruction on how to interpret the image, based on context.
- *      → creates a stream item with media='image'
  *
  *   3. Text (JSON `{ text: "..." }` or form field `text`)
  *      → creates a stream item with media='text'
+ *
+ * A voice note or a photo is saved before the slow part, so Ri stopping
+ * meanwhile loses nothing.
  *
  * Returns the created stream item.
  *
@@ -29,12 +31,14 @@
  */
 
 import { NextRequest } from 'next/server';
-import { createStream, getUserState } from '@/lib/db/queries';
+import { unlink } from 'node:fs/promises';
+import { createStream, getStream, getUserState, streamRawTextIsPlaceholder, updateStream } from '@/lib/db/queries';
 import { saveAttachment, attachmentPath } from '@/lib/attachments/save';
 import { transcribe, resolveVoiceModel } from '@/lib/stt/transcribe';
 import { extractImageContent } from '@/lib/capture/extract-image';
+import { IMAGES_FAILED, IMAGES_PENDING, VOICE_FAILED, VOICE_PENDING } from '@/lib/stream-triage/placeholder';
 import { onStreamCaptured } from '@/lib/stream-triage/triggers';
-import type { Attachment } from '@/db/types';
+import type { Attachment, StreamRecord } from '@/db/types';
 import { readLimitedFormData, readLimitedJson, RequestBodyTooLargeError } from '@/lib/api/limited-body';
 
 /** Save an audio blob through the attachments system and build an inline
@@ -62,6 +66,13 @@ async function saveImageAttachment(file: Blob): Promise<Attachment> {
   });
 }
 
+/** Put what was read from a capture in place of its placeholder. Null when it isn't waiting any more: read by Retry meanwhile, or gone. */
+function fillCapture(id: string, rawText: string): StreamRecord | null {
+  const current = getStream(id);
+  if (!current || !streamRawTextIsPlaceholder(current.rawText)) return null;
+  return updateStream(id, { rawText });
+}
+
 export async function POST(request: NextRequest) {
   try {
     const contentType = request.headers.get('content-type') ?? '';
@@ -69,7 +80,6 @@ export async function POST(request: NextRequest) {
     let rawText: string;
     let source: 'capture' | 'chat' = 'capture';
     let media: 'text' | 'voice' | 'image' = 'text';
-    let attachment: Attachment | undefined;
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await readLimitedFormData(request);
@@ -86,6 +96,13 @@ export async function POST(request: NextRequest) {
           const imageAttachments = await Promise.all(files.map(saveImageAttachment));
           const imageRefs = imageAttachments.map(a => `![${a.originalName}](/api/attachments/${a.fileName})`).join('\n\n');
           const userText = (formData.get('text') as string | null) ?? null;
+          let row = createStream({
+            rawText: `${IMAGES_PENDING}${userText?.trim() ? `\n\n${userText.trim()}` : ''}\n\n${imageRefs}`,
+            source,
+            media,
+            status: 'pending',
+            attachments: imageAttachments,
+          });
 
           let extracted: string | null = null;
           try {
@@ -98,18 +115,13 @@ export async function POST(request: NextRequest) {
             console.warn('[POST /api/capture] Image extraction failed, images saved.', err);
           }
 
-          const body = extracted
-            ? `${extracted}\n\n${imageRefs}`
-            : `[Images, extraction pending]${userText?.trim() ? `\n\n${userText.trim()}` : ''}\n\n${imageRefs}`;
-
-          const row = createStream({
-            rawText: body,
-            source,
-            media,
-            status: 'pending',
-            attachments: imageAttachments,
-          });
-          if (extracted) onStreamCaptured(row.id);
+          const filled = extracted ? fillCapture(row.id, `${extracted}\n\n${imageRefs}`) : null;
+          if (filled) {
+            row = filled;
+            onStreamCaptured(row.id);
+          } else {
+            row = fillCapture(row.id, row.rawText.replace(IMAGES_PENDING, IMAGES_FAILED)) ?? row;
+          }
 
           return Response.json(
             {
@@ -125,6 +137,16 @@ export async function POST(request: NextRequest) {
         // (Assuming audio is still sent one at a time via Quick Capture)
         const file = files[0];
         media = 'voice';
+        const attachment = await saveVoiceAttachment(file);
+        const audioLink = `[${attachment.originalName}](/api/attachments/${attachment.fileName})`;
+        // Triage sees it once it can be read: here, or after a Retry.
+        let row = createStream({
+          rawText: `${VOICE_PENDING}\n\n${audioLink}`,
+          source,
+          media,
+          status: 'pending',
+          attachments: [attachment],
+        });
 
         // Voice model priority: explicit param → user preference → auto-pick.
         // resolveVoiceModel drops removed/unknown ids (e.g. a stored openai/*
@@ -134,40 +156,31 @@ export async function POST(request: NextRequest) {
         try {
           voiceModel = await resolveVoiceModel(explicitModel || getUserState()?.voiceModel || null);
         } catch {
-          // No provider available — fall through to save-only path
+          // No provider available: it keeps its audio, for a Retry.
         }
 
+        let transcript: string | undefined;
         if (voiceModel) {
           try {
-            rawText = await transcribe(file, voiceModel);
+            transcript = await transcribe(file, voiceModel);
           } catch (err) {
-            // Transcription failed — save audio so it's not lost
-            attachment = await saveVoiceAttachment(file);
-            rawText = `[Voice memo, transcription failed]\n\n[${attachment.originalName}](/api/attachments/${attachment.fileName})`;
             console.warn('[POST /api/capture] Transcription failed, audio saved:', attachment.fileName, err);
           }
-        } else {
-          // No STT provider at all — save audio for later
-          attachment = await saveVoiceAttachment(file);
-          rawText = `[Voice memo, pending transcription]\n\n[${attachment.originalName}](/api/attachments/${attachment.fileName})`;
         }
-
-        const row = createStream({
-          rawText: rawText,
-          source,
-          media,
-          status: 'pending',
-          attachments: attachment ? [attachment] : [],
-        });
-        // Placeholder rows (failed/pending transcription) wait for the retry
-        // path to become readable before triage sees them.
-        if (!attachment) onStreamCaptured(row.id);
+        const filled = transcript?.trim() ? fillCapture(row.id, transcript) : null;
+        if (filled) {
+          row = filled;
+          await unlink(attachmentPath(attachment.fileName)).catch((err) => console.warn('[POST /api/capture] Could not remove transcribed audio:', attachment.fileName, err));
+          onStreamCaptured(row.id);
+        } else {
+          row = fillCapture(row.id, `${VOICE_FAILED}\n\n${audioLink}`) ?? row;
+        }
 
         return Response.json(
           {
             item: row,
-            transcript: !attachment ? rawText : undefined,
-            audioSaved: !!attachment,
+            transcript,
+            audioSaved: !filled,
           },
           { status: 201 },
         );

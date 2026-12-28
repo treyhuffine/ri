@@ -226,7 +226,7 @@ function NotePageContent({ params }: { params: Promise<{ id: string }> }) {
 
   return (
     <SegmentedRoot mode="tabs" value={view} onChange={setView}>
-      <div className="h-screen flex flex-col bg-background text-foreground font-sans overflow-hidden">
+      <div className="h-screen flex flex-col bg-background pb-[env(safe-area-inset-bottom)] text-foreground font-sans overflow-hidden">
         {/* Content + Chat */}
         <div className="flex-1 flex overflow-hidden">
           {view === 'agent' && note ? (
@@ -243,7 +243,7 @@ function NotePageContent({ params }: { params: Promise<{ id: string }> }) {
             </div>
           ) : (
             <>
-              <div className="flex-1 overflow-y-auto min-w-0">
+              <div className="flex-1 scrolls-down min-w-0">
                 <div className="max-w-3xl mx-auto px-6">
                   {header}
                   <SegmentedPanel value="editor" className="contents">

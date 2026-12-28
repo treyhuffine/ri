@@ -4,7 +4,6 @@
   "private": true,
   "packageManager": "pnpm@12.26.0",
   "scripts": {
-    "postinstall": "node scripts/fetch-symbols-icons.mjs",
     "prepare": "pnpm gallery:build && tsup",
     "gallery:build": "tsx scripts/build-chat-ui-gallery.ts",
     "mcp-views:build": "tsx scripts/build-mcp-views.ts",
@@ -96,7 +95,7 @@
     "skills"
   ],
   "dependencies": {
-    "@agentex/agent": "^0.0.59",
+    "@agentex/agent": "^0.0.64",
     "@agentex/github": "^0.0.3",
     "@agentex/workspace": "^0.0.8",
     "@ai-sdk/anthropic": "^3.0.63",
@@ -186,6 +185,7 @@
     "get-port": "^7.2.0",
     "googleapis": "^171.4.0",
     "jsonc-parser": "^3.3.1",
+    "katex": "^0.16.40",
     "libheif-js": "^1.23.5",
     "linkedom": "0.18.13",
     "lowlight": "^3.3.0",

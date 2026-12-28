@@ -45,8 +45,8 @@ export async function exportHome(outDir: string): Promise<BackupManifest> {
 
 /**
  * Import an exported home, or a backup, into this folder, which must have
- * none. It waits to be claimed. A backup's secrets open with its recovery
- * key, and are left out without one.
+ * none. It waits to be claimed. An older backup's locked secrets open with its
+ * recovery key, and are left out without one.
  */
 export async function importHome(backupDir: string, opts: { recoveryKey?: string } = {}): Promise<RestoreResult> {
   if (fs.existsSync(getConnectionPath())) {

@@ -18,6 +18,7 @@ const launches = processState('sessions.team-launches', () => new Map<string, Pr
 type TeamLaunchInput = {
   workspaceId: string; prompt: string; requestId: string; provider?: DispatchExecutionSessionArgs['harness'];
   serviceTier?: string | null;
+  ultracode?: boolean;
   model?: string; effort?: DispatchExecutionSessionArgs['effort']; permissionMode?: DispatchExecutionSessionArgs['permissionMode'];
   taskId?: string; label?: string; deviceId?: string;
 };
@@ -44,7 +45,9 @@ async function startTeamExecutionUnlocked(ctx: ActionContext, input: TeamLaunchI
   const existing = q.getChatSession(sessionId);
   const harness = input.provider ?? existing?.harness ?? defaults?.harness;
   if (!harness) throw new ActionError('unsupported', 'Choose a team harness.');
-  const intent = createHash('sha256').update(JSON.stringify(['native-team-start-v1', input.workspaceId, text, input.provider ?? null, input.model ?? null, input.effort ?? null, input.permissionMode ?? null, input.taskId ?? null, input.label ?? null, input.deviceId ?? null, input.serviceTier ?? null])).digest('hex');
+  const intent = createHash('sha256').update(JSON.stringify(['native-team-start-v1', input.workspaceId, text, input.provider ?? null, input.model ?? null, input.effort ?? null, input.permissionMode ?? null, input.taskId ?? null, input.label ?? null, input.deviceId ?? null, input.serviceTier ?? null,
+    // Added only when named, so a retry of a start made before it existed still matches.
+    ...(input.ultracode === undefined ? [] : [input.ultracode])])).digest('hex');
   const receipt = existing ? q.findTeamChatSend(existing.id, authority.member.id, `native-start:${input.requestId}`) : null;
   const legacyReceipt = receipt && q.matchesTeamChatSend(receipt.message, { text });
   const savedIntent = existing ? q.getChatEventById(`native-launch-intent:${existing.id}`) : null;
@@ -61,9 +64,9 @@ async function startTeamExecutionUnlocked(ctx: ActionContext, input: TeamLaunchI
     throw error;
   }
   if (existing && !savedHash && (!receipt || legacyReceipt)) {
-    const normalized = !receipt ? await resolveStartSelection({ providerId: requireHarnessId(harness), model: input.model, effort: input.effort, serviceTier: input.serviceTier }, { cwd: authority.workspace!.cwd }) : null;
+    const normalized = !receipt ? await resolveStartSelection({ providerId: requireHarnessId(harness), model: input.model, effort: input.effort, serviceTier: input.serviceTier, ultracode: input.ultracode }, { cwd: authority.workspace!.cwd }) : null;
     if ((input.provider && session.harness !== input.provider) || (input.model && session.model !== (normalized?.model ?? input.model))
-      || (input.serviceTier !== undefined && session.serviceTier !== input.serviceTier) || (input.effort && session.effort !== (normalized?.effort ?? input.effort)) || (input.permissionMode && session.permissionMode !== input.permissionMode)) throw new ActionError('conflict', 'This launch request already selected different settings.');
+      || (input.serviceTier !== undefined && session.serviceTier !== input.serviceTier) || (input.effort && session.effort !== (normalized?.effort ?? input.effort)) || (input.ultracode !== undefined && (session.ultracode ?? false) !== input.ultracode) || (input.permissionMode && session.permissionMode !== input.permissionMode)) throw new ActionError('conflict', 'This launch request already selected different settings.');
   }
   verifyLaunchReplay(input.workspaceId, session, actor);
   const sent = await sendToTeamAi({ chatId: session.id, memberId: authority.member.id, requestingApiKeyId: actor.apiKeyId,

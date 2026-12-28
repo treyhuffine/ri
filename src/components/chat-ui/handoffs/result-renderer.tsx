@@ -64,7 +64,7 @@ function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResu
   const reviewStatus = primary && !exact ? <HandoffReviewStatus result={result} reviews={aiReviews} canAsk={actionable} /> : null;
 
   return (
-    <Card as="article" padding="none" surface={exact ? 'plain' : 'raised'} className="@container" aria-label={reportTargetId ? 'AI review' : 'Handoff'} data-handoff="card">
+    <Card as="article" padding="none" surface={exact ? 'plain' : 'raised'} className="@container wrap-anywhere" aria-label={reportTargetId ? 'AI review' : 'Handoff'} data-handoff="card">
       <div className={exact ? 'space-y-3.5 pb-3.5' : 'space-y-3.5 px-4 py-3.5'}>
         {(!summarized || reportTargetId) && (
           <div className="min-w-0">
@@ -115,7 +115,7 @@ function ReplacedHandoff({ result }: { result: WorkResultRecord }) {
 function Provenance({ result }: { result: WorkResultRecord }) {
   const author = useSavedWorkAuthor();
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-muted-foreground">
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-muted-foreground">
       <dt>Saved</dt><dd>{new Date(result.createdAt).toLocaleString()} by {author(result)}</dd>
       <dt>Chat</dt><dd>{result.sourceChatSessionId ? <SourceChatLink chatId={result.sourceChatSessionId} /> : 'Unavailable or removed'}</dd>
       <dt>Commit</dt><dd className="break-all">{result.codeRevision?.commitSha ?? 'Unknown'}{result.codeRevision ? ` (${result.codeRevision.workingTreeState})` : ''}</dd>

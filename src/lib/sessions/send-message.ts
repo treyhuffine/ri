@@ -6,8 +6,7 @@
  * message is in every way the message it would have been if typed then.
  */
 import type { Attachment, ChatEventRecord, WorkerCommandActor } from '@/db/types';
-import { invokedSkillNames, parseSkillReferences } from '@/lib/agent-skills/parse-invocation';
-import { expandMarkers } from '@/lib/attachments/expand-markers';
+import { invokedSkillNames } from '@/lib/agent-skills/parse-invocation';
 import { SourceError } from '@/lib/chat-sources/service';
 import {
   agentRequestMessageRefusal,
@@ -21,25 +20,24 @@ import {
   queueConversationHumanMessage,
   recordSkillUse,
   shareScratchpadWithMessage,
-  sharedScratchpadFor,
   skipOnboardingStepOnScreen,
 } from '@/lib/db/queries';
-import { expandEntityMarkers } from '@/lib/entity-refs/expand-markers';
 import * as executor from '@/lib/executor/adapter';
 import { healthCheckSession, recordSendRefused } from '@/lib/executor/health';
+import { goalRefusal } from '@/lib/goals/goal-command';
 import { budgetGate } from '@/lib/runs/budget';
 import { ensureWorktreeReady } from '@/lib/runs/dispatch';
 import { chatSources } from '@/lib/server/chat-sources';
 import { reply, type OperationFailure } from '@/lib/server/operation';
 import { deriveAndSetSessionLabel } from '@/lib/sessions/derive-label';
-import { withSenderLabel } from '@/lib/sessions/sender';
+import { messageForAgent } from '@/lib/sessions/message-for-agent';
 
 type ChatSession = NonNullable<ReturnType<typeof getChatSessionWithExecution>>;
 
 /**
  * The checks a new message passes before it's saved: the sources it names
- * are reachable, and the month's budget isn't spent. A retry of a message
- * already saved skips them. Returns the refusal, or null to go ahead.
+ * are reachable, a goal it sets can start, and the month's budget isn't spent.
+ * A retry of a message already saved skips them. Returns the refusal, or null to go ahead.
  */
 export async function admitNewMessage(chatSessionId: string, content: string): Promise<OperationFailure | null> {
   try { await chatSources.preflight(chatSessionId, content); }
@@ -47,6 +45,8 @@ export async function admitNewMessage(chatSessionId: string, content: string): P
     if (error instanceof SourceError) return reply({ error: error.message, code: error.code, sources: error.sources }, { status: 409 });
     throw error;
   }
+  const noGoal = await goalRefusal(chatSessionId, content);
+  if (noGoal) return reply({ error: noGoal }, { status: 409 });
 
   // We deliberately do NOT gate manual sends on a run already in
   // flight against this execution. Concurrent sends are a first-class
@@ -109,6 +109,8 @@ export interface HumanMessageInput {
   sentLater?: { sendAt: string; afterLimit?: true } | null;
   /** Ri's own Continue after a usage limit, so a limit that stops it again counts toward the stops in a row. */
   limitContinue?: boolean;
+  /** Ri's own message taking the work up again after a restart (docs/goals.md), saved in its `raw`. */
+  afterRestart?: boolean;
   /** The row exists already: health's orphan logic decides whether it goes. */
   isExistingRetry: boolean;
   /** Called once a new row is saved, in the same tick. */
@@ -122,7 +124,7 @@ export interface HumanMessageInput {
  */
 export async function sendHumanMessage(session: ChatSession, input: HumanMessageInput): Promise<{ ok: true; row: ChatEventRecord } | OperationFailure> {
   const id = session.id;
-  const { content, attachments, senderSessionId, actor, connectedContext, sentLater, limitContinue, writtenAt, isExistingRetry } = input;
+  const { content, attachments, senderSessionId, actor, connectedContext, sentLater, limitContinue, afterRestart, writtenAt, isExistingRetry } = input;
   // Held from the moment a fresh message is saved until its dispatch has it.
   let releaseMessage: (() => void) | null = null;
   try {
@@ -167,11 +169,12 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // decision happens below: on retry we delegate to the health
     // check's orphan logic instead of unconditionally firing.
     const inserted = insertChatEvent({
-      ...(connectedContext || sentLater || limitContinue || writtenAt ? {
+      ...(connectedContext || sentLater || limitContinue || afterRestart || writtenAt ? {
         raw: {
           ...(connectedContext ? { connectedAppContext: connectedContext } : {}),
           ...(sentLater ? { sentLater } : {}),
           ...(limitContinue ? { limitContinue: true } : {}),
+          ...(afterRestart ? { afterRestart: true } : {}),
           ...(writtenAt ? { writtenAt } : {}),
         },
       } : {}),
@@ -191,7 +194,8 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
       // means a write torn between sessions or schema drift.
       return reply({ error: 'failed to persist user message' }, { status: 500 });
     }
-    if (!isRetry) queueConversationHumanMessage(id, row.id);
+    // Ri's own message after a restart is for the agent, not for people in a connected thread.
+    if (!isRetry && !afterRestart) queueConversationHumanMessage(id, row.id);
 
     if (row.sessionId !== id || row.content !== content || row.role !== 'user' || row.source !== 'user' || (row.senderSessionId ?? null) !== senderSessionId)
       return reply({ error: 'This message ID already belongs to different content or a different chat.' }, { status: 409 });
@@ -253,15 +257,9 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
       }
     }
 
-    // Expand markers once, off the response path. Both label derivation
-    // and the agent dispatch use the same expanded prompt. Two passes:
-    // entity markers (task / note / scratchpad) first — they expand to
-    // inline `<task>` / `<note>` / `<scratchpad>` tags. File markers
-    // second — the ones the agent can't read itself expand to `<attachment>`
-    // text. The rest stay markers, which dispatch turns into paths on the
-    // device the chat runs on.
-    const entityExpanded = expandEntityMarkers(content, sharedScratchpadFor(row.id));
-    const expanded = await expandMarkers(entityExpanded, attachments);
+    // Health decided whether a retry goes. A goal command Ri did itself
+    // (docs/goals.md) leaves nothing to send.
+    const message = isRetry ? null : await messageForAgent(row, actor);
     // First-message titling is for task-shaped threads (executions, content):
     // their first message IS the intent. Coordinator chats are
     // relationship-shaped — intent drifts, so they stay unlabeled while live
@@ -270,9 +268,7 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
 
     // Dispatch the *expanded* content to the agent. Fire-and-forget;
     // failures surface via logs and the runtime-status indicator.
-    // Skip on retry — the health check already decided whether to
-    // redispatch via the orphan path.
-    if (!isRetry) {
+    if (message) {
       // Held until `dispatch` reserves it, or, refused before that, until
       // the refusal is written.
       const releaseOwnMessage = releaseMessage ?? (() => {});
@@ -337,17 +333,16 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
           // Labeled with the sending chat when another chat sent it. The
           // stored event keeps the message as sent, and its title is
           // derived from that content without the sender label.
-          await executor.dispatch(id, withSenderLabel(expanded, row.senderSessionId), {
-            selectedSkillNames: parseSkillReferences(content).map(({ name }) => name),
+          await executor.dispatch(id, message.labeled, {
+            ...message.options,
             sourceEventId: row.id,
-            attachments,
             actor,
             onQueued: release,
             onTaken: () => {
               taken = true;
               // The live runner now exists, or its send is queued ahead of naming.
               if (!session.label && session.type !== 'coordinator') {
-                void deriveAndSetSessionLabel(id, expanded, session.harness);
+                void deriveAndSetSessionLabel(id, message.text, session.harness);
               }
             },
           });

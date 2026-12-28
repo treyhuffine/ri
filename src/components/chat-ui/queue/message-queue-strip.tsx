@@ -72,7 +72,7 @@ export function sendNowHint(working: boolean, stopsTurn: boolean, sendAt?: strin
  */
 export const PAUSED_AFTER_MS = 1500;
 
-function usePaused(working: boolean): boolean {
+export function usePaused(working: boolean): boolean {
   const [paused, setPaused] = useState(false);
   useEffect(() => {
     // Cleared at once when the chat works again, so the next idle moment starts the wait afresh.
@@ -364,7 +364,7 @@ export function MessageQueueStrip({
           <span>{pillLabel}</span>
         </StatusShelfPill>
         <Sheet open={sheetOpen} onOpenChange={setSheetOpen}>
-          <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="max-h-[82dvh] flex flex-col">
+          <SheetContent side="bottom" showCloseButton={false} padding="md" className="max-h-[82dvh] flex flex-col">
             <SheetTitle className="sr-only">Up next</SheetTitle>
             <div aria-hidden className="mx-auto mb-3 h-1 w-9 flex-shrink-0 rounded-full bg-muted-foreground/30" />
             <div className="flex flex-shrink-0 items-baseline justify-between gap-2 border-b border-border pb-2.5">
@@ -380,7 +380,7 @@ export function MessageQueueStrip({
                 Paused. Send one now, and the rest follow.
               </p>
             )}
-            <div className="@container/queue min-h-0 flex-1 overflow-y-auto pt-1">
+            <div className="@container/queue min-h-0 flex-1 scrolls-down pt-1">
               <ol className="divide-y divide-border">
                 {items.map((item) => item.kind === 'message' ? messageRow(item.message) : scheduleRow(item.schedule))}
               </ol>

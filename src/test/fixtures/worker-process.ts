@@ -87,6 +87,7 @@ async function main(): Promise<void> {
     if (turn.message.includes('SESSION_CONFIG')) {
       await turn.say(JSON.stringify({
         serviceTier: turn.session.ctx.config?.serviceTier ?? null,
+        ...(turn.session.ctx.config?.ultracode ? { ultracode: true } : {}),
         model: turn.session.ctx.config?.model ?? null,
         nativeSessionId: turn.session.sessionId,
         sessionsStarted: fake.sessions.length,
@@ -124,6 +125,7 @@ async function main(): Promise<void> {
           questionRequests: capability,
           planMode: capability,
           serviceTiers: capability,
+          ultracode: capability,
         },
       },
     ],

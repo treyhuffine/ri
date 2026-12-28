@@ -79,7 +79,7 @@ Every finished check-in archives its own chat, so none of them wait for you in U
 
 Your main agent can decide a note isn't worth sending, for example if you already talked about it. It then replies `NO_REPLY`, nothing is pushed, and you only see the "From a check-in" line. If its turn fails, the note itself is pushed instead, so something urgent still arrives. A note waits while your main agent is busy, including while you're talking to it.
 
-The new message puts an amber dot on your main agent in the rail until you've read it. Pushing it is on by default for every channel, and **Message from your main agent** in Settings > Notifications turns it off per channel.
+The new message puts an amber dot on your main agent in the rail until you've read it. Pushing it is on by default for every channel, and **Message from an agent** in Settings > Notifications turns it off per channel, along with what agents say while still at work (docs/persistent-mode.md).
 
 Check-ins start fresh, so the app tells each one what it needs: the time, when the last check-in finished, when earlier ones ran today, what check-ins did and raised in the last 3 days, how many chats are running or waiting for you to read, and which chats finished since the last check-in, with their status lines. It's told not to raise something again unless it changed. After 3 days, something still unresolved can come up again.
 

@@ -4,8 +4,8 @@ import { Button } from '@/components/system/button';
 
 import type { ComponentProps } from 'react';
 import type { TaskRecord, UpdateTaskInput } from '@/db/types';
-import { ChevronLeft, Lock } from 'lucide-react';
-import { TaskDocument } from './task-document';
+import { Lock } from 'lucide-react';
+import { ParentTaskButton, TaskDocument } from './task-document';
 import { TaskDateField } from './task-date-field';
 import { TaskRecurrenceField } from './task-recurrence-picker';
 import { TaskPlanningProperties } from './task-planning-properties';
@@ -24,12 +24,7 @@ export function PersonalTaskDocument({ task, parentTask, openTask, save, autosav
                       onTitleChange={(title) => autosave({ title })}
                       onAreaChange={(areaId) => saveField('areaId', areaId)}
                       onDeadlineChange={(value) => saveField('hardDeadline', value)}
-                      breadcrumb={task.parentId && parentTask ? <Button
-                        onClick={() => openTask(task.parentId!)}
-                        variant="ghost"
-                        size="sm"
-                        className="mt-1 flex items-center gap-1"
-                      ><ChevronLeft size={12} /><span className="max-w-[300px] truncate">{parentTask.title}</span></Button> : null}
+                      breadcrumb={task.parentId && parentTask ? <ParentTaskButton title={parentTask.title} onOpen={() => openTask(task.parentId!)} /> : null}
                       properties={<>
                         <TaskPlanningProperties task={task} save={save} />
 
@@ -51,8 +46,8 @@ export function PersonalTaskDocument({ task, parentTask, openTask, save, autosav
                           <>
                             <span className="text-muted-foreground font-medium">Blocked on</span>
                             <div className="flex items-center gap-2">
-                              <span className="inline-flex items-center gap-1 text-amber-500 font-medium">
-                                <Lock size={10} /> {task.blockedOn}
+                              <span className="inline-flex items-center gap-1 text-amber-500 font-medium wrap-anywhere">
+                                <Lock size={10} className="shrink-0" /> {task.blockedOn}
                               </span>
                               <Button
                                 onClick={() => {

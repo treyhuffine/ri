@@ -52,10 +52,25 @@ describe('provider effort memory', () => {
     expect(readProviderEffort('codex')).toBeNull();
   });
 
+  it('never remembers Persistent, which is picked for one chat at a time', () => {
+    const store = stubStorage();
+    writeProviderEffort('codex', 'high');
+    writeProviderEffort('codex', 'persistent');
+    expect(readProviderEffort('codex')).toBe('high');
+    store.set(KEY, JSON.stringify({ codex: 'persistent' }));
+    expect(readProviderEffort('codex')).toBeNull();
+  });
+
   it('drops invalid stored values on read rather than dispatching them', () => {
     // A value written by an older build must not flow into a dispatch.
     stubStorage({ [KEY]: JSON.stringify({ codex: 'turbo', claude: 'high' }) });
     expect(readProviderEfforts()).toEqual({ claude: 'high' });
+  });
+
+  it('reads the effort Claude had before Ultracode was a switch as Extra high, and leaves Codex’s ultra', () => {
+    stubStorage({ [KEY]: JSON.stringify({ claude: 'ultra', codex: 'ultra' }) });
+    expect(readProviderEffort('claude')).toBe('xhigh');
+    expect(readProviderEfforts()).toEqual({ claude: 'xhigh', codex: 'ultra' });
   });
 
   it('survives corrupt storage', () => {

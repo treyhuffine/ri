@@ -161,7 +161,7 @@ it('keeps to its one button where they aren\'t signed in themselves', async () =
 }, 60_000);
 
 it('keeps its words and both buttons whole on a phone, in the chat and over the page', async () => {
-  for (const [width, mine] of [[375, '1'], [320, '1'], [375, 'a-long-company-name.example'], [900, '1']] as const) {
+  for (const [width, mine] of [[375, '1'], [320, '1'], [375, 'a-long-company-name.example'], [320, 'sign-in.a-company-with-an-even-longer-name.example'], [900, '1']] as const) {
     const page = await open(`agent=a1&asked=a1&notice=1&mine=${mine}`, width);
     try {
       expect(await page.getByRole('button', { name: /^Use my / }).count()).toBe(2);

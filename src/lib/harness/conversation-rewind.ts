@@ -4,8 +4,9 @@
  *
  * What's possible is read from the live session's own controls, never from a
  * harness's name, and a rewind counts only once the harness has read its
- * history back without the turn in it. agentex versions without controls,
- * which is every published one so far, answer `unsupported`.
+ * history back without the turn in it. A session without these controls
+ * answers `unsupported`. agentex 0.0.64 has its own shape for them
+ * (`sessionControls`), which this doesn't read yet, so that's every session.
  */
 
 import type { AgentSession } from '@agentex/agent';

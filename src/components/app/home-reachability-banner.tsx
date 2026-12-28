@@ -130,7 +130,7 @@ export function HomeReachabilityBanner() {
     <OverlaySurface kind="toast" padding="md"
       role="status"
       data-corner-card
-      className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-4 z-50 max-w-[min(24rem,calc(100vw-2rem))] md:bottom-4"
+      className="fixed bottom-[calc(4rem+env(safe-area-inset-bottom))] right-4 z-50 max-w-[min(24rem,calc(100vw-2rem))] md:bottom-[max(1rem,env(safe-area-inset-bottom))]"
     >
       <div className="flex items-center gap-3">
         <WifiOff size={13} className="flex-shrink-0 text-amber-400" />

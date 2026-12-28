@@ -38,6 +38,8 @@ export type TimingStep =
 
 /** The person can read this, in Settings and in `ri status`. */
 export const QUIET_REASON = 'a quiet moment';
+/** Someone asked, and Ri hasn't found anything to wait for. */
+export const GETTING_READY = 'Getting ready to update';
 
 export function nextTimingStep(facts: TimingFacts, timing: UpdateTiming = updateTiming()): TimingStep {
   const { now } = facts;

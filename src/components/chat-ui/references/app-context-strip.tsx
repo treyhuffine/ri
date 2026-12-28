@@ -52,11 +52,11 @@ function AppContextChip({ group, onRemove }: { group: AppContextGroupView; onRem
           aria-label={`Context from ${group.app}`}
           variant="ghost"
           size="xs"
-          className="inline-flex min-w-0 items-center gap-1"
+          className="inline-flex min-w-0 shrink items-center gap-1"
         >
           <AppWindow size={12} className="shrink-0 text-muted-foreground" aria-hidden />
-          <span className="shrink-0 font-medium">{group.app}</span>
-          <span className="min-w-0 max-w-[220px] truncate text-muted-foreground">{contextSummary(group.items)}</span>
+          <span className="truncate font-medium">{group.app}</span>
+          <span className="max-w-[220px] gives-way truncate text-muted-foreground">{contextSummary(group.items)}</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent padding="md" className="w-80 space-y-2" align="start">

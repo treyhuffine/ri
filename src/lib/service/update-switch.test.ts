@@ -4,6 +4,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getRuntimeInstallDir, installedRuntime, stageRuntime, verifyRuntime } from './runtime';
+import { getConfigDir } from '@/lib/config/paths';
 import { writeOrigin } from './origin';
 import { readActivation } from './activation';
 import { listSnapshots, restoreSnapshot } from './snapshot';
@@ -73,6 +74,26 @@ it('waits for running chats, unless asked to update now', async () => {
   const now = coordinator(); now.approve(undefined, true); await now.apply();
   expect(now.status().phase).toBe('committed');
   expect(installedRuntime()?.id).toBe(candidate);
+});
+
+it('notes the chats it ends while the server can still say, and only when it ends some', async () => {
+  const steps: string[] = [];
+  backend.noteEndedWork = vi.fn(async () => { steps.push('note'); });
+  backend.stop = vi.fn(async () => { steps.push('stop'); });
+  const quiet = coordinator(); await quiet.offer(candidate); quiet.approve(); await quiet.apply();
+  expect(quiet.status().phase).toBe('committed');
+  expect(backend.noteEndedWork).not.toHaveBeenCalled();
+  steps.length = 0;
+  backend.activity = vi.fn(async () => ['1 chat']);
+  const now = coordinator(); await now.offer(prior); now.approve(undefined, true); await now.apply();
+  expect(now.status().phase).toBe('committed');
+  expect(steps.slice(0, 2)).toEqual(['note', 'stop']);
+});
+
+it('updates even when the chats it ends cannot be noted', async () => {
+  backend.noteEndedWork = vi.fn(async () => { throw new Error('The server did not answer'); });
+  const now = coordinator(); await now.offer(candidate); now.approve(undefined, true); await now.apply();
+  expect(now.status().phase).toBe('committed');
 });
 
 it('checks the database only when the update changes the schema', async () => {
@@ -336,24 +357,38 @@ it('still drains a Home with only idle agent processes, because draining is what
   expect(installedRuntime(directory)!.id).toBe(candidate);
 });
 
-it('reopens a Home when it can\'t drain, tries again after a while, and hashes once', async () => {
-  // A lease nothing reports as work: a message queued for a device that's away.
-  const held = beginActivity();
+it.each(['asked for', 'automatic'] as const)('an update %s goes ahead when only a request is left open', async kind => {
+  // A page on a laptop that went to sleep, or an app that only listens.
+  const open = beginActivity();
+  backend.stop = vi.fn(async () => { open(); });
+  const updater = coordinator();
+  await updater.offer(candidate);
+  if (kind === 'automatic') updater.approveAutomatically(); else updater.approve();
+  await updater.tick();
+  expect(backend.stop).toHaveBeenCalledOnce();
+  expect(updater.status().phase).toBe('committed');
+  expect(installedRuntime(directory)!.id).toBe(candidate);
+  expect(readMaintenance()).toBeNull();
+});
+
+it('reopens a Home when work turns up as it drains, tries again after a while, and hashes once', async () => {
+  let running = ['1 chat'];
   backend.work = vi.fn(async () => []);
+  backend.activity = vi.fn(async () => running);
   backend.prepareIdle = vi.fn(async () => {});
   backend.verify = vi.fn(async (folder: string) => (await import('./runtime-manifest')).verifyRuntime(folder));
   const updater = coordinator();
   await updater.offer(candidate);
   updater.approve();
   await updater.tick();
-  expect(updater.status()).toMatchObject({ phase: 'waiting', reason: expect.stringContaining('active requests'), busy: false });
+  expect(updater.status()).toMatchObject({ phase: 'waiting', reason: '1 chat', busy: false });
   expect(readMaintenance()).toBeNull();
   // The next ticks leave the Home open, rather than closing it half the time.
   await updater.tick(); await updater.tick();
   expect(backend.prepareIdle).toHaveBeenCalledOnce();
   expect(backend.stop).not.toHaveBeenCalled();
   // Asking again tries again, and the release isn't hashed a second time.
-  held();
+  running = [];
   await updater.offer(candidate);
   updater.approve();
   await updater.tick();
@@ -375,18 +410,25 @@ it('--now goes through while a chat turn holds its lease, because stopping the s
   expect(readMaintenance()).toBeNull();
 });
 
-it('--now gives up honestly if something outside the server won\'t let go, and restarts what ran', async () => {
-  const stuck = beginActivity();
+it.each([false, true])('puts the Home back and tries again later when a `ri` command outlives the server (--now: %s)', async force => {
+  const command = beginActivity();
   const updater = coordinator();
   await updater.offer(candidate);
-  updater.approve(undefined, true);
+  updater.approve(undefined, force);
   await updater.tick();
   expect(backend.stop).toHaveBeenCalled();
   expect(backend.restart).toHaveBeenCalledOnce();
-  expect(updater.status()).toMatchObject({ phase: 'failed', approved: false, force: false });
+  // Nothing is wrong with the release, so it still goes in by itself.
+  expect(updater.status()).toMatchObject({ phase: 'waiting', approved: true, force: false, reason: 'another Ri command to finish' });
+  // It's waiting, not failing, so nothing says something went wrong.
+  expect(updater.status().error).toBeUndefined();
+  expect(updater.status().rejected).toBeUndefined();
   expect(installedRuntime(directory)!.id).toBe(prior);
   expect(readMaintenance()).toBeNull();
-  stuck();
+  vi.mocked(backend.stop).mockClear();
+  await updater.tick();
+  expect(backend.stop).not.toHaveBeenCalled();
+  command();
 });
 
 it('rolling back goes through while a chat turn holds its lease', async () => {
@@ -409,17 +451,31 @@ it('stops asking after a release fails its check, until someone asks again', asy
   expect(updater.status()).toMatchObject({ phase: 'failed', approved: false, error: 'The release is damaged' });
 });
 
-it('waits when an idle agent won\'t close, and --now goes on without it', async () => {
-  backend.prepareIdle = vi.fn(async () => { throw new Error('An idle harness did not close. The update will wait.'); });
-  const waiting = coordinator();
-  await waiting.offer(candidate);
-  waiting.approve();
-  await waiting.tick();
-  expect(waiting.status()).toMatchObject({ phase: 'waiting', approved: true, reason: expect.stringContaining('did not close') });
-  expect(readMaintenance()).toBeNull();
-  await waiting.offer(candidate);
-  waiting.approve(undefined, true);
-  await waiting.tick();
+it('goes on when an idle agent won\'t close, since stopping the server ends it', async () => {
+  backend.prepareIdle = vi.fn(async () => { throw new Error('An idle harness did not close.'); });
+  const updater = coordinator();
+  await updater.offer(candidate);
+  updater.approve();
+  await updater.tick();
+  expect(installedRuntime(directory)!.id).toBe(candidate);
+});
+
+it.each(['asked for', '--now', 'automatic'])('leaves the Home running while a backup runs, then updates: %s', async kind => {
+  const mark = path.join(getConfigDir(), 'backups/running.json');
+  fs.mkdirSync(path.dirname(mark), { recursive: true });
+  fs.writeFileSync(mark, JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), kind: 'backup', by: 'schedule' }));
+  const backup = beginActivity();
+  const updater = coordinator();
+  await updater.offer(candidate);
+  if (kind === 'automatic') updater.approveAutomatically(); else updater.approve(undefined, kind === '--now');
+  try {
+    await updater.tick();
+    expect(updater.status()).toMatchObject({ phase: 'waiting', approved: true, reason: 'the backup to finish' });
+    expect(backend.stop).not.toHaveBeenCalled();
+  } finally { fs.rmSync(mark); backup(); }
+  await updater.offer(candidate);
+  updater.approve();
+  await updater.tick();
   expect(installedRuntime(directory)!.id).toBe(candidate);
 });
 
@@ -586,6 +642,76 @@ describe('the automatic update rule (section 7.2)', () => {
     expect(updater.status().heldUntil).toBeTruthy();
   });
 
+  describe('while it checks every file of the release, which takes up to half a minute', () => {
+    /** Starts the check and leaves it running until `finish`. */
+    async function checking(updater: Awaited<ReturnType<typeof waiting>>) {
+      let finish!: () => void;
+      const checked = new Promise<void>(resolve => { finish = resolve; });
+      backend.verify = vi.fn(async (resources: string) => { await checked; return verifyRuntime(resources); });
+      const deciding = updater.tick();
+      await vi.waitFor(() => expect(backend.verify).toHaveBeenCalled());
+      expect(updater.status()).toMatchObject({ phase: 'waiting', busy: true });
+      return async () => { finish(); await deciding; };
+    }
+
+    it('takes Not now, and holds the update', async () => {
+      const updater = await waiting();
+      advance(MINUTE);
+      const finish = await checking(updater);
+      expect(updater.later().heldUntil).toBeTruthy();
+      await finish();
+      expect(backend.stop).not.toHaveBeenCalled();
+      expect(updater.status()).toMatchObject({ phase: 'waiting', automatic: true, busy: false, reason: 'you asked to update later' });
+    });
+
+    it('takes Update now, and goes ahead as soon as the check is done', async () => {
+      const updater = await waiting();
+      advance(MINUTE);
+      const finish = await checking(updater);
+      // Using Ri starts the quiet minute over, which someone asking doesn't wait for.
+      lastUseAt = now;
+      expect(updater.approve()).toMatchObject({ phase: 'waiting', automatic: false, reason: 'Getting ready to update' });
+      await finish();
+      expect(updater.status().phase).toBe('committed');
+      expect(backend.verify).toHaveBeenCalledOnce();
+    });
+
+    it('takes back an update someone asked for', async () => {
+      const updater = coordinator();
+      await updater.offer(candidate);
+      updater.approve();
+      const finish = await checking(updater);
+      expect(updater.later()).toMatchObject({ phase: 'ready', approved: false });
+      await finish();
+      expect(backend.stop).not.toHaveBeenCalled();
+      expect(updater.status()).toMatchObject({ phase: 'ready', approved: false });
+    });
+
+    it('takes Update now and end them, for a chat that started meanwhile', async () => {
+      const updater = coordinator();
+      await updater.offer(candidate);
+      updater.approve();
+      const finish = await checking(updater);
+      work = ['1 chat'];
+      backend.activity = vi.fn(async () => work);
+      updater.approve(undefined, true);
+      await finish();
+      expect(updater.status().phase).toBe('committed');
+    });
+  });
+
+  it('says the update has started, rather than taking an answer it can no longer act on', async () => {
+    const updater = await waiting();
+    advance(MINUTE);
+    backend.stop = vi.fn(async () => {
+      expect(() => updater.later()).toThrow('already started');
+      expect(() => updater.approve()).toThrow('already started');
+    });
+    await updater.tick();
+    expect(backend.stop).toHaveBeenCalledOnce();
+    expect(updater.status().phase).toBe('committed');
+  });
+
   it('does not hold a shutdown mid-check against the release', async () => {
     backend.verify = vi.fn(async () => { throw Object.assign(new Error('The service stopped this runtime job'), { stopped: true }); });
     const updater = await waiting();
@@ -691,6 +817,70 @@ describe('the automatic update rule (section 7.2)', () => {
     work = [];
     await updater.tick();
     expect(backend.stop).toHaveBeenCalledOnce();
+  });
+
+  it('waits for a quiet minute after Update when idle, with automatic updates off too', async () => {
+    writeOrigin({ auto: false });
+    work = ['1 chat'];
+    const updater = coordinator();
+    await updater.offer(candidate);
+    updater.approve(undefined, false, false);
+    expect(updater.status()).toMatchObject({ phase: 'waiting', automatic: false, now: false, reason: 'a quiet moment' });
+    await updater.tick();
+    expect(updater.status().reason).toBe('1 chat');
+    work = [];
+    advance(MINUTE - 1000);
+    await updater.tick();
+    expect(backend.stop).not.toHaveBeenCalled();
+    advance(MINUTE);
+    await updater.tick();
+    expect(updater.status().phase).toBe('committed');
+  });
+
+  it("doesn't hold Update when idle to the 12 hours between automatic updates", async () => {
+    const updater = await waiting();
+    advance(MINUTE);
+    await updater.tick();
+    expect(installedRuntime(directory)!.id).toBe(candidate);
+    await updater.offer(prior);
+    updater.approve(undefined, false, false);
+    advance(MINUTE);
+    await updater.tick();
+    expect(installedRuntime(directory)!.id).toBe(prior);
+  });
+
+  it("holds off on Don't update yet, though automatic updates would have taken it on again", async () => {
+    mocked.check.mockResolvedValue({ version: '0.2.0', runtime: { id: candidate } });
+    fs.writeFileSync(path.join(directory, 'update.json'), JSON.stringify({ format: 1, phase: 'ready', release: { version: '0.2.0', runtime: { id: candidate } }, changedAt: new Date(now).toISOString() }));
+    const updater = coordinator();
+    updater.approve(undefined, false, false);
+    expect(updater.later()).toMatchObject({ phase: 'waiting', automatic: true, reason: 'you asked to update later' });
+    // What the next check of the feed does.
+    updater.approveAutomatically();
+    advance(59 * MINUTE);
+    await updater.tick();
+    expect(backend.stop).not.toHaveBeenCalled();
+    // With them off, nothing happens until they ask again. The maintenance window
+    // is a setting of its own, for whichever release comes next.
+    writeOrigin({ auto: false });
+    const window = { hour: 3, durationHours: 2, timeZone: 'UTC' };
+    updater.approve(window, false, false);
+    expect(updater.later()).toMatchObject({ phase: 'ready', approved: false, window });
+    expect(updater.status().heldUntil).toBeUndefined();
+  });
+
+  it('keeps the maintenance window through Update when idle, until it is removed', async () => {
+    const outside = { hour: (new Date(now).getUTCHours() + 6) % 24, durationHours: 1, timeZone: 'UTC' };
+    const updater = coordinator();
+    await updater.offer(candidate);
+    updater.approve(outside, false, false);
+    updater.approve(undefined, false, false);
+    expect(updater.status().window).toEqual(outside);
+    updater.approve(null, false, false);
+    expect(updater.status().window).toBeUndefined();
+    advance(MINUTE);
+    await updater.tick();
+    expect(updater.status().phase).toBe('committed');
   });
 
   it('updates by itself at most every 12 hours', async () => {

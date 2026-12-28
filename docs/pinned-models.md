@@ -115,8 +115,8 @@ is using hands that session to the next available model rather than leaving it
 pointed at an id that no longer exists.
 
 Sessions **other** than the current one keep the removed id and fail at their
-next send with `Model <id> is unavailable`. This is the existing behavior for
-any model that leaves the catalog, and it is loud rather than silent. Paths
+next send only if the agent can't run it, in the agent's own words. That goes
+for any model that leaves the catalog, and it is loud rather than silent. Paths
 that inherit a tuple rather than being handed one (`new-chat`,
 `coordinator-chat`, the launcher) pass `repairInvalidModel`, so they fall back
 to the harness default instead of failing.

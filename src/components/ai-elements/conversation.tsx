@@ -13,7 +13,7 @@ export type ConversationProps = ComponentProps<typeof StickToBottom>;
 
 export const Conversation = ({ className, ...props }: ConversationProps) => (
   <StickToBottom
-    className={cn("relative flex-1 overflow-y-hidden", className)}
+    className={cn("relative flex-1 overflow-hidden wrap-anywhere", className)}
     initial="smooth"
     resize="smooth"
     role="log"
@@ -29,8 +29,11 @@ export const ConversationContent = ({
   className,
   ...props
 }: ConversationContentProps) => (
+  // Clipped in here, not with `scrolls-down` on the box that scrolls. The library
+  // finds that box by `overflow: auto`, and unless it does, scrolling up with a
+  // wheel while text streams in doesn't stop it following.
   <StickToBottom.Content
-    className={cn("flex flex-col gap-8 p-4 pb-24", className)}
+    className={cn("flex flex-col gap-8 overflow-x-clip p-4 pb-24", className)}
     {...props}
   />
 );

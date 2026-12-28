@@ -228,7 +228,7 @@ function ChatSession({
     <AppCompanion chatId={sessionId}>
       <ChatRefreshBoundary error={sessionError} retry={() => void refetch()}>
     <ChatDropZone
-      className="flex flex-1 min-h-0 flex-col"
+      className="flex flex-1 min-h-0 flex-col wrap-anywhere"
       onFiles={(files) => {
         for (const f of files) void composerHandleRef.current?.uploadFile(f);
         composerHandleRef.current?.focus({ end: true });
@@ -270,6 +270,7 @@ function ChatSession({
           modelVariant={session.modelVariant}
           effort={session.effort}
           serviceTier={session.serviceTier}
+          ultracode={session.ultracode}
           harness={session.harness}
           leadingActions={!chatMenuInHeader && <ChatMenu sessionId={session.id} />}
           isRunning={isRunning}
@@ -318,7 +319,7 @@ function NewAgentConversation({ scope, intro, placeholder, clearBox }: { scope: 
     onSuccess: chat => switchToMainChat(cache, scope, chat),
     onError: error => toast.error('Could not send your message', { description: apiErrorText(error) }),
   });
-  return <div className={cn('flex min-h-0 flex-1 flex-col', clearBox)}>
+  return <div className={cn('flex min-h-0 flex-1 flex-col wrap-anywhere', clearBox)}>
     {intro ? <MainChatIntroPanel intro={intro} disabled={send.isPending || !choice?.available} onSend={content => send.mutate({ content })} onDraft={text => { composer.current?.insertTextAtCursor(text); composer.current?.focus(); }} /> : <div className="flex-1 p-6 text-sm text-muted-foreground">Start a conversation. Everyone on the team can read it.</div>}
     {availability.error && <Button
       type="button"

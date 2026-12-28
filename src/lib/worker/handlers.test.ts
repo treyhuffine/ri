@@ -17,6 +17,7 @@ const runner = vi.hoisted(() => ({
   send: vi.fn(async (request: SendRequest) => { void request; return { status: 'delivered' as const }; }),
   abort: vi.fn(async () => {}),
   stopTask: vi.fn(async () => ({ stopped: true })),
+  clearGoal: vi.fn(async () => {}),
   close: vi.fn(async (): Promise<{ closed: boolean; error?: string }> => ({ closed: true })),
   answerPendingInput: vi.fn((): AnswerResult => ({ ok: false })),
 }));
@@ -231,6 +232,16 @@ describe('a send with attached files', () => {
     expect(runner.send).toHaveBeenCalledWith(expect.objectContaining({ message: placed }));
   });
 
+  it('places a file named in a goal, in the goal as in the message', async () => {
+    process.env.RI_WORK_DIR = path.join(dir, 'work');
+    const { handlers, ctx } = await setup();
+    const words = `match [[file:${file.fileName}]]`;
+    const c = command('send', { spec, message: words, turnId: 't', runId: null, attachments: [file], goal: { objective: words }, goalStatus: 'paused' });
+    expect(await handlers.send!.run(c, ctx(c))).toMatchObject({ state: 'delivered' });
+    const placed = `match ${path.join(dir, 'work', 'attachments', 'home-1', 'chat-1', file.fileName)}`;
+    expect(runner.send).toHaveBeenCalledWith(expect.objectContaining({ message: placed, goal: { objective: placed }, goalStatus: 'paused' }));
+  });
+
   it("fails without starting when a file can't be brought here", async () => {
     inputFiles.fail = "Couldn't fetch photo.png from Home: photo.png is no longer at home.";
     const { journal, handlers, ctx } = await setup();
@@ -341,7 +352,7 @@ describe('answering a prompt', () => {
 describe('stop, interrupt, stop a task', () => {
   it('are safe to repeat after a restart', async () => {
     const { handlers, ctx } = await setup();
-    for (const kind of ['interrupt', 'stop', 'stop_task'] as const) {
+    for (const kind of ['interrupt', 'stop', 'stop_task', 'clear_goal'] as const) {
       const c = command(kind, kind === 'stop_task' ? { taskId: 't1' } : {});
       expect(await handlers[kind]!.recover(c, 'started', ctx(c))).toMatchObject({ state: 'delivered' });
     }

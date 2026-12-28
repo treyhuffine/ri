@@ -17,15 +17,17 @@ import { assertPersonalCapability } from '@/lib/home/authority';
  * are the local runner's, re-exported.
  */
 
-import { assertServiceTier } from '@/lib/harness/service-tiers';
 import { beginActivity, readMaintenance } from '@/lib/service/maintenance';
 import { existsSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { uuidv7 } from 'uuidv7';
 import type { StreamEvent, UserInputResponse } from '@agentex/agent';
 import {
   chatPlacement,
   type ChatPlacement,
+  getChatSession,
   getChatSessionWithExecution,
+  setChatGoal,
   getDevice,
   getSendForEvent,
   getWorkerKeyId,
@@ -39,6 +41,7 @@ import {
   listMainChats,
   createRun as createRunRow,
   markRunStarted as markRunStartedRow,
+  takeRunEndedByUpdate,
   heldMessages,
   holdForTransfer,
   holdingTransfer,
@@ -53,9 +56,9 @@ import { finishRun } from '@/lib/runs/finish';
 import { bindConversationRun } from '@/lib/db/queries';
 import { claimPreparingInputs } from '@/lib/coordination/input-reservations';
 import { isUnacceptedCoordinationRun, humanCoordinationContext, noteCoordinationHumanDirection, agentRequestMessageRefusal, agentMessageAdmission } from '@/lib/db/queries';
-import { explicitHarnessSelection, resolveLegacyAntigravityModel, type ProviderId } from '@/lib/harness/options';
+import { explicitHarnessSelection, isLegacyAntigravityModelId, resolveLegacyAntigravityModel, savedHarnessSelection, type ExplicitHarnessSelection, type HarnessPreference, type ProviderId } from '@/lib/harness/options';
 import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
-import { isHarnessEnabled } from '@/lib/harness/registry';
+import { harnessDefinition, isHarnessEnabled, type HarnessId } from '@/lib/harness/registry';
 import { ExecutorError } from '@/lib/runner/errors';
 import { IMPORT_MIRROR_REFUSAL, isImportMirror } from '@/lib/import/mirror';
 import { announceDelivery, announceHeld } from '@/lib/workers/delivery';
@@ -80,8 +83,13 @@ import { withWorkResultSessionInstructions } from '@/lib/work-results/instructio
 import { turnStatusInstructions } from '@/lib/sessions/turn-status-instructions';
 import { workResultOperationMetadata } from '@/lib/db/queries';
 import { isRunning, hasBackgroundTasks } from './live-state';
-import { activeSendCount } from './live-state';
+import { activeSendCount, turnUnderWay } from './live-state';
+import { openedAtAnotherLevel } from '@/lib/runner/live-state';
 import { runnerFor } from './placement';
+import { GOALS_CAPABILITY, GOALS_NEED_UPDATE } from './remote-runner';
+import { displaySkillReferences } from '@/lib/agent-skills/parse-invocation';
+import { GOAL_MAX_CHARS, GOAL_TOO_LONG } from '@/lib/goals/goal';
+import { publishSessionChanged } from '@/lib/realtime/bus';
 import { buildSessionSpec } from './session-spec';
 import { harnessCapabilitiesOn, workingFolderOn } from './devices';
 import { cantRunAgentThere } from '@/lib/setups/run-on';
@@ -227,6 +235,8 @@ export {
  * finishes it. Manual sends create their own run.
  */
 export interface DispatchOptions {
+  /** Set this goal and start on it with the message (docs/goals.md). Its file markers are placed like the message's. */
+  goal?: { objective: string } | null;
   /** Selected names from the person's input, before attachments and references expand. */
   selectedSkillNames?: string[];
   /** Set by `dispatch`: lets go of its activity lease early. */
@@ -501,6 +511,27 @@ interface Delivered {
   acceptsMore: boolean;
 }
 
+/**
+ * What a saved choice runs on. Two old kinds of chat still need the harness's
+ * list, once, since what it resolves is then saved: one from before a chat
+ * always kept its model, and an Antigravity one whose model id carries its
+ * effort.
+ */
+async function selectionToSend(
+  saved: HarnessPreference & { harness: HarnessId },
+  cwd: string | undefined,
+): Promise<ExplicitHarnessSelection> {
+  const { harness } = saved;
+  const model = saved.model?.trim();
+  if (model && !(harness === 'antigravity' && isLegacyAntigravityModelId(model))) {
+    return savedHarnessSelection(harness, { ...saved, model });
+  }
+  const catalog = await getHarnessModelCatalog(harness, { cwd });
+  if (!model) return explicitHarnessSelection(harness, saved, catalog);
+  const legacy = resolveLegacyAntigravityModel(model, saved.effort, catalog);
+  return savedHarnessSelection(harness, { ...saved, model: legacy?.model ?? model, effort: legacy?.effort ?? saved.effort });
+}
+
 async function dispatchTo(
   chatSessionId: string,
   userMessage: string,
@@ -523,71 +554,34 @@ async function dispatchTo(
   }
   if (cwd === null || (!cwd && !preparing)) throw new ExecutorError('invalid_state', 'Session has no resolvable cwd');
 
-  // Final provider-boundary guard. Live discovery is authoritative for new
-  // sends. Historical unavailable selections remain readable, but a missing
-  // or disconnected model cannot silently fall through to another model.
   const providerId = session.harness;
   if (!isHarnessEnabled(providerId)) {
     throw new ExecutorError('unsupported', `${providerId} is disabled by the rollout configuration`);
   }
-  // Personal devices use the Home's account catalog. Shared work uses the
-  // selected worker account's approved catalog and never discovers host auth.
-  const catalog = policy.catalog ?? await getHarnessModelCatalog(providerId, { cwd: remote ? undefined : cwd });
-  let sessionModel = session.model;
-  let sessionEffort = session.effort;
-  if (providerId === 'antigravity' && sessionModel) {
-    const legacy = resolveLegacyAntigravityModel(sessionModel, sessionEffort, catalog);
-    if (legacy) {
-      sessionModel = legacy.model;
-      sessionEffort = legacy.effort;
-    }
-  }
-  if (sessionModel && !catalog.some((model) => model.id === sessionModel)) {
-    throw new ExecutorError(
-      'invalid_state',
-      `Model ${sessionModel} is unavailable. Reconnect the provider or choose another enabled model.`,
-    );
-  }
-  const selection = explicitHarnessSelection(
-    providerId,
-    { model: sessionModel, variant: session.modelVariant, effort: sessionEffort, serviceTier: session.serviceTier },
-    catalog,
-  );
-  const selectedModel = catalog.find(model => model.id === selection.model);
-  try { assertServiceTier(selectedModel, session.serviceTier); }
-  catch (error) { throw new ExecutorError('unsupported', error instanceof Error ? error.message : String(error)); }
-  selection.serviceTier = session.serviceTier ?? null;
+  // The chat's saved choice goes to its agent, which knows what it can run.
+  const catalogCwd = remote ? undefined : cwd;
+  const selection = await selectionToSend({ ...session, variant: session.modelVariant }, catalogCwd);
   if (session.surfaceKind === 'result_review' && session.surfaceRef) {
     const assigned = getWorkResultAiReview(session.surfaceRef, session.userId);
-    const assignedLegacy = assigned?.selection.harness === 'antigravity'
-      ? resolveLegacyAntigravityModel(assigned.selection.model, assigned.selection.effort, catalog)
-      : null;
-    const assignedModel = assignedLegacy?.model ?? assigned?.selection.model;
-    const assignedEffort = assignedLegacy?.effort ?? assigned?.selection.effort;
-    if (!assigned || assigned.reviewerSessionId !== session.id || assigned.selection.harness !== selection.providerId
-      || assignedModel !== selection.model || assigned.selection.variant !== selection.variant
-      || assignedEffort !== selection.effort
-      || (assigned.selection.serviceTier ?? null) !== (selection.serviceTier ?? null)) {
+    const harness = assigned?.reviewerSessionId === session.id ? assigned.selection.harness : null;
+    const expected = harness ? await selectionToSend({ ...assigned?.selection, harness }, catalogCwd) : null;
+    if (!expected || !isDeepStrictEqual(expected, selection)) {
       throw new ExecutorError('unsupported', 'The saved reviewer selection is no longer available. Start a deliberate new review with an available selection.');
     }
-  }
-  if (session.modelVariant && selection.variant !== session.modelVariant) {
-    throw new ExecutorError(
-      'invalid_state',
-      `Variant ${session.modelVariant} is unavailable for model ${selection.model}.`,
-    );
   }
   if (
     selection.model !== session.model
     || selection.variant !== session.modelVariant
     || selection.effort !== session.effort
     || selection.serviceTier !== (session.serviceTier ?? null)
+    || selection.ultracode !== (session.ultracode ?? false)
   ) {
     updateChatSession(session.id, {
       model: selection.model,
       modelVariant: selection.variant,
       effort: selection.effort,
       serviceTier: selection.serviceTier,
+      ultracode: selection.ultracode,
     });
   }
   // Sending never changes the home's default harness, model or effort: that's
@@ -632,6 +626,9 @@ async function dispatchTo(
   if (selection.serviceTier && !caps.serviceTiers) {
     throw new ExecutorError('unsupported', 'Speed selection is unavailable on this device. Update its worker or choose another model.');
   }
+  if (selection.ultracode && !caps.ultracode) {
+    throw new ExecutorError('unsupported', caps.ultracodeReason ?? 'Ultracode is unavailable on this device. Update its worker or turn Ultracode off.');
+  }
   if (session.surfaceKind === 'result_review' && (!caps.planMode
     || (selection.effort && !caps.reasoningEffort) || (selection.variant && !caps.modelVariants))) {
     throw new ExecutorError('unsupported', 'This reviewer cannot apply its saved read-only settings.');
@@ -642,6 +639,11 @@ async function dispatchTo(
       || !runtime.admitWorkResultOperationDispatch(options.resultOperationRunId, chatSessionId, resultAuthorBusy)) {
       throw new ExecutorError('unsupported', 'This result operation is no longer eligible for dispatch.');
     }
+  }
+  // A harness runs every turn at the level it opened with, so one still open
+  // from a goal's Persistent (docs/goals.md) opens again at the chat's own.
+  if (!remote && !turnUnderWay(chatSessionId) && openedAtAnotherLevel(chatSessionId, selection.effort)) {
+    await localRecycleForModeChange(chatSessionId);
   }
   const starting = startingSends.get(chatSessionId) ?? 0;
   if (!remote && !caps.concurrentSend && activeSendCount(chatSessionId) + starting > 0) {
@@ -740,6 +742,7 @@ async function deliver(
         effort: selection.effort,
         teamTurnId: policy.teamTurnId,
         serviceTier: selection.serviceTier,
+        ultracode: selection.ultracode,
         },
         remote ?? undefined,
       )),
@@ -808,7 +811,7 @@ async function sendAdmitted(
   if (requestRefusal) throw new ExecutorError('invalid_state', requestRefusal);
   let runId = options.runId ?? null;
   if (!options.internalCall) {
-    const created = options.runId ? getRun(options.runId)! : createRunRow({
+    const created = options.runId ? getRun(options.runId)! : takeRunEndedByUpdate(chatSessionId) ?? createRunRow({
       triggerId: null,
       workspaceId: session.workspaceId ?? null,
       executionId: session.executionId ?? null,
@@ -853,6 +856,7 @@ async function sendAdmitted(
     await whenRestored(chatSessionId);
     const restored = restoreNote(chatSessionId);
     const message = restored ? `${restored.text}\n\n${placed}` : placed;
+    const goal = options.goal ? goalToSend(options.goal.objective, remote ? null : attachments) : null;
     const request: SendRequest = {
       chatSessionId,
       message: policy.personalContext
@@ -879,6 +883,8 @@ async function sendAdmitted(
       runId,
       spec,
       sourceEventId: options.sourceEventId ?? null,
+      goal,
+      goalStatus: getChatSession(chatSessionId)?.goal?.status ?? null,
       selectedSkillNames: options.selectedSkillNames,
       coordinationDeliveryIds: options.coordinationDeliveryIds,
       coordinationAdmission: !!agentMessageAdmission(options.sourceEventId) || !!options.coordinationDeliveryIds?.length,
@@ -894,7 +900,8 @@ async function sendAdmitted(
         throw new ExecutorError('invalid_state', 'The session could not be started.');
       }
     }
-    restored?.told();
+    // Claude Code takes a goal as words of its own and nothing beside it, so the note waits for the next message.
+    if (!goal || harnessDefinition(session.harness).goals !== 'one_turn') restored?.told();
     if (sent.status === 'delivered' && !remote && options.actor?.source === 'human') {
       const producer = (await import('@/lib/runner/local-runner')).producingRun(chatSessionId);
       if (producer) noteCoordinationHumanDirection(producer, chatSessionId);
@@ -920,6 +927,40 @@ async function sendAdmitted(
     throw err;
   }
   return queued ? { turn, outcome: 'queued', commandId: queued } : { turn, outcome: 'sent' };
+}
+
+/**
+ * The goal as the harness takes it: words only, since it's kept and read back
+ * on its own, and no longer than either harness allows once the files and
+ * references in it are written out.
+ */
+function goalToSend(objective: string, attachments: Attachment[] | null): { objective: string } {
+  const text = displaySkillReferences(attachments ? placeFilesAtHome(objective, attachments) : objective).trim();
+  if (text.length > GOAL_MAX_CHARS) throw new ExecutorError('invalid_state', GOAL_TOO_LONG);
+  return { objective: text };
+}
+
+/**
+ * Take the chat's goal away: at once on every screen, then from its harness,
+ * which may be closed or on a device that's away (`matchReopenedGoal`). The
+ * turn under way finishes, and no other follows it. If a usage limit had
+ * stopped the work, Ri's Continue goes too: it was there to go on with the
+ * goal. Only Codex says a limit stopped the goal itself. On Claude Code the
+ * goal is still on.
+ */
+export async function clearGoal(chatSessionId: string, actor?: WorkerCommandActor): Promise<void> {
+  const goal = getChatSession(chatSessionId)?.goal;
+  if (!goal || goal.status === 'cleared') return;
+  // Met, the harness has let go of it already.
+  setChatGoal(chatSessionId, goal.status === 'met' ? null : { ...goal, status: 'cleared' });
+  publishSessionChanged(chatSessionId);
+  (await import('@/lib/notifications/turn-pings')).noteGoalCleared(chatSessionId);
+  if (goal.status === 'active' || goal.blockedReason === 'usage_limit') (await import('@/lib/sessions/chat-limit')).dropLimitContinue(chatSessionId);
+  if (goal.status !== 'met') await runnerFor(chatSessionId).clearGoal(chatSessionId, actor);
+  // The agent's last turn ended with only this goal still to meet, so its checklist is done with too.
+  if (goal.status === 'blocked' && goal.blockedReason !== 'usage_limit' && !isRunning(chatSessionId)) {
+    (await import('@/lib/sessions/plan-close')).closePlanIfWorkFinished(chatSessionId);
+  }
 }
 
 /**
@@ -1208,8 +1249,8 @@ export async function queuedSendRefusal(command: Pick<WorkerCommandRecord, 'kind
 
 /**
  * Recheck sends about to leave for a device (`queuedSendRefusal`). One whose
- * app context is no longer allowed or whose selected skills the worker cannot
- * resolve is withdrawn. Its run and turn finish, and its chat says why the
+ * app context is no longer allowed, or whose selected skills or goal the
+ * worker is too old for, is withdrawn. Its run and turn finish, and its chat says why the
  * message was not delivered, as a final refusal.
  * Returns the sends it withdrew.
  */
@@ -1220,6 +1261,8 @@ export async function recheckQueuedSends(commands: readonly WorkerCommandRecord[
     const selectedCount = payload?.selectedSkillNames?.length ?? parseSkillReferences(payload?.message ?? '').length;
     const reason = command.kind === 'send' && selectedCount > 0 && !capabilities.includes('skills.selection.v1')
       ? "This message wasn't sent. Update Ri on the connected device before using selected skills."
+      : command.kind === 'send' && payload?.goal && !capabilities.includes(GOALS_CAPABILITY)
+      ? `This message wasn't sent. ${GOALS_NEED_UPDATE}`
       : await queuedSendRefusal(command);
     if (!reason) continue;
     const done = (await import('@/lib/workers/undelivered')).withdrawQueuedSend(command.id, reason);

@@ -34,6 +34,7 @@ beforeEach(() => {
     variant: preferred.variant ?? null,
     effort: preferred.effort ?? 'medium',
     serviceTier: preferred.serviceTier ?? null,
+    ultracode: preferred.ultracode ?? false,
   }));
 });
 
@@ -42,11 +43,11 @@ describe('PUT /api/harness/default', () => {
     const response = await PUT(request({ harness: 'claude', model: 'opus', effort: 'xhigh' }));
 
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ harness: 'claude', model: 'opus', variant: null, effort: 'xhigh', serviceTier: null });
+    expect(await response.json()).toEqual({ harness: 'claude', model: 'opus', variant: null, effort: 'xhigh', serviceTier: null, ultracode: false });
     // Validated against the live catalog with nothing swapped in.
     expect(mocks.resolveHarnessSelection).toHaveBeenCalledWith(
       'claude',
-      { model: 'opus', variant: null, effort: 'xhigh', serviceTier: null },
+      { model: 'opus', variant: null, effort: 'xhigh', serviceTier: null, ultracode: false },
       { cwd: '/app' },
     );
     expect(mocks.setHomeDefaultSelection).toHaveBeenCalledWith({
@@ -55,7 +56,21 @@ describe('PUT /api/harness/default', () => {
       variant: null,
       effort: 'xhigh',
       serviceTier: null,
+      ultracode: false,
     });
+  });
+
+  it('saves Ultracode beside the effort, and reads the old ultra effort as both', async () => {
+    expect(await (await PUT(request({ harness: 'claude', model: 'opus', effort: 'low', ultracode: true }))).json()).toMatchObject({ effort: 'low', ultracode: true });
+    expect(await (await PUT(request({ harness: 'claude', model: 'opus', effort: 'ultra' }))).json()).toMatchObject({ effort: 'xhigh', ultracode: true });
+    expect(mocks.setHomeDefaultSelection.mock.calls.map(([saved]) => saved)).toMatchObject([{ effort: 'low', ultracode: true }, { effort: 'xhigh', ultracode: true }]);
+  });
+
+  it('refuses Ultracode on a model that can’t use it instead of leaving it off', async () => {
+    mocks.resolveHarnessSelection.mockResolvedValue({ providerId: 'claude', model: 'haiku', variant: null, effort: 'high', serviceTier: null, ultracode: false });
+    const response = await PUT(request({ harness: 'claude', model: 'haiku', effort: 'high', ultracode: true }));
+    expect(response.status).toBe(400);
+    expect(mocks.setHomeDefaultSelection).not.toHaveBeenCalled();
   });
 
   it('refuses a model the harness does not offer', async () => {

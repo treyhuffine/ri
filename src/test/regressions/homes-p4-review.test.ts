@@ -202,14 +202,14 @@ describe('transfer lifecycle boundaries', () => {
     expect(fake.sessions.flatMap((s) => s.messages).filter((s) => s === 'deliver once')).toHaveLength(1);
   });
 
-  it('rechecks a send that was awaiting model discovery when the transfer stopped the source', async () => {
-    const models = await import('@/lib/harness/model-discovery');
-    const original = models.getHarnessModelCatalog;
+  it('rechecks a send that was awaiting its capability check when the transfer stopped the source', async () => {
+    const devices = await import('@/lib/executor/devices');
+    const original = devices.harnessCapabilitiesOn;
     let release!: () => void;
     let entered!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
     const reached = new Promise<void>((resolve) => { entered = resolve; });
-    vi.spyOn(models, 'getHarnessModelCatalog').mockImplementationOnce(async (...args) => {
+    vi.spyOn(devices, 'harnessCapabilitiesOn').mockImplementationOnce(async (...args) => {
       entered();
       await held;
       return original(...args);

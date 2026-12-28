@@ -101,13 +101,13 @@ describe('the boundary around the source', () => {
 
   it('sends a message prepared while the work changed hands to its new owner, never the old one', async () => {
     const q = await import('@/lib/db/queries');
-    const models = await import('@/lib/harness/model-discovery');
-    const original = models.getHarnessModelCatalog;
+    const devices = await import('@/lib/executor/devices');
+    const original = devices.harnessCapabilitiesOn;
     let release!: () => void;
     let entered!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const reached = new Promise<void>((resolve) => (entered = resolve));
-    vi.spyOn(models, 'getHarnessModelCatalog').mockImplementationOnce(async (...args) => {
+    vi.spyOn(devices, 'harnessCapabilitiesOn').mockImplementationOnce(async (...args) => {
       entered();
       await held;
       return original(...args);
@@ -201,13 +201,13 @@ describe('settling a move that stopped', () => {
 describe('delivering what a move held, in order (P4 re-check)', () => {
   it('puts a message sent while held ones go out behind them, and starts no move meanwhile', async () => {
     const q = await import('@/lib/db/queries');
-    const models = await import('@/lib/harness/model-discovery');
-    const original = models.getHarnessModelCatalog;
+    const devices = await import('@/lib/executor/devices');
+    const original = devices.harnessCapabilitiesOn;
     let release!: () => void;
     let entered!: () => void;
     const held = new Promise<void>((resolve) => (release = resolve));
     const reached = new Promise<void>((resolve) => (entered = resolve));
-    vi.spyOn(models, 'getHarnessModelCatalog').mockImplementationOnce(async (...args) => {
+    vi.spyOn(devices, 'harnessCapabilitiesOn').mockImplementationOnce(async (...args) => {
       entered();
       await held;
       return original(...args);
@@ -260,13 +260,13 @@ describe('a delivery that finds the message already on its way (P4 final re-chec
 
   it('sends it itself when that attempt was held instead', async () => {
     const q = await import('@/lib/db/queries');
-    const models = await import('@/lib/harness/model-discovery');
-    const original = models.getHarnessModelCatalog;
+    const devices = await import('@/lib/executor/devices');
+    const original = devices.harnessCapabilitiesOn;
     let release!: () => void;
     let entered!: () => void;
     const paused = new Promise<void>((resolve) => (release = resolve));
     const reached = new Promise<void>((resolve) => (entered = resolve));
-    vi.spyOn(models, 'getHarnessModelCatalog').mockImplementationOnce(async (...args) => {
+    vi.spyOn(devices, 'harnessCapabilitiesOn').mockImplementationOnce(async (...args) => {
       entered();
       await paused;
       return original(...args);

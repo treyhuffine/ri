@@ -8,12 +8,15 @@ import { decodeChatMessageReceipt } from '@/lib/sessions/chat-message';
 import { MCP_TOOL_RESULT_EVENTS } from '@/lib/mcp-apps/metadata';
 import { MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT } from '@/lib/browser/request-events';
+import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
 import {
 	Conversation,
 	ConversationContent,
 	ConversationScrollButton,
 } from '@/components/ai-elements/conversation';
 import type { ClientEventStatus } from '@/hooks/use-execution';
+import { useReadUntilShown } from '@/hooks/use-read-until-shown';
+import { CHAT_PAGE_SIZE } from '@/constants/chat';
 import { hot } from '@/lib/_debug/hot-path';
 import type { ChatEventDTO } from '@/lib/api/dto/chat-event';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
@@ -27,9 +30,10 @@ import { deriveBackgroundTasks } from '@/hooks/use-background-tasks';
 import { BackgroundTasksByCallContext, tasksByCall } from '@/components/chat-ui/activity/background-task-context';
 import { isPlanTool, isPlumbingTool } from '@/lib/executions/tool-display';
 import { isPlanRow } from '@/lib/executions/plan';
+import { waitingUntil } from '@/lib/executions/waiting';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { ActivityGroup } from '@/components/chat-ui/activity/activity-group';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
@@ -39,6 +43,7 @@ import { TurnChanges } from '@/components/chat-ui/turn-changes/turn-changes';
 import { FILES_RESTORED_EVENT, type TurnChangesList } from '@/lib/turn-changes/view';
 import { TurnFilesFooter } from '@/components/chat-ui/artifacts/file-chip';
 import { ThinkingState } from '@/components/executions/thinking-state';
+import { WaitingState } from '@/components/executions/waiting-state';
 import { buildTranscriptNodes, handoffPlacements, placeTurnChanges } from '@/components/chat-ui/activity/transcript-grouping';
 import { newMessagesAnchor } from '@/components/chat-ui/activity/new-messages';
 import { NewMessagesDivider } from '@/components/chat-ui/activity/new-messages-divider';
@@ -209,6 +214,12 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
   // re-anchor: the RAW oldest event (unfiltered — that's what the pager
   // sends as `before` and what changes when an older page lands).
   const oldestEventId = rawEvents && rawEvents.length > 0 ? rawEvents[0].id : null;
+  // The page loaded last draws no row of its own (background work, a
+  // harness's own records), so there is nothing to read or scroll yet.
+  const topPageBlank = useMemo(() => {
+    const firstDrawn = (rawEvents ?? []).findIndex((e) => eventIndex.has(e.id));
+    return firstDrawn === -1 || firstDrawn >= CHAT_PAGE_SIZE;
+  }, [rawEvents, eventIndex]);
 
   // Latest user-event id — when this changes, the user just hit send
   // and the view should snap to the bottom regardless of where they
@@ -230,6 +241,9 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
     return session.startedAt;
   }, [events, session.startedAt]);
 
+  // A Persistent turn sleeps between looks at its work, so say until when.
+  const sleepingUntil = useMemo(() => isRunning ? waitingUntil(rawEvents ?? []) : null, [rawEvents, isRunning]);
+
   return (
     <BackgroundTasksByCallContext.Provider value={taskByCall}>
     <TurnChangesProvider sessionId={session.id} list={changes}>
@@ -242,6 +256,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
           isLoadingOlder={isLoadingOlder}
           loadOlder={loadOlder}
           oldestEventId={oldestEventId}
+          topPageBlank={topPageBlank}
         />
         {hasOlder && <Button
           type="button"
@@ -315,7 +330,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
           );
         })}
 
-        {isRunning && <ThinkingState since={thinkingSince} />}
+        {isRunning && <WaitingState until={sleepingUntil}><ThinkingState since={thinkingSince} /></WaitingState>}
         {after}
         <ScrollOnSend sessionId={session.id} ready={!isLoading} trigger={latestUserEventId} />
       </ConversationContent>
@@ -468,12 +483,14 @@ function ScrollUpPager({
   isLoadingOlder,
   loadOlder,
   oldestEventId,
+  topPageBlank,
 }: {
   ready: boolean;
   hasOlder: boolean;
   isLoadingOlder: boolean;
   loadOlder: () => Promise<number>;
   oldestEventId: string | null;
+  topPageBlank: boolean;
 }) {
   const { scrollRef } = useStickToBottomContext();
   // Scroll metrics captured at trigger time; consumed by the layout
@@ -490,6 +507,21 @@ function ScrollUpPager({
   // costs nothing; a genuine user scroll still pages normally.
   const justAnchored = useRef(false);
 
+  const loadAnchored = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || pending.current) return;
+    pending.current = { prevHeight: el.scrollHeight, prevTop: el.scrollTop };
+    loadOlder()
+      .then((added) => {
+        // Empty page → no commit will change `oldestEventId`, so the
+        // anchor effect won't run to clear this. Release it here.
+        if (!added) pending.current = null;
+      })
+      .catch(() => {
+        pending.current = null;
+      });
+  }, [scrollRef, loadOlder]);
+
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -498,22 +530,15 @@ function ScrollUpPager({
         justAnchored.current = false;
         return;
       }
-      if (!ready || !hasOlder || isLoadingOlder || pending.current) return;
+      if (!ready || !hasOlder || isLoadingOlder) return;
       if (el.scrollTop > SCROLL_UP_THRESHOLD_PX) return;
-      pending.current = { prevHeight: el.scrollHeight, prevTop: el.scrollTop };
-      loadOlder()
-        .then((added) => {
-          // Empty page → no commit will change `oldestEventId`, so the
-          // anchor effect won't run to clear this. Release it here.
-          if (!added) pending.current = null;
-        })
-        .catch(() => {
-          pending.current = null;
-        });
+      loadAnchored();
     };
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => el.removeEventListener('scroll', onScroll);
-  }, [scrollRef, ready, hasOlder, isLoadingOlder, loadOlder]);
+  }, [scrollRef, ready, hasOlder, isLoadingOlder, loadAnchored]);
+
+  useReadUntilShown({ blank: topPageBlank, hasOlder, isLoadingOlder, loadOlder: loadAnchored, oldestEventId });
 
   useIsoLayoutEffect(() => {
     const el = scrollRef.current;
@@ -568,7 +593,7 @@ function ScrollOnSend({ sessionId, ready, trigger }: { sessionId: string; ready:
  * should get a purpose-built styled affordance — not a raw divider — so add
  * it here only alongside that.
  */
-const RENDERABLE_SYSTEM_SUBTYPES = new Set<string>([...MCP_TOOL_RESULT_EVENTS, MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT, BROWSER_REQUEST_EVENT, BROWSER_HANDED_BACK_EVENT, FILES_RESTORED_EVENT]);
+const RENDERABLE_SYSTEM_SUBTYPES = new Set<string>([...MCP_TOOL_RESULT_EVENTS, MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT, BROWSER_REQUEST_EVENT, BROWSER_HANDED_BACK_EVENT, GOAL_NOTE_EVENT, FILES_RESTORED_EVENT]);
 
 /**
  * Drop transcript noise:

@@ -7,6 +7,8 @@ A chat is one piece of work you hand to an [agent](/docs/concepts/agents): fix t
 
 ## Start a chat
 
+To continue a saved Codex chat, reopen it and send your next message in the same tab. Ri can resume even a long chat without loading every turn again.
+
 Click **New chat** on an agent, or on its row in the rail. Describe the work, attach any files, and click **Start**. [Your first agent and chat](/docs/getting-started/first-agent) walks through it.
 
 In a narrow window, **New chat** slides up from the bottom and fills most of the screen. The **+** inside the message box adds files and references. **Browse** on its right opens a drawer to start from a task, PR, branch or existing chat. Agent, model, branch and computer choices also open in a separate drawer with room to scroll. On a touch screen, tap search when you want to filter a list. Close the picker to return to your draft. The model, **Open** and **Start** share one row above the keyboard. **Open** creates the chat without sending your message yet.
@@ -106,7 +108,7 @@ When the agent shares a checklist, **Progress** opens with the steps expanded at
 
 A check marks a finished step, a dot marks the current step and an empty circle marks one still to come. Select **Progress** to hide the steps or show them again.
 
-The checklist lasts as long as the work does. It stays while the agent works, while it waits for your answer or approval, and while subagents it started are running. Answering, approving or sending directions keeps the same checklist, folded if you folded it. When the agent finishes and needs nothing from you, the checklist clears. Your next request then shows only its own steps.
+The checklist lasts as long as the work does. It stays while the agent works, while it waits for your answer or approval, while subagents it started are running, and while a goal is paused or stuck. Answering, approving or sending directions keeps the same checklist, folded if you folded it. When the agent finishes and needs nothing from you, the checklist clears. Your next request then shows only its own steps.
 
 The dot can stay on the same step during a long wait. Check the chat’s status to see if it needs you. For a check-in scheduled in Ri, look in [Up next](/docs/concepts/chats#up-next) for the time and the message.
 
@@ -161,7 +163,9 @@ Each queued message has three controls:
 
 To send a message now instead of queuing it, press ⌘Enter. The arrow beside the send button shows both choices and their keys.
 
-If you stop a turn, or a turn fails, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
+A chat [working toward a goal](/docs/guides/harnesses) or in Persistent can go on for hours, so there Enter sends straight away. The arrow still has **Queue** when a message should wait.
+
+If you stop a turn, a turn fails, or the agent can't go on with its goal without you, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
 
 ## Send a message later
 
@@ -171,7 +175,7 @@ Open the arrow beside the send button and choose **Send later**. On a phone, pre
 
 Pick a time from the list, or type one, like "4pm", "tomorrow 8am" or "in 2 hours". The message waits above the message box with its time. Click the time to move it, or use **Send now**, **Edit** or **Delete** as with any queued message.
 
-When its time comes, it goes as soon as the chat is free. It doesn't cut into a turn that's under way, and it doesn't wait on a stopped turn, since you chose its time. If your computer was asleep, it goes when the computer wakes, and says it was late.
+When its time comes, it goes as soon as the chat is free. It doesn't cut into a turn that's under way, unless the chat works toward a goal or in Persistent, and it doesn't wait on a stopped turn, since you chose its time. If your computer was asleep, it goes when the computer wakes, and says it was late.
 
 ### Repeat a message
 

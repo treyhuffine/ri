@@ -254,6 +254,26 @@ describe('an execution on a connected device', () => {
     if (!closing) expect(await siblingFollowup.outcome).toMatchObject({ ok: true });
   }, 60_000);
 
+  it('turns Ultracode on for a chat on the device, and resumes the same conversation when it goes off', async () => {
+    homeHarness = installFakeHarness('claude');
+    getProvider('claude').listModels = async () => [{ id: 'opus', name: 'Opus', supportsUltracode: true }];
+    const q = await import('@/lib/db/queries');
+    q.updateChatSession(chatId, { model: 'opus', effort: 'low', ultracode: true });
+    const { PATCH } = await import('@/lib/server/operations/sessions/[id]');
+    const ask = async () => {
+      expect(await (await queueMessage('SESSION_CONFIG')).outcome).toMatchObject({ ok: true });
+      return JSON.parse(q.listChatEvents(chatId).filter(event => event.source === 'agent').at(-1)!.content!);
+    };
+    const on = await ask();
+    expect(on).toMatchObject({ ultracode: true, sessionsStarted: 1 });
+    expect(await PATCH({ params: { id: chatId }, body: { ultracode: false } }, {
+      url: server.url, nextUrl: new URL(server.url), headers: new Headers(), signal: new AbortController().signal,
+    })).toMatchObject({ status: 200 });
+    const off = await ask();
+    expect(off).not.toHaveProperty('ultracode');
+    expect(off).toMatchObject({ nativeSessionId: on.nativeSessionId, sessionsStarted: 2 });
+  }, 60_000);
+
   it('finishes offline queued work before recycling, holds the next send, and preserves its newly acquired native identity', async () => {
     await configureRemoteSpeed();
     await worker!.stop();

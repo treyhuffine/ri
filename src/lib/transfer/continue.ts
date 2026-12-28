@@ -420,7 +420,7 @@ async function writeHandoff(transfer: ExecutionTransferRecord, checkpoint: Saved
   const execution = getExecution(transfer.executionId)!;
   const workspace = getWorkspace(execution.workspaceId)!;
   const messages = chats
-    .flatMap((chat) => listChatEvents(chat, { limit: 60 }))
+    .flatMap((chat) => listChatEvents(chat, { limit: 60, conversation: true }))
     .sort((a, b) => (a.createdAt === b.createdAt ? a.id.localeCompare(b.id) : a.createdAt.localeCompare(b.createdAt)));
   const input: HandoffInput = {
     executionLabel: execution.label ?? null,

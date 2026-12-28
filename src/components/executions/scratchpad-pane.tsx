@@ -260,7 +260,7 @@ function ScratchpadBody({
           invisible void. */}
       <div
         className={cn(
-          'flex-1 min-h-0 overflow-y-auto cursor-text',
+          'flex-1 min-h-0 scrolls-down cursor-text',
           '[&_.ProseMirror]:min-h-full',
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)]',
           '[&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground/50',

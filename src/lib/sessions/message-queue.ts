@@ -13,6 +13,8 @@
  * person's Send later, or the Continue Ri queues when a usage limit stops a
  * turn (`chat-limit.ts`). Once its time comes it goes as soon as the chat is
  * quiet, ahead of the rest, even while the queue is held: its time was chosen.
+ * In Persistent or toward a goal the chat may work for hours, so there it goes
+ * into the turn (docs/persistent-mode.md, docs/goals.md).
  *
  * The queue lives on the home, so it keeps moving with no screen open, and
  * every screen showing the chat sees the same queue. Only personal chats
@@ -23,6 +25,7 @@ import type { Attachment, ChatEventRecord, QueuedMessageRecord, WorkerCommandAct
 import * as q from '@/lib/db/queries';
 import * as executor from '@/lib/executor/adapter';
 import { harnessCapabilitiesOn } from '@/lib/executor/devices';
+import { worksForHours } from '@/lib/goals/goal';
 import { isImportMirror } from '@/lib/import/mirror';
 import { processState } from '@/lib/process-state';
 import { normalizeTimestamp } from '@/lib/utils/timestamps';
@@ -77,6 +80,11 @@ function queueChat(chatSessionId: string) {
 /** Working, by the same reading coordination uses before it delivers a message. */
 function busy(chatSessionId: string): boolean {
   return executor.isRunning(chatSessionId) || executor.hasBackgroundTasks(chatSessionId) || q.hasPendingCoordinationSend(chatSessionId);
+}
+
+/** Working in Persistent or toward a goal, which may take hours. */
+function workingForHours(chatSessionId: string): boolean {
+  return executor.isRunning(chatSessionId) && worksForHours(q.getChatSession(chatSessionId));
 }
 
 export interface QueueMessageInput {
@@ -196,14 +204,17 @@ function releaseFromSchedule(chatSessionId: string, messages: readonly QueuedMes
  * come goes first, even while the queue is held. Otherwise the oldest queued
  * message goes, once the last turn finished normally. Called when a turn
  * ends, when the chat goes quiet, when a message is queued and on the
- * scheduler's tick. A message the chat refuses (its budget is spent, a source
+ * scheduler's tick. A chat working in Persistent or toward a goal takes a
+ * scheduled message into its turn. A message the chat refuses (its budget is spent, a source
  * it names is gone) stays queued, without a time, and the chat says why.
  */
 export async function drainMessageQueue(chatSessionId: string): Promise<void> {
-  if (sending.has(chatSessionId) || busy(chatSessionId)) return;
+  if (sending.has(chatSessionId)) return;
+  const working = busy(chatSessionId);
+  if (working && !workingForHours(chatSessionId)) return;
   const now = new Date().toISOString();
   const due = q.nextDueScheduledMessage(chatSessionId, now);
-  const next = due ?? (lastTurnFinishedNormally(chatSessionId) ? q.nextQueuedMessage(chatSessionId) : null);
+  const next = due ?? (!working && lastTurnFinishedNormally(chatSessionId) ? q.nextQueuedMessage(chatSessionId) : null);
   if (!next) return;
   const chat = q.getChatSessionWithExecution(chatSessionId);
   if (!chat) return;
@@ -218,6 +229,7 @@ export async function drainMessageQueue(chatSessionId: string): Promise<void> {
   }
   sending.add(chatSessionId);
   try {
+    if (working && !await takesMessagesMidTurn(chat)) return;
     // "Sent later" only for a message that really waited: not the limit line's Continue, sent on the click.
     const waited = !!due && Date.parse(due.sendAt!) - Date.parse(normalizeTimestamp(due.createdAt)) >= 60_000;
     await sendQueued(chat, next, { sentLater: waited });

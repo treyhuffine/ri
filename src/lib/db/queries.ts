@@ -15,7 +15,7 @@ import os from 'node:os';
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import { assertPersonalCapability, registerHomeKindReader } from '@/lib/home/authority';
 import { getDb, getRawDb, isDatabaseOpen } from '@/lib/db';
-import { agentMessageAdmission, settleCoordinationForDeletedChat } from './coordination-queries';
+import { agentMessageAdmission, agentRequestForRun, settleCoordinationForDeletedChat } from './coordination-queries';
 import { processState } from '@/lib/process-state';
 export { getModelFavorites, setModelFavorite } from './model-favorites';
 import { defaultPersonalArea, recordReferenceAreaChoice, referenceAreaChoice } from './private-area-defaults';
@@ -32,6 +32,7 @@ import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, execut
 import { decodeBackgroundTaskEvent, isSubagentTaskType, SUBAGENT_TASK_TYPES } from '@/lib/executor/background-task-event';
 import { normalizeNoteRow } from '@/lib/notes/kind';
 import { eq, ne, and, or, desc, asc, sql, gt, lt, inArray, notInArray, isNull, isNotNull, notExists, gte, lte, getTableColumns, type SQL } from 'drizzle-orm';
+import { isCapturePlaceholder } from '@/lib/stream-triage/placeholder';
 import { uuidv7 } from 'uuidv7';
 import slugify from '@sindresorhus/slugify';
 import { scheduleEmbedding, deleteEmbedding } from '@/lib/embeddings/embed';
@@ -60,6 +61,7 @@ import type { ArtifactCursor, ArtifactMessage } from '@/lib/sessions/artifact-me
 import { activityReasonForEventSource, isActivity, shouldThrottledBump, type ActivityReason } from '@/lib/sessions/activity';
 import type { ReferencePage, ReferenceRow, ReferenceSection } from '@/lib/sessions/contracts';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
+import type { ChatGoal } from '@/lib/goals/goal';
 import { generateToken, hashToken, teamAdmissionToken, type GeneratedToken } from '@/lib/auth/tokens';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
 import { assertSupportedPermissionMode, conservativePlanReturn } from '@/lib/executor/permission-map';
@@ -2863,12 +2865,7 @@ export function createExternalStream(
  * in `updateStream` and docs/streaming-spec-tasks.md §1.2.
  */
 export function streamRawTextIsPlaceholder(rawText: string): boolean {
-  const head = rawText.trimStart();
-  return (
-    head.startsWith('[Voice memo, transcription failed]') ||
-    head.startsWith('[Voice memo, pending transcription]') ||
-    head.startsWith('[Images, extraction pending]')
-  );
+  return isCapturePlaceholder(rawText);
 }
 
 export function updateStream(id: string, input: UpdateStreamInput): StreamRecord | null {
@@ -4582,6 +4579,7 @@ export function upsertHarnessSettings(
         defaultVariant: input.defaultVariant,
         defaultEffort: input.defaultEffort,
         defaultServiceTier: input.defaultServiceTier,
+        defaultUltracode: input.defaultUltracode,
         catalogRefreshedAt: input.catalogRefreshedAt,
         updatedAt: now,
       },
@@ -4633,6 +4631,7 @@ export function setEnabledHarnessModels(
         defaultVariant: existing?.defaultVariant,
         defaultEffort: existing?.defaultEffort,
         defaultServiceTier: defaultModel === existing?.defaultModel ? existing.defaultServiceTier : null,
+        defaultUltracode: existing?.defaultUltracode,
         catalogRefreshedAt: existing?.catalogRefreshedAt,
         updatedAt: now,
       })
@@ -4706,6 +4705,7 @@ export function removeCustomHarnessModel(harness: HarnessId, modelId: string): H
       defaultVariant: replacesDefault ? null : row.defaultVariant,
       defaultEffort: replacesDefault ? null : row.defaultEffort,
       defaultServiceTier: replacesDefault ? null : row.defaultServiceTier,
+      defaultUltracode: replacesDefault ? null : row.defaultUltracode,
       updatedAt: now,
     }).where(eq(harnessSettings.harness, harness)).returning().get();
     // The global default model was this pin: it moves to the harness's own
@@ -4716,6 +4716,7 @@ export function removeCustomHarnessModel(harness: HarnessId, modelId: string): H
         defaultVariant: replacesDefault ? null : row.defaultVariant,
         defaultEffort: replacesDefault ? null : row.defaultEffort,
         defaultServiceTier: replacesDefault ? null : row.defaultServiceTier,
+        defaultUltracode: replacesDefault ? null : row.defaultUltracode,
         updatedAt: now,
       }).where(eq(userState.id, 1)).run();
     }
@@ -4725,7 +4726,7 @@ export function removeCustomHarnessModel(harness: HarnessId, modelId: string): H
 
 export function setHarnessDefaultSelection(
   harness: HarnessId,
-  selection: { model: string; variant?: string | null; effort?: HarnessSettingsRecord['defaultEffort']; serviceTier?: string | null },
+  selection: { model: string; variant?: string | null; effort?: HarnessSettingsRecord['defaultEffort']; serviceTier?: string | null; ultracode?: boolean },
 ): HarnessSettingsRecord {
   const db = getDb();
   return db.transaction((tx) => {
@@ -4740,14 +4741,15 @@ export function setHarnessDefaultSelection(
       defaultVariant: selection.variant ?? null,
       defaultEffort: selection.effort ?? null,
       defaultServiceTier: selection.serviceTier ?? null,
+      defaultUltracode: selection.ultracode ?? false,
       updatedAt: new Date().toISOString(),
     }).where(eq(harnessSettings.harness, harness)).returning().get();
   });
 }
 
 /**
- * Set the global default model: the harness, model, variant and effort
- * new chats, executions and background calls start on. The model joins that
+ * Set the global default model: the harness, model, variant, effort and
+ * Ultracode new chats and executions start on. The model joins that
  * harness's visible models (never narrowing them) so the model menus can mark
  * it. The harness's own default is left alone: it's a separate setting.
  * Callers validate the selection against the live catalog first
@@ -4759,6 +4761,7 @@ export function setHomeDefaultSelection(selection: {
   variant: string | null;
   effort: UserStateRecord['defaultEffort'];
   serviceTier?: string | null;
+  ultracode?: boolean;
 }): UserStateRecord {
   ensureHarnessSettings(selection.harness);
   const db = getDb();
@@ -4780,6 +4783,7 @@ export function setHomeDefaultSelection(selection: {
       defaultVariant: selection.variant,
       defaultEffort: selection.effort,
       defaultServiceTier: selection.serviceTier ?? null,
+      defaultUltracode: selection.ultracode ?? false,
       updatedAt: now,
     }).where(eq(userState.id, 1)).returning().get();
     if (!saved) throw new Error('This Ri has no user state yet');
@@ -4807,6 +4811,7 @@ export function beginProviderDisconnectSaga(input: {
         defaultVariant: sameAsHarness ? replacement.defaultVariant : null,
         defaultEffort: replacement.defaultEffort,
         defaultServiceTier: sameAsHarness ? replacement.defaultServiceTier : null,
+        defaultUltracode: replacement.defaultUltracode,
         updatedAt: new Date().toISOString(),
       }).where(eq(userState.id, 1)).run();
     }
@@ -10075,7 +10080,7 @@ export function createChatSession(input: CreateChatSessionInput & { id?: string 
   if (input.prePlanMode) assertSupportedPermissionMode(input.prePlanMode, providerId);
   const selection = explicitHarnessSelection(
     providerId,
-    { model: input.model, variant: input.modelVariant, effort: input.effort, serviceTier: input.serviceTier },
+    { model: input.model, variant: input.modelVariant, effort: input.effort, serviceTier: input.serviceTier, ultracode: input.ultracode },
   );
   const row = db
     .insert(chatSessions)
@@ -10088,6 +10093,7 @@ export function createChatSession(input: CreateChatSessionInput & { id?: string 
       modelVariant: selection.variant,
       effort: selection.effort,
       serviceTier: selection.serviceTier,
+      ultracode: selection.ultracode,
       externalProviderType: input.externalProviderType
         ?? (input.externalSessionId ? providerId : null),
       id: input.id ?? uuidv7(),
@@ -10147,6 +10153,14 @@ export function updateChatSession(id: string, input: UpdateChatSessionInput): Ch
     .returning()
     .get();
   return row ?? null;
+}
+
+/** Chats saved with an effort on models that take none run without one. */
+export function clearChatEffort(harness: ChatSessionRecord['harness'], models: string[]): void {
+  if (models.length === 0) return;
+  getDb().update(chatSessions).set({ effort: null })
+    .where(and(eq(chatSessions.harness, harness), isNotNull(chatSessions.effort), inArray(chatSessions.model, models)))
+    .run();
 }
 
 /** Accept an automatic suggestion only while the title revision and ownership still match. */
@@ -10326,6 +10340,7 @@ export function createExecutionWithChat(params: {
   /** Optional preferred effort, normalized against the selected model. */
   effort?: ChatSessionRecord['effort'];
   serviceTier?: ChatSessionRecord['serviceTier'];
+  ultracode?: ChatSessionRecord['ultracode'];
   /** Live catalog used by the caller to resolve this tuple. Keep its model
    *  metadata through insertion instead of applying a bundled fallback. */
   modelCatalog?: readonly ModelOption[];
@@ -10347,7 +10362,7 @@ export function createExecutionWithChat(params: {
   const now = new Date().toISOString();
   const selection = explicitHarnessSelection(
     params.harness,
-    { model: params.model, variant: params.modelVariant, effort: params.effort, serviceTier: params.serviceTier },
+    { model: params.model, variant: params.modelVariant, effort: params.effort, serviceTier: params.serviceTier, ultracode: params.ultracode },
     params.modelCatalog,
   );
   const result = db.transaction((tx) => {
@@ -10401,6 +10416,7 @@ export function createExecutionWithChat(params: {
         modelVariant: selection.variant,
         effort: selection.effort,
         serviceTier: selection.serviceTier,
+        ultracode: selection.ultracode,
       })
       .returning()
       .get();
@@ -10498,6 +10514,7 @@ export function createExecutionChat(args: {
   modelVariant?: string | null;
   effort?: ChatSessionRecord['effort'];
   serviceTier?: ChatSessionRecord['serviceTier'];
+  ultracode?: ChatSessionRecord['ultracode'];
   permissionMode?: ChatSessionRecord['permissionMode'];
   prePlanMode?: ChatSessionRecord['prePlanMode'];
   label?: string | null;
@@ -10520,6 +10537,7 @@ export function createExecutionChat(args: {
     ...(args.modelVariant !== undefined ? { modelVariant: args.modelVariant } : {}),
     ...(args.effort !== undefined ? { effort: args.effort } : {}),
     ...(args.serviceTier !== undefined ? { serviceTier: args.serviceTier } : {}),
+    ...(args.ultracode !== undefined ? { ultracode: args.ultracode } : {}),
   });
 }
 
@@ -10579,6 +10597,24 @@ export function setChatTurnStatus(id: string, status: ChatTurnStatus): ChatSessi
 export function clearChatTurnStatus(id: string): void {
   getDb().update(chatSessions).set({ turnStatus: null })
     .where(and(eq(chatSessions.id, id), isNotNull(chatSessions.turnStatus))).run();
+}
+
+/** The chat's goal (docs/goals.md), as its harness last reported it. */
+export function setChatGoal(id: string, goal: ChatGoal | null): void {
+  getDb().update(chatSessions).set({ goal }).where(eq(chatSessions.id, id)).run();
+}
+
+/** Give a chat back the level it had before `/goal` turned Persistent on (docs/goals.md). False when there's none to give back. */
+export function restoreLevelBeforeGoal(id: string): boolean {
+  return getDb().update(chatSessions).set({ effort: sql`${chatSessions.effortBeforeGoal}`, effortBeforeGoal: null })
+    .where(and(eq(chatSessions.id, id), isNotNull(chatSessions.effortBeforeGoal))).run().changes > 0;
+}
+
+/** When the newest event before `at` landed in a chat: the end of whatever it did last. */
+export function lastChatEventBefore(sessionId: string, at: string): string | null {
+  return getDb().select({ at: chatEvents.createdAt }).from(chatEvents)
+    .where(and(eq(chatEvents.sessionId, sessionId), lt(chatEvents.createdAt, at)))
+    .orderBy(desc(chatEvents.createdAt)).limit(1).get()?.at ?? null;
 }
 
 /** Sample the answer with the running flag, so the end of a turn is one UI update. */
@@ -11611,13 +11647,18 @@ export function getRunForSourceEvent(eventId: string): RunRecord | null {
  * fresh events land at the tail mid-scroll — offset paging would shift
  * its window under live appends and produce gaps/dupes. A short page
  * (fewer than `limit` rows) tells the client it has reached the start.
+ *
+ * `conversation` leaves out background work and the harness's own records,
+ * for a reader that wants the last things said and done: thousands of those
+ * can follow the last message.
  */
 export function listChatEvents(
   sessionId: string,
-  opts: { limit?: number; offset?: number; before?: string } = {},
+  opts: { limit?: number; offset?: number; before?: string; conversation?: boolean } = {},
 ): ChatEventRecord[] {
   const db = getDb();
   const limit = opts.limit ?? CHAT_PAGE_SIZE;
+  const inConversation = opts.conversation ? notInArray(chatEvents.source, ['system', 'background_task']) : undefined;
   const chat = getChatSession(sessionId);
   if (chat?.surfaceKind === TEAM_CHAT_SURFACE && chat.createdByMemberId == null) {
     const anchor = opts.before ? chatEventInsertionCursor(sessionId, opts.before) : undefined;
@@ -11649,6 +11690,7 @@ export function listChatEvents(
       .where(
         and(
           eq(chatEvents.sessionId, sessionId),
+          inConversation,
           or(
             lt(chatEvents.createdAt, anchor.createdAt),
             and(eq(chatEvents.createdAt, anchor.createdAt), lt(chatEvents.id, anchor.id)),
@@ -11665,7 +11707,7 @@ export function listChatEvents(
   const tail = db
     .select()
     .from(chatEvents)
-    .where(eq(chatEvents.sessionId, sessionId))
+    .where(and(eq(chatEvents.sessionId, sessionId), inConversation))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
     .limit(limit)
     .offset(offset)
@@ -11728,6 +11770,15 @@ export function listTimedMessages(sessionId: string, limit = TIMED_HISTORY_LIMIT
     ))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
     .limit(limit).all();
+}
+
+/** Whether Ri has taken the chat's work up again after a restart since then (docs/goals.md). Walks the same small index. */
+export function pickedUpAfterRestartSince(sessionId: string, since: string): boolean {
+  return !!getDb().select({ id: chatEvents.id }).from(chatEvents)
+    .where(and(
+      eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents), gte(chatEvents.createdAt, since),
+      sql`${chatEvents.raw} LIKE '%"afterRestart"%'`,
+    )).limit(1).get();
 }
 
 /**
@@ -13025,6 +13076,9 @@ export const HELD_BY_MOVE = 'held_by_move';
 /** An unaccepted coordination input keeps its reservation while it waits or retries. */
 export const WAITING_FOR_COORDINATION = 'coordination_wait';
 
+/** An update someone asked for ended this run's turn, and its chat is about to carry on (docs/always-on-spec.md 6.3). */
+export const ENDED_BY_UPDATE = 'ended_by_update';
+
 export function markRunWaitingForCoordination(id: string): RunRecord | null {
   return (
     getDb()
@@ -13149,10 +13203,13 @@ export function markRunCancelled(id: string, reason: string | null = null): RunR
  * Unaccepted coordination reservations are also durable. Their scheduler
  * retries the saved input with the same run. Once started, local work is
  * interrupted on restart rather than replayed.
+ *
+ * `carryingOn` names the chats an update ended, which the startup sweep is
+ * about to carry on. Their runs wait for that instead of failing, since
+ * whoever asked for the work would hear it failed while the chat finishes it.
  */
-export function reapStaleRunningRuns(): number {
+export function reapStaleRunningRuns(carryingOn: ReadonlySet<string> = new Set()): number {
   const db = getDb();
-  const now = new Date().toISOString();
   const active = db
     .select({ id: runs.id, chatSessionId: runs.chatSessionId, status: runs.status, statusReason: runs.statusReason })
     .from(runs)
@@ -13160,21 +13217,53 @@ export function reapStaleRunningRuns(): number {
     .all();
   const ghosts = active
     .filter((r) => !(r.status === 'queued' && (r.statusReason === HELD_BY_MOVE || r.statusReason === WAITING_FOR_COORDINATION)))
-    .filter((r) => !r.chatSessionId || getChatDeviceId(r.chatSessionId) === null || !hasSendForRun(r.id))
-    .map((r) => r.id);
-  if (ghosts.length === 0) return 0;
-  const result = db
+    .filter((r) => !r.chatSessionId || getChatDeviceId(r.chatSessionId) === null || !hasSendForRun(r.id));
+  const [kept, gone] = [true, false].map((keep) =>
+    ghosts.filter((r) => (!!r.chatSessionId && carryingOn.has(r.chatSessionId)) === keep).map((r) => r.id));
+  if (kept.length) db.update(runs).set({ status: 'queued', statusReason: ENDED_BY_UPDATE }).where(inArray(runs.id, kept)).run();
+  return failInterruptedRuns(gone);
+}
+
+function failInterruptedRuns(ids: string[]): number {
+  if (ids.length === 0) return 0;
+  return getDb()
     .update(runs)
     .set({
       status: 'failed',
+      statusReason: null,
       errorCode: 'process_restart',
       errorMessage: 'Process restarted while this run was active.',
-      completedAt: now,
+      completedAt: new Date().toISOString(),
     })
-    .where(and(inArray(runs.id, ghosts), inArray(runs.status, ['queued', 'running'])))
-    .returning()
+    .where(and(inArray(runs.id, ids), inArray(runs.status, ['queued', 'running'])))
+    .run().changes;
+}
+
+function runsEndedByUpdate(chatSessionId: string): RunRecord[] {
+  return getDb()
+    .select()
+    .from(runs)
+    .where(and(eq(runs.status, 'queued'), eq(runs.statusReason, ENDED_BY_UPDATE), eq(runs.chatSessionId, chatSessionId)))
+    .orderBy(runs.createdAt, runs.id)
     .all();
-  return result.length;
+}
+
+/**
+ * The run the chat's next turn finishes, when an update ended the turn before.
+ * One turn finishes one run, so it's the one somebody waits on: another chat's
+ * request, then a schedule's, then the newest. Messages sent into the same turn
+ * had runs of their own, and those end here.
+ */
+export function takeRunEndedByUpdate(chatSessionId: string): RunRecord | null {
+  const left = runsEndedByUpdate(chatSessionId);
+  const run = left.find((r) => agentRequestForRun(r.id)) ?? left.find((r) => r.triggerId) ?? left.at(-1) ?? null;
+  failInterruptedRuns(left.filter((r) => r !== run).map((r) => r.id));
+  return run;
+}
+
+/** Nothing carries the chat on after all, so its work failed, as it does after a crash. */
+export function failRunsEndedByUpdate(chatSessionId: string): void {
+  failInterruptedRuns(runsEndedByUpdate(chatSessionId).map((r) => r.id));
 }
 
 /** The execution-level mutex check — one row max in `running`. */

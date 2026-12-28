@@ -19,19 +19,25 @@ import { conservativePlanReturn } from './permission-map';
  */
 
 import type { StreamEvent, UserInputResponse } from '@agentex/agent';
-import type { ChatEventSource, CreateChatEventInput, PermissionMode } from '@/db/types';
+import type { ChatEventSource, CreateChatEventInput, PermissionMode, RunRecord } from '@/db/types';
 import { recordCoordinationProducer } from '@/lib/coordination/run-context';
 import { acceptAgentDeliveriesForRun, noteCoordinationHumanDirection } from '@/lib/db/queries';
 import {
   chatPlacement,
   clearChatTurnStatus,
   getAckedEventSeq,
+  getChatEventById,
   getChatSession,
+  getRun,
+  nextQueuedMessage,
+  runFromPullWatch,
+  setChatGoal,
   adoptNativeChatSessionLabel,
   setGeneratedChatSessionLabel,
   heldPlacement,
   insertChatEvent,
   replaceChatEventPart,
+  restoreLevelBeforeGoal,
   sendForRun,
   sendForTurn,
   setAckedEventSeq,
@@ -42,8 +48,8 @@ import {
 } from '@/lib/db/queries';
 import { recordTurnChanges } from '@/lib/turn-changes/queries';
 import { turnWindowSchema } from '@/lib/turn-snapshots/types';
-import { publishTurnChanges, publishBackgroundTaskActivity, publishPendingInput, publishRuntime, publishSessionTitle } from '@/lib/realtime/bus';
-import { queueNeedsInput } from '@/lib/notifications/emit';
+import { publishTurnChanges, publishBackgroundTaskActivity, publishPendingInput, publishRuntime, publishSessionChanged, publishSessionTitle } from '@/lib/realtime/bus';
+import { queueMidTurnMessage, queueNeedsInput } from '@/lib/notifications/emit';
 import { recordRunTelemetry } from '@/lib/runs/event-hooks';
 import { finishRunInTransaction } from '@/lib/runs/finish';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
@@ -59,21 +65,33 @@ import { turnFinished } from '@/lib/sessions/turn-finished';
 import { closePlanIfWorkFinished } from '@/lib/sessions/plan-close';
 import { recordAgentRequestOutput, queueAgentBlockedUpdates, recordConversationOutput, conversationThreadForSession, queueConversationOutput } from '@/lib/db/queries';
 import { isProgressNote } from '@/lib/executions/progress-note';
+import { timestampEpoch } from '@/lib/utils/timestamps';
+import { goalAfterReport, goalChangedSince, goalStopped, parseGoalCommand, type ChatGoal } from '@/lib/goals/goal';
 
 /**
  * A chat event: inserted, or for a cumulative provider part replacing an
  * older revision. A result event it inserted also feeds run telemetry: to
  * `runId` when given (null charges nothing), otherwise to the chat's active
- * run here, which is right only for the home's own runner. Returns whether
- * anything changed.
+ * run here, which is right only for the home's own runner. A message the agent
+ * sent while its turn goes on also pings the person, through `after`. Returns
+ * whether anything changed.
  */
-export function applyChatEvent(row: CreateChatEventInput, opts: { cumulative: boolean; runId?: string | null }): boolean {
+export function applyChatEvent(row: CreateChatEventInput, opts: { cumulative: boolean; runId?: string | null }, after?: AfterCommit): boolean {
   const stored = opts.cumulative ? replaceChatEventPart(row) : insertChatEvent(row);
   // A progress note shows in the chat but is never the reply a delegated
   // request or a conversation thread gets back (isProgressNote).
   if (stored && stored.source === 'agent' && stored.content && !stored.externalParentToolCallId && !isProgressNote(stored)) {
     recordAgentRequestOutput(opts.runId, stored.id);
     recordConversationOutput(row.sessionId, opts.runId, stored.id);
+  }
+  if (stored && !opts.cumulative && after) {
+    try {
+      const queued = queueMidTurnMessage(stored);
+      if (queued) after.notifications.push(queued);
+    } catch (err) {
+      // The message is in the chat either way.
+      console.warn(`[notify] could not ping a message from ${row.sessionId}:`, err);
+    }
   }
   if (stored && !opts.cumulative && row.source === 'result' && row.raw && opts.runId !== null) {
     try {
@@ -176,10 +194,18 @@ export function applyRunnerSignal(
       return;
     case 'turn_result':
       if (signal.runId) finishRunInTransaction(signal.runId, turnOutcome(signal), after);
+      if (signal.ok) revertFromGoalLevel(chatSessionId, !!signal.stopped, after);
       after.tasks.push(() => {
         void settleWorkResultTurn(chatSessionId, signal).catch((error) => console.warn('[results] turn completion failed', error)).finally(() => settleTurn(signal.turnId, signal.ok ? null : signal.error ?? 'The turn failed'));
-        // The chat's queue moves on only after a turn that finished normally.
-        noteTurnEnded(chatSessionId, signal.ok && !signal.stopped);
+        // The chat's queue moves on only after a turn that finished normally,
+        // and not past a goal that stopped in it. After that, what they had
+        // queued before it stopped still waits for their word: a turn from a
+        // schedule, from another chat or sent at its time isn't that.
+        const run = signal.runId ? getRun(signal.runId) : null;
+        const goal = getChatSession(chatSessionId)?.goal;
+        const stuck = goalStopped(goal) && !!run && ((!sentByPersonNow(run) && queuedBefore(chatSessionId, goal.statusAt))
+          || goalChangedSince(goal, run.startedAt ?? run.createdAt, { onHomeClock: true }));
+        noteTurnEnded(chatSessionId, signal.ok && !signal.stopped && !stuck);
         // A usage limit that stopped the turn starts the chat's wait for its
         // reset, and a normal finish ends one (docs/send-later.md).
         try {
@@ -197,6 +223,23 @@ export function applyRunnerSignal(
     case 'turn_window':
       recordWindow(chatSessionId, signal.window, after, null);
       return;
+    case 'goal': {
+      // Its own order, whatever a heartbeat said since: a goal is kept, not mirrored.
+      const goal = getChatSession(chatSessionId)?.goal ?? null;
+      const message = signal.eventId ? getChatEventById(signal.eventId) : null;
+      const command = message?.sessionId === chatSessionId ? parseGoalCommand(message.content ?? '') : null;
+      const next = goalAfterReport(goal, signal.goal, {
+        set: signal.eventId !== undefined,
+        typed: command?.kind === 'set' ? command.objective : null,
+      });
+      if (next === goal) return;
+      setChatGoal(chatSessionId, next);
+      after.tasks.push(() => {
+        publishSessionChanged(chatSessionId);
+        if (next && next.status !== goal?.status) noteGoalStopped(chatSessionId, next);
+      });
+      return;
+    }
     case 'own_turn_started':
       // A normal turn clears this at message admission. An autonomous turn
       // has no message, but starts with the same clean status.
@@ -206,11 +249,45 @@ export function applyRunnerSignal(
       // No run to finish: the ping is all it needs (notifications/turn-pings.ts).
       if (current) after.tasks.push(() => {
         if (signal.reason === 'result') closeFinishedPlan(chatSessionId);
+        const goal = getChatSession(chatSessionId)?.goal;
+        if (goalChangedSince(goal, signal.startedAt)) noteGoalStopped(chatSessionId, goal);
         void import('@/lib/notifications/turn-pings')
           .then((pings) => pings.notifyOwnTurnEnded(chatSessionId, signal))
           .catch((error) => console.warn(`[notify] could not ping the end of ${chatSessionId}'s turn:`, error));
       });
       return;
+  }
+}
+
+/** Whether the message the queue would send next was queued before then. */
+function queuedBefore(chatSessionId: string, at: string): boolean {
+  const next = nextQueuedMessage(chatSessionId);
+  return !!next && timestampEpoch(next.createdAt) < timestampEpoch(at);
+}
+
+/** Whether the person sent the run's message themselves, there and then. */
+function sentByPersonNow(run: RunRecord): boolean {
+  if (run.triggerId || runFromPullWatch(run.id)) return false;
+  const message = run.sourceEventId ? getChatEventById(run.sourceEventId) : null;
+  const raw = message?.raw as { sentLater?: unknown; limitContinue?: unknown; afterRestart?: unknown } | null | undefined;
+  return message?.source === 'user' && !message.senderSessionId && !raw?.sentLater && !raw?.limitContinue && !raw?.afterRestart;
+}
+
+/**
+ * The chat's goal stopped, perhaps in a turn the harness started itself,
+ * which has no `turn_result` to say so. As when a turn is stopped or fails,
+ * the queue waits for the person: what they queued earlier isn't the answer to
+ * what the agent asks now. A usage limit also starts the chat's wait for its
+ * reset. Safe to call again: the failure's own row can land after the goal does.
+ */
+function noteGoalStopped(chatSessionId: string, goal: ChatGoal | null | undefined): void {
+  if (!goalStopped(goal)) return;
+  noteTurnEnded(chatSessionId, false);
+  if (goal.blockedReason !== 'usage_limit') return;
+  try {
+    noteTurnEndedForLimit(chatSessionId, { finished: false, stopped: false });
+  } catch (error) {
+    console.warn('[limit] could not note the goal for its usage limit:', error);
   }
 }
 
@@ -298,6 +375,7 @@ function applyWorkerEvent(deviceId: string, event: WorkerEvent, after: AfterComm
     applyChatEvent(
       { ...event.chatEvent, attachments: undefined, id: event.eventId, sessionId: event.chatSessionId },
       { cumulative: event.cumulative, runId: ownRun(deviceId, event.chatSessionId, event.runId) },
+      historyOnly ? undefined : after,
     );
     return;
   }
@@ -411,6 +489,17 @@ function revertFromPlanMode(chatSessionId: string): void {
   if (!session || session.permissionMode !== 'plan' || session.surfaceKind === 'result_review') return;
   const target: PermissionMode = (session.prePlanMode as PermissionMode | null) ?? (getHome()?.kind === 'team' ? conservativePlanReturn(session.harness) : DEFAULT_PERMISSION_MODE);
   updateChatSession(chatSessionId, { permissionMode: target, prePlanMode: null });
+}
+
+/**
+ * `/goal` turned Persistent on for one piece of work, which has ended: met, or
+ * stopped by the person. One that ended to ask them something hasn't, so their
+ * answer goes on in it. Nor has one that failed, and Ri's Continue after a
+ * usage limit does the same.
+ */
+function revertFromGoalLevel(chatSessionId: string, stopped: boolean, after: AfterCommit): void {
+  if (!stopped && getChatSession(chatSessionId)?.turnStatus?.needsYou) return;
+  if (restoreLevelBeforeGoal(chatSessionId)) after.tasks.push(() => publishSessionChanged(chatSessionId));
 }
 
 function buildPendingRequestEvent(chatSessionId: string, pending: PendingInput): CreateChatEventInput {

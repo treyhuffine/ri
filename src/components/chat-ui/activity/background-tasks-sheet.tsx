@@ -18,7 +18,7 @@ import {
 	Terminal,
 	XCircle,
 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import {
 	Sheet,
@@ -33,6 +33,7 @@ import {
 } from '@/hooks/use-background-tasks';
 import { useSession, useStopBackgroundTask } from '@/hooks/use-execution';
 import { useHarnesses } from '@/hooks/use-harnesses';
+import { useNow } from '@/hooks/use-now';
 import { harnessDefinition } from '@/lib/harness/registry';
 import { Tip } from '@/components/ui/tip';
 import { isSubagentTaskType } from '@/lib/executor/background-task-event';
@@ -376,22 +377,6 @@ function SubagentSteps({ events, sessionId, callId }: { events: ChatEventDTO[]; 
       </div>
     </Section>
   );
-}
-
-/** Now, ticking each second while `live`. */
-export function useNow(live: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!live) return;
-    const tick = () => setNow(Date.now());
-    const first = setTimeout(tick, 0);
-    const id = setInterval(tick, 1000);
-    return () => {
-      clearTimeout(first);
-      clearInterval(id);
-    };
-  }, [live]);
-  return now;
 }
 
 export function taskName(task: BackgroundTask): string {

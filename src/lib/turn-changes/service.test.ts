@@ -352,6 +352,56 @@ describe('restoring to before a turn', () => {
     expect(restoreNote(chat)!.text).toContain('put 1 file back');
   });
 
+  it('keeps the note for the next message when this one only sets a goal, which Claude Code takes as words of its own', async () => {
+    const { turnId } = await say('echo changed > a.txt');
+    await go(await api.preview({ sessionId: chat, aim: { turnId } }), { turnId });
+    fake.onTurn(async (turn) => {
+      if (turn.message.includes('Fix the parser')) await turn.goal('met');
+      await turn.say('Done.');
+    });
+    const { dispatch } = await import('@/lib/executor/adapter');
+    const event = q.insertChatEvent({ sessionId: chat, role: 'user', source: 'user', content: '/goal Fix the parser' })!;
+    await dispatch(chat, 'Fix the parser', { sourceEventId: event.id, actor: { source: 'human' }, goal: { objective: 'Fix the parser' } });
+    await say('true');
+    expect(fake.latest().received.at(-1)).toContain('put 1 file back');
+    await say('true');
+    expect(fake.latest().received.at(-1)).not.toContain('put 1 file back');
+  });
+
+  it('goes back past every turn Codex starts by itself toward a goal, from the message that set it', async () => {
+    const codex = (await import('@/test/fixtures/fake-harness')).installFakeHarness('codex');
+    try {
+      const other = q.createExecutionWithChat({ workspaceId: q.getExecution(executionId)!.workspaceId!, harness: 'codex', label: 'Goal' });
+      q.updateExecution(other.execution.id, { worktreePath: folder });
+      let turns = 0;
+      codex.onTurn(async (turn) => {
+        turns++;
+        fs.writeFileSync(at('a.txt'), `goal ${turns}\n`);
+        fs.writeFileSync(at(`made ${turns}.txt`), 'x\n');
+        await turn.say('Working.');
+        if (turns === 3) await turn.goal('met');
+      });
+      const { close, dispatch } = await import('@/lib/executor/adapter');
+      const { latestTurnChanges } = await import('./queries');
+      const event = q.insertChatEvent({ sessionId: other.session.id, role: 'user', source: 'user', content: '/goal Fix it' })!;
+      await dispatch(other.session.id, 'Fix it', { sourceEventId: event.id, actor: { source: 'human' }, goal: { objective: 'Fix it' } });
+      const windows = () => latestTurnChanges(other.session.id, 9);
+      await until(() => turns === 3 && windows().length === 3 && windows().every((each) => each.report.state === 'closed'), 'the goal to be met');
+      const first = windows().find((each) => each.report.openedBy === 'message')!;
+      const aim = { turnId: first.id };
+      let preview = await api.preview({ sessionId: other.session.id, aim });
+      await until(async () => (preview = await api.preview({ sessionId: other.session.id, aim })).blockers.length === 0, 'the chat to be quiet');
+      expect(preview.plan.roots[0]!.conflicts).toEqual([]);
+      expect(await api.restore({ sessionId: other.session.id, requestId: preview.requestId, aim, planHash: preview.plan.hash, acceptPartial: false, files: true, conversation: false }))
+        .toMatchObject({ ok: true, files: { state: 'done', fileCount: 4 } });
+      expect(text('a.txt')).toBe('one\ntwo\n');
+      expect(fs.readdirSync(folder).filter((name) => name.startsWith('made'))).toEqual([]);
+      await close(other.session.id);
+    } finally {
+      codex.restore();
+    }
+  });
+
   it('shows a file from a folder that was linked after the turn', async () => {
     const { turnId } = await say('echo changed > a.txt');
     const later = await say('echo again > a.txt');
