@@ -77,7 +77,7 @@ export const CONFLICT: Record<ConflictReason, string> = {
   other_chat: 'Another chat was working here at the same time, so this may be its change',
   not_covered_before: "Ri didn't record it before the turn",
   not_covered_after: "Ri didn't record what the chat left in it",
-  only_copy: 'It holds what was in another file, and nothing else may have that now',
+  only_copy: 'It may be the only copy of what was in another file',
   in_the_way: 'Something else is in its place now',
   link_in_path: 'One of its folders is a link now',
   no_permission: "Ri isn't allowed to change it",
