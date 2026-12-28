@@ -202,7 +202,7 @@ export function plan({ version, debs, current = {} }) {
 const read = file => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined);
 
 async function fetchJson(name) {
-  const response = await fetch(new URL(name, FEED));
+  const response = await fetch(new URL(name, FEED), { headers: { 'user-agent': 'Ri/0.0.0 (ci)' } });
   if (!response.ok) throw new Error(`The feed's ${name} answered ${response.status}`);
   return response.json();
 }
