@@ -12,9 +12,9 @@ import { processState } from '@/lib/process-state';
 import { startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { performAct } from './act';
-import { browserControl, takeBrowser, withAgentTurn } from './control';
+import { takeTab, tabControl, withAgentTurn, type BrowserCaller } from './control';
 import { listBrowserIdentities } from './profiles';
-import { getActivePage, getSession, isOpen, leaveOtherBrowser, listTabs, openPages, openTab, stopBrowser, touchSession, usedByOthers, type BrowserSession } from './runtime';
+import { frontPage, getSession, isOpen, leaveOtherBrowser, listTabs, moveTo, newTab, openPages, stopBrowser, tabOf, touchSession, usedByOthers, workFor, type BrowserSession } from './runtime';
 import { getRunningEndpoint, giveCookies, isBrowserOpen } from './session';
 import { captureSnapshot } from './snapshot';
 import { readTabs } from './tab-owners';
@@ -68,10 +68,13 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
   };
   const start = (profile: string) => getSession({ profile, headless: true });
   const at = async (profile: string, address: string): Promise<Page> => {
-    const page = await getActivePage(await start(profile));
+    const page = await frontPage(await start(profile));
     await page.goto(origin + address);
     return page;
   };
+  const openTab = async (session: BrowserSession) => moveTo(session, null, await newTab(session)).page;
+  const inFront = async (profile: string) => tabOf(await frontPage(await start(profile)));
+  const inTurn = <T,>(profile: string, caller: BrowserCaller, work: (turn: { signal: AbortSignal }) => Promise<T>) => withAgentTurn(profile, caller, async () => ({ tab: await inFront(profile) }), work);
   const paths = (session: BrowserSession) => openPages(session).map(page => page.url().replace(origin, ''));
   const watch = async (target: ConstructorParameters<typeof TestScreen>[0]) => {
     const screen = new TestScreen(target);
@@ -89,7 +92,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     const [person, one, two] = await Promise.all(['agent', planning, writing].map(start));
     expect(new Set([person, one, two].map(({ agent }) => agent)).size).toBe(1);
     expect([person, one, two].map(paths)).toEqual([['/person?in=Robin'], ['/plan'], ['/write']]);
-    expect((await listTabs(one)).map(({ index, title, active }) => ({ index, title, active }))).toEqual([{ index: 0, title: 'Robin', active: true }]);
+    expect((await listTabs(one, null)).map(({ index, title, active }) => ({ index, title, active }))).toEqual([{ index: 0, title: 'Robin', active: true }]);
     // Signing out is everyone's too, and so is one an agent makes.
     await at(writing, '/write?in=');
     expect(await (await at('agent', '/person')).title()).toBe('nobody');
@@ -110,22 +113,22 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     const until = new Promise<void>(resolve => { taken = resolve; });
     const caller = (name: string) => ({ chat: null, name });
     const begun: string[] = [];
-    const working = agents.map(agent => withAgentTurn(agent, caller(agent), async turn => {
+    const working = agents.map(agent => inTurn(agent, caller(agent), async turn => {
       const session = await start(agent);
       begun.push(agent);
       await until;
-      await performAct(session, { kind: 'evaluate', fn: 'document.querySelector("p").textContent' });
-      return { stopped: turn.signal.aborted, page: session.activePage.url() };
+      await performAct(await workFor(session, null, 'look'), { kind: 'evaluate', fn: 'document.querySelector("p").textContent' });
+      return { stopped: turn.signal.aborted, page: session.front.url() };
     }));
     await vi.waitFor(() => expect(begun).toHaveLength(3));
-    expect(agents.map(agent => browserControl(agent).state)).toEqual(['agent', 'agent', 'agent']);
-    takeBrowser(agents[1]);
+    const tabs = await Promise.all(agents.map(inFront));
+    expect(tabs.map(tab => tabControl(tab).state)).toEqual(['agent', 'agent', 'agent']);
+    takeTab(tabs[1]);
     taken();
     expect(await Promise.all(working)).toEqual(agents.map((agent, index) => ({ stopped: index === 1, page: `${origin}/${agent}` })));
-    expect(browserControl(agents[1]).state).toBe('person');
-    await expect(withAgentTurn(agents[1], caller('Two'), async () => 'ran')).rejects.toThrow('A person is using this browser');
-    expect(await withAgentTurn(agents[0], caller('One'), async () => 'ran')).toBe('ran');
-    expect(browserControl('agent').state).toBe('free');
+    expect(tabControl(tabs[1]).state).toBe('person');
+    await expect(inTurn(agents[1], caller('Two'), async () => 'ran')).rejects.toThrow('A person is using this tab');
+    expect(await inTurn(agents[0], caller('One'), async () => 'ran')).toBe('ran');
   }, 60_000);
 
   it('gives tabs, downloads and boxes to whoever\'s page they came from', async () => {
@@ -135,18 +138,18 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     const [one, two] = [await start(planning), await start(writing)];
     // Both open a tab from a link at once, and both are told about their own.
     const click = async (session: BrowserSession, link: string) => {
-      const ref = new RegExp(`"${link}" \\[ref=(\\w+)\\]`).exec((await captureSnapshot(session.activePage)).text)![1];
-      return performAct(session, { kind: 'click', ref });
+      const ref = new RegExp(`"${link}" \\[ref=(\\w+)\\]`).exec((await captureSnapshot((await workFor(session, null, 'look')).page)).text)![1];
+      return performAct(await workFor(session, null, 'refs'), { kind: 'click', ref });
     };
     const [first, second] = await Promise.all([click(one, 'New tab'), click(two, 'New tab')]);
     expect([first.newTab, second.newTab].map(tab => tab?.index)).toEqual([1, 1]);
     expect([paths(one), paths(two)]).toEqual([['/plan', '/opened'], ['/write', '/opened']]);
-    for (const session of [one, two]) session.activePage = openPages(session)[0];
+    for (const session of [one, two]) moveTo(session, null, openPages(session)[0]);
     const [mine, theirs] = await Promise.all([click(one, 'File'), click(two, 'File')]);
     expect([mine, theirs].map(({ downloads }) => downloads.map(file => file.originalName))).toEqual([['plan.txt'], ['write.txt']]);
     expect([one, two].map(({ downloads }) => downloads.list.map(({ name, state }) => `${name} ${state}`))).toEqual([['plan.txt done'], ['write.txt done']]);
     // One says yes to its page's question while the other's is answered no.
-    const ask = (session: BrowserSession, acceptDialog: boolean) => performAct(session, { kind: 'evaluate', fn: `document.querySelector('#ask').click(); document.querySelector('#ask').textContent`, acceptDialog });
+    const ask = async (session: BrowserSession, acceptDialog: boolean) => performAct(await workFor(session, null, 'look'), { kind: 'evaluate', fn: `document.querySelector('#ask').click(); document.querySelector('#ask').textContent`, acceptDialog });
     expect((await Promise.all([ask(one, true), ask(two, false)])).map(({ evalResult }) => evalResult)).toEqual(['Yes', 'No']);
   }, 60_000);
 
@@ -192,8 +195,8 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
 
     const back = await start(planning);
     expect(paths(back)).toEqual(['/first', '/second']);
-    expect(back.activePage.url()).toBe(`${origin}/second`);
-    expect(await back.activePage.title()).toBe('nobody');
+    expect(back.front.url()).toBe(`${origin}/second`);
+    expect(await back.front.title()).toBe('nobody');
     clearInterval(busy);
     await vi.waitFor(async () => expect(await isBrowserOpen('agent')).toBe(false), { timeout: 15_000 });
     // Everyone's come back with the browser.
@@ -216,12 +219,12 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     await saved();
 
     // Ri goes and comes back. The browser never stopped, so the pages are as they were.
-    await before.activePage.evaluate(() => { document.title = 'Half written'; });
+    await before.front.evaluate(() => { document.title = 'Half written'; });
     startOver();
     const again = await start(writing);
     expect(again).not.toBe(before);
     expect(paths(again)).toEqual(['/write', '/last']);
-    expect(await again.activePage.title()).toBe('Half written');
+    expect(await again.front.title()).toBe('Half written');
     expect(paths(await start('agent'))).toEqual(['/same']);
     expect(paths(await start(planning))).toEqual(['/same']);
     await saved();
@@ -236,6 +239,26 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect(paths(first)).toEqual(['/write', '/last']);
     expect([paths(person), paths(plan)]).toEqual([['/same'], ['/same']]);
     expect(usedByOthers('agent', 'agent')).toBe(true);
+  }, 60_000);
+
+  it('gives each chat of an agent its own tab, and the same one after a crash and after Ri starts again', async () => {
+    const planning = makeAgent('Planning');
+    const chats = ['chat-1', 'chat-2'];
+    const session = await start(planning);
+    for (const chat of chats) await (await workFor(session, chat, 'visit')).page.goto(`${origin}/${chat}`);
+    expect(paths(session)).toEqual(['/chat-1', '/chat-2']);
+    // One that only looks sees what's there, rather than an empty tab.
+    expect((await workFor(session, 'chat-3', 'look')).page.url()).toBe(`${origin}/chat-2`);
+    expect((await listTabs(session, 'chat-1')).map(({ url, active }) => [url.replace(origin, ''), active])).toEqual([['/chat-1', true], ['/chat-2', false]]);
+    const where = async () => { const now = await start(planning); return Promise.all(chats.map(async chat => (await workFor(now, chat, 'refs')).page.url().replace(origin, ''))); };
+    await vi.waitFor(() => expect(readTabs('agent').tabs[planning]?.map(({ url, chats }) => [url.replace(origin, ''), chats])).toEqual([['/chat-1', ['chat-1']], ['/chat-2', ['chat-2', 'chat-3']]]), { timeout: 5_000 });
+    startOver();
+    expect(await where()).toEqual(['/chat-1', '/chat-2']);
+    await stopBrowser('agent', { whole: true });
+    expect(await where()).toEqual(['/chat-1', '/chat-2']);
+    // Shown another's tab, it gets its own as soon as it goes somewhere.
+    const third = await workFor(await start(planning), 'chat-3', 'visit');
+    expect(third.page.url()).not.toContain('/chat-');
   }, 60_000);
 
   it('moves an agent to a browser of its own and back, with the account it had there', async () => {
@@ -306,7 +329,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect(isOpen(one)).toBe(true);
     expect(await start(planning)).toBe(one);
     expect(one.agent.context.pages()).toHaveLength(1);
-    expect(await one.activePage.title()).toBe('nobody');
+    expect(await one.front.title()).toBe('nobody');
     const back = await start('agent');
     expect([back.agent === one.agent, paths(back), paths(one)]).toEqual([true, ['/person'], ['/plan']]);
   }, 60_000);
@@ -426,7 +449,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     off.clear();
     const back = await start(planning);
     expect(paths(back)).toEqual(['/plan']);
-    expect(await back.activePage.title()).toBe('nobody');
+    expect(await back.front.title()).toBe('nobody');
   }, 60_000);
 
   it('closes once nobody uses it, also after it crashed while the person was looking', async () => {

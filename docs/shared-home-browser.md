@@ -23,6 +23,10 @@ In the desktop app the switcher lists "Your browser" (this computer), "Main chat
 | Sign-ins shared with the desktop app | `sign-ins/`, `src/app/api/browser/sign-ins/route.ts`, `desktop/browser-sign-ins.ts` |
 | Pages in the desktop app | `desktop/browser-pane.ts`, `src/lib/client/desktop-browser.ts` |
 | Links from other apps | `desktop/outside-links.ts`, `desktop/default-browser.ts` |
+| Pointing and recording for a chat | `page-items.ts`, `page-recorder.ts`, `recording.ts`, `src/components/browser/browser-picker.tsx`, `page-recording.tsx` |
+| The small preview beside a chat | `peek.ts`, `src/components/browser/browser-peek.tsx` |
+| An agent's phone size and dark mode, finding words, a site's own password box | `looks.ts`, `page-find.ts`, `site-password.ts` |
+| Where an agent may go | `confine.ts`, `own-addresses.ts` |
 | The screen | `src/components/browser/`, `src/hooks/use-browser-view.ts`, `src/hooks/use-native-browser.ts` |
 | The card in a chat | `src/components/chat-ui/approvals/browser-request-card.tsx` |
 
@@ -62,7 +66,7 @@ One Chromium also costs less. Eight pages took 1.7 GB in one and 4.9 GB in eight
 
 ## Who has the page
 
-One record per profile, in the Home's memory. The Home owns every agent browser while it runs, and the CLI goes through it (`src/cli/lib/browser-dispatch.ts`), so there are no leases to renew and nothing on disk to clean up after a crash.
+One record per tab, in the Home's memory. Two chats of an agent work at the same time in tabs of their own, and taking over one leaves the other alone. What the person opens from a tab they have is theirs too. A step that goes on in a window its click opened has that one as well (`join` in `control.ts`), so it shows as the agent's from the start and can be taken over there. A step never lands in a tab it wasn't meant for: when its own closes while it waits it's refused, and when a window closes by itself the chat goes back to the one that opened it, or is told there's nothing to show. The Home owns every agent browser while it runs, and the CLI goes through it (`src/cli/lib/browser-dispatch.ts`), so there are no leases to renew and nothing on disk to clean up after a crash.
 
 - Nobody using it: the person's clicks and keys just work. There's no mode to turn on first.
 - An agent using it, or thinking between two steps (45 seconds): the person watches. **Take over** ends the running step at its next safe point, never in the middle of an action. A batch stops between its steps and says which ones ran. A script can't be stopped halfway, so the page is theirs once it has ended, not while it still runs. A step that doesn't end within 12 seconds, like one on a frozen page, is left behind: its chat is told, and whatever is left of it can't type or click on the page any more. A step nobody takes over from gets ten minutes, since a script may do a big job, and ends at once when its chat is stopped.
@@ -71,7 +75,7 @@ One record per profile, in the Home's memory. The Home owns every agent browser 
 
 Handing back starts a turn in the chat that asked, or that was refused, with a note to read the page again. Without it an agent that ended its turn would never carry on.
 
-A request lives in memory and its card in the transcript, so opening the card after a restart asks again. It also names the tab, and opening the card brings that tab to the front. Tab ids change when the browser restarts, and then the last tab on the same site is the one.
+A request lives in memory and its card in the transcript, so opening the card after a restart asks again. When its tab closes, the chat is told: a sign-in's window closes by itself once it's approved on a phone. A tab with a request open isn't one of those that make room for new ones. It also names the tab, and opening the card brings that tab to the front. Tab ids change when the browser restarts, and then the last tab on the same site is the one.
 
 Closing the browser isn't taking it over. A step that was running is told it was closed, and its chat isn't left waiting for a hand back.
 
@@ -79,7 +83,7 @@ Closing can take a few seconds, since the browser saves its tabs first. Whoever 
 
 ## Whose tab
 
-The person and an agent share the tab in front, but not where they are. Each chat has the tab it last saw. Its next action goes back there, since refs are numbered per page and the same ref on another page is something else. If that tab was closed, the action is refused and the agent reads again. A plain read shows whatever is in front, which is where someone who just handed it back left it.
+Each chat has a tab of its own, and everything it does goes there, since refs are numbered per page and the same ref on another page is something else. When the person picks another tab and then writes to the chat, its next plain read is of that one: "look at this" means what they're looking at. If the chat's tab was closed, its next action is refused until it reads again. That read goes to the tab the closed one was opened from, or to what's shown when no other chat is on it, or else to a new tab. So a sign-in's window that closes a while after it's approved never leads a chat into another chat's tab. A page a chat was only shown is borrowed: it can read and act there, and the next address it opens goes in a tab of its own, so it never replaces a form the person is filling in.
 
 A tab the person's own click opened (within five seconds, on the page in front) comes to the front, as a sign-in popup should, unless they asked for it behind. That's settled the moment the tab is made, since a slow site's tab is ready much later. Any other tab a page opens stays behind. Playwright marks everything it runs on a page as a click, which lets that page open tabs, so what Ri reads on its own (a title for the history, where the links are) goes through DevTools instead. Closing a tab goes back to the one it was opened from.
 
@@ -95,7 +99,7 @@ While a tab waits for a site it can't answer Ri either. That's loading, not a pa
 
 ## Pictures
 
-Two kinds. While things move, Chromium's screencast sends JPEGs at CSS resolution, about 17 a second. Once the page has been still for a third of a second, the view asks for one at the screen's own resolution. That's what makes text readable, and it costs nothing while nothing changes.
+Two kinds. While things move, Chromium's screencast sends JPEGs at CSS resolution, up to 60 a second. A Home that macOS runs as a background service gets a quarter of that, see `ProcessType` in `docs/always-on-spec.md`. Once the page has been still for a third of a second, the view asks for one at the screen's own resolution. That's what makes text readable, and it costs nothing while nothing changes.
 
 - The screen acknowledges what it has drawn. One to three pictures are on their way at a time, by the round trip, and a newer one replaces one that's still waiting. A slow phone skips pictures and never holds anyone else up.
 - Only the parts that changed are replaced, so typing a letter doesn't blur the rest of the page. A blinking caret is remembered and doesn't keep asking for sharp pictures.
@@ -118,6 +122,35 @@ Input is sent in order and not waited for. Waiting for each key was why typing f
 - Chromium draws a dropdown's list outside the page, so no picture has it. The view shows its own.
 - A box the page opened (`confirm`, `prompt`) is answered in the view. One that opens right after another ignores the first half second, or a double click would answer both. Until it is, the page answers nothing else, so everything that would wait on the page checks for one first.
 - A frozen page can't be reloaded, only replaced. **Reload** opens the address in a new tab in its place.
+
+## What an agent does with a page
+
+**Its pointer.** Each click and key an agent aims at something says where first (`watchWork` in `runtime.ts`), and every view of that tab glides its pointer there. It's drawn by the view, so the page can't see it and no picture of the page has it.
+
+**The small preview.** `peek.ts` sends a chat's page four times a second at most, small, while its agent browses, and only while there's room to show it. It never starts a browser, changes a page's size or brings a tab forward.
+
+**A recording an agent makes** (`browser_record`). The pictures are put together in a small browser of their own, so the page isn't slowed down and a crash doesn't take the video. It ends when the person takes the tab, since what they do there is theirs. An agent can't watch one, so it's told to check its work by reading the page.
+
+**A phone, a tablet, the dark** (`emulate`, `looks.ts`). They last for the agent's steps only. A page the person uses always fits their own screen, and the agent's size comes back with its next step.
+
+**Where it may go.** Anywhere on the web, this computer and the private network, so it can try what it built. Not Ri itself, where the browser could hold the person's own sign-in, also when a link or a redirect leads there, and not a cloud's metadata address, which hands out keys to anyone who asks from that computer. A page from the web can't use an agent's script to call this computer or the network it's on.
+
+## Pointing for a chat
+
+Beside a chat, the person can pick a part of the page or record what they do. Both end as parts of the message they're writing, never sent on their own.
+
+- **Picking** gives a picture with the thing marked, and words: what it is, what it says, how to find it on the page. The page holds still for it and isn't told, so nothing on it is clicked. Boxes for the parts come from the page once (`page-items.ts`), and pointing is worked out in the view.
+- **Recording** gives the video for people, and for the agent a picture of each click as it was made with words beside it, nine at most. It's made on the device they're on (`page-recorder.ts`).
+
+Both work on an agent's page while it works, since they only look.
+
+## Finding words
+
+A picture has no text to search, so `page-find.ts` finds them in the page. It marks them with the CSS Custom Highlight API, which changes nothing the page can trip over. The desktop app's own pages use Electron's. Not found: words inside another site's frame.
+
+## A site's own password box
+
+Some sites, like a staging site or a router, ask who you are before they send a page (HTTP authentication). A browser without a window can't ask, and shows an empty page. So the Home notices the answer that asks (`site-password.ts`) and the view shows the box. What they type goes to that site's own question, once. A wrong one brings the box back, and the browser remembers a right one until it closes. An agent is told what's asked, and a name and password it puts in an address are taken out before the page opens, so they don't show there.
 
 ## Where they've been
 

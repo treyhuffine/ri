@@ -17,7 +17,7 @@ import { build } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { API_KEY_ID_HEADER, API_KEY_SCOPE_HEADER, CALLER_LOCATION_HEADER } from '@/lib/auth/request-key';
 import { detectBrowsers } from '@/lib/browser/chromium';
-import { getActivePage, getSession, listTabs, type BrowserSession } from '@/lib/browser/runtime';
+import { frontPage, getSession, listTabs, type BrowserSession } from '@/lib/browser/runtime';
 import { clearBrowserHistory, listBrowserHistory } from '@/lib/browser/history';
 import { closeBrowser } from '@/lib/browser/session';
 import { settleSignIns } from '@/lib/browser/sign-ins/home';
@@ -129,7 +129,7 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
   async function quitApp() { const gone = new Promise(resolve => app.once('exit', resolve)); void tell('quit'); await gone; }
 
   const homeBrowser = (): Promise<BrowserSession> => getSession({ headless: true });
-  const atHome = async (address: string) => { const page = await getActivePage(await homeBrowser()); await page.goto(`http://${address}`); await vi.waitFor(async () => expect(await page.title()).toMatch(/^cookie/)); return page.title(); };
+  const atHome = async (address: string) => { const page = await frontPage(await homeBrowser()); await page.goto(`http://${address}`); await vi.waitFor(async () => expect(await page.title()).toMatch(/^cookie/)); return page.title(); };
   const inApp = async (address: string) => { await tell('go', `http://${address}`); return vi.waitFor(async () => { const { title, url } = await tell('front') as { title: string; url: string }; expect(title).toMatch(/^cookie/); expect(url).toContain(address); return title; }, { timeout: 15_000 }); };
   const sooner = (read: () => Promise<string>, expected: string) => vi.waitFor(async () => expect(await read()).toBe(expected), { timeout: 35_000, interval: 700 });
 

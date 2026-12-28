@@ -14,8 +14,10 @@ export interface KeptTab {
   /** DevTools' id for it, which it has until the browser closes. */
   id: string;
   url: string;
-  /** The one it was on. */
+  /** The one last in front. */
   front?: boolean;
+  /** The chats that work in it. */
+  chats?: string[];
 }
 
 /** By the profile whose tabs they are. */

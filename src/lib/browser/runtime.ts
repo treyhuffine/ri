@@ -3,9 +3,10 @@
  *
  * Actions are separate calls, but within one Ri server (or one CLI process)
  * they share this registry. The person and their agents share one browser
- * (`browserOf` says which), and each has a session in it: its own tabs, with
- * the one it's on, its downloads and what has to survive between calls. One
- * session never sees another's tabs.
+ * (`browserOf` says which), and each has a session in it: its own tabs and
+ * downloads. One session never sees another's tabs. Within an agent's, each
+ * chat works in a tab of its own (`ChatWork`), so its chats work at once, and
+ * each screen looks at whichever tab the person picked there.
  *
  * The browser process itself is not owned here (see session.ts). We cache the
  * connection, track tabs, and transparently reconnect if it drops.
@@ -24,14 +25,18 @@ import type { Mark } from './read';
 import type { SnapshotBaseline } from './snapshot';
 import type { BrowserViewChooser } from './viewer-contract';
 import { processState } from '@/lib/process-state';
-import { agentIsRunning, endAgentTurns, personWasLast } from './control';
+import { assertNotRi } from './confine';
+import { agentRunsIn, endAgentTurns, forgetTab, personHolds, personIsAt, personWasLast, tabControl, tabIsNow, takeAlong, usedByAnotherChat, type AgentTurn, type TabRef } from './control';
+import { ownAddresses } from './own-addresses';
 import { watchDownloads, type BrowserDownloads, type DownloadOwner, type DownloadWatch } from './downloads';
+import { looksOf, putOnLooks, setLooks } from './looks';
 import { flushBrowserHistory, recordBrowserVisit } from './history';
 import { browserOf } from './profiles';
 import { pageMoved, settleSignIns, shareSignIns } from './sign-ins/home';
 import { HIDDEN_PAGE, type HiddenPage } from './sign-ins/jar';
 import { SIGNS_OUT } from './sign-ins/model';
 import { latest, readTabs, tabFinder, writeTabs, type KeptTab, type KeptTabs } from './tab-owners';
+import { closePasswordBox, noticePasswordBox } from './site-password';
 import { sweepUploads } from './uploads';
 
 export interface DialogRecord {
@@ -43,7 +48,10 @@ export interface TabInfo {
   index: number;
   url: string;
   title: string;
+  /** The one the chat asking is on. */
   active: boolean;
+  /** Who else is using it. */
+  inUse?: string;
 }
 
 /** What the live view wants to know as it happens. */
@@ -52,6 +60,16 @@ export interface SessionView {
   changed: () => void;
   /** The page the person clicked to open this tab, and whether they asked for it behind. */
   clickedFrom: (tabId: string) => { page: Page; behind: boolean } | null;
+  /** A chat went on in another tab. Screens that were following it do too. */
+  chatMoved: (chat: string, from: Page | null, to: Page) => void;
+  /** Whoever looks at `from` wants to see `to`. */
+  moveOn: (from: Page, to: Page) => void;
+  /** Whether a screen shows it. */
+  shows: (page: Page) => boolean;
+  /** An agent asked for the page at another size, and is about to use it. */
+  refit: (page: Page) => Promise<void>;
+  /** An agent is about to do something here. */
+  pointed: (page: Page, at: { x: number; y: number; click: boolean }) => void;
   /** A download got further. */
   downloading: () => void;
   /** Its tabs were put away, with the browser still open for others. */
@@ -96,27 +114,28 @@ export interface OpenBrowser {
   saved?: boolean;
 }
 
-/** One profile's tabs, and what has to survive between its calls. */
-export interface BrowserSession {
-  id: string;
-  browser: OpenBrowser;
-  /** The connection to it. */
-  agent: AgentBrowser;
-  /** Its tabs, in the order they opened. */
-  tabs: Set<Page>;
-  /** The tab reads and acts operate on. */
-  activePage: Page;
-  /** The tab each chat last saw. The person can look at another meanwhile, and its refs are still for this one. */
-  agentPages: Map<string, Page>;
-  /** The tab each tab was opened from, to go back to when it closes. */
-  openers: WeakMap<Page, Page>;
-  /** Idempotency: applied act keys mapped to their recorded result. */
-  appliedKeys: Map<string, unknown>;
+/** A call that's using a chat's tab. */
+export interface Step {
+  /** Its turn, which goes along to any tab the call goes on in. */
+  turn?: AgentTurn;
+  /** Tabs it opened, in order. */
+  opened: Page[];
+}
+
+/** What one chat does here: the tab it's on, and what has to last between its calls. */
+export interface ChatWork {
+  chat: string;
+  session: BrowserSession;
+  page: Page;
+  /** It's only looking at that page, which someone else opened. */
+  borrowed: boolean;
+  /** When it last did anything. */
+  at: number;
+  /** What it's doing this moment. */
+  step: Step | null;
   /** The last screenshot read's set-of-marks, for mark-based acting. */
   marks: Map<string, Mark>;
-  /** Everything downloaded from its tabs since it was opened. */
-  downloads: BrowserDownloads;
-  /** The ones an agent's step started, kept in Ri attachments, in order. */
+  /** The ones a step started, kept in Ri attachments, in order. */
   capturedDownloads: Attachment[];
   reportedDownloads: number;
   downloadsStarted: number;
@@ -124,16 +143,37 @@ export interface BrowserSession {
   /** How the next dialog is handled while an act runs. Reset after each act. */
   dialogPolicy: 'accept' | 'dismiss';
   dialogPromptText?: string;
-  /** A page's own box (an alert, a confirm) the person has open in the Browser view. */
-  pendingDialog?: { id: string; dialog: Dialog };
-  /** Files a page asked the person for. A phone can leave Ri while they're picked, and the page still waits. */
-  chooser?: { page: Page; asked: FileChooser; shown: BrowserViewChooser };
+  dialogs: DialogRecord[];
+}
+
+/** One profile's tabs. */
+export interface BrowserSession {
+  id: string;
+  browser: OpenBrowser;
+  /** The connection to it. */
+  agent: AgentBrowser;
+  /** Its tabs, in the order they opened. */
+  tabs: Set<Page>;
+  /** The tab a screen opens on: the last one the person picked, or an agent used while nobody looked. */
+  front: Page;
+  /** Each chat's own, by its id. A call that isn't from a chat has one under no name. */
+  works: Map<string, ChatWork>;
+  /** The tab the person last picked, and beside which chat. Writing to it next means they want it to look. */
+  shown?: { page: Page; at: number; chat: string | null };
+  /** The tab each tab was opened from, to go back to when it closes. */
+  openers: WeakMap<Page, Page>;
+  /** Idempotency: applied act keys mapped to their recorded result. */
+  appliedKeys: Map<string, unknown>;
+  /** Everything downloaded from its tabs since it was opened. */
+  downloads: BrowserDownloads;
+  /** Pages' own boxes (an alert, a confirm) that wait for the person. */
+  boxes: Map<Page, { id: string; dialog: Dialog }>;
+  /** Files pages asked the person for. A phone can leave Ri while they're picked, and the page still waits. */
+  choosers: Map<Page, { asked: FileChooser; shown: BrowserViewChooser }>;
   /** Where they let go of files that are still on their way, on a connection to that page of its own. */
   drop?: { batch: string; cdp: CDPSession; element: string; x: number; y: number };
   /** The live view showing these tabs, if one is open. */
   view?: SessionView;
-  dialogs: DialogRecord[];
-  dialogsSeen: number;
   /** Runs out when nobody has used it for a while. */
   idleTimer?: ReturnType<typeof setTimeout>;
   /** Nobody has used it since then, or since Ri started. */
@@ -162,6 +202,13 @@ const closing = processState('browser.closing', () => new Map<string, Promise<{ 
 /** Sessions being put away, in a browser that stays. */
 const leaving = processState('browser.leaving', () => new Map<string, Promise<{ closed: boolean }>>());
 const targetIds = processState('browser.target-ids', () => new WeakMap<Page, Promise<string>>());
+/** The same, once it's known whose the tab is. */
+const tabRefs = processState('browser.tab-refs', () => new WeakMap<Page, TabRef>());
+
+/** Where an agent is about to do something, in the page's own pixels. */
+export interface PointedAt { x: number; y: number; click: boolean }
+/** Whoever wants to know when a chat does something in its tab, by the chat. */
+const watching = processState('browser.watching-work', () => new Map<string, Set<(at?: PointedAt) => void>>());
 
 /** An agent never closes its tabs, and a browser reopens the ones it had. Keep the latest. */
 const REOPENED_TABS = 10;
@@ -173,6 +220,8 @@ const COME_BACK_MS = 3_000;
 const SAVE_DELAY_MS = 300;
 /** A page that's stuck may never say it closed. */
 const CLOSE_MS = 5_000;
+/** A chat that did nothing for this long has left its tab. */
+const LEFT_MS = 10 * 60_000;
 /** Chromium opens last time's tabs together, but a busy computer takes a while over them. */
 const RETURNING_MS = 10_000;
 
@@ -181,17 +230,32 @@ function sessionKey(opts: OpenOptions & { session?: string }): string {
   return opts.profile ?? opts.session ?? 'agent';
 }
 
-const downloadsOf = (session: BrowserSession): DownloadOwner => ({
-  downloads: session.downloads,
-  mine: () => personWasLast(session.id),
-  // One the person started is theirs. The next agent call has nothing to say about it.
-  started: ({ mine }) => { if (!mine) session.downloadsStarted++; session.view?.downloading(); },
-  ended: ({ mine, file }) => {
-    if (!mine) { if (file) session.capturedDownloads.push(file); session.downloadsSettled++; }
-    session.view?.downloading();
-  },
-  progress: () => session.view?.downloading(),
-});
+function downloadsOf(session: BrowserSession, page: Page | null): DownloadOwner {
+  // Its chat can still be waiting for it a moment after the step that started it.
+  const work = page && (stepIn(session, page) ?? [...session.works.values()].find((other) => other.page === page));
+  return {
+    downloads: session.downloads,
+    mine: () => !work || personWasLast(tabOf(page!)),
+    // One the person started is theirs. The next agent call has nothing to say about it.
+    started: ({ mine }) => { if (work && !mine) work.downloadsStarted++; session.view?.downloading(); },
+    ended: ({ mine, file }) => {
+      if (work && !mine) { if (file) work.capturedDownloads.push(file); work.downloadsSettled++; }
+      session.view?.downloading();
+    },
+    progress: () => session.view?.downloading(),
+  };
+}
+
+/** The tab as control knows it. */
+export function tabOf(page: Page): TabRef {
+  const tab = tabRefs.get(page);
+  if (!tab) throw new ActionError('conflict', 'That tab is still opening.', 'Try again in a moment.');
+  return tab;
+}
+
+/** The chat whose step is running in this tab, or opened it. */
+const stepIn = (session: BrowserSession, page: Page): ChatWork | null =>
+  [...session.works.values()].find((work) => work.step && (work.page === page || work.step.opened.includes(page))) ?? null;
 
 /**
  * Wire dialog handlers onto a page. Attached to every tab (current and future
@@ -215,7 +279,8 @@ function attachPageHandlers(browser: OpenBrowser, page: Page, whose: Promise<Bro
     if (frame !== page.mainFrame()) return;
     const url = page.url();
     void whose.then((session) => { if (session) recordBrowserVisit(session.id, url, ''); });
-    if (!url.startsWith(FAILED)) browser.sentTo.delete(page);
+    // The page that waits for a name and password is one that failed, too. Anything else has moved on from it.
+    if (!url.startsWith(FAILED)) { browser.sentTo.delete(page); closePasswordBox(page); }
     pageMoved(browser.profile, page);
     keepTabs(browser);
   });
@@ -223,14 +288,24 @@ function attachPageHandlers(browser: OpenBrowser, page: Page, whose: Promise<Bro
 
   const asksForPage = (request: Request) => request.isNavigationRequest() && request.frame() === page.mainFrame();
   page.on('request', (request) => { if (asksForPage(request)) { browser.waiting.add(page); browser.sentTo.set(page, request.url()); } });
-  page.on('response', (response) => { if (asksForPage(response.request())) browser.waiting.delete(page); });
+  page.on('response', (response) => {
+    if (!asksForPage(response.request())) return;
+    browser.waiting.delete(page);
+    // One with a window shows its own box.
+    if (browser.hidden && noticePasswordBox(page, response)) void whose.then((session) => session?.view?.changed());
+  });
   page.on('requestfailed', (request) => { if (asksForPage(request)) browser.waiting.delete(page); });
   // A file isn't somewhere to be. Asked for again, it would download again.
-  page.on('download', (download) => { browser.sentTo.delete(page); void whose.then((session) => { if (session) browser.downloads?.from(download.url(), download.suggestedFilename(), downloadsOf(session)); }); });
+  page.on('download', (download) => { browser.sentTo.delete(page); void whose.then((session) => { if (session) browser.downloads?.from(download.url(), download.suggestedFilename(), downloadsOf(session, page)); }); });
 
   page.on('close', () => {
     const session = browser.owners.get(page);
     session?.tabs.delete(page);
+    session?.boxes.delete(page);
+    session?.choosers.delete(page);
+    // One that's put away, or goes with the browser, comes back with what was asked there. A crash takes a moment to show.
+    const tab = tabRefs.get(page);
+    if (tab && session) setTimeout(() => { if (isOpen(session) && session.browser === browser && !isClosing(session.id)) forgetTab(tab); }, 0);
     session?.view?.changed();
     keepTabs(browser);
   });
@@ -239,8 +314,8 @@ function attachPageHandlers(browser: OpenBrowser, page: Page, whose: Promise<Bro
     const type = dialog.type();
     const session = await whose;
     if (!session) return void dialog.dismiss().catch(() => {});
-    session.dialogs.push({ type, message: dialog.message() });
-    session.dialogsSeen++;
+    const step = stepIn(session, page);
+    step?.dialogs.push({ type, message: dialog.message() });
     try {
       // Never let a beforeunload block navigation.
       if (type === 'beforeunload') {
@@ -248,12 +323,12 @@ function attachPageHandlers(browser: OpenBrowser, page: Page, whose: Promise<Bro
         return;
       }
       // Nobody's step caused it and the person has the page open: it's theirs to answer.
-      if (session.view && !agentIsRunning(session.id)) {
-        session.pendingDialog = { id: randomUUID(), dialog };
+      if (session.view && !step) {
+        session.boxes.set(page, { id: randomUUID(), dialog });
         session.view.changed();
         return;
       }
-      if (session.dialogPolicy === 'accept') await dialog.accept(session.dialogPromptText);
+      if (step?.dialogPolicy === 'accept') await dialog.accept(step.dialogPromptText);
       else await dialog.dismiss();
     } catch {
       // dialog already handled / page gone
@@ -303,9 +378,9 @@ async function isLive({ agent }: OpenBrowser): Promise<boolean> {
 }
 
 /** Answer a box the person left open, before anything else can use the page. */
-export async function answerDialog(session: BrowserSession, accept: boolean, text?: string): Promise<void> {
-  const dialog = session.pendingDialog?.dialog;
-  session.pendingDialog = undefined;
+export async function answerDialog(session: BrowserSession, page: Page, accept: boolean, text?: string): Promise<void> {
+  const dialog = session.boxes.get(page)?.dialog;
+  session.boxes.delete(page);
   if (dialog) await (accept ? dialog.accept(text) : dialog.dismiss()).catch(() => { /* the page went away with it */ });
 }
 
@@ -419,15 +494,16 @@ async function openBrowser(opts: OpenOptions & { profile: string }): Promise<Ope
     session.browser = browser;
     session.agent = agent;
     session.tabs.clear();
-    session.pendingDialog = undefined;
-    session.chooser = undefined;
+    session.boxes.clear();
+    session.choosers.clear();
     session.drop = undefined;
-    session.agentPages.clear();
+    session.shown = undefined;
+    session.works.clear();
   }
   try {
     browser.downloads = await watchDownloads(agent.browser, profile, () => {
       const session = browser.sessions.get(profile) ?? [...browser.sessions.values()][0];
-      return session ? downloadsOf(session) : null;
+      return session ? downloadsOf(session, null) : null;
     });
     for (const session of browser.sessions.values()) session.downloads = browser.downloads.listFor(session.downloads.list);
     browser.hidden = (await isRunningHidden(profile)) ?? false;
@@ -446,7 +522,7 @@ async function openBrowser(opts: OpenOptions & { profile: string }): Promise<Ope
       void sweepUploads().catch(() => {});
       const main = browser.sessions.get(profile);
       const pages = main ? openPages(main) : [];
-      const kept = new Set(latest(pages, mostTabs(profile), (page) => page === main!.activePage));
+      const kept = new Set(latest(pages, mostTabs(profile), (page) => page === main!.front));
       await Promise.all(pages.filter((page) => !kept.has(page)).map((page) => page.close().catch(() => {})));
     }
   } finally {
@@ -481,10 +557,10 @@ async function giveTabs(browser: OpenBrowser): Promise<void> {
   // The one its owner was on comes first, or else the one last in front.
   const lastUsed = ({ id, tab }: typeof open[number]) => { const at = used.indexOf(id ?? ''); return tab?.front ? -1 : at < 0 ? used.length : at; };
   const seen = new Set<BrowserSession>();
-  for (const { page, tab } of [...open].sort((a, b) => lastUsed(a) - lastUsed(b))) {
-    const session = giveTab(browser, page, tab?.owner ?? profile);
+  for (const { page, id, tab } of [...open].sort((a, b) => lastUsed(a) - lastUsed(b))) {
+    const session = giveTab(browser, page, id, tab ?? { owner: profile });
     if (!session) continue;
-    if (!seen.has(session)) session.activePage = page;
+    if (!seen.has(session)) session.front = page;
     seen.add(session);
     attachPageHandlers(browser, page, Promise.resolve(session));
   }
@@ -508,33 +584,38 @@ async function giveTabs(browser: OpenBrowser): Promise<void> {
  * when they're back: a browser that starts for one agent would open everyone's,
  * and one who has a browser of their own by now isn't in this one.
  */
-function giveTab(browser: OpenBrowser, page: Page, id: string): BrowserSession | null {
-  if (id !== browser.profile && (browser.agent.launched || browserOf(id) !== browser.profile)) { void page.close().catch(() => {}); return null; }
-  const session = browser.sessions.get(id) ?? newSession(browser, id, page);
-  own(session, page);
-  browser.away.delete(id);
+function giveTab(browser: OpenBrowser, page: Page, tabId: string | null, was: Partial<KeptTab> & { owner: string }): BrowserSession | null {
+  const { owner } = was;
+  if (owner !== browser.profile && (browser.agent.launched || browserOf(owner) !== browser.profile)) { void page.close().catch(() => {}); return null; }
+  const session = browser.sessions.get(owner) ?? newSession(browser, owner, page);
+  own(session, page, tabId, was);
+  browser.away.delete(owner);
   return session;
 }
 
-function own(session: BrowserSession, page: Page): void {
+/** `was`: what it was the last time it was open. */
+function own(session: BrowserSession, page: Page, tabId: string | null, was: Partial<KeptTab> = {}): void {
+  // One that couldn't say who it is goes by a name of its own.
+  const tab = { profile: session.id, id: tabId ?? `unnamed-${randomUUID()}` };
+  tabRefs.set(page, tab);
+  if (was.id) tabIsNow({ profile: session.id, id: was.id }, tab.id);
   session.browser.owners.set(page, session);
   session.tabs.add(page);
+  for (const chat of was.chats ?? []) session.works.set(chat, newWork(session, chat, page));
 }
 
-function newSession(browser: OpenBrowser, id: string, activePage: Page): BrowserSession {
-  let front = activePage;
+function newSession(browser: OpenBrowser, id: string, page: Page): BrowserSession {
+  let front = page;
   const session: BrowserSession = {
     id, browser, agent: browser.agent, tabs: new Set(),
-    get activePage() { return front; },
-    set activePage(page) {
+    get front() { return front; },
+    set front(page) {
       front = page;
       keepTabs(session.browser);
-      // One behind another in its window gets next to no time on a busy computer.
-      if (session.browser.hidden) void page.bringToFront().catch(() => {});
+      comeForward(session, page);
     },
-    agentPages: new Map(), openers: new WeakMap(), appliedKeys: new Map(), marks: new Map(),
-    downloads: browser.downloads!.listFor([]), capturedDownloads: [], reportedDownloads: 0, downloadsStarted: 0, downloadsSettled: 0,
-    dialogPolicy: 'dismiss', dialogs: [], dialogsSeen: 0, idle: false, baselines: new WeakMap(),
+    works: new Map(), openers: new WeakMap(), appliedKeys: new Map(), boxes: new Map(), choosers: new Map(),
+    downloads: browser.downloads!.listFor([]), idle: false, baselines: new WeakMap(),
   };
   sessions.set(id, session);
   browser.sessions.set(id, session);
@@ -542,6 +623,16 @@ function newSession(browser: OpenBrowser, id: string, activePage: Page): Browser
   session.idle = true;
   return session;
 }
+
+/** One behind another in its window gets next to no time on a busy computer. */
+function comeForward(session: BrowserSession, page: Page): void {
+  if (session.browser.hidden) void page.bringToFront().catch(() => {});
+}
+
+const newWork = (session: BrowserSession, chat: string, page: Page): ChatWork => ({
+  chat, session, page, borrowed: false, at: 0, step: null, marks: new Map(),
+  capturedDownloads: [], reportedDownloads: 0, downloadsStarted: 0, downloadsSettled: 0, dialogPolicy: 'dismiss', dialogs: [],
+});
 
 /** A profile's session, with the tabs it had when they were put away. It always has one. */
 async function comeBack(browser: OpenBrowser, id: string): Promise<BrowserSession> {
@@ -551,14 +642,14 @@ async function comeBack(browser: OpenBrowser, id: string): Promise<BrowserSessio
   if (session && !tabs.length && openPages(session).length) return session;
   let front: Promise<unknown> | null = null;
   for (const [index, tab] of (tabs.length ? tabs : [null]).entries()) {
-    const page = await makePage(browser, (made) => session ??= newSession(browser, id, made));
+    const page = await makePage(browser, (made) => session ??= newSession(browser, id, made), tab ?? undefined);
     // The rest are still put away, whatever goes wrong before they're open.
     browser.away.set(id, tabs.slice(index + 1));
     if (!session) throw browserClosed();
     if (tab) browser.sentTo.set(page, tab.url);
     const shown = tab && page.goto(tab.url, { waitUntil: 'commit' }).catch(() => { /* its site is away, and the tab says so */ });
-    if (page !== session.activePage && !tab?.front && !session.activePage.isClosed()) continue;
-    session.activePage = page;
+    if (page !== session.front && !tab?.front && !session.front.isClosed()) continue;
+    session.front = page;
     front = shown;
   }
   browser.away.delete(id);
@@ -573,7 +664,7 @@ async function comeBack(browser: OpenBrowser, id: string): Promise<BrowserSessio
  * A browser the person can see has one window, and it opens behind what they're
  * doing there.
  */
-async function makePage(browser: OpenBrowser, whose: (page: Page) => BrowserSession): Promise<Page> {
+async function makePage(browser: OpenBrowser, whose: (page: Page) => BrowserSession, was?: KeptTab): Promise<Page> {
   let give!: (session: BrowserSession | null) => void;
   const owner = new Promise<BrowserSession | null>((resolve) => { give = resolve; });
   const asked = browser.cdp.send('Target.createTarget', { url: 'about:blank', newWindow: browser.hidden, background: !browser.hidden }).then(({ targetId }) => {
@@ -588,7 +679,7 @@ async function makePage(browser: OpenBrowser, whose: (page: Page) => BrowserSess
     const id = await asked.finally(() => browser.making.delete(asked));
     const page = await made;
     const session = whose(page);
-    own(session, page);
+    own(session, page, id, was);
     give(session);
     page.once('close', () => browser.made.delete(id));
     return page;
@@ -623,6 +714,9 @@ export function addressOf({ browser }: BrowserSession, page: Page): string {
   return isBlankPage(url) || url.startsWith(FAILED) ? browser.sentTo.get(page) ?? url : url;
 }
 
+/** A profile's tabs, if it has any open. */
+export const openSessionOf = (id: string): BrowserSession | null => sessions.get(id) ?? null;
+
 /** Whether it still has tabs, in a browser that's still there. */
 export const isOpen = (session: BrowserSession): boolean => sessions.get(session.id) === session && session.agent.browser.isConnected();
 
@@ -648,18 +742,24 @@ async function opened(browser: OpenBrowser, page: Page): Promise<BrowserSession 
   }
   if (!session) {
     const tab = { id: tabId, url: page.url() };
-    const owner = (browser.returning?.(tab) ?? browser.returning?.(tab, true))?.owner ?? browser.profile;
-    session = giveTab(browser, page, owner);
+    session = giveTab(browser, page, tabId, browser.returning?.(tab) ?? browser.returning?.(tab, true) ?? { owner: browser.profile });
     if (!session) return null;
-  }
-  own(session, page);
+  } else own(session, page, tabId);
   keepTabs(browser);
   // A link that hides where it came from has no opener.
   const from = opener ?? (clicked?.behind ? null : clicked?.page);
   if (!from || from === page) return session;
   session.openers.set(page, from);
+  const step = stepIn(session, from)?.step;
+  step?.opened.push(page);
+  if (tabRefs.has(from)) takeAlong(tabOf(from), tabOf(page));
+  // The person sees the agent has it from the start, and can take it over. When they have it already, the step hears that when it goes there.
+  void step?.turn?.join(tabOf(page)).catch(() => {});
   // When it's what the person just did, such as a sign-in popup, it's what they want to see.
-  if (clicked && !clicked.behind && clicked.page === from && session.activePage === from && !page.isClosed() && !agentIsRunning(session.id)) session.activePage = page;
+  if (clicked && !clicked.behind && clicked.page === from && !page.isClosed() && !step) {
+    if (session.front === from) session.front = page;
+    session.view?.moveOn(from, page);
+  }
   return session;
 }
 
@@ -678,7 +778,10 @@ function keepTabs(browser: OpenBrowser): void {
 async function tabsOf(session: BrowserSession): Promise<KeptTab[]> {
   const pages = openPages(session);
   const ids = await Promise.all(pages.map((page) => withTimeout(targetIdOf(session, page), LIVENESS_PING_MS).catch(() => '')));
-  return pages.map((page, index) => ({ id: ids[index], url: addressOf(session, page), ...(page === session.activePage ? { front: true } : {}) }));
+  return pages.map((page, index) => {
+    const chats = [...session.works.values()].filter((work) => work.page === page).map(({ chat }) => chat);
+    return { id: ids[index], url: addressOf(session, page), ...(page === session.front ? { front: true } : {}), ...(chats.length ? { chats } : {}) };
+  });
 }
 
 function saveTabs(browser: OpenBrowser): Promise<void> {
@@ -703,34 +806,168 @@ export function openerOf(session: BrowserSession, page: Page): Page | undefined 
   return opener?.isClosed() ? undefined : opener;
 }
 
-/** The live active tab, opening one if every tab was closed. */
-export async function getActivePage(session: BrowserSession): Promise<Page> {
-  if (!session.activePage.isClosed()) return session.activePage;
-  const live = openerOf(session, session.activePage) ?? openPages(session).find((p) => !p.isClosed());
-  session.activePage = live ?? (await newTab(session));
-  return session.activePage;
+/** The tab to show in place of one that closed: where it was opened from, the next one, or else a new one. */
+export async function nextPage(session: BrowserSession, closed: Page): Promise<Page> {
+  const open = openPages(session);
+  return openerOf(session, closed) ?? (session.front !== closed && open.includes(session.front) ? session.front : open[0]) ?? (await newTab(session));
 }
 
-/** Remember the tab a chat has now seen, so its next step lands there. */
-export function sawTab(session: BrowserSession, chat: string | null): void {
-  session.agentPages.set(chat ?? '', session.activePage);
+/** The tab a screen opens on. There always is one. */
+export async function frontPage(session: BrowserSession): Promise<Page> {
+  if (session.front.isClosed()) session.front = await nextPage(session, session.front);
+  return session.front;
 }
+
+// ─── A chat's own tab ───────────────────────────────────────────────────────
 
 /**
- * Back to the tab a chat was on, if the person moved to another. `acting`
- * needs that very tab: refs are numbered per page, so on another one they'd
- * name something else.
+ * What a call is about.
+ * - `refs`: something on the page the chat last read, so only that very tab will do.
+ * - `look`: what's there now. Its own tab, unless the person picked another and then wrote to it.
+ * - `visit`: an address. Its own tab, or a new one rather than one somebody opened for something else.
  */
-export async function returnToTab(session: BrowserSession, chat: string | null, acting: boolean): Promise<void> {
-  const page = session.agentPages.get(chat ?? '');
-  if (!page || page === session.activePage) return;
-  if (!page.isClosed()) {
-    session.activePage = page;
-    session.view?.changed();
-    return;
+export type CallIsFor = 'refs' | 'look' | 'visit';
+
+/** The chat's work, on the tab this call is about. */
+export async function workFor(session: BrowserSession, chat: string | null, call: CallIsFor, wroteAt: () => number | null = () => null): Promise<ChatWork> {
+  const name = chat ?? '';
+  const work = session.works.get(name);
+  const closed = !!work?.page.isClosed();
+  if (closed && call === 'refs') throw tabClosed();
+  const { shown } = session;
+  if (call === 'look' && shown && !shown.page.isClosed() && shown.page !== work?.page && (!shown.chat || shown.chat === chat) && shown.at > (work?.at ?? 0) && (wroteAt() ?? 0) > shown.at) {
+    return lend(session, name, shown.page);
   }
-  session.agentPages.delete(chat ?? '');
-  if (acting) throw new ActionError('conflict', 'The tab you were using was closed, so nothing was done.', 'Read the page again to see which one is open now.');
+  // Someone's page stays where it is, such as a form they're filling in, or another chat's.
+  if (work && !closed && !(call === 'visit' && (work.borrowed || isShared(session, work)))) return work;
+  if (call !== 'visit') {
+    const back = work && openerOf(session, work.page);
+    if (back) return moveTo(session, name, back);
+    const front = await frontPage(session);
+    // One that had a tab of its own doesn't end up in another chat's.
+    return lend(session, name, work && isSomeones(session, front) ? await newTab(session) : front);
+  }
+  const spare = [session.front, ...openPages(session)].find((page) => !page.isClosed() && isSpare(session, page));
+  // It goes on seeing pages the way it asked to.
+  const looks = work?.borrowed ? looksOf(work.page) : undefined;
+  const next = moveTo(session, name, spare ?? (await newChatTab(session)));
+  if (looks) await setLooks(session, next.page, looks);
+  return next;
+}
+
+/** Let a chat look at a tab it didn't open. It has the next address it opens in a tab of its own. */
+function lend(session: BrowserSession, chat: string, page: Page): ChatWork {
+  const work = moveTo(session, chat, page);
+  work.borrowed = !isBlankPage(addressOf(session, page));
+  return work;
+}
+
+const isSomeones = (session: BrowserSession, page: Page) => [...session.works.values()].some((work) => work.page === page);
+
+const isShared = (session: BrowserSession, work: ChatWork) => [...session.works.values()].some((other) => other !== work && other.page === work.page);
+
+/** An empty tab that nobody is doing anything in. */
+const isSpare = (session: BrowserSession, page: Page) =>
+  isBlankPage(addressOf(session, page)) && !session.openers.has(page) && !personIsAt(tabOf(page)) && !isSomeones(session, page);
+
+/** Chats leave their tabs open, and those add up. The one used longest ago makes room, unless someone is looking at it. */
+async function newChatTab(session: BrowserSession): Promise<Page> {
+  const open = openPages(session);
+  const left = [...session.works.values()]
+    .filter((work) => open.includes(work.page) && !work.step && !tabControl(tabOf(work.page)).requestId && Date.now() - work.at > LEFT_MS && !session.view?.shows(work.page) && work.page !== session.front && !isShared(session, work) && !personIsAt(tabOf(work.page)))
+    .sort((a, b) => a.at - b.at);
+  for (const work of left.slice(0, Math.max(0, open.length + 1 - mostTabs(session.id)))) await withTimeout(work.page.close(), CLOSE_MS).catch(() => {});
+  return newTab(session);
+}
+
+/** Put a chat on a tab. Screens that were following it come along. */
+export function moveTo(session: BrowserSession, chat: string | null, page: Page): ChatWork {
+  const name = chat ?? '';
+  const work = session.works.get(name) ?? newWork(session, name, page);
+  const from = session.works.has(name) && work.page !== page ? work.page : null;
+  const moved = !session.works.has(name) || from !== null;
+  session.works.set(name, work);
+  work.page = page;
+  if (!moved) return work;
+  work.borrowed = false;
+  work.marks.clear();
+  comeForward(session, page);
+  keepTabs(session.browser);
+  tellWatchers(name);
+  if (session.view) session.view.chatMoved(name, from, page);
+  else session.front = page;
+  return work;
+}
+
+export const tabClosed = () => new ActionError('conflict', 'The tab you were using was closed, so nothing was done.', 'Read the page again to see which one is open now.');
+
+/** The chat's tab, to do something in. What it's about to do was meant for that one alone. */
+export function pageNow(work: ChatWork): Page {
+  if (work.page.isClosed()) throw tabClosed();
+  assertNotRi(work.page.url(), ownAddresses());
+  return work.page;
+}
+
+/** The same, to see what a step did. A window that closed by itself leads back to the tab it was opened from. */
+export async function pageAfter(work: ChatWork, details?: unknown): Promise<Page> {
+  if (work.page.isClosed()) {
+    const back = openerOf(work.session, work.page);
+    if (!back) throw new ActionError('conflict', 'The tab closed, so there\'s nothing to show.', 'What you did last may have closed it. Read the page to go on in another one.', details);
+    await goOnIn(work, back);
+  }
+  assertNotRi(work.page.url(), ownAddresses());
+  return work.page;
+}
+
+/** The step goes on in another tab, unless the person has that one. */
+export async function goOnIn(work: ChatWork, page: Page): Promise<void> {
+  await work.step?.turn?.join(tabOf(page));
+  moveTo(work.session, work.chat, page);
+}
+
+/** A chat's step: what its tab opens, asks or downloads meanwhile is the step's. */
+export async function inStep<T>(work: ChatWork, step: () => Promise<T>, turn?: AgentTurn): Promise<T> {
+  // Part of the one it's in. One left behind on a page that's stuck may still be there, and this isn't part of that.
+  if (work.step && (!turn || turn === work.step.turn)) return step();
+  const mine: Step = { turn, opened: [] };
+  work.step = mine;
+  tellWatchers(work.chat);
+  try {
+    await putOnLooks(work.page).catch(() => { /* the step says what's wrong with the page */ });
+    return await step();
+  }
+  finally {
+    if (work.step === mine) {
+      work.step = null;
+      work.at = Date.now();
+      // Whoever opens the Browser next sees what was done last.
+      if (!work.session.view && !work.page.isClosed() && work.session.front !== work.page) work.session.front = work.page;
+    }
+  }
+}
+
+const tellWatchers = (chat: string, at?: PointedAt) => { for (const changed of watching.get(chat) ?? []) changed(at); };
+
+/** Whether anyone would see where the agent is on a page. */
+export const isWatched = (work: ChatWork, page: Page) => !!work.session.view?.shows(page) || watching.has(work.chat);
+
+/** Show them. */
+export function pointAt(work: ChatWork, page: Page, at: PointedAt): void {
+  if (work.session.view?.shows(page)) work.session.view.pointed(page, at);
+  tellWatchers(work.chat, at);
+}
+
+/** Hear each time a chat takes a step, goes to another tab, or points at something. */
+export function watchWork(chat: string, changed: (at?: PointedAt) => void): () => void {
+  const others = watching.get(chat) ?? new Set();
+  watching.set(chat, others.add(changed));
+  return () => { others.delete(changed); if (!others.size && watching.get(chat) === others) watching.delete(chat); };
+}
+
+/** Where a chat works now, in whichever browser it last did. */
+export function workOf(chat: string): ChatWork | null {
+  const all = [...sessions.values()].flatMap((session) => session.works.get(chat) ?? []);
+  return all.sort((a, b) => Number(!!b.step) - Number(!!a.step) || b.at - a.at)[0] ?? null;
 }
 
 /** Someone uses it. Called on every session use. */
@@ -756,7 +993,7 @@ export function touchSession(session: BrowserSession): void {
  */
 async function closeIdle(session: BrowserSession): Promise<void> {
   // Someone is using it, or about to.
-  if (agentIsRunning(session.id) || opening.has(session.id)) return touchSession(session);
+  if (agentRunsIn(session.id) || opening.has(session.id)) return touchSession(session);
   session.idle = true;
   const { browser, id } = session;
   if (!usedByOthers(browser.profile, id)) await stopWhole(browser.profile).catch(() => { /* best-effort */ });
@@ -845,49 +1082,47 @@ export function isClosing(id: string): boolean {
 
 // ─── Tabs ───────────────────────────────────────────────────────────────────
 
-export async function listTabs(session: BrowserSession): Promise<TabInfo[]> {
+/** Ones the person has to themselves are listed without saying what's in them. */
+export async function listTabs(session: BrowserSession, chat: string | null = null): Promise<TabInfo[]> {
   const pages = openPages(session);
+  const mine = session.works.get(chat ?? '')?.page ?? session.front;
   return Promise.all(
-    pages.map(async (p, index) => ({
-      index,
-      url: p.url(),
-      // A busy page can take forever to answer, and it's only a name.
-      title: await withTimeout(p.title(), LIVENESS_PING_MS).catch(() => ''),
-      active: p === session.activePage,
-    })),
+    pages.map(async (p, index) => {
+      const tab = tabOf(p);
+      if (personHolds(tab)) return { index, url: '', title: '', active: p === mine, inUse: 'a person' };
+      return {
+        index,
+        url: p.url(),
+        // A busy page can take forever to answer, and it's only a name.
+        title: await withTimeout(p.title(), LIVENESS_PING_MS).catch(() => ''),
+        active: p === mine,
+        ...(usedByAnotherChat(tab, chat) ? { inUse: 'another chat' } : {}),
+      };
+    }),
   );
 }
 
-export function selectTab(session: BrowserSession, index: number): void {
-  const page = openPages(session)[index];
-  if (!page || page.isClosed()) {
-    throw new ActionError('invalid_params', `No open tab at index ${index}.`);
-  }
-  session.activePage = page;
-}
-
-export async function closeTab(session: BrowserSession, index: number): Promise<void> {
-  const pages = openPages(session);
-  const page = pages[index];
-  if (!page) throw new ActionError('invalid_params', `No open tab at index ${index}.`);
-  const wasActive = page === session.activePage;
+/** A chat closes one. If it was on it, it goes back to where that was opened from, or has none until its next call. */
+export async function closeTab(session: BrowserSession, page: Page, chat: string | null): Promise<void> {
+  const back = openerOf(session, page);
+  // Closing the last one can close the browser.
+  if (openPages(session).length < 2) await newTab(session);
   await page.close();
-  if (wasActive) await getActivePage(session);
+  if (back && session.works.get(chat ?? '')?.page === page) moveTo(session, chat, back);
 }
 
-/** Open a new blank tab and make it active. Navigation is the caller's job. */
-export async function openTab(session: BrowserSession): Promise<Page> {
-  const page = await newTab(session);
-  session.activePage = page;
+export function tabAt(session: BrowserSession, index: number): Page {
+  const page = openPages(session)[index];
+  if (!page) throw new ActionError('invalid_params', `No open tab at index ${index}.`);
   return page;
 }
 
 // ─── Downloads + marks ──────────────────────────────────────────────────────
 
-/** Downloads captured since the last time this was called for the session. */
-export function drainNewDownloads(session: BrowserSession): Attachment[] {
-  const fresh = session.capturedDownloads.slice(session.reportedDownloads);
-  session.reportedDownloads = session.capturedDownloads.length;
+/** Downloads captured since the last time this was called for the chat. */
+export function drainNewDownloads(work: ChatWork): Attachment[] {
+  const fresh = work.capturedDownloads.slice(work.reportedDownloads);
+  work.reportedDownloads = work.capturedDownloads.length;
   return fresh;
 }
 
@@ -897,12 +1132,12 @@ export function drainNewDownloads(session: BrowserSession): Attachment[] {
  * off a download, so the download shows up in that action's result.
  */
 export async function settleDownloads(
-  session: BrowserSession,
+  work: ChatWork,
   targetStarted: number,
   timeoutMs = 15_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
-  while (session.downloadsSettled < targetStarted && Date.now() < deadline) {
+  while (work.downloadsSettled < targetStarted && Date.now() < deadline) {
     await new Promise((r) => setTimeout(r, 100));
   }
 }
@@ -918,8 +1153,8 @@ export function baselineFor(session: BrowserSession, page: Page): SnapshotBaseli
 }
 
 /** Replace the stored set-of-marks after a screenshot read. */
-export function setMarks(session: BrowserSession, marks: Mark[]): void {
-  session.marks = new Map(marks.map((m) => [m.mark, m]));
+export function setMarks(work: ChatWork, marks: Mark[]): void {
+  work.marks = new Map(marks.map((m) => [m.mark, m]));
 }
 
 /** Forget a session after its tabs are closed, or everyone's with the browser it runs on. */

@@ -1,20 +1,20 @@
 /**
- * The silent private-network floor.
+ * Where an agent's browser may go.
  *
  * Security is the login scope the user curates, not a cage on the agent (see
- * the proposal, section 6). The one exception is this floor: the agent browser
- * cannot be steered to localhost, a private-network address, or a cloud
- * metadata endpoint. It restricts nothing a user would legitimately browse and
- * closes the one hole unrelated to their logins.
+ * the proposal, section 6). It opens what runs on this computer and network,
+ * since that's where the app it's building runs, and an agent with a shell
+ * reaches those anyway. Two places stay shut: a cloud's metadata endpoint,
+ * which hands out the machine's own keys, and Ri itself, where an agent would
+ * be answering its own questions as the person.
+ *
+ * A script an agent runs on a public page can't reach into the local network.
+ * That page's owner wrote part of what the script sees.
  */
 
 import { ActionError } from '@/lib/actions/types';
 
-const BLOCKED_HOSTS = new Set([
-  'localhost',
-  'metadata.google.internal',
-  'metadata.goog',
-]);
+const METADATA_HOSTS = new Set(['metadata.google.internal', 'metadata.goog']);
 
 function ipv4Parts(host: string): number[] | null {
   const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
@@ -55,19 +55,50 @@ function isPrivateIp(host: string): boolean {
   return false;
 }
 
-/** Whether a hostname is localhost, a private-network address, or a metadata endpoint. */
-export function isBlockedHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+const bare = (hostname: string) => hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+
+/** Whether a name or address is on this computer or the network it's on. */
+export function isLocalHost(hostname: string): boolean {
+  const host = bare(hostname);
   // Chrome resolves every *.localhost name to loopback (Ri's own portless URL is one).
-  return BLOCKED_HOSTS.has(host) || host.endsWith('.localhost') || isPrivateIp(host);
+  return host === 'localhost' || host.endsWith('.localhost') || METADATA_HOSTS.has(host) || isPrivateIp(host);
+}
+
+/** Only this computer: `localhost`, a name under it, or a loopback address. */
+function isLoopback(host: string): boolean {
+  if (host === 'localhost' || host.endsWith('.localhost') || host === '::1' || host === '::' || host === '0.0.0.0') return true;
+  return /^127\./.test(host) || /^::ffff:(127\.|7f)/.test(host);
+}
+
+/** Link-local, where clouds answer with the machine's keys, and the names for it. */
+function isMetadata(host: string): boolean {
+  return METADATA_HOSTS.has(host) || /^169\.254\./.test(host) || /^::ffff:(169\.254\.|a9fe:)/.test(host);
+}
+
+const portOf = (url: URL) => url.port || (url.protocol === 'https:' || url.protocol === 'wss:' ? '443' : '80');
+
+/**
+ * Ri as it's served on this computer: `own` holds the addresses it answers at.
+ * A name like `ri.localhost` can share its port with other apps here, so there
+ * the name decides. Otherwise the port does.
+ */
+function isRi(url: URL, own: readonly string[]): boolean {
+  const host = bare(url.hostname);
+  if (!isLoopback(host)) return false;
+  return own.some((address) => {
+    const ri = new URL(address);
+    const name = bare(ri.hostname);
+    return isLoopback(name) && portOf(ri) === portOf(url) && (!name.endsWith('.localhost') || name === host);
+  });
 }
 
 /**
- * Whether a request the page makes may leave for this URL. The same floor as
- * navigation, applied to fetches an `evaluate` script sends (see evaluate.ts).
- * Non-network schemes (data:, blob:) never reach a host, so they pass.
+ * Whether a request may leave for this URL while an agent's script runs (see
+ * evaluate.ts). `page` is the address of the page it runs on. A local page may
+ * call its own server. Non-network schemes (data:, blob:) never reach a host,
+ * so they pass.
  */
-export function isRequestAllowed(rawUrl: string): boolean {
+export function isRequestAllowed(rawUrl: string, page: string | null, own: readonly string[]): boolean {
   let u: URL;
   try {
     u = new URL(rawUrl);
@@ -75,11 +106,20 @@ export function isRequestAllowed(rawUrl: string): boolean {
     return false;
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'ws:' && u.protocol !== 'wss:') return true;
-  return !isBlockedHost(u.hostname);
+  if (!isLocalHost(u.hostname)) return true;
+  if (isMetadata(bare(u.hostname)) || isRi(u, own)) return false;
+  return !!page && URL.canParse(page) && isLocalHost(new URL(page).hostname);
 }
 
-/** Throw if a URL points at a private, loopback, or metadata address. */
-export function assertNavigable(rawUrl: string): void {
+const RI_ITSELF = 'Use Ri\'s actions for its tasks, notes and chats.';
+
+/** Throw if a page that a link or a redirect led to is Ri. */
+export function assertNotRi(url: string, own: readonly string[]): void {
+  if (URL.canParse(url) && isRi(new URL(url), own)) throw new ActionError('unsupported', 'This page is Ri itself, which is the person\'s to use.', `${RI_ITSELF} Open another address to go on.`);
+}
+
+/** Throw if an agent may not open this address. */
+export function assertNavigable(rawUrl: string, own: readonly string[]): void {
   let u: URL;
   try {
     u = new URL(rawUrl);
@@ -87,14 +127,8 @@ export function assertNavigable(rawUrl: string): void {
     throw new ActionError('invalid_params', `Invalid URL: ${rawUrl}`);
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') {
-    throw new ActionError('unsupported', `Only http and https are allowed, not ${u.protocol}`);
+    throw new ActionError('unsupported', `Only http and https are allowed, not ${u.protocol}`, 'Write a local address in full, like http://localhost:3000.');
   }
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (isBlockedHost(host)) {
-    throw new ActionError(
-      'unsupported',
-      `Refusing to browse a private or loopback address (${host}).`,
-      'The agent browser is for public web pages, not local services.',
-    );
-  }
+  if (isMetadata(bare(u.hostname))) throw new ActionError('unsupported', `Refusing to open a metadata address (${bare(u.hostname)}).`);
+  if (isRi(u, own)) throw new ActionError('unsupported', 'That address is Ri itself, which is the person\'s to use.', RI_ITSELF);
 }

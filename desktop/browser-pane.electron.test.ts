@@ -18,6 +18,7 @@ const enabled = process.env.RI_BROWSER_ELECTRON === '1';
 const PAGES: Record<string, string> = {
   '/': '<title>Front</title><a id="next" href="/next" style="position:absolute;inset:0 0 50% 0">Next</a><a id="new" target="_blank" href="/child" style="position:absolute;inset:50% 0 0 0">New</a>',
   '/next': '<title>Next page</title><input id="field" autofocus>',
+  '/orders': '<title>Orders</title><body style="margin:0"><button id="add" style="position:absolute;left:20px;top:30px;width:120px;height:40px">New order</button>',
   '/child': '<title>Child</title><script>document.title = "Child " + (window.opener ? "with" : "without") + " opener"</script>',
   '/signin': '<title>Sign in</title><button id="go" style="position:absolute;inset:0" onclick="window.open(\'/popup\', \'signin\', \'width=400,height=500\')">Sign in with popup</button><script>addEventListener("message", event => { document.title = "Signed in as " + event.data })</script>',
   '/popup': '<title>Popup</title><script>opener.postMessage("Sam", "*"); setTimeout(() => close(), 300)</script>',
@@ -84,6 +85,9 @@ it.skipIf(!enabled)('browses in real pages: tabs, sign-in popups, downloads, ask
         "CHECK sends the keyboard to the address",
         "CHECK zooms the page and not Ri",
         "CHECK zooms back",
+        "CHECK says what there is to point at on a page",
+        "CHECK and what one of those is",
+        "CHECK says where the pointer goes on a page, while asked to",
         "CHECK opens a sign-in page",
         "CHECK lets a sign-in popup answer the page that opened it",
         "CHECK stops a page opening windows by itself",
@@ -149,7 +153,7 @@ fs.mkdirSync(DOWNLOADS, { recursive: true });
 setTimeout(() => { console.error('Stuck', JSON.stringify(state)); app.exit(1); }, 45_000);
 process.on('uncaughtException', error => { console.error('Uncaught', error); app.exit(1); });
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-let state, visits = [], back = [], addressed = 0, shown = 0;
+let state, visits = [], back = [], addressed = 0, shown = 0, pointed = [];
 async function until(what, test, ms = 8000) {
   for (const end = Date.now() + ms; Date.now() < end;) { if (await test()) return console.log('CHECK ' + what); await pause(25); }
   throw new Error('Never: ' + what + ' ' + JSON.stringify(state) + ' ' + webContents.getAllWebContents().map(contents => contents.getURL()));
@@ -160,7 +164,7 @@ app.whenReady().then(async () => {
   window.showInactive();
   await window.loadURL('data:text/html,<title>Ri</title>');
   const make = () => createBrowserPane({ window: () => window, directory: path.join(${JSON.stringify(root)}, 'browser'), downloads: () => DOWNLOADS,
-    tell: event => { if (event.type === 'state') state = event.state; else if (event.type === 'address') addressed++; else shown++; }, find() {}, moved() {}, forget: async () => { visits = []; }, returned: url => back.push(url), visited: (url, title) => visits.push([new URL(url).pathname, title]) });
+    tell: event => { if (event.type === 'state') state = event.state; else if (event.type === 'address') addressed++; else if (event.type === 'pointer') pointed.push({ x: event.x, y: event.y, click: event.click }); else shown++; }, find() {}, moved() {}, forget: async () => { visits = []; }, returned: url => back.push(url), visited: (url, title) => visits.push([new URL(url).pathname, title]) });
   let pane = make();
   pane.connect('home-one');
   const place = (more = {}) => pane.handle({ type: 'place', view: 'v', rect: { x: 300, y: 80, width: 600, height: 500 }, covered: false, engaged: false, ...more });
@@ -214,6 +218,17 @@ app.whenReady().then(async () => {
   await key('0');
   await until('zooms back', () => state.zoom === 1);
 
+  await run({ kind: 'go', address: SITE + '/orders' });
+  while (front().title !== 'Orders' || state.loading) await pause(25);
+  const found = await pane.handle({ type: 'items' });
+  await until('says what there is to point at on a page', () => found.title === 'Orders' && found.width === 600 && JSON.stringify(found.items) === JSON.stringify([{ x: 20, y: 30, width: 120, height: 40, label: 'New order button' }]));
+  const described = await pane.handle({ type: 'describe', index: 0 });
+  await until('and what one of those is', async () => described.selector === '#add' && described.name === 'New order' && await pane.handle({ type: 'describe', index: 5 }) === null);
+  await pane.handle({ type: 'follow-pointer', on: true });
+  await click(80, 50);
+  await pane.handle({ type: 'follow-pointer', on: false });
+  await click(300, 200);
+  await until('says where the pointer goes on a page, while asked to', () => JSON.stringify(pointed.filter(({ click }) => click)) === '[{"x":80,"y":50,"click":true}]');
   await run({ kind: 'go', address: SITE + '/signin' });
   await until('opens a sign-in page', () => front().title === 'Sign in');
   await click(200, 200);

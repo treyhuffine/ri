@@ -26,6 +26,7 @@ import type { BrowserContext, CDPSession, Page, Route, Request } from 'playwrigh
 import { ActionError } from '@/lib/actions/types';
 import { applyCap } from './cap';
 import { isRequestAllowed } from './confine';
+import { ownAddresses } from './own-addresses';
 import { redactSecrets } from './redact';
 
 /** Matches `{{cookie:<name>}}`. Cookie names hold no spaces or braces. */
@@ -125,6 +126,7 @@ export class EvaluateGuard {
   private readonly refused: string[] = [];
   private cdp: CDPSession | null = null;
   private readonly guarded = new Set<Page>();
+  private readonly own = ownAddresses();
   private readonly onPopup = (popup: Page) => { void this.guard(popup).then(() => this.refusePopup(popup)).catch(() => {}); };
 
   private readonly handler = async (route: Route, request: Request) => {
@@ -143,16 +145,20 @@ export class EvaluateGuard {
     readonly origin: string | null,
   ) {}
 
+  private allows(url: string): boolean {
+    return isRequestAllowed(url, this.origin, this.own);
+  }
+
   private async guard(page: Page): Promise<void> {
     this.guarded.add(page);
     page.on('popup', this.onPopup);
     await page.route('**/*', this.handler);
   }
 
-  /** A new tab's first request leaves before the guard is on it, so a page from a private address is closed unread. */
+  /** A new tab's first request leaves before the guard is on it, so a page it may not reach is closed unread. */
   private async refusePopup(popup: Page): Promise<void> {
     const url = popup.url();
-    if (!url || url === 'about:blank' || isRequestAllowed(url)) return;
+    if (!url || url === 'about:blank' || this.allows(url)) return;
     this.refused.push(reportUrl(url));
     await popup.close();
   }
@@ -187,7 +193,7 @@ export class EvaluateGuard {
 
   private async handle(route: Route, request: Request): Promise<void> {
     const url = request.url();
-    if (!isRequestAllowed(url)) {
+    if (!this.allows(url)) {
       this.refused.push(reportUrl(url));
       await route.abort('blockedbyclient');
       return;

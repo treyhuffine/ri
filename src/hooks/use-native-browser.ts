@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiErrorText } from '@/lib/api/client';
+import type { ItemDetails, PageItems } from '@/lib/browser/page-items';
 import type { BrowserViewCommand, BrowserViewState } from '@/lib/browser/viewer-contract';
 import type { DesktopBrowserAction, DesktopBrowserAsk, DesktopBrowserState } from '@/lib/client/desktop-browser';
 import { browserTRPCClient } from '@/lib/trpc/client';
@@ -55,15 +56,17 @@ export function useNativeBrowser({ onAddress, onError }: { onAddress: () => void
     } catch (cause) { latest.current.onError(apiErrorText(cause)); return false; }
   }, [act]);
   const mute = useCallback((muted: boolean) => { void act({ type: 'mute', muted }); }, [act]);
+  const items = useCallback(() => act({ type: 'items' }) as Promise<PageItems | null>, [act]);
+  const describe = useCallback((index: number) => act({ type: 'describe', index }) as Promise<ItemDetails | null>, [act]);
   // Sign-ins stay on one computer, so they reach the agents when the Home is this one.
   const sharesSignIns = useClientLocation().kind === 'host';
 
   return useMemo(() => {
     const view: BrowserViewState | null = state && {
       profile: HERE, name: 'Your browser', sharesSignIns, tabs: state.tabs, activeTabId: state.activeTabId, canGoBack: state.canGoBack, canGoForward: state.canGoForward,
-      loading: state.loading, page: state.page, downloads: state.downloads, playing: state.playing, dialog: null, chooser: null,
+      loading: state.loading, page: state.page, downloads: state.downloads, playing: state.playing, dialog: null, signIn: null, chooser: null,
       control: { state: 'free', name: null, reason: null, requestId: null, waiting: false },
     };
-    return { connection: state ? 'live' : 'connecting', state: view, error, run, muted: state?.muted ?? false, mute, open, failure: state?.failure ?? null, ask: state?.ask ?? null, zoom: state?.zoom ?? 1, allowed: state?.allowed ?? [], act };
-  }, [state, sharesSignIns, error, run, mute, open, act]);
+    return { connection: state ? 'live' : 'connecting', state: view, error, run, items, describe, muted: state?.muted ?? false, mute, open, failure: state?.failure ?? null, ask: state?.ask ?? null, zoom: state?.zoom ?? 1, allowed: state?.allowed ?? [], act };
+  }, [state, sharesSignIns, error, run, items, describe, mute, open, act]);
 }

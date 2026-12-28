@@ -125,14 +125,14 @@ ri agent begin_stream_sweep [--param value]
 
 ## browser_act
 
-Perform one interaction on the current tab: click, type, press, hover, select, scroll, wait, upload, evaluate, back, forward, or reload. Target with ref (an aria-ref id like e12 from a snapshot read) or a mark id (m3 from a screenshot read). type replaces the field's text using real key presses, so autocompletes, comboboxes and rich editors react as they do for a person (typing="fill" sets the value at once instead, the default above 1,000 chars). After an act the page settles, so suggestions that load after a debounce are in the result. pageState lists what appeared since your last look first (a suggestion list that just opened is there). On a big page pageState holds only the new and changed elements and the region around the ref, and the refs you already have keep working. browser_read returns the whole page. wait can take a selector or a wait_for load state, not only ms. evaluate runs JS (fn, an expression, a promise is awaited) in the page, signed in as the profile. To send an HttpOnly cookie such as an xsrf token, write `{{cookie:<name>}}` in a request header or body: it is filled as the request leaves, only for the page's own origin, and the value never reaches you. evalRequests reports which placeholders were filled. Pass an idempotency_key so a retry never repeats a side effect. Set accept_dialog=true (with dialog_text for a prompt) to accept a JS dialog the action triggers, otherwise dialogs are dismissed. The result includes the new page state, downloads (as Ri attachments), a dialog it triggered, a blocked signal, and newTab if it opened one (the active tab switches to it).
+Perform one interaction on the current tab: click, type, press, hover, select, scroll, wait, upload, evaluate, emulate, back, forward, or reload. Target with ref (an aria-ref id like e12 from a snapshot read) or a mark id (m3 from a screenshot read). type replaces the field's text using real key presses, so autocompletes, comboboxes and rich editors react as they do for a person (typing="fill" sets the value at once instead, the default above 1,000 chars). After an act the page settles, so suggestions that load after a debounce are in the result. pageState lists what appeared since your last look first (a suggestion list that just opened is there). On a big page pageState holds only the new and changed elements and the region around the ref, and the refs you already have keep working. browser_read returns the whole page. wait can take a selector or a wait_for load state, not only ms. evaluate runs JS (fn, an expression, a promise is awaited) in the page, signed in as the profile. To send an HttpOnly cookie such as an xsrf token, write `{{cookie:<name>}}` in a request header or body: it is filled as the request leaves, only for the page's own origin, and the value never reaches you. evalRequests reports which placeholders were filled. emulate shows the tab as another device does, to check something you built: device is phone, tablet or computer, appearance is light or dark, and each stays until you change it. Pass an idempotency_key so a retry never repeats a side effect. Set accept_dialog=true (with dialog_text for a prompt) to accept a JS dialog the action triggers, otherwise dialogs are dismissed. The result includes the new page state, downloads (as Ri attachments), a dialog it triggered, a blocked signal, and newTab if it opened one (the active tab switches to it).
 
 Changes data.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
-| `kind` | "click" or "type" or "press" or "hover" or "select" or "scroll" or "wait" or "upload" or "evaluate" or "back" or "forward" or "reload" | yes |   |
+| `kind` | "click" or "type" or "press" or "hover" or "select" or "scroll" or "wait" or "upload" or "evaluate" or "emulate" or "back" or "forward" or "reload" | yes |   |
 | `ref` | string | no |   |
 | `text` | string | no |   |
 | `submit` | boolean | no |   |
@@ -144,6 +144,8 @@ Changes data.
 | `selector` | string | no |   |
 | `wait_for` | "load" or "domcontentloaded" or "networkidle" | no |   |
 | `fn` | string | no |   |
+| `device` | "phone" or "tablet" or "computer" | no |   |
+| `appearance` | "light" or "dark" | no |   |
 | `accept_dialog` | boolean | no |   |
 | `dialog_text` | string | no |   |
 | `idempotency_key` | string | no |   |
@@ -246,6 +248,20 @@ Reads only.
 ri agent browser_read <url> [--param value]
 ```
 
+## browser_record
+
+Record a video of what this chat does in the browser, with the pointer shown, for the person to watch: something you built working from start to end, or the steps that make something go wrong. action=start, then do what it should show with browser_act, then action=stop. stop returns the video as a Ri attachment. Include that record in your handoff's attachments, or write `[[file:<fileName>]]` with its fileName in a note or task. Open the page first and keep it short: only the steps worth watching. It ends by itself after five minutes or when the person takes the tab, and follows this chat to another tab. You can't watch it yourself, so check your work with browser_read.
+
+Changes data.
+
+| Parameter | Type | Required | What it is |
+| --- | --- | --- | --- |
+| `action` | "start" or "stop" | yes |   |
+
+```sh
+ri agent browser_record [--param value]
+```
+
 ## browser_status
 
 Report the agent browser status: whether one is open, the configured browser, the profiles that exist, and the recent audit trail (which pages were read and what was done). open=true means the profile is available to connect to with browser_read or browser_tabs. Do not ask the user to close an open browser before using it.
@@ -263,7 +279,7 @@ ri agent browser_status [--param value]
 
 ## browser_tabs
 
-Use the already-open browser without closing or restarting it. action=list (default) returns every tab with its index, url, title, and which is active. action=select needs index (makes that tab active). action=close needs index. action=new opens a tab (optionally at url) in the same signed-in profile and makes it active. Reads and acts operate on the active tab. If another driver reports the profile is already in use, use this tool instead of asking the user to close the browser.
+Use the already-open browser without closing or restarting it. Each chat works in a tab of its own, so chats of one agent can browse at the same time. action=list (default) returns every tab with its index, url and title. active marks the one this chat is on, and in_use says when another chat or a person is using one. action=select needs index (puts this chat on that tab). action=close needs index. action=new opens a tab (optionally at url) in the same signed-in profile and puts this chat on it. Reads and acts operate on the chat's tab. If another driver reports the profile is already in use, use this tool instead of asking the user to close the browser.
 
 Changes data.
 

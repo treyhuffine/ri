@@ -47,7 +47,7 @@ export class TestScreen {
   private readonly listeners = new Set<() => void>();
   readonly done: Promise<void>;
 
-  constructor(target: BrowserViewTarget & { size?: BrowserViewSize; mac?: boolean; sound?: 'on' | 'muted' | 'none' } = {}, readonly key = 'screen') {
+  constructor(target: BrowserViewTarget & { size?: BrowserViewSize; mac?: boolean; sound?: 'on' | 'muted' | 'none'; chat?: string } = {}, readonly key = 'screen') {
     const { size = DESKTOP_SIZE, mac = os.platform() === 'darwin', sound = 'none', ...rest } = target;
     this.done = this.read(streamBrowserView({ ...rest, size, mac, sound }, key, () => {}, this.abort.signal));
   }
@@ -58,7 +58,7 @@ export class TestScreen {
         if (event.type === 'state') { this.state = event.state; this.id = event.viewerId; }
         else if (event.type === 'frame') { this.frames.push(event.frame); if (this.acknowledge) acknowledgeBrowserFrame(this.id, this.key, event.frame.id); }
         else if (event.type === 'sound') this.sounds.push(event.sound);
-        else this.ended = 'closed';
+        else if (event.type === 'closed') this.ended = 'closed';
         for (const listener of this.listeners) listener();
       }
       this.ended ??= 'left';

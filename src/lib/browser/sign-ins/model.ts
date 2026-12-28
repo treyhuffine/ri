@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { APP_SHORT_ID } from '@/constants/app';
-import { isBlockedHost } from '../confine';
+import { isLocalHost } from '../confine';
 
 export interface JarCookie {
   name: string;
@@ -114,7 +114,7 @@ const NEARBY = /^[^.:]+$|\.(local|localdomain|lan|internal|home|home\.arpa)$|^10
 /** A name on this computer or this network means something else on another one. */
 export function sharedHost(domain: string): boolean {
   const host = domain.replace(/^\./, '').replace(/\.$/, '');
-  return !!host && !isBlockedHost(host) && !NEARBY.test(host);
+  return !!host && !isLocalHost(host) && !NEARBY.test(host);
 }
 
 export function sharedCookie(cookie: JarCookie): boolean {

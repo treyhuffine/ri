@@ -5,6 +5,9 @@
  * Small, stable surface: two verbs the agent drives (`browser_read`,
  * `browser_act`) plus operational actions. See docs/browser-capability-proposal.md.
  *
+ * Tabs: each chat works in one of its own, so an agent's chats don't wait for
+ * each other. `workFor` says which (`runtime.ts`).
+ *
  * Profiles: a `profile` says whose tabs. Every action takes an optional
  * `profile`. A chat's calls default to its own agent's, the ones the person
  * sees beside it, and a terminal's to "agent", the person's. Those are all in
@@ -30,32 +33,41 @@ import {
 } from '@/lib/browser/config';
 import {
   getSession,
-  getActivePage,
+  inStep,
+  moveTo,
+  newTab,
+  openPages,
+  openSessionOf,
+  pageNow,
   setMarks,
+  tabClosed,
   stopBrowser,
   listTabs,
-  selectTab,
-  closeTab,
-  openTab,
+  tabAt,
+  tabOf,
   rememberBaseline,
   answerDialog,
-  returnToTab,
-  sawTab,
-  targetIdOf,
+  closeTab,
   usedByOthers,
+  workFor,
   type BrowserSession,
-  type TabInfo,
+  type CallIsFor,
+  type ChatWork,
 } from '@/lib/browser/runtime';
 import { isBrowserOpen, isRunningHidden } from '@/lib/browser/session';
-import { assertAgentMayRead, askPerson, endAgentTurns, untilTaken, withAgentTurn, type AgentTurn, type BrowserCaller } from '@/lib/browser/control';
+import { passwordBoxOf, signedInto, withoutPassword } from '@/lib/browser/site-password';
+import { assertAgentMayRead, askPerson, endAgentTurns, personIsAt, untilTaken, usedByAnotherChat, withAgentTurn, type AgentTurn, type BrowserCaller } from '@/lib/browser/control';
 import { browserIdentity, browserOf, chatBrowserProfile, sharesSignIns } from '@/lib/browser/profiles';
 import { flushBrowserHistory } from '@/lib/browser/history';
 import { agentName, showBrowserRequest } from '@/lib/browser/hand-back';
 import { asksToSignIn } from '@/lib/browser/request-events';
 import { lastPersonMessageAt } from '@/lib/db/queries';
-import { readPage, type ReadResult } from '@/lib/browser/read';
+import { readPage } from '@/lib/browser/read';
+import { startRecording, stopRecording } from '@/lib/browser/recording';
 import { performAct, performBatch, type ActInput, type ActOptions } from '@/lib/browser/act';
 import { assertNavigable } from '@/lib/browser/confine';
+import { ownAddresses } from '@/lib/browser/own-addresses';
+import { PAGE_APPEARANCES, PAGE_DEVICES, looksOf } from '@/lib/browser/looks';
 import { importCookies } from '@/lib/browser/cookie-import';
 import { appendAudit, readAuditTail, storeScript } from '@/lib/browser/audit';
 
@@ -70,6 +82,7 @@ const actKind = z.enum([
   'wait',
   'upload',
   'evaluate',
+  'emulate',
   'back',
   'forward',
   'reload',
@@ -93,6 +106,8 @@ const actStepFields = {
   selector: z.string().optional(),
   wait_for: waitFor.optional(),
   fn: z.string().optional(),
+  device: z.enum(PAGE_DEVICES).optional(),
+  appearance: z.enum(PAGE_APPEARANCES).optional(),
   accept_dialog: z.boolean().optional(),
   dialog_text: z.string().optional(),
 };
@@ -113,6 +128,8 @@ function toActInput(s: z.infer<typeof actStepSchema>): ActInput {
     selector: s.selector,
     waitFor: s.wait_for,
     fn: s.fn,
+    device: s.device,
+    appearance: s.appearance,
     acceptDialog: s.accept_dialog,
     dialogText: s.dialog_text,
   };
@@ -143,25 +160,31 @@ function callerOf(ctx: ActionContext): BrowserCaller {
   };
 }
 
-/** One call that uses the page. Anything the person left open is closed first. */
-function withBrowser<T>(
-  ctx: ActionContext, profile: string, where: 'my tab' | 'my refs' | 'the open tab', work: (session: BrowserSession, turn: AgentTurn) => Promise<T>, headless = getHeadlessDefault(),
-): Promise<T> {
-  const chat = chatOf(ctx) ?? null;
-  return withAgentTurn(profile, callerOf(ctx), async (turn) => {
-    const session = await getSession({ profile, headless });
-    await answerDialog(session, false);
-    if (where !== 'the open tab') await returnToTab(session, chat, where === 'my refs');
-    try {
-      const result = await work(session, turn);
-      await flushBrowserHistory(profile);
-      return result;
-    } finally {
-      // Someone who took over may have moved on already. What this chat saw is where it was.
-      if (!turn.signal.aborted) sawTab(session, chat);
-    }
-  });
+/** One call that uses the chat's tab. Anything the person left open there is closed first. */
+function withBrowser<T>(ctx: ActionContext, profile: string, call: CallIsFor, use: (work: ChatWork, turn: AgentTurn) => Promise<T>, headless = getHeadlessDefault()): Promise<T> {
+  const caller = callerOf(ctx);
+  return onTab(profile, caller, async () => workFor(await getSession({ profile, headless }), caller.chat, call, caller.lastMessageAt), use);
 }
+
+/** The same, on the tab `pick` puts it on. */
+function onTab<T>(profile: string, caller: BrowserCaller, pick: () => Promise<ChatWork>, use: (work: ChatWork, turn: AgentTurn) => Promise<T>): Promise<T> {
+  return withAgentTurn(profile, caller, async () => { const work = await pick(); return { work, tab: tabOf(work.page) }; }, (turn, { work }) => inStep(work, async () => {
+    // It can close while this waited for whoever was in it.
+    if (work.page.isClosed()) throw tabClosed();
+    await answerDialog(work.session, work.page, false);
+    const result = await use(work, turn);
+    await flushBrowserHistory(profile);
+    return result;
+  }, turn));
+}
+
+/** The person isn't interrupted, wherever they are. */
+function leavePersonAlone(session: BrowserSession, caller: BrowserCaller): void {
+  for (const page of openPages(session)) assertAgentMayRead(tabOf(page), caller);
+}
+
+/** Two chats can call different things by one name, such as "submit-1". */
+const onceKey = ({ chat }: ChatWork, key: string | undefined) => key && `${chat}/${key}`;
 
 /** Act options that audit each evaluate in full, success or failure. */
 function actOptions(ctx: ActionContext, profile: string, turn: AgentTurn): ActOptions {
@@ -182,12 +205,15 @@ function actOptions(ctx: ActionContext, profile: string, turn: AgentTurn): ActOp
   };
 }
 
-async function goto(url: string, session: BrowserSession, turn: AgentTurn): Promise<void> {
-  const page = await getActivePage(session);
+async function goto(address: string, { page, session }: ChatWork, turn: AgentTurn): Promise<void> {
+  const { url, as } = withoutPassword(address);
+  const open = () => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
   try {
-    await untilTaken(turn, page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 }), 'The page was still loading.');
+    await untilTaken(turn, as ? signedInto(session.agent.context, page, url, as, open) : open(), 'The page was still loading.');
   } catch (err) {
     if (err instanceof ActionError) throw err;
+    // It did answer, and what it says is that it wants to know who they are.
+    if (passwordBoxOf(page)) return;
     throw new ActionError(
       'unsupported',
       `Navigation to ${url} failed: ${err instanceof Error ? err.message : String(err)}`,
@@ -212,8 +238,9 @@ export const browser_read_action = defineAction({
   handler: async (ctx, input) => {
     requireBrowser();
     const profile = profileFor(ctx, input.profile);
-    const read = async (session: BrowserSession) => {
-      const page = await getActivePage(session);
+    const read = async (work: ChatWork) => {
+      const { session } = work;
+      const page = pageNow(work);
       const result = await readPage(page, {
         mode: input.mode,
         selector: input.selector,
@@ -224,28 +251,29 @@ export const browser_read_action = defineAction({
         // What the agent just saw, so the next act can say what is new.
         onSnapshot: (baseline) => rememberBaseline(session, page, baseline),
       });
-      if (result.marks) setMarks(session, result.marks);
-      return result;
+      if (result.marks) setMarks(work, result.marks);
+      const emulating = looksOf(page);
+      return emulating ? { ...result, emulating } : result;
     };
     const { url } = input;
-    if (url) assertNavigable(url);
-    let result: ReadResult;
+    if (url) assertNavigable(url, ownAddresses());
+    let result: Awaited<ReturnType<typeof read>>;
     if (url) {
-      result = await withBrowser(ctx, profile, 'my tab', async (session, turn) => {
-        await goto(url, session, turn);
-        return untilTaken(turn, read(session), 'The page opened, but it wasn\'t read.');
+      result = await withBrowser(ctx, profile, 'visit', async (work, turn) => {
+        await goto(url, work, turn);
+        return untilTaken(turn, read(work), 'The page opened, but it wasn\'t read.');
       });
     } else {
       // Looking at the page the person has open is fine. Looking over their shoulder isn't.
       const caller = callerOf(ctx);
-      assertAgentMayRead(profile, caller);
       const session = await getSession({ profile, headless: getHeadlessDefault() });
+      const work = await workFor(session, caller.chat, 'look', caller.lastMessageAt);
+      const tab = tabOf(work.page);
+      assertAgentMayRead(tab, caller);
       // A box the person left open stops the page answering at all, so this waits its turn to close it.
-      result = session.pendingDialog
-        ? await withBrowser(ctx, profile, 'the open tab', read)
-        : await read(session);
-      assertAgentMayRead(profile, caller);
-      sawTab(session, caller.chat);
+      result = session.boxes.has(work.page) ? await withBrowser(ctx, profile, 'look', read) : await read(work);
+      assertAgentMayRead(tab, caller);
+      work.at = Date.now();
     }
 
     appendAudit({
@@ -263,7 +291,7 @@ export const browser_read_action = defineAction({
 export const browser_act_action = defineAction({
   name: 'browser_act',
   description:
-    'Perform one interaction on the current tab: click, type, press, hover, select, scroll, wait, upload, evaluate, back, forward, or reload. Target with ref (an aria-ref id like e12 from a snapshot read) or a mark id (m3 from a screenshot read). type replaces the field\'s text using real key presses, so autocompletes, comboboxes and rich editors react as they do for a person (typing="fill" sets the value at once instead, the default above 1,000 chars). After an act the page settles, so suggestions that load after a debounce are in the result. pageState lists what appeared since your last look first (a suggestion list that just opened is there). On a big page pageState holds only the new and changed elements and the region around the ref, and the refs you already have keep working. browser_read returns the whole page. wait can take a selector or a wait_for load state, not only ms. evaluate runs JS (fn, an expression, a promise is awaited) in the page, signed in as the profile. To send an HttpOnly cookie such as an xsrf token, write {{cookie:<name>}} in a request header or body: it is filled as the request leaves, only for the page\'s own origin, and the value never reaches you. evalRequests reports which placeholders were filled. Pass an idempotency_key so a retry never repeats a side effect. Set accept_dialog=true (with dialog_text for a prompt) to accept a JS dialog the action triggers, otherwise dialogs are dismissed. The result includes the new page state, downloads (as Ri attachments), a dialog it triggered, a blocked signal, and newTab if it opened one (the active tab switches to it).',
+    'Perform one interaction on the current tab: click, type, press, hover, select, scroll, wait, upload, evaluate, emulate, back, forward, or reload. Target with ref (an aria-ref id like e12 from a snapshot read) or a mark id (m3 from a screenshot read). type replaces the field\'s text using real key presses, so autocompletes, comboboxes and rich editors react as they do for a person (typing="fill" sets the value at once instead, the default above 1,000 chars). After an act the page settles, so suggestions that load after a debounce are in the result. pageState lists what appeared since your last look first (a suggestion list that just opened is there). On a big page pageState holds only the new and changed elements and the region around the ref, and the refs you already have keep working. browser_read returns the whole page. wait can take a selector or a wait_for load state, not only ms. evaluate runs JS (fn, an expression, a promise is awaited) in the page, signed in as the profile. To send an HttpOnly cookie such as an xsrf token, write {{cookie:<name>}} in a request header or body: it is filled as the request leaves, only for the page\'s own origin, and the value never reaches you. evalRequests reports which placeholders were filled. emulate shows the tab as another device does, to check something you built: device is phone, tablet or computer, appearance is light or dark, and each stays until you change it. Pass an idempotency_key so a retry never repeats a side effect. Set accept_dialog=true (with dialog_text for a prompt) to accept a JS dialog the action triggers, otherwise dialogs are dismissed. The result includes the new page state, downloads (as Ri attachments), a dialog it triggered, a blocked signal, and newTab if it opened one (the active tab switches to it).',
   mutating: true,
   params: {
     profile: profileParam,
@@ -274,14 +302,14 @@ export const browser_act_action = defineAction({
   handler: async (ctx, input) => {
     requireBrowser();
     const profile = profileFor(ctx, input.profile);
-    return withBrowser(ctx, profile, 'my refs', async (session, turn) => {
-      if (input.idempotency_key && session.appliedKeys.has(input.idempotency_key)) {
-        return session.appliedKeys.get(input.idempotency_key);
-      }
+    return withBrowser(ctx, profile, 'refs', async (work, turn) => {
+      const { appliedKeys } = work.session;
+      const once = onceKey(work, input.idempotency_key);
+      if (once && appliedKeys.has(once)) return appliedKeys.get(once);
 
-      const result = await performAct(session, toActInput(input), actOptions(ctx, profile, turn));
+      const result = await performAct(work, toActInput(input), actOptions(ctx, profile, turn));
 
-      if (input.idempotency_key) session.appliedKeys.set(input.idempotency_key, result);
+      if (once) appliedKeys.set(once, result);
       appendAudit({
         action: 'browser_act',
         session: profile,
@@ -309,13 +337,13 @@ export const browser_batch_action = defineAction({
   handler: async (ctx, input) => {
     requireBrowser();
     const profile = profileFor(ctx, input.profile);
-    return withBrowser(ctx, profile, 'my refs', async (session, turn) => {
-      if (input.idempotency_key && session.appliedKeys.has(input.idempotency_key)) {
-        return session.appliedKeys.get(input.idempotency_key);
-      }
+    return withBrowser(ctx, profile, 'refs', async (work, turn) => {
+      const { appliedKeys } = work.session;
+      const once = onceKey(work, input.idempotency_key);
+      if (once && appliedKeys.has(once)) return appliedKeys.get(once);
 
-      const result = await performBatch(session, input.steps.map(toActInput), actOptions(ctx, profile, turn));
-      if (input.idempotency_key) session.appliedKeys.set(input.idempotency_key, result);
+      const result = await performBatch(work, input.steps.map(toActInput), actOptions(ctx, profile, turn));
+      if (once) appliedKeys.set(once, result);
       appendAudit({
         action: 'browser_batch',
         session: profile,
@@ -331,7 +359,7 @@ export const browser_batch_action = defineAction({
 export const browser_tabs_action = defineAction({
   name: 'browser_tabs',
   description:
-    'Use the already-open browser without closing or restarting it. action=list (default) returns every tab with its index, url, title, and which is active. action=select needs index (makes that tab active). action=close needs index. action=new opens a tab (optionally at url) in the same signed-in profile and makes it active. Reads and acts operate on the active tab. If another driver reports the profile is already in use, use this tool instead of asking the user to close the browser.',
+    'Use the already-open browser without closing or restarting it. Each chat works in a tab of its own, so chats of one agent can browse at the same time. action=list (default) returns every tab with its index, url and title. active marks the one this chat is on, and in_use says when another chat or a person is using one. action=select needs index (puts this chat on that tab). action=close needs index. action=new opens a tab (optionally at url) in the same signed-in profile and puts this chat on it. Reads and acts operate on the chat\'s tab. If another driver reports the profile is already in use, use this tool instead of asking the user to close the browser.',
   mutating: true,
   params: {
     profile: profileParam,
@@ -347,25 +375,42 @@ export const browser_tabs_action = defineAction({
     if ((action === 'select' || action === 'close') && index === undefined) {
       throw new ActionError('invalid_params', `${action} needs an index.`);
     }
-    if (action === 'new' && url) assertNavigable(url);
+    if (action === 'new' && url) assertNavigable(url, ownAddresses());
 
-    let tabs: TabInfo[];
-    if (action === 'list') {
-      assertAgentMayRead(profile, callerOf(ctx));
-      tabs = await listTabs(await getSession({ profile, headless: getHeadlessDefault() }));
-    } else {
-      tabs = await withBrowser(ctx, profile, 'the open tab', async (session, turn) => {
-        if (action === 'select') selectTab(session, index!);
-        else if (action === 'close') await closeTab(session, index!);
-        else {
-          await openTab(session);
-          if (url) await goto(url, session, turn);
-        }
-        return listTabs(session);
+    const caller = callerOf(ctx);
+    const { chat } = caller;
+    const open = () => getSession({ profile, headless: getHeadlessDefault() });
+    if (action === 'new') {
+      await onTab(profile, caller, async () => { const session = await open(); return moveTo(session, chat, await newTab(session)); }, async (work, turn) => { if (url) await goto(url, work, turn); });
+    } else if (action !== 'list') {
+      const page = tabAt(await open(), index!);
+      const tab = tabOf(page);
+      if (action === 'close' && usedByAnotherChat(tab, chat)) throw new ActionError('conflict', 'Another chat is using that tab.', 'Leave it open. It isn\'t in your way.');
+      await withAgentTurn(profile, caller, async () => ({ tab }), async () => {
+        const session = await open();
+        if (action === 'select') moveTo(session, chat, page);
+        else await closeTab(session, page, chat);
       });
     }
+    const tabs = (await listTabs(await open(), chat)).map(({ inUse, ...tab }) => ({ ...tab, ...(inUse ? { in_use: inUse } : {}) }));
     appendAudit({ action: 'browser_tabs', session: profile, chat: chatOf(ctx), detail: `${action} tabs=${tabs.length}` });
     return { action, tabs };
+  },
+});
+
+export const browser_record_action = defineAction({
+  name: 'browser_record',
+  description:
+    'Record a video of what this chat does in the browser, with the pointer shown, for the person to watch: something you built working from start to end, or the steps that make something go wrong. action=start, then do what it should show with browser_act, then action=stop. stop returns the video as a Ri attachment. Include that record in your handoff\'s attachments, or write [[file:<fileName>]] with its fileName in a note or task. Open the page first and keep it short: only the steps worth watching. It ends by itself after five minutes or when the person takes the tab, and follows this chat to another tab. You can\'t watch it yourself, so check your work with browser_read.',
+  mutating: true,
+  params: { action: z.enum(['start', 'stop']) },
+  handler: async (ctx, { action }) => {
+    requireBrowser();
+    const chat = callerOf(ctx).chat ?? '';
+    const video = action === 'stop' ? await stopRecording(chat) : null;
+    if (!video) await startRecording(chat);
+    appendAudit({ action: 'browser_record', session: profileFor(ctx, undefined), chat: chatOf(ctx), detail: action });
+    return video ?? { recording: true };
   },
 });
 
@@ -385,28 +430,26 @@ export const browser_open_action = defineAction({
     requireBrowser();
     const profile = profileFor(ctx, input.profile);
     const { url: target, reason } = input;
-    if (target) assertNavigable(target);
+    if (target) assertNavigable(target, ownAddresses());
     // The person comes to the page through the app, so nothing needs a window here unless it's asked for.
     const headless = input.headless ?? getHeadlessDefault();
-    const opened = await withAgentTurn(profile, callerOf(ctx), async (turn) => {
+    const caller = callerOf(ctx);
+    const opened = await onTab(profile, caller, async () => {
       if (input.headless === false && (await isRunningHidden(browserOf(profile)))) {
-        if (usedByOthers(browserOf(profile), profile)) throw new ActionError('conflict', 'Someone else is using this browser, and opening it in a window would close their pages. Sign in from Browser in Ri, or try again later.', 'Leave out headless, and it opens without a window.');
+        const open = openSessionOf(profile);
+        if (open) leavePersonAlone(open, caller);
+        const busy = open && openPages(open).some((page) => personIsAt(tabOf(page)) || usedByAnotherChat(tabOf(page), caller.chat));
+        if (busy || usedByOthers(browserOf(profile), profile)) throw new ActionError('conflict', 'Someone else is using this browser, and opening it in a window would close their pages. Sign in from Browser in Ri, or try again later.', 'Leave out headless, and it opens without a window.');
         await stopBrowser(profile);
       }
-      const session = await getSession({ profile, headless });
-      await answerDialog(session, false);
-      // Asking the person in is about the page this chat is on, not whichever one is in front.
-      if (target || reason) await returnToTab(session, chatOf(ctx) ?? null, false);
-      if (target) await goto(target, session, turn);
-      await flushBrowserHistory(profile);
-      const page = await getActivePage(session);
+      // Asking the person in is about the page this chat is on, not one they looked at since.
+      return workFor(await getSession({ profile, headless }), caller.chat, target ? 'visit' : 'look', reason ? undefined : caller.lastMessageAt);
+    }, async (work, turn) => {
+      if (target) await goto(target, work, turn);
       // A window was asked for to look at this.
-      if (input.headless === false) await page.bringToFront().catch(() => {});
-      sawTab(session, chatOf(ctx) ?? null);
-      const url = page.url();
-      const tabId = reason ? await targetIdOf(session, page).catch(() => null) : null;
-      return { url, asked: reason ? askForPerson(ctx, profile, reason, url, tabId) : null };
-    });
+      if (input.headless === false) await work.page.bringToFront().catch(() => {});
+      return { url: work.page.url(), work };
+    }).then(({ url, work }) => ({ url, asked: reason ? askForPerson(ctx, profile, reason, work) : null }));
     appendAudit({ action: 'browser_open', session: profile, chat: chatOf(ctx), url: opened.url });
     return {
       ok: true, opened: true, profile, headless, url: opened.url,
@@ -421,14 +464,15 @@ export const browser_open_action = defineAction({
 });
 
 /** Put the card in the asking chat and hold the page open for the person. */
-function askForPerson(ctx: ActionContext, profile: string, reason: string, url: string, tabId: string | null): boolean {
+function askForPerson(ctx: ActionContext, profile: string, reason: string, { page }: ChatWork): boolean {
   const { chat, name } = callerOf(ctx);
   if (!chat) return false;
+  const tab = tabOf(page);
   const id = showBrowserRequest(chat, {
-    profile, reason, workspaceId: browserIdentity(profile).workspaceId, site: siteOf(url), tabId, everywhere: asksToSignIn(reason) && sharesSignIns(profile),
+    profile, reason, workspaceId: browserIdentity(profile).workspaceId, site: siteOf(page.url()), tabId: tab.id, everywhere: asksToSignIn(reason) && sharesSignIns(profile),
   });
   if (!id) return false;
-  askPerson(profile, { id, chat, name, reason });
+  askPerson(tab, { id, chat, name, reason });
   return true;
 }
 
@@ -511,7 +555,8 @@ export const browser_close_action = defineAction({
   handler: async (ctx, input) => {
     const profile = profileFor(ctx, input.profile);
     // It stops anything stuck, so it never waits its turn. An agent still can't close it on the person.
-    if (chatOf(ctx) && isBrowserEnabled()) assertAgentMayRead(profile, callerOf(ctx));
+    const session = openSessionOf(profile);
+    if (chatOf(ctx) && isBrowserEnabled() && session) leavePersonAlone(session, callerOf(ctx));
     endAgentTurns(profile);
     // An agent closes its own tabs. The person can stop the browser itself, whoever is in it.
     const result = await stopBrowser(profile, { whole: !chatOf(ctx) && browserOf(profile) === profile });
@@ -525,6 +570,7 @@ export const browserActions = [
   browser_act_action,
   browser_batch_action,
   browser_tabs_action,
+  browser_record_action,
   browser_open_action,
   browser_profiles_action,
   browser_import_cookies_action,

@@ -95,7 +95,7 @@ it('says how it ended, and still opens the page without asking again', async () 
   try {
     await page.getByText('On northwind.example. Hand it back when you\'re done.').waitFor();
     // Someone else's hand back changes nothing here, and is its own line only when no card asked.
-    expect(await page.getByText('You handed the browser back').count()).toBe(1);
+    expect(await page.getByText('You handed the page back').count()).toBe(1);
     await page.evaluate(() => (window as unknown as { handBack: (id: string, how: string) => void }).handBack('another', 'done'));
     expect(await page.getByText('You handed it back').count()).toBe(0);
 

@@ -17,7 +17,7 @@ recovery. For login pages and challenges, follow the guidance below.
 ## When to use it, and when not to
 
 - Prefer a first-party connector when one exists for the service and the job. Reading Gmail goes through the Gmail connector, not the browser. Driving a logged-in account through the browser is the last resort, for content only a rendered page exposes (a member-only article body) or a site with no connector.
-- Use the browser for: reading paywalled or login-gated pages, JS-heavy pages a fetch returns empty, filling and submitting a form, posting or replying on a site, downloading a file, checking a status behind a login.
+- Use the browser for: reading paywalled or login-gated pages, JS-heavy pages a fetch returns empty, filling and submitting a form, posting or replying on a site, downloading a file, checking a status behind a login, and trying out something you built.
 
 ## The core loop
 
@@ -29,7 +29,7 @@ The browser never wants a guessed selector or a coordinate. You read a page, it 
 
 Read modes: `snapshot` (default, to act on), `text` (a clean article body, the readability extraction), `screenshot` (a marked image for canvas, closed shadow DOM, or anything the tree cannot express), `pdf` (files the page as a Ri attachment).
 
-Act kinds: `click`, `type`, `press`, `hover`, `select`, `scroll`, `wait`, `upload`, `back`, `forward`, `reload`, `evaluate`. Use `browser_batch` to run a known sequence (type, type, click) in one round-trip. Pass an `idempotency_key` on an act so a retry never submits twice.
+Act kinds: `click`, `type`, `press`, `hover`, `select`, `scroll`, `wait`, `upload`, `back`, `forward`, `reload`, `evaluate`, `emulate`. Use `browser_batch` to run a known sequence (type, type, click) in one round-trip. Pass an `idempotency_key` on an act so a retry never submits twice.
 
 ## Typing into real widgets
 
@@ -45,9 +45,15 @@ A site may need a cookie that page JS can't read, such as an HttpOnly `xsrf` tok
 fetch('/endpoint', { method: 'POST', headers: { 'x-xsrf-token': '{{cookie:xsrf}}' }, body })
 ```
 
-Ri fills it as the request leaves the browser, only for the page's own origin. The value never reaches you, and that is on purpose. The result's `evalRequests` says which placeholders were filled (`cookiesFilled`), which named no cookie there (`cookiesMissing`), and which went to another origin unfilled (`notFilled`). Requests to localhost or private network addresses are refused.
+Ri fills it as the request leaves the browser, only for the page's own origin. The value never reaches you, and that is on purpose. The result's `evalRequests` says which placeholders were filled (`cookiesFilled`), which named no cookie there (`cookiesMissing`), and which went to another origin unfilled (`notFilled`). On a page from the web, the script's requests to localhost and private network addresses are refused. On a page that runs there itself they work.
 
 Tabs: `browser_tabs` with `list`, `select`, `close`, or `new`. A click that opens a tab auto-switches to it and the act result says so. The person can look at another tab meanwhile. Your next action still lands in the one you last read, and if that was closed you're told to read again.
+
+## Trying out what you built
+
+- **Open it.** Pages on `localhost` and the private network open like any other. `localhost` is the computer Ri runs on, so an app started on another computer needs an address that reaches it. Ri's own address and cloud metadata addresses are refused.
+- **See it on another screen.** `browser_act(kind: "emulate", device: "phone")` shows the tab as a phone does, or `tablet` or `computer`. `appearance: "dark"` or `"light"` does the same for the color scheme. Each stays until you change it. When the person takes the tab they get it at their own size, and yours is back with your next step. Set `device: "computer"` again when you're done.
+- **Show it.** `browser_record(action: "start")`, do the steps worth watching, then `browser_record(action: "stop")`. It returns a video as a Ri attachment. Put it in your handoff's attachments when something works from start to end, or when the steps to a problem are easier to see than to read. Keep it short. It ends when the person takes the tab, and the result says so.
 
 ## Reuse the open browser
 
@@ -88,7 +94,7 @@ If you do not have the needed credentials, or sign-in requires verification only
 
 A `blocked` field describes the page state. Handle it according to its kind:
 
-- `login`: follow the sign-in rule above. The signal alone is not a reason to stop or ask for permission.
+- `login`: follow the sign-in rule above. The signal alone is not a reason to stop or ask for permission. Some sites ask in a box of the browser's own, before there's any page to read. The message says so. Open the address with the name and password in it (`https://name:password@host/path`), or ask with `browser_open` and the person gets that box.
 - `challenge`: try to complete the site's normal verification flow with the browser controls. A CAPTCHA alone is not a reason to stop. If you cannot complete the challenge, it requires the user's action, or the site reports a hard block, hand back with what needs attention. Do not loop on failed attempts.
 
 ## Files

@@ -33,11 +33,11 @@ export function readBrowserRequest(eventId: string): { chat: string; view: Brows
 
 export function handBackNote(how: HandBack, request: BrowserRequest | null): string {
   if (how === 'idle') {
-    return 'The person was using your browser and has been away from it for a few minutes without handing it back. Read the page before you do anything: what they were doing, such as signing in, may not be finished. If it isn\'t finished, leave the page as it is and tell them what is still needed.';
+    return 'The person was using your tab and has been away from it for a few minutes without handing it back. Read the page before you do anything: what they were doing, such as signing in, may not be finished. If it isn\'t finished, leave the page as it is and tell them what is still needed.';
   }
   return request
-    ? `The person handed the browser back after you asked: "${request.reason}". Read the page again, check that it's done, and carry on.`
-    : 'The person handed the browser back. The page may have changed, so read it again before you carry on.';
+    ? `The person handed the tab back after you asked: "${request.reason}". Read the page again, check that it's done, and carry on.`
+    : 'The person handed the tab back. The page may have changed, so read it again before you carry on.';
 }
 
 export function browserIsBack(chat: string, how: HandBack, request: BrowserRequest | null): void {

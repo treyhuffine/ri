@@ -29,6 +29,8 @@ const PAGES: Record<string, string> = {
   // Stuck from the moment it opens, every time.
   '/stuck': page('Stuck', '<script>for(;;);</script>'),
   '/long': page('Long', '<p>Review the plan before Thursday.</p>'.repeat(300)),
+  '/members': page('Members', '<h1>Welcome in</h1>'),
+  '/members/team': page('Team', '<h1>The team</h1>'),
   '/still': page('Still', '<h1>Nothing moves here</h1>'),
   '/plan': page('Plan', `<select id="team" aria-label="Team" style="width:260px;height:40px" onchange="document.title='Chose '+this.value"><option>Design</option><optgroup label="Far away"><option>Research</option><option disabled>Sales</option></optgroup></select>`),
   // Something big always moves, as on a page with a video, and the rest arrives later.
@@ -94,6 +96,10 @@ export async function startTestSite(): Promise<TestSite> {
   const server = http.createServer((req, res) => {
     const { pathname } = new URL(req.url ?? '/', 'http://localhost');
     if (pathname === '/icon.svg') return void res.writeHead(200, { 'content-type': 'image/svg+xml' }).end('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#2457d6"/></svg>');
+    // Asks who they are in the browser's own box, before it shows anything. Sam's password is "plan".
+    if (pathname.startsWith('/members') && req.headers.authorization !== `Basic ${Buffer.from('sam:plan').toString('base64')}`) {
+      return void res.writeHead(401, { 'www-authenticate': 'Basic realm="Members"', 'content-type': 'text/html' }).end(page('Not yet', '<p>Members only</p>'));
+    }
     const body = PAGES[pathname];
     if (pathname === '/slow' || pathname === '/report.txt') {
       // The address answers and the page never comes, until it's let go.

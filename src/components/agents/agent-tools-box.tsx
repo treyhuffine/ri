@@ -1,7 +1,7 @@
 'use client';
 
 import { useHomeStorageScope } from '@/components/home/home-context';
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { MessageSquare } from 'lucide-react';
 import type { WorkspaceRecord } from '@/db/types';
@@ -42,6 +42,7 @@ export function AgentToolsBox({
   terminal,
   file,
   chat,
+  below,
 }: {
   workspace: WorkspaceRecord;
   onShow: (tab: AgentTab) => void;
@@ -51,6 +52,8 @@ export function AgentToolsBox({
   file?: { host: string; onShow: () => void } | null;
   /** The chat beside the main chat, and how to bring it forward. */
   chat?: { id: string; onShow: () => void } | null;
+  /** Under the full box, while there's room for it. */
+  below?: ReactNode;
 }) {
   const { needsYou, working } = useAgentExecutions(workspace.id);
   const { data } = useAgentPreviews(workspace.id);
@@ -76,6 +79,7 @@ export function AgentToolsBox({
   return (
     <FloatingToolsBox
       label={`${workspace.name} tools`}
+      below={below}
       list={
         <div className="flex flex-col">
           {tabs.map(({ id, label, Icon }) => {

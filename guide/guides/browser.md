@@ -20,6 +20,12 @@ In the [desktop app](/docs/getting-started/install), your own browser runs right
 
 Closing the view leaves the tabs as they are. When an agent hasn't browsed for a while, its tabs are put away, and they open again when they're needed. An agent's work never opens the view or moves you from what you're doing.
 
+## Watch an agent work
+
+You see an agent's pointer move and click, so you can follow what it's doing. If its chat is open and Browser isn't, a small live preview shows the page it's on, when the window has room for it. Choose the preview to open Browser, or its X to hide it in that chat.
+
+An agent can open an app it's building for you, on your Home's computer or your own network, and check how it looks on a phone or in dark mode. You see it that way too while it does. Take over, and the page fits your screen again. Ask it to record what it does, and you get a short video in the chat. A recording ends when you take over.
+
 ## When an agent needs you
 
 If an agent reaches something only you can do, a card appears in its chat: "Sign in to Northwind". Choose **Open browser**, do it on the page, then choose **Hand back**. The agent gets the page back and carries on. It can't see the page while you're there, so what you type stays between you and the site.
@@ -48,7 +54,16 @@ They aren't in your [backups](/docs/guides/backups). A few sites, such as some b
 
 While nobody else is using the page, just click and type.
 
-While an agent is using it, you're watching. Choose **Take over** and it stops after the step it's on. Your other agents carry on. **Hand back** lets it go on, and so does sending it a message. If you took over and then stopped for three minutes, the page goes back by itself. You can look at other tabs too. The agent goes back to its own.
+While an agent is using it, you're watching. Choose **Take over** and it stops after the step it's on. You get that one tab. Work in other tabs carries on, even if it's the same agent in another chat. **Hand back** lets it go on, and so does sending it a message. If you took over and then stopped for three minutes, the page goes back by itself. You can look at other tabs too. The agent goes back to its own.
+
+## Show an agent what you mean
+
+With Browser open beside a chat, you can point at things instead of describing them. Both ways add to your message, so you can say what you want before you send it.
+
+- **Pick something for the chat** is in the toolbar. Click a part of the page, or drag over an area. The agent gets a picture of it and what it is on the page, so "make this bigger" is enough.
+- **Record for the chat** is in the three-dot menu. Do what you want to show, such as the steps that go wrong, then stop. The agent gets each click as a picture with words, and the video stays in the chat for you.
+
+On your phone, both are in the three-dot menu.
 
 ## Getting around
 
@@ -59,8 +74,9 @@ Type a web address or a search in the address bar. As you type, it offers pages 
 | ⌘L | Go to the address bar. |
 | ⌘R | Reload the page. |
 | ⌘[ and ⌘] | Back and forward. |
+| ⌘F | Find words on the page. |
 
-These work while you're typing on the page. So do copy, cut and paste, between the page and your own device. The three-dot menu makes the page larger or smaller and clears your browsing history. Clearing it keeps your sign-ins and open tabs.
+These work while you're typing on the page. So do copy, cut and paste, between the page and your own device. The three-dot menu makes the page larger or smaller, finds words on it and clears your browsing history. Clearing it keeps your sign-ins and open tabs.
 
 ## Files, downloads and sound
 

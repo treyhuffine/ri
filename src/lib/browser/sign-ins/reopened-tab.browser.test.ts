@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startBrowserHome } from '@/test/fixtures/browser-home';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
-import { getActivePage, getSession, openPages, stopBrowser } from '../runtime';
+import { frontPage, getSession, openPages, stopBrowser } from '../runtime';
 import { settleSignIns } from './home';
 import { cookieValue, hostOfKey, readCookie } from './model';
 import { exchangeSignIns, signInStore } from './store';
@@ -38,7 +38,7 @@ describe.skipIf(!chromium)('a sign-in that changed while the browser was closed'
   afterAll(async () => { await home.stop('agent'); server.closeAllConnections(); server.close(); });
 
   const start = () => getSession({ profile: 'agent', headless: true });
-  const at = async (address: string) => { const page = await getActivePage(await start()); await page.goto(`http://${address}`); return page.title(); };
+  const at = async (address: string) => { const page = await frontPage(await start()); await page.goto(`http://${address}`); return page.title(); };
 
   it.each([['signed out', null, 'nobody'], ['signed in as someone new', 'Sam', 'Sam']])('isn\'t undone by a tab it reopens, when they %s', async (_what, sid, shown) => {
     expect(await at('app.slow.example/?in=Robin')).toBe('Robin');

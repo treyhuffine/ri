@@ -50,7 +50,7 @@ export function BrowserNotice({ state, lost, nudge, run }: {
 
 const Who = ({ name }: { name: string }) => <span className="font-medium">{name}</span>;
 
-function Notice({ icon, children, action, nudge }: {
+export function Notice({ icon, children, action, nudge }: {
   icon: React.ReactNode; children: React.ReactNode; action?: React.ReactNode; nudge?: boolean }) {
   return (
     <div role="status" className={cn('ri-browser-notice', nudge && 'ri-browser-notice--nudge')}>

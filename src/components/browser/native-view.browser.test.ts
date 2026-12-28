@@ -40,6 +40,8 @@ const pretendApp = () => {
           canvas.getContext('2d')!.fillRect(0, 0, 40, 40);
           return canvas.toDataURL('image/jpeg');
         }
+        if (action.type === 'items') return { url: 'https://northwind.example/plans', title: 'Plans', width: 480, height: 300, items: [{ x: 40, y: 50, width: 100, height: 30, label: 'New plan button' }] };
+        if (action.type === 'describe') return { kind: 'button', name: 'New plan', tag: 'button', selector: '#new', components: [], text: 'New plan' };
         return true;
       },
       onEvent(listener: (event: DesktopBrowserEvent) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -191,6 +193,41 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.getByRole('button', { name: 'Open', exact: true }).click();
     expect(await log(page, 'download')).toEqual([{ type: 'download', id: 'd', show: false }]);
     await expect.poll(async () => (await placed(page)).rect!.height).toBe(box.height);
+  });
+
+  it('picks from a picture of the page, at any zoom, and puts the page back after', async () => {
+    const page = await open({ beside: true });
+    await set(page, { zoom: 2 });
+    await page.getByRole('button', { name: 'Pick something for the chat' }).click();
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
+    const surface = page.locator('.ri-browser-page');
+    await surface.hover({ position: { x: 180, y: 130 } });
+    await expect.poll(() => page.locator('[data-outline="part"]').evaluate(({ style }) => [style.left, style.top, style.width, style.height])).toEqual(['80px', '100px', '200px', '60px']);
+    await surface.click({ position: { x: 180, y: 130 } });
+    await expect.poll(() => view.added(page)).toHaveLength(1);
+    expect((await view.added(page))[0][1]).toEqual({ type: 'snippet', title: 'New plan button', text: 'The button "New plan" on the page "Plans" (https://northwind.example/plans).\nSelector: #new' });
+    await expect.poll(async () => (await placed(page)).covered).toBe(false);
+  });
+
+  it('records the real page, with the clicks the app tells it about', async () => {
+    const page = await open({ beside: true });
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Record for the chat' }).click();
+    const stop = page.getByRole('button', { name: 'Stop recording' });
+    await stop.waitFor();
+    await expect.poll(async () => (await log(page, 'follow-pointer')).at(-1)).toEqual({ type: 'follow-pointer', on: true });
+    await expect.poll(async () => (await log(page, 'picture')).filter(action => 'width' in action).length).toBeGreaterThan(3);
+    await page.evaluate(() => window.shell.tell({ type: 'pointer', x: 20, y: 20, click: true }));
+    // The page stays where it is, live.
+    expect((await placed(page)).covered).toBe(false);
+    await page.waitForTimeout(700);
+    await stop.click();
+    await expect.poll(() => view.added(page), { timeout: 10_000 }).toHaveLength(1);
+    const [video, picture, words] = (await view.added(page))[0];
+    expect(video).toMatchObject({ attachment: { originalName: expect.stringMatching(/^Plans recording\.(mp4|webm)$/) } });
+    expect(picture).toMatchObject({ attachment: { originalName: 'Plans recording moments.jpg' } });
+    expect(words).toMatchObject({ text: expect.stringMatching(/1\. .*"Plans" \(https:\/\/northwind\.example\/plans\)\n2\. 0:0\d I clicked\n3\. /) });
+    expect((await log(page, 'follow-pointer')).at(-1)).toEqual({ type: 'follow-pointer', on: false });
   });
 
   it('asks for the page, and tells it the answer', async () => {

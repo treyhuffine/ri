@@ -69,7 +69,7 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
         <span className="shrink-0 text-muted-foreground">{end === 'done' ? <Check size={16} aria-hidden /> : <KeyRound size={16} aria-hidden />}</span>
         <div className="min-w-36 flex-1">
           <p className="text-sm font-medium text-balance">{view.reason}</p>
-          <p className="text-xs text-pretty break-words text-muted-foreground">{end ? ENDS[end] : [view.site && `On ${view.site}.`, view.everywhere && !agent?.ownSignIns && 'This signs in all your agents.', view.site ? 'Hand it back when you\'re done.' : 'Hand the browser back when you\'re done.'].filter(Boolean).join(' ')}</p>
+          <p className="text-xs text-pretty break-words text-muted-foreground">{end ? ENDS[end] : [view.site && `On ${view.site}.`, view.everywhere && !agent?.ownSignIns && 'This signs in all your agents.', 'Hand it back when you\'re done.'].filter(Boolean).join(' ')}</p>
         </div>
         <Button variant={end ? 'ghost' : 'primary'} size="md" className="ml-auto" disabled={ask.isPending} onClick={open}>Open browser</Button>
       </Card>
@@ -87,5 +87,5 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
 export function BrowserHandedBack({ raw }: { raw: unknown }) {
   const { requestId, how } = browserHandedBackView(raw);
   if (requestId) return null;
-  return <p className="text-center text-[11px] text-muted-foreground">{how === 'done' ? 'You handed the browser back' : 'The browser went back to the agent after a few minutes'}</p>;
+  return <p className="text-center text-[11px] text-muted-foreground">{how === 'done' ? 'You handed the page back' : 'The page went back to the agent after a few minutes'}</p>;
 }
