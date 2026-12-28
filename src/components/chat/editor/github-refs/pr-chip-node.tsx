@@ -5,17 +5,18 @@
  * full PR metadata in its attrs so serialization doesn't depend on
  * the menu's cache being fresh at send time.
  *
- * Inserted from the `@#` picker (`mention-menu`). Serialized to a
+ * Inserted from the mention menu or the review panel. Serialized to a
  * single canonical context line via `formatPrRef`, so downstream code
  * only ever sees one shape on the wire regardless of how the chip was
  * composed. Its sibling for issues is `IssueChipNode`.
  */
 
 import { Node, mergeAttributes, type NodeViewProps } from '@tiptap/core'
-import { ReactNodeViewRenderer } from '@tiptap/react'
+import { ReactNodeViewRenderer, useEditorState } from '@tiptap/react'
 import { handleChipBackspace } from '../suggestion/chip-backspace'
 import { MENTION_GITHUB_TRIGGER } from '../mention-menu/github-trigger'
 import { GithubRefChip } from './github-chip'
+import { extractPullRequestUrl } from '@/lib/executions/pr-link'
 import { PrStateIcon } from './state-icons'
 import type { PrMentionItem } from './types'
 
@@ -92,6 +93,20 @@ export const PrChipNode = Node.create<Record<string, never>>({
 
 function PrChipView({ node, editor, getPos, selected }: NodeViewProps) {
   const attrs = node.attrs as PrChipAttrs
+  const repo = extractPullRequestUrl(attrs.url)?.repo
+  // Keep a single PR compact. Disambiguate both chips as soon as the
+  // draft has the same number from two repositories, including on touch.
+  const ambiguous = useEditorState({
+    editor,
+    selector: ({ editor }) => {
+      let duplicate = false
+      editor.state.doc.descendants(other => {
+        if (other.type.name === PR_CHIP_NAME && other.attrs.number === attrs.number
+          && other.attrs.url.toLowerCase() !== attrs.url.toLowerCase()) duplicate = true
+      })
+      return duplicate
+    },
+  })
   return (
     <GithubRefChip
       node={node}
@@ -99,7 +114,8 @@ function PrChipView({ node, editor, getPos, selected }: NodeViewProps) {
       getPos={getPos}
       selected={selected}
       icon={<PrStateIcon state={attrs.state} isDraft={attrs.isDraft} />}
-      tooltip={`${attrs.title}${attrs.headRefName ? `\n${attrs.headRefName}` : ''}`}
+      repo={ambiguous ? repo : undefined}
+      tooltip={`${repo ?? ''} #${attrs.number} · ${attrs.title}${attrs.headRefName ? `\n${attrs.headRefName}` : ''}`}
       noun="PR"
     />
   )

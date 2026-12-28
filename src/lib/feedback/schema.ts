@@ -5,7 +5,7 @@ export const MAX_FEEDBACK_FILES = 5;
 export const MAX_FEEDBACK_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_FEEDBACK_TOTAL_BYTES = 20 * 1024 * 1024;
 export const MAX_FEEDBACK_MESSAGE = 10_000;
-export const GITHUB_ISSUES_NEW_URL = 'https://github.com/dynamismlabs/ri/issues/new';
+export const GITHUB_ISSUES_NEW_URL = 'https://github.com/treyhuffine/ri/issues/new';
 export const FeedbackKindSchema = z.enum(['feedback', 'bug', 'question']);
 export type FeedbackKind = z.infer<typeof FeedbackKindSchema>;
 

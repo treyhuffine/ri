@@ -3,6 +3,7 @@ import type { UserStateRecord, WorkspaceRecord, WorkResultActor } from '@/db/typ
 import { ActionError } from '@/lib/actions/types';
 import { isImportMirror } from '@/lib/import/mirror';
 import { assertHandoffsEnabled } from './capabilities';
+import { configuredHandoffPreview } from './preview';
 import { builtInHandoffInstructions } from './instructions';
 import { getWorkResultSourceWorkspace } from './reviewer-preferences';
 
@@ -55,5 +56,7 @@ export function getWorkResultHandoffContext(actor: WorkResultActor) {
   }
   const workspace = getWorkResultSourceWorkspace(actor.userId, session.id, session.executionId);
   const guidance = resolveWorkResultGuidance(actor.userId, workspace);
-  return { instructions: [builtInHandoffInstructions(), renderWorkResultGuidance(guidance)].join('\n\n'), ...guidance };
+  const preview = configuredHandoffPreview(session.executionId, actor.userId)
+    ? { kind: 'preview', label: 'Open preview', preview_target_id: 'current' } : null;
+  return { instructions: [builtInHandoffInstructions(), renderWorkResultGuidance(guidance)].join('\n\n'), preview, ...guidance };
 }

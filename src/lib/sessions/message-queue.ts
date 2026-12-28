@@ -13,6 +13,8 @@
  * person's Send later, or the Continue Ri queues when a usage limit stops a
  * turn (`chat-limit.ts`). Once its time comes it goes as soon as the chat is
  * quiet, ahead of the rest, even while the queue is held: its time was chosen.
+ * In Persistent or toward a goal the chat may work for hours, so there it goes
+ * into the turn (docs/persistent-mode.md, docs/goals.md).
  *
  * The queue lives on the home, so it keeps moving with no screen open, and
  * every screen showing the chat sees the same queue. Only personal chats
@@ -23,6 +25,7 @@ import type { Attachment, ChatEventRecord, QueuedMessageRecord, WorkerCommandAct
 import * as q from '@/lib/db/queries';
 import * as executor from '@/lib/executor/adapter';
 import { harnessCapabilitiesOn } from '@/lib/executor/devices';
+import { worksForHours } from '@/lib/goals/goal';
 import { isImportMirror } from '@/lib/import/mirror';
 import { processState } from '@/lib/process-state';
 import { normalizeTimestamp } from '@/lib/utils/timestamps';
@@ -79,6 +82,11 @@ function busy(chatSessionId: string): boolean {
   return executor.isRunning(chatSessionId) || executor.hasBackgroundTasks(chatSessionId) || q.hasPendingCoordinationSend(chatSessionId);
 }
 
+/** Working in Persistent or toward a goal, which may take hours. */
+function workingForHours(chatSessionId: string): boolean {
+  return executor.isRunning(chatSessionId) && worksForHours(q.getChatSession(chatSessionId));
+}
+
 export interface QueueMessageInput {
   chatSessionId: string;
   /** The client's id for it, so a retried add finds the first. Becomes the sent message's id. */
@@ -93,6 +101,12 @@ export interface QueueMessageInput {
   sendingNow?: boolean;
   /** Send it at this time (Send later). Otherwise it goes after the current turn. */
   sendAt?: string | null;
+  /**
+   * The workstream's pad as the person saw it when they queued this, for an
+   * `@scratchpad` mention. What's shared is fixed now, so the message doesn't
+   * pick up what they write while it waits (docs/scratchpad.md).
+   */
+  sharedScratchpad?: string | null;
 }
 
 /**
@@ -125,6 +139,7 @@ export function queueMessage(input: QueueMessageInput): QueuedMessageView {
     limitEventId: scheduled?.limitEventId ?? null,
     automatic: false,
   });
+  if (created) q.shareScratchpadWithMessage({ messageId: message.id, chatSessionId: chat.id, content, visible: input.sharedScratchpad });
   if (created) publishQueue(chat.id);
   if (!input.sendingNow) void drainMessageQueue(chat.id);
   return queuedMessageView(message);
@@ -163,6 +178,8 @@ export async function continueAfterLimit(chatSessionId: string): Promise<QueueSn
 export function removeFromQueue(chatSessionId: string, id: string): QueuedMessageView | null {
   queueChat(chatSessionId);
   const removed = q.removeQueuedMessage(chatSessionId, id);
+  // Queued again after an edit, it shares the pad as it is then.
+  if (removed) q.forgetSharedScratchpad(id);
   if (removed) publishQueue(chatSessionId);
   return removed ? queuedMessageView(removed) : null;
 }
@@ -187,14 +204,17 @@ function releaseFromSchedule(chatSessionId: string, messages: readonly QueuedMes
  * come goes first, even while the queue is held. Otherwise the oldest queued
  * message goes, once the last turn finished normally. Called when a turn
  * ends, when the chat goes quiet, when a message is queued and on the
- * scheduler's tick. A message the chat refuses (its budget is spent, a source
+ * scheduler's tick. A chat working in Persistent or toward a goal takes a
+ * scheduled message into its turn. A message the chat refuses (its budget is spent, a source
  * it names is gone) stays queued, without a time, and the chat says why.
  */
 export async function drainMessageQueue(chatSessionId: string): Promise<void> {
-  if (sending.has(chatSessionId) || busy(chatSessionId)) return;
+  if (sending.has(chatSessionId)) return;
+  const working = busy(chatSessionId);
+  if (working && !workingForHours(chatSessionId)) return;
   const now = new Date().toISOString();
   const due = q.nextDueScheduledMessage(chatSessionId, now);
-  const next = due ?? (lastTurnFinishedNormally(chatSessionId) ? q.nextQueuedMessage(chatSessionId) : null);
+  const next = due ?? (!working && lastTurnFinishedNormally(chatSessionId) ? q.nextQueuedMessage(chatSessionId) : null);
   if (!next) return;
   const chat = q.getChatSessionWithExecution(chatSessionId);
   if (!chat) return;
@@ -209,6 +229,7 @@ export async function drainMessageQueue(chatSessionId: string): Promise<void> {
   }
   sending.add(chatSessionId);
   try {
+    if (working && !await takesMessagesMidTurn(chat)) return;
     // "Sent later" only for a message that really waited: not the limit line's Continue, sent on the click.
     const waited = !!due && Date.parse(due.sendAt!) - Date.parse(normalizeTimestamp(due.createdAt)) >= 60_000;
     await sendQueued(chat, next, { sentLater: waited });
@@ -257,7 +278,7 @@ export async function sendQueuedNow(chatSessionId: string, id: string, actor: Wo
   sending.add(chatSessionId);
   try {
     if (executor.isRunning(chatSessionId) && !await takesMessagesMidTurn(chat)) {
-      await executor.abort(chatSessionId, actor);
+      await executor.abort(chatSessionId, actor, { forMessage: true });
       if (!await quiet(chatSessionId)) throw new ActionError('conflict', "The current turn hasn't stopped yet. Try Send now again in a moment.");
     }
     return await sendQueued(chat, message);
@@ -302,6 +323,8 @@ async function sendQueued(
         ? { sendAt: message.sendAt, ...(message.automatic && message.limitEventId ? { afterLimit: true } : {}) }
         : null,
       limitContinue: !!(message.automatic && message.limitEventId),
+      fromQueue: true,
+      writtenAt: normalizeTimestamp(message.createdAt),
       isExistingRetry: false,
       onSaved: () => {
         q.removeQueuedMessage(chat.id, message.id);

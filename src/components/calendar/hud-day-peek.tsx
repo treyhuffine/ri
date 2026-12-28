@@ -11,7 +11,7 @@ import { Video } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatMinutes, minutesToLabel } from '@/lib/deck/calendar';
 import { eventWindowOnDate } from '@/lib/calendar/layout';
-import type { CalendarEvent, CalendarRangeResult } from '@/lib/calendar/types';
+import type { CalendarEvent, CalendarRangeView } from '@/lib/calendar/types';
 import { DayShapeStrip } from './day-shape-strip';
 import { eventColorStyle } from './event-color';
 
@@ -31,7 +31,7 @@ export function HudDayPeek({
   onOpenDay,
   onOpenWeek,
 }: {
-  data: CalendarRangeResult;
+  data: CalendarRangeView;
   /** Open the full-screen calendar on today (in place, over any surface). */
   onOpenDay: () => void;
   /** Open the full-screen calendar on this week. */
@@ -82,7 +82,7 @@ export function HudDayPeek({
         )}
 
         {rows.length === 0 ? (
-          <p className="px-3 py-3 text-xs text-muted-foreground/60">Nothing scheduled today</p>
+          <p className="px-3 py-3 text-xs text-muted-foreground/60">{day?.eventsComplete ? 'Nothing scheduled today' : 'Calendar partly read'}</p>
         ) : (
           rows.map((row) => (
             <div key={row.key} className="flex items-center gap-2.5 px-3 py-1">
@@ -119,9 +119,9 @@ export function HudDayPeek({
 
       <div className="flex items-center justify-between border-t border-border/50 px-3 py-2">
         <span className="text-[10px] text-muted-foreground/70">
-          {day
+          {day?.complete
             ? `${formatMinutes(day.freeMinutes)} open · largest gap ${formatMinutes(day.largestGapMinutes)}`
-            : `As of ${staleAsOf}`}
+            : `Availability unknown · as of ${staleAsOf}`}
         </span>
         <span className="flex items-center gap-3">
           <Button

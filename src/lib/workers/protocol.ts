@@ -15,7 +15,8 @@ import type {
   WorkerReportedState,
 } from '@/db/types';
 import type { PendingInput } from '@/lib/runner/pending';
-import type { InputFile, RunnerSignal, SessionSpec } from '@/lib/runner/types';
+import type { BackgroundTaskFacts } from '@/lib/executor/background-task-event';
+import type { InputFile, RunnerSignal, SendRequest, SessionSpec } from '@/lib/runner/types';
 
 /**
  * An address at the home, as a session elsewhere is given it: `ri-home:` and
@@ -49,6 +50,14 @@ export const WORKER_COMPATIBILITY_HEADER = `x-${APP_SHORT_ID}-worker-compatibili
 
 export const WORKER_HEARTBEAT_MS = 20_000;
 export const WORKER_STREAM_PING_MS = 15_000;
+/**
+ * How long the home goes without hearing from a worker before it stops
+ * counting it as able to take work: three missed heartbeats
+ * (docs/multi-device-spec.md, item 1). An open stream alone proves nothing,
+ * since a laptop that slept or left the network can leave it half-open for
+ * as long as the socket lives.
+ */
+export const WORKER_LIVENESS_MS = WORKER_HEARTBEAT_MS * 3;
 /** How long the home waits for a worker to answer a request. */
 export const WORKER_REQUEST_TIMEOUT_MS = 15_000;
 
@@ -73,6 +82,13 @@ export type WorkerRequestKind =
 export interface WorkerFolderSetup {
   agentId: string;
   sourcePath: string;
+  /**
+   * Where the agent's chats placed here have their folders, as the home
+   * records it. The worker's own journal knows the ones it prepared. This
+   * covers the ones it didn't: chats from the computer's earlier Ri, or from
+   * before its worker's records were replaced. An older worker ignores it.
+   */
+  chats?: Array<{ executionId: string; path: string }>;
 }
 
 /** Whether each folder is there, on the worker's device. */
@@ -238,6 +254,9 @@ export interface SendPayload {
   turnId: string;
   runId: string | null;
   attachments: InputFile[];
+  /** Set this goal and start on it (docs/goals.md). Its files are placed like the message's. */
+  goal?: SendRequest['goal'];
+  goalStatus?: SendRequest['goalStatus'];
 }
 
 export type WorkerCommandAckState = 'delivered' | 'failed' | 'stale' | 'uncertain';
@@ -287,6 +306,8 @@ export interface WorkerLive {
   running: string[];
   pending: PendingInput[];
   backgroundTasks: Record<string, string[]>;
+  /** Current classification only. Older workers report just the live ids. */
+  backgroundTaskFacts?: Record<string, Record<string, BackgroundTaskFacts>>;
   /** The placement generation of each chat named above, which the home checks is still this device's. */
   generations?: Record<string, number | null>;
 }

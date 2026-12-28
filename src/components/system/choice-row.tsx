@@ -10,14 +10,14 @@ import { cn } from '@/lib/utils';
 const variants = cva('ri-choice-row', {
   variants: {
     density: { compact: 'ri-choice-row--compact', normal: '', comfortable: 'ri-choice-row--comfortable', spacious: 'ri-choice-row--spacious', list: 'ri-choice-row--list' },
-    surface: { track: '', plain: 'ri-choice-row--plain' },
+    surface: { track: '', subtle: 'ri-choice-row--subtle', plain: 'ri-choice-row--plain' },
     size: { compact: '', touch: 'ri-choice-row--touch' },
     selected: { true: 'ri-content--selected' },
   }, defaultVariants: { density: 'normal', surface: 'track', size: 'compact' },
 });
 type RowProps = Omit<ComponentProps<typeof ActionPrimitive>, 'title'> & {
   title?: ReactNode; description?: ReactNode; leading?: ReactNode; trailing?: ReactNode;
-  selected?: boolean; density?: 'compact' | 'normal' | 'comfortable' | 'spacious' | 'list'; surface?: 'track' | 'plain'; size?: 'compact' | 'touch';
+  selected?: boolean; density?: 'compact' | 'normal' | 'comfortable' | 'spacious' | 'list'; surface?: 'track' | 'subtle' | 'plain'; size?: 'compact' | 'touch';
   indicator?: 'checkbox' | 'radio';
 };
 export type ChoiceRowProps = RowProps & ({ selection?: 'pressed'; value?: never } | { selection: 'radio'; value: string });

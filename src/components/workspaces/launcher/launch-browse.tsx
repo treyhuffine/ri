@@ -114,6 +114,7 @@ export function LaunchBrowse({
   workspaceCwd,
   isGit,
   touch = false,
+  inDrawer = false,
   onPick,
   onClose,
 }: {
@@ -122,6 +123,7 @@ export function LaunchBrowse({
   isGit: boolean;
   /** No keyboard to hint at, and no Escape: a Done button closes the panel. */
   touch?: boolean;
+  inDrawer?: boolean;
   onPick: (item: LaunchSourceItem) => void;
   onClose: () => void;
 }) {
@@ -304,10 +306,7 @@ export function LaunchBrowse({
       // Marks the panel so the modal can tell whether focus is inside it when
       // Escape fires — see the dialog's `onEscapeKeyDown`.
       data-launcher-browse=""
-      // On touch the panel keeps half the screen even with the keyboard up,
-      // and the launcher scrolls around it, rather than shrinking to a bare
-      // search field over no results.
-      className={cn('flex flex-1 flex-col rounded-lg border border-border bg-background/60', touch ? 'min-h-[50vh]' : 'min-h-0')}
+      className={cn('flex min-h-0 flex-1 flex-col', !inDrawer && 'rounded-lg border border-border bg-background/60')}
     >
       <div className="relative flex-shrink-0 border-b border-border/70"><Field
         // On touch, focusing would raise the keyboard over the list it's
@@ -620,7 +619,7 @@ export function LaunchBrowse({
             type="button"
             onClick={onClose}
             variant="secondary"
-            size="sm"
+            size="touch"
           >
             Done
           </Button>

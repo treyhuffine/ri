@@ -100,6 +100,33 @@ async function documentId(page: Page): Promise<string> {
   }
 }
 
+/** Fields whose contents stay on the page: passwords, shown or hidden, and one-time codes. */
+const SECRET_FIELDS = 'input[type="password"], input[autocomplete*="password" i], input[autocomplete~="one-time-code" i]';
+
+/** What's typed in the page's secret fields right now, every frame included. Best effort per frame. */
+async function secretValues(page: Page): Promise<string[]> {
+  const values = await Promise.all(page.frames().map((frame) =>
+    frame.evaluate((selector) => Array.from(document.querySelectorAll<HTMLInputElement>(selector), (el) => el.value), SECRET_FIELDS).catch(() => [])));
+  return [...new Set(values.flat().filter(Boolean))];
+}
+
+/** A field's line: its role, name and ref, then what's typed in it. */
+const SECRET_LINE = /^(\s*- '?(?:textbox|searchbox|combobox|spinbutton)\b.*?\[ref=[^\]]+\](?: \[[^\]]+\])*'?): (.+)$/gm;
+
+/**
+ * Hide those values where the tree prints them. A textbox line ends with its
+ * value, so only a whole value is replaced, never the same text in the page.
+ */
+export function maskSecretValues(snapshot: string, secrets: readonly string[]): string {
+  if (!secrets.length) return snapshot;
+  const hidden = new Set(secrets.map((value) => value.replace(/\s+/g, ' ').trim()));
+  return snapshot.replace(SECRET_LINE, (line, field: string, printed: string) => {
+    let value = printed;
+    if (printed.startsWith('"')) try { value = JSON.parse(printed) as string; } catch { /* printed as is */ }
+    return hidden.has(value.replace(/\s+/g, ' ').trim()) ? `${field}: [hidden]` : line;
+  });
+}
+
 export interface CapturedSnapshot {
   text: string;
   refCount: number;
@@ -123,6 +150,8 @@ export interface CaptureOptions {
  */
 export async function captureSnapshot(page: Page, opts: CaptureOptions = {}): Promise<CapturedSnapshot> {
   const efficient = opts.efficient ?? true;
+  // Read on both sides of the snapshot: someone may be typing as it's taken.
+  const before = await secretValues(page);
   let raw: string;
   if (opts.selector) {
     try {
@@ -137,7 +166,8 @@ export async function captureSnapshot(page: Page, opts: CaptureOptions = {}): Pr
     raw = await rawSnapshot(page);
   }
   const refCount = (raw.match(/\[ref=/g) ?? []).length;
-  const text = redactSecrets(efficient ? toEfficient(raw) : raw);
+  const masked = maskSecretValues(raw, [...before, ...await secretValues(page)]);
+  const text = redactSecrets(efficient ? toEfficient(masked) : masked);
   return { text, refCount, docId: await documentId(page) };
 }
 

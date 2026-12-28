@@ -14,6 +14,7 @@ import { trpcClient } from '@/lib/trpc/client';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Loader2, RefreshCw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Tip } from '@/components/ui/tip';
 
 const STUCK_KEY = ['claude-auth-stuck-sessions'] as const;
@@ -29,9 +30,8 @@ const STUCK_KEY = ['claude-auth-stuck-sessions'] as const;
  * moment a new session appears in the list — opening another stuck chat
  * brings the card back without nagging.
  *
- * Refetches on focus and after login completes (`claude-auth-status` is
- * invalidated by the login mutation; we listen to the same query key
- * indirectly through `useClaudeAuthStatus`).
+ * Shares the ordered harness authentication cache with Models and the top
+ * bar through `useClaudeAuthStatus`, including focus and login recovery.
  */
 export function AuthRecoveryCard() {
   const { data: authStatus } = useClaudeAuthStatus();
@@ -75,11 +75,13 @@ export function AuthRecoveryCard() {
   const visible = isLoggedIn && sessions.length > 0 && dismissedKey !== sessionIdsKey;
   if (!visible) return null;
 
-  return (
+  // At the end of the document with Ri's other corner cards, where a page of the Browser makes room for it.
+  return createPortal(
     <OverlaySurface kind="popover" padding="none"
       role="dialog"
+      data-corner-card
       aria-label="Sessions paused for login"
-      className="fixed bottom-4 right-4 z-50 w-[340px] max-w-[calc(100vw-2rem)]"
+      className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-50 w-[340px] max-w-[calc(100vw-2rem)]"
     >
       <CardHeader
         count={sessions.length}
@@ -91,7 +93,8 @@ export function AuthRecoveryCard() {
         ))}
       </div>
       {sessions.length > 1 && <CardFooter sessions={sessions} />}
-    </OverlaySurface>
+    </OverlaySurface>,
+    document.body,
   );
 }
 
@@ -122,6 +125,8 @@ function StuckSessionRow({ session }: { session: StuckSession }) {
     mutationFn: () =>
       sessionsApi.sendMessage(session.id, session.lastUserMessage?.content ?? '', {
         attachments: session.lastUserMessage?.attachments ?? undefined,
+        // Shares what the original shared for @scratchpad, never the pad now.
+        resendOf: session.lastUserMessage?.eventId,
       }),
     onSuccess: () => {
       // Drop this session from the card by refetching. The new user
@@ -191,6 +196,7 @@ function CardFooter({ sessions }: { sessions: StuckSession[] }) {
         try {
           await sessionsApi.sendMessage(s.id, s.lastUserMessage.content, {
             attachments: s.lastUserMessage.attachments,
+            resendOf: s.lastUserMessage.eventId,
           });
         } catch {
           // One failure shouldn't abort the rest. The card will refresh

@@ -11,7 +11,7 @@ import { Button } from '@/components/system/button';
  * not a schedule (see the retrenchment note in docs/calendar-view-spec.md).
  */
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ChevronLeft,
   ChevronRight,
@@ -31,6 +31,7 @@ import {
 } from '@/components/system/tooltip';
 import { CalendarConnectPrompt } from './calendar-connect-prompt';
 import { DayView } from './day-view';
+import { CalendarReadNotice } from './calendar-events-loading';
 
 const STALE_MS = 15 * 60_000;
 
@@ -39,14 +40,23 @@ export function CalendarPanel() {
   const [anchor, setAnchor] = useState(today);
   const [refreshing, setRefreshing] = useState(false);
 
-  const { data } = useDayShape(anchor, 1);
+  const { data, isPending, isPlaceholderData, isFetching, isError } = useDayShape(anchor, 1);
   const refresh = useRefreshDayShape();
   const prefetch = usePrefetchDayShape();
 
-  // Warm the week range so the Week button opens instantly.
+  // Only warm Week where its button is visible (md and up).
   useEffect(() => {
-    prefetch(mondayOf(today), 7);
+    if (window.matchMedia('(min-width: 48rem)').matches) prefetch(mondayOf(today), 7);
   }, [prefetch, today]);
+
+  const warmedRange = useRef<string | null>(null);
+  const canPrefetch = data?.status === 'ok' && !isPlaceholderData;
+  useEffect(() => {
+    if (!canPrefetch || warmedRange.current === anchor) return;
+    warmedRange.current = anchor;
+    prefetch(addDaysLocal(anchor, -1), 1);
+    prefetch(addDaysLocal(anchor, 1), 1);
+  }, [anchor, canPrefetch, prefetch]);
 
   const step = (dir: -1 | 1) => setAnchor((a) => addDaysLocal(a, dir));
 
@@ -54,13 +64,15 @@ export function CalendarPanel() {
     setRefreshing(true);
     try {
       await refresh(anchor, 1);
+    } catch {
+      // Keep the failure visible without replacing the known events.
     } finally {
       setRefreshing(false);
     }
   };
 
   const stale = data ? Date.now() - Date.parse(data.asOf) > STALE_MS : false;
-  const degraded = data?.status === 'degraded' || data?.status === 'error';
+  const degraded = isError || data?.status === 'degraded';
 
   if (data?.status === 'no_providers') {
     return <CalendarConnectPrompt />;
@@ -124,11 +136,12 @@ export function CalendarPanel() {
                 type="button"
                 onClick={handleRefresh}
                 aria-label="Refresh calendar"
+                aria-busy={refreshing || isFetching}
                 variant="secondary"
                 size="sm"
                 className="relative"
               >
-                <RefreshCw size={13} className={cn(refreshing && 'animate-spin')} />
+                <RefreshCw size={13} className={cn((refreshing || isFetching) && 'animate-spin')} />
                 {(stale || degraded) && (
                   <span className="absolute top-0 right-0 w-1.5 h-1.5 rounded-full bg-amber-500/80" />
                 )}
@@ -141,12 +154,14 @@ export function CalendarPanel() {
         </div>
 
         {/* Body — always the day */}
+        {!(isPending || (isFetching && isPlaceholderData)) && (isError || data?.days.some((day) => !day.eventsComplete)) && <CalendarReadNotice failed={isError} availabilityUnknown={data?.days.some((day) => !day.complete) ?? true} />}
         <div className="flex-1 min-h-0">
           <DayView
             date={anchor}
             day={data?.days[0]}
             workday={data?.workday ?? { start: '09:00', end: '18:00' }}
             isToday={anchor === today}
+            loading={isPending || (isFetching && isPlaceholderData)}
           />
         </div>
       </div>

@@ -1,6 +1,6 @@
 # Agents view: spec and task list
 
-> The tab this spec calls Overview reads **Chats** in the UI since 2026-11-03: that's mostly what it holds, and "chat" is the UI's word for an execution. Its id in code, URLs and saved tabs stays `overview`. Since 2026-11-16 it lists the agent's chats under All, Unread and Working tabs (`docs/chat-lenses.md`) instead of Pinned, Needs you, Working and Recent sections.
+> The tab this spec calls Overview reads **Chats** in the UI since 2026-11-03: that's mostly what it holds, and "chat" is the UI's word for an execution. Its id in code, URLs and saved tabs stays `overview`. Since 2026-11-16 it lists the agent's chats under All, Unread and Working tabs (`docs/chat-lenses.md`) instead of Pinned, Needs you, Working and Recent sections. Since 2026-12-10 the agent's main chat is labeled **Agent** on its page, and a phone has one row of tabs, Agent, Chats, Files, Preview and Setup, instead of a Chat / Tools switch (§11).
 
 **Status:** done 2026-09-22 (Phases 0 to 10). Written 2026-09-22. Follow-ups are in §7.
 **Current follow-up:** shared and agent-specific handoff preferences are implemented through [Handoff and review preferences](work-result-guidance.md). Chats opened from the agent view open beside its main chat (§9, 2026-10-27). The dated phase evidence below remains historical.
@@ -598,7 +598,7 @@ Found during the work and left open:
 
 **Not done, on purpose:** the agent's main chat inside the full view (the reverse direction), several chats beside at once, prev and next between chats, and a chat beside on the phone.
 
-**The tools box while the tools are closed** (added 2026-10-27 at Trey's request, its Terminal row changed with §10). With the tools panel collapsed, the only sign the tools existed was the panel toggle in the header. Now the execution view's floating box shows over the main chat's right side, with the agent view's own tools: one row per tab in the strip's order (Overview, Files, Terminal, Preview, Setup), then the file and the chat open beside when there are any. A row opens the panel on that tool, by hand, so putting a file or chat away later leaves the panel open. Status is text, as in the execution's box, and only what the view already knows: who needs you or what's working in Overview (the header pill's counts), how many previews are running. It is the execution's box, not a copy: `FloatingToolsBox`, `ToolsRow`, `ToolsMini` and `TOOLS_BOX_CLEARANCE` in `workbench/tools-box.tsx` are shared, the main chat pads clear of the box the same way (the harness chat takes `clearBox`), and it folds into an icon strip below 1060px of chat width. One pane at a time keeps its Chat / Tools switch and shows no box, as the phone's execution view has no box. Code: `src/components/agents/agent-tools-box.tsx`, the tab list `AGENT_TOOL_TABS` in `agent-tools.tsx`.
+**The tools box while the tools are closed** (added 2026-10-27 at Trey's request, its Terminal row changed with §10). With the tools panel collapsed, the only sign the tools existed was the panel toggle in the header. Now the execution view's floating box shows over the main chat's right side, with the agent view's own tools: one row per tab in the strip's order (Overview, Files, Terminal, Preview, Setup), then the file and the chat open beside when there are any. A row opens the panel on that tool, by hand, so putting a file or chat away later leaves the panel open. Status is text, as in the execution's box, and only what the view already knows: who needs you or what's working in Overview (the header pill's counts), how many previews are running. It is the execution's box, not a copy: `FloatingToolsBox`, `ToolsRow`, `ToolsMini` and `TOOLS_BOX_CLEARANCE` in `workbench/tools-box.tsx` are shared, the main chat pads clear of the box the same way (the harness chat takes `clearBox`), and it folds into an icon strip below 1060px of chat width. One pane at a time has its tabs in the header (§11) and shows no box, as the phone's execution view has no box. Code: `src/components/agents/agent-tools-box.tsx`, the tab list `AGENT_TOOL_TABS` in `agent-tools.tsx`.
 
 | Area | Files |
 |---|---|
@@ -637,7 +637,7 @@ Found during the work and left open:
 - **The header has the same buttons in the same place**: the labeled Terminal and Tools toggles, with shortcut badges that fold away first, then labels. The agent keeps what identifies it: its icon, name and folder line, New chat, and the working and needs-you counts. Those are what tell this page from a chat's, which leads with agent › chat title, the chat's status and the git chip. Nothing that doesn't apply to an agent came along: no git chip, no Run, no chat tabs.
 - **The same hotkeys:** ⌃` terminal, ⌃. tools, ⌘P opens Files and focuses the tree's search, Esc as above. The toggles listen in the capture phase, so a focused terminal or composer can't swallow them.
 - **State per agent**, as an execution's is per execution: tools and terminal open or closed persist (`ri.agent.workbench.<agent>`). Expanded doesn't, as an execution's doesn't. Tools opened only for a file or chat beside are stored as closed, since they close again when it goes. The tools width is one preference for every agent (`ri.agent.workbench.toolsPct`, 58% by default), and the terminal height is one preference with the execution view's drawer, since it's the same drawer. The layout every agent shared before (`ri.agent.layout`) is read once: its tools width becomes the starting width, and collapsed tools there become the default for agents with nothing stored, so nobody's layout changes under them. Moving between agents loads the next agent's state before anything renders, so one agent's open drawer never starts a shell in the next agent's folder.
-- **Phone and tablet have no terminal**, as an execution has none there: the phone is a thin client. The phone's agent menu lost its Terminal item. One pane at a time keeps its Chat / Tools switch, and ⌃. switches panes. A squeezed window on the desktop layout still has the drawer under the pane, with the Terminal toggle in the header.
+- **Phone and tablet have no terminal**, as an execution has none there: the phone is a thin client. The phone's agent menu lost its Terminal item. One pane at a time has its tabs in the header (§11), and ⌃. switches between the main chat and the last tool. A squeezed window on the desktop layout still has the drawer under the pane, with the Terminal toggle in the header.
 
 **Shared with the execution view**, so the two pages can't drift:
 
@@ -653,3 +653,35 @@ Found during the work and left open:
 The agent's own state: `agents/agent-layout.ts` (a pure reducer) and `agents/use-agent-layout.ts` (per-agent persistence). Everything under `src/components/executions/` keeps its name, as code keeps `execution`.
 
 **Tests:** `agents/agent-layout.test.ts` covers the rules. `agents/agent-view.browser.test.ts` runs the real view, header, tools, box and CSS in Chromium (data, chat and shell are fixtures): ⌃` and ⌃. from a focused text field, the buttons, the drawer's place and folder, the box's Terminal row, expand, Escape, ⌘P, open or closed per agent across a reload, the drawer in one-pane mode on the desktop layout, and no terminal on a phone.
+
+---
+
+## 11. One row of tabs on a phone (2026-12-10)
+
+**The problem** (Trey, 2026-12-10): on a phone it wasn't clear that **Tools** also held the agent's chats. One pane at a time had a Chat / Tools switch, the panel's own strip under it (Chats, Started chats, Files, Preview, Setup), and the list's filters under that. So reaching a chat meant guessing that it's a tool, then reading three rows of tabs.
+
+```
+before                              now
+┌───────────────────────────────┐   ┌───────────────────────────────────────┐
+│ ‹ 🌿 Field Notes  +           │   │ ‹ 🌿 Field Notes  +                   │
+│ [    Chat    |    Tools 2   ] │   │ [Agent|Chats 2|Files|Preview|Setup]   │
+├───────────────────────────────┤   ├───────────────────────────────────────┤
+│ [Chats|Started chats|Files|Pr…│   │ [All|Unread 2|Working|Started]        │
+├───────────────────────────────┤   │ • Fix offline sync                    │
+│ [All|Unread 2|Working]        │   │ • Voice notes                         │
+│ • Fix offline sync            │   │                                       │
+└───────────────────────────────┘   └───────────────────────────────────────┘
+```
+
+**Decisions**
+
+- **One row, every place named.** The agent and each tool are peers, one tap apart, and nothing sits behind a word that doesn't say what's in it. All five fit from 375px with a count showing. A narrower phone scrolls the row.
+- **The main chat's tab is "Agent"** (Trey, 2026-12-10). Beside **Chats**, both "Chat" and "Main chat" read as one of them. In the app's own words a chat is a piece of work and the agent is who you talk to, so the tab says who. It's the page's name for it on a computer too, over the chat and on its folded strip (`AGENT_PANE_LABEL`), and the page's copy says "the agent" where it said "its main chat". Copy elsewhere that has to name the conversation (the Board, a started chat's "from") still says main chat, as code does. On a phone the bar over it has no label of its own, since the tab says it.
+- **Chats carries the count:** what wants you in amber, else what's running in green. A phone header has no room for the working and needs-you pills.
+- **Started chats is a filter in Chats** (**Started**, once the main chat has started one), since they're chats, and a sixth tab would push Setup off the screen. Its tab id stays `started`, so a link to it still opens it. Beside the main chat, with room for its own tab, it keeps it.
+- **The tab is in the URL** (`?tab=`), and Agent is no tab there. So going back from a chat opened in the list returns to the list. The old switch was only local state and returned to the main chat.
+- **Tools start when you look at them.** A tool mounts on its first visit and stays mounted, so a preview or a file tree no longer loads behind the main chat.
+
+Not done: making an agent open on a list of its chats with the main chat as the first row. It's the usual phone pattern, but it adds a tap to talking to the agent, which is what opening one is for, and the Agents tab already lists an agent's chats under its chevron.
+
+It applies wherever the view shows one pane at a time (below 820px of its own width), a tablet and a squeezed window included. Code: the tabs in `agent-header.tsx`, the pick in `agent-view.tsx` (`selectPane`), the bodies in `agent-tools.tsx` (`AgentToolPanels`), the filter in `agent-overview.tsx` (`startedShown`). Tests: `agents/agent-view.browser.test.ts`, `mobile/mobile-agents-lenses.browser.test.ts`.

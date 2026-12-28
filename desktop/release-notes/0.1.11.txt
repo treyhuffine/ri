@@ -1,0 +1,10 @@
+Set up all your agents on another computer at once, choose where new chats start, and see within about a minute when a computer goes offline.
+Review GitHub pull requests beside your chat, with every changed file in one scroll, comments, reviewers and labels.
+Ask a chat to watch a pull request. It can fix failing checks, merge once they pass, or tell you when it's ready.
+Pick a model from your favorites and the ones you used recently, and keep what you typed when a pick starts a new chat.
+Join two entries for the same computer with Same computer as, and keep its agents and chats working where they were.
+Moving a chat to another computer and back keeps your local files, and stops before unfinished work would reach your main branch.
+Each tab shows what its conversation is doing, and the top bar counts each chat once and opens the tab that needs you.
+Progress stays above the message box while an agent works, and clears when the work is done.
+Usage warnings stay until your allowance resets, and Ri asks you to sign in only when a tool really needs it.
+Bring older chats back into the top bar lists and Board with Show older.

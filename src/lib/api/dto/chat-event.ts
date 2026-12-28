@@ -33,7 +33,10 @@ import type { Serialize } from '@trpc/server/unstable-core-do-not-import';
 
 import type { ChatEventRecord } from '@/db/types';
 import { decodeBackgroundTaskEvent } from '@/lib/executor/background-task-event';
+import { decodePlan, isPlanRow } from '@/lib/executions/plan';
 import { MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
+import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT, browserHandedBackView, browserRequestView } from '@/lib/browser/request-events';
+import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
 import { isChatRateLimitFailure } from '@/lib/harness/rate-limit-failure';
 import { scheduleOrigin } from '@/lib/sessions/schedule-message';
 import { decodeChatMessageReceipt } from '@/lib/sessions/chat-message';
@@ -47,6 +50,8 @@ export type ChatEventDTO = Serialize<Omit<ChatEventRecord, 'raw'> & {
   sentLaterAt?: string;
   /** It was the Continue Ri queued for a usage limit's reset. */
   sentAfterLimit?: true;
+  /** Ri sent it to take a goal up again after a restart (docs/goals.md). */
+  sentAfterRestart?: true;
   /** A schedule sent it (its `[from trigger …]` header): which one. */
   fromSchedule?: { name: string; triggerId: string };
   /** Provider payload, present only when it is actually decodable. */
@@ -79,15 +84,20 @@ export function toChatEventDTO(row: ChatEventRecord): ChatEventDTO {
     ...(isChatRateLimitFailure(row) ? { limitFailure: true as const } : {}),
     ...(str(sentLater?.sendAt) ? { sentLaterAt: str(sentLater!.sendAt)! } : {}),
     ...(str(sentLater?.sendAt) && sentLater?.afterLimit === true ? { sentAfterLimit: true as const } : {}),
+    ...(row.source === 'user' && raw?.afterRestart === true ? { sentAfterRestart: true as const } : {}),
     ...(row.source === 'user' && scheduleOrigin(row.content) ? { fromSchedule: scheduleOrigin(row.content)! } : {}),
     // Background tasks and device continuations retain their existing payloads.
     raw: decodeBackgroundTaskEvent(row.raw) || row.source === 'continuation' ? row.raw
+      : isPlanRow(row) ? decodePlan(row.raw)
       : raw?.agentCoordination && typeof raw.agentCoordination === 'object' ? { agentCoordination: raw.agentCoordination }
       : sentReceipt ? { chatMessageSent: sentReceipt }
       : row.source === 'work_result' && str(raw?.resultId) ? { resultId: raw!.resultId }
       : raw?.resultOperation && typeof raw.resultOperation === 'object' ? { resultOperation: raw.resultOperation }
       // A form's recorded end: which app, how it ended, and why it could not show.
       : row.source === 'system' && row.content === MCP_FORM_RESPONSE_EVENT && raw ? { app: str(raw.app), outcome: str(raw.outcome), reason: str(raw.reason) }
+      : row.source === 'system' && row.content === BROWSER_REQUEST_EVENT ? browserRequestView(raw)
+      : row.source === 'system' && row.content === BROWSER_HANDED_BACK_EVENT ? browserHandedBackView(raw)
+      : row.source === 'system' && row.content === GOAL_NOTE_EVENT ? { text: str(raw?.text) }
       : null,
     rawSubtype: str(raw?.subtype),
     rawModel: str(raw?.model),

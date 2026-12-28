@@ -11,6 +11,8 @@ import { ActionError } from '@/lib/actions/types';
 import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { actorFromRequest } from '@/lib/auth/actor';
 import { viewerProcedure as p, router } from '@/lib/trpc/init';
+import { SCRATCHPAD_BASE_MAX_LENGTH, ScratchpadChangedError } from '@/lib/scratchpad/merge';
+import { checkScratchpadCopy } from '@/lib/db/queries';
 import {
   continueAfterLimit,
   listQueue,
@@ -73,7 +75,18 @@ export const messageQueueRouter = router({
     sendNow: z.boolean().optional(),
     /** Send later: when the home sends it. */
     sendAt: time.optional(),
+    /** The chat's pad as it is on the person's screen, for an `@scratchpad` mention. */
+    scratchpad: z.string().max(SCRATCHPAD_BASE_MAX_LENGTH).optional(),
+    /** The stored pad's version that copy came from, when it came from what the window last loaded. */
+    scratchpadVersion: z.string().max(100).optional(),
   }).strict()).mutation(({ input, ctx }) => operation(async () => {
+    // An out-of-date copy of the pad queues nothing (docs/scratchpad.md).
+    try {
+      checkScratchpadCopy({ chatSessionId: input.sessionId, content: input.content, version: input.scratchpadVersion });
+    } catch (error) {
+      if (error instanceof ScratchpadChangedError) throw new ActionError('conflict', error.message);
+      throw error;
+    }
     let appContext: unknown[] | null = null;
     if (input.connectedAppContext?.length) {
       try {
@@ -93,6 +106,7 @@ export const messageQueueRouter = router({
       apiKeyId: ctx.key?.apiKeyId ?? null,
       sendingNow: input.sendNow,
       sendAt: input.sendAt ?? null,
+      sharedScratchpad: input.scratchpad,
     });
     if (!input.sendNow) return { queued, sent: null };
     const sent = await sendQueuedNow(input.sessionId, queued.id, actorFromRequest(ctx.request.headers));

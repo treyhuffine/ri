@@ -1,1 +1,87 @@
 html:root .ri-launch-frame:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+/* Room for the home indicator, and none once a keyboard covers it: the drawer
+   already ends at the keyboard. */
+.ri-launch-dialog,
+.ri-launch-picker {
+  --launcher-safe-bottom: max(0px, env(safe-area-inset-bottom, 0px) - (100dvh - var(--launcher-viewport-bottom, 100dvh)));
+}
+
+.ri-launch-frame {
+  max-height: min(84vh, calc(var(--launcher-viewport-bottom, 100dvh) - 8vh - 0.75rem));
+}
+
+/* Animate top instead of transform: in-tree fixed menus must keep the viewport
+   as their containing block, including while the drawer slides in. */
+.ri-launch-picker {
+  --launcher-top: max(12px, env(safe-area-inset-top));
+  top: var(--launcher-top);
+  height: calc(var(--launcher-viewport-bottom, 100dvh) - var(--launcher-top));
+  border-radius: 20px 20px 0 0;
+}
+
+@media (width < 48rem) {
+  .ri-launch-dialog {
+    --launcher-top: max(12px, env(safe-area-inset-top));
+    top: var(--launcher-top);
+    height: calc(var(--launcher-viewport-bottom, 100dvh) - var(--launcher-top));
+    border-radius: 20px 20px 0 0;
+  }
+  .ri-launch-dialog .ri-launch-frame {
+    max-height: none;
+  }
+}
+
+.ri-launch-picker {
+  position: fixed;
+  inset-inline: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 42rem;
+  margin-inline: auto;
+  overflow: hidden;
+  padding-bottom: var(--launcher-safe-bottom);
+}
+
+.ri-launch-picker-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The list, search and settings share the drawer's available height. */
+.ri-launch-picker-body > :only-child {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+.ri-launch-picker [cmdk-item] {
+  min-height: 44px;
+  font-size: 14px;
+}
+
+.ri-launch-picker [cmdk-input] {
+  font-size: 16px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ri-launch-picker[data-state='open'] {
+    animation: ri-launch-rise 200ms ease-out;
+  }
+  @media (width < 48rem) {
+    .ri-launch-dialog[data-state='open'] {
+      animation: ri-launch-rise 200ms ease-out;
+    }
+  }
+}
+
+@keyframes ri-launch-rise {
+  from { top: var(--launcher-viewport-bottom, 100dvh); }
+  to { top: var(--launcher-top); }
+}

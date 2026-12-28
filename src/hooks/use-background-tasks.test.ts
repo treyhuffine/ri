@@ -258,3 +258,39 @@ describe('deriveBackgroundTasks', () => {
     expect(detail.updates.at(-1)?.status).toBe('completed');
   });
 });
+
+describe('deriveBackgroundTasks: name, activity, parent and background', () => {
+  it('keeps a subagent\'s name and shows what it is doing now apart from it', () => {
+    const tasks = deriveBackgroundTasks([
+      backgroundTaskEvent('claude', 'started', { taskId: 'r', taskType: 'subagent', status: 'running', description: 'Research how agent apps show subagents' }, '2026-12-08T04:23:18Z'),
+      backgroundTaskEvent('claude', 'progress', { taskId: 'r', status: 'running', description: 'Fetching https://code.claude.com/docs' }, '2026-12-08T04:23:30Z'),
+      backgroundTaskEvent('claude', 'progress', { taskId: 'r', status: 'running', description: 'Research how agent apps show subagents' }, '2026-12-08T04:23:40Z'),
+      backgroundTaskEvent('claude', 'progress', { taskId: 'r', status: 'running', description: 'Reading a.png' }, '2026-12-08T04:23:50Z'),
+    ]);
+    expect(tasks[0]).toMatchObject({ description: 'Research how agent apps show subagents', activity: 'Reading a.png' });
+  });
+
+  it('carries who started a task and whether it runs in the background onto its later records', () => {
+    const tasks = deriveBackgroundTasks([
+      backgroundTaskEvent('claude', 'started', { taskId: 'h', taskType: 'subagent', status: 'running', parentTaskId: 'r', backgrounded: true }, '2026-12-08T04:27:41Z'),
+      backgroundTaskEvent('claude', 'progress', { taskId: 'h', status: 'running', parentTaskId: null, backgrounded: null }, '2026-12-08T04:27:50Z'),
+    ]);
+    expect(tasks[0]).toMatchObject({ parentTaskId: 'r', backgrounded: true });
+  });
+
+  it('reads them from Claude\'s raw record on events from before agentex named them', () => {
+    const tasks = deriveBackgroundTasks([
+      backgroundTaskEvent('claude', 'started', {
+        taskId: 'cmd', taskType: 'process', status: 'running', parentTaskId: null,
+        raw: { type: 'system', subtype: 'task_started', task_id: 'cmd', is_backgrounded: false, task_type: 'local_bash' },
+      }, '2026-12-08T04:23:31Z'),
+      backgroundTaskEvent('claude', 'started', {
+        taskId: 'h', taskType: 'subagent', status: 'running', parentTaskId: null,
+        raw: { type: 'system', subtype: 'task_started', task_id: 'h', parent_task_id: 'r', is_backgrounded: true },
+      }, '2026-12-08T04:27:41Z'),
+    ]);
+    const byId = new Map(tasks.map((t) => [t.taskId, t]));
+    expect(byId.get('cmd')).toMatchObject({ backgrounded: false });
+    expect(byId.get('h')).toMatchObject({ parentTaskId: 'r', backgrounded: true });
+  });
+});

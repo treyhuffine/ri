@@ -1,13 +1,17 @@
 'use client';
 
 import { useMemo } from 'react';
-import { useSessionBuckets } from './use-session-buckets';
+import { useSessionBucketLists } from './use-session-buckets';
 import { useAgentAttention } from './use-agent-attention';
 import { combineActivityBuckets } from '@/lib/sessions/activity-buckets';
 
-/** Shared live populations, independent of presentation preferences. */
+/** Shared recent and complete populations, independent of presentation preferences. */
 export function useActivityBuckets() {
-  const sessions = useSessionBuckets();
+  const { recent, all, afterDays } = useSessionBucketLists();
   const agents = useAgentAttention();
-  return useMemo(() => combineActivityBuckets(sessions, agents), [sessions, agents]);
+  return useMemo(() => ({
+    recent: combineActivityBuckets(recent, agents),
+    all: combineActivityBuckets(all, agents),
+    afterDays,
+  }), [recent, all, agents, afterDays]);
 }

@@ -4,7 +4,8 @@
 import type { InferSelectModel, InferInsertModel } from 'drizzle-orm';
 import type { HarnessId } from '@/lib/harness/registry';
 import type {
-  userState, scratchpad, harnessSettings, harnessOperations, areas, stream, tasks, taskCompletions, taskStatusChanges, notes, decks, apiKeys, home, devices, deviceGrants, members, teamGrants, teamConnections, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks,
+  pullRequests, pullRequestChats,
+  pullRequestWatches, userState, scratchpad, executionScratchpads, messageScratchpads, harnessSettings, harnessOperations, areas, stream, tasks, taskCompletions, taskStatusChanges, notes, decks, apiKeys, home, devices, deviceGrants, members, teamGrants, teamConnections, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks,
   teamActivity, memberPreferences, memberChatViews, memberExecutionViews, workspaces, referenceFolders, executions, executionTasks, executionReviews, chatSessions, externalSessionImports, chatEvents, queuedMessages, chatRefs, agentCoordinationRequests, agentCoordinationDeliveries,
   triggers, runs, previewTargets, entityVersions, workResults, workResultTasks, workResultDecisions, workResultAiReviews,
   notificationChannels, webPushSubscriptions, notificationDeliveries,
@@ -22,7 +23,7 @@ export type ConversationInput = InferSelectModel<typeof conversationInputs>;
 export type ConversationOutput = InferSelectModel<typeof conversationOutputs>;
 export type CreateTeamActivityInput = InferInsertModel<typeof teamActivity>;
 export type MemberPreferencesRecord = InferSelectModel<typeof memberPreferences>;
-export type UpdateMemberPreferencesInput = Pick<InferInsertModel<typeof memberPreferences>, 'voiceAutoSend' | 'voiceModel'>;
+export type UpdateMemberPreferencesInput = Pick<InferInsertModel<typeof memberPreferences>, 'voiceAutoSend' | 'voiceModel' | 'modelFavorites'>;
 export type MemberChatViewRecord = InferSelectModel<typeof memberChatViews>;
 export type MemberExecutionViewRecord = InferSelectModel<typeof memberExecutionViews>;
 export type { DeckItem, DeckAlternative, DeckChange, DeckOrigin, CalendarBlock, Attachment, StoredAttachment, RunArtifactRef, PreviewUrl, EntityVersionSnapshot, StoredNotificationEvent, StoredRenderedNotification, TriageDraft, StreamAutonomyConfig, StreamAutonomyLevel, TriageDisposition, LifecycleCommandResult } from '@/lib/db/schema';
@@ -93,10 +94,13 @@ export type UserStateRecord = Omit<InferSelectModel<typeof userState>, 'coordina
 export type UpdateUserStateInput = Partial<
   Omit<InferInsertModel<typeof userState>, 'id' | 'coordinatorImage'> & { coordinatorImage: Attachment | null }
 >;
+export type ModelFavorite = NonNullable<UserStateRecord['modelFavorites']>[number];
 
 // ─── Scratchpad ────────────────────────────────────────────────
 
 export type ScratchpadRecord = InferSelectModel<typeof scratchpad>;
+export type ExecutionScratchpadRecord = InferSelectModel<typeof executionScratchpads>;
+export type MessageScratchpadRecord = InferSelectModel<typeof messageScratchpads>;
 
 export type HarnessSettingsRecord = InferSelectModel<typeof harnessSettings>;
 export type UpsertHarnessSettingsInput = Omit<InferInsertModel<typeof harnessSettings>, 'id'> & { id?: string };
@@ -187,6 +191,9 @@ export interface DeadlineTask {
   /** An unresolved blocker (a blocker that is not Done) sits on this task. */
   blocked: boolean;
   blockedOn: string | null;
+  /** "Snooze until", a bare `YYYY-MM-DD`. A day after today keeps the task
+   *  out of the Deck badge while it stays listed (lib/deck/deadline-badge.ts). */
+  resurfaceAfter: string | null;
 }
 
 // ─── Task Completions ─────────────────────────────────────────
@@ -405,6 +412,10 @@ export type UpdatePreviewTargetInput = Partial<Omit<CreatePreviewTargetInput, 'c
 
 // ─── Chat Sessions ────────────────────────────────────────────
 
+export type PullRequestRecord = InferSelectModel<typeof pullRequests>;
+export type PullRequestChatRecord = InferSelectModel<typeof pullRequestChats>;
+export type PullRequestWatchRecord = InferSelectModel<typeof pullRequestWatches>;
+export type CreatePullRequestWatchInput = Omit<InferInsertModel<typeof pullRequestWatches>, 'createdAt' | 'updatedAt' | 'outcome'>;
 export type ChatSessionRecord = InferSelectModel<typeof chatSessions>;
 export type CreateChatSessionInput = PolicyOptional<Omit<InferInsertModel<typeof chatSessions>, 'id'>, 'status' | 'permissionMode'>;
 export type UpdateChatSessionInput = Partial<Omit<CreateChatSessionInput, 'startedAt'>>;
@@ -524,10 +535,18 @@ export type PermissionMode = NonNullable<ChatSessionRecord['permissionMode']>;
 
 export { PERMISSION_MODES } from '@/lib/permissions/modes';
 
+/** Every effort a chat can run at. */
 export type EffortLevel = NonNullable<ChatSessionRecord['effort']>;
+/**
+ * An effort that can be a default, or set on a schedule, a review or a chat an
+ * agent starts. Persistent isn't one: its turn can run for a day, so a person
+ * picks it for one chat at a time (docs/persistent-mode.md).
+ */
+export type DefaultEffortLevel = Exclude<EffortLevel, 'persistent'>;
 export type ServiceTier = NonNullable<ChatSessionRecord['serviceTier']>;
 
-export const EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const satisfies readonly EffortLevel[];
+export const DEFAULT_EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const satisfies readonly DefaultEffortLevel[];
+export const EFFORT_LEVELS = [...DEFAULT_EFFORT_LEVELS, 'persistent'] as const satisfies readonly EffortLevel[];
 
 // ─── Triggers ─────────────────────────────────────────────────
 

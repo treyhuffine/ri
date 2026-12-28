@@ -35,6 +35,7 @@ export const TEAM_ROUTES: Array<[RegExp, () => Promise<RouteModule>]> = [
   [/^\/api\/executions\/([^/]+)\/preview\/stop$/, () => import('@/app/api/executions/[id]/preview/stop/route') as unknown as Promise<RouteModule>],
   [/^\/api\/executions\/([^/]+)\/preview\/logs$/, () => import('@/app/api/executions/[id]/preview/logs/route') as unknown as Promise<RouteModule>],
   [/^\/api\/executions\/([^/]+)\/preview\/pin$/, () => import('@/app/api/executions/[id]/preview/pin/route') as unknown as Promise<RouteModule>],
+  [/^\/api\/executions\/([^/]+)\/scratchpad$/, () => import('@/app/api/executions/[id]/scratchpad/route') as unknown as Promise<RouteModule>],
   [/^\/api\/executions\/([^/]+)\/preview-urls$/, () => import('@/app/api/executions/[id]/preview-urls/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/commit$/, () => import('@/app/api/sessions/[id]/commit/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/pr$/, () => import('@/app/api/sessions/[id]/pr/route') as unknown as Promise<RouteModule>],
@@ -54,7 +55,6 @@ export const TEAM_ROUTES: Array<[RegExp, () => Promise<RouteModule>]> = [
   [/^\/api\/sessions\/([^/]+)\/view$/, () => import('@/app/api/sessions/[id]/view/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/pin$/, () => import('@/app/api/sessions/[id]/pin/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/unpin$/, () => import('@/app/api/sessions/[id]/unpin/route') as unknown as Promise<RouteModule>],
-  [/^\/api\/sessions\/([^/]+)\/scratchpad$/, () => import('@/app/api/sessions/[id]/scratchpad/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/reconcile$/, () => import('@/app/api/sessions/[id]/reconcile/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/new-chat$/, () => import('@/app/api/sessions/[id]/new-chat/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/close-chat$/, () => import('@/app/api/sessions/[id]/close-chat/route') as unknown as Promise<RouteModule>],
@@ -62,6 +62,7 @@ export const TEAM_ROUTES: Array<[RegExp, () => Promise<RouteModule>]> = [
   [/^\/api\/sessions\/([^/]+)\/entities$/, () => import('@/app/api/sessions/[id]/entities/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/picker$/, () => import('@/app/api/sessions/[id]/picker/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/([^/]+)\/references$/, () => import('@/app/api/sessions/[id]/references/route') as unknown as Promise<RouteModule>],
+  [/^\/api\/sessions\/([^/]+)\/shared-scratchpad$/, () => import('@/app/api/sessions/[id]/shared-scratchpad/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/history$/, () => import('@/app/api/sessions/history/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/search$/, () => import('@/app/api/sessions/search/route') as unknown as Promise<RouteModule>],
   [/^\/api\/sessions\/needs-review$/, () => import('@/app/api/sessions/needs-review/route') as unknown as Promise<RouteModule>],
@@ -142,7 +143,7 @@ export async function serveTeam(input: string | URL | Request, init?: RequestIni
   const handler = mod[request.method as 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'];
   if (!handler) return Response.json({ error: 'method' }, { status: 405 });
   const captured = route[0].exec(path)?.[1] ?? '';
-  const params = Promise.resolve<Record<string, string>>(path.startsWith('/api/home/actions/') ? { name: captured } : /^\/api\/(workspaces|sessions|tasks)\//.test(path) ? { id: captured, ...(route[0].exec(path)?.[2] ? { [path.includes('/pending-input/') ? 'requestId' : 'terminalId']: route[0].exec(path)![2] } : {}) } : { fileName: captured });
+  const params = Promise.resolve<Record<string, string>>(path.startsWith('/api/home/actions/') ? { name: captured } : /^\/api\/(workspaces|sessions|tasks|executions)\//.test(path) ? { id: captured, ...(route[0].exec(path)?.[2] ? { [path.includes('/pending-input/') ? 'requestId' : 'terminalId']: route[0].exec(path)![2] } : {}) } : { fileName: captured });
   return handler(new NextRequest(request, { headers }), { params });
 }
 

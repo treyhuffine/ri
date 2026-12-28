@@ -42,7 +42,7 @@ curl -fsSL https://ri.app/install | sh
 ri start
 ```
 
-Or download the app for Mac, Windows or Linux from [ri.app](https://ri.app) or the [newest release](https://github.com/dynamismlabs/ri/releases), open it and choose "Start a new Ri". Either way Ri keeps running by itself and updates itself when it's quiet (Windows doesn't update itself yet). Each release lists its files' checksums in `SHA256SUMS`. [docs/publishing.md](docs/publishing.md) covers making releases.
+Or download the app for Mac, Windows or Linux from [ri.app](https://ri.app) or the [newest release](https://github.com/treyhuffine/ri/releases), open it and choose "Start a new Ri". Either way Ri keeps running by itself and updates itself when it's quiet (Windows doesn't update itself yet). Each release lists its files' checksums in `SHA256SUMS`. [docs/publishing.md](docs/publishing.md) covers making releases.
 
 ## Quick start from source
 

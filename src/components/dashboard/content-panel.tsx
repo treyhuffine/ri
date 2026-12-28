@@ -8,8 +8,10 @@ import { SegmentedRoot, SegmentedList, SegmentedPanel } from "@/components/syste
 
 import { Button } from '@/components/system/button';
 import {
-  Layers, ChevronDown, Users, SquareTerminal, Maximize2, Minimize2,
+  GitPullRequest, Layers, ChevronDown, Users, SquareTerminal, Maximize2, Minimize2, Globe,
 } from 'lucide-react';
+import { ReviewTool } from '@/components/code-review/review-tool';
+import { referencePull } from '@/lib/client/code-review';
 import { useState } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { cn } from '@/lib/utils';
@@ -19,12 +21,14 @@ import { NoteList } from '@/components/notes/note-list';
 import { StreamList } from '@/components/stream/stream-list';
 import { DeckContainer } from '@/components/deck/deck-container';
 import { useNeedsYourCall } from '@/hooks/use-stream';
+import { useDeadlineBadge } from '@/hooks/use-deadline-badge';
 import { PersonalMainChatContent } from '@/components/chat/main-chat-content';
 import { Tip } from '@/components/ui/tip';
 import { TeamCoordinatorChat } from '@/components/team/team-coordinator-chat';
 import { TeamBoard } from '@/components/team/team-board';
 import { TeamNotes } from '@/components/team/team-notes';
 import { HomeTerminal } from '@/components/dashboard/home-terminal';
+import { BrowserView } from '@/components/browser/browser-view';
 import { useHomeContext } from '@/components/home/home-context';
 import { openTaskBoard } from '@/lib/client/task-board';
 import { TASK_VIEW_KEY } from '@/components/tasks/task-view';
@@ -47,10 +51,12 @@ const CORE_TABS: { id: PanelTab; label: string }[] = [
 ];
 
 const MORE_TABS: { id: MorePanelTab; label: string; icon: typeof Users }[] = [
+  { id: 'review', label: 'Code review', icon: GitPullRequest },
   { id: 'areas', label: 'Areas', icon: Layers },
   { id: 'people', label: 'Contacts', icon: Users },
   // Shells on the box the home runs on, opening in its home folder.
   { id: 'terminal', label: 'Terminal', icon: SquareTerminal },
+  { id: 'browser', label: 'Browser', icon: Globe },
 ];
 
 const MORE_TAB_IDS = new Set<string>(MORE_TABS.map(t => t.id));
@@ -60,8 +66,9 @@ const MORE_TAB_IDS = new Set<string>(MORE_TABS.map(t => t.id));
 // Who you're talking to, past chats, and New. The main chat acts through
 // MCP only: the Skills / MCP switch that sat here was retired on 2026-10-05.
 
-function MoreTabContent({ tab }: { tab: MorePanelTab }) {
+function MoreTabContent({ tab, active }: { tab: MorePanelTab; active: boolean }) {
   if (tab === 'terminal') return <HomeTerminal />;
+  if (tab === 'browser') return active ? <BrowserView /> : null;
   const tabInfo = MORE_TABS.find(t => t.id === tab);
   if (!tabInfo) return null;
   const Icon = tabInfo.icon;
@@ -80,7 +87,7 @@ function MoreTabContent({ tab }: { tab: MorePanelTab }) {
 interface ContentPanelProps {
   panelId: PanelId;
   /** When set, skip the tab bar and render only this content (used by mobile layout) */
-  mobileTab?: 'chat' | 'deck' | 'tasks' | 'notes' | 'stream';
+  mobileTab?: 'chat' | 'deck' | 'tasks' | 'notes' | 'stream' | 'review';
   /** The other panel beside this one (Home's two-panel layout). Files opened
    *  from its chat show here as a tab, and this one's files show there. */
   besideOf?: PanelId;
@@ -93,7 +100,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
   const home = useHomeContext();
   const {
     panelATab, panelBTab,
-    setPanelTab, setFocusedPanel, theme,
+    setPanelTab, setMobileTab, setFocusedPanel, theme,
     openAreasList, openTask, openNote,
     filesInFront, setFileInFront,
     expandedPanel, setExpandedPanel,
@@ -130,6 +137,10 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
 
   const isMoreTab = MORE_TAB_IDS.has(activeTab);
   const needsYourCall = useNeedsYourCall(!team);
+  // The same count as the top bar's Deck button: snoozed tasks and a hide on
+  // this device leave it out (lib/deck/deadline-badge.ts).
+  const deadlineCount = useDeadlineBadge({ enabled: !team && !mobileTab }).badge.count;
+  const deadlineHint = `${deadlineCount} task${deadlineCount === 1 ? '' : 's'} due today or overdue`;
 
   return (
     <SegmentedRoot
@@ -140,6 +151,7 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
     >
       <div
         ref={measureRef}
+        data-home-panel={panelId}
         {...(besideOf ? { [PREVIEW_HOST_ATTRIBUTE]: homeHost(panelId) } : {})}
         className="flex flex-col h-full min-w-0 bg-background"
         onMouseDown={() => setFocusedPanel(panelId)}
@@ -158,10 +170,18 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
               options={coreTabs.map((tab) => ({
                 value: tab.id,
                 label: tab.label,
+                ...(tab.id === 'deck' && deadlineCount > 0 ? {
+                  count: deadlineCount,
+                  countStyle: 'badge' as const,
+                  tone: 'attention' as const,
+                  hint: deadlineHint,
+                } : {}),
                 dot: tab.id === "stream" && needsYourCall ? "attention" : undefined,
                 dotPosition: "trailing" as const,
                 ariaLabel:
-                  tab.id === "stream" && needsYourCall ? "Stream, something needs your call" : undefined,
+                  tab.id === 'deck' && deadlineCount > 0
+                    ? `Deck, ${deadlineHint}`
+                    : tab.id === "stream" && needsYourCall ? "Stream, something needs your call" : undefined,
               }))}
             />
 
@@ -283,7 +303,14 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
                 ))}
               {activeTab === "stream" && <StreamList />}
               {activeTab === "notes" && (team ? <TeamNotes /> : <NoteList onOpenNote={openNote} />)}
-              {isMoreTab && <MoreTabContent tab={activeTab as MorePanelTab} />}
+              {activeTab === 'review' && !team && <ReviewTool active={!fileShown && !!width} onAddToChat={pull => {
+                const to = besideOf ?? panelId;
+                setExpandedPanel(null);
+                if (mobileTab) setMobileTab('chat');
+                else setPanelTab(to, 'chat');
+                referencePull(pull, () => document.querySelector('[data-home-panel="' + to + '"]'));
+              }} />}
+              {isMoreTab && activeTab !== 'review' && <MoreTabContent tab={activeTab as MorePanelTab} active={!fileShown && !!width} />}
             </div>
           </SegmentedPanel>
           {fileHere && fileHost && (

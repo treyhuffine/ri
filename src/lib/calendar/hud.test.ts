@@ -17,7 +17,7 @@ function day(events: CalendarEvent[]): CalendarDay {
     gaps: [],
     freeMinutes: 0,
     largestGapMinutes: 0,
-    busyMinutes: 0, complete: true,
+    busyMinutes: 0, eventsComplete: true, complete: true,
   };
 }
 
@@ -32,6 +32,11 @@ describe('hudLabel', () => {
 
   it('no timed events → Nothing scheduled today', () => {
     expect(hudLabel(day([]), 'ok', at(9)).text).toBe('Nothing scheduled today');
+  });
+
+  it('does not claim an incomplete calendar is empty', () => {
+    expect(hudLabel({ ...day([]), complete: false, eventsComplete: false }, 'degraded', at(9)).text).toBe('Calendar partly read');
+    expect(hudLabel({ ...day([standup]), complete: false, eventsComplete: false }, 'degraded', at(14)).text).toBe('Calendar partly read');
   });
 
   it('ongoing event → ends time', () => {

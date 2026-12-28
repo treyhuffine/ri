@@ -42,7 +42,7 @@ export function pickPairing(
   items: PairableItem[],
   now: Date,
 ): Pairing | null {
-  if (!day || items.length === 0) return null;
+  if (!day?.complete || items.length === 0) return null;
   const nowMinute = now.getHours() * 60 + now.getMinutes();
   const gap = currentGap(day.gaps, nowMinute);
   if (!gap) return null;

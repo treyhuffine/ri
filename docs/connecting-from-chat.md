@@ -80,7 +80,7 @@ A provider can have several connected accounts (six Google accounts is normal). 
 of the request, never a guess:
 
 - **The agent names it when the user did.** `account` takes the user's words: an address
-  (`trey@marketstandard.app`) or a name ("my Market Standard email"). `matchAccounts`
+  (`trey@example.com`) or a name ("my Market Standard email"). `matchAccounts`
   (`connection-catalog.ts`) matches an exact address, label or account id first, else the one account
   whose address or label holds the naming words ("my", "email", "gmail" and the like are ignored).
   Words that fit several accounts name none.
@@ -93,7 +93,7 @@ of the request, never a guess:
   account pins (the same pins the Agents view writes), merged into any pins it already has. A service
   it already has for every account is left alone. Nothing grants "all accounts" from a card.
 - **Everything names them.** The answer row, the card's footer and the agent's note say which
-  accounts it got ("on trey@marketstandard.app", or "on a and b (pass `account` to choose)"). If a
+  accounts it got ("on trey@example.com", or "on a and b (pass `account` to choose)"). If a
   sign-in lands on a different account than the one asked for, the note says so and tells the agent
   to check with the user.
 - **"Usable already" is per account.** An agent that can use Gmail on one account but was asked about

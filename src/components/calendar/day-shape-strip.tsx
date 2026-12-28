@@ -123,16 +123,16 @@ export function DayShapeStrip({
         .sort((a, b) => a - b)[0]
     : undefined;
 
-  const summaryParts = day
+  const summaryParts = day?.complete
     ? [
         `${formatMinutes(day.freeMinutes)} open`,
         `largest ${formatMinutes(day.largestGapMinutes)}`,
         ...(nextStart != null ? [`next ${minutesToLabel(nextStart)}`] : []),
       ]
-    : [];
+    : ['Availability unknown'];
 
   // Duration labels inside the larger gaps (skip ones too narrow to fit).
-  const gapLabels = (day?.gaps ?? [])
+  const gapLabels = (day?.complete ? day.gaps : [])
     .filter((g) => g.minutes >= 45)
     .map((g) => ({
       centerPct: ((g.startMinute + g.minutes / 2 - wdStart) / span) * 100,

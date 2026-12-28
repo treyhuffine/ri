@@ -7,7 +7,11 @@ A chat is one piece of work you hand to an [agent](/docs/concepts/agents): fix t
 
 ## Start a chat
 
+To continue a saved Codex chat, reopen it and send your next message in the same tab. Ri can resume even a long chat without loading every turn again.
+
 Click **New chat** on an agent, or on its row in the rail. Describe the work, attach any files, and click **Start**. [Your first agent and chat](/docs/getting-started/first-agent) walks through it.
+
+In a narrow window, **New chat** slides up from the bottom and fills most of the screen. The **+** inside the message box adds files and references. **Browse** on its right opens a drawer to start from a task, PR, branch or existing chat. Agent, model, branch and computer choices also open in a separate drawer with room to scroll. On a touch screen, tap search when you want to filter a list. Close the picker to return to your draft. The model, **Open** and **Start** share one row above the keyboard. **Open** creates the chat without sending your message yet.
 
 - **Harness and model.** The menu beside the message picks both. Your default comes from **Settings**, under **Models**. You can change the model in a running chat on Claude Code, Codex and OpenCode. Switching to another harness starts a new chat.
 - **Worktree or Live.** In a git repo, **Worktree** gives the chat its own copy of the project on its own branch, so chats never step on each other. **Live** works in the agent's own folder. In a folder that isn't a git repo, chats work in the folder.
@@ -15,7 +19,9 @@ Click **New chat** on an agent, or on its row in the rail. Describe the work, at
 
 Pick a PR when starting a chat to keep it one click away in the top bar. In **Worktree**, the chat starts from the PR's code. In **Live**, one attached PR links to the chat while it works in the folder as it stands. Attaching several PRs in Live leaves the choice to you. You can link or unlink a PR in the chat's three-dot menu under **Link PR**. Use a PR number or its GitHub URL.
 
-If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. A small **Link PR #123** button appears near the top bar. Open it to see the title and repository, then choose **Link PR** or **Dismiss**. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
+Open [Code review](/docs/guides/code-review) to find GitHub pull requests across agents, read changes beside your chat and comment on GitHub. Choose **Add to chat** to put the pull request in your draft and ask the current agent privately.
+
+If a chat mentions `#123`, `PR 123`, `pr #123` or a GitHub PR link, Ri checks whether it names a PR in the agent's repository. The chat's three-dot menu then lists it under **Mentioned in this chat**, with its title and repository. Choose **Link PR** or **Dismiss**. It never changes an existing link. Dismissed suggestions stay hidden for that chat's work on this browser. Suggestions use recent messages, so you do not have to search through old history.
 
 ## Where worktrees live
 
@@ -38,7 +44,7 @@ Ask a chat to start another conversation on the same work. They share the folder
 
 Your main chat and your chats can hand work to another agent. Each hand-off starts a new chat there, and its answer comes back to the chat that asked. Ri shows you where each one came from and keeps you from reading the same result twice.
 
-- **The mark.** A chat another chat started has a small corner arrow before its title. Point at it to see which chat started it. In the chat itself, **from** and that chat's name sit beside the title. Click it to go back.
+- **The mark.** A chat another chat started has a small corner arrow before its title. Point at it to see which chat started it. In the chat itself, click the arrow to go back. The three-dot menu has the same link, with that chat's name.
 - **In Recent and the rail.** Started chats sit under the chat that started them. Click the parent's name to open it. The small chevron beside the count shows or folds its started chats. Each child opens its own chat. An agent's messages button opens this grouped list too. On your phone, expand an agent to see it. Your browser remembers which groups you opened. A group reveals the chat on screen, and you can still fold it with its chevron. A parent outside the current list leaves its children as separate rows with the corner arrow.
 - **In the top bar and on the Board.** Each chat stays in the list for its own state. When two or more from the same chat land in one list, they stack under their parent's name. Click the name to open the parent, or the separate chevron to show or fold its children. The phone's Unread and Working lists work the same way. **Needs approval** never stacks, since each one needs your decision.
 - **Not unread twice.** Once a started chat's answer goes back, it leaves **Unread** and **Waiting response**, because the chat that asked already has it. It comes back the moment it needs your approval, works again, or you write in it. After you write in one, it reads like any other chat. **Mark as unread** still brings one back.
@@ -59,39 +65,56 @@ Next to the conversation, a panel shows what the chat is working with:
 | **Changes** | What it changed, file by file. |
 | **Files** | The folder it works in. |
 
-**Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
+**Code review** is available in your personal Home. **[Browser](/docs/guides/browser)** shows the page the chat's agent is on, and you can take over. **Results**, **Notes & tasks** and **Scratchpad** are in the panel's More menu, with **Started chats** once the chat has started one. The [scratchpad](/docs/concepts/scratchpad) is the same in every tab of the chat. Results lists the work this chat has [handed off to you](/docs/concepts/chats#when-a-chat-finishes-work), so you can read it without leaving the chat. **Terminal** (Ctrl and backtick) opens a shell in the chat's folder, and **Tools** (Ctrl and period) shows or hides the panel.
 
 ## On your phone
 
 Phones have less room, so a chat keeps the conversation in focus with one top bar, one row of status pills and a compact message box:
 
 - **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
-- **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, Notes & tasks, Scratchpad and saved **Results** in a sheet.
-- **One row for status.** Git changes, running background work, **Up next**, active collaboration with other chats, PR suggestions and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Questions, permission prompts and send approvals still open right above the box so you never miss one.
-- **More room while typing.** While the keyboard is up, the status pills and the bottom bar step aside, so you can still read the conversation you're answering. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
+- **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, **Browser**, Notes & tasks, Scratchpad and **Results** in a sheet.
+- **One row for status.** Git changes, **Up next**, active collaboration with other chats and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Questions, permission prompts and send approvals still open right above the box so you never miss one.
+- **More room while typing.** While the keyboard is up, Progress, the status pills and the bottom bar step aside so you can read the conversation you're answering. When you close the keyboard, Progress returns as you left it, expanded or folded. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
 
 ## Knowing where it stands
+
+A chat can have several tabs, each its own conversation in the same folder. On a computer, each tab shows what it's doing: an amber pulse while it waits on your answer, a green pulse while it works, and a blue ring while something it started keeps running. The bar at the top speaks for the whole chat, so it only speaks up when something is true for every tab, like the chat still setting up or its computer going offline. On a phone there are no tabs, so the line under the title says what the chat is doing. Once a turn is done, the time under its last message tells you how long ago that was.
 
 While a chat works, it writes you short notes as it goes: what it found and what it will do next. The notes stay in the conversation after the turn ends, and the steps between them fold into one line you can open. Click a file the chat read to look at it, beside the chat or large. Click a file it changed to see the change in **Files**.
 
 When a chat ends a turn, it writes one line under its title: what it did and what, if anything, it needs from you. A chip says how much of your time that takes: **Quick for you**, **Few min for you** or **Needs your time**. Sending it a new message clears the line. Status lines are a trial and on by default. Turn them off in **Settings**, under **General**.
 
-The rail and the top bar sort your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. A chat counts as read once you engage with it or leave it.
+The top bar sorts your chats so you can see at a glance what needs you: **Needs approval**, **Unread**, **Waiting response** and **Working**. **Board**, under **Agent Activity**, shows the same lists larger. In both, a chat shows the line its agent left when it stopped and how much of your time it needs. A chat counts as read once you engage with it or leave it.
+
+In the rail, the top bar and Board, each chat counts once, however many tabs it has. Its dot shows what it most needs from you: a question in any tab first, then a new reply, then work going on. A new reply while another tab works is an amber dot with a green ring. Open the chat from any list and you land on the tab that needs you. The line on its row is what that tab's agent said. When several tabs have new replies, one that asks for something comes before one that only reports. Reading one tab leaves the others unread, and the tabs show which ones are left. **Mark as read** on a chat's row clears all its tabs.
+
+Older chats step aside after **1 week without activity** by default, including unread chats and chats waiting for your response. They stay saved. A chat stays put while any of its tabs is working or has recent activity. In a top bar popover or **Board**, under **Agent Activity**, **Show older** brings them back into the list. The button shows how many are hidden, and the line beside it says why. **Hide older** returns to recent chats. Even a top bar list with no recent chats opens when it has older ones. Expanding a popover into Board keeps older chats visible if you showed them there, and reloading that Board keeps the choice.
+
+Change the time in **Settings**, under **General**, **Inactive chats**, or choose **Never** to keep every chat in its list. Showing older chats does not change that setting. Opening a chat does not reset its activity timer. Sending it a message or new activity brings it back, and running work never goes inactive. You can also expand the **inactive** row in an agent's chat list.
 
 A chat is **Working** while its agent is in a turn, and also while subagents it started are still going and it hasn't said it needs you. Its agent picks up when they report back, and you hear from it then. A chat that asked you something shows it needs you, even with work still going, so a question never hides behind Working.
 
-A chat is unread when it has something new for you: a reply, or a subagent it left running reporting back. Commands it leaves running, like a test run or a dev server, don't mark it unread or keep it Working, and neither does anything its subagents start. Its reply once that work is done does. [Notifications](/docs/guides/notifications) says when a chat pings you.
+A chat is unread when it has something new for you: a reply, or a subagent it left running reporting back. The chats your [schedules](/docs/concepts/schedules-and-heartbeat) start are the exception. They never count as unread, and their results wait under each schedule's **Recent runs**. Write in one and it's a chat like any other, so its next reply is unread. Commands it leaves running, like a test run or a dev server, don't mark it unread or keep it Working, and neither does anything its subagents start. Its reply once that work is done does. [Notifications](/docs/guides/notifications) says when a chat pings you.
 
 Open an unread chat and a **New** line marks where you left off, so in a long chat you can start reading there. Your own last message sits above it. The line stays put while you're in the chat, even after you reply, and it's gone the next time you open the chat.
 
+To change a chat's read state, keep it in the rail or rename it, open the three-dot menu at the top of the chat. **Mark as read** or **Mark as unread** comes first, then **Pin to rail** or **Unpin from rail**, then **Rename**.
+
 ## Work still going
 
-You should be able to tell at a glance whether a chat needs you or is still working. So the chat itself shows what its agent says and does, and the work it hands off shows elsewhere:
+When the agent shares a checklist, **Progress** opens with the steps expanded at the end of the conversation. It scrolls away as you read earlier messages. Select the down arrow to return to the latest activity.
 
-- **The strip on top of the message box** says what is still going, like **2 subagents working** or **Start the dev server · running**. While a subagent works and the agent hasn't asked you anything, it ends with **you'll hear back**: the agent picks up when the subagent reports, and you get a ping then. So you can leave and come back. A command can run for hours, like a dev server for a preview, so the strip says it's running without the chat waiting on it. When the strip is gone, nothing the chat started is still going.
-- **Subagents** keep their steps under the row that started them. Open the row to read them.
-- **Commands it left running** say how they ended on the row that started them: **in background**, **finished**, **failed** or **stopped**.
-- **The background list** opens from the strip. **Running** shows how long each task has run. **Finished** folds away and counts any that failed. Click a subagent to read its steps and its report. In Claude Code chats you can stop a task from there.
+A check marks a finished step, a dot marks the current step and an empty circle marks one still to come. Select **Progress** to hide the steps or show them again.
+
+The checklist lasts as long as the work does. It stays while the agent works, while it waits for your answer or approval, while subagents it started are running, and while a goal is paused or stuck. Answering, approving or sending directions keeps the same checklist, folded if you folded it. When the agent finishes and needs nothing from you, the checklist clears. Your next request then shows only its own steps.
+
+The dot can stay on the same step during a long wait. Check the chat’s status to see if it needs you. For a check-in scheduled in Ri, look in [Up next](/docs/concepts/chats#up-next) for the time and the message.
+
+Subagents and commands the agent left running have their own rows. Those stay visible when you collapse Progress. Select one to see its details beside the chat. In Claude Code chats you can also stop a running command with **Stop**.
+
+The blue cubes in the top bar count the subagents and background commands running across your chats. Select them to see which chats. The cubes disappear when the last one finishes.
+
+Each subagent's steps also stay under the row that started it. A command the agent left running shows **in background**, **finished**, **failed** or **stopped** on its row.
 
 A handoff stays the last thing in the chat, so a finished command never sits between you and it.
 
@@ -100,17 +123,21 @@ A handoff stays the last thing in the chat, so a finished command never sits bet
 A chat that finishes something you'll check, use or decide on hands it off to you. The chat's last message tells you everything that matters: what it did or found, what that means, and what it needs from you. The handoff under it adds ways to open the work, check it and act on it in a minute, without reading back through the chat. If that last message only points at the handoff, the handoff shows its own summary too:
 
 - **Open it.** Buttons for the work itself. **Open locally** shows on the computer running it, and a link that opens on any device shows everywhere. The pull request shows its live checks, and a published package or document has its own button.
+- **Open preview** starts the app when you open it, even after the chat has finished or Ri has stopped an idle preview. You see the current app in the chat's folder. To open it on another device, set up remote previews first.
+- **Open** beside an HTML file shows the copy saved with the handoff. A self-contained demo works without a running app or a public link. The download button saves the original file.
+- Open **Agent checks** at the top to see what the agent checked, what it couldn't test and details like the branch and commits. On a narrow screen, look for the check count. If the agent listed no checks, the button says **Details**.
 - **Screenshots** you can open and page through with the arrow keys, and any files the chat made.
-- **Calls the agent made.** The choices it made without asking, each with what it means for you. Press **Change this** to start a reply about one.
-- **Check it yourself.** Only the checks the agent can't make for you, like how something feels or a device it can't reach. Each says what you should see. If it doesn't match, press **Didn't work** to start a reply.
-- **Show details.** What the agent checked, what it couldn't test, and the technical record, like the branch, commits and test results.
-- **What happens next.** One button for what the agent does once you say go, like **Merge PR #81**. When the agent needs you to choose, it asks under **Your decision**, with each option as a button and the one it recommends marked. Pressing one sends that reply for you. To say something else, write in the message box.
+- **What the agent chose** lists decisions the agent made without asking and what they mean for you. Press **Change this** to start a reply about one.
+- **For you to check** lists only the checks the agent can't make for you, like how something feels or a device it can't reach. Each says what you should see. If it doesn't match, press **Didn't work** to start a reply.
+- **Your decision** shows a question and the options. The agent can mark one **Recommended**. Press an option to send that reply, or type your own in the message box. When there's just one next step, it gets a button at the bottom, like **Merge PR #81**.
+
+On a phone or in a narrow chat, the review button sits above the next step. Long labels wrap to fit.
 
 Findings and research come the same way: the verdict first, then the calls behind it and how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
 
-**Have another agent review the code** asks a separate agent, one that didn't do the work, to read it against your request and report what it finds. It only looks. It never changes, merges or ships anything. For work that isn't code, the button says **Have another agent check this**. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
+At the bottom, **Have another agent review the code** asks a separate agent to read the work against your request and report what it finds. It only looks. It never changes, merges or ships anything. For work that isn't code, the button says **Have another agent check this**. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
 
-If a chat finishes work without a handoff, ask it for one in the chat. **Open this handoff on its own page** is under **Show details**. A handoff never merges, ships or completes anything by itself.
+If a chat finishes work without a handoff, ask it for one in the chat. To find an earlier one, open **Results** in the chat's Tools. **Saved results** in search (⌘K or Ctrl+K) lists them from every chat. A handoff never merges, ships or completes anything by itself.
 
 Handoffs and reviews by another agent are on by default. Turn them off in **Settings**, under **General**.
 
@@ -134,7 +161,9 @@ Each queued message has three controls:
 
 To send a message now instead of queuing it, press ⌘Enter. The arrow beside the send button shows both choices and their keys.
 
-If you stop a turn, or a turn fails, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
+A chat [working toward a goal](/docs/guides/harnesses) or in Persistent can go on for hours, so there Enter sends straight away. The arrow still has **Queue** when a message should wait.
+
+If you stop a turn, a turn fails, or the agent can't go on with its goal without you, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
 
 ## Send a message later
 
@@ -144,7 +173,7 @@ Open the arrow beside the send button and choose **Send later**. On a phone, pre
 
 Pick a time from the list, or type one, like "4pm", "tomorrow 8am" or "in 2 hours". The message waits above the message box with its time. Click the time to move it, or use **Send now**, **Edit** or **Delete** as with any queued message.
 
-When its time comes, it goes as soon as the chat is free. It doesn't cut into a turn that's under way, and it doesn't wait on a stopped turn, since you chose its time. If your computer was asleep, it goes when the computer wakes, and says it was late.
+When its time comes, it goes as soon as the chat is free. It doesn't cut into a turn that's under way, unless the chat works toward a goal or in Persistent, and it doesn't wait on a stopped turn, since you chose its time. If your computer was asleep, it goes when the computer wakes, and says it was late.
 
 ### Repeat a message
 
@@ -161,6 +190,24 @@ On a repeat's row you can change how often it goes, pause it, open it in Schedul
 ### History
 
 To see what already went by time, choose **History** at the bottom of Send later. It lists messages sent later, after a usage limit or by a schedule, newest first. Pick one to jump to it in the chat.
+
+## Have a chat watch a pull request
+
+Checks take a while, and the last step is easy to forget. Tell the chat what you want and leave:
+
+- "Watch this PR and tell me when it's ready."
+- "Watch this PR, fix failing checks and tell me when it's ready."
+- "Merge it once it's green."
+
+Ri checks GitHub from then on, through new commits and restarts. It tells you when the pull request is ready, when it's merged or closed, and when it's waiting on a person, like for a review. If a check is still running after two hours, it tells you which one, since something may be stuck. The agent only starts again when there's something to do that you asked for. If it doesn't get there after two tries, Ri tells you so instead of going quiet. If you press Stop, Ri doesn't start the agent on the same thing again. It says where the pull request stands, and you reply when you want the agent to carry on.
+
+Ready means GitHub says it can merge. Checks that haven't run or finished never count as passed. If the repository marks some checks as required, those decide. Otherwise all of them do.
+
+You stay in charge of what happens to the code. Ri shows the agent your own words each time, and watching alone never lets it change or merge anything.
+
+While a chat is watching, an eye shows beside its pull request in the top bar, with **Watching** next to it when there's room. Click it to see where the pull request stands or choose **Stop watching**. On a phone, tap the pill with the eye above the message box, then **Watching**. You can also just tell the chat to stop. Archiving the chat stops it too.
+
+This works with pull requests on GitHub, using the account signed in on your Home computer. [Code review](/docs/guides/code-review) says how to sign in.
 
 ## When a usage limit stops a chat
 
@@ -182,13 +229,13 @@ Drop or paste any file into a message, up to 50 MiB. Put it between your words w
 
 Text files, including long text you paste, stay in a compact chip with their name and size. Click the chip to read the file.
 
-Type `@` to mention a task, note, agent, app, Connector or file, so the chat gets the real thing instead of your description of it. Type `@#` to pick a GitHub issue or pull request.
+Type `@` to mention a task, note, agent, app, Connector or file, so the chat gets the real thing instead of your description of it. Pull requests from this chat appear when you type `@`. Type `@#` to see other GitHub pull requests and issues.
 
 ## Finishing a chat
 
 When the work is done, archive the chat: **Archive chat** in its menu, or **Archive** on its row. To clear many at once, use **Select chats to archive** in the rail.
 
-Archiving a chat in a git repo removes its worktree. Work that's committed stays on its branch, pushed or not. If there are files it never committed, Ri asks first, with **Review changes** or **Archive anyway**.
+Archiving a chat in a git repo removes its worktree. Work that's committed stays on its branch, pushed or not. If there are files it never committed, Ri asks first, with **Review changes** or **Archive anyway**. If the agent's setup script is still running, archiving stops it.
 
 Archived chats stay searchable with **Search chats** in the rail. Open one again and it picks up where it left off, with its worktree back on its branch where possible.
 

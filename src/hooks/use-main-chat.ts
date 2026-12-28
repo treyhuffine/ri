@@ -3,6 +3,7 @@ import { trpc, trpcClient } from '@/lib/trpc/client';
 import type { RouterInputs, RouterOutputs } from '@/lib/trpc/router';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { useStartWithDraft, type ReplacementChat } from '@/hooks/use-replacement-chat';
 import { mainChatKey } from '@/lib/query/session-keys';
 export { mainChatKey } from '@/lib/query/session-keys';
 
@@ -40,8 +41,12 @@ export function useMainChat(scope: MainChatScope, enabled = true) {
  */
 export function useNewMainChat(scope: MainChatScope) {
   const qc = useQueryClient();
+  const withDraft = useStartWithDraft();
   return useMutation({
-    mutationFn: (opts: NewMainChatOptions | void) => createMainChat(scope, opts ?? {}),
+    mutationFn: (opts: NewMainChatOptions & ReplacementChat | void) => {
+      const { draft, ...choice } = opts ?? {};
+      return withDraft(createMainChat(scope, choice), draft);
+    },
     onError: (error, opts) => {
       toast.error('Could not start a new chat', { description: apiErrorText(error) });
       refreshMainChatRecovery(qc, scope, opts?.sourceChatId);

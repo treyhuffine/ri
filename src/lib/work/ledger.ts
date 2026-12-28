@@ -18,6 +18,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { getWorkDir } from '@/lib/config/paths';
 import { listWorkEventsAfterRowid, listWorkEventsForSession, type WorkEventRow } from '@/lib/db/queries';
+import { yieldToRequests } from '@/lib/utils/yield-to-requests';
 import { normalizeTimestamp } from '@/lib/utils/timestamps';
 import { countWords, extendBlocks, type LedgerBlock, type WorkEvent } from './model';
 
@@ -113,7 +114,7 @@ async function update(): Promise<LedgerBlock[]> {
     changed = true;
     if (rows.length < CHUNK_ROWS) break;
     // Let requests through between chunks of a first build.
-    await new Promise((resolve) => setImmediate(resolve));
+    await yieldToRequests();
   }
 
   const blocks = [...state.bySession.values()].flat();

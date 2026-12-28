@@ -35,7 +35,16 @@ export interface DecodedBackgroundTaskEvent {
   status: BackgroundTaskStatus | null;
   description: string | null;
   summary: string | null;
+  /** The task that started this one, when a subagent started it. Null for the chat's own tasks. */
   parentTaskId: string | null;
+  /**
+   * Whether the task runs detached from the call that started it, so the turn
+   * can end while it keeps going. `false` is a foreground step the agent is
+   * waiting on: Claude reports a long foreground command or subagent as a
+   * task too. Null when the record does not say (agentex <= 0.0.56 outside
+   * Claude, whose raw record carries it).
+   */
+  backgrounded: boolean | null;
   providerType: string | null;
   /** Claude launch tool id, available on legacy events and normalized raw. */
   toolUseId: string | null;
@@ -107,6 +116,10 @@ function str(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+function bool(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
+}
+
 function num(value: unknown): number | null {
   return typeof value === 'number' ? value : null;
 }
@@ -148,14 +161,19 @@ export function decodeBackgroundTaskEvent(value: unknown): DecodedBackgroundTask
     // detail from it so the existing command/output sheet remains useful.
     const raw = asRecord(event.raw);
     const patch = asRecord(raw?.patch);
+    const taskType = str(event.taskType);
+    const description = str(event.description) ?? str(patch?.description);
     return {
       phase,
       taskId,
-      taskType: str(event.taskType),
+      taskType,
       status: status(event.status),
-      description: str(event.description) ?? str(patch?.description),
+      description: event.providerType === 'codex' && description && isSubagentTaskType(taskType)
+        ? readableTaskName(description) : description,
       summary: str(event.summary) ?? str(raw?.summary),
-      parentTaskId: str(event.parentTaskId),
+      // agentex 0.0.57+ names both; older builds left them on Claude's raw record.
+      parentTaskId: str(event.parentTaskId) ?? str(raw?.parent_task_id),
+      backgrounded: bool(event.backgrounded) ?? bool(raw?.is_backgrounded) ?? bool(patch?.is_backgrounded),
       providerType: str(event.providerType),
       toolUseId: str(event.toolUseId) ?? str(raw?.tool_use_id),
       report: reportFrom(event.report),
@@ -188,6 +206,7 @@ export function decodeBackgroundTaskEvent(value: unknown): DecodedBackgroundTask
     description: patch ? str(patch.description) : str(raw.description),
     summary: str(raw.summary),
     parentTaskId: str(raw.parent_task_id),
+    backgrounded: bool(patch ? patch.is_backgrounded : raw.is_backgrounded),
     providerType: 'claude',
     // agentex <= 0.0.32 had no delivery/patch distinction on the wire.
     report: null,
@@ -203,4 +222,40 @@ export function decodeBackgroundTaskEvent(value: unknown): DecodedBackgroundTask
 export function isActiveBackgroundTaskEvent(event: DecodedBackgroundTaskEvent): boolean {
   if (event.status && TERMINAL_BACKGROUND_TASK_STATUSES.has(event.status)) return false;
   return event.phase !== 'completed';
+}
+
+/** What a task is, gathered across its records: each one says only part of it. */
+export interface BackgroundTaskFacts {
+  taskType: string | null;
+  parentTaskId: string | null;
+  backgrounded: boolean | null;
+}
+
+/** Fold one record into what is known of its task. Only its start names the type and the parent. */
+export function mergeTaskFacts(known: BackgroundTaskFacts | undefined, event: DecodedBackgroundTaskEvent): BackgroundTaskFacts {
+  return {
+    taskType: event.taskType ?? known?.taskType ?? null,
+    parentTaskId: event.parentTaskId ?? known?.parentTaskId ?? null,
+    backgrounded: event.backgrounded ?? known?.backgrounded ?? null,
+  };
+}
+
+/**
+ * Codex names a subagent by its path in the chat ("/root/review_1513_repair").
+ * The name is the last part, in words: "Review 1513 repair".
+ */
+export function readableTaskName(name: string): string {
+  const last = /^(?:\/root\/(?:[\w-]+\/)*)?([\w-]+)$/.exec(name)?.[1];
+  const words = last?.replace(/[_-]+/g, ' ').trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : name;
+}
+
+/**
+ * Whether a task is work the chat's agent left running: one it started itself
+ * (not a subagent's helper) that runs in the background (not the foreground
+ * step it is waiting on). This is what "still going" counts: a subagent the
+ * agent will hear back from, or a command such as a dev server.
+ */
+export function isLeftRunning(task: { parentTaskId?: string | null; backgrounded?: boolean | null }): boolean {
+  return !task.parentTaskId && task.backgrounded !== false;
 }

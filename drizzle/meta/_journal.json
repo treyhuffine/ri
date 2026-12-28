@@ -351,6 +351,83 @@
       "when": 1796677049888,
       "tag": "0049_notification_backlog",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1796758092983,
+      "tag": "0050_plan-events",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "6",
+      "when": 1797315297125,
+      "tag": "0051_workstream-scratchpad",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "6",
+      "when": 1797481022697,
+      "tag": "0052_code_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "6",
+      "when": 1797890825572,
+      "tag": "0053_plan-closed",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "6",
+      "when": 1797892348155,
+      "tag": "0054_model-favorites",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "6",
+      "when": 1797902355377,
+      "tag": "0055_pull-request-watches",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "6",
+      "when": 1797955452360,
+      "tag": "0056_personal-default-device",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "6",
+      "when": 1798180842240,
+      "tag": "0057_ultracode-switch",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1798187119617,
+      "tag": "0058_chat-goal",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1798329392635,
+      "tag": "0059_level-before-goal",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "6",
+      "when": 1798481789793,
+      "tag": "0060_agent-own-sign-ins",
+      "breakpoints": true
     }
   ]
 }

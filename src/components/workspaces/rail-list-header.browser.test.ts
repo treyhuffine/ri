@@ -15,7 +15,7 @@ import { build } from 'esbuild';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
-import { testTimeouts } from '@/test/fixtures/browser-timeouts';
+import { BROWSER_SETUP_MS, testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 interface FixtureWindow extends Window {
   actions: { kind: string; value: unknown }[];
@@ -95,7 +95,7 @@ beforeAll(async () => {
   const executablePath = testChromiumPath();
   if (!executablePath) throw new Error('Chromium is required for rail qualification');
   browser = await chromium.launch({ executablePath, headless: true });
-}, 30_000);
+}, BROWSER_SETUP_MS);
 
 afterAll(async () => {
   await browser?.close(); server?.closeAllConnections();

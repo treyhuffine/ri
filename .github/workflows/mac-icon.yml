@@ -5,6 +5,8 @@ name: Mac icon
 # desktop/mac-icon.test.ts fails while the compiled icon is out of date.
 on:
   push:
+    # Tag pushes ignore paths. Compile automatically only for branch changes.
+    branches: ['**']
     paths:
       - 'assets/brand/Ri.icon/**'
       - 'scripts/compile-mac-icon.mjs'

@@ -4,16 +4,15 @@ import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 import { getRequestKey } from '@/lib/auth/request-key';
 import { sessionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
-import { runningTeamChatTurn, listTeamChatTurns } from '@/lib/db/queries';
+import { chatTurnState, runningTeamChatTurn, listTeamChatTurns } from '@/lib/db/queries';
 
 /**
  * Whether this chat_session has an in-flight root turn or detached background
  * work right now. Adapter module state is the single source of truth for the
  * header status and composer behavior.
  *
- * No DB read needed. Module state on the same server is authoritative.
- * If the process restarted, no turn can be running anyway (in-memory
- * AgentSession map is empty).
+ * Once idle, read whether the chat needs a reply alongside that transition.
+ * The separately cached session can still have the previous status.
  */
 // Compressed when the body is JSON and over ~1KiB; a streamed or
 // non-JSON response passes through untouched. See lib/api/compression.ts.
@@ -26,7 +25,7 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     return reply({
       ...(executor.hasUnconfirmedClose(id) ? { closeUnconfirmed: true } : {}),
       ...(executor.unconfirmedCloseProblem(id) ? { closeProblem: executor.unconfirmedCloseProblem(id)! } : {}),
-      running: Boolean(turn) || executor.isRunning(id),
+      ...chatTurnState(id, Boolean(turn) || executor.isRunning(id)),
       backgroundTasks: executor.hasBackgroundTasks(id),
       backgroundTaskIds: executor.listBackgroundTaskIds(id),
       canStop: authority ? hasTeamCapability(authority.member, 'stopTurn') : true,

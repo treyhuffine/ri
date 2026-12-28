@@ -17,6 +17,12 @@ describe('extractPullRequestUrl', () => {
     expect(extractPullRequestUrl(out)?.number).toBe(12);
   });
 
+  it('finds a link wrapped in Markdown underscores, and not a longer path segment', () => {
+    expect(extractPullRequestUrl('_https://github.com/o/r/pull/12_')?.number).toBe(12);
+    expect(extractPullRequestUrl('see (https://github.com/o/r/pull/12).')?.number).toBe(12);
+    expect(extractPullRequestUrl('https://github.com/o/r/pull/12abc')).toBeNull();
+  });
+
   it('ignores issues and non-PR text', () => {
     expect(extractPullRequestUrl('https://github.com/o/r/issues/5')).toBeNull();
     expect(extractPullRequestUrl('no url here')).toBeNull();

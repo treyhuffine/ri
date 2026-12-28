@@ -27,6 +27,7 @@ import crypto from 'node:crypto';
 import { APP_SHORT_ID } from '@/constants/app';
 import type { ChatSessionRecord } from '@/db/types';
 import { readAuthConfig } from '@/lib/auth/config-file';
+import { agentBrowserProfile } from '@/lib/browser/agent-profile';
 import { chatPlacement, getChatSession, getWorkerKeyId } from '@/lib/db/queries';
 
 export const SESSION_TOKEN_PREFIX = `${APP_SHORT_ID}_session_`;
@@ -126,7 +127,7 @@ export function sessionMayReach(chat: ChatSessionRecord, requested: string, para
     case INTEGRATIONS_MCP:
       return agent !== null && params.get('ws') === agent;
     case BROWSER_MCP:
-      return params.get('profile') === (agent ? `ws-${agent}` : 'execution');
+      return params.get('profile') === agentBrowserProfile(agent);
     default:
       return false;
   }

@@ -6,7 +6,7 @@ import { useCoordinatorName } from '@/hooks/use-user-state';
 import type { RailSession } from '@/lib/api/sessions';
 import { coverAttachmentUrl } from '@/lib/attachments/view';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
-import { isSessionUnread } from '@/lib/utils/session-sort';
+import { chatCounts } from '@/lib/sessions/chat-rollup';
 import { entryNewest, groupRecentSessions, startedByTitle, type StartedBy } from '@/lib/sessions/started-by';
 import { cn } from '@/lib/utils';
 import { CoordinatorAvatar } from '@/components/shared/coordinator-mark';
@@ -16,23 +16,6 @@ import { useOpenStartedParent } from './started-mark';
 import { useOpenStartedGroups } from '@/lib/client/started-folds';
 import { useWorkActivity } from '@/contexts/work-context';
 import { useWorkspaceSelection } from './workspace-selection-context';
-
-/**
- * What a folded group's chats are doing, counted the way their dots are:
- * waiting on you, unread, working.
- */
-export function startedGroupCounts(children: readonly RailSession[], pending: ReadonlySet<string>, streaming: ReadonlySet<string>) {
-  let needs = 0;
-  let unread = 0;
-  let working = 0;
-  for (const s of children) {
-    if (s.status !== 'active') continue;
-    if (pending.has(s.id)) needs++;
-    else if (streaming.has(s.id)) working++;
-    else if (isSessionUnread(s)) unread++;
-  }
-  return { needs, unread, working };
-}
 
 /**
  * The line under a chat that started others: how many, and what they're
@@ -133,7 +116,7 @@ export function RecentGroup({
   touch?: boolean;
 }) {
   const { activeSessionId, pendingInputSessionIds, streamingSessionIds } = useWorkActivity();
-  const activeChildId = childSessions.find((s) => s.id === activeSessionId)?.id ?? null;
+  const activeChildId = childSessions.find((s) => s.id === activeSessionId || s.otherTabs?.some(tab => tab.id === activeSessionId))?.id ?? null;
   const [foldedFor, setFoldedFor] = useState<string | null>(null);
   const shown = open || (activeChildId !== null && foldedFor !== activeChildId);
   const toggle = () => {
@@ -142,7 +125,7 @@ export function RecentGroup({
     if (open !== next) onToggle();
     setFoldedFor(next ? null : activeChildId);
   };
-  const counts = startedGroupCounts(childSessions, pendingInputSessionIds, streamingSessionIds);
+  const counts = chatCounts(childSessions, pendingInputSessionIds, streamingSessionIds);
   const title = startedByTitle(startedBy, useCoordinatorName());
   return (
     <div className="flex flex-col" data-started-group={startedBy.address}>

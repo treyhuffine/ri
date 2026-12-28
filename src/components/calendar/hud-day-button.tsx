@@ -34,7 +34,7 @@ const TICK_MS = 30_000;
 
 export function HudDayButton() {
   const today = todayLocalDate();
-  const { data } = useDayShape(today, 1);
+  const { data, isError } = useDayShape(today, 1);
   const prefetch = usePrefetchDayShape();
   const [open, setOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -109,7 +109,7 @@ export function HudDayButton() {
   const { text, tone, event } = hudLabel(data.days[0], data.status, now);
   const fullLabel = event ? [event.title, event.timing, event.overlap].filter(Boolean).join(' ') : text;
   const stale = now.getTime() - Date.parse(data.asOf) > STALE_MS;
-  const degraded = data.status === 'degraded' || data.status === 'error';
+  const degraded = isError || data.status === 'degraded';
 
   const openDay = () => {
     setOpen(false);
@@ -144,11 +144,11 @@ export function HudDayButton() {
               <Calendar size={12} className="shrink-0" />
               {event ? (
                 <>
-                  <span className="min-w-0 max-w-56 truncate">{event.title}</span>
+                  <span className="min-w-0 max-w-32 truncate">{event.title}</span>
                   <span className="hud-calendar-timing shrink-0 tabular-nums">{event.timing}</span>
                   {event.overlap && <span className="hud-calendar-overlap shrink-0">{event.overlap}</span>}
                 </>
-              ) : <span className="min-w-0 max-w-56 truncate">{text}</span>}
+              ) : <span className="min-w-0 max-w-32 truncate">{text}</span>}
               {(stale || degraded) && (
                 <span className="w-1.5 h-1.5 shrink-0 rounded-full bg-amber-500/80" aria-hidden />
               )}

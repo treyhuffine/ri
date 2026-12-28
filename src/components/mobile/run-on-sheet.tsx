@@ -37,7 +37,7 @@ export function RunOnSheet({
   return (
     <>
       <Sheet open={open} onOpenChange={onOpenChange}>
-        <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea>
+        <SheetContent side="bottom" showCloseButton={false} padding="md">
           <div className="mx-auto mb-4 h-1 w-8 rounded-full bg-muted-foreground/30" />
           <SheetTitle className="mb-2">New chat in {workspace.name}, on…</SheetTitle>
           {isLoading || !runOn ? (
@@ -61,7 +61,11 @@ export function RunOnSheet({
                       <span className="min-w-0 flex-1">
                         <span className="block text-[14px] font-medium text-foreground">
                           {choice.name}
-                          {isDefault && <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">default</span>}
+                          {isDefault && (
+                            <span className="ml-1.5 text-[11px] font-normal text-muted-foreground">
+                              {runOn.defaultReason === 'new_chats' ? 'default for new chats' : 'default'}
+                            </span>
+                          )}
                         </span>
                         <span className="block text-[12px] text-muted-foreground">
                           {choice.needsSetup

@@ -8,24 +8,19 @@
  * list says so. A command left running doesn't count: a dev server or a watch
  * can run for hours, and the agent isn't waiting on it.
  */
-import { getChatSession, listBackgroundTaskEvents } from '@/lib/db/queries';
-import { decodeBackgroundTaskEvent, isSubagentTaskType } from '@/lib/executor/background-task-event';
-import { listBackgroundTaskIds, listBackgroundTaskSessions } from '@/lib/executor/live-state';
+import { getChatSession } from '@/lib/db/queries';
+import { listBackgroundTaskSessions } from '@/lib/executor/live-state';
+import { backgroundWork } from './background-work';
 import type { ChatTurnStatus } from './turn-status';
 
-/** A subagent this chat started is running now, here or on a connected device. */
+/** A subagent this chat's agent started is running now, here or on a connected device. */
 export function subagentsRunning(chatSessionId: string): boolean {
-  const ids = listBackgroundTaskIds(chatSessionId);
-  if (ids.length === 0) return false;
-  return listBackgroundTaskEvents(chatSessionId, ids).some((event) => {
-    const task = decodeBackgroundTaskEvent(event.raw);
-    return task !== null && isSubagentTaskType(task.taskType);
-  });
+  return backgroundWork(chatSessionId).subagents > 0;
 }
 
 /** Working with no turn running: a subagent is still going, and the agent didn't end its turn needing you. */
-export function continuesOnItsOwn(chat: { id: string; turnStatus: ChatTurnStatus | null }): boolean {
-  return !chat.turnStatus?.needsYou && subagentsRunning(chat.id);
+export function continuesOnItsOwn(chat: { id: string; turnStatus: ChatTurnStatus | null }, hasSubagents?: boolean): boolean {
+  return !chat.turnStatus?.needsYou && (hasSubagents ?? subagentsRunning(chat.id));
 }
 
 /**

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BackgroundTask } from '@/hooks/use-background-tasks';
-import { selectVisibleBackgroundTasks, missingLiveTaskIds, mergeEventLists, withLivePlaceholders } from './background-task-visibility';
+import { selectVisibleBackgroundTasks, missingLiveTaskIds, mergeEventLists, withLivePlaceholders, liveTaskIdsToFetch } from './background-task-visibility';
 
 function task(taskId: string, isActive: boolean): BackgroundTask {
   return {
@@ -82,5 +82,18 @@ describe('long-lived tasks that started before the loaded page', () => {
       ['ghost', true, undefined],
     ]);
     expect(withLivePlaceholders([t('known')], false, [])).toEqual([t('known')]);
+  });
+});
+
+describe('liveTaskIdsToFetch', () => {
+  const t = (taskId: string, startedAt?: string): BackgroundTask => ({ taskId, status: 'running', updatedAt: '2026-12-08T10:00:00Z', isActive: true, ...(startedAt ? { startedAt } : {}) });
+
+  it('fetches a live task the page knows only from a later record, since its start says what it is', () => {
+    expect(liveTaskIdsToFetch([t('known', '2026-12-08T09:00:00Z'), t('partial')], true, ['known', 'partial', 'absent'])).toEqual(['absent', 'partial']);
+  });
+
+  it('fetches nothing for tasks that are no longer live', () => {
+    expect(liveTaskIdsToFetch([t('partial')], false, [])).toEqual([]);
+    expect(liveTaskIdsToFetch([t('partial')], true, ['other'])).toEqual(['other']);
   });
 });

@@ -9,5 +9,5 @@ export function fakeHarnessRuntime(harness: HarnessId): HarnessRuntimeView {
     capabilities: Object.fromEntries(Object.entries(definition.maximumCapabilities).map(([name, supported]) => [name, { supported, status: supported ? 'supported' : 'unsupported', ...(!supported ? { reason: `${definition.name} does not support ${name}.` } : {}) }])) as HarnessRuntimeView['capabilities'] };
 }
 export function fakeHarnessAuth(harness: HarnessId, present = true): AuthReport {
-  return { providerType: harness, binary: { installed: true, version: 'fixture' }, source: 'cli', options: [{ method: 'subscription', source: { kind: 'cli', command: 'fixture-only' }, present }] };
+  return { providerType: harness, authState: present ? 'connected' : 'disconnected', binary: { installed: true, version: 'fixture' }, source: 'cli', options: [{ method: 'subscription', source: { kind: 'cli', command: 'fixture-only' }, present }] };
 }

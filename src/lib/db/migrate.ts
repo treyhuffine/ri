@@ -66,7 +66,8 @@ export function pendingMigrationTags(migrationsFolder: string, count: number): s
  * transaction opens is SQLite's documented procedure for schema changes
  * (https://sqlite.org/lang_altertable.html#otheralter), and the
  * `foreign_key_check` before COMMIT keeps it honest: a migration that leaves a
- * dangling reference rolls back instead of landing.
+ * dangling reference rolls back instead of landing. It runs only when a
+ * migration can touch existing rows (`keepsRows`).
  *
  * Bookkeeping is identical to Drizzle's (same `__drizzle_migrations` table,
  * hash, and `created_at = folderMillis` comparison), so databases migrated by
@@ -86,12 +87,11 @@ export function runMigrations(
     sqlite.exec('BEGIN IMMEDIATE');
     try {
       const { pending } = inspectMigrationHistory(sqlite, migrationsFolder);
-      // The link check compares before and after applying, so with nothing to
-      // apply it can't find anything. Skip both scans then: each reads every
-      // row of every table with a foreign key (half a second warm and up to
-      // ten cold on a 9 GB home), under this write lock, on every server boot
-      // and every `ri agent` command.
-      const checking = pending.length > 0;
+      // The link check compares before and after applying. Each pass reads every
+      // row of every table with a foreign key (95 s cold on a 31 GB home), and
+      // Ri is offline for both, so they run only when a migration can break a
+      // link.
+      const checking = pending.some((migration) => !migration.sql.every(keepsRows));
       // Violations that already existed are not this migration's fault, and
       // failing boot on them would brick an install over old damage. Only new
       // ones block the commit.
@@ -230,6 +230,21 @@ export interface ForeignKeyViolation {
   rowid: number | null;
   parent: string;
   fkid: number;
+}
+
+const KEEPS_ROWS = /^(?:CREATE TABLE|CREATE (?:UNIQUE )?INDEX|ALTER TABLE \S+ (?:ADD|RENAME COLUMN))\b/i;
+
+/**
+ * Whether a migration statement leaves every existing row and its links as they
+ * were, as most do: they add a table, a column or an index, or rename a column.
+ * Anything else, or anything this can't read, counts as touching rows.
+ */
+export function keepsRows(statement: string): boolean {
+  const sql = statement.trim().replace(/;$/, '');
+  if (sql.includes(';') || !KEEPS_ROWS.test(sql)) return false;
+  // A default or a generated value fills existing rows, so a new link can point
+  // at nothing. Without one it starts empty.
+  return !(/^ALTER/i.test(sql) && /\bREFERENCES\b/i.test(sql) && /\b(?:DEFAULT|AS)\b/i.test(sql));
 }
 
 function checkForeignKeys(sqlite: Database.Database): ForeignKeyViolation[] {

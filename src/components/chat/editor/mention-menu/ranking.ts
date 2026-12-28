@@ -301,7 +301,10 @@ export function rankGithubRefs(
   const all: GithubRefItem[] = [
     ...prs.map((pr): GithubRefItem => ({ kind: 'pr', ...pr })),
     ...issues.map((issue): GithubRefItem => ({ kind: 'issue', ...issue })),
-  ].sort(byRecency)
+  ].sort((a, b) => {
+    const priority = (item: GithubRefItem) => item.kind === 'pr' && item.chatRepo && (item.state === 'OPEN' || item.state === 'UNKNOWN') ? 1 : 0
+    return priority(b) - priority(a) || byRecency(a, b)
+  })
   if (!query) return all
 
   const q = query.toLowerCase()
@@ -318,6 +321,7 @@ export function rankGithubRefs(
         if (title.startsWith(q)) return 0
         if (title.includes(q)) return 1
         if (item.kind === 'pr' && item.headRefName.toLowerCase().includes(q)) return 2
+        if (item.kind === 'pr' && item.chatRepo?.toLowerCase().includes(q)) return 3
         return Infinity
       }
   // A stable sort, so equal scores keep the recency order above.
@@ -326,6 +330,14 @@ export function rankGithubRefs(
     .filter((s) => Number.isFinite(s.score))
     .sort((a, b) => a.score - b.score)
     .map((s) => s.item)
+}
+
+// A few changes from this conversation are useful without knowing the
+// GitHub shortcut. Keep the rest, including finished work, under @#.
+export function chatPullRows(prs: PrMentionItem[], query: string): PrMentionMenuItem[] {
+  const relevant = prs.filter(p => p.chatRepo && (query || p.state === 'OPEN' || p.state === 'UNKNOWN'))
+  const text = /^prs?$/i.test(query) ? '' : query
+  return rankGithubRefs(relevant, [], text).filter((row): row is PrMentionMenuItem => row.kind === 'pr').slice(0, 3)
 }
 
 /** Ranked issues and PRs, with a caption saying how many matched when some didn't fit. */
@@ -447,8 +459,10 @@ export function buildItems(args: {
   issues: IssueMentionItem[]
   drillDown: ReferenceDrillDown | null
   query: string
+  /** The chat belongs to a workstream, whose scratchpad `@scratchpad` names. Default true. */
+  scratchpad?: boolean
 }): MentionItem[] {
-  const { files, agents = [], entities, references, referenceFiles, prs, issues, drillDown, query } = args
+  const { files, agents = [], entities, references, referenceFiles, prs, issues, drillDown, query, scratchpad = true } = args
   const parsed = parseMentionQuery(query)
 
   // Checked before everything else so a filter wins even if the remainder
@@ -473,9 +487,10 @@ export function buildItems(args: {
 
   // Scratchpad: surface when the query is empty OR matches "scratch" /
   // "pad" / "scratchpad". Filtering instead of always-present so the
-  // option doesn't clutter every search.
+  // option doesn't clutter every search. Only a chat in a workstream has
+  // one (docs/scratchpad.md).
   const q = query.toLowerCase()
-  if (!q || 'scratchpad'.includes(q) || 'pad'.includes(q)) {
+  if (scratchpad && (!q || 'scratchpad'.includes(q) || 'pad'.includes(q))) {
     out.push({ kind: 'scratchpad' })
   }
 

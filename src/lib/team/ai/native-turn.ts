@@ -12,6 +12,7 @@ import { teamAiMessage, teamAiTurnPrompt, teamTaskScopeContext, type RunTeamTurn
 import { withSenderLabel } from '@/lib/sessions/sender';
 import { executionRecoveryProblem } from '@/lib/home/execution-startup';
 import { expandMarkers } from '@/lib/attachments/expand-markers';
+import { expandScratchpadMarkers } from '@/lib/entity-refs/expand-markers';
 
 export function isNativeTeamChat(chatId: string) {
   const chat = q.getTeamChat(chatId);
@@ -32,10 +33,12 @@ export async function teamAgentAvailability(chat: { workspaceId: string; harness
   const workspace = q.getWorkspace(chat.workspaceId);
   if (!workspace || workspace.status !== 'active') return { state: 'unavailable' as const, reason: 'This team agent is unavailable.' };
   try {
-  const [runtime, auth] = await Promise.all([getHarnessRuntime(chat.harness), resolveHarnessAuth(chat.harness)]);
-  if (runtime.binary.status !== 'supported') return { state: 'unavailable' as const, reason: `${harnessDefinition(chat.harness).name} is not installed or supported on this team server.` };
-  if (!auth.options.some(option => option.present)) return { state: 'needs_sign_in' as const, reason: `Sign in to ${harnessDefinition(chat.harness).name} on this team server. Everyone on the team uses this sign-in.` };
-  return { state: 'ready' as const, reason: null };
+    const [runtime, auth] = await Promise.all([getHarnessRuntime(chat.harness), resolveHarnessAuth(chat.harness)]);
+    const name = harnessDefinition(chat.harness).name;
+    if (runtime.binary.status !== 'supported') return { state: 'unavailable' as const, reason: `${name} is not installed or supported on this team server.` };
+    if (auth.authState === 'disconnected') return { state: 'needs_sign_in' as const, reason: `Sign in to ${name} on this team server. Everyone on the team uses this sign-in.` };
+    if (auth.authState !== 'connected') return { state: 'unavailable' as const, reason: `Could not check the ${name} sign-in. Try again.` };
+    return { state: 'ready' as const, reason: null };
   } catch (error) {
     return { state: 'unavailable' as const, reason: error instanceof Error ? error.message : 'The selected harness could not be checked. Try again.' };
   }
@@ -48,7 +51,7 @@ export async function runNativeTeamTurn(input: RunTeamTurnInput): Promise<TeamTu
     const message = q.getChatEventById(turn.messageEventId);
     const resultRun = q.workResultOperationForMessage(turn.messageEventId);
     const attachments = message?.attachments ?? [];
-    const expanded = await expandMarkers(withSenderLabel(input.text, message?.senderSessionId), attachments);
+    const expanded = await expandMarkers(expandScratchpadMarkers(withSenderLabel(input.text, message?.senderSessionId), q.sharedScratchpadFor(turn.messageEventId)), attachments);
     const resumed = Boolean(q.getChatSession(turn.chatSessionId)?.externalSessionId);
     const prompt = teamTaskScopeContext(turn.chatSessionId) + (resumed ? teamAiMessage(input.memberName, expanded) : teamAiTurnPrompt({ ...input, text: expanded }));
     await dispatch(turn.chatSessionId, resultRun ? input.text : prompt, {
@@ -79,6 +82,6 @@ export async function bindTeamChatAgent(chatId: string, key: RequestKey, workspa
   policy.verify();
   return bindLegacyTeamChat({ chatId, workspaceId: selected.id, apiKeyId: key.apiKeyId, selection: {
     harness: policy.selection.providerId, model: policy.selection.model, modelVariant: policy.selection.variant,
-    effort: policy.selection.effort, serviceTier: policy.selection.serviceTier, permissionMode: chat.permissionMode, prePlanMode: chat.prePlanMode,
+    effort: policy.selection.effort, serviceTier: policy.selection.serviceTier, ultracode: policy.selection.ultracode, permissionMode: chat.permissionMode, prePlanMode: chat.prePlanMode,
   } });
 }

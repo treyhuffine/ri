@@ -1,11 +1,14 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { observeDesktopTheme } from './appearance-observer';
+import type { DesktopBrowserAction, DesktopBrowserEvent } from '../src/lib/client/desktop-browser';
 import type { DesktopConnectionAction, DesktopConnectionState } from '../src/lib/connection/desktop-contract';
 
 // No Node, filesystem, arbitrary IPC, or credentials cross this bridge.
 if (process.isMainFrame) {
   if (typeof document !== 'undefined') observeDesktopTheme(document, theme => ipcRenderer.send('desktop:appearance', theme));
-  const local = ipcRenderer.sendSync('desktop:bridge-mode') === 'local';
+  const binding = ipcRenderer.sendSync('desktop:bridge-mode') as { mode?: unknown; document?: unknown };
+  const local = binding?.mode === 'local';
+  const viewerDocument = typeof binding?.document === 'string' ? binding.document : undefined;
   contextBridge.exposeInMainWorld('riDesktop', Object.freeze({
     platform: process.platform,
     openExternal: (url: string): Promise<void> => ipcRenderer.invoke('desktop:open-external', url),
@@ -15,11 +18,20 @@ if (process.isMainFrame) {
     openNotificationSettings: (): Promise<void> => ipcRenderer.invoke('desktop:notification-settings'),
     connection: (action: DesktopConnectionAction): Promise<DesktopConnectionState> => ipcRenderer.invoke('desktop:connection', action),
     deviceSettings: (action: unknown) => ipcRenderer.invoke('desktop:device-settings', action),
+    // The person's own browser, whose pages the main process owns. Its cookies and passwords never cross this bridge.
+    browser: {
+      act: (action: DesktopBrowserAction): Promise<unknown> => ipcRenderer.invoke('desktop:browser', action),
+      onEvent: (callback: (event: DesktopBrowserEvent) => void) => {
+        const listener = (_event: Electron.IpcRendererEvent, event: DesktopBrowserEvent) => callback(event);
+        ipcRenderer.on('desktop:browser', listener);
+        return () => { ipcRenderer.removeListener('desktop:browser', listener); };
+      },
+    },
     onOpenSettings: (callback: () => void) => {
       const listener = () => callback();
       ipcRenderer.on('desktop:open-settings', listener);
-      ipcRenderer.send('desktop:settings-ready');
-      return () => { ipcRenderer.removeListener('desktop:open-settings', listener); ipcRenderer.send('desktop:settings-closed'); };
+      ipcRenderer.send('desktop:settings-ready', viewerDocument);
+      return () => { ipcRenderer.removeListener('desktop:open-settings', listener); ipcRenderer.send('desktop:settings-closed', viewerDocument); };
     },
     onConnectionChange: (callback: (state: DesktopConnectionState) => void) => {
       const listener = (_event: Electron.IpcRendererEvent, state: DesktopConnectionState) => callback(state);
@@ -34,7 +46,7 @@ if (process.isMainFrame) {
     onQuickCapture: (callback: () => void) => {
       const listener = () => callback();
       ipcRenderer.on('desktop:quick-capture', listener);
-      ipcRenderer.send('desktop:capture-ready');
+      ipcRenderer.send('desktop:capture-ready', viewerDocument);
       return () => ipcRenderer.removeListener('desktop:quick-capture', listener);
     },
     onPrepareBackground: (callback: () => boolean) => {

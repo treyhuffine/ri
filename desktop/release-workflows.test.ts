@@ -2,11 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { REPOSITORIES } from './aur-package.mjs';
 
 // The two workflows that publish (docs/publishing.md, docs/alpha-builds.md). They hold the
 // signing keys, so what they may run and write is pinned here.
 type Step = { name?: string, uses?: string, run?: string, if?: string, with?: Record<string, string>, env?: Record<string, string> };
-type Job = { permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { 'fail-fast'?: boolean, matrix: { include?: Record<string, string>[] } } };
+type Job = { uses?: string, permissions?: Record<string, string>, environment?: string, needs?: string | string[], if?: string, 'runs-on'?: string, steps: Step[], strategy?: { 'fail-fast'?: boolean, matrix: { include?: Record<string, string>[] } } };
 type Workflow = { on: { workflow_dispatch?: { inputs: Record<string, { type: string, default: unknown }> } }, permissions: Record<string, string>, env?: Record<string, string>, jobs: Record<string, Job> };
 
 const read = (name: string) => fs.readFileSync(path.resolve(__dirname, '../.github/workflows', name), 'utf8');
@@ -18,11 +19,17 @@ const steps = (workflow: Workflow, job: string) => workflow.jobs[job].steps;
 const runs = (workflow: Workflow, job: string) => steps(workflow, job).map(step => step.run ?? '').join('\n');
 const APPLE_SECRETS = ['APPLE_CERTIFICATE', 'APPLE_CERTIFICATE_PASSWORD', 'APPLE_TEAM_ID', 'KEYCHAIN_PASSWORD', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER'];
 
-describe.each([['release.yml', RELEASE], ['alpha.yml', ALPHA]])('%s', (_name, text) => {
-  it('pins every action to a full commit, with its version beside it', () => {
+describe.each([['release.yml', RELEASE], ['alpha.yml', ALPHA]])('%s', (name, text) => {
+  it('pins external actions and uses the native qualifier from the same commit', () => {
     const uses = [...text.matchAll(/^\s*-?\s*uses:\s*(.+)$/gm)].map(match => match[1].trim());
     expect(uses.length).toBeGreaterThan(0);
-    for (const line of uses) expect(line).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+    for (const line of uses) {
+      if (line === './.github/workflows/desktop.yml') {
+        expect(name).toBe('release.yml');
+        continue;
+      }
+      expect(line).toMatch(/^[\w.-]+\/[\w.-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+    }
   });
 
   it('signs with the Apple secrets, and hands the build only the notarization setup checked', () => {
@@ -64,9 +71,27 @@ describe('release.yml', () => {
   it('lets each platform finish, and publishes only when every one passed', () => {
     // A failed platform doesn't cancel the rest, so re-running the failed jobs rebuilds only it.
     expect(release.jobs.build.strategy!['fail-fast']).toBe(false);
-    // Publishing needs the whole build matrix, with no always() or failure() to go without it.
-    expect(release.jobs.publish.needs).toBe('build');
+    // Both matrices must succeed, with no always() or failure() bypass.
+    expect(release.jobs.publish.needs).toEqual(['build', 'qualify']);
+    expect(release.jobs.qualify).toMatchObject({
+      uses: './.github/workflows/desktop.yml', needs: 'keys',
+      if: "github.event_name == 'push'", permissions: { contents: 'read' },
+    });
+    expect(release.jobs.qualify.environment).toBeUndefined();
+    expect(release.jobs.qualify).not.toHaveProperty('secrets');
+    expect(parse(read('desktop.yml')).on).toHaveProperty('workflow_call');
     expect(release.jobs.publish.if).toBeUndefined();
+  });
+
+  it('publishes every release build and excludes qualification and source-evidence artifacts', () => {
+    const download = steps(release, 'publish').find(step => step.uses?.startsWith('actions/download-artifact@'))!;
+    const pattern = download.with!.pattern;
+    expect(pattern).toBeTruthy();
+    for (const target of release.jobs.build.strategy!.matrix.include!) {
+      expect(path.matchesGlob(`ri-${target.platform}-${target.arch}`, pattern)).toBe(true);
+      expect(path.matchesGlob(`ri-qualification-${target.platform}-${target.arch}`, pattern)).toBe(false);
+      expect(path.matchesGlob(`ri-speech-source-evidence-${target.platform}-${target.arch}`, pattern)).toBe(false);
+    }
   });
 
   it('writes to the repository only from the jobs that publish, and attests only there', () => {
@@ -160,6 +185,76 @@ describe('release.yml', () => {
   });
 });
 
+describe('desktop.yml', () => {
+  const target = parse(read('desktop-target.yml')) as Workflow;
+  const desktop = parse(read('desktop.yml')) as Workflow;
+
+  it('tries each app out as soon as it is built, whatever its tests say', () => {
+    expect(desktop.jobs.build.uses).toBe('./.github/workflows/desktop-target.yml');
+    expect(desktop.jobs.build.strategy!['fail-fast']).toBe(false);
+    expect(Object.fromEntries(Object.entries(target.jobs).map(([name, job]) => [name, job.needs]))).toEqual({
+      tests: undefined, package: undefined, service: 'package', app: 'package',
+    });
+  });
+
+  it('leaves computers out only when a run by hand asks, never for a release', () => {
+    const { workflow_call, workflow_dispatch } = desktop.on as { workflow_call: unknown } & Workflow['on'];
+    expect(workflow_call).toBeNull();
+    expect(workflow_dispatch!.inputs.only).toMatchObject({ type: 'choice', default: 'all' });
+    expect((desktop.jobs.build as unknown as { with: Record<string, string> }).with.wanted).toMatch(/^\$\{\{ !inputs\.only \|\| inputs\.only == 'all' \|\| startsWith\(/);
+    for (const job of ['tests', 'package']) expect(target.jobs[job].if).toBe('inputs.wanted');
+    for (const job of ['service', 'app']) expect(target.jobs[job].if).toBeUndefined();
+  });
+
+  it('runs every packaged walkthrough once', () => {
+    const smokes = (...jobs: string[]) => jobs.flatMap(job => {
+      // Linux and Mac run the same ones, through a virtual display or not.
+      const names = steps(target, job).flatMap(step => [...new Set([...(step.run ?? '').matchAll(/([a-z-]+)-smoke\b|scripts\/smoke-([a-z-]+)/g)].map(match => match[1] ?? match[2]))]);
+      return names.map(name => `${job}: ${name}`);
+    });
+    expect(smokes('tests', 'package', 'service', 'app')).toEqual([
+      'service: search', 'service: service-lifecycle', 'service: service-lifecycle', 'service: recovery', 'service: recovery', 'service: update', 'service: phone-web-app',
+      'app: companion', 'app: version', 'app: interaction', 'app: endurance', 'app: oauth', 'app: notifications', 'app: background', 'app: native-features', 'app: capture',
+    ]);
+  });
+
+  it('skips the types in its own build only, beside the job that checks them', () => {
+    expect(steps(target, 'package').find(step => step.env?.RI_SKIP_BUILD_TYPES)!.run).toContain('pnpm desktop:package');
+    expect(runs(target, 'tests')).toContain('pnpm ts');
+    // What people install, and what pull requests wait on, is still built with them.
+    for (const name of ['release.yml', 'alpha.yml', 'checks.yml']) expect(read(name)).not.toContain('RI_SKIP_BUILD_TYPES');
+  });
+
+  it('hands the app its walkthroughs every file they open', () => {
+    // The companion and recovery walkthroughs also run the checkout's own copy of Ri.
+    expect(runs(target, 'package')).toContain('"${{ inputs.package }}" dist .next-desktop |');
+  });
+
+  it('asks for a computer again only when GitHub had none, a few times, and never for a release', () => {
+    const retry = parse(read('desktop-retry.yml')) as Workflow & { on: { workflow_run: { workflows: string[], types: string[] } }, name: string };
+    expect(retry.on).toEqual({ workflow_run: { workflows: [(desktop as unknown as { name: string }).name], types: ['completed'] } });
+    expect(retry.permissions).toEqual({ actions: 'write', checks: 'read' });
+    // A run someone cancelled ends as "cancelled", and one that lost a computer as "failure".
+    expect(retry.jobs.retry.if).toBe("github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 4");
+    expect(steps(retry, 'retry').filter(step => step.uses)).toEqual([]);
+    expect(runs(retry, 'retry')).toContain('$reason == *"not acquired by Runner"*');
+  });
+
+  it('can only read the repository, and leaves nothing publishing would pick up', () => {
+    expect(target.permissions).toEqual({ contents: 'read' });
+    expect(desktop.permissions).toEqual({ contents: 'read' });
+    expect(read('desktop-target.yml')).not.toMatch(/secrets[.:]/);
+    const published = [steps(release, 'publish'), steps(alpha, 'publish')].map(list => list.find(step => step.uses?.startsWith('actions/download-artifact@'))!.with!.pattern);
+    const names = Object.keys(target.jobs).flatMap(job => steps(target, job)).filter(step => step.uses?.startsWith('actions/upload-artifact@')).map(step => step.with!.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const { platform, arch } of desktop.jobs.build.strategy!.matrix.include!) for (const name of names) {
+      const uploaded = name.replace('${{ inputs.platform }}', platform).replace('${{ inputs.arch }}', arch);
+      expect(uploaded).not.toContain('$');
+      for (const pattern of published) expect(path.matchesGlob(uploaded, pattern)).toBe(false);
+    }
+  });
+});
+
 describe('release notes', () => {
   const folder = path.resolve(__dirname, 'release-notes');
   it('uses a version\'s own notes when it has them, and the feat and fix subjects otherwise', () => {
@@ -242,7 +337,7 @@ describe('aur.yml', () => {
   it('publishes only from main, through the aur environment that holds the key', () => {
     const publish = aur.jobs.publish;
     expect(publish.environment).toBe('aur');
-    for (const guard of ["github.event_name != 'pull_request'", "github.repository == 'dynamismlabs/ri'", "github.ref == 'refs/heads/main'", "startsWith(needs.package.outputs.result, 'publish ')"]) expect(publish.if).toContain(guard);
+    for (const guard of ["github.event_name != 'pull_request'", "(github.repository == 'treyhuffine/ri' || github.repository == 'dynamismlabs/ri')", "github.ref == 'refs/heads/main'", "startsWith(needs.package.outputs.result, 'publish ')"]) expect(publish.if).toContain(guard);
     // The key reaches only the step that pushes, in the job that never builds or runs the package.
     expect(AUR.match(/secrets\.AUR_SSH_PRIVATE_KEY/g)).toHaveLength(1);
     expect(publish.steps.find(step => step.env?.AUR_SSH_PRIVATE_KEY)!.run).toContain('git push origin HEAD:master');
@@ -259,7 +354,10 @@ describe('aur.yml', () => {
 
   it("checks each deb against its signing certificate, not the attestation's own claims", () => {
     const download = runs(aur, 'package');
-    expect(download).toContain('--signer-workflow dynamismlabs/ri/.github/workflows/release.yml --source-ref "refs/tags/v$VERSION"');
+    expect(download).toContain('--repo "$2" --signer-workflow "$2/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION"');
+    // Only Ri's own repository, where it is now or was: if neither built the deb, the step fails.
+    expect([...download.matchAll(/built_by "\$deb" (\S+)/g)].map(match => match[1])).toEqual(REPOSITORIES);
+    expect(download).toContain(REPOSITORIES.map(repo => `built_by "$deb" ${repo}`).join(' || ') + '\n');
     expect(download).not.toContain('statement.predicate');
   });
 

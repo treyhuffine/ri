@@ -21,6 +21,7 @@ import { AllDayChip, DeadlineChip } from './event-card';
 import { EventPopoverContent } from './event-popover';
 import { WorkWorth } from './work/work-worth';
 import type { WorkLayer } from './work/work-style';
+import { CalendarAvailabilityUnknown, CalendarEventsLoading } from './calendar-events-loading';
 
 export interface DeadlineMarker {
   taskId: string;
@@ -38,13 +39,14 @@ export interface WeekViewProps {
   work?: WorkLayer;
   /** Free time per day, which means nothing without a calendar connected. */
   showOpen?: boolean;
+  loading?: boolean;
 }
 
-export function WeekView({ days, workday, today, deadlinesByDate, onSelectDay, onOpenTask, work, showOpen = true }: WeekViewProps) {
+export function WeekView({ days, workday, today, deadlinesByDate, onSelectDay, onOpenTask, work, showOpen = true, loading = false }: WeekViewProps) {
   const span = Math.max(1, parseHhMm(workday.end) - parseHhMm(workday.start));
 
   return (
-    <div className="grid grid-cols-7 gap-2 h-full min-h-0 overflow-y-auto">
+    <div className="grid grid-cols-7 gap-2 h-full min-h-0 overflow-y-auto" aria-busy={loading}>
       {days.map((day) => {
         const isToday = day.date === today;
         const busyPct = Math.min(100, (day.busyMinutes / span) * 100);
@@ -73,7 +75,8 @@ export function WeekView({ days, workday, today, deadlinesByDate, onSelectDay, o
               >
                 {formatDayLabel(day.date)}
               </span>
-              {showOpen && (
+              {!loading && showOpen && !day.complete && <CalendarAvailabilityUnknown />}
+              {!loading && showOpen && day.complete && (
                 <>
                   <span className="relative h-1.5 rounded-full bg-muted/50 overflow-hidden">
                     <span
@@ -98,6 +101,8 @@ export function WeekView({ days, workday, today, deadlinesByDate, onSelectDay, o
             {deadlines.map((d) => (
               <DeadlineChip key={d.taskId} title={d.title} onOpen={() => onOpenTask(d.taskId)} />
             ))}
+
+            {loading && <CalendarEventsLoading />}
 
             {/* Timed events, compact agenda rows */}
             {rows.map(({ event, startMinute }) => (

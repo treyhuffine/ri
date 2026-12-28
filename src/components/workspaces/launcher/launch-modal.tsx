@@ -14,6 +14,7 @@ import { useExecutionRuntimeScope } from '@/components/home/execution-runtime-co
 import { LaunchAudience } from './launch-audience';
 import { useDefaultSelection } from '@/hooks/use-default-selection';
 import { useTouchFirst } from '@/hooks/use-touch-first';
+import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useVisualViewportBottom } from '@/hooks/use-visual-viewport-bottom';
 
 import { ComposerMentionRows } from '@/components/chat-ui/add-menu/composer-mention-rows';
@@ -25,7 +26,7 @@ import {
 	type ChatInputEditorHandle,
 } from '@/components/chat/editor/chat-input-editor';
 import { useWorkNavigation } from '@/contexts/work-context';
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel, EffortLevel } from '@/db/types';
 import { useRunsOnSeveralDevices } from '@/hooks/use-devices';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import { useLaunchSlashCommands } from '@/hooks/use-slash-commands';
@@ -60,6 +61,7 @@ import {
 import { startExecution } from '@/lib/executions/start-execution';
 import { readProviderSpeed, writeProviderSpeed } from '@/lib/executions/provider-speed';
 import { serviceTierForModel } from '@/lib/harness/service-tiers';
+import { ultracodeForModel } from '@/lib/harness/ultracode';
 import {
 	defaultModelFor,
 	explicitEffortForModel,
@@ -83,10 +85,11 @@ import {
 	X,
 } from 'lucide-react';
 import { VisuallyHidden } from 'radix-ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
 import { LaunchBrowse } from './launch-browse';
+import { LauncherPicker } from './launcher-picker';
 import {
 	BaseControl,
 	LiveFreshnessControl,
@@ -167,11 +170,10 @@ function LaunchModalInner({
   const storageScope = useHomeStorageScope();
   const defaultSelection = useDefaultSelection();
 
-  // On a phone or tablet (by the input device, not the width) the launcher
-  // takes touch rules, the same ones every chat composer follows there: Enter
-  // adds a line and Start sends, no keys are hinted at, and the panel stays
-  // above the on-screen keyboard so Start is always in reach.
+  // Width chooses the layout. Input capabilities choose Enter behavior,
+  // keyboard hints and whether opening a picker focuses its search field.
   const touch = useTouchFirst();
+  const drawer = useViewportTier() === 'phone';
   const visibleBottom = useVisualViewportBottom();
 
   // Where it runs (P3.1): the agent's default, unless picked for this one
@@ -220,7 +222,14 @@ function LaunchModalInner({
   // "Start with agent" seeds a task context chip (folded into the prompt) and
   // records ownership of the task via seed.taskId on launch.
   const [chips, setChips] = useState<LaunchChip[]>(() =>
-    seed?.taskId
+    seed?.pullRequest ? [{
+      id: 'context:pr:' + seed.pullRequest.url,
+      chipKind: 'context',
+      sourceKind: 'pr',
+      label: `${seed.pullRequest.repo} #${seed.pullRequest.number}`,
+      context: { heading: 'Pull request', body: seed.pullRequest.url },
+      prNumber: seed.workspaceId ? seed.pullRequest.number : null,
+    }] : seed?.taskId
       ? [
           {
             id: `context:task:${seed.taskId}`,
@@ -236,6 +245,7 @@ function LaunchModalInner({
   const [launching, setLaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const editorRef = useRef<ChatInputEditorHandle>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
 
   // ─── Sticky per-workspace settings ──────────────────────────
   // Read lazily off the workspace so switching the workspace chip swaps in
@@ -244,7 +254,7 @@ function LaunchModalInner({
   // such branch is exactly the bug global prefs would cause.
   const [mode, setMode] = useState<LaunchMode>('worktree');
   const [harnessPick, setHarnessPick] = useState<LaunchHarnessSelection | null>(null);
-  const [efforts, setEfforts] = useState<Record<string, EffortLevel>>({});
+  const [efforts, setEfforts] = useState<Record<string, DefaultEffortLevel>>({});
   const prefsWorkspaceRef = useRef<string | null>(null);
 
   const fallbackProvider: ProviderId = defaultSelection?.harness ?? userState?.defaultHarness ?? DEFAULT_HARNESS;
@@ -296,17 +306,20 @@ function LaunchModalInner({
     [models, selection.model],
   );
   const modelLabel = selectedModelOption?.label ?? selection.model;
-  const serviceTier = serviceTierForModel(selectedModelOption, harnessPick?.serviceTier
+  const serviceTier = serviceTierForModel(selection.harness, selectedModelOption, harnessPick?.serviceTier
     ?? (selection.harness === userState?.defaultHarness && selection.model === userState.defaultModel ? userState.defaultServiceTier : null));
-  // Fall back to what the model itself would pick, so the control reads as the
-  // effort that will actually be used rather than an empty placeholder.
+  // Like speed, the default's applies only while the model is still the default.
+  const modelDefault = selection.harness === defaultSelection?.harness && selection.model === defaultSelection.model ? defaultSelection : null;
+  const ultracode = ultracodeForModel(selection.harness, selectedModelOption, harnessPick?.ultracode ?? modelDefault?.ultracode);
+  // The effort last used here, then the default's, then what the model itself
+  // would pick, so the control reads as the effort that will actually be used.
   const effort: EffortLevel | null =
     harnessPick?.effort
     ?? (selectedModelOption
       ? explicitEffortForModel(
           selection.harness,
           selectedModelOption,
-          efforts[selection.harness] ?? null,
+          efforts[selection.harness] ?? modelDefault?.effort ?? null,
         )
       : null);
 
@@ -460,11 +473,12 @@ function LaunchModalInner({
         variant: prev?.variant ?? null,
         effort: next,
         serviceTier: prev?.serviceTier ?? serviceTier,
+        ultracode: prev?.ultracode ?? ultracode,
       }));
       writeProviderEffort(harness, next, storageScope);
       setEfforts(readProviderEfforts(storageScope));
     },
-    [harnessPick?.harness, fallbackProvider, fallbackModel, serviceTier, storageScope],
+    [harnessPick?.harness, fallbackProvider, fallbackModel, serviceTier, ultracode, storageScope],
   );
 
   /**
@@ -479,7 +493,7 @@ function LaunchModalInner({
    * makes `draftStorageAction` return 'remove', and removes are immediate
    * rather than debounced, so it lands before `closeLauncher` unmounts us.
    *
-   * Deliberately conditional. An "Open only" launch never sends the text, and
+   * Deliberately conditional. An "Open" launch never sends the text, and
    * silently deleting words the user typed but didn't send would be the worse
    * bug of the two. That draft is still theirs, still keyed to this workspace,
    * and still waiting the next time they open the launcher here.
@@ -560,7 +574,7 @@ function LaunchModalInner({
         const live = mode === 'live';
         const launchBase = resolveBase(chips, mode);
         // Normally the server names an execution from its first message. An
-        // "Open only" launch never sends one, so without help it lands in the
+        // "Open" launch never sends one, so without help it lands in the
         // rail as "Untitled" forever — and the branch inherits the same
         // namelessness (`<slug>/session-019fab0b`). Fall back to whatever
         // context was attached, which is the thing the user actually picked.
@@ -580,6 +594,7 @@ function LaunchModalInner({
           modelVariant: harnessPick?.variant ?? null,
           effort,
           serviceTier,
+          ultracode,
           message: send ? { content, attachments: output.attachments } : null,
           taskId: seed?.taskId ?? null,
           deviceId: runOnTarget,
@@ -651,18 +666,12 @@ function LaunchModalInner({
     <DialogPrimitive.Root open onOpenChange={(o) => !o && closeLauncher()}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay data-slot="dialog-overlay" className="fixed inset-0 z-50 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-        {/* Anchored near the top rather than vertically centered. The panel
-            grows downward as browse opens and chips accumulate, so centering
-            made it drift upward as it filled — and pushed the footer's popovers
-            (which open upward) off the top of the screen.
-
-            Centered with `inset-x-0 mx-auto`, NOT `left-1/2 -translate-x-1/2`,
-            and deliberately carrying no animation of its own. A transform here
-            (including an animated one) would become the containing block for
-            the launcher's `position: fixed` popovers, which re-clips them
-            inside the panel's `overflow-hidden`. See `launcher-popover.tsx`. */}
+        {/* Desktop grows down from the top. Narrow windows use nearly the whole screen
+            and meets the keyboard. Neither uses a transform, so the in-tree
+            fixed popovers can escape overflow clipping. */}
         <DialogPrimitive.Content placement="custom" padding="none" data-slot="dialog-content"
-          className="fixed inset-x-0 top-[8vh] z-50 mx-auto w-full max-w-2xl overflow-hidden"
+          className="ri-launch-dialog fixed inset-x-0 top-[8vh] z-50 mx-auto w-full max-w-2xl overflow-hidden max-md:max-w-none"
+          style={{ '--launcher-viewport-bottom': visibleBottom ? `${visibleBottom}px` : undefined } as CSSProperties}
           onOpenAutoFocus={(e) => {
             // Land in the prompt, not on the first focusable (the workspace
             // chip). This is the whole express lane: open, type, Enter.
@@ -698,16 +707,14 @@ function LaunchModalInner({
           </VisuallyHidden.Root>
 
           <ChatDropZone
-            className="ri-launch-frame flex max-h-[84vh] animate-in flex-col overflow-hidden fade-in-0 duration-150"
-            // The panel sits 8vh down. Its bottom stops 0.75rem above the
-            // keyboard's top edge, so the footer never slides under it.
-            style={touch && visibleBottom ? { maxHeight: `min(84vh, calc(${visibleBottom}px - 8vh - 0.75rem))` } : undefined}
+            className="ri-launch-frame flex flex-col overflow-hidden max-md:h-full max-md:min-h-0"
             disabled={launching}
             onFiles={(files) => {
               for (const file of files) attachFile(file);
               editorRef.current?.focus({ end: true });
             }}
           >
+            <div aria-hidden="true" className="mx-auto mb-1 mt-2 h-1 w-8 shrink-0 rounded-full bg-muted-foreground/30 md:hidden" />
             <LaunchAudience />
             {/* Header — WHERE the work happens. Workspace, isolation mode and
                 fork point are one thought ("this repo, isolated, off main"),
@@ -721,9 +728,15 @@ function LaunchModalInner({
                   open={agentPickerOpen}
                   onOpenChange={setAgentPickerOpen}
                   onChange={(id) => {
+                    // The URL remains useful across agents, the number only belongs to the matching repo.
+                    if (seed?.pullRequest) {
+                      const pr = seed.pullRequest;
+                      setChips(prev => prev.map(c => c.id === 'context:pr:' + pr.url ?
+                        { ...c, prNumber: seed.workspaceId === id ? pr.number : null } : c));
+                    }
                     setWorkspaceId(id);
                     setError(null);
-                    editorRef.current?.focus({ end: true });
+                    if (!touch) editorRef.current?.focus({ end: true });
                   }}
                 />
                 {!continuation && severalDevices && runOn && workspaceId && (
@@ -778,10 +791,11 @@ function LaunchModalInner({
                   picked before a chat exists. */}
               <div
                 onKeyDownCapture={handleEditorKeyDownCapture}
-                className="rounded-lg border border-border bg-background px-3 py-2.5 focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/30"
+                className="rounded-lg border border-border bg-background px-3 py-2.5 focus-within:border-primary/40 focus-within:ring-1 focus-within:ring-primary/30 max-md:flex max-md:min-h-24 max-md:flex-1 max-md:flex-col"
               >
                 <ChatInputEditor
                   ref={editorRef}
+                  className="max-md:flex max-md:min-h-0 max-md:flex-col max-md:[&_.tiptap]:flex-1 max-md:[&_.tiptap]:max-h-none"
                   placeholder="What are we working on?"
                   disabled={launching}
                   slashCommands={runsHere && personalControls ? slashCommands.data?.commands : undefined}
@@ -795,13 +809,46 @@ function LaunchModalInner({
                   // Opened with no agent, the draft is the launcher's own and
                   // stays put while an agent is picked. Keyed to the agent, a
                   // pick would swap in that agent's draft over what you typed.
-                  draftKey={pickAgent ? 'launcher:new' : workspaceId ? `launcher:${workspaceId}` : undefined}
+                  draftKey={seed?.pullRequest ? 'launcher:pr:' + seed.pullRequest.url : pickAgent ? 'launcher:new' : workspaceId ? `launcher:${workspaceId}` : undefined}
                   onContentChange={setHasContent}
                   onPendingUploadsChange={setPendingUploads}
                   onSubmit={() => void launch()}
                   onBackspaceOnEmpty={() => setChips((prev) => prev.slice(0, -1))}
                   onUploadError={(err: Error) => setError(apiErrorText(err))}
                 />
+                {drawer && (
+                  <div className="mt-2 flex shrink-0 items-center justify-between gap-2" data-launcher-context-controls="">
+                    <ComposerAddMenu
+                      editor={editorRef}
+                      mentions={<ComposerMentionRows editor={editorRef} agents={mentionAgents.length > 0} />}
+                      skills={runsHere && personalControls && (slashCommands.data?.commands.length ?? 0) > 0}
+                      onPick={attachFile}
+                      disabled={launching}
+                      variant="secondary"
+                    />
+                    <LauncherPicker
+                      open={browseOpen}
+                      onOpenChange={(next) => next ? openBrowse() : setBrowseOpen(false)}
+                      title="Browse"
+                      trigger={
+                        <Button type="button" variant="secondary" size="touch" disabled={launching}>
+                          <Search size={14} />
+                          Browse
+                        </Button>
+                      }
+                    >
+                      <LaunchBrowse
+                        workspaceId={workspaceId}
+                        workspaceCwd={workspace?.cwd ?? null}
+                        isGit={isGit}
+                        touch={touch}
+                        inDrawer
+                        onPick={handlePick}
+                        onClose={() => setBrowseOpen(false)}
+                      />
+                    </LauncherPicker>
+                  </div>
+                )}
               </div>
 
               {visibleChips.length > 0 && (
@@ -816,7 +863,7 @@ function LaunchModalInner({
                 </div>
               )}
 
-              {browseOpen ? (
+              {!drawer && (browseOpen ? (
                 <LaunchBrowse
                   workspaceId={workspaceId}
                   workspaceCwd={workspace?.cwd ?? null}
@@ -865,7 +912,7 @@ function LaunchModalInner({
                     );
                   })}
                 </div>
-              )}
+              ))}
 
               {isGit && mode === 'live' && !continuation && <LiveModeNotice />}
 
@@ -884,15 +931,15 @@ function LaunchModalInner({
             </div>
 
             {/* Footer — controls + Start */}
-            <div className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-muted/25 px-3 py-2">
-              <ComposerAddMenu
+            <div ref={footerRef} data-launcher-footer="" className="flex flex-shrink-0 flex-wrap items-center gap-1.5 border-t border-border bg-muted/25 px-3 py-2 max-md:flex-nowrap max-md:pb-[max(0.5rem,var(--launcher-safe-bottom))]">
+              {!drawer && <ComposerAddMenu
                 editor={editorRef}
                 mentions={<ComposerMentionRows editor={editorRef} agents={mentionAgents.length > 0} />}
                 skills={runsHere && personalControls && (slashCommands.data?.commands.length ?? 0) > 0}
                 onPick={attachFile}
                 disabled={launching}
                 className="-ml-1"
-              />
+              />}
               {continuation ? (
                 <StatusBadge tone="info" className="inline-flex items-center gap-1.5">
                   <MessageSquare size={11} className="text-primary/70" />
@@ -901,21 +948,25 @@ function LaunchModalInner({
               ) : (
                 <>
                   <ModelControl
+                    rowRef={footerRef}
                     size={touch ? "touch" : "compact"}
+                    className="max-md:min-w-0 max-md:shrink max-md:gap-1.5 max-md:px-3"
                     selection={selection}
                     label={modelLabel}
                     variant={harnessPick?.variant ?? null}
                     effort={effort}
                     serviceTier={serviceTier}
+                    ultracode={ultracode}
                     onEffortChange={handleEffortChange}
                     rememberedEfforts={efforts}
+                    offerPersistent
                     onChange={handleHarnessChange}
                     disabled={launching}
                   />
                 </>
               )}
 
-              <div className="ml-auto flex items-center gap-1.5">
+              <div className="ml-auto flex shrink-0 items-center gap-1.5">
                 {/* Create the session and go there WITHOUT sending anything —
                     for when you want the checkout, file tree and terminal in
                     front of you before you've decided what to ask. Enabled
@@ -928,7 +979,7 @@ function LaunchModalInner({
                     variant="secondary"
                     size={touch ? 'touch' : 'md'}
                   >
-                    Open only
+                    Open
                   </Button>
                 </Tip>
                 <Button

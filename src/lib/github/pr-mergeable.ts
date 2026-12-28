@@ -67,7 +67,7 @@ const UNKNOWN_STATUS: PrStatus = {
   outOfDate: false,
 };
 
-function classifyRollupItem(c: RawRollupItem): 'passed' | 'failed' | 'pending' {
+export function classifyRollupItem(c: RawRollupItem): 'passed' | 'failed' | 'pending' {
   // StatusContext: a single `state` enum. `EXPECTED` means a required status
   // is expected but not yet reported — that's pending, not a pass (GitHub
   // documents it separately from SUCCESS), so a missing required check can't
@@ -114,7 +114,7 @@ function summarizeChecks(items: RawRollupItem[] | undefined): PrChecks | null {
   return { state, total, passed, failed, pending };
 }
 
-function mapReviewDecision(raw: string | undefined): PrReviewDecision | null {
+export function mapReviewDecision(raw: string | undefined): PrReviewDecision | null {
   switch ((raw ?? '').toUpperCase()) {
     case 'APPROVED':
       return 'approved';

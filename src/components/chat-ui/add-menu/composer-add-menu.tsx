@@ -44,7 +44,7 @@ export function AddMenuRow({ icon: Icon, typed, children, ...props }: ComponentP
   );
 }
 
-export function ComposerAddMenu({ editor, onPick, disabled, skills, mentions, afterCloseRef, className, children }: {
+export function ComposerAddMenu({ editor, onPick, disabled, skills, mentions, afterCloseRef, className, variant = 'ghost', children }: {
   editor: RefObject<ChatInputEditorHandle | null>;
   /** Each picked file, one at a time. */
   onPick: (file: File) => void;
@@ -59,6 +59,7 @@ export function ComposerAddMenu({ editor, onPick, disabled, skills, mentions, af
    */
   afterCloseRef?: MutableRefObject<(() => void) | null>;
   className?: string;
+  variant?: ComponentProps<typeof IconButton>['variant'];
   children?: ReactNode;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
@@ -75,7 +76,7 @@ export function ComposerAddMenu({ editor, onPick, disabled, skills, mentions, af
               disabled={disabled}
               label="Add to this chat"
               tooltip="Add files and more"
-              variant="ghost"
+              variant={variant}
               size={touchFirst ? "touch" : "sm"}
               className={cn("flex items-center justify-center", className)}
             >

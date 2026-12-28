@@ -1,6 +1,7 @@
 'use client';
 import type { StartedFields } from '@/lib/sessions/started-by';
-import { StartedFromLink } from '@/components/workspaces/started-mark';
+import { useLiveBackgroundTasks } from '@/hooks/use-live-background-tasks';
+import { StartedFromLink, StartedFromMenuItem } from '@/components/workspaces/started-mark';
 import { PopoverPrimitive } from '@/components/system/popover';
 import { Switch } from '@/components/ui/switch';
 import { ChoiceRow } from '@/components/system/choice-row';
@@ -39,9 +40,10 @@ import { Archive, ArrowUpRight, Check, ChevronLeft, Copy, Eye, EyeOff, FolderOpe
 
 import { useCallback, useState } from 'react';
 import { toast } from 'sonner';
-import { PrSuggestion } from './pr-suggestion';
+import { PrSuggestionRows } from './pr-suggestion';
 import { usePrSuggestions } from '@/hooks/use-pr-suggestions';
 import { ExecutionActionBar } from './action-bar/execution-action-bar';
+import { PullWatchChip } from './action-bar/pull-watch-chip';
 import { ChatStatusText, useChatStatus } from './chat-status';
 import { ChatTitleInput, useChatRename } from './chat-title-rename';
 import { ExecutionTaskChips } from './execution-task-chips';
@@ -50,8 +52,8 @@ import { ResyncMenuItem } from './resync-menu-item';
 import { LocationMenu, MoveActions } from './transfer/location-menu';
 import { Tip } from '@/components/ui/tip';
 import { CoordinationSettings } from '@/components/chat-ui/coordination/controls';
-import { ExecutionResultsShortcut } from '@/components/results/execution-results-shortcut';
 import { MobileChatSwitcher } from './mobile-chat-switcher';
+import { AgentIcon } from '@/components/agents/agent-icon';
 import { WorkbenchToggles } from './workbench/workbench-toggles';
 
 interface ExecutionHeaderProps {
@@ -82,11 +84,20 @@ interface ExecutionHeaderProps {
 }
 
 /**
- * The execution's header. Desktop: the agent and title, the selected chat's
- * status in words, the menu, then the labeled Terminal and Tools toggles
- * and, at the far right, the git chip (colored by state, with the one next
- * step). The header reads, the chip acts, and the toggles only change what
- * you're looking at.
+ * The execution's header. It holds which chat this is, the Terminal and
+ * Tools toggles, and where its code stands. Anything else has a home
+ * elsewhere: a tool in the Tools list, a setting or suggestion in the ⋯
+ * menu, when it finished under its last message.
+ *
+ * Desktop, left to right: the agent and title with the ⋯ menu right after
+ * it, the status while something is happening, the labeled Terminal and
+ * Tools toggles, and at the far right the code: Live, the device, the PR and
+ * the git chip (colored by state, with the one next step).
+ *
+ * When it's tight, parts give way in this order and nothing overlaps: the
+ * shortcut badges, the review badge and "behind" note, the agent's name,
+ * the toggle labels, then Live's word. The status folds and the title shortens in
+ * between, and the menu and the git chip never do.
  *
  * Phone: back, the title with the status under it, a Tools button that
  * opens the tools sheet, and the menu. The git chip gets its own row below.
@@ -107,7 +118,6 @@ export function ExecutionHeader({
   const isPhone = tier === 'phone';
   const { openAgent } = useWorkNavigation();
   const prSuggestions = usePrSuggestions(session, !!workspace?.isGit);
-  const prSuggestion = <PrSuggestion prs={prSuggestions.prs} onLink={prSuggestions.link} onDismiss={prSuggestions.dismiss} pending={prSuggestions.pending} error={prSuggestions.error} />;
   const { archive } = useArchiveExecution();
   const markRead = useMarkSessionRead();
   const markUnread = useMarkSessionUnread();
@@ -127,9 +137,17 @@ export function ExecutionHeader({
   // The chip opens the moves this screen can make (P4.2).
   const locationChip = where ? <LocationMenu session={session} workspace={workspace} name={where} /> : null;
 
-  // The selected chat's status in words.
-  const chatStatus = useChatStatus({ session, workspace, isRunning, hasBackgroundTasks });
-  const statusEl = <ChatStatusText status={chatStatus} className={isPhone ? 'flex-shrink-0 text-[11px]' : undefined} />;
+  // The chat's status in words, while there's something to say. When it
+  // finished is under its last message. The bar is the whole chat's, beside
+  // its title, so where the tab strip shows it says only what's true for every
+  // tab (setting up, its computer away). Working, waiting on you and
+  // background tasks belong to one tab, and that tab says them
+  // (execution-chat-tabs.tsx). A phone has no tab strip and keeps them here.
+  const tabsShow = !isPhone && !!session.executionId;
+  const { subagents: runningSubagents } = useLiveBackgroundTasks(session.id);
+  const chatStatus = useChatStatus({ session, workspace, isRunning, hasBackgroundTasks, waitingOnSubagents: runningSubagents.length });
+  const statusEl = chatStatus.quiet || (tabsShow && chatStatus.tabOnly) ? null
+    : <ChatStatusText status={chatStatus} fold={tier === 'desktop'} className={isPhone ? 'text-[11px]' : undefined} />;
 
   const handleArchive = () => {
     void archive({
@@ -220,13 +238,13 @@ export function ExecutionHeader({
   const providerResumeCommand = session.externalSessionId
     ? resumeCommandForHarness(session.harness, session.externalSessionId)
     : null;
-  // The git box also mounts for a linked PR alone (no worktree, archived,
+  // The git chip also mounts for a linked PR alone (no worktree, archived,
   // non-git), where it shows just the PR link.
   const showGit =
     (!!workspace?.isGit && (!!preparedFolder(session) || !!session.setupError)) || session.prNumber != null;
 
   // One menu for passive details and meta actions, shared by both layouts.
-  const menu = (align: 'start' | 'end', triggerClass: string, iconSize: number) => (
+  const menu = (align: 'start' | 'end', iconSize: number) => (
     <PopoverPrimitive.Root>
       <PopoverPrimitive.Trigger asChild>
 
@@ -250,6 +268,8 @@ export function ExecutionHeader({
           className="z-50 max-h-[min(80vh,640px)] w-[min(22rem,calc(100vw-1.5rem))] overflow-y-auto pointer-events-auto outline-none"
         >
           <div className="p-1">
+            {readStateMenuItem}
+            {pinMenuItem}
             <MenuAction density="compact"
               type="button"
               onClick={rename.begin}
@@ -258,13 +278,13 @@ export function ExecutionHeader({
               <Pencil12 />
               Rename
             </MenuAction>
-            {pinMenuItem}
-            {readStateMenuItem}
             <DensityMenuItem />
             {/* Up with the actions, not below the details block, where the
                 menu's height cap used to push it out of sight. */}
             {archiveMenuItem}
           </div>
+
+          {session.startedBy && <div className="border-t border-border p-1"><PopoverPrimitive.Close asChild><StartedFromMenuItem startedBy={session.startedBy} /></PopoverPrimitive.Close></div>}
 
           <details className="border-t border-border p-3 text-xs"><summary className="cursor-pointer font-medium">Chat collaboration</summary><div className="pt-3"><CoordinationSettings sessionId={session.id} /></div></details>
 
@@ -277,7 +297,13 @@ export function ExecutionHeader({
           {!locationChip && <MoveActionsSection session={session} workspace={workspace} />}
 
           <div className="h-px bg-border" />
-          <div className="p-2">
+          <div className="space-y-2 p-2">
+            {prSuggestions.prs.length > 0 && (
+              <div className="px-1">
+                <div className="pb-1 text-[11px] leading-[1.4] font-medium text-muted-foreground/70">Mentioned in this chat</div>
+                <PrSuggestionRows prs={prSuggestions.prs} onLink={prSuggestions.link} onDismiss={prSuggestions.dismiss} pending={prSuggestions.pending} error={prSuggestions.error} />
+              </div>
+            )}
             <LinkPrSection session={session} />
           </div>
 
@@ -355,14 +381,14 @@ export function ExecutionHeader({
                 sessionId={session.id}
                 executionId={session.executionId}
                 title={displayLabel}
-                agentName={workspace?.name}
-                meta={<>
-                  {session.startedBy && <StartedFromLink startedBy={session.startedBy} compact />}
+                // Gives way to a status: the line has room for one, and the icon says which agent.
+                agentName={statusEl ? null : workspace?.name}
+                meta={(statusEl || liveBadge || locationChip) && <>
                   {statusEl}
                   {liveBadge}
                   {locationChip}
                 </>}
-                emoji={workspace?.emoji}
+                agentIcon={workspace && <AgentIcon workspace={workspace} size="sm" />}
                 onNewChat={onNewChat}
                 newChatPending={newChatPending}
                 renameInput={labelElement}
@@ -371,7 +397,8 @@ export function ExecutionHeader({
           ) : (
             <>
               <div className="flex items-center gap-1.5 min-w-0">
-                {workspace?.emoji && <span className="text-base flex-shrink-0">{workspace.emoji}</span>}
+                {workspace && <AgentIcon workspace={workspace} size="sm" />}
+                {session.startedBy && <StartedFromLink startedBy={session.startedBy} className="-mx-1" />}
                 {labelElement ?? (
                   <Tip label="Rename">
                     <InlineAction purpose="heading"
@@ -385,8 +412,7 @@ export function ExecutionHeader({
                   </Tip>
                 )}
               </div>
-              <div className="flex items-center gap-1.5 min-w-0 pl-0.5">
-                {session.startedBy && <StartedFromLink startedBy={session.startedBy} compact />}
+              <div className="flex items-center gap-1.5 min-w-0 overflow-hidden pl-0.5 empty:hidden">
                 {statusEl}
                 {liveBadge}
                 {locationChip}
@@ -395,7 +421,6 @@ export function ExecutionHeader({
           )}
         </div>
 
-        {!isPhone && session.executionId && <ExecutionResultsShortcut size="touch" executionId={session.executionId} />}
         {onOpenTools && (
           <Button
             type="button"
@@ -408,11 +433,11 @@ export function ExecutionHeader({
             {toolsBadgeClass && <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', toolsBadgeClass)} />}
           </Button>
         )}
-        {menu('end', 'p-2 rounded-md text-muted-foreground active:bg-muted/40', 16)}
+        {menu('end', 16)}
       </div>
 
       {/* ─── Desktop header (lg+) ────────────────────────────── */}
-      <div className="hidden lg:flex items-center gap-2 px-3 h-11 min-w-0">
+      <div data-slot="chat-bar" className="hidden lg:flex items-center gap-2 px-3 h-11 min-w-0">
         <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground/80 min-w-0">
           {/* Breadcrumb: the agent opens its view, the way back up from
               the workbench to the oversight surface. */}
@@ -421,64 +446,63 @@ export function ExecutionHeader({
               <Button
                 type="button"
                 onClick={() => openAgent(workspace.id)}
+                // The name folds away in a narrow pane, leaving the icon.
+                aria-label={workspace.name}
                 variant="secondary"
                 size="sm"
                 className="flex items-center gap-1.5 min-w-0 flex-shrink-0 -mx-0.5"
               >
-                {workspace.emoji && <span className="flex-shrink-0">{workspace.emoji}</span>}
-                <span className="font-medium truncate max-w-[14rem] @max-[1120px]/exec:hidden">{workspace.name}</span>
+                <AgentIcon workspace={workspace} size="xs" />
+                <span className="font-medium truncate max-w-[14rem] @max-[1000px]/exec:hidden">{workspace.name}</span>
               </Button>
             </Tip>
           ) : (
             <span className="font-medium truncate">Agent</span>
           )}
-          <span className="text-muted-foreground/40 flex-shrink-0" aria-hidden>›</span>
+          <span className="text-muted-foreground/40 flex-shrink-0 @max-[760px]/exec:hidden" aria-hidden>›</span>
+          {/* A chat another chat started, and the way back to it (docs/started-chats.md). */}
+          {session.startedBy && <StartedFromLink startedBy={session.startedBy} className="-mx-1 @max-[760px]/exec:hidden" />}
           {labelElement ?? (
             <Tip label="Rename">
               <InlineAction purpose="label"
                 type="button"
                 onClick={rename.begin}
-                className={cn("truncate text-left min-w-0", "cursor-text", displayLabel ? "" : "italic")}
+                className={cn("truncate text-left min-w-14", "cursor-text", displayLabel ? "" : "italic")}
               >
                 {displayLabel ?? 'Untitled'}
               </InlineAction>
             </Tip>
           )}
+          {/* Right after the title, so it's the chat's own menu and nothing can cover it. */}
+          {menu('start', 14)}
         </div>
-        {/* A chat another chat started, and the way back to it (docs/started-chats.md). */}
-        {session.startedBy && <StartedFromLink startedBy={session.startedBy} />}
 
-        {statusEl}
-        {liveBadge}
-        {locationChip}
-        {menu('start', 'p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors flex-shrink-0', 14)}
+        {/* Folds to its dot before the title gives anything up. */}
+        {statusEl && <div className="flex min-w-2 shrink-[100] items-center">{statusEl}</div>}
 
         <span className="flex-1" />
-
-        {session.executionId && <ExecutionResultsShortcut executionId={session.executionId} />}
 
         {workbench && (
           <WorkbenchToggles
             terminal={{ open: workbench.terminalOpen, onToggle: workbench.onToggleTerminal }}
             tools={{ open: workbench.panelOpen, onToggle: workbench.onTogglePanel, showLabel: workbench.panelLabel }}
-            fold={{ label: '@max-[1040px]/exec:hidden', kbd: '@max-[1200px]/exec:hidden' }}
+            fold={{ label: '@max-[860px]/exec:hidden', kbd: '@max-[1200px]/exec:hidden' }}
           />
         )}
 
-        {prSuggestion}
-
-        {showGit && workspace && (
-          // The chip renders nothing in some states (a clean worktree with
-          // no branch commits yet). `has-[>div:empty]` drops the divider too.
-          <div className="flex flex-shrink-0 items-center gap-2 has-[>div:empty]:hidden">
-            <span aria-hidden className="mx-1 h-5 w-px flex-shrink-0 bg-border" />
-            <div className="flex-shrink-0">
-              <ExecutionActionBar session={session} workspace={workspace} fit />
-            </div>
-          </div>
-        )}
+        {/* Where the code stands: Live and the device beside the PR and the
+            git chip they qualify. Hidden with its divider when there's none,
+            since the chip renders nothing in some states (a clean worktree
+            with no branch commits yet). */}
+        <div
+          data-slot="chat-code"
+          className="flex flex-shrink-0 items-center gap-2 empty:hidden before:mx-1 before:h-5 before:w-px before:flex-shrink-0 before:bg-border before:content-['']"
+        >
+          {liveBadge}
+          {locationChip}
+          {workspace && (showGit ? <ExecutionActionBar session={session} workspace={workspace} fit /> : <PullWatchChip sessionId={session.id} />)}
+        </div>
       </div>
-      <div className="hidden md:flex lg:hidden justify-end px-3 empty:hidden">{prSuggestion}</div>
       {/* What this workstream is working — one task or several. On phones this lives on the status pill shelf. */}
       {session.executionId && <div className="hidden md:block empty:hidden"><ExecutionTaskChips executionId={session.executionId} /></div>}
     </div>
@@ -525,8 +549,8 @@ function LiveBadge({ branch }: { branch: string | null }) {
         <StatusBadge tone={"warning"}
           className={cn("inline-flex flex-shrink-0 items-center gap-1", "cursor-default")}
         >
-          <Zap size={9} />
-          Live
+          <Zap size={9} aria-hidden />
+          <span className="@max-[760px]/exec:sr-only">Live</span>
         </StatusBadge>
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={4}>

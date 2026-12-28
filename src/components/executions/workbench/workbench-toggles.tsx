@@ -10,8 +10,8 @@ import { Tip } from '@/components/ui/tip';
  * The header's labeled layout toggles, **Terminal** then **Tools**, shared
  * by the execution view and the agent view so both pages have the same
  * buttons in the same order with the same hotkeys. Either can be left out
- * where it doesn't apply (no terminal on a phone or tablet, a Chat / Tools
- * switch instead of the Tools toggle in one-pane mode).
+ * where it doesn't apply (no terminal on a phone or tablet, tabs instead of
+ * the Tools toggle in one-pane mode).
  *
  * The words are on purpose: the two panel glyphs are nearly identical, and
  * a redundant label costs less than a wrong click. Shortcut badges fold away

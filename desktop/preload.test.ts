@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({ expose: vi.fn(), on: vi.fn(), remove: vi.fn(), send: vi.fn(), invoke: vi.fn(), sendSync: vi.fn(() => 'local') }));
+const mocks = vi.hoisted(() => ({ expose: vi.fn(), on: vi.fn(), remove: vi.fn(), send: vi.fn(), invoke: vi.fn(), sendSync: vi.fn(() => ({ mode: 'local', document: 'fixture-document' })) }));
 vi.mock('electron', () => ({ contextBridge: { exposeInMainWorld: mocks.expose }, ipcRenderer: { on: mocks.on, removeListener: mocks.remove, send: mocks.send, invoke: mocks.invoke, sendSync: mocks.sendSync } }));
 afterEach(() => vi.unstubAllGlobals());
 
@@ -42,6 +42,7 @@ it('capture registers its listener before announcing readiness and never exposes
   const index = mocks.on.mock.calls.findIndex(call => call[0] === 'desktop:quick-capture');
   const listener = mocks.on.mock.calls[index][1];
   const ready = mocks.send.mock.calls.findIndex(call => call[0] === 'desktop:capture-ready');
+  expect(mocks.send).toHaveBeenCalledWith('desktop:capture-ready', 'fixture-document');
   expect(mocks.on.mock.invocationCallOrder[index]).toBeLessThan(mocks.send.mock.invocationCallOrder[ready]);
   listener({ sender: { invoke: vi.fn() } }, 'untrusted payload');
   expect(callback).toHaveBeenCalledExactlyOnceWith();
@@ -50,7 +51,7 @@ it('capture registers its listener before announcing readiness and never exposes
 
 
 it('remote Home viewers get save/capture hooks and may ask for notifications, without native settings', async () => {
-  vi.resetModules(); mocks.expose.mockClear(); mocks.sendSync.mockReturnValue('viewer');
+  vi.resetModules(); mocks.expose.mockClear(); mocks.sendSync.mockReturnValue({ mode: 'viewer', document: 'fixture-document' });
   vi.stubGlobal('process', { ...process, isMainFrame: true });
   await import('./preload');
   const bridge = mocks.expose.mock.calls[0][1];
@@ -69,7 +70,7 @@ it('remote Home viewers get save/capture hooks and may ask for notifications, wi
   expect(bridge.onConnectionChange).toBeTypeOf('function');
   await bridge.deviceSettings({ type: 'status' });
   expect(mocks.invoke).toHaveBeenLastCalledWith('desktop:device-settings', { type: 'status' });
-  mocks.sendSync.mockReturnValue('local');
+  mocks.sendSync.mockReturnValue({ mode: 'local', document: 'fixture-document' });
 });
 
 it('answers a close check with ok only for true, and passes on what the page says is unsaved', async () => {
@@ -99,12 +100,12 @@ it('opens the in-app settings tab from the native menu without exposing the IPC 
   const callback = vi.fn();
   const off = bridge.onOpenSettings(callback);
   const listener = mocks.on.mock.calls.find(call => call[0] === 'desktop:open-settings')![1];
-  expect(mocks.send).toHaveBeenLastCalledWith('desktop:settings-ready');
+  expect(mocks.send).toHaveBeenLastCalledWith('desktop:settings-ready', 'fixture-document');
   listener({ sender: { invoke: vi.fn() } }, 'ignored');
   expect(callback).toHaveBeenCalledExactlyOnceWith();
   off();
   expect(mocks.remove).toHaveBeenLastCalledWith('desktop:open-settings', listener);
-  expect(mocks.send).toHaveBeenLastCalledWith('desktop:settings-closed');
+  expect(mocks.send).toHaveBeenLastCalledWith('desktop:settings-closed', 'fixture-document');
 });
 
 it('connection updates expose only presentation data and remove their exact listener', async () => {

@@ -47,7 +47,7 @@ it('allows a personal viewer to prepare GitHub feedback and refuses worker calle
   });
   const issue = await caller.preparePublicIssue(value());
   expect(issue.body).toBe(value().message);
-  expect(issue.githubIssueUrl).toContain('github.com/dynamismlabs/ri/issues/new');
+  expect(issue.githubIssueUrl).toContain('github.com/treyhuffine/ri/issues/new');
   expect(fs.existsSync(path.join(home.root, 'feedback'))).toBe(false);
   const worker = feedbackRouter.createCaller({
     request: new Request('http://personal.test'),
@@ -69,7 +69,7 @@ it('prepares the same GitHub destination from a direct Team sign-in with Team-ho
     ...value(),
     attachments: [attachment],
   });
-  expect(issue.githubIssueUrl).toContain('github.com/dynamismlabs/ri/issues/new');
+  expect(issue.githubIssueUrl).toContain('github.com/treyhuffine/ri/issues/new');
   expect(issue.body).toContain('Add the selected files');
   expect(fs.existsSync(path.join(teamRoot, 'attachments', attachment.fileName))).toBe(true);
   expect(fs.existsSync(path.join(teamRoot, 'feedback'))).toBe(false);
@@ -111,7 +111,7 @@ it('prepares Team feedback and relays its uploads inside My Ri without copying p
   );
   expect(response.status).toBe(200);
   const issue = (await response.json()).result.data;
-  expect(issue.githubIssueUrl).toContain('github.com/dynamismlabs/ri/issues/new');
+  expect(issue.githubIssueUrl).toContain('github.com/treyhuffine/ri/issues/new');
   expect(issue.body).not.toContain('App & view info');
   expect(issue.body).not.toContain(connection.memberId);
   expect(fs.existsSync(path.join(home.root, 'attachments', attachment.fileName))).toBe(false);

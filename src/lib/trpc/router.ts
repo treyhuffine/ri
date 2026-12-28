@@ -35,6 +35,7 @@ import { evaluationChatInputSchema } from '@/lib/plugins/evaluation-contract';
 import { accountEvaluationCatalog, accountEvaluationRpc, accountRpcSchema, endAccountEvaluation, launchAccountEvaluation } from '@/lib/server/operations/plugins/account-evaluation';
 import { MAX_WORK_DAYS, getWorkRange, saveWorkReport } from '@/lib/work/service';
 import { ONBOARDING_REPLY_MAX, ONBOARDING_STEPS } from '@/lib/onboarding/progress';
+import { codeReviewRouter } from './code-review-router';
 import { resultsRouter } from './results-router';
 import { spacesRouter } from '@/lib/spaces/router';
 import { completeSharedTask, transitionSharedTask, updateTaskWithShared } from '@/lib/spaces/commands';
@@ -43,13 +44,15 @@ import { resolveHomeContext } from '@/lib/home/context';
 import { filePreviewsRouter } from '@/lib/files/router';
 import { artifactsRouter } from '@/lib/sessions/artifacts-router';
 import { messageQueueRouter } from '@/lib/sessions/message-queue-router';
+import { goalRouter } from '@/lib/goals/goal-router';
 import { messageRecallRouter } from '@/lib/sessions/message-recall-router';
 import { startedChatsRouter } from '@/lib/sessions/started-chats-router';
 import { resolveHomeExecutionChoices } from '@/lib/home/execution-choices';
 import { isTeamAuthority } from '@/lib/home/authority';
-import { SCRATCHPAD_MAX_LENGTH } from '@/lib/scratchpad/merge';
+import { SCRATCHPAD_BASE_MAX_LENGTH, SCRATCHPAD_MAX_LENGTH, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
 import { feedbackRouter } from '@/lib/feedback/router';
 import { searchIndexRouter } from '@/lib/embeddings/router';
+import { browserViewRouter } from '@/lib/browser/viewer-router';
 
 /** A run of days for the work view (docs/work-view.md). */
 const workRangeInput = z.object({
@@ -97,10 +100,13 @@ export const appRouter = router({
   coordination: coordinationRouter,
   feedback: feedbackRouter,
   searchIndex: searchIndexRouter,
+  browserView: browserViewRouter,
   filePreviews: filePreviewsRouter,
   artifacts: artifactsRouter,
   // A chat's queue of messages waiting for their turn (docs/message-queue.md).
   messageQueue: messageQueueRouter,
+  // The goal a chat works toward (docs/goals.md).
+  goals: goalRouter,
   messageRecall: messageRecallRouter,
   startedChats: startedChatsRouter,
   email: emailRouter,
@@ -120,6 +126,7 @@ export const appRouter = router({
   integrationSources: integrationSourcesRouter,
   ...internalRouters,
   results: resultsRouter,
+  codeReview: codeReviewRouter,
   // A personal home's teams (docs/homes-spec.md §9.3, P7).
   spaces: spacesRouter,
   // How the client reaches the server: every signed-in caller's, a team's members included.
@@ -254,8 +261,17 @@ export const appRouter = router({
   // only a personal Home has one, and only its viewer reads or writes it.
   scratchpad: router({
     get: p.query(() => { personalOnly(); return q.getScratchpad(); }),
-    save: p.input(z.object({ body: z.string().max(SCRATCHPAD_MAX_LENGTH), base: z.string().max(SCRATCHPAD_MAX_LENGTH) }).strict())
-      .mutation(({ input }) => { personalOnly(); return q.saveScratchpad(input.body, input.base); }),
+    save: p.input(z.object({ body: z.string().max(SCRATCHPAD_MAX_LENGTH), base: z.string().max(SCRATCHPAD_BASE_MAX_LENGTH) }).strict())
+      .mutation(({ input }) => {
+        personalOnly();
+        try {
+          return q.saveScratchpad(input.body, input.base);
+        } catch (error) {
+          // Refused, not failed: the editor keeps its typing and says why, without retrying.
+          if (error instanceof ScratchpadTooLongError) throw new TRPCError({ code: 'CONFLICT', message: error.message });
+          throw error;
+        }
+      }),
   }),
   work: router({
     range: p.input(workRangeInput).query(({ input }) => getWorkRange(input)),

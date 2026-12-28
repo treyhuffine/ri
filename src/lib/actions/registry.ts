@@ -18,10 +18,13 @@ import { chatSourceActions } from '@/lib/chat-sources/actions';
  */
 
 import { INTEGRATION_LABELS } from '@/constants/integrations';
-import { speedForTriggerModel, triggerSpeedModel } from '@/lib/triggers/model-speed';
+import { speedForTriggerModel, triggerSpeedModel, ultracodeForTriggerModel } from '@/lib/triggers/model-speed';
+import { assertUltracode, harnessHasUltracode, splitLegacyUltracode } from '@/lib/harness/ultracode';
 import { HUMAN_LINES_PER_HOUR } from '@/lib/work/lines';
 import { resultActions } from './result-actions';
 import { emailActions } from './email-actions';
+import { codeReviewActions } from './code-review-actions';
+import { pullWatchActions } from './pull-watch-actions';
 import { docsActions } from './docs-actions';
 import { backupActions } from './backup-actions';
 import { agentConnectionActions } from './agent-connection-actions';
@@ -78,7 +81,6 @@ import {
 	listNotes,
 	listNotificationChannels,
 	listOutgoingLinks,
-	listRailSessions,
 	listRuns,
 	listStream,
 	listTasks,
@@ -151,7 +153,7 @@ import { uuidv7 } from 'uuidv7';
 import { z } from 'zod';
 import { browserActions } from './browser-actions';
 import { ActionError, defineAction, type Action, type ActionContext } from './types';
-import { EFFORT_LEVELS, type ChatSessionRecord } from '@/db/types';
+import { DEFAULT_EFFORT_LEVELS, type ChatSessionRecord } from '@/db/types';
 // `dispatchRun` and the executor `abort` transitively load `@agentex/agent`,
 // which has no `require` condition in its package exports. Top-level imports
 // here would crash `tsx src/cli/index.ts` (CJS resolution) on every CLI
@@ -174,12 +176,13 @@ import { mondayOf } from '@/lib/calendar/dates';
 import { todayLocalDate } from '@/lib/deck/date';
 import { listResolvedReferenceFolders } from '@/lib/reference-folders/resolve';
 import { isReadOnly } from '@/lib/reference-folders/read-only';
-import { isSessionInactive, resolveInactiveAfterDays } from '@/lib/sessions/inactive';
+import { isChatInactive, resolveInactiveAfterDays } from '@/lib/sessions/inactive';
+import { rollUpChat } from '@/lib/sessions/chat-rollup';
+import { listRailChats } from '@/lib/sessions/rail-chats';
 import { SkillError } from '@/lib/skills/library';
 import { parseSkillRef, skillRef } from '@/lib/skills/locations';
 import { getSkillView, newSkill, skillsOverview } from '@/lib/skills/manage';
 import { createSkillShape, locationFrom, moveSkillShape, saveSkillShape } from '@/lib/skills/params';
-import { isSessionUnread } from '@/lib/utils/session-sort';
 import path from 'node:path';
 import { fetchLiveSignals, serverFetch, ServerResponseError } from './server-client';
 import { SESSION_CREDENTIAL_ENV, SESSION_CREDENTIAL_HEADER } from './session-credential';
@@ -378,7 +381,7 @@ const list_tasks_action = defineAction({
 const list_deadlines_action = defineAction({
   name: 'list_deadlines',
   description:
-    'Tasks with a REAL hard deadline that is overdue or due within `withinDays` calendar days (default 7), earliest deadline first. Deterministic — no deck generation, so it answers "what is due" even when the deck is stale or the model is unavailable. Includes In progress and blocked tasks (a blocked deadline still needs attention) and never invents a deadline. Each item carries daysUntil (negative = overdue), overdue, dueToday, blocked, and status.',
+    'Tasks with a REAL hard deadline that is overdue or due within `withinDays` calendar days (default 7), earliest deadline first. Deterministic — no deck generation, so it answers "what is due" even when the deck is stale or the model is unavailable. Includes In progress and blocked tasks (a blocked deadline still needs attention) and never invents a deadline. Each item carries daysUntil (negative = overdue), overdue, dueToday, blocked, status, and resurfaceAfter (its Snooze until day, or null).',
   params: {
     withinDays: z.number().int().nonnegative().max(365).optional(),
   },
@@ -2031,26 +2034,35 @@ const list_executions_action = defineAction({
   name: 'list_executions',
   description:
     'List active execution sessions across all workspaces with status flags: running (turn in ' +
-    'flight), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what ' +
-    'the rail\'s Unread section shows, minus currently-running sessions), inactive (no activity ' +
+    'flight, or a subagent it waits on still working), awaitingInput (blocked on a prompt), unread (output the user has not viewed, what ' +
+    'the top bar\'s Unread shows, minus currently-running sessions), inactive (no activity ' +
     'for longer than the user\'s inactive threshold, so the rail folds it away; leave these out of ' +
     '"what needs my attention" unless the user asks about older work). The returned sessionId ' +
     'is the handle for get_session_messages, message_agent, and [[execution:SESSION_ID]] links. ' +
+    'An execution can have several open tabs. The flags cover all of them, and openSessionId is the ' +
+    'tab behind them, so read that one to see what is waiting. ' +
     'When available, resumeCommand is the provider CLI command for the external session id.',
   params: {},
   handler: async () => {
-    const rows = listRailSessions();
+    const { chats } = listRailChats(null, () => true, false);
     const live = await fetchLiveSignals();
+    const workingIds = new Set(live?.workingSessionIds);
+    const pendingIds = new Set(live?.pendingSessionIds);
+    const backgroundIds = new Set(live?.backgroundSessionIds);
     // The same rule the rail folds by (src/lib/sessions/inactive.ts).
     const inactiveAfterDays = resolveInactiveAfterDays(getUserState()?.executionInactiveAfterDays);
     const now = Date.now();
     return {
       /** False ⇒ the app server was unreachable: running/awaitingInput are unknown-but-idle. */
       live: live !== null,
-      executions: rows.map((r) => {
-        const running = live?.runningSessionIds.includes(r.id) ?? false;
+      executions: chats.map((r) => {
+        // Summed over the chat's tabs exactly as the app does
+        // (chat-rollup.ts), so the agent's answer to "what's unread?" is
+        // what the person sees.
+        const { dot, openTabId } = rollUpChat(r, pendingIds, workingIds);
         return {
           sessionId: r.id,
+          openSessionId: openTabId,
           executionId: r.executionId,
           externalSessionId: r.externalSessionId,
           harness: r.harness,
@@ -2061,20 +2073,10 @@ const list_executions_action = defineAction({
           prNumber: r.execution?.prNumber ?? null,
           startedAt: r.startedAt,
           lastActivityAt: r.lastOutcomeEventAt ?? r.startedAt,
-          running,
-          awaitingInput: live?.pendingSessionIds.includes(r.id) ?? false,
-          // Same derivation as the UI (isSessionUnread), same streaming
-          // overlay as the rail's Unread section: a mid-turn session is
-          // about to produce a fresh outcome, so it doesn't count as
-          // unread yet. Keeps the agent's answer to "what's unread?"
-          // identical to what the user sees in the rail.
-          unread: !running && isSessionUnread(r),
-          inactive: isSessionInactive(
-            r,
-            inactiveAfterDays,
-            now,
-            running || (live?.backgroundSessionIds.includes(r.id) ?? false),
-          ),
+          running: [r, ...(r.otherTabs ?? [])].some((tab) => workingIds.has(tab.id)),
+          awaitingInput: dot.isPending,
+          unread: dot.isUnread,
+          inactive: isChatInactive(r, inactiveAfterDays, now, (id) => workingIds.has(id) || backgroundIds.has(id)),
         };
       }),
     };
@@ -2098,7 +2100,7 @@ const get_session_messages_action = defineAction({
     const session = getChatSession(sessionId);
     if (!session) throw new ActionError('not_found', `Session not found: ${sessionId}`);
 
-    const events = listChatEvents(sessionId, { limit: limit ?? 40 });
+    const events = listChatEvents(sessionId, { limit: limit ?? 40, conversation: true });
     const pending = derivePendingFromEvents(events);
     const live = await fetchLiveSignals();
 
@@ -2115,7 +2117,7 @@ const get_session_messages_action = defineAction({
         resumeCommand: resumeCommandForHarness(session.harness, session.externalSessionId),
       },
       /** Null ⇒ server unreachable (live state unknown; nothing can be running while it is down). */
-      running: live ? live.runningSessionIds.includes(sessionId) : null,
+      running: live ? live.workingSessionIds.includes(sessionId) : null,
       awaitingInput: live ? live.pendingSessionIds.includes(sessionId) : pending !== null,
       /** What the session is blocked on, when derivable from the transcript. */
       pendingDetail: pending,
@@ -2208,7 +2210,7 @@ const triggerConcurrencyPolicy = z.enum([
   'allow_concurrent',
 ]);
 const triggerCatchUpPolicy = z.enum(['skip_missed', 'run_all']);
-const effortLevel = z.enum(EFFORT_LEVELS);
+const effortLevel = z.enum(DEFAULT_EFFORT_LEVELS);
 // Provider vocabulary, the same ids `user_state.default_harness` stores.
 // Only providers their rollout flag leaves enabled.
 const triggerProvider = z.enum(HARNESS_IDS as unknown as [HarnessId, ...HarnessId[]]);
@@ -2329,7 +2331,17 @@ async function validateTriggerSpeed(harness: HarnessId, model: string | null | u
   if (serviceTier == null) return;
   try {
     const { assertServiceTier } = await import('@/lib/harness/service-tiers');
-    assertServiceTier(await triggerSpeedModel(harness, model), serviceTier);
+    assertServiceTier(harness, await triggerSpeedModel(harness, model), serviceTier);
+  } catch (error) {
+    throw new ActionError('invalid_params', error instanceof Error ? error.message : String(error));
+  }
+}
+
+/** Turning Ultracode on is refused where the trigger's model can't run with it. */
+async function validateTriggerUltracode(harness: HarnessId, model: string | null | undefined, ultracode: boolean | null | undefined) {
+  if (!ultracode) return;
+  try {
+    assertUltracode(harness, harnessHasUltracode(harness) ? await triggerSpeedModel(harness, model) : null, ultracode);
   } catch (error) {
     throw new ActionError('invalid_params', error instanceof Error ? error.message : String(error));
   }
@@ -2363,6 +2375,9 @@ const createTriggerShape = {
   model: z.string().nullable().optional(),
   effort: effortLevel.nullable().optional(),
   serviceTier: z.string().regex(/^[a-z][a-z0-9_-]*$/).nullable().optional(),
+  // Claude Code's Ultracode, on top of the effort. Refused for a provider or
+  // model without it.
+  ultracode: z.boolean().optional(),
   timeoutSeconds: z.number().int().positive().nullable().optional(),
   // Notifier digest binding: notification_channel ids the run result is
   // delivered to when a coordinator-target run completes
@@ -2408,10 +2423,10 @@ function callingScheduleChat(ctx: ActionContext): ChatSessionRecord | null {
   return chat?.type === 'content' && chat.surfaceKind === SCHEDULE_CHAT_SURFACE ? chat : null;
 }
 
-/** A chat runs on its own engine, model, effort and speed, never a trigger's. */
-function assertNoRunsOnForChatTarget(input: { provider?: unknown; model?: unknown; effort?: unknown; serviceTier?: unknown }) {
-  if (input.provider != null || input.model != null || input.effort != null || input.serviceTier != null) {
-    throw new ActionError('invalid_params', 'A target_kind=session trigger runs on its chat\'s own provider, model, effort and speed. Omit provider, model, effort and service_tier.');
+/** A chat runs on its own engine, model, effort, speed and Ultracode, never a trigger's. */
+function assertNoRunsOnForChatTarget(input: { provider?: unknown; model?: unknown; effort?: unknown; serviceTier?: unknown; ultracode?: unknown }) {
+  if (input.provider != null || input.model != null || input.effort != null || input.serviceTier != null || input.ultracode != null) {
+    throw new ActionError('invalid_params', 'A target_kind=session trigger runs on its chat\'s own provider, model, effort, speed and Ultracode. Omit provider, model, effort, service_tier and ultracode.');
   }
 }
 
@@ -2428,7 +2443,7 @@ const create_trigger_action = defineAction({
   description:
     'Create a trigger. Kind-specific fields are enforced (cron requires cron_expression, every requires interval_seconds, at requires run_at, webhook generates credentials, manual takes no cadence fields and only fires via run_trigger). ' +
     'target_kind decides where each fire runs. session sends the prompt into one existing chat as a message from the trigger: target_session_id names it, and called from a chat it defaults to that chat, so a chat can schedule its own check-ins. The chat keeps its own provider and model, and a fire while it is busy is skipped unless concurrency_policy says otherwise, except a one-time fire, which waits until the chat is free. workspace starts a fresh chat in that agent on every fire. coordinator starts a fresh Ri chat on every fire. ' +
-    'provider picks who runs a workspace or coordinator trigger (defaults to the user\'s default provider); model and effort are validated against that provider. Enabling an automation authorizes its run chats to message and delegate within the assignment without per-send coordination approval. Create schedules only within the user\'s intent, never to bypass a denied send.',
+    'provider picks who runs a workspace or coordinator trigger (defaults to the user\'s default provider); model, effort and ultracode (Claude Code only) are validated against that provider. Enabling an automation authorizes its run chats to message and delegate within the assignment without per-send coordination approval. Create schedules only within the user\'s intent, never to bypass a denied send.',
   params: createTriggerShape,
   mutating: true,
   handler: async (ctx, input) => {
@@ -2511,6 +2526,8 @@ const create_trigger_action = defineAction({
     const nextRunAt = computeNextRun(draft);
 
     await validateTriggerSpeed(harness, input.model, input.serviceTier);
+    const tuning = splitLegacyUltracode(harness, input);
+    await validateTriggerUltracode(harness, input.model, tuning.ultracode);
     const serviceTier = targetChat ? null : input.serviceTier ?? await speedForTriggerModel(harness, input.model, null);
     const row = createTrigger({
       name: input.name,
@@ -2537,8 +2554,9 @@ const create_trigger_action = defineAction({
       webhookPublicId,
       webhookSecretHash,
       model: input.model ?? null,
-      effort: input.effort ?? null,
+      effort: tuning.effort ?? null,
       serviceTier,
+      ultracode: targetChat ? null : tuning.ultracode ?? false,
       // Null when the caller omits it — no wall-clock cap. The
       // runtime `runWithTimeout` skips the race when seconds is null
       // or <= 0; the run completes whenever the executor returns.
@@ -2601,6 +2619,7 @@ const update_trigger_action = defineAction({
     model: z.string().nullable().optional(),
     effort: effortLevel.nullable().optional(),
     serviceTier: z.string().regex(/^[a-z][a-z0-9_-]*$/).nullable().optional(),
+    ultracode: z.boolean().optional(),
     // Null removes the time limit.
     timeoutSeconds: z.number().int().positive().nullable().optional(),
     disabledReason: z.string().nullable().optional(),
@@ -2658,15 +2677,21 @@ const update_trigger_action = defineAction({
       if (kind === 'at') assertValidRunAt(rest.runAt ?? current.runAt);
     }
 
-    // Provider switch. Model and effort only mean something within one
-    // provider, so a switch that doesn't restate them resets both to the new
+    if (rest.effort !== undefined) Object.assign(rest, splitLegacyUltracode(provider ?? current.harness, rest));
+    // Provider switch. Model, effort and Ultracode only mean something within
+    // one provider, so a switch that doesn't restate them resets them to the new
     // provider's defaults instead of carrying a Claude model onto a Codex run.
     let harness: HarnessId | undefined;
     if (provider && provider !== current.harness) {
       harness = provider;
       if (rest.model === undefined) rest.model = null;
       if (rest.effort === undefined) rest.effort = null;
+      if (rest.ultracode === undefined) rest.ultracode = false;
     }
+    if (current.ultracode && rest.ultracode === undefined && rest.model !== undefined && rest.model !== current.model) {
+      rest.ultracode = await ultracodeForTriggerModel(current.harness, rest.model, true);
+    }
+    await validateTriggerUltracode(provider ?? current.harness, rest.model !== undefined ? rest.model : current.model, rest.ultracode);
     assertModelFitsProvider(provider ?? current.harness, rest.model);
     if (rest.serviceTier !== undefined || rest.model !== undefined || harness) {
       const model = rest.model !== undefined ? rest.model : current.model;
@@ -2927,7 +2952,8 @@ const update_heartbeat_action = defineAction({
     'activeHoursStart/activeHoursEnd are HH:MM in the heartbeat\'s timezone, set together, or both null for any time of day. ' +
     'instructions replace the user\'s instructions verbatim (the app\'s ground rules are added separately and cannot be edited). ' +
     'To add, change or remove one item, read the current text with get_heartbeat first and send all of it back with only that item changed, so no line the user wrote is lost. ' +
-    'resetInstructions restores the default instructions. Changing provider resets model and effort unless the same call sets them. ' +
+    'resetInstructions restores the default instructions. Changing provider resets model, effort and ultracode unless the same call sets them. ' +
+    'ultracode is Claude Code only: Claude plans and runs workflows of subagents by itself on every check-in, which uses much more. ' +
     'Turning it on schedules the first check-in one interval out, inside the active hours. Use run_trigger with the returned triggerId to check in now.',
   params: {
     enabled: z.boolean().optional(),
@@ -2941,6 +2967,7 @@ const update_heartbeat_action = defineAction({
     model: z.string().nullable().optional(),
     effort: effortLevel.nullable().optional(),
     serviceTier: z.string().regex(/^[a-z][a-z0-9_-]*$/).nullable().optional(),
+    ultracode: z.boolean().optional(),
   },
   mutating: true,
   handler: async (_ctx, input) => {
@@ -2980,19 +3007,24 @@ const update_heartbeat_action = defineAction({
       throw new ActionError('invalid_params', `Unknown timezone: ${input.timezone}. Use an IANA name like America/Denver.`);
     }
 
-    // Provider switch: model and effort only mean something within one
-    // provider, so a switch that doesn't restate them resets both.
+    // Provider switch: model, effort and Ultracode only mean something within
+    // one provider, so a switch that doesn't restate them resets them.
     const patch: HeartbeatPatch = {};
     let model = input.model;
-    let effort = input.effort;
+    let { effort, ultracode } = splitLegacyUltracode(input.provider ?? current.harness, input);
     let serviceTier = input.serviceTier;
     if (input.provider && input.provider !== current.harness) {
       patch.harness = input.provider;
       if (model === undefined) model = null;
       if (effort === undefined) effort = null;
+      ultracode ??= false;
     }
     assertModelFitsProvider(input.provider ?? current.harness, model);
     const targetModel = model !== undefined ? model : current.model;
+    if (current.ultracode && ultracode == null && model !== undefined && model !== current.model) {
+      ultracode = await ultracodeForTriggerModel(current.harness, model, true);
+    }
+    await validateTriggerUltracode(input.provider ?? current.harness, targetModel, ultracode);
     if (serviceTier !== undefined) {
       await validateTriggerSpeed(input.provider ?? current.harness, targetModel, serviceTier);
     } else if (patch.harness || (model !== undefined && model !== current.model)) {
@@ -3009,6 +3041,7 @@ const update_heartbeat_action = defineAction({
     if (model !== undefined) patch.model = model;
     if (effort !== undefined) patch.effort = effort;
     if (serviceTier !== undefined) patch.serviceTier = serviceTier;
+    if (ultracode != null) patch.ultracode = ultracode;
 
     return updateHeartbeat(patch);
   },
@@ -3571,6 +3604,8 @@ export const typedActions = [
   describe_paths,
   describe_schema,
   ...docsActions,
+  ...codeReviewActions,
+  ...pullWatchActions,
   ...backupActions,
   list_tasks_action,
   list_deadlines_action,

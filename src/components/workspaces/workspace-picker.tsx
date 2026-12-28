@@ -6,8 +6,7 @@ import { Bot, ChevronDown, Search } from 'lucide-react';
 import type { WorkspaceRecord } from '@/db/types';
 import { cn } from '@/lib/utils';
 import { AgentIcon } from '@/components/agents/agent-icon';
-import { Popover, PopoverTrigger } from '@/components/system/popover';
-import { LauncherPopoverContent } from './launcher/launcher-popover';
+import { LauncherPicker } from './launcher/launcher-picker';
 
 export function WorkspacePicker({
   workspaces,
@@ -24,11 +23,14 @@ export function WorkspacePicker({
 }) {
   const current = workspaces.find((w) => w.id === workspaceId);
 
-  // The existing fixed-position dialog popover keeps filtering, keyboard
-  // selection and scrolling within the current modal boundary.
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
-      <PopoverTrigger asChild>
+    <LauncherPicker
+      open={open}
+      onOpenChange={onOpenChange}
+      title="Choose an agent"
+      align="start"
+      className="w-64 p-0"
+      trigger={
         <Button
           type="button"
           variant="secondary"
@@ -39,19 +41,18 @@ export function WorkspacePicker({
           {current?.name ?? 'Pick an agent'}
           <ChevronDown size={11} className={current ? 'text-muted-foreground/60' : 'text-primary/70'} />
         </Button>
-      </PopoverTrigger>
-      {/* Radix focuses the first field on open, which is the filter, so
-          typing narrows the list straight away. */}
-      <LauncherPopoverContent align="start" className="w-64 p-0">
+      }
+    >
         <Command loop className="flex flex-col">
           <div className="flex items-center gap-1.5 border-b border-border px-2.5">
             <Search size={11} className="flex-shrink-0 text-muted-foreground/60" />
             <Command.Input
               placeholder="Find an agent…"
-              className="h-8 flex-1 bg-transparent text-[12px] outline-none placeholder:text-muted-foreground/50"
+              aria-label="Find an agent"
+              className="h-8 min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-muted-foreground/50 pointer-coarse:h-12 pointer-coarse:text-base"
             />
           </div>
-          <Command.List className="max-h-64 overflow-y-auto p-1">
+          <Command.List className="min-h-0 max-h-64 flex-1 overflow-y-auto overscroll-contain p-1 max-md:max-h-none">
             <Command.Empty className="px-2 py-3 text-center text-[11px] text-muted-foreground">
               No agent by that name
             </Command.Empty>
@@ -75,8 +76,7 @@ export function WorkspacePicker({
             ))}
           </Command.List>
         </Command>
-      </LauncherPopoverContent>
-    </Popover>
+    </LauncherPicker>
   );
 }
 

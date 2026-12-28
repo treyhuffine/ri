@@ -98,9 +98,17 @@ describe('whether a run packages anything', () => {
 describe('the debs', () => {
   it('takes one deb for each architecture from the downloads list', () => {
     expect(debsFromDownloads(downloads('0.1.2'), '0.1.2')).toEqual([
-      { arch: 'x86_64', deb: 'amd64', name: 'ri-desktop_0.1.2_amd64.deb', sha256: sha('ri-desktop_0.1.2_amd64.deb') },
-      { arch: 'aarch64', deb: 'arm64', name: 'ri-desktop_0.1.2_arm64.deb', sha256: sha('ri-desktop_0.1.2_arm64.deb') },
+      { arch: 'x86_64', deb: 'amd64', name: 'ri-desktop_0.1.2_amd64.deb', sha256: sha('ri-desktop_0.1.2_amd64.deb'), repo: 'dynamismlabs/ri' },
+      { arch: 'aarch64', deb: 'arm64', name: 'ri-desktop_0.1.2_arm64.deb', sha256: sha('ri-desktop_0.1.2_arm64.deb'), repo: 'dynamismlabs/ri' },
     ]);
+  });
+  it("takes a release from where the repository is now, and packages that address", () => {
+    const now = JSON.parse(JSON.stringify(downloads('0.1.2')).replaceAll('dynamismlabs/ri', 'treyhuffine/ri'));
+    const debs = debsFromDownloads(now, '0.1.2');
+    expect(debs.map(d => d.repo)).toEqual(['treyhuffine/ri', 'treyhuffine/ri']);
+    const pkgbuild = renderPkgbuild({ version: '0.1.2', pkgrel: 1, debs });
+    expect(pkgbuild).toContain('::https://github.com/treyhuffine/ri/releases/download/v${pkgver}/ri-desktop_${pkgver}_amd64.deb")');
+    expect(pkgbuild).not.toContain('dynamismlabs');
   });
   it('refuses a list for another version, a missing architecture, or a deb from elsewhere', () => {
     expect(() => debsFromDownloads(downloads('0.1.2'), '0.1.3')).toThrow('not 0.1.3');
@@ -109,6 +117,8 @@ describe('the debs', () => {
     expect(() => debsFromDownloads(missing, '0.1.2')).toThrow('no x64 deb');
     const moved = downloads('0.1.2');
     moved.files[3].url = 'https://example.com/ri-desktop_0.1.2_amd64.deb';
+    expect(() => debsFromDownloads(moved, '0.1.2')).toThrow('Unexpected deb address');
+    moved.files[3].url = 'https://github.com/someone-else/ri/releases/download/v0.1.2/ri-desktop_0.1.2_amd64.deb';
     expect(() => debsFromDownloads(moved, '0.1.2')).toThrow('Unexpected deb address');
   });
   it('refuses a downloaded deb whose bytes differ from the list', async () => {

@@ -54,6 +54,18 @@ describe('harness runtime resolution', () => {
     expect(fakes.probe).toHaveBeenCalledTimes(3);
   });
 
+  it('shares probes and invalidation across server module copies', async () => {
+    fakes.probe.mockResolvedValue(supported);
+    await getHarnessRuntime('cursor', { cwd: '/work' });
+    vi.resetModules();
+    const other = await import('./runtime');
+    await other.getHarnessRuntime('cursor', { cwd: '/work' });
+    expect(fakes.probe).toHaveBeenCalledTimes(1);
+    other.clearHarnessRuntimeCache('cursor');
+    await getHarnessRuntime('cursor', { cwd: '/work' });
+    expect(fakes.probe).toHaveBeenCalledTimes(2);
+  });
+
   it('does not keep a failed resolution, so the next caller retries', async () => {
     fakes.probe.mockRejectedValueOnce(new Error('probe crashed')).mockResolvedValue(supported);
     // A thrown probe is reported as a missing binary rather than rejecting.

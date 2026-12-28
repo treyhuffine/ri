@@ -15,6 +15,8 @@ interface SessionRowActionsProps {
   label: string;
   /** Read state for the menu's Mark read / Mark unread. */
   isUnread: boolean;
+  /** The tabs Mark as read clears (`SessionRowMenu`). */
+  unreadTabIds?: readonly string[];
   /**
    * The row's pin. Undefined on rows that can't be pinned (an archived chat
    * in Recent), which drop the toggle.
@@ -48,6 +50,7 @@ export function SessionRowActions({
   workspaceId,
   label,
   isUnread,
+  unreadTabIds,
   isPinned,
   archivable = false,
   onOpenWorkspaceSettings,
@@ -69,6 +72,7 @@ export function SessionRowActions({
         executionId={executionId}
         workspaceId={workspaceId}
         isUnread={isUnread}
+        unreadTabIds={unreadTabIds}
         label={label}
         onOpenWorkspaceSettings={onOpenWorkspaceSettings}
         onOpenLauncher={onOpenLauncher}

@@ -18,7 +18,7 @@ it('restores text and the GitHub handoff after reload without claiming publicati
   const key = 'feedback-reload';
   first.editFeedbackDraft(key, { message: 'Keep this report' });
   const issue = {
-    githubIssueUrl: 'https://github.com/dynamismlabs/ri/issues/new?body=test',
+    githubIssueUrl: 'https://github.com/treyhuffine/ri/issues/new?body=test',
     body: 'Keep this report',
     needsBodyPaste: false,
   };
@@ -46,7 +46,7 @@ it('prevents edits during preparation and discards the stale URL when editing af
   drafts.patchFeedbackDraft(key, {
     opening: true,
     githubIssue: {
-      githubIssueUrl: 'https://github.com/dynamismlabs/ri/issues/new',
+      githubIssueUrl: 'https://github.com/treyhuffine/ri/issues/new',
       body: 'Original',
       needsBodyPaste: false,
     },

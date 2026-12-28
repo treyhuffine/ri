@@ -1,15 +1,17 @@
 import {
   getProvider,
-  type AuthReport,
   type CapabilityStatus,
   type ProviderCapabilities,
   type ProviderConfig,
   type ProviderRuntimeContext,
   type ProviderRuntimeReport,
 } from '@agentex/agent';
+import { getAppRoot } from '@/lib/config/paths';
+import { readHarnessAuthProbe, type AuthProbeOptions } from './auth-probe';
 import { HARNESS_REGISTRY, harnessCapabilityReason, type HarnessCapabilities, type HarnessId } from './registry';
 import { openCursorApiKey } from './credentials';
 import { registerHarnessRuntimeSecret } from './redaction';
+import { processState } from '@/lib/process-state';
 
 const CACHE_TTL_MS = 60_000;
 
@@ -31,11 +33,12 @@ interface CachedRuntime {
   value: Promise<HarnessRuntimeView>;
 }
 
-const cache = new Map<string, CachedRuntime>();
+const cache = processState('harness.runtime', () => new Map<string, CachedRuntime>());
 
 const CAPABILITY_KEYS: Partial<Record<keyof HarnessCapabilities, keyof ProviderCapabilities>> = {
   sessions: 'sessions',
   serviceTiers: 'serviceTiers',
+  ultracode: 'ultracode',
   resume: 'resume',
   durableCatchUp: 'durableHistory',
   modelDiscovery: 'modelDiscovery',
@@ -82,17 +85,9 @@ export async function runtimeContextForHarness(
   };
 }
 
-export async function resolveHarnessAuth(
-  harness: HarnessId,
-  options: { cwd?: string; fresh?: boolean } = {},
-): Promise<AuthReport> {
-  const provider = getProvider(HARNESS_REGISTRY[harness].agentexProviderId);
-  const ctx = await runtimeContextForHarness(harness, { cwd: options.cwd });
-  return provider.resolveAuth({
-    env: ctx.env,
-    command: ctx.config?.command,
-    fresh: options.fresh,
-  });
+export function resolveHarnessAuth(harness: HarnessId, options: AuthProbeOptions = {}) {
+  return readHarnessAuthProbe(harness, options, () =>
+    runtimeContextForHarness(harness, { cwd: options.cwd ?? getAppRoot() }));
 }
 
 function missingReport(reason: string): ProviderRuntimeReport {
@@ -158,6 +153,21 @@ export function codexMcpCapability(version: string | null): HarnessCapabilityVie
     : { supported: false, status: 'upgrade_required', reason: 'Codex MCP requires Codex CLI 0.160.0 or newer.' };
 }
 
+/**
+ * Ultracode is a setting on Claude Code 2.1.284 and newer. Older ones ignore it
+ * below Extra high. A version that can't be read is left to Agent Ex, which
+ * checks again before it starts anything.
+ */
+export function claudeUltracodeCapability(version: string | null): HarnessCapabilityView {
+  const parts = version?.match(/(?:^|\s|v)(\d+)\.(\d+)\.(\d+)/)?.slice(1).map(Number);
+  if (!parts) return { supported: true, status: 'supported' };
+  const minimum = [2, 1, 284];
+  const difference = parts.map((part, index) => part - minimum[index]!).find((delta) => delta !== 0) ?? 0;
+  return difference >= 0
+    ? { supported: true, status: 'supported' }
+    : { supported: false, status: 'upgrade_required', reason: 'Ultracode needs Claude Code 2.1.284 or newer. Update Claude Code or turn Ultracode off.' };
+}
+
 export async function getHarnessRuntime(
   harness: HarnessId,
   options: { cwd?: string; refresh?: boolean } = {},
@@ -221,7 +231,9 @@ export async function inspectHarnessRuntime(harness: HarnessId, ctx: ProviderRun
       providerValue,
       harness === 'codex' && (key === 'mcp' || key === 'strictMcpIsolation')
         ? codexMcpCapability(report.binary.version)
-        : providerKey ? report.capabilities[providerKey] : undefined,
+        : harness === 'claude' && key === 'ultracode'
+          ? claudeUltracodeCapability(report.binary.version)
+          : providerKey ? report.capabilities[providerKey] : undefined,
       report.binary,
       harnessCapabilityReason(harness, key),
     );

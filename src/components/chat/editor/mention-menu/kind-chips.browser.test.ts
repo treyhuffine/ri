@@ -131,7 +131,7 @@ it.each(engines)('narrows the @ menu by kind with chips, arrows and typed names 
     // them as before, and Enter picks a result rather than sending.
     await page.keyboard.press('ArrowDown');
     expect(await focusedChip.count()).toBe(0);
-    expect(await selected.innerText()).toBe('Scratchpadfor this session');
+    expect(await selected.innerText()).toBe('Scratchpadfor this chat');
     await page.keyboard.press('ArrowDown');
     expect(await selected.innerText()).toBe('Take out trash');
     await page.keyboard.press('ArrowDown');

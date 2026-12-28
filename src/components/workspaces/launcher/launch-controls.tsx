@@ -9,7 +9,6 @@ import { SegmentedControl } from '@/components/system/segmented-control';
 
 import { Button } from '@/components/system/button';
 import { SetupAgentDialog } from '@/components/agents/setup-agent-dialog';
-import { Popover, PopoverTrigger } from '@/components/system/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/system/tooltip';
 import { useWorkspaceBranches } from '@/hooks/use-workspaces';
 import { apiErrorBody, apiErrorStatus, apiErrorText } from '@/lib/api/client';
@@ -21,7 +20,7 @@ import { cn } from '@/lib/utils';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, GitBranch, Laptop, Loader2, RefreshCw, Search, X, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { LauncherPopoverContent } from './launcher-popover';
+import { LauncherPicker } from './launcher-picker';
 import { Tip } from '@/components/ui/tip';
 
 const TRIGGER_CLASS =
@@ -144,8 +143,13 @@ export function RunOnControl({
   const oneOff = value !== runOn.defaultId;
   return (
     <>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger asChild>
+      <LauncherPicker
+        open={open}
+        onOpenChange={setOpen}
+        title="Run on"
+        align="start"
+        className="w-[280px] p-1"
+        trigger={
           <Tip label="Where this chat runs">
             <Button
               type="button"
@@ -158,8 +162,8 @@ export function RunOnControl({
               <span className="max-w-[9rem] truncate">{selected.name}</span>
             </Button>
           </Tip>
-        </PopoverTrigger>
-        <LauncherPopoverContent align="start" className="w-[280px] p-1">
+        }
+      >
           <div className="px-2 pb-1 pt-1.5 text-[10px] font-medium text-muted-foreground/60">Run on</div>
           {runOn.choices.map((choice) => {
             const isSelected = choice.deviceId === value;
@@ -190,7 +194,7 @@ export function RunOnControl({
                   <span className={cn('flex items-center gap-1.5 text-[12px]', choice.ready ? 'text-foreground' : 'text-muted-foreground')}>
                     <span className="truncate">{choice.name}</span>
                     {choice.deviceId === runOn.defaultId && (
-                      <span className="text-[10px] text-muted-foreground/70">default</span>
+                      <span className="text-[10px] text-muted-foreground/70">{runOn.defaultReason === 'new_chats' ? 'default for new chats' : 'default'}</span>
                     )}
                   </span>
                   {hint && (
@@ -214,8 +218,7 @@ export function RunOnControl({
               Make {selected.name} the default for this agent
             </MenuAction>
           )}
-        </LauncherPopoverContent>
-      </Popover>
+      </LauncherPicker>
       {settingUp && (
         <SetupAgentDialog
           workspaceId={agent.id}
@@ -266,8 +269,13 @@ export function BaseControl({
   const explicit = fromPr || !!base.baseBranch;
 
   return (
-    <Popover open={open} onOpenChange={(o) => { setOpen(o); if (!o) setFilter(''); }}>
-      <PopoverTrigger asChild>
+    <LauncherPicker
+      open={open}
+      onOpenChange={(o) => { setOpen(o); if (!o) setFilter(''); }}
+      title="Choose a branch"
+      align="start"
+      className="w-[300px] p-0"
+      trigger={
         <Tip label={fromPr ? `Forking from pull request #${base.prNumber}` : 'Fork point'}>
           <Button
             type="button"
@@ -279,8 +287,8 @@ export function BaseControl({
             <span className="max-w-[11rem] truncate font-mono">from {label}</span>
           </Button>
         </Tip>
-      </PopoverTrigger>
-      <LauncherPopoverContent align="start" className="w-[300px] p-0">
+      }
+    >
         {fromPr ? (
           <div className="space-y-2 p-3">
             <p className="text-[11px] leading-snug text-muted-foreground">
@@ -300,9 +308,8 @@ export function BaseControl({
             </Button>
           </div>
         ) : (
-          <>
+          <div className="flex min-h-0 flex-1 flex-col">
             <div className="relative border-b border-border/70"><Field
-              autoFocus
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
               placeholder="Filter branches…"
@@ -311,7 +318,7 @@ export function BaseControl({
               leading={<Search />}
               aria-label={'Filter branches'}
             /></div>
-            <div className="max-h-[240px] overflow-y-auto p-1">
+            <div className="min-h-0 max-h-[240px] overflow-y-auto overscroll-contain p-1 max-md:max-h-none">
               {base.baseBranch && (
                 <MenuAction density="compact"
                   type="button"
@@ -344,10 +351,9 @@ export function BaseControl({
                 </MenuAction>
               ))}
             </div>
-          </>
+          </div>
         )}
-      </LauncherPopoverContent>
-    </Popover>
+    </LauncherPicker>
   );
 }
 

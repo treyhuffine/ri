@@ -783,11 +783,13 @@ view and Week view, the deck's day strip, the phone panel's Week button and
 `WeekOverlay`, and with it `calendar-store.ts`: a day click in the week now
 switches the modal to that day instead of jumping the panel.
 
-The modal has two views, the last one used remembered (`ri.calendar.view`,
-week to start): **Week** (Grid or List, as the overlay had, with deadline
-markers) and **Day** (the hour-axis `DayView`). Each open can ask for a view
-and a date (`openCalendarModal({ view, date })`); unsaid, it's the last view
-and today.
+The modal has two views: **Week** (Grid or List, as the overlay had, with
+deadline markers) and **Day** (the hour-axis `DayView`). Each open can ask
+for a view and a date (`openCalendarModal({ view, date })`); unsaid, it's
+Week and today. Since 2026-12-09, the previous Day or Week choice is no
+longer remembered, so an ordinary open always starts on the current week.
+Explicit Day links still open the requested day. The Calendar, List and
+Report tab choice remains remembered.
 
 Why the reversal of "day lives in the panel": the panel put the calendar in
 half a column and swapped it into the deck's place, and Trey asked for it to
@@ -882,3 +884,24 @@ Trey asked why Notion Calendar felt cleaner and more usable than ours. The layou
 
 `src/components/calendar/week-grid.browser.test.tsx` renders the real grid with a busy synthetic week in both themes and holds each of these.
 
+## Shared calendar reads and loading (2026-12)
+
+Day and Week render reactive projections of original `CalendarRangeResult` responses in the existing TanStack Query cache. A fresh, complete original Week can serve Day without another provider read. An incomplete, stale or invalidated Week supplies known events while Day requests its own smaller window. Projections never seed or replace range queries. Every mounted view subscribes to overlapping original responses, including those arriving while its request is pending. No additional store or database is involved.
+
+Each response carries explicit `coverage`: the requested local date window, whether the selected-calendar inventory is complete, and each calendar's identity, busy-time role, complete/partial/error status and original normalized event observations. Cross-calendar copies merge only after reconciliation. Account-wide `status` is diagnostic and never discards successful observations.
+
+`cached-range.ts` applies original reads in `asOf` order, independently for each calendar and date. A complete read replaces that calendar's observations and proves omissions are cancellations. Partial reads update observed events and preserve unseen versions. An error preserves that source's known events while successful sibling calendars still apply updates and cancellations. A complete inventory removes sources no longer selected. An explicit move seen on another date also updates the older date. Native Google event reads follow page tokens for at most eight pages. Outlook event reads follow Graph continuation URLs for the same bound, preserving the opaque query. Continuations stay on Graph calendar read routes. Both remain partial at the bound or after a later-page failure, preserving successful pages.
+
+`CalendarDay.complete` means every calendar that can block time was read in full. `eventsComplete` includes all visible calendars, including Holidays and shared feeds. An incomplete inventory makes both false. Gaps, free-time totals, task pairing and deck reconciliation depend on busy-time completeness. Empty-calendar claims require event completeness. A non-blocking feed outage warns about missing events without suppressing known availability or preventing healthy calendars from confirming cancellations.
+
+Automatic request status belongs to the currently subscribed original request. Manual Refresh is a separate TanStack mutation, observed by the requested date window even when its events come from a covering Week. Its transport failure remains visible until a successful retry or later successful read covering that window. Errors do not carry into other dates. A failed speculative Week prefetch cannot poison a successful Day. A failed visible request stops loading indicators and shows a warning even if only some dates have cached evidence. Cached read coverage remains separate from that request failure. Calendar keeps its date and hour grid visible throughout. Report only renders a `WorkRange` matching the toolbar, so copying or saving cannot target the previous range.
+
+Disabled observers retain only original responses still contributing an event version, a deletion proof or read coverage. The last complete calendar inventory is also a removal proof: a later incomplete list cannot supersede it while older retained responses still include deselected calendars. Superseded snapshots are pruned on arrival, so unchanged partial refreshes do not accumulate pinned history. After the view leaves, contributing snapshots expire after 30 minutes like range queries.
+
+The visible original request refreshes every five minutes. Neighbor prefetch runs once per navigation window, independent of `asOf` changes, and reuses fresh complete covering responses when possible. On the server, concurrent identical windows share one in-flight promise through `processState`, with completed results retaining the one-minute TTL. Refresh bypasses a completed cache entry but can share an ongoing read. Cache invalidation advances a process-wide generation. Work from an older generation cannot populate the range or calendar-list caches, and its cleanup cannot remove a newer pending read. An invalidated result is replaced by the current read instead of returned to its caller. There is no server poller.
+
+After a successful **Show in Ri's Calendar** change, the browser resets all calendar queries, including retained reads and prefetched dates. Visible ranges reload in the background. Canceled reads cannot restore their observations after the reset. A failed settings change leaves the previous selection and cache intact.
+
+The phone panel preloads adjacent days. It only preloads a week when the Week button is visible. Seeing the same multi-day event in a neighboring range preserves availability on days it still overlaps. An event that moved off a date leaves that date unconfirmed until checked again.
+
+Hour-grid landing runs on opening a range or when its first data arrives. After the person scrolls, data arrival preserves their position. Browser regressions use the real hooks, query cache, components and CSS, with controlled network responses and time.

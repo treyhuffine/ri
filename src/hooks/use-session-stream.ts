@@ -10,6 +10,7 @@ import type { PendingInput } from '@/lib/api/sessions';
 import { isMutatingToolUse } from '@/lib/executor/mutation-detect';
 import { worktreeScopeFromCache } from '@/hooks/use-execution';
 import { hot } from '@/lib/_debug/hot-path';
+import { isPlanRow } from '@/lib/executions/plan';
 import { invalidateRailSoon } from '@/lib/query/invalidate-rail';
 import {
   withBackgroundTaskStatus,
@@ -56,6 +57,7 @@ export function useSessionStream(sessionId: string | null): void {
     if (!sessionId) return;
 
     const eventsKey = ['session', sessionId, 'events'] as const;
+    const planKey = ['session', sessionId, 'plan'] as const;
     const deliveriesKey = ['session', sessionId, 'deliveries'] as const;
     const runtimeKey = trpc.sessions.runtimeStatusGet.queryKey({ params: { id: sessionId } });
     const pendingKey = ['session', sessionId, 'pending-input'] as const;
@@ -119,6 +121,10 @@ export function useSessionStream(sessionId: string | null): void {
         return out;
       });
 
+      // The server says what Progress shows (sessions.planGet), so a new
+      // checklist version asks it again, live or replayed.
+      if (isPlanRow(event)) void queryClient.invalidateQueries({ queryKey: planKey });
+
       // A message that references a task or note: the server recorded the
       // reference (chat_refs) before publishing the message, so refresh the
       // lookup the transcript's chips read. Left cached, a task mentioned for
@@ -133,6 +139,13 @@ export function useSessionStream(sessionId: string | null): void {
       // server-side running/pending lists.
       if (event.source === 'result' || event.source === 'background_task') {
         invalidateRail();
+      }
+      // A turn that started or stopped a pull request watch, or word from one.
+      if (event.source === 'result' || (event.raw as { agentCoordination?: { pullWatch?: unknown } } | null)?.agentCoordination?.pullWatch) {
+        void queryClient.invalidateQueries(trpc.codeReview.watches.queryFilter({ sessionId }));
+      }
+      if (event.source === 'work_result' || (event.source === 'tool_result' && event.content?.includes('/pull/'))) {
+        void queryClient.invalidateQueries(trpc.codeReview.attached.queryFilter({ sessionId }));
       }
       if (event.source === 'work_result') {
         void queryClient.invalidateQueries({ queryKey: ['results'] });
@@ -151,9 +164,9 @@ export function useSessionStream(sessionId: string | null): void {
 
     const handleRuntime = (frame: unknown) => {
       hot('sse runtime');
-      const data = frame as { running: boolean };
+      const data = frame as { running: boolean; needsYou?: boolean };
       queryClient.setQueryData<SessionRuntimeStatus>(runtimeKey, (prev) =>
-        withRunningStatus(prev, data.running));
+        withRunningStatus(prev, data.running, data.needsYou));
       // Runtime also carries control rights and failed-close recovery. An
       // idle settings recycle can change these without changing `running`.
       void queryClient.invalidateQueries({ queryKey: runtimeKey });
@@ -230,10 +243,15 @@ export function useSessionStream(sessionId: string | null): void {
         void readTranscriptAfresh(data?.position?.after ?? null, caughtUp);
         queryClient.invalidateQueries({ queryKey: runtimeKey });
       }
+      // Work that finished meanwhile closed its checklist, and that isn't
+      // replayed either: a resume brings back transcript events only.
+      void queryClient.invalidateQueries({ queryKey: planKey });
       queryClient.invalidateQueries({ queryKey: deliveriesKey });
       queryClient.invalidateQueries({ queryKey: transferKey });
       // Queue changes aren't replayed either.
       queryClient.invalidateQueries({ queryKey: queueKey });
+      // Nor is a goal's news.
+      void queryClient.invalidateQueries({ queryKey: ['session', sessionId], exact: true });
     };
 
     // The transcript read afresh, then acknowledged to the page stream once
@@ -260,7 +278,11 @@ export function useSessionStream(sessionId: string | null): void {
         void queryClient.invalidateQueries({ queryKey: ['session', sessionId], exact: true });
         invalidateRail();
       },
+      // Its goal or level changed (docs/goals.md).
+      session_changed: () => void queryClient.invalidateQueries({ queryKey: ['session', sessionId], exact: true }),
       chat_event: handleChatEvent,
+      // The work finished and closed its checklist (sessions/plan-close.ts).
+      plan_closed: () => void queryClient.invalidateQueries({ queryKey: planKey }),
       delivery: handleDelivery,
       transfer: handleTransfer,
       queue: handleQueue,

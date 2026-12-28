@@ -83,3 +83,26 @@ it('retains readable history with AI off and refuses sends, then revokes reads a
   q.revokeApiKey(fixture.member.key.id, 'Signed out');
   const raw = await serveTeam(`http://team.test/api/sessions/${session.id}/events`, { headers: headers() }); expect(raw.status).toBe(401);
 });
+it('gives the team agent the pad as the member saw it when they sent, not what is stored or written later', async () => {
+  const client = await member();
+  q.saveExecutionScratchpad(session.executionId!, 'Stored before the send', '');
+  const id = uuidv7();
+  await client.sessions.messagesPost.mutate({ params: params(), body: { id, content: 'Plan from [[scratchpad]]', scratchpad: 'What the member saw on screen' } });
+  q.saveExecutionScratchpad(session.executionId!, 'Written after the send', 'Stored before the send');
+  await vi.waitFor(() => expect(fake.sessions).toHaveLength(1));
+  const prompt = fake.latest().messages[0]!;
+  expect(prompt).toContain('<scratchpad>\nWhat the member saw on screen\n</scratchpad>');
+  expect(prompt).not.toContain('Stored before the send');
+  expect(prompt).not.toContain('Written after the send');
+});
+it("shares the original message's copy when a member resends it, not the pad as it is now", async () => {
+  const client = await member();
+  const first = uuidv7();
+  await client.sessions.messagesPost.mutate({ params: params(), body: { id: first, content: 'Plan from [[scratchpad]]', scratchpad: 'What the member saw first' } });
+  await vi.waitFor(() => expect(fake.sessions).toHaveLength(1));
+  q.saveExecutionScratchpad(session.executionId!, 'Written after the first send', '');
+  await client.sessions.messagesPost.mutate({ params: params(), body: { id: uuidv7(), content: 'Plan from [[scratchpad]]', resendOf: first } });
+  expect(q.listTeamChatTurns(session.id)).toHaveLength(2);
+  const resent = q.listTeamChatTurns(session.id).at(-1)!;
+  expect(q.sharedScratchpadFor(resent.messageEventId)).toBe('What the member saw first');
+});

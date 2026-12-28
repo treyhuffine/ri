@@ -1,5 +1,6 @@
 import type { DesktopNotificationAction, DesktopNotificationStatus } from '@/lib/notifications/desktop-contract';
 import type { DesktopSettingsAction, DesktopSettingsStatus } from './desktop-settings';
+import type { DesktopBrowserBridge } from './desktop-browser';
 import type { DesktopConnectionAction, DesktopConnectionState } from '@/lib/connection/desktop-contract';
 import type { DesktopDeviceSettingsAction, DesktopDeviceSettingsStatus } from './desktop-device-settings';
 import type { UnloadBlocker } from './unload-blockers';
@@ -20,6 +21,8 @@ export interface RiDesktop {
   settings?(action: DesktopSettingsAction): Promise<DesktopSettingsStatus>;
   /** This computer's controls, including while viewing a Home elsewhere. Changes retain native consent. */
   deviceSettings?(action: DesktopDeviceSettingsAction): Promise<DesktopDeviceSettingsStatus>;
+  /** The person's own browser, made of real pages in this window. An app from before it has none. */
+  browser?: DesktopBrowserBridge;
   onOpenSettings?(callback: () => void): () => void;
   /** Settings > This computer, for a Home on this computer. */
   computer?(action: DesktopComputerAction): Promise<DesktopComputerStatus>;

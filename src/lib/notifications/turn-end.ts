@@ -17,18 +17,25 @@ export type TurnStarter =
   /** Another chat's question, message or delegation to this chat. Its answer goes back to that chat. */
   | 'another_chat'
   /** A schedule's message into this chat. */
-  | 'schedule';
+  | 'schedule'
+  /** Word from a pull request watch. The watch tells the person how it turned out. */
+  | 'pull_watch';
 
 export interface TurnEndFacts {
   failed: boolean;
   starter: TurnStarter;
   /** The status the agent set during this turn, or null when it set none. */
   status: { needsYou: boolean } | null;
+  /** The chat's goal stopped during this turn, short of being met (docs/goals.md). */
+  goalBlocked?: boolean;
+  /** The person paused the chat's goal during this turn, which stops the turn too. */
+  goalPaused?: boolean;
   /**
-   * A subagent the agent started is still running. The agent is woken when
-   * it finishes, so another turn follows, and that turn reports.
+   * More turns follow by themselves, and the last one reports: a subagent the
+   * agent started is still running and wakes it when it finishes, or the
+   * agent is still working toward a goal.
    */
-  subagentsRunning: boolean;
+  workRunning: boolean;
 }
 
 export type TurnEndPing =
@@ -40,12 +47,14 @@ export type TurnEndPing =
 
 export function turnEndPing(facts: TurnEndFacts): TurnEndPing | null {
   if (facts.failed) return 'failed';
+  // They're there, and it's what they asked for.
+  if (facts.goalPaused) return null;
   // A question waits even while other work goes on: you can answer it now.
-  if (facts.status?.needsYou) return 'needs_you';
+  if (facts.status?.needsYou || facts.goalBlocked) return 'needs_you';
   // The turn that reports on the running work pings instead.
-  if (facts.subagentsRunning) return null;
-  // Nothing needed on another chat's request or a schedule's run: the answer
-  // went where it was asked for.
+  if (facts.workRunning) return null;
+  // Nothing needed on another chat's request, a schedule's run or a pull
+  // request watch: the answer went where it was asked for.
   if (facts.status && facts.starter !== 'you') return null;
   return 'done';
 }

@@ -1,9 +1,15 @@
 import type { ChatSessionRecord } from '@/db/types';
-import { isSessionUnread, sortSessionsHotnessDesc, type SortableSession } from '@/lib/utils/session-sort';
+import { isSessionUnread } from '@/lib/utils/session-sort';
 
 export type BucketId = 'needsApproval' | 'unread' | 'waiting' | 'working';
 
-type ClassifiableSession = Pick<ChatSessionRecord, 'id' | 'status' | 'surfaceKind' | 'lastOutcomeEventAt' | 'unreadMarkerAt' | 'lastViewedAt'> & { answerReturnedAt?: string | null };
+/**
+ * One tab's fields that decide its bucket. A chat's tabs are summed up in
+ * chat-rollup.ts. `createdByRunId` is required so a read that leaves it out
+ * fails to compile rather than counting scheduled runs as unread.
+ */
+export type ClassifiableSession = Pick<ChatSessionRecord, 'id' | 'surfaceKind' | 'lastOutcomeEventAt' | 'unreadMarkerAt' | 'lastViewedAt' | 'createdByRunId'>
+  & Parameters<typeof isSessionUnread>[0];
 
 // Each session lives in exactly one bucket. Priority order (resolves
 // overlaps) is encoded here, NOT in BUCKET_ORDER — visual order and
@@ -47,31 +53,13 @@ export function classifySession(
   // in it, and its starter's Started chats and Recent always list it.
   if (session.answerReturnedAt) return null;
 
-  return 'waiting';
-}
+  // Nor does a chat a schedule started once its run is done: it's the
+  // schedule's record, read from the schedule's Recent runs, so a pile of
+  // them never builds up here (isSessionUnread). It still shows while it
+  // runs or asks you something, above, and once you write in it.
+  if (session.createdByRunId && !session.personContinued) return null;
 
-/**
- * Active sessions sorted into their buckets, hottest first in each. Inactive
- * work is left out (src/lib/sessions/inactive.ts), and so is anything that
- * classifies to null, so every reader counts the same rows: the header's
- * pills and the collapsed rail's Agents badge.
- */
-export function bucketSessions<T extends ClassifiableSession & SortableSession>(
-  sessions: readonly T[],
-  pending: ReadonlySet<string>,
-  streaming: ReadonlySet<string>,
-  isInactive: (session: T) => boolean,
-): Record<BucketId, T[]> {
-  const buckets: Record<BucketId, T[]> = { needsApproval: [], unread: [], waiting: [], working: [] };
-  for (const s of sessions) {
-    if (s.status !== 'active' || isInactive(s)) continue;
-    const id = classifySession(s, pending, streaming);
-    if (id) buckets[id].push(s);
-  }
-  for (const id of Object.keys(buckets) as BucketId[]) {
-    buckets[id] = sortSessionsHotnessDesc(buckets[id]);
-  }
-  return buckets;
+  return 'waiting';
 }
 
 /**
@@ -82,7 +70,7 @@ export function bucketSessions<T extends ClassifiableSession & SortableSession>(
  * waiting on the user counts once, as waiting.
  */
 export function executionActivity(
-  sessions: readonly ClassifiableSession[],
+  sessions: readonly (ClassifiableSession & { status: string })[],
   pending: ReadonlySet<string>,
   streaming: ReadonlySet<string>,
 ): { pending: number; working: number } {

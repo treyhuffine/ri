@@ -76,11 +76,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir debs
-          gh release download "v$VERSION" --repo dynamismlabs/ri --dir debs --pattern 'ri-desktop_*.deb' --pattern downloads.json
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir debs --pattern 'ri-desktop_*.deb' --pattern downloads.json
           # The signing certificate, not the attestation's own claims, must say this version's
-          # run of Publish a release built each deb.
+          # run of Publish a release built each deb. It names the repository as it was then, so
+          # a release from before the move to treyhuffine/ri says dynamismlabs/ri.
+          built_by() { gh attestation verify "$1" --repo "$2" --signer-workflow "$2/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION" > /dev/null; }
           for deb in debs/*.deb; do
-            gh attestation verify "$deb" --repo dynamismlabs/ri --signer-workflow dynamismlabs/ri/.github/workflows/release.yml --source-ref "refs/tags/v$VERSION" > /dev/null
+            built_by "$deb" treyhuffine/ri || built_by "$deb" dynamismlabs/ri
             echo "$deb was built by release.yml for v$VERSION"
           done
       - name: Read what the AUR has
@@ -150,7 +152,7 @@ jobs:
 
   publish:
     needs: [decide, package]
-    if: github.event_name != 'pull_request' && github.repository == 'dynamismlabs/ri' && github.ref == 'refs/heads/main' && startsWith(needs.package.outputs.result, 'publish ')
+    if: github.event_name != 'pull_request' && (github.repository == 'treyhuffine/ri' || github.repository == 'dynamismlabs/ri') && github.ref == 'refs/heads/main' && startsWith(needs.package.outputs.result, 'publish ')
     name: Publish ri-bin to the AUR
     runs-on: ubuntu-24.04
     # Holds AUR_SSH_PRIVATE_KEY, and only main may use it.

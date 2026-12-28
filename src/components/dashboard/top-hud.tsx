@@ -12,18 +12,19 @@ import { CreateMenu } from './create-menu';
 import { RailStatusPills } from './rail-status-pills';
 import { BudgetWarningPill } from './budget-warning-pill';
 import { RateLimitsPill } from './rate-limits-pill';
+import { HarnessSignInPill } from './harness-sign-in-pill';
 import { HudDayButton } from '@/components/calendar/hud-day-button';
 import { WorkHudPill } from '@/components/calendar/work/work-hud-pill';
 import { DesktopNavButtons } from '@/components/desktop/desktop-nav-buttons';
 import { DeckBesideButton, ScratchpadButton } from '@/components/scratchpad/scratchpad-host';
 import { Tip } from '@/components/ui/tip';
 import { useOptionalHomeContext } from '@/components/home/home-context';
-import { Kbd } from '@/components/ui/kbd';
 
 // What's happening, from every view: work by status, the way out of (or
-// back into) an execution, today's work in human time, the next calendar
-// event, the budget. Places (Board, Calendar, Schedules and Triggers) and
-// Settings live in the left rail (docs/rail.md). Create (tasks, notes, quick
+// back into) an execution (⌘E shows when ⌘ is held, through Tip), today's
+// work in human time, the next calendar event, the budget, and the tasks
+// due or overdue as a count on the Deck button. Places (Board, Calendar,
+// Schedules and Triggers) and Settings live in the left rail (docs/rail.md). Create (tasks, notes, quick
 // capture) and ⌘K search stay here for now, beside the rail's own Create and
 // Search. The deck and scratchpad buttons share the column beside every
 // screen (docs/scratchpad.md).
@@ -57,52 +58,45 @@ export function TopHud() {
           rather than the screen width. The phone has its own header. */}
       <div className="top-hud-content min-w-0 flex-1">
         <div className="top-hud-row flex h-full items-center gap-4 whitespace-nowrap [&_svg]:shrink-0">
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex grow basis-[34rem] items-center gap-1">
             <RailStatusPills />
-            {!team && <RateLimitsPill />}
+            <div className="hud-recovery flex min-w-24 flex-1 items-center gap-1">
+              {!team && <><HarnessSignInPill /><RateLimitsPill /></>}
+              {closeLabel ? (
+                <Tip label={closeLabel} shortcut={HOTKEYS.closeView.label} onlyWhenTextHidden>
+                  <Button
+                    type="button"
+                    onClick={goHome}
+                    aria-label={closeLabel}
+                    variant="secondary"
+                    size="sm"
+                    className="flex shrink-0 items-center gap-1.5"
+                  >
+                    <X size={12} />
+                    <span className="hud-view-label text-[11px] font-medium">{closeLabel}</span>
+                  </Button>
+                </Tip>
+              ) : latestExecutionId ? (
+                <Tip label="Open latest chat" shortcut={HOTKEYS.closeView.label} onlyWhenTextHidden>
+                  <Button
+                    type="button"
+                    onClick={() => openExecution(latestExecutionId)}
+                    aria-label="Open latest chat"
+                    variant="ghost"
+                    size="sm"
+                    className="flex shrink-0 items-center gap-1.5"
+                  >
+                    <MessageSquare size={12} />
+                    <span className="hud-view-label text-[11px] font-medium">Open latest chat</span>
+                  </Button>
+                </Tip>
+              ) : null}
+            </div>
           </div>
-
-          {closeLabel ? (
-            <Tip label={closeLabel} shortcut={HOTKEYS.closeView.label} onlyWhenTextHidden>
-              <Button
-                type="button"
-                onClick={goHome}
-                aria-label={closeLabel}
-                variant="secondary"
-                size="sm"
-                className="flex shrink-0 items-center gap-1.5"
-              >
-                <X size={12} />
-                <span className="hud-view-label text-[11px] font-medium">{closeLabel}</span>
-                <Kbd aria-hidden className="hud-shortcut ml-0.5 bg-background/60">
-                  {HOTKEYS.closeView.label}
-                </Kbd>
-              </Button>
-            </Tip>
-          ) : latestExecutionId ? (
-            <Tip label="Open latest chat" shortcut={HOTKEYS.closeView.label} onlyWhenTextHidden>
-              <Button
-                type="button"
-                onClick={() => openExecution(latestExecutionId)}
-                aria-label="Open latest chat"
-                variant="ghost"
-                size="sm"
-                className="flex shrink-0 items-center gap-1.5"
-              >
-                <MessageSquare size={12} />
-                <span className="hud-view-label text-[11px] font-medium">Open latest chat</span>
-                <Kbd aria-hidden className="hud-shortcut">
-                  {HOTKEYS.closeView.label}
-                </Kbd>
-              </Button>
-            </Tip>
-          ) : null}
-
-          <div className="min-w-4 flex-1" aria-hidden />
 
           {!team && <div className="shrink-0"><WorkHudPill /></div>}
 
-          {!team && <><div className="hud-calendar min-w-0"><HudDayButton /></div><BudgetWarningPill /></>}
+          {!team && <><div className="hud-calendar"><HudDayButton /></div><BudgetWarningPill /></>}
 
           <div className="flex shrink-0 items-center gap-2">
             <ButtonGroup variant="toolbar">
@@ -119,7 +113,8 @@ export function TopHud() {
                 <Search size={14} />
               </IconButton>
 
-            {!team && <><DeckBesideButton /><ScratchpadButton /></>}
+            {/* Deck last, at the corner, since it carries the deadlines badge. */}
+            {!team && <><ScratchpadButton /><DeckBesideButton /></>}
             </ButtonGroup>
             <CreateMenu />
           </div>

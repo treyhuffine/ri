@@ -69,6 +69,15 @@ interface RawCalendar {
   owner?: { address?: string };
 }
 
+/** Continue only calendar reads on Graph, preserving its opaque continuation query unchanged. */
+const calendarNextLink = z.string().url().refine((value) => {
+  try {
+    const url = new URL(value);
+    return url.origin === 'https://graph.microsoft.com'
+      && /^\/v1\.0\/(?:me|users\/[^/]+)\/(?:calendar\/)?(?:calendarView|events)$/.test(url.pathname);
+  } catch { return false; }
+}, 'Expected a Microsoft Graph calendar continuation URL');
+
 export const outlookCalendar = defineToolkit({
   id: 'outlook_calendar',
   providerId: 'microsoft',
@@ -110,8 +119,9 @@ export const outlookCalendar = defineToolkit({
         top: z.number().int().positive().max(500).default(25),
         startDateTime: z.string().optional().describe('ISO 8601 window start, e.g. 2026-07-20T00:00:00Z'),
         endDateTime: z.string().optional().describe('ISO 8601 window end'),
+        nextLink: calendarNextLink.optional().describe('Continue from a previous nextLink without changing its query'),
       }),
-      request: (i) =>
+      request: (i) => i.nextLink ? { method: 'GET', path: i.nextLink } :
         i.startDateTime && i.endDateTime
           ? {
               method: 'GET',
@@ -130,8 +140,8 @@ export const outlookCalendar = defineToolkit({
               query: { $top: i.top, $select: EVENT_SELECT, $orderby: 'start/dateTime' },
             },
       output: (raw) => {
-        const r = raw as { value?: RawEvent[] };
-        return { events: (r.value ?? []).map(eventSummary) };
+        const r = raw as { value?: RawEvent[]; '@odata.nextLink'?: string };
+        return { events: (r.value ?? []).map(eventSummary), ...(r['@odata.nextLink'] ? { nextLink: r['@odata.nextLink'] } : {}) };
       },
     }),
 

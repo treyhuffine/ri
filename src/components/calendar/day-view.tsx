@@ -18,15 +18,16 @@ import { MenuAction } from '@/components/system/menu-action';
  * rest: you, then each agent that worked (docs/work-view.md, "Day lanes").
  */
 
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { cn } from '@/lib/utils';
+import { calendarDayFrame } from '@/lib/calendar/cached-range';
+import { useCalendarScroll } from './use-calendar-scroll';
 import {
   FULL_DAY_BOUNDS,
   eventWindowOnDate,
   hourMarks,
   minutePct,
   packColumns,
-  landingTopMinute,
   trackHeight,
   windowPct,
 } from '@/lib/calendar/layout';
@@ -38,6 +39,7 @@ import { EventPopoverContent } from './event-popover';
 import { NOW_LABEL_CLEARANCE_MINUTES, NowLine, NowTime } from './now-line';
 import { WorkLaneHeader, WorkLaneTrack, dayLanes } from './work/work-lanes';
 import type { WorkLayer } from './work/work-style';
+import { CalendarEventsLoading } from './calendar-events-loading';
 
 /** The height of an hour, in rem (`--hour-h`). */
 const HOUR_REM = 3;
@@ -55,14 +57,14 @@ export interface DayViewProps {
   isToday: boolean;
   /** The work layer, when the calendar shows work (docs/work-view.md). */
   work?: WorkLayer;
+  loading?: boolean;
 }
 
-export function DayView({ date, day, workday, isToday, work }: DayViewProps) {
+export function DayView({ date, day, isToday, work, loading = false }: DayViewProps) {
   const workDay = work?.days.get(date);
   const lanes = useMemo(() => (workDay && work ? dayLanes(workDay, work) : []), [workDay, work]);
   const showLanes = lanes.length > 0;
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
+  const { scrollRef, trackRef, onScroll } = useCalendarScroll(date, day ? [day] : [calendarDayFrame(date)], isToday ? date : '', loading);
   // The full day, always — workday bounds size the DECK, not the calendar.
   const bounds = FULL_DAY_BOUNDS;
   const packed = useMemo(
@@ -75,26 +77,10 @@ export function DayView({ date, day, workday, isToday, work }: DayViewProps) {
   const nowMinute = now.getHours() * 60 + now.getMinutes();
   const showNow = isToday && nowMinute >= bounds.startMinute && nowMinute <= bounds.endMinute;
 
-  // Land the viewport: 7 AM anchored mornings, sliding only when now + 2h
-  // of lookahead needs it. Lengths come from the rendered elements.
-  useEffect(() => {
-    const el = scrollRef.current;
-    const track = trackRef.current;
-    if (!el || !track || track.clientHeight === 0) return;
-    const viewportMinutes = (el.clientHeight / track.clientHeight) * 1440;
-    const top = landingTopMinute({
-      days: day ? [day] : [],
-      today: isToday && day ? day.date : '',
-      now: new Date(),
-      viewportMinutes,
-    });
-    el.scrollTop = (minutePct(top, bounds) / 100) * track.clientHeight;
-    // Re-land on date change or when the day's data arrives — not per tick.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [date, isToday, day == null]);
 
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className="flex flex-col h-full min-h-0" aria-busy={loading}>
+      {loading && <div className="shrink-0 border-b border-border/50 py-2 pl-12"><CalendarEventsLoading /></div>}
       <AllDayRow events={day?.allDay ?? []} />
       {showLanes && (
         <div className="grid grid-cols-[3rem_1fr]">
@@ -107,7 +93,7 @@ export function DayView({ date, day, workday, isToday, work }: DayViewProps) {
         </div>
       )}
 
-      <div ref={scrollRef} className="flex-1 overflow-y-auto">
+      <div ref={scrollRef} onScroll={onScroll} data-slot="calendar-time-scroll" className="flex-1 overflow-y-auto">
         {/* mt-2 keeps the first hour label (offset above its gridline) unclipped */}
         <div
           ref={trackRef}

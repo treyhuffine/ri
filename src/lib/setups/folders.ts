@@ -21,6 +21,7 @@ import {
   getHome,
   getReferenceFolder,
   getWorkspace,
+  listChatFoldersOn,
   listWorkspaceSetups,
   listDevices,
   listEnrolledDeviceIds,
@@ -55,9 +56,19 @@ function nameOf(deviceId: string): string {
   return getDevice(deviceId)?.name ?? 'That device';
 }
 
-/** A device's folders, as its worker is told them. */
+/** A device's folders, as its worker is told them: each agent's, and its chats' there. */
 export function folderSetupsFor(deviceId: string): WorkerFolderSetup[] {
-  return listWorkspaceSetups({ deviceId }).map((s) => ({ agentId: s.workspaceId, sourcePath: s.sourcePath }));
+  const chats = new Map<string, Array<{ executionId: string; path: string }>>();
+  for (const { workspaceId, executionId, path } of listChatFoldersOn(deviceId)) {
+    const list = chats.get(workspaceId);
+    if (list) list.push({ executionId, path });
+    else chats.set(workspaceId, [{ executionId, path }]);
+  }
+  return listWorkspaceSetups({ deviceId }).map((s) => ({
+    agentId: s.workspaceId,
+    sourcePath: s.sourcePath,
+    ...(chats.has(s.workspaceId) ? { chats: chats.get(s.workspaceId) } : {}),
+  }));
 }
 
 /** Tell a device's worker its folders, now. Nothing to do for the home, or a device that isn't connected. */

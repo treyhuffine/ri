@@ -1,0 +1,32 @@
+name: Verify release signing key
+
+# Checks the existing release credential without building or uploading a release.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  keys:
+    if: github.ref == 'refs/heads/main'
+    name: Check the signing key
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '26.5.0'
+      - name: Check the signing key against the checkout and the published feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RI_RELEASE_PUBLIC_KEY: ${{ vars.RI_RELEASE_PUBLIC_KEY }}
+          RI_RELEASE_SIGNING_KEY: ${{ secrets.RI_RELEASE_SIGNING_KEY }}
+        run: |
+          mkdir -p feed-now
+          if gh release view feed >/dev/null 2>&1; then
+            gh release download feed --dir feed-now --pattern keys.json
+          fi
+          node desktop/publish-release.mjs check --existing feed-now

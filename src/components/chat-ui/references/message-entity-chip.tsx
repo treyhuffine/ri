@@ -7,6 +7,9 @@ import { cn } from '@/lib/utils';
 import type { EntityMarker, RemoteMarker, RemoteRecordKind } from '@/lib/entity-refs/parse-markers';
 import type { ReferenceMarker } from '@/lib/entity-refs/open-event';
 import { Tip } from '@/components/ui/tip';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/system/button';
+import { ENTITY_BODY_CHAR_CAP } from '@/lib/entity-refs/limits';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { useOptionalWorkNavigation } from '@/contexts/work-context';
 import { useWorkspace } from '@/hooks/use-workspaces';
@@ -24,8 +27,11 @@ export interface EntityLookup {
   notesById: Map<string, { id: string; title: string | null }>;
   /** Active agents, from the rail's list. An archived one is looked up on its own. */
   agentsById?: Map<string, AgentChipRecord>;
-  /** Scratchpad lives on the session row — passed through so hover/click can preview. */
-  scratchpad: string | null;
+  /**
+   * What this message shared for `@scratchpad`, kept when it was sent: the
+   * text, `null` when it shared none, undefined while it loads.
+   */
+  scratchpad?: string | null;
   /** The bulk fetch came back, so an ID missing from the maps isn't in this chat's records. */
   loaded?: boolean;
 }
@@ -221,20 +227,56 @@ function ScratchpadChip({
   look: ChipLook;
 }) {
   const [hover, setHover] = useState(false);
-  const preview = lookup.scratchpad?.slice(0, 200) ?? '';
+  const [open, setOpen] = useState(false);
+  const shared = lookup.scratchpad;
+  const label = shared === undefined ? 'The scratchpad as it was when this was sent'
+    : shared === null ? 'Not shared with this message'
+    : shared.trim() ? shared.slice(0, 200)
+    : 'The scratchpad was empty when this was sent';
   return (
-    <Tip label={hover && preview ? preview : 'Session scratchpad'}>
-      <InlineAction appearance="chip" bubble={look.bubble}
-        type="button"
-        onClick={() => onOpen?.({ kind: 'scratchpad' })}
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
-        className={look.chip}
-      >
-        <Notebook size={11} className={look.icon} />
-        <span className="self-baseline text-[11px]">Scratchpad</span>
-      </InlineAction>
-    </Tip>
+    <>
+      <Tip label={hover ? label : 'The scratchpad as it was when this was sent'}>
+        <InlineAction appearance="chip" bubble={look.bubble}
+          type="button"
+          onClick={() => setOpen(true)}
+          onMouseEnter={() => setHover(true)}
+          onMouseLeave={() => setHover(false)}
+          className={look.chip}
+        >
+          <Notebook size={11} className={look.icon} />
+          <span className="self-baseline text-[11px]">Scratchpad</span>
+        </InlineAction>
+      </Tip>
+      {/* Exactly what this message shared, so the person can see what the
+          agent saw (docs/scratchpad.md). The live pad is one click further. */}
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Scratchpad, as shared</DialogTitle>
+            <DialogDescription>
+              {shared === null ? "This message didn't share the scratchpad."
+                : shared === undefined ? 'Loading what this message shared…'
+                : 'What the agent got with this message.'}
+            </DialogDescription>
+          </DialogHeader>
+          {typeof shared === 'string' && (
+            shared.trim()
+              ? <pre className="max-h-[60vh] overflow-y-auto whitespace-pre-wrap break-words rounded-md border bg-muted/30 p-3 font-sans text-[13px] leading-relaxed">{shared}</pre>
+              : <p className="text-sm text-muted-foreground">The scratchpad was empty.</p>
+          )}
+          {typeof shared === 'string' && shared.length > ENTITY_BODY_CHAR_CAP && (
+            <p className="text-xs text-muted-foreground">The agent got the first {ENTITY_BODY_CHAR_CAP.toLocaleString()} characters.</p>
+          )}
+          {onOpen && (
+            <div className="flex justify-end">
+              <Button type="button" variant="secondary" size="sm" onClick={() => { setOpen(false); onOpen({ kind: 'scratchpad' }); }}>
+                Open the scratchpad
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

@@ -1,3 +1,4 @@
+import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT, type BrowserHandedBackView, type BrowserRequestView } from '@/lib/browser/request-events';
 import type { ChatEventRecord, EmailDraft, EntityVersionRecord, WorkResultRecord } from '@/db/types';
 import type { PendingInput } from '@/lib/api/sessions';
 import type { ApprovalRequestView } from '@/lib/integrations/approval-describe';
@@ -67,6 +68,9 @@ export const CONNECTION_VIEW: ConnectionRequestView = {
 export function connectionResponse(outcome: string) {
   return event('connection_response', { id: 'connection-answer', toolIsError: outcome === 'declined', toolInput: { requestEventId: 'connection_request-example', outcome, providerId: 'google', label: 'Gmail', account: 'sam@example.com', toolkitIds: ['gmail'] }, content: outcome === 'declined' ? 'Not now' : 'Access granted' });
 }
+
+export const browserRequest = () => event('system', { id: 'browser-request-example', role: 'system', content: BROWSER_REQUEST_EVENT, raw: { profile: 'gallery', workspaceId: RECORD_ID, reason: 'Sign in to Northwind', site: 'northwind.example', tabId: null, everywhere: true } satisfies BrowserRequestView });
+export const browserHandedBack = (how: BrowserHandedBackView['how'] = 'done') => event('system', { id: 'browser-handed-back', role: 'system', content: BROWSER_HANDED_BACK_EVENT, raw: { requestId: 'browser-request-example', how } satisfies BrowserHandedBackView });
 
 const HANDOFF_BASE = {
   createdAt: NOW, updatedAt: NOW, userId: 'local', actorSource: 'ai', actorUserId: 'local', actorMemberId: null, actorSessionId: CHAT_ID, sourceChatSessionId: CHAT_ID, sourceExecutionId: null, sourceEventId: null, requestHash: 'gallery', attention: null, codeRevision: null, supersedesId: null,
@@ -202,6 +206,99 @@ export function coordinationDeliveryExample(state: string): import('@/db/types')
  * going, a test run that finished and a lint run that failed. Timestamps are
  * relative to now, so the background list's elapsed times read true.
  */
+/** Running tasks in a background-work fixture: what the gallery's runtime reports live. */
+export function liveTaskIds(events: readonly ChatEventRecord[]): string[] {
+  const state = new Map<string, boolean>();
+  for (const row of events) {
+    const raw = row.raw as { type?: string; taskId?: string; phase?: string } | null;
+    if (raw?.type === 'background_task' && raw.taskId) state.set(raw.taskId, raw.phase !== 'completed');
+  }
+  return [...state].filter(([, live]) => live).map(([id]) => id);
+}
+
+/** The plan box's states in the gallery: what the agent is doing in each, as its chat would report it. */
+export const PLAN_STATES = {
+  plan: { running: false, needsYou: false },
+  'plan-working': { running: true, needsYou: null },
+  'plan-needs-you': { running: false, needsYou: true },
+  'plan-stopped': { running: false, needsYou: null },
+  background: { running: false, needsYou: false },
+  timer: { running: false, needsYou: false },
+} as const satisfies Record<string, { running: boolean; needsYou: boolean | null }>;
+
+export function planState(example: string, state: string): { running: boolean; needsYou: boolean | null } | null {
+  return example === 'activity' && Object.hasOwn(PLAN_STATES, state) ? PLAN_STATES[state as keyof typeof PLAN_STATES] : null;
+}
+
+/** Progress on its own, before the agent starts any background work. */
+export function planInProgress(state: string): ChatEventRecord[] {
+  const kept = planWork().filter((row) => ['plan-ask', 'plan-1', 'plan-found', 'plan-2', 'plan-3'].includes(row.id));
+  if (state === 'plan-working') return kept;
+  const when = new Date(Date.now() - 2 * 60_000).toISOString();
+  const content = state === 'plan-needs-you'
+    ? 'Should all-day events stay on their original date when you change time zones?'
+    : 'I hit the usage limit before I could run the tests. I can pick this up after 6 PM.';
+  return [...kept, event('agent', { id: 'plan-paused', content, createdAt: when, updatedAt: when })];
+}
+
+/** An agent that set itself a timer and comes back when it ends. */
+export function timerWork(): ChatEventRecord[] {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const at = (minutes: number, source: string, input: Partial<ChatEventRecord>) => event(source, { createdAt: ago(minutes), updatedAt: ago(minutes), ...input });
+  const description = 'Wait about 9 minutes, then check staging';
+  return [
+    at(5, 'user', { id: 'timer-ask', role: 'user', content: 'Deploy it to staging and make sure it comes up.' }),
+    at(3, 'tool_call', { id: 'timer-call', toolName: 'Bash', externalToolCallId: 'timer-call-id', toolInput: { command: 'sleep 540', description, run_in_background: true } }),
+    at(3, 'tool_result', { id: 'timer-result', role: 'tool', externalToolCallId: 'timer-call-id', content: 'Command running in background with ID: timer' }),
+    at(3, 'system', { id: 'timer-start', role: 'system', content: 'background_task', raw: { type: 'background_task', phase: 'started', taskId: 'timer', taskType: 'process', toolUseId: 'timer-call-id', description, status: 'running', parentTaskId: null, backgrounded: true } }),
+    at(2, 'agent', { id: 'timer-reply', content: 'The deploy is running. I\'ll check staging when it should be up.' }),
+  ];
+}
+
+/**
+ * The plan box's own example: the agent fixed a bug, opened a PR, and ended
+ * its turn while two review subagents and the preview server keep running.
+ */
+export function planWork(): ChatEventRecord[] {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const at = (minutes: number, source: string, input: Partial<ChatEventRecord>) => {
+    const when = ago(minutes);
+    return event(source, { createdAt: when, updatedAt: when, ...input });
+  };
+  const titles = ['Find why late events land on the next day', 'Group events by your local day', 'Run the calendar tests and open the PR', 'Review the fix', 'Fold in what the reviews find', 'Hand PR #412 to you'];
+  const plan = (id: string, minutes: number, under: number) => at(minutes, 'system', {
+    id, role: 'system', content: 'plan',
+    raw: { type: 'plan', explanation: null, steps: titles.map((title, i) => ({ id: String(i + 1), title, activeTitle: null, status: i < under ? 'completed' : i === under ? 'in_progress' : 'pending' })) },
+  });
+  const started = (id: string, minutes: number, taskId: string, callId: string, description: string) => at(minutes, 'system', {
+    id, role: 'system', content: 'background_task',
+    raw: { type: 'background_task', phase: 'started', taskId, taskType: 'subagent', toolUseId: callId, description, status: 'running', parentTaskId: null, backgrounded: true },
+  });
+  const progress = (id: string, minutes: number, taskId: string, description: string) => at(minutes, 'system', {
+    id, role: 'system', content: 'background_task',
+    raw: { type: 'background_task', phase: 'progress', taskId, taskType: 'subagent', description, status: 'running', parentTaskId: null, backgrounded: true },
+  });
+  return [
+    at(9, 'user', { id: 'plan-ask', role: 'user', content: 'Events after 7pm show up on the next day in the calendar. Fix it and get a PR up.' }),
+    plan('plan-1', 9, 0),
+    at(8, 'agent', { id: 'plan-found', content: 'Found it. The calendar turned each event time into a UTC date before grouping by day, so anything after 7pm Eastern landed on the next day. Fixing it to group by your local day.' }),
+    plan('plan-2', 7, 1),
+    plan('plan-3', 6, 2),
+    at(5, 'tool_call', { id: 'plan-server', toolName: 'Bash', externalToolCallId: 'plan-server-call', toolInput: { command: 'pnpm dev --port 3123', description: 'Preview server', run_in_background: true } }),
+    at(5, 'tool_result', { id: 'plan-server-result', role: 'tool', externalToolCallId: 'plan-server-call', content: 'Command running in background with ID: plan-server-call' }),
+    at(5, 'system', { id: 'plan-server-start', role: 'system', content: 'background_task', raw: { type: 'background_task', phase: 'started', taskId: 'preview', taskType: 'process', toolUseId: 'plan-server-call', description: 'Preview server', status: 'running', parentTaskId: null, backgrounded: true } }),
+    plan('plan-4', 4, 3),
+    at(4, 'tool_call', { id: 'plan-bugs', toolName: 'Agent', externalToolCallId: 'plan-bugs-call', toolInput: { description: 'Review the diff for bugs', prompt: 'Review the diff on PR #412 for bugs. Check every view that groups by day.', run_in_background: true } }),
+    started('plan-bugs-start', 4, 'bugs', 'plan-bugs-call', 'Review the diff for bugs'),
+    at(4, 'tool_call', { id: 'plan-spec', toolName: 'Agent', externalToolCallId: 'plan-spec-call', toolInput: { description: 'Check the date math against the spec', prompt: 'Check the date math in PR #412 against the date spec, including daylight saving.', run_in_background: true } }),
+    started('plan-spec-start', 4, 'spec', 'plan-spec-call', 'Check the date math against the spec'),
+    at(3, 'agent', { id: 'plan-handoff', content: 'PR #412 is up and the calendar tests pass. Two reviewers are checking it now, one for bugs and one against the date spec, and the preview server is running at localhost:3123. I\'ll fold in what they find, then hand it to you.' }),
+    at(2, 'tool_call', { id: 'plan-bugs-read', toolName: 'Read', toolInput: { file_path: 'src/components/calendar/week-view.tsx' }, externalToolCallId: 'plan-bugs-read-call', externalParentToolCallId: 'plan-bugs-call' }),
+    progress('plan-bugs-now', 2, 'bugs', 'Reading week-view.tsx'),
+    progress('plan-spec-now', 2, 'spec', 'Searching the spec for daylight saving'),
+  ];
+}
+
 export function backgroundWork(): ChatEventRecord[] {
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const at = (minutes: number, source: string, input: Partial<ChatEventRecord>) => {

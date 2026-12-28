@@ -18,6 +18,7 @@ describe('session runtime status merging', () => {
       backgroundTaskIds: ['child-1'],
     }, true)).toEqual({
       running: true,
+      needsYou: false,
       backgroundTasks: true,
       backgroundTaskIds: ['child-1'],
     });
@@ -38,6 +39,7 @@ describe('session runtime status merging', () => {
   it('defaults only the missing axis for an empty cache', () => {
     expect(withRunningStatus(undefined, true)).toEqual({
       running: true,
+      needsYou: false,
       backgroundTasks: false,
       backgroundTaskIds: [],
     });

@@ -1,7 +1,7 @@
 /**
  * Phone chat layout: one top bar with a title chat switcher, one horizontal
- * status pill shelf above the message box (git, Up next, collaboration, PR
- * suggestion, linked tasks), muted mic popover when voice is unavailable,
+ * status pill shelf above the message box (git, Up next, collaboration,
+ * linked tasks), muted mic popover when voice is unavailable,
  * flush bottom navigation, and both status pills + bottom nav hiding while
  * typing so the transcript keeps its vertical budget.
  */
@@ -25,7 +25,6 @@ beforeAll(async () => {
     import { ExecutionHeader } from './src/components/executions/execution-header';
     import { ExecutionComposer } from './src/components/executions/execution-composer';
     import { MobileGitPill } from './src/components/executions/mobile-git-pill';
-    import { PrSuggestion } from './src/components/executions/pr-suggestion';
     import { ExecutionTaskChips } from './src/components/executions/execution-task-chips';
     import { HomePhoneBar } from './src/components/mobile/mobile-tab-bar';
     import { MessageSquare, Bot, Plus, Layers3, MoreHorizontal } from 'lucide-react';
@@ -130,7 +129,7 @@ beforeAll(async () => {
                   workspace={workspace}
                   onClose={() => navigation.goHome()}
                   isRunning={false}
-                  hasBackgroundTasks={false}
+                  hasBackgroundTasks
                   onOpenTools={() => window.__events.push(['openTools'])}
                   onNewChat={() => window.__events.push(['newChat'])}
                 />
@@ -148,19 +147,7 @@ beforeAll(async () => {
                   effort="medium"
                   onSend={() => {}}
                   mobileShelfStart={<MobileGitPill session={session} workspace={workspace} onOpenChanges={() => window.__events.push(['openChanges'])} />}
-                  mobileShelfEnd={
-                    <>
-                      <PrSuggestion
-                        presentation="pill"
-                        prs={[{ number: 123, title: 'Fix 0DTE docs', url: 'https://github.com/org/repo/pull/123' }]}
-                        onLink={() => window.__events.push(['linkPr'])}
-                        onDismiss={() => window.__events.push(['dismissPr'])}
-                        pending={false}
-                        error={null}
-                      />
-                      <ExecutionTaskChips executionId="exec-1" presentation="pill" />
-                    </>
-                  }
+                  mobileShelfEnd={<ExecutionTaskChips executionId="exec-1" presentation="pill" />}
                 />
                 <HomePhoneBar tabs={tabs} />
               </div>
@@ -198,7 +185,7 @@ beforeAll(async () => {
             export const useSetAutoMerge = () => ({ mutate() {}, isPending: false });
             export const useOpenPr = () => ({ mutate() {}, isPending: false });
             export const useExecutionActions = () => ({
-              state: { kind: 'dirty', staged: 1, unstaged: 1, untracked: 0 },
+              state: new URLSearchParams(location.search).get('watching') === 'other' ? { kind: 'cleanNoBranch' } : { kind: 'dirty', staged: 1, unstaged: 1, untracked: 0 },
               base: null,
               openablePr: null,
               push: { mutate() {}, reset() {}, isPending: false },
@@ -207,6 +194,12 @@ beforeAll(async () => {
               retrySetup: { mutate() {}, isPending: false },
               resolveConflicts: { mutate() {}, isPending: false },
             });
+          `,
+          '@/hooks/use-code-review': `
+            const watch = { id: 'w', repo: 'o/r', number: 402, goal: 'ready', fix: false, stage: 'waiting', names: [], outcome: null, unreadable: null, checkedAt: new Date().toISOString() };
+            export const usePullWatches = () => ({ data: new URLSearchParams(location.search).has('watching') ? [watch] : [] });
+            export const useAttachedChanges = () => ({ data: undefined });
+            export const useStopWatching = () => ({ mutate(input) { window.__events.push(['stopWatching', input.number]); } });
           `,
           '@/hooks/use-pr-suggestions': `
             export const usePrSuggestions = () => ({ prs: [], link() {}, dismiss() {}, pending: false, error: null });
@@ -228,7 +221,7 @@ afterAll(async () => {
   await fixture?.close();
 });
 
-async function openPhone(theme: 'light' | 'dark' = 'light'): Promise<Page> {
+async function openPhone(theme: 'light' | 'dark' = 'light', query = ''): Promise<Page> {
   const page = await fixture.browser.newPage({
     viewport: { width: 393, height: 852 },
     deviceScaleFactor: process.env.RI_SAVE_SHOTS ? 3 : 1,
@@ -251,7 +244,7 @@ async function openPhone(theme: 'light' | 'dark' = 'light'): Promise<Page> {
     Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => viewport });
     (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard = (px) => { keyboard = px; viewport.dispatchEvent(new Event('resize')); };
   });
-  await page.goto(`${fixture.url}/?theme=${theme}`);
+  await page.goto(`${fixture.url}/?theme=${theme}${query}`);
   await page.locator('[data-slot="mobile-status-shelf"]').waitFor();
   return page;
 }
@@ -284,7 +277,7 @@ it('keeps phone chat chrome compact with ~60%+ transcript height and zero horizo
       };
     });
 
-    // Even with git, 3 up next, 3 collaborating chats, PR suggestion, task, and bottom nav:
+    // Even with git, 3 up next, 3 collaborating chats, task, and bottom nav:
     // the transcript keeps >60% of the viewport and the status shelf stays one compact row.
     expect(metrics.transcriptShare).toBeGreaterThan(0.6);
     expect(metrics.shelfHeight).toBeLessThanOrEqual(42);
@@ -384,6 +377,21 @@ it('tucks away status pills and bottom nav while the keyboard is up, and only th
     await page.waitForTimeout(150);
     expect(await shelf.count()).toBe(1);
     expect(await nav.count()).toBe(1);
+  } finally {
+    await page.close();
+  }
+});
+
+it.each([
+  { what: 'its own pull request', query: '&watching=own', pill: 'Git status: 2 uncommitted, watching' },
+  { what: 'one that isn’t its own, with no changes to show', query: '&watching=other', pill: 'Git status: Watching #402' },
+])('says that a chat is watching $what, and stops it from the sheet', async ({ query, pill }) => {
+  const page = await openPhone('light', query);
+  try {
+    await page.getByRole('button', { name: pill, exact: true }).click();
+    await page.getByRole('button', { name: 'Watching #402', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Stop watching' }).click();
+    expect(await page.evaluate(() => (window as unknown as { __events: unknown[] }).__events)).toContainEqual(['stopWatching', 402]);
   } finally {
     await page.close();
   }

@@ -23,7 +23,6 @@ export interface BackupSummary {
   root: string;
   createdAt: string;
   totalBytes: number;
-  keyId: string | null;
 }
 
 export interface ListedBackup extends BackupSummary {

@@ -1,6 +1,6 @@
 # CRM app specification
 
-> **Now CRM.** This app was called People until December 1, 2026. It runs as its own app on the kit, at [dynamismlabs/app-crm](https://github.com/dynamismlabs/app-crm), and Ri's catalog lists it as CRM.
+> **Now CRM.** This app was called People until December 1, 2026. It runs as its own app on the kit, at [dynamismlabs/app-crm](https://github.com/treyhuffine/app-crm), and Ri's catalog lists it as CRM.
 
 > **Removed from Ri on November 12, 2026.** Ri no longer bundles apps. This app is to be ported later as its own app built with the shared app kit, connected to Ri over MCP (see [personal apps](personal-apps.md)). Its source is in git history at `3c442810` (`apps/people`). What it does still stands. The packaging, permissions and host details below describe Ri's former app system, and the linked foundation documents are in git history at the same commit.
 

@@ -1,5 +1,6 @@
 /** Feature-owned storage. The public query facade reexports these functions. */
 import crypto from 'node:crypto';
+import { recordHandoffPulls } from '@/lib/github/review/queries';
 import fs from 'node:fs';
 import path from 'node:path';
 import { and, desc, eq, inArray, isNull, isNotNull, notExists } from 'drizzle-orm';
@@ -18,6 +19,7 @@ import { camelizeKeys } from '@/lib/case/keys';
 import { getAttachmentsDir } from '@/lib/config/paths';
 import { uploadMime, extForFile } from '@/lib/attachments/mime';
 import { extractReferencedFileNames } from '@/lib/attachments/derive';
+import { bindHandoffPreviews, hasHandoffPreview } from './preview';
 import { validateWorkResultActor } from './home-policy';
 import { ActionError } from '@/lib/actions/types';
 import { APP_SHORT_ID } from '@/constants/app';
@@ -125,7 +127,7 @@ export function validateWorkResultAttachments(body: string, attachments: Attachm
 
 const validateAttachments = validateWorkResultAttachments;
 
-function validateLinks(links: WorkResultLink[], userId: string): void {
+function validateLinks(links: WorkResultLink[], userId: string, producerExecution?: string | null): void {
   for (const link of links) {
     if (!link.label.trim()) throw new ActionError('invalid_params', 'Links require a label.');
     if (link.kind === 'url') {
@@ -135,7 +137,7 @@ function validateLinks(links: WorkResultLink[], userId: string): void {
     } else if (link.kind === 'preview') {
       const preview = getDb().select({ executionId: previewTargets.executionId }).from(previewTargets).where(eq(previewTargets.id, link.previewTargetId)).get();
       const execution = preview ? getDb().select().from(executions).where(and(eq(executions.id, preview.executionId), eq(executions.userId, userId))).get() : null;
-      if (!execution) throw new ActionError('not_found', 'The preview is unavailable in this authority.');
+      if (!execution || (producerExecution !== undefined && execution.id !== producerExecution)) throw new ActionError('not_found', 'The preview is unavailable in this authority.');
     } else throw new ActionError('invalid_params', 'Unsupported result link.');
   }
 }
@@ -160,6 +162,7 @@ export interface ReportWorkResultInput {
 export interface WorkResultOrigin {
   sourceChatSessionId?: string | null;
   sourceEventId?: string | null;
+  snapshots?: { change: NonNullable<WorkResultWalkthrough['changes']>[number]; file: Attachment }[];
   /** Trusted execution-computer observation, never a caller assertion. */
   codeRevision?: WorkResultCodeRevision | null;
   /** Server-owned policy preparation, committed atomically with a new primary snapshot. */
@@ -189,6 +192,8 @@ function submittedResultIntent(input: ReportWorkResultInput, origin: WorkResultO
 export function createWorkResult(actor: WorkResultActor, input: ReportWorkResultInput, origin: WorkResultOrigin = {}): { result: WorkResultRecord; idempotentReplay: boolean } {
   const id = workResultRequestScopedId('report_result', actor, input.requestId);
   const hash = workResultIntentHash(submittedResultIntent(input, origin));
+  // Retained server observations are deliberately outside the signed retry intent.
+  if (origin.snapshots) input = { ...input, walkthrough: { ...input.walkthrough, changes: origin.snapshots.map(s => s.change) } };
   const committed = transaction(() => {
     const previous = getDb().select().from(workResults).where(and(eq(workResults.id, id), eq(workResults.userId, actor.userId))).get();
     if (previous) { assertReplay(hash, previous.requestHash); return { result: hydrateRow(previous), idempotentReplay: true }; }
@@ -255,7 +260,9 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
       ? hydrateRow(selectedSourceEvent).attachments ?? [] : [];
     // Details can name an attached file inline like the body does.
     const markdown = input.walkthrough?.details ? `${input.body}\n\n${input.walkthrough.details}` : input.body;
-    const attachments = validateAttachments(markdown, input.attachments ?? sourceAttachments, actor.userId);
+    const attachments = validateAttachments(markdown, [
+      ...input.attachments ?? sourceAttachments, ...origin.snapshots?.map(s => s.file) ?? [],
+    ], actor.userId);
     if (actor.source === 'human' && origin.sourceEventId && input.attachments !== undefined) {
       const original = validateAttachments(input.body, sourceAttachments, actor.userId);
       const manifest = (files: Attachment[]) => [...files].sort((a, b) => a.fileName.localeCompare(b.fileName));
@@ -263,10 +270,11 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
         throw new ActionError('invalid_params', 'Save as handoff preserves the exact selected answer attachments.');
       }
     }
-    const links = input.links ?? [];
-    validateLinks(links, actor.userId);
-    validateLinks(input.walkthrough?.tryIt ?? [], actor.userId);
-    const walkthrough = input.walkthrough ?? null;
+    const links = bindHandoffPreviews(input.links ?? [], executionId, actor.userId);
+    const walkthrough = input.walkthrough?.tryIt
+      ? { ...input.walkthrough, tryIt: bindHandoffPreviews(input.walkthrough.tryIt, executionId, actor.userId) }
+      : input.walkthrough ?? null;
+    validateLinks([...links, ...(walkthrough?.tryIt ?? [])], actor.userId, actor.source === 'ai' ? executionId : undefined);
     const codeIdentity = (revision: WorkResultCodeRevision | null | undefined) => revision?.checkpointRef
       ? ['checkpoint', revision.commitSha, revision.checkpointRef]
       : revision?.workingTreeState === 'clean' && revision.commitSha ? ['commit', revision.commitSha] : null;
@@ -287,10 +295,13 @@ export function createWorkResult(actor: WorkResultActor, input: ReportWorkResult
       attachments: dehydrateAttachments(attachments) ?? [], links, walkthrough, codeRevision: origin.codeRevision ?? null,
       supersedesId: input.supersedesId ?? null,
     }).returning().get());
+    recordHandoffPulls(result);
     for (const taskId of taskIds) getDb().insert(workResultTasks).values({ id: workResultRequestScopedId(`result_task:${taskId}`, actor, input.requestId), createdAt: now, updatedAt: now, resultId: id, taskId }).run();
     if (sessionId) getDb().insert(chatEvents).values({
       id: workResultRequestScopedId('result_event', actor, input.requestId), sessionId,
-      createdAt: now, updatedAt: now,
+      // `updatedAt` is left to the table's clock, the shape a reconnecting page
+      // sends back. Any other is refused, and the resume scans the whole chat.
+      createdAt: now,
       // The transcript folds a replaced handoff from its events alone, before any card loads.
       role: 'assistant', source: 'work_result', authorMemberId: actor.memberId ?? null, raw: { resultId: id, ...(input.supersedesId ? { supersedesId: input.supersedesId } : {}) }, attachments: [],
     }).run();
@@ -393,7 +404,7 @@ export function createWorkResultDecision(actor: WorkResultActor, input: WorkResu
         .some((file) => file.fileName === input.context!.attachmentFileName)) {
         throw new ActionError('invalid_params', 'The selected file is not attached to this result or feedback.');
       }
-      if (input.context.previewTargetId && !result.links.some((link) => link.kind === 'preview' && link.previewTargetId === input.context!.previewTargetId)) {
+      if (input.context.previewTargetId && !hasHandoffPreview(result, input.context.previewTargetId)) {
         throw new ActionError('invalid_params', 'The selected preview is not part of this result.');
       }
     }

@@ -30,6 +30,8 @@ const protocolRoutes = new Set([
   '/sessions/[id]/download', '/sessions/[id]/media',
   // Picker and drag-and-drop uploads send a file's bytes as multipart form data, like /attachments.
   '/sessions/[id]/file/upload', '/workspaces/[id]/file/upload',
+  // The desktop app's own process shares sign-ins here, which no page may read (src/lib/browser/sign-ins/serve.ts).
+  '/browser/sign-ins',
   // The Buzz ACP host's bridge, authenticated by its own bridge token (src/lib/integrations/conversations).
   '/integrations/conversations/acp/[connectionId]',
   '/stt-bench', '/trpc/[trpc]', '/version', '/webhooks/pebble', '/webhooks/pocket', '/webhooks/triggers/[public_id]',

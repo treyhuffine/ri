@@ -54,7 +54,7 @@ vi.mock('@/components/executions/execution-composer', async () => {
 vi.mock('@/components/agents/agent-header', () => ({ AgentHeader: () => 'Header' }));
 vi.mock('@/components/agents/agent-tools', async () => {
   const React = await import('react');
-  return { AGENT_TOOL_TABS: [], AgentTools: ({ tab, onSelectTab }: { tab: string; onSelectTab: (t: string) => void }) => React.createElement('button', { 'data-tab': '1', onClick: () => onSelectTab('files') }, `Tools ${tab}`) };
+  return { AGENT_TOOL_TABS: [], AgentToolPanels: () => null, AgentTools: ({ tab, onSelectTab }: { tab: string; onSelectTab: (t: string) => void }) => React.createElement('button', { 'data-tab': '1', onClick: () => onSelectTab('files') }, `Tools ${tab}`) };
 });
 vi.mock('@/components/ui/resizable', async () => {
   const React = await import('react');

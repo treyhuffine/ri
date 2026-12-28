@@ -14,7 +14,7 @@ function day(gaps: Array<[number, number]>): CalendarDay {
     })),
     freeMinutes: 0,
     largestGapMinutes: 0,
-    busyMinutes: 0, complete: true,
+    busyMinutes: 0, eventsComplete: true, complete: true,
   };
 }
 
@@ -54,5 +54,9 @@ describe('pickPairing', () => {
   it('returns null with no day shape or an empty deck', () => {
     expect(pickPairing(undefined, ITEMS, at(10))).toBeNull();
     expect(pickPairing(day([[540, 1080]]), [], at(10))).toBeNull();
+  });
+
+  it('never pairs a task with time from an incomplete calendar read', () => {
+    expect(pickPairing({ ...day([[540, 1080]]), complete: false }, ITEMS, at(10))).toBeNull();
   });
 });

@@ -23,9 +23,9 @@ glance, before a tap.
 
 | Tab | What it holds | Count |
 |---|---|---|
+| **Agents** | Every agent as the agents-only rail draws it: a dot for its own chat, its name in bold when it wants you, a line in its voice, and counts of its chats that need you (amber) and are working (green). The chevron opens its chats under it, + starts one, ⋯ has New chat on…, Files and Setup. New agent is the last row. | None. |
 | **Unread** | Agents whose own chat is waiting on you or replied, chats blocked on you (even after you've looked, since they can't go on without you), AI reviews waiting on an answer or failed, then chats with output you haven't read, newest first. Inactive unread chats fold behind "N inactive hidden". A chat mid-turn waits for its outcome under Working. | Every row but the folded ones. Amber, pulsing while something is blocked on you. |
 | **Working** | Chats with a turn running now, and AI reviews running. A turn blocked on you is under Unread, so each chat is in one place. Background tasks (a dev server left running) aren't the agent working, as on the header's Working pill. | Green. |
-| **Agents** | Every agent as the agents-only rail draws it: a dot for its own chat, its name in bold when it wants you, a line in its voice, and counts of its chats that need you (amber) and are working (green). The chevron opens its chats under it, + starts one, ⋯ has New chat on…, Files and Setup. New agent is the last row. | None. |
 
 Two or more chats one chat started stack into one row in Unread and Working, opening in place, and a started chat's row has a corner arrow before its title ([started-chats.md](started-chats.md)). Each chat row has a dot for its state, its title (bold while unread), what it's
 blocked on or what its agent said at the end of its turn
@@ -34,8 +34,8 @@ where it runs, and its age, "needs input" or "working" at the end.
 
 **Remembered.** The tab is kept per browser (`ri.client.phoneChatLens`,
 `src/lib/client/chat-lens.ts`), so coming back from a chat, or to the app
-tomorrow, lands where you were. It opens on Unread the first time, what the
-tab led with before. The agents start folded, and the ones you open stay open
+tomorrow, lands where you were. It opens on Agents the first time. The agents
+start folded, and the ones you open stay open
 on that phone (`ri.client.phoneOpenAgents`). These folds are the phone's own:
 the desktop rail's (`workspaces.collapsed`) had most agents open, which is the
 long list this replaces.
@@ -61,8 +61,9 @@ size, inline like the rail's Agents | Recent switch.
 | **All** (default) | Pinned chats, then every other chat newest first, each with its state's dot, inactive ones folded. Then the tasks its chats are working and its previews. |
 | **Unread** | Blocked and unread chats, the count amber. |
 | **Working** | Chats running now, the count green. |
+| **Started** | On a phone only, once the agent's main chat has started a chat: those chats ([started-chats.md](started-chats.md)). Beside the main chat they have a tab of their own. The amber count is how many wait on you. |
 
-The tab is kept per browser for every agent (`ri.client.agentChatLens`).
+On a phone, Chats is a tab of the agent's page beside its main chat (docs/agents-view-spec.md §11). The filter is kept per browser for every agent (`ri.client.agentChatLens`).
 
 ## Tests
 

@@ -5,7 +5,7 @@ description: Use when a task needs a real web browser, reading a page a plain fe
 
 # Agent browser
 
-Ri has a built-in browser the agent drives over the Chrome DevTools Protocol. It reads and acts on real web pages using the sign-ins the user set up in a dedicated agent browser profile. This is not `web_fetch`. Use it when the content needs a real, possibly logged-in, browser.
+Ri has a built-in browser the agent drives over the Chrome DevTools Protocol. It reads and acts on real web pages with the sign-ins the user made in it. This is not `web_fetch`. Use it when the content needs a real, possibly logged-in, browser.
 
 **Do not ask the user to close the agent browser so you can take it over.**
 Ri's tools attach to an already-open profile automatically. Start with
@@ -37,7 +37,7 @@ Act kinds: `click`, `type`, `press`, `hover`, `select`, `scroll`, `wait`, `uploa
 
 ## Running JS in the page
 
-`evaluate` runs a JS expression in the current tab (a promise is awaited), signed in as the profile. Prefer clicking and typing, which leaves a readable trail and works the way the site expects. Reach for evaluate when the site's own UI can't do the job, or when one request does what would take hundreds of clicks. Everything it runs is recorded in the browser audit trail.
+`evaluate` runs a JS expression in the current tab (a promise is awaited), signed in as the profile. Prefer clicking and typing, which leaves a readable trail and works the way the site expects. Reach for evaluate when the site's own UI can't do the job, or when one request does what would take hundreds of clicks. Everything it runs is recorded in the browser audit trail. The call ends when the person takes over, or after ten minutes, and the script may go on running on the page. Split a long job into calls that each do a part and return how far they got.
 
 A site may need a cookie that page JS can't read, such as an HttpOnly `xsrf` token sent back as a header. Never try to read it. Write `{{cookie:<name>}}` where the value goes, in a request header or body:
 
@@ -47,38 +47,42 @@ fetch('/endpoint', { method: 'POST', headers: { 'x-xsrf-token': '{{cookie:xsrf}}
 
 Ri fills it as the request leaves the browser, only for the page's own origin. The value never reaches you, and that is on purpose. The result's `evalRequests` says which placeholders were filled (`cookiesFilled`), which named no cookie there (`cookiesMissing`), and which went to another origin unfilled (`notFilled`). Requests to localhost or private network addresses are refused.
 
-Tabs: `browser_tabs` with `list`, `select`, `close`, or `new`. A click that opens a tab auto-switches to it and the act result says so.
+Tabs: `browser_tabs` with `list`, `select`, `close`, or `new`. A click that opens a tab auto-switches to it and the act result says so. The person can look at another tab meanwhile. Your next action still lands in the one you last read, and if that was closed you're told to read again.
 
 ## Reuse the open browser
 
 An open agent browser is ready to use, not a reason to stop. `browser_read`,
 `browser_act`, and `browser_tabs` attach to the running profile automatically.
 Use `browser_tabs(action: "list")` to see its tabs, `select` with an `index` to
-continue in one, or `new` with a `url` to open another tab in the same signed-in
-profile. A profile shares its active tab between callers, so coordinate work
-when several agents use it at once.
+continue in one, or `new` with a `url` to open another tab with the same
+sign-ins. Other agents work in the same browser at the same time, in tabs of
+their own that you can't see or disturb. Chats of the same agent share its tabs,
+so coordinate work when several of them browse at once.
 
 Use Ri's browser tools or `ri agent browser_tabs --input '{"action":"list"}'`
 from the signed CLI. Do not launch Chrome or Brave directly against the profile,
 start another Playwright persistent context on it, or delete its singleton lock
 files. Those approaches compete for the same profile instead of connecting.
 An "already in use" error from another browser driver means use Ri's tools,
-not ask the user to close the browser. `browser_close` is the kill switch, not
-routine cleanup of a shared browser.
+not ask the user to close the browser. `browser_close` closes all of your
+agent's tabs. It's the kill switch, not routine cleanup.
 
-A chat's browser MCP connection can be bound to its agent's own profile. In
-that case a `profile` argument cannot switch identities. When the user asks for
-the shared `agent` profile, use the signed CLI with an explicit profile, for
-example `ri agent browser_tabs --input '{"profile":"agent","action":"list"}'`.
+Each agent has its own profile, which is its own tabs, and the user sees them
+beside its chats. The browser tools and the signed CLI both use it unless you name another. A chat's
+browser MCP connection is bound to it, so there a `profile` argument cannot
+switch identities. When the user asks for the shared `agent` profile, use the
+signed CLI with an explicit profile, for example `ri agent browser_tabs --input '{"profile":"agent","action":"list"}'`.
 This still connects through Ri, rather than launching another browser.
 
 ## Profiles and logging in
 
-A profile is a separate signed-in identity with its own cookies. `browser_profiles` lists them, the default is shown. Pass `profile: "<name>"` on any browser action to use a different one.
+The user and their agents normally share one browser, each with their own tabs. So you're signed in where they are, and signing in or out of a site does it for the user and all their other agents. Don't sign out of a site or switch its account unless they ask. The user can give an agent sign-ins of its own instead. That agent has a separate browser, and `browser_profiles` says which it is (`shares_sign_ins`).
+
+To be someone else on a site, such as a test user, pass `profile: "<name>"` with a name of your own from the signed CLI. A profile you name is a separate browser that starts signed out. `browser_profiles` lists them, the default is shown.
 
 Being asked to work in an account includes signing in when needed. Reuse its saved session first. If sign-in is required and you have credentials for that site and account, fill and submit the login form without asking for separate permission. Credentials may come from the user or a credential source they have given you access to, such as a 1Password vault. This applies to real accounts and test accounts. Login-form testing can also proceed without credentials when the test does not need them, such as checking empty-field validation.
 
-If you do not have the needed credentials, or sign-in requires verification only the user can complete, open the site with `browser_open(url)` (a headed window), or direct them to the Settings "Open to sign in" button, and ask them to sign in there. They do not need to share their password with the agent. The profile keeps the cookies and session, so you can continue in the same profile after they sign in and reuse it later while the session remains valid.
+If you do not have the needed credentials, or sign-in requires verification only the user can complete, call `browser_open(url, reason: "Sign in to Northwind")` and end your turn. They get a card in this chat that opens the same page from any of their devices, and you get a message when they hand it back. Start the reason with a verb and keep it to a few plain words. You cannot see the page while they have it, so read it again afterwards and check that it's done. They do not need to share their password with the agent. The profile keeps the cookies and session, so you can continue in the same profile after they sign in and reuse it later while the session remains valid.
 
 ## Hand back when blocked
 

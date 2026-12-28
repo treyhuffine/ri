@@ -1,5 +1,5 @@
 {
-  "serial": 29,
+  "serial": 30,
   "apps": [
     {
       "id": "crm",
@@ -12,8 +12,8 @@
         "Ri's AI model"
       ],
       "git": "https://github.com/dynamismlabs/app-crm.git",
-      "version": "v0.2.7",
-      "checksum": "sha256-420c26a55be570d32200af63576c8891c73fd9e585f8839db83e1b81fdab6375"
+      "version": "v0.2.8",
+      "checksum": "sha256-479f6e47ad866cdd0e7bb33357c94a7beef8bfdc6018cacbeac3544820ab1d07"
     },
     {
       "id": "bookmarks",

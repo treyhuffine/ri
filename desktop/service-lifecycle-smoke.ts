@@ -18,6 +18,7 @@ import { hasLoginSupervision, installService, uninstallService } from '../src/li
 import { markStopped, readStopped } from '../src/lib/service/stopped';
 import { HANG_LIMIT_MS, PROBE_INTERVAL_MS, PROBE_TIMEOUT_MS } from '../src/lib/service/supervisor';
 import { assertDisposableSupervisorAccount, fixtureEnvironment } from './platform-qualification';
+import { PACKAGED_STARTUP_MS } from './acceptance-readiness';
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { 'os-supervisor': { type: 'boolean' }, report: { type: 'string' } } });
 assert(positionals.length <= 1, 'Supply at most one unpacked runtime directory');
@@ -51,7 +52,8 @@ let runtime: ReturnType<typeof stageRuntime> | undefined;
 let job: Awaited<ReturnType<typeof installService>> | undefined;
 let failure: unknown;
 /** How long a server start may take before the controller gives up on it (`startBackend` in src/service/main.ts). */
-const STARTUP_DEADLINE_MS = 3 * 60_000;
+const STARTUP_DEADLINE_MS = PACKAGED_STARTUP_MS;
+let cliStatusMs: number | undefined;
 /** The kill -9 restart, in parts, for the report. */
 let crashRestart: { backMs: number; noticedMs: number; waitedMs: number; serverStartMs: number } | undefined;
 let clean = false;
@@ -167,7 +169,13 @@ async function main() {
     const initial = session;
     const clients = await Promise.all([start(), start(), start()]);
     assert(clients.every(client => client.pid === session.pid && client.runId === session.runId && client.origin === session.origin));
-    const cliStatus = JSON.parse(execFileSync(runtime.launcher, ['cli', 'service', 'status'], { env: environment, encoding: 'utf8', timeout: 30_000 }));
+    // A cold packaged CLI loads its module graph before making the control
+    // request. Give that startup the same bounded budget as a server start;
+    // the control request itself still has its normal three-second timeout.
+    const cliStarted = Date.now();
+    const cliStatus = JSON.parse(execFileSync(runtime.launcher, ['cli', 'service', 'status'], { env: environment, encoding: 'utf8', timeout: STARTUP_DEADLINE_MS }));
+    cliStatusMs = Date.now() - cliStarted;
+    console.info(`Packaged CLI service status: ${cliStatusMs} ms including cold startup`);
     assert.equal(cliStatus.runId, session.runId); assert.deepEqual(cliStatus.identity, paths.identity);
     passed('desktop/CLI clients attach to one identity and ordinary-Node owner');
     assert.equal((await api(session, '/api/notes', undefined, false)).status, 401);
@@ -355,7 +363,7 @@ async function main() {
       clean = true;
     } catch (error) { console.error('Fixture cleanup failed:', error); failure ??= error; }
     const result = { passed: !failure, platform: process.platform, arch: process.arch, node: process.versions.node,
-      runtime: runtime?.id, nativeSupervisor: native, checks, crashRestart, cleanupComplete: clean,
+      runtime: runtime?.id, nativeSupervisor: native, checks, cliStatusMs, crashRestart, cleanupComplete: clean,
       ...(failure ? { error: failure instanceof Error ? failure.message : String(failure), artifacts: temporary } : {}) };
     if (reportFile) { fs.mkdirSync(path.dirname(reportFile), { recursive: true }); fs.writeFileSync(reportFile, JSON.stringify(result, null, 2)); }
     console.info(JSON.stringify(result, null, 2));

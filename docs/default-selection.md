@@ -3,11 +3,12 @@
 Two separate settings decide what a chat starts on when nobody picks a model.
 
 - **The global default model** (`user_state.default_harness`, `default_model`, `default_variant`,
-  `default_effort`). One harness, model, variant and effort for the whole home. New chats, agent
+  `default_effort`, `default_ultracode`). One harness, model, variant, effort and Ultracode choice
+  for the whole home. New chats, agent
   main chats, task and note chats, executions an agent starts without naming a harness, and
   background calls (deck, briefs, image capture, the NL MCP) start on it.
 - **A harness's own default** (`harness_settings.default_model`, `default_variant`,
-  `default_effort`, one row per harness). Used when something picks that harness without a model:
+  `default_effort`, `default_ultracode`, one row per harness). Used when something picks that harness without a model:
   an agent asking `delegate_work` for Codex, a chat switching to Codex with no model named. That
   includes the global default's harness: picking Claude Code asks for Claude Code's own default.
 
@@ -23,13 +24,17 @@ lines.
 `resolveStartSelection` (`src/lib/harness/start-selection.ts`) is the one rule, used by executions
 (`dispatchExecutionSession`), main chats, task and note chats and a new chat that switches harness:
 
-1. What the start names wins: harness, model, variant, effort.
-2. No harness named: the global default model's harness, model, variant and effort.
+1. What the start names wins: harness, model, variant, effort, Ultracode.
+2. No harness named: the global default model's harness, model, variant, effort and Ultracode.
 3. A harness named: that harness's own default for whatever else isn't named.
 
-A variant only rides along with the model it belongs to. Two places still decide on their own: the
-new-chat window remembers per agent, per browser, what was last used there (`writeLaunchPrefs`),
-and a trigger with no model runs on its harness's first model when it fires.
+Persistent is a level for one chat, so no default can hold it (docs/persistent-mode.md).
+
+A variant only rides along with the model it belongs to. A default's Ultracode is dropped on a model
+that can't use it, while a start that asks for it there is refused. Two places still decide on their own: the
+new-chat window remembers per agent, per browser, what was last used there (`writeLaunchPrefs`) and
+starts on the global default until then, except for Ultracode, which it never remembers
+(docs/model-menu.md), and a trigger with no model runs on its harness's first model when it fires.
 
 ## Settings, Models
 
@@ -42,7 +47,7 @@ Three sections, in order:
 - **Harnesses and models** (`HarnessSettingsPanel`): every harness as one row with its logo, name
   and sign-in state, opening in place (an accordion, several at once, all closed to start). Open,
   a harness shows its sign-in, its visible models and "When something picks Codex without a
-  model": its own model, variant and reasoning, saved with the visible models
+  model": its own model, variant, reasoning and Ultracode, saved with the visible models
   (`PUT /api/harness/models/enabled`). Every harness has it, the global default's included. While
   a model is the global default, its checkbox is locked and tagged "global default", so it can't
   be hidden from the menus that mark it.
@@ -56,16 +61,16 @@ Harnesses are drawn with their real logos everywhere (`HarnessIcon`, `ProviderIc
 It changes only when someone means it to:
 
 - **Settings, Models: "Default model"**.
-- **A model menu's "Make … default"**: the chat box's model menu and the new-execution window's.
-  When what's picked there isn't the default, one quiet line at the top of the menu says what the
-  default is and offers to make this the default (`MakeDefaultRow`). The default is also marked
-  "default" in the list. Nothing shows outside the menu, so it never asks.
+- **A model menu's "Make default"**: the chat box's model menu and the new-execution window's.
+  When what's picked there isn't the default, the menu offers to make it the default and says what
+  new chats start on now (`useMakeDefault`). The default is also marked "Default" in the list.
+  Nothing shows outside the menu, so it never asks.
 - **First-run setup**: the harness the main chat's first run sets up, its model and the usual
   effort. One line in the conversation says what that is, with Change (`DefaultModelLine`,
   docs/main-chat-onboarding.md).
 
 All three go through `PUT /api/harness/default` (`harness.defaultPut`), which checks the pick
-against the harness's live catalog and refuses a model, variant or effort it doesn't offer rather
+against the harness's live catalog and refuses a model, variant, effort or Ultracode it doesn't offer rather
 than swapping one in. It turns the model on in that harness's visible models so the menus can mark
 it, and leaves that harness's own default alone (`setHomeDefaultSelection`). On the client,
 `setDefaultSelection` (`src/lib/client/default-selection.ts`) is the one helper.

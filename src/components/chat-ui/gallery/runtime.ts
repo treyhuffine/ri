@@ -1,8 +1,9 @@
-import { backgroundWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
-import type { ChatEventRecord, EmailDraft, WorkResultDecisionRecord } from '@/db/types';
+import { browserHandedBack, browserRequest, backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
+import type { ChatEventRecord, EmailDraft, ModelFavorite, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
 import { ApiError } from '@/lib/api/client';
+import { decodePlan, isPlanRow } from '@/lib/executions/plan';
 
 /** An independent in-memory Home for a single sandboxed example. Never calls a real API. */
 export class GalleryRuntime {
@@ -15,6 +16,7 @@ export class GalleryRuntime {
   private held: boolean;
   private coordinationPolicy: 'ask' | 'allow' = 'ask';
   private coordinationChatPolicy: 'ask' | 'allow' | null = null;
+  private modelFavorites: ModelFavorite[] = [];
   private listeners = new Set<() => void>();
   private decisions: WorkResultDecisionRecord[] = [];
   private versionRows = VERSIONS;
@@ -44,12 +46,25 @@ export class GalleryRuntime {
       if (state === 'approved') this.events.push(event('approval_response', { toolInput: { outcome: 'approve', approvalIds: ['gallery-approval'] } }));
     }
     if (example === 'activity' && state === 'background') this.events = backgroundWork();
+    if (example === 'activity' && state === 'plan') this.events = planWork();
+    if (example === 'activity' && ['plan-working', 'plan-needs-you', 'plan-stopped'].includes(state)) this.events = planInProgress(state);
+    if (example === 'activity' && state === 'timer') this.events = timerWork();
     if (example === 'connections') {
       this.events = [event('connection_request', { toolInput: CONNECTION_VIEW })];
       if (state === 'connected') this.events.push(connectionResponse('allowed'));
     }
+    if (example === 'browser-request') {
+      this.events = [browserRequest()];
+      if (state === 'handed-back') this.events.push(browserHandedBack());
+    }
     if (state === 'accepted') this.recordDecision('accepted');
   }
+  /** The browser opens beside the chat. Here there's no browser, so it comes straight back. */
+  browserOpened = () => {
+    if (this.events.length > 1) return;
+    this.events.push(browserHandedBack());
+    this.changed('Example browser opened and handed back. No site was visited');
+  };
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private queueSnapshot() { return { messages: [...this.queue.messages], limit: this.queue.limit }; }
   snapshot = () => this.revision;
@@ -73,7 +88,18 @@ export class GalleryRuntime {
     if (path === 'coordination.targets') return [{id:'gallery-long-chat',label:'UnbrokenTitle'.repeat(24),workspaceId:'gallery-long-agent',agentName:'An unusually long agent name '.repeat(12),harness:'claude',lastActivityAt:NOW,updatedAt:NOW},{id:SENDER_CHAT_ID,label:'Review date handling',workspaceId:RECORD_ID,agentName:'Research',harness:'claude',lastActivityAt:NOW,updatedAt:NOW}].filter(chat => (!input.workspaceId || input.workspaceId === chat.workspaceId) && (!input.search || `${chat.label} ${chat.agentName}`.toLowerCase().includes(String(input.search).toLowerCase())));
     if (path === 'coordination.forward') { this.changed('Example message shared. No real chat was created'); return {...this.coordination,requestId:null,kind:'message',senderKind:'human',status:'queued'}; }
     if (path === 'workspaces.list') return [{id:RECORD_ID,name:'Research',status:'active'}, ...(this.example === 'coordination' ? [{id:'gallery-long-agent',name:'An unusually long agent name '.repeat(12),status:'active'}] : [])];
-    if (path === 'harness.modelsGet') { const provider = String((input.query as {provider?: string})?.provider ?? 'claude'); return {models:[{id:`example-${provider}`,label:`Example ${provider} model`,supportedEfforts:provider === 'claude' || provider === 'codex' ? ['low','medium','high'] : [],defaultEffort:'medium'}],source:'config'}; }
+    if (path === 'harness.modelsGet') {
+      const provider = String((input.query as { provider?: string })?.provider ?? 'claude');
+      const id = `example-${provider}`;
+      return { models: [{ id, label: `Example ${provider} model`, supportedEfforts: provider === 'claude' || provider === 'codex' ? ['low', 'medium', 'high'] : [], defaultEffort: 'medium' }], enabledModelIds: [id], source: 'config' };
+    }
+    if (path === 'harness.recentModelsGet') return { models: [{ harness: 'claude', model: 'example-claude', usedAt: Date.parse(NOW) }, { harness: 'codex', model: 'example-codex', usedAt: Date.parse(NOW) - 60_000 }] };
+    if (path === 'harness.modelFavoritesGet') return { favorites: this.modelFavorites };
+    if (path === 'harness.modelFavoritesPut') {
+      const { harness, modelId, favorite } = input.body as ModelFavorite & { favorite: boolean };
+      this.modelFavorites = [...this.modelFavorites.filter(item => item.harness !== harness || item.modelId !== modelId), ...(favorite ? [{ harness, modelId }] : [])];
+      return { favorites: this.modelFavorites };
+    }
     if (path === 'harness.authPost') return {binary:{installed:true},hasSubscription:true,identity:{email:'sam@example.com'}};
     if (path === 'email.accounts') return [{ id: 'gallery-gmail', provider: 'google', label: 'sam@example.com' }, { id: 'gallery-outlook', provider: 'microsoft', label: 'sam@work.example.com' }];
     if (path === 'email.get') return { id: DRAFT_ID, sessionId: CHAT_ID, draft: this.email };
@@ -120,7 +146,16 @@ export class GalleryRuntime {
     }
     if (path === 'sessions.pendingInputGet') return this.pending;
     if (path === 'sessions.restartPost') { this.changed('Example chat restarted. No harness stopped'); return { ok: true }; }
-    if (path === 'sessions.runtimeStatusGet') return { running: this.pending.length > 0, backgroundTasks: false, backgroundTaskIds: [], canStop: true, activeTurnId: null };
+    if (path === 'sessions.runtimeStatusGet') {
+      const live = liveTaskIds(this.events);
+      return { needsYou: !!planState(this.example, this.state)?.needsYou, running: this.pending.length > 0 || !!planState(this.example, this.state)?.running, backgroundTasks: live.length > 0, backgroundTaskIds: live, canStop: true, activeTurnId: null };
+    }
+    if (path === 'sessions.planGet') {
+      // The example's latest checklist. Its examples never close one.
+      const row = this.events.filter(isPlanRow).at(-1);
+      const plan = row && decodePlan(row.raw);
+      return { plan: row && plan ? { at: row.createdAt, ...plan } : null };
+    }
     if (path === 'sessions.pendingInputRequestIdPost') {
       this.pending = [];
       if (body.enableAutoMode) this.autoMode = true;
@@ -133,7 +168,10 @@ export class GalleryRuntime {
       const label = id === SENDER_CHAT_ID
         ? this.state === 'long' ? 'Finish bounded full-date GEX runner and dated RUT input verification before the production handoff' : 'Prepare the runner handoff'
         : 'Review date handling';
-      return { id, permissionMode: this.example === 'permissions' && !this.autoMode ? 'ask' : 'auto_all', prePlanMode: null, type: this.example === 'chat-messages' ? 'execution' : 'coordinator', status: this.archived.has(id) ? 'archived' : 'active', harness: 'claude', execution: null, surfaceKind: null, workspaceId: ['chat-messages', 'html', 'add-menu'].includes(this.example) ? RECORD_ID : null, scratchPad: '', userId: 'local', label: this.example === 'chat-messages' ? label : this.example === 'coordination' && id === SENDER_CHAT_ID ? 'Review date handling across every market calendar before the next scheduled run and confirm all source dates against the bounded historical runner' : 'Gallery conversation', createdAt: NOW, updatedAt: NOW };
+      return { id, permissionMode: this.example === 'permissions' && !this.autoMode ? 'ask' : 'auto_all', prePlanMode: null, type: this.example === 'chat-messages' ? 'execution' : 'coordinator', status: this.archived.has(id) ? 'archived' : 'active', harness: 'claude', execution: null, surfaceKind: null, workspaceId: ['chat-messages', 'html', 'add-menu', 'browser-request'].includes(this.example) ? RECORD_ID : null, scratchPad: '', userId: 'local',
+        // What each plan box example's agent said when it ended its turn, as its status line would.
+        turnStatus: typeof planState(this.example, this.state)?.needsYou === 'boolean' ? { line: planState(this.example, this.state)!.needsYou ? 'Pick how all-day events should move' : 'Waiting on the work it started, nothing needed', needsYou: planState(this.example, this.state)!.needsYou, effort: null, unblocks: null, at: new Date().toISOString() } : null,
+        label: this.example === 'chat-messages' ? label : this.example === 'coordination' && id === SENDER_CHAT_ID ? 'Review date handling across every market calendar before the next scheduled run and confirm all source dates against the bounded historical runner' : 'Gallery conversation', createdAt: NOW, updatedAt: NOW };
     }
     if (path === 'sessions.archivePost') {
       const id = String((input.params as { id?: string })?.id);
@@ -161,6 +199,7 @@ export class GalleryRuntime {
       return { resolved: ids, missing: [] };
     }
     if (path === 'integrations.statusGet') return { providers: [{ id: 'google', displayName: 'Google', configured: true, method: 'oauth2' }], connections: [], toolkits: [], redirectUri: 'https://example.com/callback' };
+    if (path === 'browserView.openRequest') return { profile: 'gallery', name: 'Planning', workspaceId: RECORD_ID };
     if (path === 'integrations.requestsEventIdPost') {
       const outcome = body.action === 'decline' ? 'declined' : 'allowed';
       this.events.push(connectionResponse(outcome));
@@ -169,7 +208,8 @@ export class GalleryRuntime {
     }
     if (path === 'areas.list') return [];
     if (path === 'sessions.entitiesGet') return { tasks: [], notes: [] };
-    if (path === 'sessions.scratchpadGet') return { scratchPad: null };
+    if (path === 'executions.scratchpadGet') return null;
+    if (path === 'sessions.sharedScratchpadGet') return { body: 'Alex prefers a short video call.\n\nKeep the agenda focused on decisions.' };
     if (path === 'chatSources.resolve') {
       const sources = mentionExample(this.state).sources;
       return (input.refs as string[]).map(ref => sources.find(source => source.sourceRef === ref) ?? { sourceRef: ref, label: 'Unavailable app', chipLabel: 'Unavailable app', service: 'App', groupId: ref, keywords: [], status: 'unavailable', chat: false, view: 'none' });

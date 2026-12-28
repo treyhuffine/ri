@@ -191,3 +191,28 @@ describe('managed Google Calendar in Ri\'s calendar', () => {
     expect(cut.days[0]!.complete).toBe(false);
   });
 });
+
+it('keeps known calendars when a managed account becomes unavailable instead of claiming its inventory is empty', async () => {
+  await connectCalendar('work@example.com');
+  seedCalendar([]);
+  h.fake.state.results.set('GOOGLECALENDAR_LIST_CALENDARS', (_args, account) => ({ items: [
+    { id: account.email, summary: 'Work', primary: true, accessRole: 'owner' },
+    { id: 'secondary', summary: 'Secondary', selected: true, accessRole: 'owner' },
+  ] }));
+  h.fake.state.results.set('GOOGLECALENDAR_EVENTS_LIST', args => ({ items: args.calendarId === 'secondary'
+    ? [meeting('Secondary meeting', `${DATE}T10:00:00`, `${DATE}T11:00:00`)] : [] }));
+  const before = await getCalendarRange({ start: DATE });
+  updatePreferences(prefs => { prefs.sources[0]!.enabled = false; });
+  const after = await getCalendarRange({ start: DATE, fresh: true });
+  expect(after.coverage.inventoryComplete).toBe(false);
+  const { QueryClient } = await import('@tanstack/react-query');
+  const { cachedCalendarRange, retainCalendarRead } = await import('@/lib/calendar/cached-range');
+  const client = new QueryClient();
+  try {
+    retainCalendarRead(client, DATE, 1, before);
+    retainCalendarRead(client, DATE, 1, after);
+    const projected = cachedCalendarRange(client, DATE, 1).result!;
+    expect(projected.days[0].events.map((event) => event.title)).toEqual(['Secondary meeting']);
+    expect(projected.days[0].complete).toBe(false);
+  } finally { client.clear(); }
+});

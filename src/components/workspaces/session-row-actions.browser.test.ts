@@ -13,7 +13,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import { chromium, type Browser, type Locator, type Page } from 'playwright-core';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { testTimeouts } from '@/test/fixtures/browser-timeouts';
+import { BROWSER_SETUP_MS, testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 interface FixtureWindow extends Window {
   actions: { kind: string; value: unknown }[];
@@ -102,6 +102,12 @@ beforeAll(async () => {
             <HistoryRow session={s('recent','Summarize the quarterly planning notes into one page')}/>
             <HistoryRow session={s('archived','Archived chat',{status:'archived'})}/>
           </section>
+          <section data-list="tabs">
+            <SessionRow session={s('launch','Launch',{otherTabs:[
+              session('copy','Copy',{executionId:'launch',lastOutcomeEventAt:'2026-10-26T12:00:00Z'}),
+              session('notes','Notes',{executionId:'launch',lastOutcomeEventAt:'2026-10-26T11:00:00Z'}),
+            ]})}/>
+          </section>
         </>;
       }
       createRoot(document.getElementById('root')).render(<ConfirmProvider><FixtureProvider><SessionHoverProvider disabled>
@@ -133,7 +139,7 @@ beforeAll(async () => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   browser = await chromium.launch({ executablePath: process.env.RI_REVIEW_CHROMIUM, headless: true });
-}, 30_000);
+}, BROWSER_SETUP_MS);
 
 afterAll(async () => {
   await browser?.close();
@@ -310,6 +316,20 @@ const settle = (page: Page, outcome: 'archived' | 'dirty' | 'failed') => page.ev
 }, outcome);
 /** Long enough for a settled request's follow-ups (dialog, toast, any navigation) to have run. */
 const afterSettling = (page: Page) => page.waitForTimeout(200);
+
+it('marks every tab with a new reply as read from the chat’s row', async () => {
+  const page = await browser.newPage();
+  try {
+    await open(page);
+    const target = row(page, 'tabs', /Launch/);
+    await target.hover();
+    await target.getByRole('button', { name: 'Session actions' }).click();
+    await page.getByRole('menuitem', { name: 'Mark as read' }).click();
+    expect(await actions(page)).toEqual([{ kind: 'read', value: 'copy' }, { kind: 'read', value: 'notes' }]);
+  } finally {
+    await page.close();
+  }
+});
 
 async function archiveFromMenu(page: Page, list: string, name: RegExp) {
   const target = row(page, list, name);

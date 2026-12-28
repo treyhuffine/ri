@@ -18,6 +18,8 @@ import { CoordinationApproval } from '@/components/chat-ui/coordination/approval
 import { EmailComposer } from '@/components/chat-ui/email/email-composer';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
+import { BrowserRequestCard } from '@/components/chat-ui/approvals/browser-request-card';
+import { useWorkbenchViewRequests } from '@/components/executions/workbench/view-request';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
 import { MessageEntityChip, TeamRecordChip } from '@/components/chat-ui/references/message-entity-chip';
 import { SourceChip, SourceMetadataProvider } from '@/components/chat-ui/references/source-chip';
@@ -31,19 +33,20 @@ import { HtmlPreviewLink } from '@/components/chat-ui/artifacts/html-preview-lin
 import { EntityEditChip } from '@/components/chat-ui/edits/entity-edit-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
-import { BackgroundTasksBar } from '@/components/chat-ui/activity/background-tasks-bar';
+import { PlanBox } from '@/components/chat-ui/activity/plan-box';
 import { useSessionEvents } from '@/hooks/use-execution';
 import { ChatTranscript } from '@/components/chat-ui/chat-transcript';
 import { ChatCapabilities } from '@/components/chat-ui/chat-capabilities';
+import { MessagePullLinks } from '@/components/chat-ui/references/message-pull-links';
 import { ChatComposer } from '@/components/chat-ui/chat-composer';
 import { ChatAddMenu } from '@/components/chat-ui/add-menu/chat-add-menu';
 import { ComposerAddMenu } from '@/components/chat-ui/add-menu/composer-add-menu';
 import { ComposerMentionRows } from '@/components/chat-ui/add-menu/composer-mention-rows';
 import { ConfirmProvider } from '@/components/system/confirm-dialog';
 import { WorkContext, type WorkActivity, type WorkNavigation } from '@/contexts/work-context';
-import { focusModelMenuOnOpen, ModelMenuContent, ModelMenuLabel } from '@/components/chat-ui/model-menu/model-menu';
+import { focusModelPickerOnOpen, ModelChipLabel } from '@/components/chat-ui/model-picker/model-chip';
+import { ModelPicker } from '@/components/chat-ui/model-picker/model-picker';
 import { HarnessMark } from '@/components/settings/harness-connection-ui';
-import { ModelMenuProvider } from '@/components/chat-ui/model-menu/model-menu-provider';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
 import { MessageQueueStrip, queuedMessagePreview, type QueueStripMessage, type UpNextSchedule } from '@/components/chat-ui/queue/message-queue-strip';
@@ -55,7 +58,11 @@ import { whenSentence } from '@/components/chat-ui/queue/send-later-time';
 import { GALLERY_LIMIT_EVENT_ID } from './runtime';
 import { StartedChatsList } from '@/components/chat-ui/coordination/started-chats-list';
 import type { StartedChatRow } from '@/lib/db/coordination-queries';
-import { limitPlaceholder, queuePlaceholder } from '@/components/executions/composer-send-route';
+import { limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from '@/components/executions/composer-send-route';
+import { WaitingState } from '@/components/executions/waiting-state';
+import { GoalStrip } from '@/components/chat-ui/goal/goal-strip';
+import { MobileStatusShelf } from '@/components/chat-ui/mobile-status-shelf';
+import { editGoalMessage, goalActiveMs, type ChatGoal } from '@/lib/goals/goal';
 import { MCP_FORM_EVENT, MCP_FORM_RESPONSE_EVENT } from '@/lib/mcp-apps/form-events';
 import { toChatEventDTO } from '@/lib/api/dto/chat-event';
 import { AgentResponse } from '@/components/chat-ui/messages/agent-response';
@@ -65,11 +72,11 @@ import { AppContextStrip, type AppContextGroupView } from '@/components/chat-ui/
 import { AppPromptDialog } from '@/components/chat-ui/app-prompts/app-prompt-dialog';
 import { appPromptCommand } from '@/hooks/use-app-prompts';
 import type { ChatAppPrompt } from '@/lib/integrations/app-prompts';
-import { ModelMenuPreview } from './model-menu-preview';
+import { ModelPickerPreview } from './model-picker-preview';
 import { galleryExample, type ChatUiExampleId } from './catalog';
 
 declare const __GALLERY_EXAMPLE__: ChatUiExampleId;
-import { CHAT_ID, DRAFT_ID, event, HANDOFF_EARLIER_ID, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState } from './fixtures';
+import { CHAT_ID, DRAFT_ID, event, HANDOFF_EARLIER_ID, IMAGE_URL, mentionExample, NOW, PDF_PAGES, RECORD_ID, SCREENSHOTS, chatMessageExample, isReturnedAnswerState, planState } from './fixtures';
 import { fixtureConfig as config, fixtureQueryClient as client, fixtureRuntime as runtime } from './fixture-client';
 
 document.documentElement.classList.toggle('dark', config.theme === 'dark');
@@ -113,6 +120,11 @@ const TEAM_RECORD_STATES = [
   { state: 'unknown_home', teamName: null, title: null, status: null },
 ] as const;
 
+function BrowserRequest() {
+  useWorkbenchViewRequests(CHAT_ID, runtime.browserOpened);
+  return <BrowserRequestCard event={runtime.events[0]} sessionId={CHAT_ID} />;
+}
+
 function References() {
   const [opened, setOpened] = useState<string | null>(null);
   const lookup = { tasksById: new Map(config.state === 'missing' ? [] : [[RECORD_ID, { id: RECORD_ID, title: 'Prepare the Friday review', status: 'todo' }]]), notesById: new Map([[RECORD_ID, { id: RECORD_ID, title: 'Project review notes' }]]), agentsById: new Map(config.state === 'missing' ? [] : [[RECORD_ID, { id: RECORD_ID, name: 'Research', emoji: '🔎', attachments: [], areaId: null, purpose: 'Finds and summarizes sources for the review.', status: 'active' as const }]]), scratchpad: 'Alex prefers a short video call.\n\nKeep the agenda focused on decisions.' };
@@ -153,6 +165,7 @@ function SharedConversation() {
   const [hasContent, setHasContent] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [model, setModel] = useState('example-balanced');
+  const [favoriteModels, setFavoriteModels] = useState<string[]>([]);
   const [events, setEvents] = useState(() => [
     event('user', { id: 'shared-maya', role: 'user', authorMemberId: 'maya', content: 'What is ready for the Friday review?' }),
     event('tool_call', { id: 'shared-read', toolName: 'mcp__ri_team__list_tasks', toolInput: { status: 'todo', limit: 20 } }),
@@ -183,10 +196,15 @@ function SharedConversation() {
               variant="secondary"
               size="xs"
               className="inline-flex items-center gap-1.5"
-            ><HarnessMark id="claude" /><ModelMenuLabel model={models.find(option => option.id === model)!.label} /></Button></Tip></PopoverTrigger>
-            <PopoverContent padding="none" className="w-80" align="start" onOpenAutoFocus={focusModelMenuOnOpen}><ModelMenuContent disabled={off}>
-              <ModelMenuProvider harness="claude" models={models} additionalModels={[]} selectedModel={model} disabled={off} onSelect={option => { setModel(option.id); setModelMenuOpen(false); }} />
-            </ModelMenuContent></PopoverContent>
+            ><HarnessMark id="claude" /><ModelChipLabel model={models.find(option => option.id === model)!.label} /></Button></Tip></PopoverTrigger>
+            <PopoverContent padding="none" className="w-[min(640px,calc(100vw-1rem))] overflow-hidden" align="start" onOpenAutoFocus={focusModelPickerOnOpen}>
+              <ModelPicker providers={['claude']} onClose={() => setModelMenuOpen(false)}
+                rows={models.map(option => ({ harness: 'claude', model: option, listed: true, usedAt: null, current: option.id === model, disabled: off }))}
+                favorites={favoriteModels.map(modelId => ({ harness: 'claude', modelId }))}
+                onFavorite={(row, favorite) => setFavoriteModels(current => favorite ? [...current, row.model.id] : current.filter(id => id !== row.model.id))}
+                selection={{ harness: 'claude', label: models.find(option => option.id === model)!.label, efforts: [], effort: null }}
+                onPick={row => { setModel(row.model.id); setModelMenuOpen(false); return false; }} onEffort={() => false} />
+            </PopoverContent>
           </Popover>
           <Button
             type="button"
@@ -377,7 +395,7 @@ function ArtifactCollection() {
  */
 function Handoffs() {
   if (config.state === 'page') return <ResultRenderer resultId={RECORD_ID} exact />;
-  // The final message stands on its own, so the card leaves its summary to Show details.
+  // The final message stands on its own, so the card folds its summary into the details.
   const answer = config.state === 'findings'
     ? 'Hold today\'s release for one bug. A coupon applied at checkout still charges the full price, so a member using FRIDAY10 pays $20 instead of $18. The other eleven changes are ready to ship. I\'ll fix the coupon price once you say go.'
     : config.state === 'decision'
@@ -389,6 +407,33 @@ function Handoffs() {
     <ExecutionEvent event={event('agent', { content: answer })} sessionId={CHAT_ID} />
     <ResultRenderer resultId={RECORD_ID} placement={placement} sessionId={CHAT_ID} />
     <HandoffComposer />
+  </div>;
+}
+
+function PullExample() {
+  const editor = useRef<ChatInputEditorHandle | null>(null);
+  const mentions = ['Keep the selected day', 'Restore scroll position', 'Preserve focus'].map((title, i) => ({
+    chatRepo: 'example/calendar', number: i + 7, title, state: 'OPEN' as const, isDraft: i === 1, headRefName: 'fix-' + i,
+    baseRefName: 'main', url: 'https://github.com/example/calendar/pull/' + (i + 7), updatedAt: NOW,
+  }));
+  const [message, setMessage] = useState('Compare ' + mentions[0].url + ' with ' + mentions[1].url);
+  const send = () => {
+    const text = editor.current?.getMarkerOutput().text.trim();
+    if (!text) return;
+    setMessage(text);
+    editor.current?.clear();
+  };
+  const [opened, setOpened] = useState('');
+  return <div onClick={event => {
+    const link = event.target instanceof Element && event.target.closest('a');
+    if (link) { event.preventDefault(); setOpened(mentions.find(m => m.url === link.href)?.title ?? ''); }
+  }}>
+    {opened && <p className="mb-3 text-sm">{opened}</p>}
+    <div className="mb-4"><MessagePullLinks text={message} /></div>
+    <ChatComposer>
+      <ChatInputEditor ref={editor} prs={mentions} ariaLabel="Example message" placeholder="Type @ to pick a pull request" attachmentsEnabled={false} onSubmit={send} />
+      <div className="flex justify-end px-2 pb-2"><Button type="button" onClick={send} variant="primary" size="xs">Send example</Button></div>
+    </ChatComposer>
   </div>;
 }
 
@@ -487,6 +532,7 @@ function StartedChatsExample() {
 function QueueExample() {
   if (config.state === 'scheduled') return <SentLaterExample />;
   if (config.state === 'limit') return <LimitExample />;
+  if (config.state === 'persistent') return <PersistentExample />;
   return <WorkingQueueExample />;
 }
 
@@ -518,6 +564,98 @@ function WorkingQueueExample() {
     <ChatComposer status={status}>
       <ChatInputEditor ref={editor} ariaLabel="Example message" attachmentsEnabled={false}
         placeholder={working ? queuePlaceholder(false) : 'Ask for anything. @ to mention, / for skills'} />
+    </ChatComposer>
+  </div>;
+}
+
+/** A chat's goal (docs/goals.md) in each state it can be in. The buttons change only this page. */
+function GoalExample() {
+  const editor = useRef<ChatInputEditorHandle | null>(null);
+  const state = config.state;
+  const [status, setStatus] = useState('This example saves nothing.');
+  const [goal, setGoal] = useState<ChatGoal | null>(() => {
+    const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    const base: ChatGoal = {
+      objective: 'Every page of the garden planner loads in under a second on a phone, with the slow ones listed and fixed.', typed: null,
+      status: 'active', reason: null, blockedReason: null, startedAt: at(74), statusAt: at(74), activeMs: 0,
+    };
+    if (state === 'paused') return { ...base, status: 'paused', statusAt: at(5), activeMs: 69 * 60_000 };
+    if (state === 'needs-you') return { ...base, status: 'blocked', blockedReason: 'needs_input', reason: 'The photo pages need a paid image service. Which one should it use?', statusAt: at(5), activeMs: 69 * 60_000 };
+    if (state === 'met') return { ...base, status: 'met', reason: 'All 14 pages load in 0.4 to 0.9 seconds.', statusAt: at(5), activeMs: 69 * 60_000 };
+    return { ...base, reason: 'Two of the 14 pages still take over a second.' };
+  });
+  const change = (next: Partial<ChatGoal>, said: string) => {
+    setGoal(current => current && { ...current, reason: null, blockedReason: null, ...next, statusAt: new Date().toISOString(), activeMs: goalActiveMs(current) });
+    setStatus(said);
+  };
+  const phone = state === 'phone';
+  const strip = <GoalStrip
+    goal={goal}
+    working={goal?.status === 'active'}
+    presentation={phone ? 'pill' : 'strip'}
+    onPause={() => change({ status: 'paused' }, 'Paused in the example.')}
+    onResume={() => change({ status: 'active' }, 'Resumed in the example. No agent got it.')}
+    onEdit={() => { if (goal) editor.current?.restore({ doc: textToDocJSON(editGoalMessage(goal)) }); setStatus('Back in the message box.'); }}
+    onClear={() => { setGoal(null); setStatus('Cleared in the example.'); }}
+  />;
+  return <div className="pt-24">
+    {phone ? <MobileStatusShelf>{strip}</MobileStatusShelf> : strip}
+    {state === 'queue' && <MessageQueueStrip messages={[{ id: 'gallery-goal-queued', content: 'Then write up what changed', attachments: [] }]} working sendNowStopsTurn={false}
+      onSendNow={() => setStatus('Sent now in the example. No agent got it.')} onEdit={() => {}} onDelete={() => {}} />}
+    <ChatComposer status={status}>
+      <ChatInputEditor ref={editor} ariaLabel="Example message" attachmentsEnabled={false}
+        placeholder={goal?.status === 'active' ? PERSISTENT_PLACEHOLDER : 'Ask for anything. @ to mention, / for skills'} />
+    </ChatComposer>
+  </div>;
+}
+
+/** A Persistent turn (docs/persistent-mode.md): it waits until a time, and a message goes straight in. */
+function PersistentExample() {
+  const editor = useRef<ChatInputEditorHandle | null>(null);
+  const [until] = useState(() => new Date(Date.now() + 30 * 60_000).toISOString());
+  const [messages, setMessages] = useState<QueueStripMessage[]>([]);
+  const [status, setStatus] = useState('This example saves nothing.');
+  const [hasText, setHasText] = useState(false);
+  const leave = (message: QueueStripMessage, said: string) => {
+    setMessages(queue => queue.filter(item => item.id !== message.id));
+    setStatus(said);
+  };
+  return <div className="pt-24">
+    <div className="mx-auto max-w-3xl px-5 pb-4">
+      <WaitingState until={until}>{null}</WaitingState>
+    </div>
+    <MessageQueueStrip
+      messages={messages}
+      working
+      sendNowStopsTurn={false}
+      onSendNow={message => leave(message, 'Sent now in the example. No agent got it.')}
+      onEdit={message => {
+        leave(message, 'Back in the message box.');
+        editor.current?.restore({ doc: textToDocJSON(message.content) });
+      }}
+      onDelete={message => leave(message, 'Removed from the example queue.')}
+    />
+    <ChatComposer status={status}>
+      <ChatInputEditor ref={editor} ariaLabel="Example message" attachmentsEnabled={false} onContentChange={setHasText}
+        placeholder={PERSISTENT_PLACEHOLDER} />
+      <div className="flex justify-end px-2 pb-2">
+        <ComposerSendControl
+          state="persistent"
+          canSend={hasText}
+          sending={false}
+          touch={false}
+          hasPendingUploads={false}
+          takesMessagesMidTurn
+          onSend={mode => {
+            const content = editor.current?.getMarkerOutput().text.trim() ?? '';
+            if (!content) return;
+            if (mode === 'queue') setMessages(queue => [...queue, { id: `gallery-persistent-${Date.now()}`, content, attachments: [] }]);
+            setStatus(mode === 'queue' ? 'Queued in the example until the turn finishes.' : 'Sent into the example turn. No agent got it.');
+            editor.current?.clear();
+            setHasText(false);
+          }}
+        />
+      </div>
     </ChatComposer>
   </div>;
 }
@@ -679,6 +817,7 @@ function Example() {
     <p className="mb-5 text-xs leading-relaxed text-muted-foreground">{example.tryThis}</p>
     {__GALLERY_EXAMPLE__ === 'text-files' && <TextFiles />}
     {__GALLERY_EXAMPLE__ === 'file-previews' && <RichFiles />}
+    {__GALLERY_EXAMPLE__ === 'pull-requests' && <PullExample />}
     {__GALLERY_EXAMPLE__ === 'artifact-list' && <ArtifactCollection />}
     {__GALLERY_EXAMPLE__ === 'links' && <AgentResponse text={config.state === 'paths'
       ? 'Review [the notes](./notes/review.md), [the source](/tmp/example/src/app.tsx), or [README](README.md).'
@@ -686,6 +825,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'email' && <EmailComposer id={DRAFT_ID} sessionId={CHAT_ID} initial={runtime.email} />}
     {(__GALLERY_EXAMPLE__ === 'questions' || __GALLERY_EXAMPLE__ === 'permissions') && <PendingInputArea sessionId={CHAT_ID} />}
     {__GALLERY_EXAMPLE__ === 'approvals' && <IntegrationApprovalCard rows={runtime.events.filter(row => row.source === 'approval_request')} sessionId={CHAT_ID} isLatest />}
+    {__GALLERY_EXAMPLE__ === 'browser-request' && <BrowserRequest />}
     {__GALLERY_EXAMPLE__ === 'connections' && <ConnectionRequestCard event={runtime.events[0]} sessionId={CHAT_ID} />}
     {__GALLERY_EXAMPLE__ === 'mentions' && <Mentions />}
     {__GALLERY_EXAMPLE__ === 'shared-chat' && <SharedConversation />}
@@ -695,17 +835,18 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'coordination' && <div className="space-y-5"><div className="flex justify-end"><ChatMenu sessionId={CHAT_ID} /></div>{config.state === 'forward-failed' ? <ExecutionEvent sessionId={CHAT_ID} event={event('system', {role:'system',content:'coordination_send_failed',raw:{agentCoordination:{deliveryId:'gallery-coordination-send'}}})} /> : config.state === 'shared' ? <ExecutionEvent sessionId={CHAT_ID} event={event('user', {id:'gallery-shared',role:'user',content:'Full original review content.',raw:{agentCoordination:{senderKind:'human',kind:'message',sourceSessionId:CHAT_ID,sourceEventId:'gallery-original',content:'Full original review content.',directions:'Compare this with your implementation.'}}})} /> : config.state === 'unavailable' ? <ExecutionEvent sessionId={CHAT_ID} event={event('error', {role:'system',content:'[Ri routing text remains saved]',raw:{agentCoordination:{senderKind:'system',kind:'failed',content:'The destination agent is unavailable. The assigned work did not start.',originalRequest:'Review the date boundary handling before we ship.'}}})} /> : ['idle', 'manager', 'active', 'finished', 'held'].includes(config.state) ? <p className="text-sm text-muted-foreground">{config.state === 'manager' ? 'This main chat manages work across other chats.' : config.state === 'idle' ? 'An ordinary chat, ready for your next message.' : config.state === 'finished' ? 'The review is complete. Its linked messages remain in the transcript.' : config.state === 'held' ? 'Incoming messages are queued until you resume.' : 'The other chat is reviewing the date handling.'}</p> : <CoordinationApproval deliveryId="gallery-coordination-send" sessionId={CHAT_ID} />}<CoordinationComposer /></div>}
     {__GALLERY_EXAMPLE__ === 'app-context' && <AppContext />}
     {__GALLERY_EXAMPLE__ === 'app-prompts' && <AppPromptsExample />}
-    {__GALLERY_EXAMPLE__ === 'model-menu' && <ModelMenuPreview state={config.state} />}
+    {__GALLERY_EXAMPLE__ === 'model-menu' && <ModelPickerPreview key={config.state} state={config.state} />}
     {__GALLERY_EXAMPLE__ === 'add-menu' && <AddMenuExample />}
     {__GALLERY_EXAMPLE__ === 'message-queue' && <QueueExample />}
+    {__GALLERY_EXAMPLE__ === 'goal' && <GoalExample />}
     {__GALLERY_EXAMPLE__ === 'started-chats' && <StartedChatsExample />}
     {__GALLERY_EXAMPLE__ === 'edits' && <div className="space-y-4 text-sm"><p>I clarified the agenda and made the next steps easier to scan.</p><EntityEditChip entityType="note" entityId={RECORD_ID} /></div>}
     {__GALLERY_EXAMPLE__ === 'files' && (config.state === 'beside' ? <FilesBeside /> : config.state === 'sent' ? <SentFiles /> : <FileChips />)}
     {__GALLERY_EXAMPLE__ === 'html' && <HtmlPreviewLink sessionId={CHAT_ID} path="review-plan.html">An interactive plan for the Friday review</HtmlPreviewLink>}
     {__GALLERY_EXAMPLE__ === 'handoffs' && <Handoffs />}
     {__GALLERY_EXAMPLE__ === 'new-messages' && <NewMessagesExample />}
-    {__GALLERY_EXAMPLE__ === 'activity' && config.state === 'background' && <BackgroundActivityExample />}
-    {__GALLERY_EXAMPLE__ === 'activity' && config.state !== 'background' && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
+    {planState(__GALLERY_EXAMPLE__, config.state) && <BackgroundActivityExample />}
+    {__GALLERY_EXAMPLE__ === 'activity' && !planState(__GALLERY_EXAMPLE__, config.state) && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
     {__GALLERY_EXAMPLE__ === 'connected-app' && <div className="h-[580px]"><ConnectedCompanion chatId={CHAT_ID}>{() => <div className="p-2"><p className="text-sm text-muted-foreground">The estimate is $960 for eight hours. Try changing the hours in the app.</p><ConnectedView captureId={DRAFT_ID} chatId={CHAT_ID} /></div>}</ConnectedCompanion></div>}
     {runtime.logs.length > 0 && <Card padding="md" className="mt-6 space-y-1" aria-live="polite" key={`log-${revision}`}><p className="font-medium text-foreground">In this example</p>{runtime.logs.map((line, index) => <p key={index}>{line}</p>)}</Card>}
   </div>;
@@ -714,15 +855,10 @@ function Example() {
 const root = document.getElementById('root')!;
 createRoot(root).render(<QueryClientProvider client={client}><ThemeProvider attribute="class" forcedTheme={config.theme} enableSystem={false}><TipProvider><ConfirmProvider><ArtifactPreviewProvider><ChatCapabilities.Provider value={{ deliveryReceipts: false }}><Example /></ChatCapabilities.Provider></ArtifactPreviewProvider></ConfirmProvider></TipProvider></ThemeProvider></QueryClientProvider>);
 
-/**
- * Work the agent left running, through the real transcript and strip: the
- * feed keeps to the agent, the commands end on the rows that started them,
- * the subagent's steps stay inside it, and the strip says what still runs.
- */
 function BackgroundActivityExample() {
   const { data: events } = useSessionEvents(CHAT_ID);
+  const running = !!planState(__GALLERY_EXAMPLE__, config.state)?.running;
   return <div className="flex h-[560px] flex-col rounded-xl border border-border">
-    <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} />
-    <div className="pb-3"><BackgroundTasksBar sessionId={CHAT_ID} /></div>
+    <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={running} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} after={<PlanBox sessionId={CHAT_ID} isRunning={running} />} />
   </div>;
 }

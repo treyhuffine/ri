@@ -386,7 +386,7 @@ export const INTEGRATION_META: Record<string, IntegrationMeta> = {
     category: 'Personal',
     description: 'Your family’s memories: voice notes, writing and photos, kept in collections you share.',
     brandHex: '111111',
-    docsUrl: 'https://github.com/dynamismlabs/lore',
+    docsUrl: 'https://github.com/treyhuffine/lore',
     setup: [
       'Use your own Lore’s address, such as https://lore.example.com. To run one, deploy it from its repository.',
       'Sign in to Lore when it asks, then choose what Ri may do there.',

@@ -28,6 +28,7 @@ import {
 } from '@/lib/db/queries';
 import { explicitHarnessSelection } from '@/lib/harness/options';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
+import { announceFolders } from '@/lib/setups/folders';
 import { WorkerUnavailableError, isDeviceConnected, requestWorker } from '@/lib/workers/hub';
 import {
   cleanupFailedInitialImport,
@@ -378,6 +379,8 @@ export async function importRemoteSessions(deviceId: string, sessionKeys: string
       }
     });
   }
+  // The device learns where the new chats' folders are, so their files and terminals open.
+  if (result.importedSessions > 0) announceFolders(deviceId);
   return result;
 }
 

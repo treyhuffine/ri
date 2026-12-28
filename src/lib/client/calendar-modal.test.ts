@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_CALENDAR_VIEW,
   closeCalendarModal,
   getCalendarModalState,
   openCalendarModal,
-  parseCalendarView,
+  toggleCalendarModal,
 } from './calendar-modal';
 
 describe('calendar modal store', () => {
@@ -13,10 +12,23 @@ describe('calendar modal store', () => {
     const first = getCalendarModalState();
     expect(first).toMatchObject({ open: true, view: 'day', date: '2026-10-05' });
 
-    // Unsaid, the view and date fall back (to the last view, and today).
+    // Each ordinary open starts on the current week, even after opening a day.
     openCalendarModal();
-    expect(getCalendarModalState()).toMatchObject({ open: true, view: null, date: null });
+    expect(getCalendarModalState()).toMatchObject({ open: true, view: 'week', date: null });
     expect(getCalendarModalState().openId).toBeGreaterThan(first.openId);
+  });
+
+  it('opens the week containing a requested date when no view is specified', () => {
+    openCalendarModal({ date: '2026-10-05' });
+    expect(getCalendarModalState()).toMatchObject({ open: true, view: 'week', date: '2026-10-05' });
+  });
+
+  it('the calendar shortcut closes a day and reopens on the current week', () => {
+    openCalendarModal({ view: 'day', date: '2026-10-05' });
+    toggleCalendarModal();
+    expect(getCalendarModalState().open).toBe(false);
+    toggleCalendarModal();
+    expect(getCalendarModalState()).toMatchObject({ open: true, view: 'week', date: null });
   });
 
   it('closes, and a second close changes nothing', () => {
@@ -26,15 +38,5 @@ describe('calendar modal store', () => {
     expect(closed.open).toBe(false);
     closeCalendarModal();
     expect(getCalendarModalState()).toBe(closed);
-  });
-});
-
-describe('parseCalendarView', () => {
-  it('keeps day and week, and defaults anything else to week', () => {
-    expect(parseCalendarView('day')).toBe('day');
-    expect(parseCalendarView('week')).toBe('week');
-    expect(parseCalendarView(null)).toBe(DEFAULT_CALENDAR_VIEW);
-    expect(parseCalendarView('month')).toBe(DEFAULT_CALENDAR_VIEW);
-    expect(DEFAULT_CALENDAR_VIEW).toBe('week');
   });
 });

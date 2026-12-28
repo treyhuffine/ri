@@ -1,9 +1,11 @@
 'use client';
 
+import type { ComponentProps } from 'react';
 import { CornerDownRight } from 'lucide-react';
 import { useCoordinatorName } from '@/hooks/use-user-state';
 import { useWorkNavigation } from '@/contexts/work-context';
-import { Button } from '@/components/system/button';
+import { IconButton } from '@/components/system/icon-button';
+import { MenuAction } from '@/components/system/menu-action';
 import { startedByTitle, type StartedBy } from '@/lib/sessions/started-by';
 import { Tip } from '@/components/ui/tip';
 import { cn } from '@/lib/utils';
@@ -53,28 +55,39 @@ export function StartedFromLine({ startedBy, className, iconSize = 11 }: { start
 }
 
 /**
- * A started chat's way back to the chat that started it, in its header
- * (docs/started-chats.md). Its first message carries the same link, this
- * keeps it in view without scrolling back.
+ * A started chat's way back to the chat that started it, before its title in
+ * its header (docs/started-chats.md): the same corner arrow its rows carry,
+ * here a button. The chat's menu says it in words (`StartedFromMenuItem`),
+ * and its first message carries the same link.
  */
-export function StartedFromLink({ startedBy, compact = false }: { startedBy: StartedBy; compact?: boolean }) {
+export function StartedFromLink({ startedBy, className }: { startedBy: StartedBy; className?: string }) {
   const coordinatorName = useCoordinatorName();
+  const open = useOpenStartedParent(startedBy);
   const title = startedByTitle(startedBy, coordinatorName);
+  return (
+    <IconButton
+      type="button"
+      onClick={open}
+      label={`Go to ${title}, which started this chat`}
+      tooltip={`Started by ${title}. Its answer goes back there.`}
+      variant="ghost"
+      size="xs"
+      data-started-from
+      className={className}
+    >
+      <CornerDownRight aria-hidden />
+    </IconButton>
+  );
+}
+
+/** The same way back, in words, in the chat's menu. */
+export function StartedFromMenuItem({ startedBy, onClick, ...props }: { startedBy: StartedBy } & Omit<ComponentProps<'button'>, 'children'>) {
+  const coordinatorName = useCoordinatorName();
   const open = useOpenStartedParent(startedBy);
   return (
-    <Tip label="Started by this chat. Its answer goes back there.">
-      <Button
-        type="button"
-        onClick={open}
-        variant="ghost"
-        size={compact ? 'xs' : 'sm'}
-        data-started-from
-        className={cn('flex min-w-0 max-w-[18rem] flex-shrink items-center gap-1', compact && 'max-w-full -ml-1')}
-      >
-        <CornerDownRight size={compact ? 11 : 12} className="flex-shrink-0 text-muted-foreground" aria-hidden />
-        <span className="flex-shrink-0 text-muted-foreground">from</span>
-        <span className="truncate font-medium text-foreground/80">{title}</span>
-      </Button>
-    </Tip>
+    <MenuAction {...props} density="compact" onClick={(e) => { onClick?.(e); open(); }} className="flex w-full items-center gap-2">
+      <CornerDownRight size={12} className="flex-shrink-0" aria-hidden />
+      <span className="min-w-0 truncate">From {startedByTitle(startedBy, coordinatorName)}</span>
+    </MenuAction>
   );
 }

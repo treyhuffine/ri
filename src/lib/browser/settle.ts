@@ -138,13 +138,14 @@ export async function settlePage(
   page: () => Page,
   tracker: ActivityTracker,
   timing: SettleTiming,
+  signal?: AbortSignal,
 ): Promise<{ settled: boolean; ms: number }> {
   const start = Date.now();
   tracker.touch();
   for (;;) {
     const now = Date.now();
     const elapsed = now - start;
-    if (elapsed >= timing.maxMs) return { settled: false, ms: elapsed };
+    if (elapsed >= timing.maxMs || signal?.aborted) return { settled: false, ms: elapsed };
     if (elapsed >= timing.floorMs && tracker.pending(now) === 0 && tracker.msSinceActivity(now) >= timing.quietMs) {
       const active = page();
       const sinceMutation = await msSinceMutation(active);

@@ -4,14 +4,11 @@ import { textToDocJSON } from '@/components/chat/editor/history-recall';
 import { LimitSwitchContext } from '@/components/chat-ui/activity/limit-line';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useHomeDocumentScope } from '@/components/home/home-context';
-import { DRAFT_STORAGE_PREFIX, encodeChatDraft, scopedDraftKey } from '@/components/chat/editor/draft-storage';
 import type { EditorSnapshot } from '@/components/chat/editor/chat-input-editor';
 import { ChatDropZone } from '@/components/chat/editor/chat-drop-zone';
 import { AppCompanion } from '@/components/apps/app-companion';
 import { ChatRecovery } from '@/components/chat-ui/chat-recovery';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
-import { BackgroundTasksBar } from '@/components/chat-ui/activity/background-tasks-bar';
 import { useWorkActivity } from '@/contexts/work-context';
 import {
   useInterruptSession,
@@ -21,11 +18,11 @@ import {
   useSession,
   useWorktreeScope,
 } from '@/hooks/use-execution';
+import { replacementChat, type ReplacementChoice } from '@/hooks/use-replacement-chat';
 import { useSessionStream } from '@/hooks/use-session-stream';
 import { useSessionReconcile } from '@/hooks/use-session-reconcile';
 import { useWorkspace } from '@/hooks/use-workspaces';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
-import type { EffortLevel } from '@/db/types';
 import type { HarnessId } from '@/lib/harness/registry';
 import { preparedFolder } from '@/lib/executions/location';
 import { isImportMirror } from '@/lib/import/mirror';
@@ -137,15 +134,6 @@ export function useExecutionChat(sessionId: string) {
 
 export type ExecutionChatState = ReturnType<typeof useExecutionChat>;
 
-type ProviderChoice = {
-  harness: HarnessId;
-  /** Absent: the engine's default model. */
-  model?: string;
-  variant?: string;
-  effort?: EffortLevel;
-  serviceTier?: string;
-};
-
 /**
  * Start a fresh chat on this chat's execution (the tab strip's New chat,
  * and the composer's provider switcher), carrying over a draft if there is
@@ -153,26 +141,10 @@ type ProviderChoice = {
  */
 export function useStartExecutionChat(sessionId: string, open: (chatId: string) => void) {
   const newExecutionChat = useNewExecutionChat(sessionId);
-  const draftScope = useHomeDocumentScope();
-  const start = (choice?: ProviderChoice, draft?: EditorSnapshot | null) => {
-    const opts = choice
-      ? { providerId: choice.harness, model: choice.model, variant: choice.variant, effort: choice.effort, serviceTier: choice.serviceTier }
-      : undefined;
+  const start = (choice?: ReplacementChoice, draft?: EditorSnapshot | null) => {
     newExecutionChat
-      .mutateAsync(opts)
-      .then((r) => {
-        if (draft) {
-          try {
-            window.localStorage.setItem(
-              `${DRAFT_STORAGE_PREFIX}${scopedDraftKey(`exec:${r.session.id}`, draftScope)}`,
-              encodeChatDraft(scopedDraftKey(`exec:${r.session.id}`, draftScope), draft.doc),
-            );
-          } catch {
-            // Draft persistence is best-effort when storage is unavailable.
-          }
-        }
-        open(r.session.id);
-      })
+      .mutateAsync(choice && replacementChat(choice, draft ?? null))
+      .then((r) => open(r.session.id))
       .catch(() => { });
   };
   return { start, isPending: newExecutionChat.isPending };
@@ -220,7 +192,7 @@ export function ExecutionChatColumn({
   mobileShelfStart?: ReactNode;
   /** Phone status shelf items placed after Up next / collaboration pills. */
   mobileShelfEnd?: ReactNode;
-  onSwitchProvider?: (next: ProviderChoice, draft?: EditorSnapshot | null) => void;
+  onSwitchProvider?: (next: ReplacementChoice, draft?: EditorSnapshot | null) => void;
   switchingProvider?: boolean;
 }) {
   const { workspace, runtime, isRunning, reconciling, folder, isSettingUp } = chat;
@@ -261,7 +233,7 @@ export function ExecutionChatColumn({
   return (
     <AppCompanion chatId={session.id}>
     <ChatDropZone
-      className="flex flex-1 min-h-0 flex-col"
+      className="flex flex-1 min-h-0 flex-col wrap-anywhere"
       onFiles={(files) => {
         for (const f of files) void composerRef.current?.uploadFile(f);
         composerRef.current?.focus({ end: true });
@@ -299,9 +271,7 @@ export function ExecutionChatColumn({
             <ExecutionReviewBar executionId={session.executionId} />
           </div>
         )}
-        {/* The input region: pending questions, then running background
-            work as a strip attached to the top of the composer. No rule
-            above it, so it reads as one piece with the conversation. */}
+        {/* Questions and the composer stay below Progress. */}
         <div className={cn('flex-shrink-0 bg-background', clearBox)}>
           {/* A move to another device, while it runs or once it stopped (P4.2). */}
           <div className="space-y-1.5 px-3 pt-2 empty:hidden">
@@ -318,35 +288,19 @@ export function ExecutionChatColumn({
               cwd={workspace?.cwd ?? null}
             />
           )}
-          {!isPhone && (
-            <BackgroundTasksBar
-              sessionId={session.id}
-              runtimeHasBackgroundTasks={runtime?.backgroundTasks}
-              runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
-            />
-          )}
           <ExecutionComposer
             ref={composerRef}
             sessionId={session.id}
             autoFocus={autoFocus}
             placeholder={placeholder}
-            mobileShelfStart={isPhone ? (
-              <>
-                {mobileShelfStart}
-                <BackgroundTasksBar
-                  sessionId={session.id}
-                  runtimeHasBackgroundTasks={runtime?.backgroundTasks}
-                  runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
-                  presentation="pill"
-                />
-              </>
-            ) : undefined}
+            mobileShelfStart={isPhone ? mobileShelfStart : undefined}
             mobileShelfEnd={isPhone ? mobileShelfEnd : undefined}
             permissionMode={session.permissionMode}
             model={session.model}
             modelVariant={session.modelVariant}
             effort={session.effort}
             serviceTier={session.serviceTier}
+            ultracode={session.ultracode}
             harness={session.harness}
             disabled={composerDisabled}
             disabledReason={disabledReason}

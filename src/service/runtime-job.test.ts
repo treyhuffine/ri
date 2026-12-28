@@ -2,10 +2,10 @@ import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import type { Release } from '@/lib/service/release';
 import type { RuntimeJobOwner } from '@/lib/service/runtime-job-owner';
 
-const mocks = vi.hoisted(() => ({ download: vi.fn(), lease: vi.fn(), release: vi.fn() }));
+const mocks = vi.hoisted(() => ({ download: vi.fn(), lease: vi.fn(), release: vi.fn(), search: vi.fn() }));
 vi.mock('@/lib/service/release', () => ({ downloadRelease: mocks.download }));
 vi.mock('@/lib/service/runtime', () => ({ verifyRuntime: vi.fn() }));
-vi.mock('@/lib/service/checkpoint', () => ({ createCheckpoint: vi.fn(), restoreCheckpointDatabase: vi.fn(), validateDatabase: vi.fn() }));
+vi.mock('@/lib/service/checkpoint', () => ({ createCheckpoint: vi.fn(), restoreCheckpointDatabase: vi.fn(), checkSearchIndexes: mocks.search }));
 vi.mock('@/lib/service/runtime-job-owner', () => ({ acquireRuntimeJobLease: mocks.lease }));
 
 let receive!: (message: { action: string; value: unknown; owner: RuntimeJobOwner }) => void;
@@ -52,4 +52,10 @@ it('forwards completed download bytes before archive validation even inside the 
   await vi.waitFor(() => expect(send).toHaveBeenCalledWith({ type: 'result', value: null }, expect.any(Function)));
   expect(mocks.release).toHaveBeenCalledOnce();
   expect(process.exit).toHaveBeenCalledExactlyOnceWith(0);
+});
+
+it('answers the check a release being replaced asks for by name', async () => {
+  // The old release's controller runs the new release's job, so this name has to keep working.
+  receive({ action: 'validate-database', value: '/home/data.db', owner: { pid: 123, nonce: 'fixture' } });
+  await vi.waitFor(() => expect(mocks.search).toHaveBeenCalledExactlyOnceWith('/home/data.db'));
 });

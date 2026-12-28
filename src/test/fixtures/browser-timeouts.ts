@@ -1,5 +1,8 @@
 import type { Page } from 'playwright-core';
 
+/** Cold CSS/JS compilation and Chromium startup, separate from behavior checks. */
+export const BROWSER_SETUP_MS = 120_000;
+
 /**
  * Loading a test page parses a development bundle of several megabytes. On
  * the slowest CI runner (macos-15-intel) with every worker busy, that took

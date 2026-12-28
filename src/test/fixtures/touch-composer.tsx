@@ -2,11 +2,23 @@ import React, { useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ChatInputEditor, type ChatInputEditorHandle } from '@/components/chat/editor/chat-input-editor';
+import { Button } from '@/components/system/button';
+import { referencePull } from '@/lib/client/code-review';
+import { chatPullMentions } from '@/components/chat/editor/github-refs/chat-pulls';
 import { ExecutionComposer } from '@/components/executions/execution-composer';
 import type { SlashCommand } from '@/components/chat/editor/slash-menu/types';
 import type { MentionEntitySearch, MentionEntityResults } from '@/components/chat/editor/mention-menu/types';
 import { TipProvider } from '@/components/ui/tip';
 import { WorkContext, type WorkActivity, type WorkNavigation } from '@/contexts/work-context';
+
+const calendar = { number: 7, title: 'Preserve selection', state: 'OPEN' as const, isDraft: false,
+  headRefName: 'selection', baseRefName: 'main', url: 'https://github.com/example/calendar/pull/7', updatedAt: '' };
+const pulls = chatPullMentions([calendar, { ...calendar, state: 'MERGED', number: 8,
+  url: 'https://github.com/example/calendar/pull/8', title: 'Old edit' }], [
+  { repo: 'example/calendar', number: 7 },
+  { repo: 'example/web', number: 7 },
+  { repo: 'example/calendar', number: 8 },
+]);
 
 // Three message boxes, none told how Enter behaves, beside the one box that
 // is told: the real execution composer (every chat's), the bare editor with
@@ -72,7 +84,10 @@ function Fixture() {
               />
             </section>
             <section aria-label="Editor" style={{ border: '1px solid #ccc', padding: 8 }}>
+              {location.search === '?changes' && <Button onClick={() => referencePull(calendar,
+                () => document.querySelector('section[aria-label="Editor"]'))}>Add to chat</Button>}
               <ChatInputEditor
+                prs={location.search === '?changes' ? pulls : undefined}
                 ref={editor} ariaLabel="Editor" attachmentsEnabled={false} onSubmit={record('editor')}
                 slashCommands={slashCommands} searchMentionEntities={searchMentionEntities}
                 mentionFiles={[{ kind: 'file', path: 'README.md', name: 'README.md' }]}

@@ -208,8 +208,37 @@ describe('typed UI API over the authenticated HTTP adapter', () => {
     expect(await client.workspaces.update.mutate({ params: { id: ws.id }, body: { purpose: 'Review code' } })).toMatchObject({ purpose: 'Review code' });
     expect(await client.sessions.get.query({ params })).toMatchObject({ id: session.id, harness: 'claude', workspaceId: ws.id });
     const text = '# Local draft\n\nKeep spacing  ';
-    expect(await client.sessions.scratchpadPut.mutate({ params, body: { scratchPad: text } })).toEqual({ scratchPad: text });
-    expect(await client.sessions.scratchpadGet.query({ params })).toEqual({ scratchPad: text });
+    const workstream = { id: session.executionId! };
+    expect(await client.executions.scratchpadGet.query({ params: workstream })).toBeNull();
+    expect(await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: text, base: '' } })).toMatchObject({ merged: false, record: { body: text } });
+    expect(await client.executions.scratchpadGet.query({ params: workstream })).toMatchObject({ body: text, updatedAt: expect.any(String) });
+    // A save made from an older copy is merged with what's there, never replaces it.
+    expect(await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: `${text}\n\nfrom another tab`, base: '' } }))
+      .toMatchObject({ merged: true, record: { body: expect.stringContaining('from another tab') } });
+    expect((await client.executions.scratchpadGet.query({ params: workstream }))?.body).toContain('# Local draft');
+    await expect(client.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'x'.repeat(200_001), base: '' } })).rejects.toMatchObject({ data: { code: 'BAD_REQUEST' } });
+    // Two long saves that together would pass the limit: the second is refused, nothing stored passes it, and a shorter save goes through.
+    const long = (line: string) => `${line}\n\n${line[0]!.repeat(110_000)}`;
+    const start = (await client.executions.scratchpadGet.query({ params: workstream }))!.body;
+    const first = await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: long('phone'), base: start } });
+    await expect(client.executions.scratchpadPut.mutate({ params: workstream, body: { body: long('desk'), base: start } }))
+      .rejects.toMatchObject({ data: { httpStatus: 409, body: { error: expect.stringContaining('Shorten it') } } });
+    expect((await client.executions.scratchpadGet.query({ params: workstream }))!.body).toBe(first.record.body);
+    expect((await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'desk note', base: start } })).record.body.length).toBeLessThanOrEqual(200_000);
+    expect(await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'Trimmed', base: (await client.executions.scratchpadGet.query({ params: workstream }))!.body } })).toMatchObject({ merged: false, record: { body: 'Trimmed' } });
+    // A pad joined at the update from big old tab pads, far past the limit, can still be cut down.
+    const huge = 'z'.repeat(900_000);
+    (await import('@/lib/db')).getRawDb().prepare('UPDATE execution_scratchpads SET body = ? WHERE execution_id = ?').run(huge, session.executionId);
+    expect(await client.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'Short again', base: huge } })).toMatchObject({ merged: false, record: { body: 'Short again' } });
+    // The transcript's chip reads what a message shared, only for messages in this chat.
+    q.shareScratchpadWithMessage({ messageId: 'shared-1', chatSessionId: session.id, content: 'See [[scratchpad]]', visible: 'As sent' });
+    expect(await client.sessions.sharedScratchpadGet.query({ params, query: { messageId: 'shared-1' } })).toEqual({ body: 'As sent' });
+    const elsewhere = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Another chat' }).session;
+    expect(await client.sessions.sharedScratchpadGet.query({ params: { id: elsewhere.id }, query: { messageId: 'shared-1' } })).toEqual({ body: null });
+    expect(await client.sessions.sharedScratchpadGet.query({ params, query: { messageId: 'never-shared' } })).toEqual({ body: null });
+    // Every chat tab in the workstream reads the same pad.
+    const sibling = q.createChatSession({ harness: 'claude', type: 'execution', status: 'active', workspaceId: ws.id, executionId: session.executionId });
+    expect(q.getSessionScratchPad(sibling.id)).toBe(q.getExecutionScratchpad(session.executionId!)?.body);
     q.insertChatEvent({ sessionId: session.id, role: 'user', source: 'user', content: 'Typed transcript', raw: { large: 'x'.repeat(5000) }, createdAt: new Date().toISOString() });
     const events = await client.sessions.eventsGet.query({ params, query: { limit: '1' } });
     expect(events).toHaveLength(1);
@@ -236,13 +265,20 @@ describe('typed UI API over the authenticated HTTP adapter', () => {
     await expect(session.scratchpad.get()).rejects.toMatchObject({ code: 'FORBIDDEN' });
     await expect(session.scratchpad.save({ body: 'agent', base: '' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
     expect(q.getScratchpad()?.body).toBe('Quotes\n\nphone\n\ndesk');
+    // A save that, merged with another device's, would pass the limit is refused, and nothing stored passes it.
+    const stored = (await client.scratchpad.get.query())!.body;
+    await client.scratchpad.save.mutate({ body: `${stored}\n\n${'a'.repeat(150_000)}`, base: stored });
+    await expect(client.scratchpad.save.mutate({ body: `${stored}\n\n${'b'.repeat(150_000)}`, base: stored })).rejects.toMatchObject({ data: { code: 'CONFLICT' } });
+    expect(q.getScratchpad()!.body.length).toBeLessThanOrEqual(200_000);
+    // A pad stored past the limit before (by an older version) can still be cut down.
+    expect(await client.scratchpad.save.mutate({ body: 'Quotes', base: q.getScratchpad()!.body })).toMatchObject({ record: { body: 'Quotes' } });
   });
 
   it('keeps scoped missing-resource and native validation failures typed before effects', async () => {
     const before = q.listWorkspaces().length;
     await expect(client.workspaces.create.mutate({ body: { name: 'Unsafe', cwd: home.root, browserEnabled: 'yes' } as never })).rejects.toMatchObject({ data: { httpStatus: 400 } });
     expect(q.listWorkspaces()).toHaveLength(before);
-    await expect(client.sessions.scratchpadPut.mutate({ params: { id: 'missing' }, body: { scratchPad: 'retained' } })).rejects.toMatchObject({ data: { httpStatus: 404, body: { error: 'Session not found' } } });
+    await expect(client.executions.scratchpadPut.mutate({ params: { id: 'missing' }, body: { body: 'retained', base: '' } })).rejects.toMatchObject({ data: { httpStatus: 404, body: { error: 'Execution not found' } } });
     await expect(client.service.awakeGet.query({})).rejects.toMatchObject({ data: { httpStatus: 403 } });
   });
 

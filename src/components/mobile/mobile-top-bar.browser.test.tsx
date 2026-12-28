@@ -10,6 +10,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 const shots = process.env.RI_ARTIFACT_SCREENSHOTS ?? path.join(os.tmpdir(), 'ri-phone-top-bar');
 
@@ -51,6 +52,7 @@ beforeAll(async () => {
         const data={harnesses:[{harness:'claude',name:'Claude Code',observedAt:now,buckets:[week('seven_day',used)]},...other('codex','Codex'),...other('antigravity','Antigravity')]};
         export const useHarnessRateLimits=()=>({data,isPending:false,isError:false,updating:false});`,
       '@/components/settings/usage-warnings-setting': 'export const UsageWarningsSetting=()=>null;',
+      '@/components/dashboard/harness-sign-in-pill': 'export const HarnessSignInPill=()=>null;',
       '@/components/settings/settings-destination': 'export const useSettingsLink=()=>()=>{};',
     };
     const filter = new RegExp(`^(?:${Object.keys(stubs).map(key => key.replace(/[/@-]/g, '\\$&')).join('|')})$`);
@@ -64,7 +66,7 @@ afterAll(async () => { await fixture?.close(); });
 
 async function open(params: Record<string, string>, width = 390, theme = 'light'): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width, height: 700 }, hasTouch: true, isMobile: true });
-  page.setDefaultTimeout(3000);
+  testTimeouts(page, 3000);
   page.on('pageerror', error => { throw error; });
   await page.goto(`${fixture.url}/?${new URLSearchParams({ theme, ...params })}`);
   await page.getByRole('button', { name: /^Search/ }).waitFor();

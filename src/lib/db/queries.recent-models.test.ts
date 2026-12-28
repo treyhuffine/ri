@@ -1,11 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import type { CreateChatSessionInput } from '@/db/types';
-
-vi.mock('@/lib/harness/model-discovery', async original => ({
-  ...await original<typeof import('@/lib/harness/model-discovery')>(),
-  getHarnessModels: async () => ({ source: 'config', models: [] }),
-}));
 
 let home: TestHome;
 let q: typeof import('./queries');
@@ -22,7 +17,10 @@ function used(harness: 'codex' | 'claude', model: string, at: string, overrides:
   return q.createChatSession({ harness, model, type: 'coordinator', externalSessionId: `native-${++sequence}`, lastActivityAt: at, ...overrides });
 }
 
-describe('recent harness model history', () => {
+/** One provider's recent models, newest first. */
+const recent = (harness: 'codex' | 'claude') => q.listRecentModels(now).filter(item => item.harness === harness).map(item => item.model);
+
+describe('recent models', () => {
   it('retains choices across model switches and deletion without changing settings', async () => {
     const before = q.ensureHarnessSettings('claude');
     const chat = used('claude', 'opus', '2026-10-23T11:57:00Z');
@@ -30,7 +28,7 @@ describe('recent harness model history', () => {
     q.updateChatSession(chat.id, { model: 'fable' });
     q.recordHarnessModelUse('claude', 'fable', new Date('2026-10-23T11:58:00Z'));
     expect(q.deleteChatSessionIfEmpty(chat.id)).toBe(true);
-    expect(q.listRecentHarnessModelIds('claude', { now })).toEqual(['fable', 'opus']);
+    expect(recent('claude')).toEqual(['fable', 'opus']);
     expect(q.getHarnessSettings('claude')).toEqual(before);
     const { getRawDb } = await import('@/lib/db');
     expect(getRawDb().prepare('SELECT count(*) AS n FROM harness_model_usage').get()).toEqual({ n: 2 });
@@ -42,8 +40,8 @@ describe('recent harness model history', () => {
     q.recordHarnessModelUse('claude', 'opus', new Date('2026-10-01T12:00:00Z'));
     q.recordHarnessModelUse('codex', 'opus', new Date('2026-10-23T11:59:30Z'));
     q.recordHarnessModelUse('claude', 'sonnet', new Date('2026-09-01T12:00:00Z'));
-    expect(q.listRecentHarnessModelIds('claude', { now })).toEqual(['opus', 'fable']);
-    expect(q.listRecentHarnessModelIds('codex', { now })).toEqual(['opus']);
+    expect(recent('claude')).toEqual(['opus', 'fable']);
+    expect(recent('codex')).toEqual(['opus']);
   });
 
   it('deduplicates and orders recent choices independently for each provider', () => {
@@ -54,8 +52,8 @@ describe('recent harness model history', () => {
     used('codex', 'gpt-6-luna', '2026-09-01T09:00:00Z');
     used('claude', 'opus', '2026-10-23T11:59:30Z');
     used('claude', 'fable', '2026-10-23T11:30:00Z');
-    expect(q.listRecentHarnessModelIds('codex', { now })).toEqual(['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol']);
-    expect(q.listRecentHarnessModelIds('claude', { now })).toEqual(['opus', 'fable']);
+    expect(recent('codex')).toEqual(['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6-sol']);
+    expect(recent('claude')).toEqual(['opus', 'fable']);
   });
 
   it('ignores blank drafts, scheduled chats and reviewer sessions while retaining archived work', () => {
@@ -65,42 +63,47 @@ describe('recent harness model history', () => {
     used('claude', 'sonnet', '2026-10-23T11:59:59Z', { surfaceKind: 'result_review' });
     used('claude', 'opus', '2026-10-23T11:58:00Z', { status: 'archived' });
     used('claude', 'fable', '2026-10-23T11:57:00Z');
-    expect(q.listRecentHarnessModelIds('claude', { now })).toEqual(['opus', 'fable']);
+    expect(recent('claude')).toEqual(['opus', 'fable']);
   });
 
   it('counts native history imports without reading or requiring transcript events', () => {
     const imported = used('claude', 'fable', '2026-10-23T11:59:00Z', { externalSessionId: null });
     q.createExternalSessionImport({ chatSessionId: imported.id, providerType: 'claude', externalSessionId: 'imported-native', sourceKind: 'file', status: 'current' });
-    expect(q.listRecentHarnessModelIds('claude', { now })).toEqual(['fable']);
+    expect(recent('claude')).toEqual(['fable']);
   });
 
   it('compares ISO and legacy SQLite timestamps chronologically', () => {
     used('claude', 'fable', '2026-10-23 11:59:30');
     used('claude', 'opus', '2026-10-23T11:59:00Z');
     used('claude', 'sonnet', '2026-09-23 11:59:59');
-    expect(q.listRecentHarnessModelIds('claude', { now })).toEqual(['fable', 'opus']);
+    expect(recent('claude')).toEqual(['fable', 'opus']);
   });
 
-  it('bounds the history response independently of the number of old or custom models', () => {
+  it('orders every provider together, by when each model last did work', () => {
+    used('codex', 'gpt-6-astra', '2026-10-23T11:58:00Z');
+    used('claude', 'opus', '2026-10-23T11:59:00Z');
+    q.recordHarnessModelUse('codex', 'gpt-6-astra', new Date('2026-10-23T11:57:00Z'));
+    used('claude', 'fable', '2026-10-01T09:00:00Z');
+    expect(q.listRecentModels(now)).toEqual([
+      { harness: 'claude', model: 'opus', usedAt: Date.parse('2026-10-23T11:59:00Z') },
+      { harness: 'codex', model: 'gpt-6-astra', usedAt: Date.parse('2026-10-23T11:58:00Z') },
+      { harness: 'claude', model: 'fable', usedAt: Date.parse('2026-10-01T09:00:00Z') },
+    ]);
+  });
+
+  it('keeps every model used in the window, however many there are', () => {
     for (let i = 0; i < 40; i++) used('codex', `gpt-custom-${i}`, new Date(now.getTime() - i * 60_000).toISOString());
-    const models = q.listRecentHarnessModelIds('codex', { now });
-    expect(models).toHaveLength(32);
-    expect(models[0]).toBe('gpt-custom-0');
-    expect(models.at(-1)).toBe('gpt-custom-31');
-    expect(q.listRecentHarnessModelIds('codex', { now, modelIds: ['gpt-custom-39'] })).toEqual(['gpt-custom-39']);
-    expect(q.listRecentHarnessModelIds('codex', { now, modelIds: [] })).toEqual([]);
+    expect(recent('codex')).toHaveLength(40);
   });
 
-  it('returns recent metadata alongside the full enabled model list without changing settings', async () => {
-    const { GET } = await import('@/app/api/harness/models/route');
-    used('claude', 'opus', new Date(Date.now() - 60_000).toISOString());
-    used('claude', 'fable', new Date(Date.now() - 120_000).toISOString());
+  it('answers the picker without changing settings', async () => {
+    const { GET } = await import('@/lib/server/operations/harness/models/recent');
+    const { operationContext } = await import('@/lib/server/operation');
+    const at = Date.now() - 60_000;
+    used('claude', 'opus', new Date(at).toISOString());
     const before = q.ensureHarnessSettings('claude');
-    const response = await GET(new Request('http://localhost/api/harness/models?provider=claude'));
-    expect(response.status).toBe(200);
-    const data = await response.json();
-    expect(data.recentModelIds).toEqual(['opus', 'fable']);
-    expect(data.models.map((model: { id: string }) => model.id)).toEqual(['opus', 'sonnet', 'haiku', 'fable']);
+    const response = await GET({}, operationContext(new Request('http://localhost/api/trpc'), {}, '/harness/models/recent'));
+    expect(response).toMatchObject({ ok: true, data: { models: [{ harness: 'claude', model: 'opus', usedAt: at }] } });
     expect(q.getHarnessSettings('claude')).toEqual(before);
   });
 });

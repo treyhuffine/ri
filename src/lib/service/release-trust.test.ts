@@ -74,8 +74,10 @@ it('follows the feed at releases.ri.app through its redirect to the GitHub relea
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     asked.push(url);
     const { host, pathname } = new URL(url);
-    // The domain only redirects, temporarily, and GitHub redirects again to its storage.
+    // An installed client follows the feed, the repository transfer, and then
+    // GitHub's storage redirect without changing its pinned feed or signing key.
     if (host === 'releases.ri.app') return new Response(null, { status: 307, headers: { location: `https://github.com/dynamismlabs/ri/releases/download/feed${pathname}` } });
+    if (host === 'github.com' && pathname.startsWith('/dynamismlabs/ri/')) return new Response(null, { status: 301, headers: { location: `https://github.com${pathname.replace('/dynamismlabs/ri/', '/treyhuffine/ri/')}` } });
     if (host === 'github.com') return new Response(null, { status: 302, headers: { location: `https://release-assets.githubusercontent.com/${path.basename(pathname)}?token=t` } });
     return new Response(fs.readFileSync(path.join(feed, path.basename(pathname))));
   }));
@@ -83,6 +85,7 @@ it('follows the feed at releases.ri.app through its redirect to the GitHub relea
   const through = (file: string) => [
     `https://releases.ri.app/${file}`,
     `https://github.com/dynamismlabs/ri/releases/download/feed/${file}`,
+    `https://github.com/treyhuffine/ri/releases/download/feed/${file}`,
     `https://release-assets.githubusercontent.com/${file}?token=t`,
   ];
   // The keys first, then the release they vouch for.

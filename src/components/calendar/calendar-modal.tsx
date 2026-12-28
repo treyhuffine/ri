@@ -17,7 +17,7 @@ import { Button } from '@/components/system/button';
  * (`openCalendarModal`). Esc, the X or a click outside leaves you exactly
  * where you were, often an execution you were watching.
  *
- * Two spans of time, the one last used remembered:
+ * Two spans of time, opening on Week unless a link asks for Day:
  *
  *   - **Week** (the default): seven days, with task deadlines. A day's
  *     header opens that day.
@@ -47,22 +47,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, RefreshCw, X } from 'lucide-react';
 import { Dialog, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from '@/components/system/dialog';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { useDashboard } from '@/contexts/dashboard-context';
-import { useDayShape, useRefreshDayShape } from '@/hooks/use-day-shape';
+import { useDayShape, usePrefetchDayShape, useRefreshDayShape } from '@/hooks/use-day-shape';
 import { useTasks } from '@/hooks/use-tasks';
 import { useWorkRange } from '@/hooks/use-work';
 import { useCalendarWork } from '@/lib/client/calendar-work';
 import { activityBins, ribbonScale } from '@/lib/work/ribbon';
 import { openSettings } from '@/components/settings/settings-store';
-import type { CalendarDay } from '@/lib/calendar/types';
+import { calendarDayFrame } from '@/lib/calendar/cached-range';
 import { viewKey } from '@/lib/client/active-view';
 import {
   closeCalendarModal,
   openCalendarModal,
-  readCalendarView,
-  rememberCalendarView,
   useCalendarModal,
   type CalendarView,
 } from '@/lib/client/calendar-modal';
@@ -80,6 +77,7 @@ import { WorkReport } from './work/work-report';
 import { WorkStats } from './work/work-stats';
 import type { WorkLayer } from './work/work-style';
 import { Tip } from '@/components/ui/tip';
+import { CalendarReadNotice } from './calendar-events-loading';
 
 /**
  * `?calendar=1` keeps the calendar open across a reload and makes it linkable.
@@ -150,8 +148,7 @@ export function CalendarModal() {
         <DialogOverlay className="z-40" />
         <DialogPrimitive.Content placement="custom" padding="none" data-slot="dialog-content" data-kind="calendar"
           className={cn(
-            'fixed inset-x-2 top-2 bottom-2 z-40 flex flex-col overflow-hidden outline-none',
-            'md:inset-x-4 md:top-12 md:bottom-4',
+            'ri-dialog-window flex flex-col overflow-hidden outline-none',
             'duration-100 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0',
           )}
           onOpenAutoFocus={(e) => {
@@ -173,7 +170,7 @@ export function CalendarModal() {
           {/* Keyed by the open, so each open starts from what it asked for. */}
           <CalendarBody
             key={openId}
-            initialView={view ?? readCalendarView()}
+            initialView={view}
             initialDate={date ?? todayLocalDate()}
           />
         </DialogPrimitive.Content>
@@ -184,7 +181,7 @@ export function CalendarModal() {
 
 function CalendarBody({ initialView, initialDate }: { initialView: CalendarView; initialDate: string }) {
   const today = todayLocalDate();
-  const [view, setViewState] = useState<CalendarView>(initialView);
+  const [view, setView] = useState<CalendarView>(initialView);
   // A date in what's shown: the day itself, or any day of the week.
   const [anchor, setAnchor] = useState(initialDate);
   const [tabChoice, setTabState] = useState<Tab>(readTab);
@@ -194,28 +191,32 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
   const monday = mondayOf(anchor);
   const start = view === 'day' ? anchor : monday;
   const days = view === 'day' ? 1 : 7;
-  const { data } = useDayShape(start, days);
+  const { data, isPending, isError, isFetching, isPlaceholderData } = useDayShape(start, days);
   const refresh = useRefreshDayShape();
+  const prefetch = usePrefetchDayShape();
+  const warmedRange = useRef<string | null>(null);
+  const loading = isPending || (isFetching && isPlaceholderData);
   const { on: workOn, setOn: setWorkOn } = useCalendarWork();
-  const { data: workRange, isPlaceholderData: workStale } = useWorkRange(start, days, workOn);
+  const { data: workRange, isPlaceholderData: workStale, isError: workError, refetch: refetchWork } = useWorkRange(start, days, workOn);
+  const currentWork = workRange?.start === start && workRange.days === days ? workRange : undefined;
   const work = useMemo<WorkLayer | undefined>(() => {
-    if (!workOn || !workRange) return undefined;
-    const agents = new Map(workRange.agents.map((a) => [a.id, a] as const));
+    if (!workOn || !currentWork) return undefined;
+    const agents = new Map(currentWork.agents.map((a) => [a.id, a] as const));
     // Stack by series slot so colors sit in the same order every window. "Other" last.
     const order = (id: string | null) => {
       const slot = agents.get(id)?.color ?? 0;
       return slot === 0 ? 99 : slot;
     };
-    const bins = new Map(workRange.dayList.map((d) => [d.date, activityBins(d, order)] as const));
+    const bins = new Map(currentWork.dayList.map((d) => [d.date, activityBins(d, order)] as const));
     return {
-      days: new Map(workRange.dayList.map((d) => [d.date, d] as const)),
-      spansByDate: new Map(workRange.dayList.map((d) => [d.date, d.spans] as const)),
+      days: new Map(currentWork.dayList.map((d) => [d.date, d] as const)),
+      spansByDate: new Map(currentWork.dayList.map((d) => [d.date, d.spans] as const)),
       bins,
       agents,
       order,
       scale: ribbonScale([...bins.values()]),
     };
-  }, [workOn, workRange]);
+  }, [workOn, currentWork]);
 
   // The commitment calendar shows Todo and In progress deadlines. Consider
   // stays off it (it uses resurface, not the calendar).
@@ -232,11 +233,6 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
     return map;
   }, [tasks]);
 
-  const setView = useCallback((next: CalendarView) => {
-    rememberCalendarView(next);
-    setViewState(next);
-  }, []);
-
   const setTab = useCallback((next: Tab) => {
     try {
       window.localStorage.setItem(TAB_KEY, next);
@@ -248,6 +244,14 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
   // The choice holds while Report isn't there (agent work off), and comes
   // back with it. Calendar and List are always there, in Week and in Day.
   const tab: Tab = tabChoice === 'report' && !workOn ? 'calendar' : tabChoice;
+  const canPrefetch = tab !== 'report' && data?.status === 'ok' && !isPlaceholderData;
+  useEffect(() => {
+    const key = `${start}:${days}`;
+    if (!canPrefetch || warmedRange.current === key) return;
+    warmedRange.current = key;
+    prefetch(addDaysLocal(start, -days), days);
+    prefetch(addDaysLocal(start, days), days);
+  }, [start, days, canPrefetch, prefetch]);
   const tabs: { value: Tab; label: string }[] = [
     { value: 'calendar', label: 'Calendar' },
     { value: 'list', label: 'List' },
@@ -265,18 +269,19 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
     setRefreshing(true);
     try {
       await refresh(start, days);
+    } catch {
+      // The query's failure state stays visible beside the known events.
     } finally {
       setRefreshing(false);
     }
   };
 
   const stale = data ? Date.now() - Date.parse(data.asOf) > STALE_MS : false;
-  const degraded = data?.status === 'degraded' || data?.status === 'error';
+  const degraded = isError || data?.status === 'degraded';
   const noCalendar = data?.status === 'no_providers';
-  // No calendar connected: work still shows, over days with nothing booked.
-  const days_ = noCalendar
-    ? Array.from({ length: days }, (_, i) => emptyDay(addDaysLocal(start, i)))
-    : data?.days;
+  // Dates are local facts. Draw them before events arrive, and keep work and
+  // deadlines visible independently of the calendar connection.
+  const days_ = data?.days ?? Array.from({ length: days }, (_, i) => calendarDayFrame(addDaysLocal(start, i)));
   const showConnect = noCalendar && !workOn;
 
   return (
@@ -379,11 +384,12 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
                     : "Refresh"
                 }
                 onClick={handleRefresh}
+                aria-busy={refreshing || isFetching}
                 variant="ghost"
                 size="sm"
                 className="relative"
               >
-                <RefreshCw size={14} className={cn(refreshing && "animate-spin")} />
+                <RefreshCw size={14} className={cn((refreshing || isFetching) && "animate-spin")} />
                 {(stale || degraded) && (
                   <span
                     className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-500/80"
@@ -403,7 +409,7 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
 
         <div className={cn("flex min-h-0 flex-1 flex-col", !showConnect && "px-4 pt-3")}>
           {workOn && !showConnect && (
-            <WorkStats range={workRange} stale={workStale} legend={tab === "calendar"} />
+            <WorkStats range={currentWork} stale={workStale} failed={workError} legend={tab === "calendar"} />
           )}
           <SegmentedPanel
             value={tab}
@@ -412,90 +418,70 @@ function CalendarBody({ initialView, initialDate }: { initialView: CalendarView;
               ? { role: "region", "aria-labelledby": undefined, "aria-label": "Calendar" }
               : {})}
           >
-            <div className="min-h-0 flex-1">
-              {showConnect ? (
-                <CalendarConnectPrompt onConnect={closeCalendarModal} />
-              ) : tab === "report" ? (
-                // Until the work arrives, the numbers above say it's adding up.
-                workRange ? (
-                  <WorkReport range={workRange} today={today} />
-                ) : null
-              ) : view === "day" && tab === "list" ? (
-                <DayList
-                  day={days_?.[0]}
-                  deadlines={deadlinesByDate.get(anchor) ?? []}
-                  onOpenTask={openTask}
-                  isToday={anchor === today}
-                  showGaps={!noCalendar}
-                />
-              ) : view === "day" ? (
-                <DayView
-                  date={anchor}
-                  day={days_?.[0]}
-                  workday={data?.workday ?? { start: "09:00", end: "18:00" }}
-                  isToday={anchor === today}
-                  work={work}
-                />
-              ) : !days_ ? (
-                // Loading and failure never render as an empty week: "no data"
-                // and "no meetings" are different facts.
-                <WeekSkeleton />
-              ) : data?.status === "error" ? (
-                <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
-                  <p className="text-sm font-medium text-foreground">Calendar unreachable</p>
-                  <p className="text-xs text-muted-foreground">
-                    Could not read your calendars just now. Refresh to try again.
-                  </p>
-                </div>
-              ) : tab === "calendar" ? (
-                <WeekGrid
-                  days={days_}
-                  workday={data?.workday ?? { start: "09:00", end: "18:00" }}
-                  today={today}
-                  deadlinesByDate={deadlinesByDate}
-                  onSelectDay={openDay}
-                  onOpenTask={openTask}
-                  work={work}
-                  showOpen={!noCalendar}
-                />
-              ) : (
-                <WeekView
-                  days={days_}
-                  workday={data?.workday ?? { start: "09:00", end: "18:00" }}
-                  today={today}
-                  deadlinesByDate={deadlinesByDate}
-                  onSelectDay={openDay}
-                  onOpenTask={openTask}
-                  work={work}
-                  showOpen={!noCalendar}
-                />
-              )}
+            <div className="flex min-h-0 flex-1 flex-col">
+              {!showConnect && tab !== 'report' && !loading && (isError || data?.days.some((day) => !day.eventsComplete)) && <CalendarReadNotice failed={isError} availabilityUnknown={data?.days.some((day) => !day.complete) ?? true} />}
+              <div className="min-h-0 flex-1">
+                {showConnect ? (
+                  <CalendarConnectPrompt onConnect={closeCalendarModal} />
+                ) : tab === "report" ? (
+                  // A report is only actionable when it matches the dates in the toolbar.
+                  currentWork ? (
+                    <WorkReport range={currentWork} today={today} />
+                  ) : workError ? (
+                    <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+                      <p role="status">Could not load agent work.</p>
+                      <Button variant="secondary" size="sm" onClick={() => void refetchWork()}>Try again</Button>
+                    </div>
+                  ) : <p role="status" className="py-4 text-sm text-muted-foreground">Loading agent work</p>
+                ) : view === "day" && tab === "list" ? (
+                  <DayList
+                    day={days_[0]}
+                    deadlines={deadlinesByDate.get(anchor) ?? []}
+                    onOpenTask={openTask}
+                    isToday={anchor === today}
+                    showGaps={!noCalendar}
+                    loading={loading}
+                  />
+                ) : view === "day" ? (
+                  <DayView
+                    date={anchor}
+                    day={days_[0]}
+                    workday={data?.workday ?? { start: "09:00", end: "18:00" }}
+                    isToday={anchor === today}
+                    work={work}
+                    loading={loading}
+                  />
+                ) : tab === "calendar" ? (
+                  <WeekGrid
+                    days={days_}
+                    workday={data?.workday ?? { start: "09:00", end: "18:00" }}
+                    today={today}
+                    deadlinesByDate={deadlinesByDate}
+                    onSelectDay={openDay}
+                    onOpenTask={openTask}
+                    work={work}
+                    showOpen={!noCalendar}
+                    loading={loading}
+                  />
+                ) : (
+                  <WeekView
+                    days={days_}
+                    workday={data?.workday ?? { start: "09:00", end: "18:00" }}
+                    today={today}
+                    deadlinesByDate={deadlinesByDate}
+                    onSelectDay={openDay}
+                    onOpenTask={openTask}
+                    work={work}
+                    showOpen={!noCalendar}
+                    loading={loading}
+                  />
+                )}
+              </div>
             </div>
           </SegmentedPanel>
         </div>
       </>
     </SegmentedRoot>
-  );
-}
-
-/** A day with nothing booked, for drawing work without a calendar connected. */
-function emptyDay(date: string): CalendarDay {
-  return { date, allDay: [], events: [], gaps: [], freeMinutes: 0, largestGapMinutes: 0, busyMinutes: 0, complete: true };
-}
-
-function WeekSkeleton() {
-  return (
-    <div className="grid h-full grid-cols-7 gap-2 pb-4">
-      {Array.from({ length: 7 }, (_, i) => (
-        <div key={i} className="flex flex-col gap-2 rounded-lg border border-border p-2">
-          <Skeleton className="h-3 w-16" />
-          <Skeleton className="h-1.5 w-full rounded-full" />
-          <Skeleton className="h-3 w-12" />
-          <Skeleton className="h-8 w-full" />
-          <Skeleton className="h-8 w-3/4" />
-        </div>
-      ))}
-    </div>
   );
 }
 

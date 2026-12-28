@@ -4,7 +4,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { canonical } from './paths';
-import { createCheckpoint, restoreCheckpointDatabase, verifyCheckpoint } from './checkpoint';
+import { checkSearchIndexes, createCheckpoint, restoreCheckpointDatabase, verifyCheckpoint } from './checkpoint';
 let root: string;
 let dbFile: string;
 beforeEach(() => {
@@ -99,4 +99,18 @@ it('does not publish a checkpoint whose manifest cannot be made durable', async 
   expect(manifestFd).toBeDefined();
   expect(fs.readdirSync(root)).toEqual(['home']);
   expectLiveDataUntouched();
+});
+
+it('notices a search index whose table was rebuilt with new rowids', () => {
+  const db = new Database(dbFile);
+  db.exec(`
+    CREATE TABLE tasks(id TEXT PRIMARY KEY, title TEXT);
+    INSERT INTO tasks(rowid, id, title) VALUES (5, 'a', 'alpha'), (9, 'b', 'beta');
+    CREATE VIRTUAL TABLE tasks_fts USING fts5(title, content='tasks', content_rowid='rowid');
+    INSERT INTO tasks_fts(tasks_fts) VALUES ('rebuild');
+  `);
+  checkSearchIndexes(dbFile);
+  db.exec("CREATE TABLE __new_tasks(id TEXT PRIMARY KEY, title TEXT, status TEXT); INSERT INTO __new_tasks(id, title) SELECT id, title FROM tasks; DROP TABLE tasks; ALTER TABLE __new_tasks RENAME TO tasks;");
+  db.close();
+  expect(() => checkSearchIndexes(dbFile)).toThrow(/malformed/);
 });

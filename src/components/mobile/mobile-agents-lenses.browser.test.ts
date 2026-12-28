@@ -4,9 +4,10 @@
  * agent Chats tab (`AgentOverview`), with the real data hooks over a seeded
  * query cache and only the dashboard context stubbed.
  *
- * Checks that the Agents tab opens on Unread, with what wants you first and
- * each chat's status line, that its counts and the tab bar's badge agree,
- * that Working lists what's running and only that, that Agents lists every
+ * Checks that the Agents tab opens on Agents, with Unread and Working beside
+ * it, that Unread shows each chat's status line and its count agrees with
+ * the tab bar's badge, that Working lists what's running and only that,
+ * that Agents lists every
  * agent with its own state and counts and its chats one tap away, that the
  * picked tab is remembered across a reload, and that an agent's Chats tab
  * opens on All (pins, then every chat newest first) with Unread and Working
@@ -30,7 +31,7 @@ let base: string;
 const dashboard = `
   const record=(kind,value)=>window.actions.push({kind,value});
   const activity={
-    streamingSessionIds:new Set(['ri-1','fin-3','web-1','res-main']),
+    streamingSessionIds:new Set(['ri-1','fin-3','web-1','res-main','web-3-build']),
     pendingInputSessionIds:new Set(['web-1']),
     backgroundSessionIds:new Set(),
   };
@@ -104,6 +105,18 @@ beforeAll(async () => {
         // Unread, but untouched past the week: folds.
         chat('web-3','web','Audit old landing pages',{unread:true,minutesAgo:12*24*60}),
       ];
+      // The server's unread list, newest first: one row per tab.
+      const unreadTabs=['ri-1','fin-1','fin-2','web-3'].map(id=>sessions.find(s=>s.id===id));
+      if(new URLSearchParams(location.search).has('tabs')) {
+        // Tax estimate works in one tab while two others have new replies.
+        const tab=(id,label,minutesAgo)=>({...chat(id,'fin',label,{unread:true,minutesAgo}),executionId:'fin-3',execution:{label:'Tax estimate',pinnedAt:null}});
+        const receipts=tab('receipts','Receipts',4), mileage=tab('mileage','Mileage',6);
+        sessions.find(s=>s.id==='fin-3').otherTabs=[receipts,mileage].map(({execution,...rest})=>rest);
+        unreadTabs.splice(1,0,receipts,mileage);
+        // An old unread reply in a chat whose other tab still works: not inactive.
+        const {execution:_,...build}=chat('web-3-build','web','Build',{minutesAgo:13*24*60});
+        sessions.find(s=>s.id==='web-3').otherTabs=[{...build,executionId:'web-3'}];
+      }
       client.setQueryData(['workspaces',{status:'active'}],workspaces);
       client.setQueryData(['sessions','rail'],{sessions,pendingSessionIds:['web-1'],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[],resultReviewAttention:[],homeChat:null,mainChats:[
         main('ri-main','ri','Merged the schedules fix. Want me to restart dev?',{unread:true}),
@@ -111,8 +124,7 @@ beforeAll(async () => {
         main('fin-main','fin','Categorized October.'),
         main('res-main','res','Reading the three papers now.'),
       ]});
-      // The server's unread list, newest first.
-      client.setQueryData(['sessions','needs-review'],['ri-1','fin-1','fin-2','web-3'].map(id=>sessions.find(s=>s.id===id)));
+      client.setQueryData(['sessions','needs-review'],unreadTabs);
       client.setQueryData(trpc.userState.list.queryKey({}),{executionInactiveAfterDays:7});
       const noop=()=>{};
       const navigation={
@@ -120,13 +132,22 @@ beforeAll(async () => {
         openExecution:(id)=>window.actions.push({kind:'openExecution',value:id}),
         openTask:noop,openNote:noop,goHome:noop,
       };
-      const activity={streamingSessionIds:new Set(['ri-1','fin-3','web-1','res-main']),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set(['web-1']),activeSessionId:null,activeExecutionId:null,setActiveExecutionId:noop,setSessionStreaming:noop};
+      const activity={streamingSessionIds:new Set(['ri-1','fin-3','web-1','res-main','web-3-build']),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set(['web-1']),activeSessionId:null,activeExecutionId:null,setActiveExecutionId:noop,setSessionStreaming:noop};
       const panel=new URLSearchParams(location.search).get('panel');
+      // A chat Finances' main chat started in another agent, blocked on you.
+      if(panel!=='chats')client.setQueryData(trpc.startedChats.list.queryKey({scope:{workspaceId:'fin'}}),[{requestId:'r1',requestStatus:'accepted',outcome:null,sessionId:'web-1',label:'Fix login bug',executionId:'web-1',executionLabel:'Fix login bug',status:'active',pinnedAt:null,workspaceId:'web',workspaceName:'Website',workspaceEmoji:null,workspaceAttachments:[],workspaceAreaId:null,startedAt:at(60),lastActivityAt:at(3),lastOutcomeEventAt:at(3),lastViewedAt:at(1),unreadMarkerAt:null,turnStatus:null,answerReturnedAt:null,personWrote:false,otherChats:false}]);
+      // An agent's Chats tab on a phone, where Started chats is one of its filters and the tab says which.
+      function PhoneChats(){
+        const [tab,setTab]=React.useState('overview');
+        return <div data-chats-tab data-tab={tab} className="flex h-screen flex-col bg-background"><AgentOverview workspace={workspaces.find(w=>w.id==='fin')} onSelectTab={setTab} startedShown={tab==='started'}/></div>;
+      }
       createRoot(document.getElementById('root')).render(
         <QueryClientProvider client={client}><TooltipProvider><ConfirmProvider>
           <WorkContext navigation={navigation} activity={activity}>
             {panel==='chats'
               ? <div data-chats-tab className="flex h-screen flex-col bg-background"><AgentOverview workspace={workspaces.find(w=>w.id==='fin')} onSelectTab={noop}/></div>
+              : panel==='phone-chats'
+              ? <PhoneChats/>
               : panel==='shell'
                 ? <HomeShell>
                     <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
@@ -203,12 +224,14 @@ const rowTitles = (page: Page) =>
   );
 const actions = (page: Page) => page.evaluate(() => (window as unknown as { actions: { kind: string; value: string }[] }).actions);
 
-it('opens on Unread with what wants you first, and counts agree with the tab bar', async () => {
+it('puts Agents first, and Unread shows what wants you with matching counts', async () => {
   const { page, errors } = await phone();
   try {
     // Counts sit in the tabs: 4 want you (a reply from Ri, a blocked chat,
     // two unread), 2 are running. Agents carries none.
-    expect(await tabs(page)).toEqual(['Unread4', 'Working2', 'Agents']);
+    expect(await tabs(page)).toEqual(['Agents', 'Unread4', 'Working2']);
+    expect(await selected(page)).toBe('Agents');
+    await page.getByRole('group', { name: 'Show chats' }).getByRole('button', { name: /^Unread/ }).tap();
     expect(await selected(page)).toBe('Unread4');
     // Something is blocked on you, so Unread's count pulses.
     expect(await page.locator('[data-value="unread"] .ri-segment-count').getAttribute('class')).toContain('ri-segment-pulse');
@@ -236,6 +259,32 @@ it('opens on Unread with what wants you first, and counts agree with the tab bar
     await panel(page).getByRole('button', { name: 'Ri: New reply' }).click();
     expect(await actions(page)).toContainEqual({ kind: 'openAgent', value: 'ri' });
     await page.screenshot({ path: '/tmp/ri-phone-agents-unread.png' });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+it('lists a chat once however many tabs have news, and opens the newest reply', async () => {
+  const { page, errors } = await phone('&tabs');
+  try {
+    const lenses = page.getByRole('group', { name: 'Show chats' });
+    // Tax estimate counts once, under Unread, and leaves Working while it has replies.
+    // The week-old one counts too, since another of its tabs still works.
+    expect(await tabs(page)).toEqual(['Agents', 'Unread6', 'Working1']);
+    await lenses.getByRole('button', { name: /^Unread/ }).tap();
+    expect(await rowTitles(page)).toEqual(['Ri', 'Fix login bug', 'Tax estimate', 'Reconcile Amex', 'Import Chase CSV', 'Audit old landing pages']);
+    await panel(page).locator('[data-chat-row="receipts"]').tap();
+    expect((await actions(page)).at(-1)).toEqual({ kind: 'openExecution', value: 'receipts' });
+
+    await lenses.getByRole('button', { name: /^Working/ }).tap();
+    expect(await panel(page).locator('[data-chat-row]').evaluateAll((els) => els.map((el) => el.getAttribute('data-chat-row')))).toEqual(['ri-1']);
+
+    await lenses.getByRole('button', { name: 'Agents', exact: true }).tap();
+    await panel(page).getByRole('button', { name: 'Show chats in Finances' }).tap();
+    const row = panel(page).locator('[data-chat-row="fin-3"]');
+    await row.tap();
+    expect((await actions(page)).at(-1)).toEqual({ kind: 'openExecution', value: 'receipts' });
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -314,6 +363,22 @@ it('remembers the picked tab across a reload', async () => {
   }
 }, 30_000);
 
+it('keeps a chat in one place in the agent’s own lists, opening its newest reply', async () => {
+  const { page, errors } = await phone('&panel=chats&tabs');
+  try {
+    const lenses = page.getByRole('group', { name: 'Show chats' });
+    const row = panel(page).locator('[role="button"]', { hasText: 'Tax estimate' });
+    await lenses.getByRole('button', { name: /^Unread/ }).tap();
+    await row.tap();
+    expect((await actions(page)).at(-1)).toEqual({ kind: 'openExecution', value: 'receipts' });
+    await lenses.getByRole('button', { name: /^Working/ }).tap();
+    expect(await row.count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 it("opens an agent's Chats tab on All, with Unread and Working a tap away", async () => {
   const { page, errors } = await phone('&panel=chats', 'light');
   try {
@@ -338,6 +403,37 @@ it("opens an agent's Chats tab on All, with Unread and Working a tap away", asyn
     await page.reload();
     await page.getByRole('group', {name:'Show chats'}).waitFor();
     expect(await selected(page)).toBe('Working1');
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+it('keeps the chats its main chat started as a filter in Chats on a phone', async () => {
+  const { page, errors } = await phone('&panel=phone-chats', 'light');
+  try {
+    expect(await tabs(page)).toEqual(['All', 'Unread2', 'Working1', 'Started1']);
+    const filter = (name: RegExp) => page.getByRole('group', { name: 'Show chats' }).getByRole('button', { name });
+    await filter(/^Started chats/).tap();
+    expect(await selected(page)).toBe('Started1');
+    await panel(page).getByText('Fix login bug').waitFor();
+    expect(await panel(page).getByText('The agent started 1.', { exact: false }).count()).toBe(1);
+    // Another filter leaves it, and is the one remembered.
+    await filter(/^Unread/).tap();
+    expect(await selected(page)).toBe('Unread2');
+    expect(await page.locator('[data-chats-tab]').getAttribute('data-tab')).toBe('overview');
+    await page.reload();
+    await page.getByRole('group', { name: 'Show chats' }).waitFor();
+    expect(await selected(page)).toBe('Unread2');
+
+    // A finger has no hover, so a row shows its age and its menu side by side.
+    await filter(/^All/).tap();
+    const row = panel(page).locator('[role="button"]', { hasText: 'Import Chase CSV' });
+    const [age, menu] = await Promise.all([
+      row.getByText('20m', { exact: true }).boundingBox(),
+      row.getByRole('button', { name: 'Session actions' }).boundingBox(),
+    ]);
+    expect(age!.x + age!.width).toBeLessThanOrEqual(menu!.x);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

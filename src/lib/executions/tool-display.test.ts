@@ -7,6 +7,7 @@ import {
   fileTargetPath,
   isSubagentTool,
   isPlumbingTool,
+  isPlanTool,
   toolDisplayName,
 } from './tool-display';
 
@@ -92,13 +93,19 @@ describe('describeToolCall', () => {
     expect(d.target).toBe('Explore');
   });
 
+  it('says how long Codex waits', () => {
+    expect(describeToolCall('sleep', { duration_ms: 1_800_000 })).toMatchObject({ glyph: 'wait', verb: 'Wait', target: '30m' });
+    expect(describeToolCall('sleep', { duration_ms: 5_400_000 })).toMatchObject({ target: '1h 30m' });
+    expect(describeToolCall('sleep', { duration_ms: null })).toMatchObject({ verb: 'Wait', target: undefined });
+  });
+
   it("labels a Codex spawn_agent by task name, since its message is encrypted", () => {
     const d = describeToolCall('spawn_agent', {
       task_name: 'git_history',
       message: 'gAAAAABqX8eKimif7x6en6knzV7tLfE2fv8lly...',
     });
     expect(d.verb).toBe('Subagent');
-    expect(d.target).toBe('git_history');
+    expect(d.target).toBe('Git history');
   });
 
   it('recognizes the subagent tool names providers actually emit', () => {
@@ -203,5 +210,16 @@ describe('FILE_TOOL_NAMES', () => {
     for (const name of ['Bash', 'Grep', 'Glob', 'LS', 'WebFetch', 'exec_command', 'mcp__x__read']) {
       expect(fileTargetPath(name, input)).toBeNull();
     }
+  });
+});
+
+describe('isPlanTool', () => {
+  it('names every harness\'s to-do tools, apart from PTY plumbing', () => {
+    for (const name of ['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'update_plan', 'todowrite']) {
+      expect(isPlanTool(name)).toBe(true);
+      expect(isPlumbingTool(name)).toBe(false);
+    }
+    expect(isPlanTool('Bash')).toBe(false);
+    expect(isPlanTool('Task')).toBe(false);
   });
 });

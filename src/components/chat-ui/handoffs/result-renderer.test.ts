@@ -59,7 +59,7 @@ beforeEach(() => {
 });
 
 describe('a handoff in the chat', () => {
-  it('leads with where to open it, then the pictures, the calls, your checks, one line for the agent\'s work and the next step', () => {
+  it('groups links and agent checks above the pictures, choices, personal checks and next step', () => {
     const html = render({ placement: IN_CHAT });
     // The final message above is the summary, so the card has no headline and no body of its own.
     expect(html).not.toContain('Tasks repeat weekly');
@@ -72,37 +72,38 @@ describe('a handoff in the chat', () => {
     expect(html).toContain('Thumbnail Repeat menu.png');
     expect(html).not.toContain('Thumbnail Test log.txt');
     expect(html).toContain('Test log.txt');
-    expect(html).toContain('Calls the agent made');
+    expect(html).toContain('What the agent chose');
     expect(html).toContain('Repeats count from the due date, not the day you finish');
     expect(html).toContain('Change this');
-    expect(html).toContain('Check it yourself');
-    expect(html).toContain('You should see: Next: Mon Dec 7 appears');
+    expect(html).toContain('For you to check');
+    expect(html).toContain('Next: Mon Dec 7 appears');
     expect(html).toContain('Didn&#x27;t work');
-    expect(html).toContain('The agent checked one thing');
-    expect(html).toContain('Show details');
-    // What the agent did and couldn't stays behind Show details, never as empty circles in the card.
+    expect(html).toContain('Agent checks (1)');
+    expect(html).toContain('1 check');
+    // What the agent did and couldn't stays behind the checks button, never as empty circles in the card.
     expect(html).not.toContain('Clicked through at phone width');
     expect(html).not.toContain('The Windows app');
     expect(html).not.toContain('Not checked');
     expect(html).toContain('Merge PR #81');
     for (const gone of ['>Accept<', 'Request changes', 'Dismiss', 'Update handoff', 'Handoff actions', 'Saved by', 'How to check']) expect(html).not.toContain(gone);
-    expect(html.indexOf('PR #81')).toBeLessThan(html.indexOf('Thumbnail Repeat menu.png'));
-    expect(html.indexOf('Thumbnail Repeat menu.png')).toBeLessThan(html.indexOf('Calls the agent made'));
-    expect(html.indexOf('Calls the agent made')).toBeLessThan(html.indexOf('Check it yourself'));
-    expect(html.indexOf('Show details')).toBeLessThan(html.indexOf('Merge PR #81'));
+    expect(html.indexOf('PR #81')).toBeLessThan(html.indexOf('Agent checks (1)'));
+    expect(html.indexOf('Agent checks (1)')).toBeLessThan(html.indexOf('Thumbnail Repeat menu.png'));
+    expect(html.indexOf('Thumbnail Repeat menu.png')).toBeLessThan(html.indexOf('What the agent chose'));
+    expect(html.indexOf('What the agent chose')).toBeLessThan(html.indexOf('For you to check'));
+    expect(html.indexOf('For you to check')).toBeLessThan(html.indexOf('Merge PR #81'));
     expect(mutation.mutate).not.toHaveBeenCalled();
   });
 
   it('shows the headline and body when no final message says it', () => {
     const html = render({ placement: { ...IN_CHAT, summarized: false } });
     expect(html).toContain('Tasks repeat weekly');
-    expect(html.indexOf('Set Repeat to Weekly and the next date shows.')).toBeLessThan(html.indexOf('Check it yourself'));
+    expect(html.indexOf('Set Repeat to Weekly and the next date shows.')).toBeLessThan(html.indexOf('For you to check'));
   });
 
   it('keeps the summary on the card when the final message only points at the handoff', () => {
     const html = render({ placement: { ...IN_CHAT, answerLength: 'Details are in the handoff.'.length } });
     expect(html).toContain('Tasks repeat weekly');
-    expect(html.indexOf('Set Repeat to Weekly and the next date shows.')).toBeLessThan(html.indexOf('Show details'));
+    expect(html.indexOf('Set Repeat to Weekly and the next date shows.')).toBeLessThan(html.indexOf('Agent checks (1)'));
   });
 
   it('says where a local-only link opens when it is the only one', () => {
@@ -114,8 +115,8 @@ describe('a handoff in the chat', () => {
 
   it('drops the replies and the next step once the person has moved on', () => {
     const html = render({ placement: { ...IN_CHAT, actionable: false } });
-    expect(html).toContain('Check it yourself');
-    expect(html).toContain('Calls the agent made');
+    expect(html).toContain('For you to check');
+    expect(html).toContain('What the agent chose');
     expect(html).not.toContain('Merge PR #81');
     expect(html).not.toContain('Didn&#x27;t work');
     expect(html).not.toContain('Change this');
@@ -130,16 +131,16 @@ describe('a handoff in the chat', () => {
       ],
     };
     const html = render({ placement: IN_CHAT });
-    expect(html).toContain('Your decision');
+    expect(html).toContain('Your decision</h3>');
     expect(html).toContain('Merge now, or run it live first?');
     expect(html).toContain('Tests cover every fix.');
     expect(html).toContain('Recommended');
     expect(html).toContain('Run it live first');
-    expect(html).toContain('Something else? Reply below.');
+    expect(html).toContain('Choose an option to send your reply, or type below.');
     expect(html).not.toContain('Merge PR #81');
     const moved = render({ placement: { ...IN_CHAT, actionable: false } });
     expect(moved).toContain('Merge now, or run it live first?');
-    expect(moved).not.toContain('Something else? Reply below.');
+    expect(moved).not.toContain('Choose an option to send your reply, or type below.');
     expect(moved).toMatch(/<button[^>]*disabled[^>]*data-handoff="option"|<button[^>]*data-handoff="option"[^>]*disabled/);
   });
 
@@ -151,6 +152,11 @@ describe('a handoff in the chat', () => {
     expect(html).toContain('Have another agent review the code');
     expect(html).not.toContain('second review');
     expect(html).not.toContain('Review with AI');
+    expect(html).toMatch(/<footer[^>]*>.*Have another agent review the code.*Merge PR #81.*<\/footer>/);
+    state.detail!.result.walkthrough!.decision = { question: 'Merge now?', options: [{ label: 'Merge now', detail: 'Tests pass.', message: 'Merge now.' }, { label: 'Wait', detail: 'Later.', message: 'Wait.' }] };
+    const decided = render({ placement: IN_CHAT });
+    expect(decided).toMatch(/Merge now\?.*<footer[^>]*>.*Have another agent review the code.*<\/footer>/);
+    expect(decided).not.toContain('Merge PR #81');
   });
 
   it('shows the chat\'s PR with its live checks, adding it when the agent didn\'t link it, only for the commit it saved', () => {
@@ -172,7 +178,7 @@ describe('a handoff in the chat', () => {
     for (const html of [render({ placement: { ...IN_CHAT, replaced: true } }), (state.detail!.successorId = 'newer', render({ placement: IN_CHAT }))]) {
       expect(html).toContain('Earlier handoff');
       expect(html).toContain('/results/saved');
-      expect(html).not.toContain('Check it yourself');
+      expect(html).not.toContain('For you to check');
       expect(html).not.toContain('Merge PR #81');
     }
   });
@@ -181,9 +187,9 @@ describe('a handoff in the chat', () => {
     Object.assign(state.detail!.result, { walkthrough: null });
     const html = render({ placement: IN_CHAT });
     expect(html).toContain('PR #81');
-    expect(html).not.toContain('Check it yourself');
-    expect(html).not.toContain('Calls the agent made');
-    expect(html).toContain('Show details');
+    expect(html).not.toContain('For you to check');
+    expect(html).not.toContain('What the agent chose');
+    expect(html).toContain('>Details<');
   });
 });
 
@@ -192,7 +198,7 @@ describe('a handoff on its own page', () => {
     state.detail!.successorId = 'successor';
     const html = render({ exact: true });
     expect(html).toContain('Tasks repeat weekly');
-    expect(html.indexOf('Set Repeat to Weekly and the next date shows.')).toBeLessThan(html.indexOf('Check it yourself'));
+    expect(html.indexOf('Set Repeat to Weekly and the next date shows.')).toBeLessThan(html.indexOf('For you to check'));
     expect(html).toContain('Newer result available');
     expect(html).toContain('/results/successor');
     expect(html).toContain('Commit-bound live GitHub checks');

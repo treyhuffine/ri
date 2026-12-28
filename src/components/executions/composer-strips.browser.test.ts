@@ -1,7 +1,7 @@
 /**
- * The strips on top of the message box (docs/send-later.md): Up next under
- * the background-task strip continues the same tab, and lists only what will
- * arrive, so a paused repeat isn't there. Real composer and bar.
+ * The strip on top of the message box (docs/send-later.md): Up next keeps its
+ * own rounded top and lists only what will arrive, so a paused repeat isn't
+ * there. Progress and live tasks scroll with the conversation.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
@@ -16,7 +16,6 @@ beforeAll(async () => {
     import {WorkContext} from './src/contexts/work-context';
     import {trpc} from './src/lib/trpc/client';
     import {ExecutionComposer} from './src/components/executions/execution-composer';
-    import {BackgroundTasksBar} from './src/components/chat-ui/activity/background-tasks-bar';
     const params=new URLSearchParams(location.search);
     document.documentElement.classList.toggle('dark',params.get('theme')==='dark');
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
@@ -28,7 +27,6 @@ beforeAll(async () => {
       <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}>
         <main className="bg-background text-foreground" style={{minHeight:'100vh',display:'flex',flexDirection:'column',justifyContent:'flex-end',paddingBottom:16}}>
           <div className="flex-shrink-0">
-            {params.has('bg') && <BackgroundTasksBar sessionId="chat-a" runtimeHasBackgroundTasks runtimeBackgroundTaskIds={['task-1']}/>}
             <ExecutionComposer sessionId="chat-a" autoFocus={false} permissionMode="auto_all" harness="claude" model="opus" effort="medium" onSend={()=>{}}/>
           </div>
         </main>
@@ -37,34 +35,22 @@ beforeAll(async () => {
 }, 120_000);
 afterAll(async () => { await fixture?.close(); });
 
-async function open(bg: boolean): Promise<Page> {
+async function open(): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width: 900, height: 500 } });
   const next = new Date(Date.now() + 20 * 60_000).toISOString();
   await page.route('**/api/trpc/triggers.list**', (route) => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: [
     { id: 'r', name: 'Check on progress', prompt: 'Check on progress and keep going', targetKind: 'session', targetSessionId: 'chat-a', kind: 'every', intervalSeconds: 3600, cronExpression: null, runAt: null, timezone: null, nextRunAt: next, enabled: true },
     { id: 'p', name: 'Review check', prompt: 'Check the independent review and act on it', targetKind: 'session', targetSessionId: 'chat-a', kind: 'every', intervalSeconds: 1800, cronExpression: null, runAt: null, timezone: null, nextRunAt: null, enabled: false },
   ] } }) }));
-  await page.goto(`${fixture.url}/?${bg ? 'bg' : ''}`);
+  await page.goto(`${fixture.url}/`);
   await page.locator('[data-slot="message-queue"]').waitFor();
   return page;
 }
 
 const radius = (page: Page) => page.locator('[data-slot="message-queue"]').evaluate((el) => getComputedStyle(el).borderTopLeftRadius);
 
-it('continues the background-task strip as one tab, with no second rounded top', async () => {
-  const page = await open(true);
-  try {
-    const bar = (await page.locator('.ri-background-tasks-strip').boundingBox())!;
-    const strip = (await page.locator('[data-slot="message-queue"]').boundingBox())!;
-    expect(Math.abs(bar.y + bar.height - strip.y)).toBeLessThan(1);
-    expect(Math.abs(bar.x - strip.x)).toBeLessThan(1);
-    expect(Math.abs(bar.width - strip.width)).toBeLessThan(1);
-    expect(await radius(page)).toBe('0px');
-  } finally { await page.close(); }
-});
-
 it('keeps its own rounded top on its own, and lists only what will arrive', async () => {
-  const page = await open(false);
+  const page = await open();
   try {
     expect(await radius(page)).not.toBe('0px');
     const text = await page.locator('[data-slot="message-queue"]').textContent();
@@ -74,7 +60,7 @@ it('keeps its own rounded top on its own, and lists only what will arrive', asyn
 });
 
 it("draws the send arrow's chevron the size of the model chip's beside it", async () => {
-  const page = await open(false);
+  const page = await open();
   try {
     const size = (selector: string) => page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().width);
     const model = await size('button[aria-label^="Model and settings"] svg.lucide-chevron-down');

@@ -1,4 +1,5 @@
 import * as q from '@/lib/db/queries';
+import { worksForHours } from '@/lib/goals/goal';
 import type { AgentRequestRecord, AgentDeliveryRecord, ChatSessionRecord } from '@/db/types';
 import type { ActionContext } from '@/lib/actions/types';
 import { ActionError } from '@/lib/actions/types';
@@ -7,6 +8,7 @@ import { SESSION_CREDENTIAL_ENV, SESSION_CREDENTIAL_HEADER, sessionCredential } 
 import { assertPersonalCapability, isTeamAuthority } from '@/lib/home/authority';
 import { processState } from '@/lib/process-state';
 import { perfScope } from '@/lib/perf/recorder';
+import { isRunning } from '@/lib/executor/live-state';
 import { inputIsPreparing } from './input-reservations';
 import { retryableCoordinationDispatch } from './retry';
 import { addressOf } from './address';
@@ -16,6 +18,7 @@ import { startDelegatedExecution, validateDelegationExecution } from './start-ex
 import { IMPORT_MIRROR_REFUSAL, isImportMirror } from '@/lib/import/mirror';
 import { AGENT_MESSAGE_INSTRUCTIONS, AGENT_REQUEST_REPLY_INSTRUCTIONS } from '@/lib/sessions/chat-message';
 import { deriveAndSetSessionLabel } from '@/lib/sessions/derive-label';
+import { pullWatchMessageGoes } from '@/lib/github/watch/service';
 
 const state = processState('coordination.delivery', () => ({ draining: null as Promise<void> | null, again: false, reconcileAfterId: null as string | null, timer: null as ReturnType<typeof setInterval> | null }));
 
@@ -238,7 +241,9 @@ async function dispatchReserved(sessionId: string, run: ReturnType<typeof q.getR
   q.reserveCoordinationInputs(run.id, messages);
   const attachments = messages.flatMap(message => message.payload.attachments);
   const text = prefix + messages.map(message => withSenderLabel(message.payload.prompt, message.senderKind === 'agent' ? message.sourceSessionId : null)).join('\n\n');
-  const expanded = await expandMarkers(expandEntityMarkers(text, sessionId), attachments);
+  // No shared pad: a message one chat writes another never carries the
+  // person's scratchpad, even if it names it (docs/scratchpad.md).
+  const expanded = await expandMarkers(expandEntityMarkers(text), attachments);
   const first = messages[0];
   const actor = human ? { source: 'human' as const, sessionId: null, apiKeyId: null } : first?.senderKind === 'agent' && first.sourceSessionId ? { source: 'ai' as const, sessionId: first.sourceSessionId, apiKeyId: null } : { source: 'system' as const, sessionId: null, apiKeyId: null };
   try {
@@ -285,6 +290,7 @@ async function activateChat(sessionId: string): Promise<void> {
     return;
   }
   for (const delivery of q.pendingAgentDeliveries(sessionId)) {
+    if (delivery.payload.pullWatch && !delivery.payload.contextOnly && !pullWatchMessageGoes(delivery)) continue;
     const admission = q.agentMessageAdmission(delivery.eventId);
     if (admission?.refusal) q.failAgentDelivery(delivery.id, admission.refusal);
   }
@@ -307,11 +313,16 @@ async function activateChat(sessionId: string): Promise<void> {
     const producer = await verifiedCoordinationRun(target).catch(() => null);
     const assigned = producer ? q.agentRequestForRun(producer) : null;
     if (!producer && owned.some(request => request.runId)) return;
+    // In Persistent or toward a goal the chat may work for hours, so what it
+    // asked another for comes back while it works too (docs/persistent-mode.md).
+    const returned = worksForHours(target) && !assigned;
     // A check-in's note waits for the turn to end: it gets a reply of its own.
-    const steering = pending.filter(delivery => !inputIsPreparing(delivery.id) && delivery.kind === 'message' && !delivery.payload.checkIn && (!assigned || delivery.payload.relatedRequestId === assigned.id));
+    const steering = pending.filter(delivery => !inputIsPreparing(delivery.id)
+      && (delivery.kind === 'message' || returned && delivery.kind !== 'request' && !q.deliveryNeedsAssignmentContinuation(delivery))
+      && !delivery.payload.checkIn && (!assigned || delivery.payload.relatedRequestId === assigned.id));
     if (!steering.length) return;
     if (!await concurrentInput(target)) return;
-    await activateOrdinary(target, steering);
+    await activateOrdinary(target, alone(steering));
     return;
   }
   const reserved = owned.filter(request => request.runId && ['queued', 'running'].includes(q.getRun(request.runId)?.status ?? ''));
@@ -329,11 +340,16 @@ async function activateChat(sessionId: string): Promise<void> {
     return;
   }
   const ordinary = pending.filter(delivery => !inputIsPreparing(delivery.id) && delivery.kind !== 'request' && !q.deliveryNeedsAssignmentContinuation(delivery));
-  // What the main agent tells the person from a check-in isn't mixed in with
-  // agent traffic. The rest follows on the next pass.
-  const checkInNote = ordinary.find(delivery => delivery.payload.checkIn);
-  if (checkInNote) await activateOrdinary(target, [checkInNote]);
-  else if (ordinary.length) await activateOrdinary(target, ordinary);
+  if (ordinary.length) await activateOrdinary(target, alone(ordinary));
+}
+/**
+ * What the main agent tells the person from a check-in isn't mixed in with
+ * agent traffic, and a pull request watch's message can be taken back until
+ * the moment it's sent. So each goes alone, and the rest on the next pass.
+ */
+function alone(messages: AgentDeliveryRecord[]): AgentDeliveryRecord[] {
+  const own = messages.find(message => message.payload.checkIn || message.payload.pullWatch);
+  return own ? [own] : messages;
 }
 async function concurrentInput(target: ChatSessionRecord): Promise<boolean> {
   const { harnessCapabilitiesOn } = await import('@/lib/executor/devices');
@@ -369,6 +385,7 @@ export function drainAgentCoordination(): Promise<void> {
       const requests = await reconcileRequests();
       const due = q.dueAgentDeliveries();
       for (const delivery of due) {
+        if (delivery.payload.pullWatch && !pullWatchMessageGoes(delivery)) continue;
         if (delivery.status === 'queued') await persistDelivery(delivery);
         else if (['failed', 'cancelled', 'skipped'].includes(q.getRunForSourceEvent(delivery.eventId)?.status ?? '')) q.failAgentDelivery(delivery.id, 'The reserved input did not reach its harness. Inspect the destination before sending again.');
         else if (!delivery.targetSessionId) q.failAgentDelivery(delivery.id, 'The pinned destination was deleted. This input will not be replayed elsewhere.');
@@ -415,7 +432,8 @@ export function recoverAgentCoordination(): void {
       }
       const run = q.getRun(request.runId);
       const placement = request.targetSessionId ? q.chatPlacement(request.targetSessionId) : null;
-      if (run?.status === 'running' && placement?.isHome !== false) {
+      // A chat an update ended may be back at work on it already.
+      if (run?.status === 'running' && placement?.isHome !== false && !isRunning(request.targetSessionId!)) {
         q.finishAgentRequest(request.id, 'failed', 'Ri restarted while this work was running. Its execution is interrupted and was not repeated. Inspect the responding chat before continuing.');
       }
     }

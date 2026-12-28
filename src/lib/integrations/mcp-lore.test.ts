@@ -1,5 +1,5 @@
 /**
- * Lore (https://github.com/dynamismlabs/lore), a family-memories app each person deploys for
+ * Lore (https://github.com/treyhuffine/lore), a family-memories app each person deploys for
  * themselves: listed in Discover as a self-hosted service at the person's own address, signed in
  * with public OAuth discovery like any MCP server, and an app because it has screens.
  */
@@ -24,7 +24,7 @@ describe('Lore', () => {
     expect(lore.url).toBeUndefined();
     // Someone's own deployment: its tools' read-only hints aren't vouched for by a vendor.
     expect(trustHostedMcpAnnotations(lore)).toBe(false);
-    expect(INTEGRATION_META.lore).toMatchObject({ category: 'Personal', docsUrl: 'https://github.com/dynamismlabs/lore', screens: true });
+    expect(INTEGRATION_META.lore).toMatchObject({ category: 'Personal', docsUrl: 'https://github.com/treyhuffine/lore', screens: true });
     expect(INTEGRATION_META.lore!.description).not.toMatch(/—|;/);
     for (const step of INTEGRATION_META.lore!.setup!) expect(step).not.toMatch(/—|;/);
     expect(INTEGRATION_ICONS.lore).toMatchObject({ title: 'Lore', hex: '111111' });

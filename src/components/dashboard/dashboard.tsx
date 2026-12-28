@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef, useCallback } from 'react';
 import { DashboardProvider, useDashboard } from '@/contexts/dashboard-context';
 import { useLatestExecutionId } from '@/hooks/use-latest-execution';
 import { HOTKEYS, matchesHotkey } from '@/constants/commands';
@@ -16,11 +16,19 @@ import { SearchOverlay } from '@/components/shared/search-overlay';
 import { NoteSlideout } from '@/components/notes/note-slideout';
 import { TaskSlideout } from '@/components/tasks/task-slideout';
 import { TaskBoardModal } from '@/components/tasks/task-board-modal';
+import { chatPullLink, requestPull } from '@/lib/client/pull-navigation';
+import { OPEN_CODE_REVIEW } from '@/lib/client/code-review';
+import { requestWorkbenchView, takeWorkbenchView, useWorkbenchViewRequests } from '@/components/executions/workbench/view-request';
 import { CalendarModal } from '@/components/calendar/calendar-modal';
 import { TriggersModal } from '@/components/triggers/triggers-modal';
+import { ResultsModal } from '@/components/results/results-modal';
 import { AreaSlideout } from '@/components/dashboard/area-slideout';
 import { AreasSheet } from '@/components/dashboard/areas-sheet';
 import { SettingsModal } from '@/components/settings/settings-modal';
+import { closeSettings } from '@/components/settings/settings-store';
+import { ANYWHERE, OPEN_BROWSER, showBrowser } from '@/components/browser/show-browser';
+import { useOutsideLinks } from '@/components/browser/use-outside-links';
+import { HERE } from '@/hooks/use-native-browser';
 import { FeedbackDialog } from '@/components/feedback/feedback-trigger';
 import { LaunchModal } from '@/components/workspaces/launcher/launch-modal';
 import { ChatSearchModal } from '@/components/workspaces/chat-search-modal';
@@ -29,6 +37,7 @@ import { TabletLayout } from '@/components/mobile/tablet-layout';
 import { AuthRecoveryCard } from '@/components/auth/auth-recovery-card';
 import { useRailContextHydrate } from '@/hooks/use-rail-context-hydrate';
 import { useGlobalSessionStream } from '@/hooks/use-global-session-stream';
+import { useHarnessCatalogRefresh } from '@/hooks/use-harness-catalog-refresh';
 import { cn } from '@/lib/utils';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { useTeamRefresh } from '@/components/spaces/use-team-refresh';
@@ -54,7 +63,7 @@ export function DashboardShell() {
   const allAgents = team && params.get('view') === 'agents';
   const {
     theme,
-    activeView,
+    activeView, showPanelTab, setMobileTab, setPanelTab,
     goHome,
     openExecution,
     openNoteId, openTaskId, openAreaId, areasListOpen,
@@ -79,6 +88,7 @@ export function DashboardShell() {
   // background sessions, with the rail poll as a safety net.
   useRailContextHydrate();
   useGlobalSessionStream();
+  useHarnessCatalogRefresh();
   // Keep a ref so the keyboard handler can read the current rail context
   // without re-binding on every navigation.
   const railViewRef = useRef(activeView.kind);
@@ -153,6 +163,72 @@ export function DashboardShell() {
 
   const hasHistory = slideoutStack.length > 1;
   const tier = useViewportTier();
+  const openTool = useRef<(settled: boolean, view: 'review' | 'browser') => string>(() => 'home');
+  useEffect(() => {
+    if (team || !tier) return;
+    // Open a tool where the person is, and say where (for Code review, the
+    // scope a requested PR is held for). A chat or agent shows it in its own.
+    // `settled` means the page has loaded, so a mounted workbench has already
+    // taken the ask by the time `requestWorkbenchView` returns. One that's left
+    // waiting has no workbench (a main chat or another chat with no tools), so
+    // Home's opens instead of nothing. On a fresh load the ask waits for the
+    // workbench to mount, as before.
+    const open = (settled = true, view: 'review' | 'browser' = 'review') => {
+      const target = activeView.kind === 'execution' && !activeView.history ? activeView.id
+        : activeView.kind === 'agent' ? 'agent:' + activeView.id : null;
+      if (target) {
+        requestWorkbenchView(target, view);
+        if (!settled || !takeWorkbenchView(target)) return target;
+      }
+      if (activeView.kind !== 'home') goHome();
+      if (tier === 'phone') {
+        setMobileTab(view === 'review' ? 'review' : 'more');
+        // The phone's Browser is a page of More, which takes this as it opens.
+        if (view === 'browser') requestWorkbenchView('home', view);
+      } else if (tier === 'tablet') setPanelTab('a', view);
+      else showPanelTab(view);
+      return 'home';
+    };
+    openTool.current = open;
+    const openFromEvent = () => requestPull(open(), null);
+    const follow = (event: MouseEvent) => {
+      const ref = chatPullLink(event);
+      if (!ref || (activeView.kind === 'execution' && activeView.history)) return;
+      event.preventDefault();
+      requestPull(open(), ref);
+    };
+    document.addEventListener('click', follow, true);
+    window.addEventListener(OPEN_CODE_REVIEW, openFromEvent);
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('codeReview')) {
+      url.searchParams.delete('codeReview');
+      window.history.replaceState(window.history.state, '', url);
+      requestPull(open(false), null);
+    }
+    return () => {
+      document.removeEventListener('click', follow, true);
+      window.removeEventListener(OPEN_CODE_REVIEW, openFromEvent);
+    };
+  }, [activeView, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
+  // A link clicked in another app opens in the person's own browser, wherever they are in Ri.
+  useOutsideLinks(team || !tier ? null : settled => {
+    closeSettings();
+    showBrowser(ANYWHERE, HERE);
+    const target = openTool.current(settled, 'browser');
+    // Whatever was on screen last may have no tools to show it in.
+    if (!settled && target !== 'home') setTimeout(() => { if (takeWorkbenchView(target)) openTool.current(true, 'browser'); }, 3_000);
+  });
+  useEffect(() => {
+    const show = () => { closeSettings(); openTool.current(true, 'browser'); };
+    window.addEventListener(OPEN_BROWSER, show);
+    return () => window.removeEventListener(OPEN_BROWSER, show);
+  }, []);
+  // The main chat asks for them in the browser. A phone has no tab to show it in, so its card opens it instead.
+  useWorkbenchViewRequests(isHome && !team && (tier === 'desktop' || tier === 'tablet') ? 'home' : null, useCallback(({ view }) => {
+    if (view !== 'browser') return;
+    if (tier === 'tablet') setPanelTab('a', 'browser');
+    else showPanelTab('browser');
+  }, [tier, setPanelTab, showPanelTab]));
 
   return (
     <div className={cn(
@@ -198,6 +274,7 @@ export function DashboardShell() {
         {team ? <TeamSearch /> : <SearchOverlay />}
         <TaskBoardModal />
         {!team && <><CalendarModal /><TriggersModal /></>}
+        <ResultsModal />
         <NoteSlideout
           noteId={openNoteId}
           onClose={popSlideout}
@@ -236,6 +313,7 @@ function PersonalDashboardServices() {
   useTeamRefresh();
   return null;
 }
+
 
 export function Dashboard() {
   // Suspense boundary is required because DashboardProvider reads the URL via

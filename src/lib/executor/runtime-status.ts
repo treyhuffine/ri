@@ -2,6 +2,8 @@ import type { TeamChatTurnRecord } from '@/db/types';
 /** Client-safe two-axis snapshot for one chat session. */
 export interface SessionRuntimeStatus {
   running: boolean;
+  /** Whether the turn we saw end asked for a reply. */
+  needsYou?: boolean;
   backgroundTasks: boolean;
   /** Exact live task ids from the server's in-memory runtime index. */
   backgroundTaskIds: string[];
@@ -24,10 +26,12 @@ export function hasRuntimeActivity(status: SessionRuntimeStatus | undefined): bo
 export function withRunningStatus(
   previous: SessionRuntimeStatus | undefined,
   running: boolean,
+  needsYou = false,
 ): SessionRuntimeStatus {
   return {
     ...previous,
     running,
+    needsYou: !running && needsYou,
     backgroundTasks: previous?.backgroundTasks ?? false,
     backgroundTaskIds: previous?.backgroundTaskIds ?? [],
   };

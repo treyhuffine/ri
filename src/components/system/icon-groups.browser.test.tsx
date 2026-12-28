@@ -22,7 +22,7 @@ beforeAll(async () => {
       export const useAgentsTabWork=()=>({counts:{blocked:0,working:0,unread:0}});
       export const useOptionalTeam=()=>null;export const useTeamNav=()=>({show(){}});export const useOptionalHomeContext=()=>null;
       export const useDashboard=()=>({theme:'light',openTask(){},openNote(){}});
-      export const useStartSkill=()=>({});export const useCreateNote=()=>({});export const useCreateTask=()=>({});export const useTasks=()=>({data:[]});export const useNotes=()=>({data:[]});
+      export const useStartSkill=()=>({});export const useCreateNote=()=>({});export const useCreateTask=()=>({});export const useTasks=()=>({data:[]});export const useDeadlines=()=>({data:[]});export const useNotes=()=>({data:[]});
       export const useStream=()=>({data:[{id:'capture',status:'pending',source:'capture',media:'text',rawText:'Call the printer about the proof',createdAt:'2026-11-20T10:00:00Z',outcomes:[],attachments:[]}]});
       export const useProposedDecisions=()=>({data:[]});
       export const useTriageDecide=()=>({mutate(){}});export const useReopenStream=()=>({mutate(){}});export const useRetryStream=()=>({mutate(){}});export const useStartTriageSweep=()=>({mutate(){}});

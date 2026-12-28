@@ -10,7 +10,6 @@ import {
 	type MainChatIntro,
 } from '@/components/chat/main-chat-intro';
 import { ChatMenu } from '@/components/chat-ui/chat-menu';
-import { BackgroundTasksBar } from '@/components/chat-ui/activity/background-tasks-bar';
 import {
 	ExecutionComposer,
 	type ExecutionComposerHandle,
@@ -18,7 +17,6 @@ import {
 import { ExecutionTranscript } from '@/components/executions/execution-transcript';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 import { SyncingPill } from '@/components/executions/syncing-pill';
-import type { EffortLevel } from '@/db/types';
 import {
 	useInterruptSession,
 	useRuntimeStatus,
@@ -26,13 +24,13 @@ import {
 	useSession,
 	useSessionEvents,
 } from '@/hooks/use-execution';
+import { replacementChat, type ReplacementChoice } from '@/hooks/use-replacement-chat';
+import type { EditorSnapshot } from '@/components/chat/editor/chat-input-editor';
 import { useMainChat, useNewMainChat, createMainChat, switchToMainChat, type MainChatScope } from '@/hooks/use-main-chat';
 import { useSessionReconcile } from '@/hooks/use-session-reconcile';
 import { useSessionStream } from '@/hooks/use-session-stream';
 import { useMarkSessionRead } from '@/hooks/use-workspaces';
-import { useViewportTier } from '@/hooks/use-viewport-tier';
 import { apiErrorBody, apiErrorStatus, apiErrorText } from '@/lib/api/client';
-import type { HarnessId } from '@/lib/harness/registry';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { trpcClient } from '@/lib/trpc/client';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
@@ -120,13 +118,7 @@ export function HarnessChat({
       intro={intro}
       emptyState={emptyState}
       clearBox={clearBox}
-      onSwitchProvider={(next) => newChat.mutate({
-        providerId: next.harness,
-        model: next.model,
-        variant: next.variant,
-        effort: next.effort,
-        serviceTier: next.serviceTier,
-      })}
+      onSwitchProvider={(next, draft) => newChat.mutate(replacementChat(next, draft))}
       switchingProvider={newChat.isPending}
     /></ChatRefreshBoundary>
   );
@@ -158,12 +150,7 @@ type HarnessChatSessionProps = {
   clearBox?: string;
   /** Optional: enables the composer's provider switcher (starts a fresh chat
    *  on the chosen provider). The host owns what "new chat" means. */
-  onSwitchProvider?: (next: {
-    harness: HarnessId;
-    model: string;
-    variant?: string;
-    effort?: EffortLevel; serviceTier?: string;
-  }) => void;
+  onSwitchProvider?: (next: ReplacementChoice, draft: EditorSnapshot | null) => void;
   switchingProvider?: boolean;
 };
 
@@ -192,7 +179,6 @@ function ChatSession({
   const sendMessage = useSendMessage(sessionId);
   const interruptSession = useInterruptSession(sessionId);
   const isRunning = runtime?.running ?? false;
-  const isPhone = useViewportTier() === 'phone';
   // The same cache the transcript reads. A send inserts its row
   // optimistically, so the intro gives way the moment anything is sent.
   const { data: events, isLoading: eventsLoading } = useSessionEvents(sessionId);
@@ -242,7 +228,7 @@ function ChatSession({
     <AppCompanion chatId={sessionId}>
       <ChatRefreshBoundary error={sessionError} retry={() => void refetch()}>
     <ChatDropZone
-      className="flex flex-1 min-h-0 flex-col"
+      className="flex flex-1 min-h-0 flex-col wrap-anywhere"
       onFiles={(files) => {
         for (const f of files) void composerHandleRef.current?.uploadFile(f);
         composerHandleRef.current?.focus({ end: true });
@@ -274,31 +260,17 @@ function ChatSession({
       <div className={cn('flex-shrink-0 bg-background', clearBox)}>
         <ChatRecovery sessionId={session.id} runtime={runtime} />
         <PendingInputArea sessionId={session.id} />
-        {!isPhone && (
-          <BackgroundTasksBar
-            sessionId={session.id}
-            runtimeHasBackgroundTasks={runtime?.backgroundTasks}
-            runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
-          />
-        )}
         <ExecutionComposer
           ref={composerHandleRef}
           sessionId={session.id}
           autoFocus={autoFocusComposer}
           placeholder={composerPlaceholder}
-          mobileShelfStart={isPhone ? (
-            <BackgroundTasksBar
-              sessionId={session.id}
-              runtimeHasBackgroundTasks={runtime?.backgroundTasks}
-              runtimeBackgroundTaskIds={runtime?.backgroundTaskIds}
-              presentation="pill"
-            />
-          ) : undefined}
           permissionMode={session.permissionMode}
           model={session.model}
           modelVariant={session.modelVariant}
           effort={session.effort}
           serviceTier={session.serviceTier}
+          ultracode={session.ultracode}
           harness={session.harness}
           leadingActions={!chatMenuInHeader && <ChatMenu sessionId={session.id} />}
           isRunning={isRunning}
@@ -347,7 +319,7 @@ function NewAgentConversation({ scope, intro, placeholder, clearBox }: { scope: 
     onSuccess: chat => switchToMainChat(cache, scope, chat),
     onError: error => toast.error('Could not send your message', { description: apiErrorText(error) }),
   });
-  return <div className={cn('flex min-h-0 flex-1 flex-col', clearBox)}>
+  return <div className={cn('flex min-h-0 flex-1 flex-col wrap-anywhere', clearBox)}>
     {intro ? <MainChatIntroPanel intro={intro} disabled={send.isPending || !choice?.available} onSend={content => send.mutate({ content })} onDraft={text => { composer.current?.insertTextAtCursor(text); composer.current?.focus(); }} /> : <div className="flex-1 p-6 text-sm text-muted-foreground">Start a conversation. Everyone on the team can read it.</div>}
     {availability.error && <Button
       type="button"

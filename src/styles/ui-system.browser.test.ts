@@ -93,7 +93,7 @@ import {IconButton} from '@/components/system/icon-button';
           {/* The agent page's chat lenses (compact) and the phone's (touch), as they render. */}
           <div data-case="lenses"><ChatLenses value="all" onChange={()=>{}}><ChatLensBar label="Chats" options={LENSES}/></ChatLenses></div>
           <div data-case="lenses-touch" style={{width:360}}><ChatLenses value="all" onChange={()=>{}}><ChatLensBar label="Phone chats" size="touch" options={LENSES}/></ChatLenses></div>
-<SegmentedRoot mode="tabs" value="chat" onChange={()=>{}}><div data-case="agent-pane" className="flex w-72 gap-1 px-4 pb-2"><SegmentedList ariaLabel="Agent panes" size="touch" stretch options={[{value:"chat",label:"Chat"},{value:"tools",label:"Tools"}]}/></div></SegmentedRoot>
+<SegmentedRoot mode="tabs" value="chat" onChange={()=>{}}><div data-case="agent-pane" className="flex w-[390px] px-3 pb-2"><SegmentedList ariaLabel="Agent panes" size="touch" stretch distribution="natural" options={["Agent","Chats","Files","Preview","Setup"].map(label=>({value:label==="Agent"?"chat":label,label}))}/></div></SegmentedRoot>
           <div data-case="workbench-toggle"><WorkbenchToggles tools={{open:true,onToggle(){},showLabel:"Files"}} fold={{label:"",kbd:""}} /></div>
           <div data-case="tail" className="flex w-72 flex-col items-start gap-3">
             <Card as="button" data-tail-focus className="w-full" shadow>A saved reference<br/>With a description</Card>
@@ -579,18 +579,18 @@ for (const theme of ['light', 'dark'] as const) {
 }
 
 for (const theme of ['light', 'dark'] as const) {
-  it(`keeps the narrow agent switch inside its existing header gutters (${theme})`, async () => {
+  it(`keeps the narrow agent tabs inside their header gutters (${theme})`, async () => {
     const { page } = await open(theme);
     try {
       const state = await page.locator('[data-case="agent-pane"]').evaluate(el => {
         const row = el.getBoundingClientRect();
         const track = el.firstElementChild!.getBoundingClientRect();
         const buttons = Array.from(el.querySelectorAll('button')).map(button => button.getBoundingClientRect());
-        return { left: track.left - row.left, right: row.right - track.right, full: buttons[0].width + buttons[1].width, width: track.width, height: buttons[0].height };
+        return { left: track.left - row.left, right: row.right - track.right, full: buttons.reduce((sum, button) => sum + button.width, 0), width: track.width, height: buttons[0].height };
       });
-      expect(state.left).toBe(16);
-      expect(state.right).toBe(16);
-      expect(state.full).toBe(state.width - 4);
+      expect(state.left).toBe(12);
+      expect(state.right).toBe(12);
+      expect(state.full).toBeCloseTo(state.width - 4, 1);
       expect(state.height).toBe(36);
     } finally { await page.close(); }
   });

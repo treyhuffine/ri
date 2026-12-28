@@ -9,6 +9,7 @@ import { useSettingsLink } from '@/components/settings/settings-destination';
 import { Settings } from 'lucide-react';
 import { ScratchpadButton } from '@/components/scratchpad/scratchpad-host';
 import { RateLimitsPill } from '@/components/dashboard/rate-limits-pill';
+import { HarnessSignInPill } from '@/components/dashboard/harness-sign-in-pill';
 
 /**
  * The phone's top bar: My Ri and its teams (the space's mark), Search, plan
@@ -39,7 +40,7 @@ export function MobileTopBar({ onSearch = () => document.dispatchEvent(new Custo
         <span className="truncate text-sm text-muted-foreground/70">{searchLabel}</span>
       </Button>
       {/* Plan usage, as in the desktop top bar. A team has none of its own. */}
-      {!team && <RateLimitsPill variant="phone" />}
+      {!team && <><HarnessSignInPill variant="phone" /><RateLimitsPill variant="phone" /></>}
       {team ? <IconButton
         type="button"
         onClick={onOpenSettings ?? settings ?? undefined}

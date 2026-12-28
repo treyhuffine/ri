@@ -41,14 +41,14 @@ Expanding a result leaves the execution header and a **Back to chat** action vis
 | Click Files or Changes | Replace the visible result surface, retaining each surface's selection and state. |
 | Switch result tabs while expanded | Preserve the expanded layout. Switching views is navigation, not a request to resize the panel. |
 | Click a file in chat | Open that file directly in the result panel. Do not require the file tree. |
-| Switch chat tabs | Change conversation, draft, activity, pending input, and chat-specific scratchpad. Keep the execution's preview, files, and terminal unchanged. |
+| Switch chat tabs | Change conversation, draft, activity and pending input. Keep the execution's preview, files, terminal and scratchpad unchanged. |
 | Close a tool | Hide the view. Do not stop its process, discard edits, or forget its selection. |
 | Agent generates a result | Show a relevant result link in the conversation. Do not steal focus or open a panel automatically. |
 | Preview becomes ready or crashes | Update a quiet indicator or show a relevant error with an explicit action. Keep layout and scroll position stable. |
 
 The right-side entry point and result navigation remain stable for the lifetime of the execution. Capabilities determine which tools exist, not moment-to-moment activity. A non-Git execution has no Changes destination. A folder without a configured preview still offers Preview with setup and manual URL options. If no host can serve files or terminals, explain that limitation at the destination.
 
-Never replace the user's selected result because another chat produced output. Remember state by execution and device. Scratchpads and composer drafts remain keyed by chat. New layout preferences should not blindly reuse the old three-column percentages.
+Never replace the user's selected result because another chat produced output. Remember state by execution and device. Composer drafts remain keyed by chat. The scratchpad is keyed by execution since 2026-12-14 (docs/scratchpad.md). New layout preferences should not blindly reuse the old three-column percentages.
 
 ## Preview
 
@@ -84,7 +84,7 @@ Accepting output, completing a task, merging code, and archiving an execution st
 | Working, needs input, setup, background activity | Quiet inline status beside the title. Pair actionable exceptions with a separately styled button when needed. Other chats retain their own indicators. |
 | LIVE | Replace with **Shared folder · branch-name** in Tools and Details. This means editing the agent's folder directly. It is neither activity nor preview state. |
 | Notes & Tasks | Keep in More and the composer's Add context picker. Linked task/note chips open the same result surface directly. |
-| Scratchpad | Keep in More as a chat-specific writing surface, preserving Send to chat and promotion. Show **Scratchpad · chat-name** to clarify scope. |
+| Scratchpad | Keep in More as the execution's writing surface, shared by every chat tab, preserving Send to chat and promotion. |
 | Transcript density | Move to More under Conversation display. Preserve the preference. |
 | Commit and push / PR state | Move to Changes. A conflict or failed operation may additionally expose an explicit header action. |
 | Tasks being worked | Keep linked context near the conversation and in Notes & Tasks, without adding another permanent header row. |

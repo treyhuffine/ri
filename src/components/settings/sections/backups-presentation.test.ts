@@ -67,7 +67,7 @@ const run = (patch: Partial<Run> = {}): Run => ({
   ...patch,
 });
 
-const backup = (name: string, createdAt: string) => ({ name, dir: `/x/${name}`, homeId: 'h', root: '/r', createdAt, totalBytes: 1, keyId: 'k', check: null });
+const backup = (name: string, createdAt: string) => ({ name, dir: `/x/${name}`, homeId: 'h', root: '/r', createdAt, totalBytes: 1, check: null });
 
 describe('backupWhen', () => {
   it('names nearby days by name and others by date', () => {

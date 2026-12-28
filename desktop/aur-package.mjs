@@ -25,7 +25,10 @@ import { sha256File } from './release-downloads.mjs';
 import { KEYS_FILE, openEnvelope, openKeys, readKeysFile } from './release-keys.mjs';
 
 export const FEED = 'https://releases.ri.app/';
-export const RELEASES = 'https://github.com/dynamismlabs/ri/releases/download';
+/** Ri's repository on GitHub, where it is and where it was before December 2026. A release's
+ * files keep the address they were published under, and GitHub forwards the old one. */
+export const REPOSITORIES = ['treyhuffine/ri', 'dynamismlabs/ri'];
+const releasesOf = repo => `https://github.com/${repo}/releases/download`;
 export const INSTALL_SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'aur', 'ri-bin.install');
 
 /** Each architecture: Arch's name, the deb's, and the downloads list's. */
@@ -93,9 +96,10 @@ export function debsFromDownloads(downloads, version) {
     const file = downloads.files.find(f => f.platform === 'linux' && f.kind === 'deb' && f.arch === listed);
     if (!file) throw new Error(`${version} has no ${listed} deb`);
     if (file.name !== debName(version, deb)) throw new Error(`Unexpected deb name ${file.name}`);
-    if (file.url !== `${RELEASES}/v${version}/${file.name}`) throw new Error(`Unexpected deb address ${file.url}`);
+    const repo = REPOSITORIES.find(name => file.url === `${releasesOf(name)}/v${version}/${file.name}`);
+    if (!repo) throw new Error(`Unexpected deb address ${file.url}`);
     if (!/^[0-9a-f]{64}$/.test(file.sha256)) throw new Error(`No checksum for ${file.name}`);
-    return { arch, deb, name: file.name, sha256: file.sha256 };
+    return { arch, deb, name: file.name, sha256: file.sha256, repo };
   });
 }
 
@@ -115,7 +119,7 @@ export function renderPkgbuild({ version, pkgrel, debs }) {
   const byArch = Object.fromEntries(debs.map(deb => [deb.arch, deb]));
   const lines = [
     '# Maintainer: Ri contributors',
-    '# Written by desktop/aur-package.mjs in https://github.com/dynamismlabs/ri for each stable release. Change it there.',
+    `# Written by desktop/aur-package.mjs in https://github.com/${byArch[ARCHES[0].arch].repo} for each stable release. Change it there.`,
     'pkgname=ri-bin',
     `pkgver=${version}`,
     `pkgrel=${pkgrel}`,
@@ -134,7 +138,7 @@ export function renderPkgbuild({ version, pkgrel, debs }) {
     "conflicts=('ri-desktop')",
     "options=('!strip' '!debug')",
     'install=ri-bin.install',
-    ...ARCHES.map(({ arch, deb }) => `source_${arch}=("${debName('${pkgver}', deb)}::${RELEASES}/v\${pkgver}/${debName('${pkgver}', deb)}")`),
+    ...ARCHES.map(({ arch, deb }) => `source_${arch}=("${debName('${pkgver}', deb)}::${releasesOf(byArch[arch].repo)}/v\${pkgver}/${debName('${pkgver}', deb)}")`),
     ...ARCHES.map(({ arch }) => `sha256sums_${arch}=(${q(byArch[arch].sha256)})`),
     // Read straight from the deb in package(), so a data.tar left by an older build can't get in.
     `noextract=(${ARCHES.map(({ deb }) => `"${debName('${pkgver}', deb)}"`).join(' ')})`,

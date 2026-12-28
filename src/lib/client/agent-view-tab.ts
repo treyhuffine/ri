@@ -11,6 +11,12 @@ const KEY = (workspaceId: string) => `ri.agent.tab.${workspaceId}`;
 
 export const DEFAULT_AGENT_TAB: AgentTab = 'overview';
 
+/**
+ * What the agent's own chat, the main chat, is called on its page. "Agent"
+ * rather than "Main chat", which reads like one of the Chats beside it.
+ */
+export const AGENT_PANE_LABEL = 'Agent';
+
 export function readLastAgentTab(workspaceId: string): AgentTab {
   if (typeof window === 'undefined') return DEFAULT_AGENT_TAB;
   try {

@@ -50,6 +50,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     remote: true,
     actor,
     caller: { location: isOnHomeMachine(key) ? 'home' : 'elsewhere', apiKeyId: key?.apiKeyId ?? null },
+    signal: request.signal,
   });
   return Response.json(envelope);
 }

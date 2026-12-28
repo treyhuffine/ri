@@ -377,10 +377,9 @@ and the toast says "Paused. Resume it any time in Schedules" with Undo),
 Edit (opens it in the Schedules window) and Delete (Cancel check-in for one
 time).
 
-Under the background-task strip, Up next continues the same tab: no second
-rounded top, a hairline between them (`message-queue-strip.css`, reading
-the bar's `data-slot="background-tasks-bar"`). Pinned in
-`composer-strips.browser.test.ts`.
+Up next keeps its own rounded top on the message box. Progress and live
+tasks scroll with the conversation (docs/chat-sessions.md, "The plan box").
+`composer-strips.browser.test.ts` checks the shape of Up next.
 
 ### The fold
 

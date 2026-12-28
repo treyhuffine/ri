@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
+@import 'katex/dist/katex.min.css';
 @import '../styles/theme.css';
 @import '../components/system/button.css';
 @import '../components/system/segmented-control.css';
@@ -10,13 +11,12 @@
 @import './dev/execution-chat/diagnostic.css';
 @import './pair/pairing.css';
 @import '../components/apps/app-status.css';
+@import '../components/browser/browser.css';
 @import '../components/calendar/calendar-event.css';
 @import '../components/calendar/calendar-modal.css';
 @import '../components/calendar/work/work-stats.css';
-@import '../components/chat-ui/activity/background-tasks-bar.css';
 @import '../components/chat-ui/chat-composer.css';
 @import '../components/chat-ui/mobile-status-shelf.css';
-@import '../components/chat-ui/gallery/model-menu-preview.css';
 @import '../components/chat-ui/handoffs/handoff-card.css';
 @import '../components/chat-ui/questions/question-card.css';
 @import '../components/chat-ui/queue/message-queue-strip.css';
@@ -117,18 +117,19 @@ html[data-ri-desktop='darwin'] [data-slot='sheet-content']:is([data-side='left']
 /* The phone has its own header. This container measures usable tablet and
    desktop space, excluding native window controls and history buttons. */
 .top-hud-content { container: top-hud / inline-size; }
-.hud-calendar { max-width: 22rem; }
+.hud-calendar { max-width: 15rem; }
 .hud-calendar > button { max-width: 100%; }
 
 @container top-hud (width < 72rem) {
   .top-hud-row { gap: 0.5rem; }
-  .hud-shortcut, .hud-work-detail { display: none; }
+  /* Keep the calendar countdown visible beside a long budget warning. */
+  .hud-work-detail, .hud-budget-label { display: none; }
+  .hud-budget-short { display: inline; }
 }
 
 @container top-hud (width < 56rem) {
   .hud-view-label, .hud-work-label, .hud-create-label,
-  .hud-budget-label, .hud-calendar-overlap, .hud-calendar-invite-detail { display: none; }
-  .hud-budget-short { display: inline; }
+  .hud-calendar-overlap, .hud-calendar-invite-detail { display: none; }
 }
 
 @theme inline {
@@ -231,6 +232,13 @@ html[data-ri-desktop='darwin'] [data-slot='sheet-content']:is([data-side='left']
 
 
 @layer base {
+  /* The page reaches every edge of the screen (viewportFit in app/layout.tsx),
+     so a phone on its side keeps clear of the camera cutout here. On html, not
+     body: an open dialog's scroll lock resets body's own padding. */
+  html {
+    padding-right: env(safe-area-inset-right, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+  }
   * {
     @apply border-border outline-ring/50;
   }
@@ -282,6 +290,54 @@ html:has([data-slot='home-shell']) body {
 }
 ::-webkit-scrollbar-thumb:hover {
   background: var(--muted-foreground);
+}
+
+/* ============================================
+   What people read: a chat, or a note or task body (docs/sideways-scrolling.md)
+   ============================================ */
+
+/* The box that scrolls one. It moves down and never sideways. `overflow-y: auto`
+   alone lets it do both, since CSS then reads the other axis as auto too. */
+@utility scrolls-down {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* In a row, what gives up its width before anything beside it does. The number
+   is that large because a neighbor short by any fraction of a pixel gets an
+   ellipsis, and a smaller one leaves it a share: "Edit" becomes "E…". */
+@utility gives-way {
+  min-width: 0;
+  flex-shrink: 99999;
+}
+
+/* Beside text that wraps, an icon keeps its size. */
+:where([role='log']) .lucide {
+  flex-shrink: 0;
+}
+
+/* Text wraps wherever it must, a path or a web address included. `anywhere`
+   rather than `break-word`, which leaves a flex or grid item as wide as its
+   longest word. The editor's second class outranks Tiptap's own stylesheet,
+   which it adds to the page itself and which says `break-word`. */
+.chat-markdown,
+.rich-editor-body.ProseMirror {
+  overflow-wrap: anywhere;
+}
+
+/* What can't wrap without losing its shape scrolls inside itself, as code does.
+   A table's columns keep whole words, or they'd fold up a letter at a time. */
+.chat-markdown table {
+  overflow-wrap: break-word;
+}
+/* A file named in inline code is a button inside the code's own padding. */
+.chat-markdown [data-streamdown="inline-code"] > .ri-inline-action {
+  max-width: calc(100% - 0.75rem);
+}
+/* A formula in a line of text breaks between its terms by itself. */
+.chat-markdown .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
 }
 
 /* ============================================
@@ -1301,6 +1357,12 @@ html:has([data-slot='home-shell']) body {
 }
 .diff-view-host .cm-mergeViewGutter {
   border-right: 1px solid var(--border);
+}
+/* A comparison that grows to its content, one of several in a scroll. */
+.diff-view-fit .cm-mergeView,
+.diff-view-fit .cm-editor {
+  height: auto;
+  overflow: visible;
 }
 
 /* Prevent iOS Safari from auto-zooming when focusing inputs with <16px text.

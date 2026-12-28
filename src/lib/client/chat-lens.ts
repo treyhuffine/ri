@@ -15,22 +15,21 @@ import { homeStorageIdentity } from '@/lib/home/document-scope';
  *
  * Each list remembers its own choice per browser, so coming back from a chat,
  * or to the app tomorrow, lands where you left. The phone's Agents tab opens
- * on Unread the first time, since that is what it led with before. An
- * agent's Chats tab opens on All.
+ * on Agents the first time. An agent's Chats tab opens on All.
  *
  * Read through `useSyncExternalStore` so server render and hydration see the
  * default and the client snapshot takes over without an effect or a mismatch.
  */
 
-export type PhoneChatLens = 'unread' | 'working' | 'agents';
+export type PhoneChatLens = 'agents' | 'unread' | 'working';
 export type AgentChatLens = 'all' | 'unread' | 'working';
 
 export const PHONE_CHAT_LENS_KEY = 'ri.client.phoneChatLens';
 export const AGENT_CHAT_LENS_KEY = 'ri.client.agentChatLens';
-export const DEFAULT_PHONE_CHAT_LENS: PhoneChatLens = 'unread';
+export const DEFAULT_PHONE_CHAT_LENS: PhoneChatLens = 'agents';
 export const DEFAULT_AGENT_CHAT_LENS: AgentChatLens = 'all';
 
-const PHONE_LENSES: readonly PhoneChatLens[] = ['unread', 'working', 'agents'];
+const PHONE_LENSES: readonly PhoneChatLens[] = ['agents', 'unread', 'working'];
 const AGENT_LENSES: readonly AgentChatLens[] = ['all', 'unread', 'working'];
 
 export function parsePhoneChatLens(raw: unknown): PhoneChatLens {
@@ -84,7 +83,7 @@ function lensStore<T extends string>(key: string, parse: (raw: unknown) => T, fa
   };
 }
 
-/** The phone's Agents tab: Unread, Working or Agents. */
+/** The phone's Agents tab: Agents, Unread or Working. */
 export const usePhoneChatLens = lensStore(PHONE_CHAT_LENS_KEY, parsePhoneChatLens, DEFAULT_PHONE_CHAT_LENS);
 
 /** An agent's Chats tab: All, Unread or Working. One choice for every agent. */

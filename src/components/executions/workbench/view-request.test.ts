@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { hasWorkbenchView, requestWorkbenchView, takeWorkbenchView } from './view-request';
 
 describe('workbench view requests', () => {
@@ -34,5 +34,25 @@ describe('workbench view requests', () => {
     expect(hasWorkbenchView('chat-a')).toBe(true);
     expect(hasWorkbenchView('chat-a', Date.now() + 60_000)).toBe(false);
     expect(takeWorkbenchView('chat-a')).toBeNull();
+  });
+
+  // Code review relies on this: an ask still waiting right after it's made
+  // means no workbench is mounted for that chat, so it opens Home's instead.
+  it('is taken before the ask returns by a mounted workbench, and left waiting without one', () => {
+    const page = new EventTarget();
+    vi.stubGlobal('window', page);
+    try {
+      requestWorkbenchView('chat-a', 'review');
+      expect(takeWorkbenchView('chat-a')).toEqual({ view: 'review' });
+      let taken: unknown = null;
+      const workbench = () => { taken = takeWorkbenchView('chat-a'); };
+      page.addEventListener('ri:workbench-view', workbench);
+      requestWorkbenchView('chat-a', 'review');
+      expect(taken).toEqual({ view: 'review' });
+      expect(takeWorkbenchView('chat-a')).toBeNull();
+      page.removeEventListener('ri:workbench-view', workbench);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

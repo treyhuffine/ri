@@ -89,7 +89,7 @@ describe('one library across Apps', () => {
 describe('Ri\'s own apps in Discover', () => {
   const catalogApp = (over: Partial<CatalogApp>): CatalogApp => ({
     id: 'crm', name: 'CRM', description: 'The people you know, and what you last talked about.', reaches: ['your Gmail through Ri (read only)'],
-    git: 'https://github.com/dynamismlabs/app-crm.git', version: 'v0.1.4', checksum: `sha256-${'a'.repeat(64)}`,
+    git: 'https://github.com/treyhuffine/app-crm.git', version: 'v0.1.4', checksum: `sha256-${'a'.repeat(64)}`,
     sourceId: null, personalAppId: null, installedVersion: null, updateAvailable: false, renamedFrom: null, ...over,
   });
   const catalogApps = [catalogApp({}), catalogApp({ id: 'bookmarks', name: 'Bookmarks', reaches: [], sourceId: 's1', personalAppId: 'a1', installedVersion: 'v0.1.5' })];

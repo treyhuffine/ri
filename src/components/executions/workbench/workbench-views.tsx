@@ -1,5 +1,6 @@
 'use client';
 
+import { ReviewTool, type ReviewToolProps } from '@/components/code-review/review-tool';
 import type { FileHistoryEntry } from '@/hooks/use-file-history';
 import { ReferencesPane, type EntityChipInsert } from '../references-pane';
 import { ScratchpadPane } from '../scratchpad-pane';
@@ -12,8 +13,11 @@ import { FilesView } from './files-view';
 import { ArtifactsView } from './artifacts-view';
 import { StartedChatsView } from './started-chats-view';
 import type { PanelView } from './workbench-state';
-import { Tip } from '@/components/ui/tip';
+import { HOTKEYS } from '@/constants/commands';
 import { BesideFileView } from '@/components/chat-ui/artifacts/artifact-beside';
+import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
+import { ResultsBrowser } from '@/components/results/results-browser';
+import { BrowserView } from '@/components/browser/browser-view';
 
 /** Everything the workbench's views need, gathered once by the execution view. */
 export interface WorkbenchViewContext {
@@ -23,13 +27,17 @@ export interface WorkbenchViewContext {
   worktreeId: string;
   worktreePath: string | null;
   baseBranch: string | null;
-  /** The selected chat's label, for the scratchpad (it's stored per chat). */
-  chatLabel: string;
   /** The worktree is still being created (or failed to be). */
   settingUp: { failed: boolean } | null;
   controller: PreviewController;
   selectedPath: string | null;
   onSelectFile: (path: string | null) => void;
+  /** The handoff open in Results, or null for its list. */
+  resultId: string | null;
+  onSelectResult: (resultId: string | null) => void;
+  /** Results is listed: handoffs are on, or this chat made some. */
+  hasResults: boolean;
+  review?: Omit<ReviewToolProps, 'active'>;
   fileHistory: FileHistoryEntry[];
   onReferenceInChat: (relativePath: string) => void;
   onInsertChip: (attrs: EntityChipInsert) => void;
@@ -61,6 +69,8 @@ export function WorkbenchViewBody({ view, ctx, active = true }: { view: PanelVie
   }
 
   switch (view) {
+    case 'browser':
+      return active ? <BrowserView workspaceId={ctx.workspaceId ?? undefined} /> : null;
     case 'artifacts':
       return <ArtifactsView key={ctx.worktreeId} sessionId={ctx.sessionId} executionId={ctx.worktreeId === ctx.sessionId ? null : ctx.worktreeId} active={active} previewHost={ctx.besideHost} />;
     case 'run':
@@ -103,6 +113,22 @@ export function WorkbenchViewBody({ view, ctx, active = true }: { view: PanelVie
           onReferenceInChat={ctx.onReferenceInChat}
         />
       );
+    case 'review':
+      return ctx.review ? <ReviewTool key={ctx.worktreeId} {...ctx.review} active={active} /> : null;
+    case 'results':
+      // Every tab of a chat shares its results, as it does its files. A file
+      // in one opens beside the chat, like the chat's own.
+      return ctx.worktreeId !== ctx.sessionId ? (
+        <section aria-label="Results" {...{ [PREVIEW_HOST_ATTRIBUTE]: ctx.besideHost }} className="h-full min-h-0">
+          <ResultsBrowser
+            key={ctx.worktreeId}
+            executionId={ctx.worktreeId}
+            resultId={ctx.resultId}
+            onSelect={ctx.onSelectResult}
+            empty="When this chat finishes work for you to check, it shows here."
+          />
+        </section>
+      ) : null;
     case 'started':
       // An execution's chats started them. A chat without an execution has none to list.
       return ctx.worktreeId !== ctx.sessionId
@@ -118,27 +144,20 @@ export function WorkbenchViewBody({ view, ctx, active = true }: { view: PanelVie
         />
       );
     case 'scratch':
-      return (
-        <div className="flex h-full flex-col">
-          <Tip label="The scratchpad is stored per chat, so it follows the chat tab you're on">
-            <div
-              className="flex h-8 flex-shrink-0 items-center gap-1 border-b border-border px-3 text-[11.5px] text-muted-foreground/80"
-            >
-              <span className="flex-shrink-0">For</span>
-              <span className="min-w-0 truncate text-foreground/80">{ctx.chatLabel}</span>
-              <span className="flex-shrink-0">· private until you send it</span>
-            </div>
-          </Tip>
-          <div className="min-h-0 flex-1">
-            <ScratchpadPane
-              sessionId={ctx.sessionId}
-              workspaceId={ctx.workspaceId}
-              onInsertText={ctx.onInsertText}
-              onInsertChip={ctx.onInsertChip}
-              autoFocus={ctx.autoFocus('scratch')}
-            />
-          </div>
-        </div>
+      // The pad belongs to the workstream, so a chat without one has none.
+      return ctx.worktreeId !== ctx.sessionId ? (
+        <ScratchpadPane
+          executionId={ctx.worktreeId}
+          sessionId={ctx.sessionId}
+          workspaceId={ctx.workspaceId}
+          onInsertText={ctx.onInsertText}
+          onInsertChip={ctx.onInsertChip}
+          autoFocus={ctx.autoFocus('scratch')}
+        />
+      ) : (
+        <p className="p-4 text-[12.5px] text-muted-foreground">
+          This chat has no scratchpad of its own. Yours is a press of {HOTKEYS.scratchpad.label} away.
+        </p>
       );
     case 'file':
       return <BesideFileView host={ctx.besideHost} />;

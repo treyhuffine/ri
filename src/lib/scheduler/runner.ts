@@ -35,7 +35,6 @@ import {
   advanceTriggerNextRun,
   listChatsWithDueScheduledMessages,
   listDueTriggers,
-  reapStaleRunningRuns,
 } from '@/lib/db/queries';
 import { drainQueue } from '@/lib/sessions/message-queue-state';
 import type { TriggerRecord } from '@/db/types';
@@ -106,19 +105,12 @@ export function startScheduler(): void {
   assertPersonalCapability('Schedules');
   installSchedulerShutdownHooks();
   if (state.interval) return;
-  // Boot recovery: any `runs` row left in `running` from a prior process
-  // is dead — the in-memory executor handle didn't survive the restart.
-  // Promote them so the UI stops showing fake activity and so stale
-  // execution-level mutexes clear.
-  try {
-    reapStaleRunningRuns();
-    void import('@/lib/work-results/runtime').then(({ recoverWorkResultOperations, reconcileWorkResultCapabilities }) => {
-      recoverWorkResultOperations();
-      reconcileWorkResultCapabilities();
-    }).catch((error) => console.warn('[scheduler] result recovery failed', error));
-  } catch (err) {
-    console.warn('[scheduler] startup reap failed', err);
-  }
+  // Runs the last process left were settled before anything could start one
+  // (`startHomeExecutionRuntime`). One under way by now is this process's own.
+  void import('@/lib/work-results/runtime').then(({ recoverWorkResultOperations, reconcileWorkResultCapabilities }) => {
+    recoverWorkResultOperations();
+    reconcileWorkResultCapabilities();
+  }).catch((error) => console.warn('[scheduler] result recovery failed', error));
 
   // Defer first tick a few seconds so DB migrations and lazy modules
   // finish before we go banging on the triggers table.

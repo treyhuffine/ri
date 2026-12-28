@@ -4,7 +4,11 @@ import { IconButton } from '@/components/system/icon-button';
 import { SendToChatButton } from '@/components/chat-ui/coordination/send-to-chat';
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
+import { Tip } from '@/components/ui/tip';
+import { useMinuteTick } from '@/hooks/use-minute-tick';
 import { cn } from '@/lib/utils';
+import { formatAgo } from '@/lib/utils/relative-time';
+import { normalizeTimestamp } from '@/lib/utils/timestamps';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 
 
@@ -27,6 +31,12 @@ interface CopyMessageButtonProps {
    * when the icon itself is alwaysVisible — to keep the row quiet.
    */
   timestamp?: Date | number | string | null;
+  /**
+   * When the chat's latest reply came, as an ISO string: "4m ago", always
+   * shown, with the exact time on hover. It replaces `timestamp`, and it's
+   * how an idle chat says when it finished.
+   */
+  age?: string | null;
   className?: string;
 }
 
@@ -45,6 +55,7 @@ export function CopyMessageButton({
   align = 'right',
   alwaysVisible = false,
   timestamp,
+  age,
   className,
 }: CopyMessageButtonProps) {
   const [copied, setCopied] = useState(false);
@@ -70,7 +81,7 @@ export function CopyMessageButton({
   // icon for right-aligned (user) rows. That way it never crosses the
   // bubble axis, keeping the "what" (icon) close and the "when"
   // (metadata) tucked away.
-  const timeNode = formattedTime ? (
+  const timeNode = age ? <MessageAge at={age} /> : formattedTime ? (
     <span
       className={cn(
         'text-[10px] text-muted-foreground/70 tabular-nums',
@@ -119,6 +130,18 @@ export function CopyMessageButton({
         </>
       )}
     </div>
+  );
+}
+
+/** When the latest reply came. Its own component, so only it re-renders as time passes. */
+function MessageAge({ at }: { at: string }) {
+  useMinuteTick();
+  return (
+    <Tip label={formatTimestamp(normalizeTimestamp(at))}>
+      <time dateTime={normalizeTimestamp(at)} data-slot="message-age" className="cursor-default text-[11px] tabular-nums text-muted-foreground/80">
+        {formatAgo(at)}
+      </time>
+    </Tip>
   );
 }
 

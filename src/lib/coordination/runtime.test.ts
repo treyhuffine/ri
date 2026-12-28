@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { getProvider, type AgentSession } from '@agentex/agent';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
-import { installFakeHarness, type FakeHarness } from '@/test/fixtures/fake-harness';
+import { installFakeHarness, type FakeHarness, type FakeTurn } from '@/test/fixtures/fake-harness';
+import { restartRi } from '@/test/fixtures/restart';
 import { operationResponse, type OperationContext } from '@/lib/server/operation';
 import { verifySessionCredential } from '@/lib/actions/session-credential';
 import * as q from '@/lib/db/queries';
@@ -466,3 +467,163 @@ it('surfaces a scheduled send blocked by a later human policy change as failed i
   expect(q.pendingAgentApprovals(chatSession!.id)).toMatchObject([{sourceRunId:run.id,status:'awaiting_approval'}]);
   expect(q.listChatEvents(agentMain.id)).toEqual([]);
 },15_000);
+
+it("shares the pad with the person's own message as they saw it, and never with a message an agent writes", async () => {
+  const { workspace, runAction, postMessage, messageInput, context } = await setupRuntime();
+  const source = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const recipient = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  q.saveExecutionScratchpad(recipient.executionId!, 'Stored private notes', '');
+  const received: string[] = [];
+  harness!.onTurn(async turn => { received.push(turn.message); await turn.say('Noted.'); });
+
+  // The person's send: the pad as their screen showed it, whatever was saved.
+  const url = `http://localhost:42241/api/sessions/${recipient.id}/messages`;
+  await postMessage(messageInput.parse({ params: { id: recipient.id }, body: { content: 'Plan from [[scratchpad]]', scratchpad: 'What I see right now' } }), context(url));
+  await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 10_000, interval: 25 });
+  expect(received[0]).toContain('<scratchpad>\nWhat I see right now\n</scratchpad>');
+  expect(received[0]).not.toContain('Stored private notes');
+
+  // An agent naming the pad in a message to that chat gets nothing from it.
+  const { startAgentCoordination, drainAgentCoordination } = await import('./service');
+  startAgentCoordination();
+  const sent = await runAction('message_agent', { target: `session:${recipient.id}`, request_id: 'quote-the-pad', content: 'Quote [[scratchpad]] back to me.', response: 'none' }, { remote: true, actor: { source: 'ai', sessionId: source.id } });
+  expect(sent).toMatchObject({ ok: true });
+  await drainAgentCoordination();
+  await vi.waitFor(() => expect(received).toHaveLength(2), { timeout: 10_000, interval: 25 });
+  expect(received[1]).toContain('<scratchpad status="not shared" />');
+  expect(received[1]).not.toContain('Stored private notes');
+  expect(received[1]).not.toContain('What I see right now');
+}, 20_000);
+
+it('keeps a message\'s scratchpad copy through a retry and a resend, and shares nothing for a queued message from before copies were kept', async () => {
+  const { workspace, postMessage, messageInput, context } = await setupRuntime();
+  const chat = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  q.saveExecutionScratchpad(chat.executionId!, 'Stored at the start', '');
+  const received: string[] = [];
+  harness!.onTurn(async turn => { received.push(turn.message); await turn.say('Noted.'); });
+  const url = `http://localhost:42241/api/sessions/${chat.id}/messages`;
+  const post = (body: Record<string, unknown>) => postMessage(messageInput.parse({ params: { id: chat.id }, body }), context(url));
+
+  await post({ id: 'first-send-0001', content: 'Plan from [[scratchpad]]', scratchpad: 'What I saw at the first press' });
+  await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 10_000, interval: 25 });
+  q.saveExecutionScratchpad(chat.executionId!, 'Written after sending', 'Stored at the start');
+
+  // A retry of the same message keeps its copy, whatever comes with it.
+  await post({ id: 'first-send-0001', content: 'Plan from [[scratchpad]]', scratchpad: 'Something else' });
+  expect(q.sharedScratchpadFor('first-send-0001')).toBe('What I saw at the first press');
+
+  // Resending it as a new message shares the original's copy, not the pad now.
+  await post({ content: 'Plan from [[scratchpad]]', resendOf: 'first-send-0001' });
+  await vi.waitFor(() => expect(received).toHaveLength(2), { timeout: 10_000, interval: 25 });
+  expect(received[1]).toContain('What I saw at the first press');
+  expect(received[1]).not.toContain('Written after sending');
+
+  // A message queued before copies were kept goes out sharing nothing.
+  const { sendHumanMessage } = await import('@/lib/sessions/send-message');
+  await sendHumanMessage(q.getChatSessionWithExecution(chat.id)!, {
+    id: 'queued-before-0001', content: 'Old queued [[scratchpad]]', attachments: [], senderSessionId: null,
+    actor: { source: 'human', sessionId: null, apiKeyId: null }, connectedContext: null, fromQueue: true, isExistingRetry: false,
+  });
+  await vi.waitFor(() => expect(received).toHaveLength(3), { timeout: 10_000, interval: 25 });
+  expect(received[2]).toContain('<scratchpad status="not shared" />');
+  expect(received[2]).not.toContain('Written after sending');
+}, 20_000);
+
+it('refuses a send whose scratchpad copy came from an out-of-date load, saving nothing', async () => {
+  const { workspace, postMessage, messageInput, context } = await setupRuntime();
+  const chat = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const first = q.saveExecutionScratchpad(chat.executionId!, 'What this screen loaded', '').record;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  q.saveExecutionScratchpad(chat.executionId!, 'Edited on another screen', 'What this screen loaded');
+  const url = `http://localhost:42241/api/sessions/${chat.id}/messages`;
+  const result = await postMessage(messageInput.parse({ params: { id: chat.id }, body: {
+    id: 'stale-copy-0001', content: 'Plan from [[scratchpad]]', scratchpad: 'What this screen loaded', scratchpadVersion: first.updatedAt,
+  } }), context(url));
+  const response = operationResponse(result);
+  expect(response.status).toBe(409);
+  expect(await response.json()).toMatchObject({ error: expect.stringContaining('changed somewhere else') });
+  expect(q.getChatEventById('stale-copy-0001')).toBeFalsy();
+  expect(q.sharedScratchpadFor('stale-copy-0001')).toBeUndefined();
+}, 20_000);
+
+it.each([
+  { update: true, status: 'completed', kind: 'answer', told: 'The palette passes review.' },
+  { update: false, status: 'failed', kind: 'failed', told: 'Process restarted while this run was active.' },
+])('an assignment cut off by Ri going down is $status (someone pressed Update now: $update), and the chat that asked hears it once', async ({ update, status, kind, told }) => {
+  const { workspace, runAction } = await setupRuntime();
+  const source = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const target = q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const heard: string[] = [];
+  let turns = 0;
+  harness!.onTurn(async turn => {
+    if (verifySessionCredential(turn.session.ctx.env?.RI_SESSION_CREDENTIAL, home!.token) === source.id) { heard.push(turn.message); await turn.say('Noted.'); return; }
+    if (++turns === 1) {
+      await turn.say('Looking at the palette.');
+      await new Promise<void>(resolve => { turn.signal.addEventListener('abort', () => resolve()); });
+      return;
+    }
+    expect(turn.message).toContain('Continue where you left off.');
+    await turn.say('The palette passes review.');
+  });
+  const { drainAgentCoordination, recoverAgentCoordination } = await import('./service');
+  await runAction('message_agent', { target: `session:${target.id}`, request_id: 'palette', content: 'Review the palette.', response: 'required' }, { remote: true, actor: { source: 'ai', sessionId: source.id } });
+  await drainAgentCoordination();
+  await vi.waitFor(() => expect(q.listRecentChatEvents(target.id, 5).some(event => event.content === 'Looking at the palette.')).toBe(true));
+
+  await restartRi(harness!, { update });
+  recoverAgentCoordination();
+  await vi.waitFor(async () => { await drainAgentCoordination(); expect(q.listAgentRequests(source.id)[0].status).toBe(status); }, { timeout: 10_000 });
+  await vi.waitFor(async () => { await drainAgentCoordination(); expect(heard).toHaveLength(1); }, { timeout: 10_000 });
+  expect(heard[0]).toContain(told);
+  expect(heard[0]).not.toContain('Human direction');
+  const [request] = q.listAgentRequests(source.id);
+  expect(q.listAgentDeliveries(request.id).filter(row => row.kind !== 'request').map(row => row.kind)).toEqual([kind]);
+  expect(q.getRun(request.runId!)?.status).toBe(status);
+  expect(turns).toBe(update ? 2 : 1);
+}, 30_000);
+
+/** A chat that asks another, and what each heard. `work` is the asked chat's turn, by number. */
+async function askedAcrossUpdate(work: (turn: FakeTurn, number: number) => Promise<unknown>) {
+  const { workspace, runAction } = await setupRuntime();
+  const chat = () => q.createExecutionWithChat({ workspaceId: workspace.id, harness: 'claude', label: null }).session;
+  const [source, target] = [chat(), chat()];
+  const heard: string[] = [];
+  const seen: string[] = [];
+  harness!.onTurn(async turn => {
+    if (verifySessionCredential(turn.session.ctx.env?.RI_SESSION_CREDENTIAL, home!.token) === source.id) { heard.push(turn.message); await turn.say('Noted.'); return; }
+    seen.push(turn.message);
+    await work(turn, seen.length);
+  });
+  const { drainAgentCoordination } = await import('./service');
+  await runAction('message_agent', { target: `session:${target.id}`, request_id: 'palette', content: 'Review the palette.', response: 'required' }, { remote: true, actor: { source: 'ai', sessionId: source.id } });
+  await drainAgentCoordination();
+  await vi.waitFor(() => { expect(seen).toHaveLength(1); expect(q.listAgentRequests(source.id)[0].status).toBe('working'); });
+  const answered = () => vi.waitFor(async () => { await drainAgentCoordination(); expect(heard).toHaveLength(1); }, { timeout: 10_000 });
+  return { source, target, heard, seen, answered };
+}
+const untilEnded = (turn: FakeTurn) => new Promise<void>(resolve => { turn.signal.addEventListener('abort', () => resolve()); });
+
+it("carries on an assignment the update ended before the agent's first word", async () => {
+  const { heard, seen, answered } = await askedAcrossUpdate(async (turn, number) => {
+    if (number === 1) await untilEnded(turn);
+    else await turn.say('The palette passes review.');
+  });
+  expect(await restartRi(harness!, { update: true })).toMatchObject({ pickedUp: 1 });
+  await answered();
+  expect(seen[1]).toContain('Continue where you left off.');
+  expect(heard[0]).toContain('The palette passes review.');
+}, 30_000);
+
+it('tells the chat that asked when the one the update ended cannot be started again', async () => {
+  const { source, target, heard, answered } = await askedAcrossUpdate(async turn => { await turn.say('Looking at the palette.'); await untilEnded(turn); });
+  await vi.waitFor(() => expect(q.listRecentChatEvents(target.id, 5).some(event => event.content === 'Looking at the palette.')).toBe(true));
+  const dispatch = await import('@/lib/runs/dispatch');
+  const ready = vi.spyOn(dispatch, 'ensureWorktreeReady').mockResolvedValue({ ok: false, error: 'The folder is gone.' } as never);
+  try {
+    expect(await restartRi(harness!, { update: true })).toMatchObject({ pickedUp: 1 });
+    await vi.waitFor(() => expect(q.listRecentChatEvents(target.id, 5).some(event => event.content?.includes('The folder is gone.'))).toBe(true));
+  } finally { ready.mockRestore(); }
+  await answered();
+  expect(q.listAgentRequests(source.id)[0].status).toBe('failed');
+  expect(heard[0]).toContain('Process restarted while this run was active.');
+}, 30_000);

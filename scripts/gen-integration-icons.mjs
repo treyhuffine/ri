@@ -62,7 +62,7 @@ const CANDIDATES = {
 // Brands simple-icons doesn't carry, vendored from the brand's own published
 // artwork. Each is one 24x24 path, like simple-icons, with its source recorded.
 const VENDORED = {
-  // public/favicon.svg in https://github.com/dynamismlabs/lore (commit 56ad0f6), one path on a
+  // public/favicon.svg in https://github.com/treyhuffine/lore (commit 56ad0f6), one path on a
   // 512x512 box scaled to 24x24. Lore is grayscale, so its mark takes the theme's color.
   lore: {
     title: 'Lore',

@@ -1,9 +1,9 @@
 import { homeSettingsAdmission } from '@/lib/home/settings-authority';
 
 import { getAppRoot } from '@/lib/config/paths';
-import { ensureHarnessSettings, listRecentHarnessModelIds, upsertHarnessSettings } from '@/lib/db/queries';
-import { getHarnessModels, migrateLegacyAntigravitySettings, withBundledFallback } from '@/lib/harness/model-discovery';
-import { customModelOption, modelsForProvider, type ModelOption } from '@/lib/harness/options';
+import { ensureHarnessSettings, upsertHarnessSettings } from '@/lib/db/queries';
+import { getHarnessModelsForDisplay, pinnedModelOption, withBundledFallback } from '@/lib/harness/model-discovery';
+import { modelsForProvider, type ModelOption } from '@/lib/harness/options';
 import { isHarnessId } from '@/lib/harness/registry';
 import { reply, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
@@ -24,7 +24,7 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
   const refresh = url.searchParams.get('refresh') === 'true';
   const cwd = url.searchParams.get('cwd') || getAppRoot();
   const showCatalog = url.searchParams.get('scope') === 'catalog';
-  const discovery = await getHarnessModels(provider, { cwd, refresh });
+  const discovery = await getHarnessModelsForDisplay(provider, { cwd, refresh });
   // Discovery wins on everything the provider is authoritative about, but the
   // hint is picker copy, not provider data. A bundled hint answers "which of
   // these should I pick" ("latest · fast + cheap"); a provider description
@@ -60,12 +60,9 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
   for (const id of settings.customModels) {
     const existing = catalogById.get(id);
     if (existing && existing.availability !== 'unavailable') continue;
-    catalogById.set(id, customModelOption(id));
+    catalogById.set(id, pinnedModelOption(id, discovery.models));
   }
   const catalog = [...catalogById.values()];
-  if (provider === 'antigravity' && discovery.source === 'provider') {
-    settings = migrateLegacyAntigravitySettings(catalog);
-  }
   const byId = new Map(catalog.map((model) => [model.id, model]));
   const models: ModelOption[] = catalog.map((model) => ({
     ...model,
@@ -88,17 +85,17 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
   const enabledModels = models.filter((model) => model.enabled && model.availability !== 'unavailable');
   return reply({
     source: discovery.source,
+    catalogObservedAt: discovery.observedAt,
+    catalogRefreshing: discovery.refreshing,
     customModelIds: settings.customModels,
-    models: showCatalog
-      ? models
-      : enabledModels,
+    models: showCatalog ? models : enabledModels,
     enabledModelIds: settings.enabledModels,
     defaultModel: settings.defaultModel,
     defaultVariant: settings.defaultVariant,
     defaultEffort: settings.defaultEffort,
     defaultServiceTier: settings.defaultServiceTier,
+    defaultUltracode: settings.defaultUltracode,
     catalogRefreshedAt: settings.catalogRefreshedAt,
-    recentModelIds: showCatalog ? [] : listRecentHarnessModelIds(provider, { modelIds: enabledModels.map(model => model.id) }),
   });
 }
 

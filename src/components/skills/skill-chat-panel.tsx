@@ -11,6 +11,7 @@ import type { SkillView } from '@/lib/api/skills';
 
 import { useSkillChat, type SkillChatKind } from './use-skill-chat';
 import { Tip } from '@/components/ui/tip';
+import { replacementChat } from '@/hooks/use-replacement-chat';
 
 function buildIntro(skill: SkillView): MainChatIntro {
   const empty = !skill.description?.trim() && !skill.body.trim();
@@ -131,15 +132,7 @@ export function SkillChatPanel({ skill }: { skill: SkillView }) {
                         : 'Ask for something the skill should handle'
                     }
                     intro={kind === 'build' ? buildIntro(skill) : tryIntro(skill)}
-                    onSwitchProvider={(next) =>
-                      chat.newChat.mutate({
-                        providerId: next.harness,
-                        model: next.model,
-                        variant: next.variant,
-                        effort: next.effort,
-                        serviceTier: next.serviceTier,
-                      })
-                    }
+                    onSwitchProvider={(next, draft) => chat.newChat.mutate(replacementChat(next, draft))}
                     switchingProvider={chat.newChat.isPending}
                   />
                 ) : chat.error ? (

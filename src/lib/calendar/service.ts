@@ -14,35 +14,39 @@
  * this module never drags it into the CLI boot graph (see smoke:boot).
  */
 import { INTEGRATION_LABELS } from '@/constants/integrations';
-import { availableMinutes, computeFreeGaps, parseHhMm } from '@/lib/deck/calendar';
 import { todayLocalDate } from '@/lib/deck/date';
 import { getWorkdayBounds } from '@/lib/db/queries';
+import { processState } from '@/lib/process-state';
 import {
   calendarCountsTime,
-  eventOverlapsDay,
-  eventToBlock,
   hexColor,
-  mergeCopies,
   normalizeGoogleEvent,
   normalizeOutlookEvent,
   type RawGoogleEvent,
   type RawOutlookEvent,
 } from './events';
 import type {
-  CalendarDay,
+  CalendarCoverage,
   CalendarEvent,
   CalendarProviderStatus,
   CalendarRangeResult,
   CalendarSource,
 } from './types';
+import { buildCalendarDay } from './day';
 
 const TTL_MS = 60_000;
 const MAX_DAYS = 14;
+const MAX_EVENT_PAGES = 8;
 /** Which calendars a connection has changes when you check one in Google: a few minutes is soon enough. */
 const CALENDARS_TTL_MS = 5 * 60_000;
 
-const cache = new Map<string, { result: CalendarRangeResult; fetchedAt: number }>();
-const calendarLists = new Map<string, { calendars: ReadCalendar[]; fetchedAt: number }>();
+const readsState = processState('calendar.reads', () => ({
+  generation: 0,
+  cache: new Map<string, { result: CalendarRangeResult; fetchedAt: number }>(),
+  calendarLists: new Map<string, { calendars: ReadCalendar[]; fetchedAt: number }>(),
+  inFlight: new Map<string, Promise<CalendarRangeResult>>(),
+}));
+const { cache, calendarLists, inFlight } = readsState;
 
 /** The calendars to read on a connection, and whether that list is the whole of it. */
 interface CalendarList {
@@ -51,10 +55,12 @@ interface CalendarList {
   complete: boolean;
 }
 
-/** Test hook — the caches are module-global and would leak across cases. */
+/** Invalidate cached reads and the work started before a calendar setting changed. */
 export function clearCalendarRangeCache(): void {
+  readsState.generation++;
   cache.clear();
   calendarLists.clear();
+  inFlight.clear();
 }
 
 /** Local date arithmetic (YYYY-MM-DD), matching the deck's day-boundary rules. */
@@ -62,11 +68,6 @@ function addDays(date: string, n: number): string {
   const d = new Date(`${date}T00:00:00`);
   d.setDate(d.getDate() + n);
   return todayLocalDate(d);
-}
-
-function eventEpoch(e: CalendarEvent): number {
-  const t = new Date(e.start.includes('T') ? e.start : `${e.start}T00:00:00`).getTime();
-  return Number.isNaN(t) ? 0 : t;
 }
 
 export async function getCalendarRange(
@@ -78,9 +79,19 @@ export async function getCalendarRange(
   const hit = cache.get(key);
   if (hit && !opts.fresh && Date.now() - hit.fetchedAt < TTL_MS) return hit.result;
 
-  const result = await fetchRange(start, days);
-  cache.set(key, { result, fetchedAt: Date.now() });
-  return result;
+  const pending = inFlight.get(key);
+  if (pending) return pending;
+  const generation = readsState.generation;
+  const read = fetchRange(start, days, generation).then((result) => {
+    // A settings change invalidates both cached values and ownership of work already running.
+    if (generation !== readsState.generation) return getCalendarRange({ start, days });
+    cache.set(key, { result, fetchedAt: Date.now() });
+    return result;
+  }).finally(() => {
+    if (inFlight.get(key) === read) inFlight.delete(key);
+  });
+  inFlight.set(key, read);
+  return read;
 }
 
 /** A calendar to read on a connection: the id to ask for, and what it is (null when unnamed). */
@@ -112,7 +123,7 @@ interface CalendarRead {
   calendar: ReadCalendar;
 }
 
-async function fetchRange(start: string, days: number): Promise<CalendarRangeResult> {
+async function fetchRange(start: string, days: number, generation: number): Promise<CalendarRangeResult> {
   const asOf = new Date().toISOString();
   const { workdayStart, workdayEnd } = getWorkdayBounds();
   const workday = { start: workdayStart, end: workdayEnd };
@@ -120,18 +131,24 @@ async function fetchRange(start: string, days: number): Promise<CalendarRangeRes
   const finalize = (
     status: CalendarRangeResult['status'],
     providers: CalendarProviderStatus[],
-    events: CalendarEvent[],
+    coverage: CalendarCoverage = { start, end: addDays(start, days), inventoryComplete: false, calendars: [] },
   ): CalendarRangeResult => ({
     status,
     asOf,
     workday,
     providers,
-    days: buildDays(start, days, events, workdayStart, workdayEnd),
+    coverage,
+    days: Array.from({ length: days }, (_, i) => buildCalendarDay(
+      addDays(start, i), coverage.calendars.flatMap((read) => read.events), workday,
+      coverage.inventoryComplete && coverage.calendars.every((read) => !read.countsAsBusy || read.status === 'complete'),
+      coverage.inventoryComplete && coverage.calendars.every((read) => read.status === 'complete'),
+    )),
   });
 
   let runtime: Awaited<ReturnType<typeof importRuntime>>['runtime'];
   let ownerId: string;
   let connections: CalendarConn[];
+  let listedConnections = true;
   try {
     const loaded = await importRuntime();
     runtime = loaded.runtime;
@@ -140,18 +157,20 @@ async function fetchRange(start: string, days: number): Promise<CalendarRangeRes
     connections = all
       .filter((c) => c.providerId === 'google' || c.providerId === 'microsoft')
       .map((c) => ({ id: c.id, providerId: c.providerId, email: c.email }));
-    connections.push(...(await managedCalendarConnections(ownerId)));
+    const managed = await managedCalendarConnections(ownerId);
+    connections.push(...managed.connections);
+    listedConnections = managed.complete;
   } catch (err) {
     console.warn(`[calendar] ${INTEGRATION_LABELS.plural.toLowerCase()} runtime unavailable`, err);
-    return finalize('error', [], []);
+    return finalize('error', []);
   }
 
-  if (connections.length === 0) return finalize('no_providers', [], []);
+  if (connections.length === 0) return finalize(listedConnections ? 'no_providers' : 'error', [], { start, end: addDays(start, days), inventoryComplete: listedConnections, calendars: [] });
 
   const windowStart = new Date(`${start}T00:00:00`);
   const windowEnd = new Date(`${addDays(start, days)}T00:00:00`);
 
-  const lists = await Promise.all(connections.map((conn) => listCalendars(runtime, ownerId, conn)));
+  const lists = await Promise.all(connections.map((conn) => listCalendars(runtime, ownerId, conn, generation)));
   const reads = planReads(connections.map((conn, i) => ({ conn, calendars: lists[i]!.calendars })));
   const results = await Promise.all(
     reads.map((read) => fetchCalendar(runtime, ownerId, read, windowStart, windowEnd)),
@@ -165,22 +184,27 @@ async function fetchRange(start: string, days: number): Promise<CalendarRangeRes
     ),
   );
   const okCount = providers.filter((p) => p.ok).length;
-  const allComplete = providers.every((p) => p.ok && !p.partial);
+  const allComplete = listedConnections && providers.every((p) => p.ok && !p.partial);
   const status = allComplete ? 'ok' : okCount > 0 ? 'degraded' : 'error';
-  const events = mergeCopies(results.flatMap((r) => (r.ok ? r.events : []))).sort(
-    (a, b) => eventEpoch(a) - eventEpoch(b),
-  );
-
-  const result = finalize(status, providers, events);
-  if (!allComplete) for (const day of result.days) day.complete = false;
-  return result;
+  return finalize(status, providers, {
+    start, end: addDays(start, days), inventoryComplete: listedConnections && lists.every((list) => list.complete),
+    calendars: reads.map(({ conn, calendar }, i) => {
+      const read = results[i]!;
+      return {
+        providerId: conn.providerId, connectionId: conn.id, calendarId: calendar.readId,
+        calendar: calendar.source, countsAsBusy: calendarCountsTime(calendar.source),
+        status: !read.ok ? 'error' : read.complete === false ? 'partial' : 'complete',
+        events: read.ok ? read.events : [],
+      };
+    }),
+  });
 }
 
 /**
  * Google Calendars connected through a managed source that the user lets Ri's Calendar read.
- * Loaded lazily, like the runtime, and an unreadable source list simply adds none.
+ * An unreadable source inventory cannot prove any previously known calendar was removed.
  */
-async function managedCalendarConnections(ownerId: string): Promise<CalendarConn[]> {
+async function managedCalendarConnections(ownerId: string): Promise<{ connections: CalendarConn[]; complete: boolean }> {
   try {
     const [{ calendarReadableConnections }, { getIntegrationConnectionStore }, { currentPreferences }, { managedConfig }] = await Promise.all([
       import('@/lib/integrations/sources/calendar-reads'),
@@ -190,7 +214,7 @@ async function managedCalendarConnections(ownerId: string): Promise<CalendarConn
     ]);
     const sources = currentPreferences().sources;
     const readable = await calendarReadableConnections(getIntegrationConnectionStore(), ownerId);
-    return readable.map(({ connection, unavailable }) => ({
+    return { complete: true, connections: readable.map(({ connection, unavailable }) => ({
       id: connection.id,
       providerId: 'google',
       email: connection.email,
@@ -199,10 +223,10 @@ async function managedCalendarConnections(ownerId: string): Promise<CalendarConn
         via: sources.find((source) => source.id === managedConfig(connection)?.sourceId)?.label ?? 'Composio',
         ...(unavailable ? { unavailable } : {}),
       },
-    }));
+    })) };
   } catch (err) {
     console.warn('[calendar] managed calendars unavailable', String(err));
-    return [];
+    return { connections: [], complete: false };
   }
 }
 
@@ -217,10 +241,11 @@ async function listCalendars(
   runtime: RuntimeLike,
   ownerId: string,
   conn: CalendarConn,
+  generation: number,
 ): Promise<CalendarList> {
   const fallback: ReadCalendar[] = [{ readId: conn.providerId === 'google' ? 'primary' : 'default', source: null }];
   // Nothing can be read from it: `fetchCalendar` reports why.
-  if (conn.managed?.unavailable) return { calendars: fallback, complete: true };
+  if (conn.managed?.unavailable) return { calendars: fallback, complete: false };
   const hit = calendarLists.get(conn.id);
   if (hit && Date.now() - hit.fetchedAt < CALENDARS_TTL_MS) return { calendars: hit.calendars, complete: true };
   const ctx = { ownerId, connectionId: conn.id, caller: { type: 'app' } };
@@ -277,7 +302,7 @@ async function listCalendars(
     console.warn('[calendar] could not list calendars', conn.providerId, String(err));
     if (conn.providerId === 'google') complete = false;
   }
-  if (complete) calendarLists.set(conn.id, { calendars, fetchedAt: Date.now() });
+  if (complete && generation === readsState.generation) calendarLists.set(conn.id, { calendars, fetchedAt: Date.now() });
   return { calendars, complete };
 }
 
@@ -337,8 +362,10 @@ function connectionStatus(
 ): CalendarProviderStatus {
   const failed = reads.filter((r) => !r.result.ok);
   const ok = !failed.some((r) => calendarCountsTime(r.read.calendar.source)) && failed.length < reads.length;
-  const cutShort = reads.some((r) => r.result.ok && r.result.complete === false && calendarCountsTime(r.read.calendar.source));
-  const partial = cutShort || (ok && !listedAll);
+  const cutShort = reads.some((r) => r.result.ok && r.result.complete === false);
+  // A shared calendar can be missing without the account being down, but
+  // its absent events still cannot establish cancellations for that calendar.
+  const partial = cutShort || (ok && (!listedAll || failed.length > 0));
   const why = (r: (typeof reads)[number]) => (r.result.ok ? '' : r.result.detail);
   const detail =
     reads.length === 1
@@ -385,38 +412,53 @@ async function fetchCalendar(
       return { ok: true, events, complete: read.complete };
     }
     if (conn.providerId === 'google') {
-      const outcome = (await runtime.runAction(
-        'google_calendar.list_events',
-        {
-          calendarId: calendar.readId,
-          timeMin: windowStart.toISOString(),
-          timeMax: windowEnd.toISOString(),
-          maxResults: 250,
-        },
-        ctx,
-      )) as ActionOutcome<{ events: RawGoogleEvent[] }>;
-      if (!outcome.ok) return { ok: false, detail: outcomeDetail(outcome) };
-      const events = (outcome.result.events ?? [])
-        .map((e) => normalizeGoogleEvent(e, conn.id, calendar.source, conn.email))
-        .filter((e): e is CalendarEvent => e != null);
-      return { ok: true, events };
+      const events: CalendarEvent[] = [];
+      let pageToken: string | undefined;
+      // A bounded read stays partial until the last page succeeds. Keep earlier pages on failure.
+      for (let page = 0; page < MAX_EVENT_PAGES; page++) {
+        try {
+          const outcome = (await runtime.runAction('google_calendar.list_events', {
+            calendarId: calendar.readId, timeMin: windowStart.toISOString(), timeMax: windowEnd.toISOString(),
+            maxResults: 250, ...(pageToken ? { pageToken } : {}),
+          }, ctx)) as ActionOutcome<{ events: RawGoogleEvent[]; nextPageToken?: string }>;
+          if (!outcome.ok) return page > 0
+            ? { ok: true, events, complete: false }
+            : { ok: false, detail: outcomeDetail(outcome) };
+          events.push(...(outcome.result.events ?? [])
+            .map((event) => normalizeGoogleEvent(event, conn.id, calendar.source, conn.email))
+            .filter((event): event is CalendarEvent => event != null));
+          if (!outcome.result.nextPageToken) return { ok: true, events, complete: true };
+          pageToken = outcome.result.nextPageToken;
+        } catch (err) {
+          if (page > 0) return { ok: true, events, complete: false };
+          throw err;
+        }
+      }
+      return { ok: true, events, complete: false };
     }
 
-    // Outlook reads its default calendar through calendarView.
-    const outcome = (await runtime.runAction(
-      'outlook_calendar.list_events',
-      {
-        top: 500,
-        startDateTime: windowStart.toISOString(),
-        endDateTime: windowEnd.toISOString(),
-      },
-      ctx,
-    )) as ActionOutcome<{ events: RawOutlookEvent[] }>;
-    if (!outcome.ok) return { ok: false, detail: outcomeDetail(outcome) };
-    const events = (outcome.result.events ?? [])
-      .map((e) => normalizeOutlookEvent(e, conn.id, calendar.source))
-      .filter((e): e is CalendarEvent => e != null);
-    return { ok: true, events };
+    // Graph's continuation URL carries the full opaque query, so subsequent pages use it verbatim.
+    const events: CalendarEvent[] = [];
+    let nextLink: string | undefined;
+    for (let page = 0; page < MAX_EVENT_PAGES; page++) {
+      try {
+        const outcome = (await runtime.runAction('outlook_calendar.list_events', nextLink ? { nextLink } : {
+          top: 500, startDateTime: windowStart.toISOString(), endDateTime: windowEnd.toISOString(),
+        }, ctx)) as ActionOutcome<{ events: RawOutlookEvent[]; nextLink?: string }>;
+        if (!outcome.ok) return page > 0
+          ? { ok: true, events, complete: false }
+          : { ok: false, detail: outcomeDetail(outcome) };
+        events.push(...(outcome.result.events ?? [])
+          .map((event) => normalizeOutlookEvent(event, conn.id, calendar.source))
+          .filter((event): event is CalendarEvent => event != null));
+        if (!outcome.result.nextLink) return { ok: true, events, complete: true };
+        nextLink = outcome.result.nextLink;
+      } catch (err) {
+        if (page > 0) return { ok: true, events, complete: false };
+        throw err;
+      }
+    }
+    return { ok: true, events, complete: false };
   } catch (err) {
     return { ok: false, detail: String(err) };
   }
@@ -428,35 +470,4 @@ type ActionOutcome<T> =
 
 function outcomeDetail(outcome: { ok: false; reason: string; code?: string; message?: string }): string {
   return outcome.reason === 'error' ? `${outcome.code}: ${outcome.message}` : outcome.reason;
-}
-
-function buildDays(
-  start: string,
-  count: number,
-  events: CalendarEvent[],
-  workdayStart: string,
-  workdayEnd: string,
-): CalendarDay[] {
-  const workdaySpan = Math.max(0, parseHhMm(workdayEnd) - parseHhMm(workdayStart));
-  const days: CalendarDay[] = [];
-  for (let i = 0; i < count; i++) {
-    const date = addDays(start, i);
-    const overlapping = events.filter((e) => eventOverlapsDay(e, date));
-    const allDay = overlapping.filter((e) => e.allDay);
-    const timed = overlapping.filter((e) => !e.allDay);
-    const blocks = timed.filter((e) => e.countsAsBusy).map(eventToBlock);
-    const gaps = computeFreeGaps(blocks, { workdayStart, workdayEnd, date });
-    const freeMinutes = availableMinutes(gaps);
-    days.push({
-      date,
-      allDay,
-      events: timed,
-      gaps,
-      freeMinutes,
-      largestGapMinutes: gaps.reduce((m, g) => Math.max(m, g.minutes), 0),
-      busyMinutes: Math.max(0, workdaySpan - freeMinutes),
-      complete: true,
-    });
-  }
-  return days;
 }

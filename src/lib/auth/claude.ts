@@ -1,88 +1,25 @@
-/**
- * Claude Code CLI auth helper.
- *
- * Drives the inline "Log in to Claude" flow that fires when an
- * `auth_required` event lands in a chat session. Three responsibilities:
- *
- *   1. `getClaudeAuthStatus` — ground-truth probe via `claude auth status`,
- *      which prints JSON ({"loggedIn": true|false, "email": ..., ...}). The
- *      authoritative source for "is the local credential still valid";
- *      reads the same `~/.claude/.credentials.json` the streaming CLI
- *      processes consume.
- *
- *   2. `startClaudeLogin` — spawn `claude auth login --claudeai` as a
- *      detached child. It opens the user's browser for OAuth and prints
- *      progress to its own stdio. We don't wait on it directly because
- *      Claude exec'd from a non-TTY can take a while and we want the API
- *      route to return promptly.
- *
- *   3. `waitForClaudeLogin` — polls `getClaudeAuthStatus` until
- *      `loggedIn: true` or timeout. Dedup'd via globalThis so concurrent
- *      callers join the same in-flight watcher rather than spawning N
- *      probes.
- *
- * The agentex `isLoggedIn`/`loginCommandFor` exist and are reasonable for
- * presence-check sugar, but `claude auth status` JSON is more specific:
- * it returns the email + subscription type, which we surface in the
- * success event. We stick with the direct CLI here.
- */
-
+/** Claude chat recovery uses the same ordered auth authority as Models and the top bar. */
 import { spawn } from 'node:child_process';
 import { untraced } from '@/lib/utils/untraced';
+import { readHarnessAuthentication, type HarnessAuthentication } from '@/lib/harness/authentication';
 
 export interface ClaudeAuthStatus {
-  loggedIn: boolean;
+  loggedIn?: boolean;
   authMethod?: string;
   apiProvider?: string;
   email?: string;
   orgId?: string;
   orgName?: string;
   subscriptionType?: string;
+  authentication?: HarnessAuthentication;
 }
 
-/**
- * Spawn `claude auth status` and return parsed JSON. Returns
- * `{ loggedIn: false }` for any failure mode (binary missing, parse
- * failure, non-zero exit) so callers don't have to distinguish — they
- * either have a logged-in user or they don't.
- */
-export async function getClaudeAuthStatus(): Promise<ClaudeAuthStatus> {
-  return new Promise((resolve) => {
-    const proc = spawn(untraced(process.env.CLAUDE_COMMAND || 'claude'), ['auth', 'status'], {
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
-
-    let stdout = '';
-    proc.stdout.on('data', (chunk) => { stdout += chunk; });
-    // Don't buffer stderr; non-zero exit just returns loggedIn:false.
-
-    const timer = setTimeout(() => {
-      try { proc.kill('SIGKILL'); } catch { /* best-effort */ }
-      resolve({ loggedIn: false });
-    }, 10_000);
-
-    proc.on('error', () => {
-      clearTimeout(timer);
-      resolve({ loggedIn: false });
-    });
-
-    proc.on('exit', () => {
-      clearTimeout(timer);
-      try {
-        const parsed = JSON.parse(stdout) as ClaudeAuthStatus;
-        resolve(parsed);
-      } catch {
-        resolve({ loggedIn: false });
-      }
-    });
-  });
+export async function getClaudeAuthStatus(options: { fresh?: boolean } = {}): Promise<ClaudeAuthStatus> {
+  const authentication = await readHarnessAuthentication('claude', { ...options, recheckDisconnected: true });
+  return { ...authentication.identity,
+    loggedIn: authentication.authState === 'unknown' ? undefined : authentication.authState === 'connected', authentication };
 }
 
-/**
- * In-process state for the active login attempt. Stashed on globalThis so
- * concurrent route handlers (and HMR in dev) share one watcher. Resolves
- * when the polling loop sees `loggedIn: true`, rejects on timeout.
- */
 interface LoginWatcher {
   promise: Promise<ClaudeAuthStatus>;
   startedAt: number;
@@ -140,12 +77,12 @@ export async function waitForClaudeLogin(opts?: {
   const promise = (async () => {
     try {
       // Fast path: maybe the user just logged in in another tab.
-      const initial = await getClaudeAuthStatus();
+      const initial = await getClaudeAuthStatus({ fresh: true });
       if (initial.loggedIn) return initial;
 
       while (Date.now() < deadline) {
         await new Promise((r) => setTimeout(r, intervalMs));
-        const status = await getClaudeAuthStatus();
+        const status = await getClaudeAuthStatus({ fresh: true });
         if (status.loggedIn) return status;
       }
       throw new Error('Timed out waiting for Claude login');

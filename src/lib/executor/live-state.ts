@@ -48,6 +48,12 @@ export function listBackgroundTaskIds(chatSessionId: string): string[] {
   return here.length > 0 ? here : remoteChat(chatSessionId)?.backgroundTaskIds ?? [];
 }
 
+/** Read the same runner as listBackgroundTaskIds, including during a transfer. */
+export function backgroundTaskFacts(chatSessionId: string): ReturnType<typeof local.backgroundTaskFacts> {
+  if (local.hasBackgroundTasks(chatSessionId)) return local.backgroundTaskFacts(chatSessionId);
+  return remoteChat(chatSessionId)?.backgroundTaskFacts ?? new Map();
+}
+
 export function getSessionInventory(chatSessionId: string): RuntimeCommandInventory | null {
   return local.getSessionInventory(chatSessionId) ?? remoteChat(chatSessionId)?.inventory ?? null;
 }
@@ -60,6 +66,11 @@ export function hasHarnessSession(chatSessionId: string): boolean {
 /** Sends active in this device's runner. */
 export function activeSendCount(chatSessionId: string): number {
   return local.activeSendCount(chatSessionId);
+}
+
+/** A turn under way, here or on a connected device, apart from a message only being prepared. */
+export function turnUnderWay(chatSessionId: string): boolean {
+  return local.turnUnderWay(chatSessionId) || remoteChat(chatSessionId)?.running === true;
 }
 
 export function getPending(requestId: string): PendingInput | null {

@@ -11,7 +11,9 @@
 export interface PrMentionItem {
   number: number
   title: string
-  state: 'OPEN' | 'CLOSED' | 'MERGED'
+  state: 'OPEN' | 'CLOSED' | 'MERGED' | 'UNKNOWN'
+  /** Present only on picker entries related to the current chat. */
+  chatRepo?: string
   isDraft: boolean
   headRefName: string
   baseRefName: string

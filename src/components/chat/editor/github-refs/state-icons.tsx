@@ -16,6 +16,7 @@ import type { IssueMentionItem, PrMentionItem } from './types'
 
 /** GitHub's colors: open green, merged violet, closed red, draft grey. */
 export function PrStateIcon({ state, isDraft }: Pick<PrMentionItem, 'state' | 'isDraft'>) {
+  if (state === 'UNKNOWN') return <GitPullRequest size={11} className="shrink-0 text-muted-foreground" />
   if (state === 'MERGED') return <GitMerge size={11} className="shrink-0 text-violet-500 dark:text-violet-400" />
   if (state === 'CLOSED') return <GitPullRequestClosed size={11} className="shrink-0 text-rose-500 dark:text-rose-400" />
   if (isDraft) return <GitPullRequestDraft size={11} className="shrink-0 text-muted-foreground/80" />

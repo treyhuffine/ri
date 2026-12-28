@@ -842,7 +842,7 @@ cd ~/ri-homes-src && git checkout ai-task-manager/session-e4aa22 && pnpm install
 pnpm iso ~/ri-homes-connected -- pnpm -s cli:dev connect           # paste the "MacBook CLI" link
 pnpm iso ~/ri-homes-connected -- pnpm -s cli:dev agent rename_device --name MacBook
 git clone git@github.com:treyhuffine/ai-task-manager.git ~/ri-homes-projects/dynamism/ri
-git clone git@github.com:dynamismlabs/agentex.git ~/ri-homes-projects/dynamism/agentex
+git clone git@github.com:treyhuffine/agentex.git ~/ri-homes-projects/dynamism/agentex
 pnpm iso ~/ri-homes-connected -- pnpm -s cli:dev setup attach Ri ~/ri-homes-projects/dynamism/ri --ref agentex=../agentex
 pnpm iso ~/ri-homes-connected -- pnpm -s cli:dev agent create_task --title "Captured from the MacBook"
 pnpm iso ~/ri-homes-connected -- pnpm -s cli:dev agent list_workspace_setups   # Ri: Mac Mini and MacBook, both ready

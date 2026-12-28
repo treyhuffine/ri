@@ -16,6 +16,7 @@ import { serviceStatus } from '../src/lib/service/client';
 import { acceptance, api, bounded, eventually } from './acceptance-fixture';
 import { assertLocalIsolation, assertSameNativeWindow, localPage, settledWindowSnapshot } from './acceptance-surfaces';
 import { noteTitleField } from './renderer-locators';
+import { PACKAGED_STARTUP_MS } from './acceptance-readiness';
 
 interface NativeState {
   shortcuts: Map<string, () => void>;
@@ -29,6 +30,7 @@ interface NativeState {
   dialogResponse: number;
   dialogs: { message: string; buttons: string[] }[];
   preventedReloads: number;
+  previousSettingsDocument: { received: boolean; value?: unknown };
 }
 type NativeGlobal = typeof globalThis & { riNativeAcceptance: NativeState };
 
@@ -76,7 +78,7 @@ void acceptance('native-features-smoke', async fixture => {
   await app.evaluate(({ app, globalShortcut, BrowserWindow, dialog }) => {
     const state: NativeState = { shortcuts: new Map(), conflict: null, shortcutCalls: [],
       login: { openAtLogin: false, status: 'not-registered', wasOpenedAtLogin: false }, loginApproval: false, loginCalls: [],
-      activity: null, activityRequests: 0, dialogResponse: 1, dialogs: [], preventedReloads: 0 };
+      activity: null, activityRequests: 0, dialogResponse: 1, dialogs: [], preventedReloads: 0, previousSettingsDocument: { received: false } };
     (globalThis as NativeGlobal).riNativeAcceptance = state;
     globalShortcut.register = (accelerator, callback) => {
       state.shortcutCalls.push({ action: 'register', accelerator });
@@ -116,6 +118,15 @@ void acceptance('native-features-smoke', async fixture => {
   try {
     const defaults = await settings({ type: 'status' }); assert.equal(defaults.shortcut.enabled, false);
     assert.equal(defaults.login.enabled, false);
+    // Capture a real registration from the dashboard before navigation, then
+    // replay its queued IPC after the note has replaced that document.
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.once('desktop:settings-ready', (_event, value: unknown) => {
+        (globalThis as NativeGlobal).riNativeAcceptance.previousSettingsDocument = { received: true, value };
+      });
+    });
+    await page.evaluate(() => { window.riDesktop!.onOpenSettings!(() => void 0); });
+    await eventually(async () => app.evaluate(() => (globalThis as NativeGlobal).riNativeAcceptance.previousSettingsDocument.received), 'dashboard settings registration observed');
     await fixture.navigate(`/note/${note.id}`);
     const title = noteTitleField(page); await title.waitFor();
     const url = page.url(); const timeOrigin = await page.evaluate(() => performance.timeOrigin);
@@ -195,6 +206,11 @@ void acceptance('native-features-smoke', async fixture => {
     await capture.getByText('Draft saved on this device.', { exact: true }).waitFor();
     await app.evaluate(() => { const state = (globalThis as NativeGlobal).riNativeAcceptance; state.dialogs = []; });
     const beforeSettings = await settledWindowSnapshot(app);
+    await app.evaluate(({ ipcMain, BrowserWindow }) => {
+      const contents = BrowserWindow.getAllWindows()[0].webContents;
+      const previous = (globalThis as NativeGlobal).riNativeAcceptance.previousSettingsDocument;
+      ipcMain.emit('desktop:settings-ready', { sender: contents, senderFrame: contents.mainFrame }, previous.value);
+    });
     await menu('ri-desktop-preferences');
     const desktopControls = await localPage(app, 'companion');
     await desktopControls.locator('#settings:not([hidden])').waitFor();
@@ -214,6 +230,7 @@ void acceptance('native-features-smoke', async fixture => {
     assert.equal(await page.evaluate(() => performance.timeOrigin), timeOrigin);
     await assertSameNativeWindow(app, beforeSettings);
     fixture.check('Desktop Settings and capture share the identical native window, bounds and title bar while preserving the authenticated document, draft and local privilege boundary');
+    fixture.check('A delayed settings registration from the previous dashboard cannot swallow Desktop Settings on a note');
 
     // A genuine navigation still exercises the durable draft recovery path.
     // Settings opens from the address once the page loads. A capture opened
@@ -314,9 +331,14 @@ void acceptance('native-features-smoke', async fixture => {
     assert.equal(await awakeSwitch.getAttribute('aria-checked'), 'false');
     const runtime = installedRuntime(); assert(runtime);
     const cliEnv: NodeJS.ProcessEnv = { ...fixture.env, NODE_ENV: 'production' };
-    const cliState = JSON.parse(execFileSync(runtime.launcher, ['cli', 'service', 'awake', 'status'], { env: cliEnv, encoding: 'utf8', timeout: 30_000 }));
+    const cliStatusStarted = Date.now();
+    const cliState = JSON.parse(execFileSync(runtime.launcher, ['cli', 'service', 'awake', 'status'], { env: cliEnv, encoding: 'utf8', timeout: PACKAGED_STARTUP_MS }));
+    const cliStatusMs = Date.now() - cliStatusStarted;
     assert.equal(cliState.awake.enabled, false); assert.equal(cliState.awake.phase, 'off');
-    const cliOff = JSON.parse(execFileSync(runtime.launcher, ['cli', 'service', 'awake', 'off'], { env: cliEnv, encoding: 'utf8', timeout: 30_000 }));
+    const cliOffStarted = Date.now();
+    const cliOff = JSON.parse(execFileSync(runtime.launcher, ['cli', 'service', 'awake', 'off'], { env: cliEnv, encoding: 'utf8', timeout: PACKAGED_STARTUP_MS }));
+    fixture.report.packagedCliMs = { awakeStatus: cliStatusMs, awakeOff: Date.now() - cliOffStarted };
+    console.info('Packaged CLI host availability timing:', fixture.report.packagedCliMs);
     assert.equal(cliOff.awake.enabled, false); assert.equal(cliOff.awake.phase, 'off');
     await page.screenshot({ path: path.join(fixture.base, 'native-host-availability.png') });
     fixture.check('Owner host-availability API, Devices control and packaged CLI agree on off, reject an untrusted request, and disabling never acquires a sleep assertion');

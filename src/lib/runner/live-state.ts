@@ -13,14 +13,16 @@
  * see the running flag flip.
  */
 
+import type { BackgroundTaskFacts } from '@/lib/executor/background-task-event';
 import type { AgentSession, RuntimeCommandInventory } from '@agentex/agent';
 import type { PermissionMode } from '@/db/types';
 import type { HarnessId } from '@/lib/harness/registry';
+import type { GoalReport } from '@/lib/goals/goal';
 import type { SessionSpec } from './types';
 
 /** Settings captured at spawn, compared with each remote send's snapshot. */
 export function sessionSelectionKey(spec: SessionSpec): string {
-  return JSON.stringify([spec.permissionMode, spec.prePlanMode ?? null, spec.model, spec.modelVariant, spec.effort, spec.serviceTier ?? null]);
+  return JSON.stringify([spec.permissionMode, spec.prePlanMode ?? null, spec.model, spec.modelVariant, spec.effort, spec.serviceTier ?? null, spec.ultracode ?? null]);
 }
 
 /** What the runner remembers about a live session from the spec that started it. */
@@ -35,6 +37,8 @@ export interface LiveSessionInfo {
   /** The native session id last reported to the sink. */
   nativeSessionId: string | null;
   selectionKey?: string;
+  /** The level its turns run at, fixed when it opened. */
+  effort?: SessionSpec['effort'];
   standingInstructions?: string;
   messagePreamble?: string | null;
   conversationInstructions?: string | null;
@@ -77,6 +81,12 @@ export interface RunnerState {
   /** Active provider-neutral background task ids, grouped by chat session. */
   backgroundTasks: Map<string, Set<string>>;
   /**
+   * What each of those tasks is, as its records have said so far. Kept beside
+   * the ids so counting them for the rail never reads a chat's events: one
+   * chat can hold hundreds of megabytes of task records.
+   */
+  backgroundTaskFacts: Map<string, Map<string, BackgroundTaskFacts>>;
+  /**
    * Chat sessions whose provider reports a turn currently open.
    *
    * Distinct from `inflightCount`, which only counts turns *we* dispatched.
@@ -118,6 +128,17 @@ export interface RunnerState {
    * its own, whose end is reported as `own_turn_ended`.
    */
   openTurnOpeners: Map<string, { commandUuid: string | null; resume: boolean; runId?: string | null; startedAt: number }>;
+  /** Per chat, its goal as last reported (docs/goals.md). */
+  goals: Map<string, GoalReport>;
+  /** Per chat, the goal last set through a message. `setting` while the harness is being given it. */
+  goalSends: Map<string, { objective: string; eventId: string | null; setting: boolean }>;
+  /**
+   * Chats between two turns toward a goal, which count as working. Codex
+   * starts the next turn itself, a moment after one ends.
+   */
+  goalGaps: Map<string, ReturnType<typeof setTimeout>>;
+  /** Chats whose harness didn't confirm it dropped the goal the person cleared: its session closes when the turn ends. */
+  unclearedGoals: Set<string>;
 }
 
 const STATE_KEY = Symbol.for('@ri/executor-state');
@@ -139,12 +160,17 @@ function initState(): RunnerState {
     interruptGenerations: existing.interruptGenerations ?? new Map(),
     nextDispatchGeneration: typeof existing.nextDispatchGeneration === 'number' ? existing.nextDispatchGeneration : 0,
     backgroundTasks: existing.backgroundTasks ?? new Map(),
+    backgroundTaskFacts: existing.backgroundTaskFacts ?? new Map(),
     openStreamTurns: existing.openStreamTurns ?? new Set(),
     sessionInventories: existing.sessionInventories ?? new Map(),
     pendingRecycles: existing.pendingRecycles ?? new Set(),
     lastActivityAt: existing.lastActivityAt ?? new Map(),
     sendRuns: existing.sendRuns ?? new Map(),
     openTurnOpeners: existing.openTurnOpeners ?? new Map(),
+    goals: existing.goals ?? new Map(),
+    goalSends: existing.goalSends ?? new Map(),
+    goalGaps: existing.goalGaps ?? new Map(),
+    unclearedGoals: existing.unclearedGoals ?? new Set(),
   };
   globalRef[STATE_KEY] = state;
   return state;
@@ -175,6 +201,11 @@ export function listBackgroundTaskIds(chatSessionId: string): string[] {
   return Array.from(runnerState.backgroundTasks.get(chatSessionId) ?? []);
 }
 
+/** What the chat's active tasks are. A task missing here hasn't been described to this process. */
+export function backgroundTaskFacts(chatSessionId: string): ReadonlyMap<string, BackgroundTaskFacts> {
+  return runnerState.backgroundTaskFacts.get(chatSessionId) ?? new Map();
+}
+
 /**
  * The skill/slash command inventory the provider session reported at boot.
  * Null if the session hasn't booted yet or the provider emitted none.
@@ -191,6 +222,17 @@ export function hasHarnessSession(chatSessionId: string): boolean {
 /** Provider sends currently active for a session, excluding preparation. */
 export function activeSendCount(chatSessionId: string): number {
   return runnerState.activeDispatchCount.get(chatSessionId) ?? 0;
+}
+
+/** A turn under way or about to follow one, apart from a message only being prepared. */
+export function turnUnderWay(chatSessionId: string): boolean {
+  return activeSendCount(chatSessionId) > 0 || runnerState.openStreamTurns.has(chatSessionId) || runnerState.goalGaps.has(chatSessionId);
+}
+
+/** Whether the chat's live harness opened at another level than this one. */
+export function openedAtAnotherLevel(chatSessionId: string, effort: SessionSpec['effort']): boolean {
+  const info = runnerState.sessionInfo.get(chatSessionId);
+  return info?.effort !== undefined && info.effort !== effort;
 }
 
 /** A close not yet confirmed. The next send, mode change or Restart retries it before another harness starts. */

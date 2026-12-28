@@ -16,6 +16,8 @@
  */
 
 import { APP_NAME } from '@/constants/app';
+import { readableTaskName } from '@/lib/executor/background-task-event';
+import { formatSpanSeconds } from '@/lib/executions/duration';
 
 export type ToolGlyph =
   | 'read'
@@ -29,6 +31,7 @@ export type ToolGlyph =
   | 'todo'
   | 'question'
   | 'terminal'
+  | 'wait'
   | 'tool';
 
 /** Broad behavior class — drives counting + which rows are high-signal. */
@@ -152,6 +155,15 @@ function patchFiles(input: unknown): string[] {
   return files;
 }
 
+/** Codex's `clock.sleep`, the wait a Persistent turn makes between looks at its work. */
+export const SLEEP_TOOL = 'sleep';
+
+/** How long a `sleep` call waits, or null when it doesn't say. */
+export function sleepDurationMs(input: unknown): number | null {
+  const ms = asRecord(input).duration_ms;
+  return typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : null;
+}
+
 export function describeToolCall(toolName: string | null | undefined, input: unknown): ToolDisplay {
   const name = (toolName ?? '').trim();
   const o = asRecord(input);
@@ -248,8 +260,15 @@ export function describeToolCall(toolName: string | null | undefined, input: unk
       return { glyph: 'task', verb: 'Subagent', target: str(o.description) ?? str(o.subagent_type), kind: 'subagent' };
     // Codex's equivalent. `message` is an encrypted blob, so the task name is
     // the only human-readable handle it gives us.
-    case 'spawn_agent':
-      return { glyph: 'task', verb: 'Subagent', target: str(o.task_name), kind: 'subagent' };
+    case 'spawn_agent': {
+      const name = str(o.task_name);
+      return { glyph: 'task', verb: 'Subagent', target: name && readableTaskName(name), kind: 'subagent' };
+    }
+    // Codex in Persistent, waiting for something to happen (docs/persistent-mode.md).
+    case SLEEP_TOOL: {
+      const ms = sleepDurationMs(input);
+      return { glyph: 'wait', verb: 'Wait', target: ms === null ? undefined : formatSpanSeconds(ms / 1000) ?? undefined, kind: 'other' };
+    }
     case 'AskUserQuestion':
       return { glyph: 'question', verb: 'Ask', kind: 'other' };
 
@@ -305,6 +324,19 @@ export function isSubagentTool(toolName: string | null | undefined): boolean {
 /** PTY plumbing rows (Codex) — high-volume, low-signal; folded + uncounted. */
 export function isPlumbingTool(toolName: string | null | undefined): boolean {
   return toolName === 'write_stdin' || toolName === 'read_thread_terminal';
+}
+
+/**
+ * The agent's to-do tools: Claude's Tasks and TodoWrite, Codex's update_plan,
+ * OpenCode's todowrite. In a chat with stored plans each call moves the plan
+ * box at the end of the chat (lib/executions/plan.ts), so the transcript
+ * folds them away there. A chat from before plans were stored keeps them as
+ * rows, since they are its only record of the checklist.
+ */
+const PLAN_TOOLS: ReadonlySet<string> = new Set(['TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet', 'TodoWrite', 'update_plan', 'todowrite', 'todoread']);
+
+export function isPlanTool(toolName: string | null | undefined): boolean {
+  return !!toolName && PLAN_TOOLS.has(toolName);
 }
 
 // ─── Result summaries ────────────────────────────────────────────────────

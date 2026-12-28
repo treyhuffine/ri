@@ -45,10 +45,14 @@ void acceptance('interaction-smoke', async fixture => {
   // is pending. A clean second reload must still display the acknowledged edit.
   const reloadTitle = 'Saved across the native Reload menu';
   await title.fill(reloadTitle);
-  assert(await app.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.some(item => item.submenu?.items.some(child => child.role === 'reload'))), 'Native Reload menu item missing');
-  // Playwright's CDP keyboard driver does not dispatch macOS menu selectors.
-  // Calling the BrowserWindow operation retains Electron's native unload path.
-  const nativeReload = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.reload());
+  // Playwright's CDP keyboard driver does not dispatch macOS menu selectors, so
+  // this presses the View menu's own item. With no browser page in front, it
+  // reloads Ri through Electron's native unload path.
+  const nativeReload = () => app.evaluate(({ Menu, BrowserWindow }) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById('ri-reload');
+    if (!item?.enabled) throw new Error('Native Reload menu item missing');
+    item.click(item, BrowserWindow.getAllWindows()[0], {} as never);
+  });
   await nativeReload();
   await eventually(async () => (await api<{ title: string }>(page, `/api/notes/${id}`)).title === reloadTitle, 'pending native reload edit saved');
   await page.waitForFunction(() => !Object.keys(localStorage).some(key => key.startsWith('ri:document-draft:v1:')));
@@ -58,7 +62,7 @@ void acceptance('interaction-smoke', async fixture => {
   await page.waitForFunction(platform => document.documentElement.dataset.riDesktop === platform, process.platform);
   await title.waitFor();
   assert.equal(await title.inputValue(), reloadTitle);
-  fixture.check('Native BrowserWindow reload retains the most recent title and reloads after save');
+  fixture.check('Native Reload menu item retains the most recent title and reloads after save');
 
   await page.locator('[contenteditable="true"][aria-label]').waitFor();
   await app.evaluate(({ app, BrowserWindow }) => { BrowserWindow.getAllWindows()[0].show(); if (process.platform === 'darwin') app.focus({ steal: true }); BrowserWindow.getAllWindows()[0].focus(); });

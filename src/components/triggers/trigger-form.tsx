@@ -23,7 +23,7 @@ import { Button } from '@/components/system/button';
  * they have keeps their edit (`rebase`).
  */
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, FolderOpen, Save } from 'lucide-react';
 import { APP_NAME } from '@/constants/app';
 import type { TriggerConcurrencyPolicy, TriggerRecord, TriggerView } from '@/db/types';
@@ -80,7 +80,7 @@ function valuesFrom(trigger: TriggerView): Values {
     description: trigger.description ?? '',
     prompt: trigger.prompt,
     workspaceId: trigger.workspaceId,
-    runsOn: { provider: trigger.provider, model: trigger.model, effort: trigger.effort, serviceTier: trigger.serviceTier ?? null },
+    runsOn: { provider: trigger.provider, model: trigger.model, effort: trigger.effort, serviceTier: trigger.serviceTier ?? null, ultracode: trigger.ultracode ?? false },
     schedule: {
       ...SCHEDULE_DEFAULTS,
       cronExpression: trigger.cronExpression ?? '0 9 * * *',
@@ -174,6 +174,7 @@ function patchFor(trigger: TriggerView, base: Values, next: Values): UpdateTrigg
       if (b.effort !== a.effort) patch.effort = b.effort;
     }
     if ((b.serviceTier ?? null) !== (a.serviceTier ?? null)) patch.serviceTier = b.serviceTier ?? null;
+    if ((b.ultracode ?? false) !== (a.ultracode ?? false)) patch.ultracode = b.ultracode ?? false;
   }
 
   if (!sameSchedule(next.schedule, base.schedule)) {
@@ -195,6 +196,7 @@ function patchFor(trigger: TriggerView, base: Values, next: Values): UpdateTrigg
 }
 
 export function TriggerForm({ trigger, onCreated, onCancel, onNavigateAway }: TriggerFormProps) {
+  const runsOnRow = useRef<HTMLDivElement>(null);
   const formId=useId();
   const createTrigger = useCreateTrigger();
   const updateTrigger = useUpdateTrigger({ carriesInput: true });
@@ -231,6 +233,8 @@ export function TriggerForm({ trigger, onCreated, onCancel, onNavigateAway }: Tr
     model: userState?.defaultModel ?? null,
     effort: null,
     serviceTier: null,
+    // Off whatever the default says: a schedule would spend it on every fire.
+    ultracode: false,
   };
 
   const scheduleChanged = !sameSchedule(values.schedule, base.schedule);
@@ -262,6 +266,7 @@ export function TriggerForm({ trigger, onCreated, onCancel, onNavigateAway }: Tr
       model: runsOn.model,
       ...(runsOn.effort ? { effort: runsOn.effort } : {}),
       ...(runsOn.serviceTier ? { serviceTier: runsOn.serviceTier } : {}),
+      ultracode: runsOn.ultracode ?? false,
       ...schedule,
       intervalSeconds: schedule.intervalSeconds ?? null,
       runAt: schedule.runAt ?? null,
@@ -334,7 +339,7 @@ export function TriggerForm({ trigger, onCreated, onCancel, onNavigateAway }: Tr
             resize="vertical"
           />
           {target !== 'session' && (
-            <div className="flex flex-wrap items-center gap-2 px-2 py-2 border-t border-border/60">
+            <div ref={runsOnRow} className="flex flex-wrap items-center gap-2 px-2 py-2 border-t border-border/60">
               {target === 'workspace' ? (
                 <WorkspacePill
                   label={selectedWorkspace?.name ?? 'Pick an agent'}
@@ -347,12 +352,14 @@ export function TriggerForm({ trigger, onCreated, onCancel, onNavigateAway }: Tr
               )}
               <div className="flex-1" />
               <RunsOnPicker
+                rowRef={runsOnRow}
                 value={runsOn}
                 onChange={(change) => set({ runsOn: {
                   provider: change.provider ?? runsOn.provider,
                   model: change.model !== undefined ? change.model : runsOn.model,
                   effort: change.effort !== undefined ? change.effort : runsOn.effort,
                   serviceTier: change.serviceTier !== undefined ? change.serviceTier : runsOn.serviceTier ?? null,
+                  ultracode: change.ultracode ?? runsOn.ultracode,
                 } })}
                 disabled={pending}
               />

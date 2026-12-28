@@ -23,7 +23,7 @@ If you brought in projects from Claude Code, Codex or OpenCode during your [firs
 2. Say what you want done in a sentence or two, the way you'd brief a colleague. Attach files if they help, by dropping them in.
 3. Pick the harness and model, or keep your default.
 4. In a git repo, choose how the chat works on your code. **Worktree** gives it an isolated copy on its own branch, so several chats can work at once without stepping on each other. **Live** works right in the agent's folder.
-5. Click **Start**. **Open only** creates the chat without sending anything yet.
+5. Click **Start**. **Open** creates the chat without sending anything yet.
 
 You can also hand work over from anywhere else in Ri. Ask your [main chat](/docs/concepts/main-chat) ("have the website agent fix the signup bug") and it briefs a new chat for you. Or open a task and click **Start with agent**, which starts a chat with the task as its brief, links the two and moves the task to In progress.
 

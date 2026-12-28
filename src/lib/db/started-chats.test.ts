@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import * as q from './queries';
+import { getRawDb } from './index';
 import { archiveFinishedStartedChats } from '@/lib/sessions/started-chats-archive';
 import { withStartedChats } from '@/lib/sessions/started-chats';
 import { classifySession } from '@/lib/sessions/classification';
@@ -215,6 +216,39 @@ describe('what keeps a started chat yours', () => {
     q.finishAgentRequest('req', 'completed', 'Done.');
     const [row] = q.listStartedChats({ executionId: parent.executionId! });
     expect(row).toMatchObject({ personWrote: true });
+  });
+
+  it('tells your message from one another chat sent, in each chat', () => {
+    const shop = agent('Shop');
+    const parent = chat(shop.id, 'Plan');
+    const yours = chat(shop.id, 'Yours');
+    const theirs = chat(shop.id, 'Theirs');
+    delegate(parent, yours, 'r-yours');
+    delegate(parent, theirs, 'r-theirs');
+    personWrites(yours, 'typed');
+    q.insertChatEvent({ id: 'sent', sessionId: theirs.id, role: 'user', source: 'user', senderSessionId: parent.id, content: 'From the planning chat.', createdAt: new Date().toISOString() });
+    q.createRun({ harness: 'claude', triggerKind: 'manual', chatSessionId: theirs.id, executionId: theirs.executionId, status: 'completed', sourceEventId: 'sent' });
+    const wrote = Object.fromEntries(q.listStartedChats({ executionId: parent.executionId! }).map((row) => [row.label, row.personWrote]));
+    expect(wrote).toEqual({ Yours: true, Theirs: false });
+  });
+
+  it('answers from the index of your messages, never opening one', () => {
+    // The chat list asks on every refresh. Opening each turn's message read
+    // past `raw` in a 29 GB table: 0.9s for 300 chats, on the server's one thread.
+    const shop = agent('Shop');
+    const child = chat(shop.id, 'Child');
+    personWrites(child, 'typed');
+    const db = getRawDb();
+    const prepare = vi.spyOn(db, 'prepare');
+    expect(q.startedChatActivity([child]).get(child.id)).toMatchObject({ personWrote: true });
+    const reads = prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes('"chat_events"'));
+    prepare.mockRestore();
+    expect(reads).toHaveLength(1);
+    const root = (db.prepare("SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'chat_events'").get() as { rootpage: number }).rootpage;
+    const params = Array<string>(reads[0]!.split('?').length - 1).fill('x');
+    const ops = db.prepare(`EXPLAIN ${reads[0]}`).all(...params) as { opcode: string; p1: number; p2: number }[];
+    const table = ops.filter((op) => op.opcode === 'OpenRead' && op.p2 === root).map((op) => op.p1);
+    expect(ops.filter((op) => op.opcode === 'Column' && table.includes(op.p1))).toEqual([]);
   });
 
   it('leaves alone one whose execution has another chat you opened, and the ones archived in the same pass', async () => {

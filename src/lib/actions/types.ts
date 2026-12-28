@@ -48,6 +48,8 @@ export interface ActionContext {
     /** Outside personal assistants receive content tools only. */
     scope?: 'home_content';
   };
+  /** Aborted when the caller cancels or goes away. For work that holds something others wait for. */
+  signal?: AbortSignal;
 }
 
 export class ActionError extends Error {

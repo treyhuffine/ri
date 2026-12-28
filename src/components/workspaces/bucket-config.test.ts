@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { bucketSessions, classifySession, executionActivity } from './bucket-config';
+import { classifySession, executionActivity } from './bucket-config';
+import { bucketChats } from '@/lib/sessions/chat-rollup';
 import type { RailSession } from '@/lib/api/sessions';
 
 const NONE: ReadonlySet<string> = new Set();
@@ -27,6 +28,14 @@ describe('classifySession', () => {
       lastOutcomeEventAt: '2026-07-01T00:00:00.000Z',
       lastViewedAt: '2026-07-01T00:00:00.000Z',
     }), NONE, NONE)).toBe('waiting');
+  });
+
+  it('keeps a finished scheduled run out of the lists, and shows it while it runs or asks you', () => {
+    // Its result is under the schedule's Recent runs, so a nightly schedule never piles up here.
+    const run = session({ createdByRunId: 'run-1', lastOutcomeEventAt: '2026-07-01T00:00:00.000Z', lastViewedAt: null });
+    expect(classifySession(run, NONE, NONE)).toBeNull();
+    expect(classifySession(run, NONE, new Set(['s1']))).toBe('working');
+    expect(classifySession(run, new Set(['s1']), new Set(['s1']))).toBe('needsApproval');
   });
 
   it('keeps a settled import out of the status buckets entirely', () => {
@@ -103,7 +112,7 @@ describe('executionActivity', () => {
   });
 });
 
-describe('bucketSessions', () => {
+describe('bucketChats with one tab each', () => {
   const never = () => false;
 
   it('files each active session in its bucket, hottest first', () => {
@@ -111,10 +120,10 @@ describe('bucketSessions', () => {
     const newer = session({ id: 'newer', lastActivityAt: '2026-07-02T00:00:00.000Z', lastOutcomeEventAt: '2026-07-02T00:00:00.000Z' });
     const asking = session({ id: 'asking' });
     const live = session({ id: 'live' });
-    const buckets = bucketSessions([older, newer, asking, live], new Set(['asking']), new Set(['live']), never);
-    expect(buckets.unread.map((s) => s.id)).toEqual(['newer', 'older']);
-    expect(buckets.needsApproval.map((s) => s.id)).toEqual(['asking']);
-    expect(buckets.working.map((s) => s.id)).toEqual(['live']);
+    const buckets = bucketChats([older, newer, asking, live], new Set(['asking']), new Set(['live']), never);
+    expect(buckets.unread.map((c) => c.session.id)).toEqual(['newer', 'older']);
+    expect(buckets.needsApproval.map((c) => c.session.id)).toEqual(['asking']);
+    expect(buckets.working.map((c) => c.session.id)).toEqual(['live']);
     expect(buckets.waiting).toEqual([]);
   });
 
@@ -122,7 +131,7 @@ describe('bucketSessions', () => {
     const archived = session({ id: 'archived', status: 'archived' });
     const sleepy = session({ id: 'sleepy' });
     const imported = session({ id: 'imported', surfaceKind: 'imported_agent' });
-    const buckets = bucketSessions(
+    const buckets = bucketChats(
       [archived, sleepy, imported],
       new Set(['archived', 'sleepy']),
       NONE,

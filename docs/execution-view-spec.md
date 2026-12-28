@@ -58,27 +58,55 @@ shared with a chat opened beside an agent's main chat
 └──┴──────────────────────────────────────────────────────────────────────┘
 ```
 
-**Header.** Agent › title, the selected chat's status in words, the ⋯
-menu, then two labeled toggles (**Terminal**, **Tools**) and, at the far
-right, the git chip. Rules: the header reads, the chip acts, the toggles
-only change what you look at. The labels are deliberate: the two panel
-glyphs are nearly identical, and a redundant word costs less than a wrong
-click. When the header is tight, the toggle shortcut badges give way
-first, followed by the PR's CI and review badges and the agent name,
-then the toggle labels. The title and the git status never truncate.
+**Header.** It holds three things: which chat this is, Terminal and Tools,
+and where the code stands. Anything new goes to one of the other homes
+first, because a bar everything can join is how the title ended up with no
+room (2026-12-10: 98 of the 312 px it needed at a 1256 px pane, and none at
+all in a Live chat with a PR):
+
+- **A tool** goes in the Tools list. Results lives there, and opens in the
+  panel like the rest.
+- **A setting or a suggestion** goes in the ⋯ menu: the PRs a chat mentions,
+  above Link PR, and the chat that started it.
+- **When it finished** is under its last message ("4m ago", the exact time
+  on hover), where you're reading anyway.
+
+Left to right: agent › title, the ⋯ menu right after it, the status while
+something is happening, the labeled **Terminal** and **Tools** toggles, then
+the code: Live, the device, the PR and the git chip. Live sits with the git
+chip because it says where a commit lands. A chat another chat started has
+the corner arrow before its title, a button that goes there.
+
+Rules: the header reads, the chip acts, the toggles only change what you
+look at. The labels are deliberate: the two panel glyphs are nearly
+identical, and a redundant word costs less than a wrong click.
+
+When it's tight, by width of the pane: the toggle shortcut badges go below
+1200px, the PR's review badge and "behind" note below 1120px, the agent's
+name below 1000px, the toggle labels below 860px, and Live's word (it keeps
+its icon), the breadcrumb mark and the corner arrow below 760px. Between
+those, the status folds to its dot, then the title shortens. The ⋯ menu
+and the git chip never give way, and nothing overlaps
+(`execution-header.browser.test.ts` checks every width).
 Terminal and Tools show their hotkeys in `kbd` badges beside the labels.
 The header, Close chat, tools list and tooltip shortcuts use the shared
 `Kbd` component, with the same compact monospace text and corner radius.
-The badges hide below 1200px of chat-view width, before the labels fold to
-icons below 1040px. Both controls keep accessible names and their tooltip
+Both controls keep accessible names and their tooltip
 shortcuts at every width. The toggles are `WorkbenchToggles`
 (`workbench/workbench-toggles.tsx`), shared with the agent view's header,
 which folds them at its own widths (docs/agents-view-spec.md §10).
 
-**Status is precise and scoped.** The header describes the selected chat:
-Working, Needs input, Finished 5m ago (never "Ready", since a finished
-turn is not finished work), plus "background task running" when child work
-outlives the turn (`describeChatStatus` in `execution-header-status.ts`).
+**Status is precise and scoped.** The header sits beside the execution's own
+title, so it speaks for the whole execution: setting up, setup failed, its
+device away or asleep (`describeChatStatus` in `execution-header-status.ts`).
+What one tab is doing (Working, Needs input, "Background task running" when
+child work outlives the turn, subagents) is `tabOnly`: where the tab strip
+shows, that tab carries it (`tab-activity.tsx`), the current tab included, and
+the header leaves it out. A phone has no strip, so its header keeps it under
+the title. Everything outside the execution sums its tabs up instead
+(`src/lib/sessions/chat-rollup.ts`). A chat at rest says nothing there. Where its status is asked for (the ⋯ menu's details, a
+chat beside its agent's) it reads "Finished 5m ago", never "Ready", since a
+finished turn is not finished work.
 The Run row describes the app process. Changes counts describe the whole
 worktree, from every chat, and say so.
 
@@ -117,7 +145,8 @@ chip re-reads status every minute while it's on screen. From that:
   or Merge. Only when GitHub itself requires the update (`mergeStateStatus:
   BEHIND`, a base that requires up-to-date branches) does it become the
   step: "12 behind main" with Pull. Before any commits of its own, a branch
-  behind the base offers Pull too.
+  behind the base offers Pull too, in gray: there's nothing of its own at
+  stake, so it's worth knowing, not a warning.
 - **New on the remote copy** (GitHub's "Update branch", a committed review
   suggestion, another clone) reads "1 new on origin" with Pull, which
   fetches the branch's remote copy and merges it
@@ -137,7 +166,7 @@ panel. On the phone it gets its own row under the header.
 right (`tools-box.tsx`): the branch, a **Run** row (status, a labeled
 Start / Stop / Restart, opens Run), a **Preview** row (opens the
 interface, or offers an explicit "Start & preview" when stopped), then
-Artifacts, Changes (N files, +/-), Files (⌘P), Terminal (⌃`), then Notes & tasks and
+Artifacts, Changes (N files, +/-), Files (⌘P), Terminal (⌃`) and Results, then Notes & tasks and
 Scratchpad. Status is text, rows navigate (chevron), labeled buttons run
 something. Its shell, rows and strip icons (`FloatingToolsBox`, `ToolsRow`,
 `ToolsMini`, `TOOLS_BOX_CLEARANCE`) are shared with the agent view's box
@@ -145,7 +174,7 @@ something. Its shell, rows and strip icons (`FloatingToolsBox`, `ToolsRow`,
 box folds to an icon strip when the chat column is narrow.
 
 **Panel (open).** The same tools as tabs: Run · Preview · Artifacts · Changes · Files,
-plus More ▾ holding Notes & tasks and Scratchpad (More takes the name of
+plus More ▾ holding Results, Notes & tasks and Scratchpad (More takes the name of
 whichever is open). Expand (⤢ or double-click a tab) gives the panel the
 width and folds the chat to a strip. Views stay mounted once visited, so
 switching keeps the preview loaded, the open file, and scroll positions.
@@ -192,8 +221,11 @@ open large.
   loaded pages (`listSessionReferences`, a keyset cursor so an edit while
   scrolling can't skip a row). Within a section, a title that is or starts
   with the search comes first.
-- **Scratchpad**: stored per chat, so its view names the chat. Both were
-  slide-overs before the panel.
+- **Scratchpad**: the workstream's, stored per execution
+  (`execution_scratchpads`) and shared by every chat tab like the rest of the
+  panel, so switching tabs keeps it
+  (docs/scratchpad.md, "A workstream's pad"). Both were slide-overs before
+  the panel.
 
 **Terminal.** A drawer across the whole bottom (under the chat and the
 panel), resizable and expandable. Mounted only while open. Hiding it never
@@ -920,8 +952,11 @@ What actually shipped diverged from the sketch below (kept for the
   (never the execution title), X closes, and tabs **drag to reorder**
   (`@dnd-kit` horizontal sortable + `MouseSensor` 5px activation so
   click/double-click still pass through). Per tab: primary dot +
-  semibold = unread, emerald pulse = agent actively working (executor
-  `running` state, enriched onto the history rows). The old header
+  semibold = unread, amber pulse = waiting on your answer (the live
+  pending set), emerald pulse = agent actively working (executor
+  `running` state, enriched onto the history rows), sky ring = a
+  background task. The current tab shows its own state too, since the
+  header above speaks only for the whole execution. The old header
   `ExecutionChatControls` (New chat button + history dropdown) was
   deleted — one surface, not two.
 - **Manual order** persists on `chat_sessions.tab_sort_key` — a

@@ -23,13 +23,13 @@ import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 | `questions/` | Structured questions, answer choices and free-form answers |
 | `permissions/` | Tool permission requests and their input preview |
 | `approvals/` | Account action approvals and account access requests |
-| `references/` | Task, note, scratchpad, team record and app-source reference chips (`docs/team-links.md`) |
+| `references/` | Pull request links in the transcript and task, note, scratchpad, team record and app-source reference chips (`docs/team-links.md`) |
 | `artifacts/` | Files, images, HTML previews, the preview provider (large or beside the chat) and file diffs |
 | `edits/` | Entity change chips, comparison dialogs, undo and history controls |
 | `handoffs/` | Saved handoff rendering, feedback, review and presentation helpers |
 | `activity/` | Transcript events, grouped activity and background task displays |
 | `messages/` | Agent response markup, copy controls, linked chat origins and sent receipts, voice indicators |
-| `model-menu/` | Searchable model rows, effort, variants and speed controls |
+| `model-picker/` | The model menu: favorites and recent models, every provider's catalog, effort, variants and speed (`docs/model-menu.md`) |
 | `queue/` | The message queue above the message box: messages written while a chat works, with Send now, Edit and Delete (`docs/message-queue.md`) |
 | `gallery/` | The catalog, gallery page and isolated preview fixtures |
 

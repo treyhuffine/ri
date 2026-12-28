@@ -151,6 +151,9 @@ class PreviewSupervisor extends EventEmitter {
     });
 
     if (!child.pid) {
+      // Failed spawns emit an asynchronous error even though there is no
+      // process to supervise. The caller receives the synchronous failure.
+      child.once('error', () => {});
       throw new SupervisorError('preview_spawn_failed', 'Failed to spawn preview process.');
     }
 

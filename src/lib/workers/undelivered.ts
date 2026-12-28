@@ -25,7 +25,7 @@ export function settleUndelivered(command: WorkerCommandRecord, after: AfterComm
   if (command.kind !== 'send' || !undelivered) return;
   const payload = (command.payload ?? {}) as { runId?: string | null; turnId?: string };
   const message = command.error ?? undelivered.message;
-  if (payload.runId) finishRunInTransaction(payload.runId, { ok: false, errorCode: undelivered.code, errorMessage: message }, after);
+  if (payload.runId) finishRunInTransaction(payload.runId, { ok: false, errorCode: undelivered.code, errorMessage: message, undelivered: command.state !== 'uncertain' }, after);
   if (payload.turnId) after.tasks.push(() => settleTurn(payload.turnId!, message));
   // Its message shows as not delivered, or uncertain, once this commits (P3.2).
   after.tasks.push(() => announceDelivery(command.id));

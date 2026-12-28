@@ -220,12 +220,15 @@ beforeAll(async () => {
       name: 'fixture-dashboard',
       setup(api) {
         api.onResolve({ filter: /^@\/contexts\/dashboard-context$/ }, () => ({ path: 'dashboard', namespace: 'fixture' }));
+        api.onResolve({ filter: /^@\/lib\/client\/rail-unread$/ }, () => ({ path: 'rail-unread', namespace: 'fixture' }));
         api.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'fixture' }));
         api.onLoad({ filter: /.*/, namespace: 'fixture' }, (args) => ({
           loader: 'tsx',
           resolveDir: process.cwd(),
           contents: args.path === 'dashboard'
             ? dashboard
+            : args.path === 'rail-unread'
+            ? "export const RAIL_UNREAD_SHOWN=new URLSearchParams(location.search).get('unread')==='shown';"
             : 'export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);export const useRouter=()=>({push(){},replace(){},back(){},prefetch(){}});',
         }));
       },
@@ -285,7 +288,7 @@ type View = { kind: 'execution'; id: string; executionId?: string } | { kind: 'a
 async function open(
   style: 'agentsOnly' | 'agents' | 'classic',
   theme: 'dark' | 'light' = 'dark',
-  { rail = 'wide', view, height = 760, touch = false }: { rail?: 'wide' | 'strip' | 'scroller'; view?: View; height?: number; touch?: boolean } = {},
+  { rail = 'wide', view, height = 760, touch = false, unread = false }: { rail?: 'wide' | 'strip' | 'scroller'; view?: View; height?: number; touch?: boolean; /** With the rail's own Unread list, hidden in the app for now. */ unread?: boolean } = {},
 ): Promise<{ page: Page; errors: string[] }> {
   sent = [];
   heldArchives = [];
@@ -298,7 +301,7 @@ async function open(
     localStorage.setItem('ri.client.railStyle', style);
     if (view) Object.assign(window, { initialView: view });
   }, { style, view });
-  await page.goto(`${base}/?theme=${theme}&rail=${rail}`);
+  await page.goto(`${base}/?theme=${theme}&rail=${rail}${unread ? '&unread=shown' : ''}`);
   if (rail !== 'strip') await page.getByRole('button', { name: 'Open Docs', exact: true }).waitFor();
   else await page.getByRole('button', { name: /^Agents/ }).waitFor();
   return { page, errors };
@@ -381,17 +384,12 @@ for (const theme of ['dark', 'light'] as const) {
       const pinnedTop = (await page.getByText('Pinned', { exact: true }).boundingBox())!.y;
       expect(switchTop).toBeLessThan(pinnedTop);
 
-      // No chat sits under an agent, and the chats waiting on you are one
-      // Unread row with their count under the pin, not a list.
+      // No chat sits under an agent, and no Unread list either, hidden for
+      // now (rail-unread.ts): the top bar's is the one place for what wants you.
       const chatRows = await page.locator('[role="button"][tabindex="0"]:not([aria-roledescription])').allInnerTexts();
       expect(chatRows).toHaveLength(1);
       expect(chatRows[0]).toContain('Tax estimate');
-      const unread = page.getByRole('button', { name: /^Unread/ });
-      expect((await unread.innerText()).replace(/\s+/g, ' ').trim()).toBe('Unread 2');
-      const unreadTop = (await unread.boundingBox())!.y;
-      const firstAgentTop = (await page.getByText('Ri', { exact: true }).first().boundingBox())!.y;
-      expect(pinnedTop).toBeLessThan(unreadTop);
-      expect(unreadTop).toBeLessThan(firstAgentTop);
+      expect(await page.getByRole('button', { name: /^Unread/ }).count()).toBe(0);
 
       // Each agent says what it said. Its chats' states stay off the rail,
       // though Website has one waiting and Finances two unread.
@@ -639,8 +637,16 @@ it('lists recent chats of any status in Recent, and folds the inactive ones', as
 });
 
 it('peeks the Unread chats from its row, and a chat there shows its latest messages beside it', async () => {
-  const { page, errors } = await open('agentsOnly');
+  const { page, errors } = await open('agentsOnly', 'dark', { unread: true });
   try {
+    // One row with their count, under the pin and above the agents.
+    const unreadRow = page.getByRole('button', { name: /^Unread/ });
+    expect((await unreadRow.innerText()).replace(/\s+/g, ' ').trim()).toBe('Unread 2');
+    const topOf = async (name: string) => (await page.getByText(name, { exact: true }).first().boundingBox())!.y;
+    const unreadTop = (await unreadRow.boundingBox())!.y;
+    expect(await topOf('Pinned')).toBeLessThan(unreadTop);
+    expect(unreadTop).toBeLessThan(await topOf('Ri'));
+
     // Resting on the row peeks the chats beside the rail.
     await page.getByRole('button', { name: /^Unread/ }).hover();
     const flyout = page.getByRole('dialog', { name: 'Unread' });
@@ -677,7 +683,7 @@ it('peeks the Unread chats from its row, and a chat there shows its latest messa
 });
 
 it('narrows Unread to one agent from the flyout, and lets go when that agent has nothing left', async () => {
-  const { page, errors } = await open('agentsOnly');
+  const { page, errors } = await open('agentsOnly', 'dark', { unread: true });
   try {
     // Waiting: Finances' two, Ri's one, and an inactive one of Website's.
     const setWaiting = (ids: string[]) => page.evaluate((ids) => {
@@ -789,7 +795,7 @@ it('narrows Unread to one agent from the flyout, and lets go when that agent has
 });
 
 it("narrows Unread from the collapsed rail's Agents flyout, and stays narrowed when that closes", async () => {
-  const { page, errors } = await open('agentsOnly', 'dark', { rail: 'strip' });
+  const { page, errors } = await open('agentsOnly', 'dark', { rail: 'strip', unread: true });
   try {
     await page.evaluate(() => {
       const client = (window as unknown as { queryClient: import('@tanstack/react-query').QueryClient }).queryClient;
@@ -826,7 +832,7 @@ it("narrows Unread from the collapsed rail's Agents flyout, and stays narrowed w
 });
 
 it('shows status lines under chat titles in Unread and Recent, and reading an ask takes it off Unread', async () => {
-  const { page, errors } = await open('agentsOnly');
+  const { page, errors } = await open('agentsOnly', 'dark', { unread: true });
   try {
     // In Unread, the ask has its line, and the size of your part ends the
     // metadata line, naming you so it can't pass for how long ago.
@@ -955,11 +961,27 @@ it('opens no tooltip on an agent, only on its hover actions', async () => {
   }
 });
 
+it('can show the Needs you list again at the top of agents first', async () => {
+  const { page, errors } = await open('agents', 'dark', { unread: true });
+  try {
+    expect(await page.getByText('Needs you', { exact: true }).count()).toBe(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+it('hides the rail\u2019s own Unread list in the app for now', async () => {
+  const { RAIL_UNREAD_SHOWN } = await import('@/lib/client/rail-unread');
+  expect(RAIL_UNREAD_SHOWN).toBe(false);
+});
+
 it('leaves agents first as it was', async () => {
   const { page, errors } = await open('agents');
   try {
     expect(await page.getByRole('tablist', { name: 'Rail list' }).count()).toBe(1);
-    expect(await page.getByText('Needs you', { exact: true }).count()).toBe(1);
+    // Needs you is hidden here too, for now (rail-unread.ts).
+    expect(await page.getByText('Needs you', { exact: true }).count()).toBe(0);
     // Each row shows only its own state: the agent's line is its own.
     const lines = await agentLines(page);
     expect(lines.find((l) => l.name === 'Website')?.line).toBe('Deployed the preview build.');

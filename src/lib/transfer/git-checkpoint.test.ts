@@ -56,6 +56,26 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
 describe('saving a checkpoint', () => {
+  it("never commits or pushes the base branch, the repository's default, or main when neither is known", async () => {
+    write(laptop, 'README.md', '# not ready\n');
+    const main = git(laptop, 'rev-parse', 'HEAD');
+    const save = (baseBranch: string | null) => saveCheckpoint({ worktree: laptop, message: 'x', includeUntracked: [], baseBranch });
+    for (const base of ['main', 'origin/main', 'develop', null]) await expect(save(base), String(base)).rejects.toMatchObject({ code: 'on_base_branch' });
+    // The remote is asked, whether the clone has no record of its default or an old one.
+    git(laptop, 'remote', 'set-head', 'origin', '--delete');
+    await expect(save('develop')).rejects.toMatchObject({ code: 'on_base_branch' });
+    git(laptop, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/before');
+    await expect(save('develop')).rejects.toMatchObject({ code: 'on_base_branch' });
+    // A remote that can't say falls back to that record, and then to main.
+    git(remote, 'symbolic-ref', 'HEAD', 'refs/heads/nothing-yet');
+    git(laptop, 'remote', 'set-head', 'origin', 'main');
+    await expect(save('develop')).rejects.toMatchObject({ code: 'on_base_branch' });
+    git(laptop, 'remote', 'set-head', 'origin', '--delete');
+    await expect(save(null)).rejects.toMatchObject({ code: 'on_base_branch' });
+    expect(git(laptop, 'rev-parse', 'HEAD')).toBe(main);
+    expect(git(remote, 'rev-parse', 'main')).toBe(main);
+  });
+
   it('commits tracked changes and the chosen untracked files, pushes without force, and leaves secrets', async () => {
     write(worktree, 'README.md', '# demo, edited\n');
     write(worktree, 'src/login.ts', 'export {};\n');

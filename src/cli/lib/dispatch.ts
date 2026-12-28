@@ -23,6 +23,7 @@ import { getInstallationRole } from '@/lib/config/role';
 import { readConnection } from '@/lib/connection/config';
 import { homeFetch, HomeRequestError } from '@/lib/connection/home-client';
 import { fetchHomeApi } from '@/lib/coordinator/legacy-names';
+import { dispatchBrowserAtHome } from './browser-dispatch';
 
 export async function dispatchAction(name: string, input: unknown): Promise<DispatchEnvelope> {
   const sessionHome = process.env.RI_HOME_TOOLS_URL;
@@ -39,6 +40,8 @@ export async function dispatchAction(name: string, input: unknown): Promise<Disp
     } catch (error) { return { ok: false, action: name, error: { code: 'unreachable', message: error instanceof Error ? error.message : 'The team server is unavailable.' } }; }
   }
   if (getInstallationRole() === 'connected') return runActionAtHome(name, input);
+  const browser = await dispatchBrowserAtHome(name, input, sessionCredential);
+  if (browser) return browser;
   // From a harness session's shell, its signed credential names the chat that
   // is calling. A human at a terminal has none, and runs with no actor.
   const actor = actorFromSessionCredential(process.env[SESSION_CREDENTIAL_ENV], { allowMissing: ['report_result', 'report_result_review'].includes(name) });

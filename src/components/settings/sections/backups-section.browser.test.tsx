@@ -1,7 +1,7 @@
 /**
  * Settings, Backups in a real browser: the status line, the places backups
  * go with each one's result, adding folders and cloud storage, removing a
- * place, backing up now, the recovery key, a check and showing a backup in
+ * place, backing up now, a check and showing a backup in
  * the file manager. The real section runs against an in-page fake of the
  * backups router.
  */
@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 const shots = process.env.RI_ARTIFACT_SCREENSHOTS ?? path.join(os.tmpdir(), 'ri-backups-section');
 
@@ -32,7 +33,7 @@ beforeAll(async () => {
       const HOME='/Users/me/ri-backups', ICLOUD='/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Ri Backups';
       // Days from today, so "yesterday" and "tomorrow" read the same whenever this runs.
       const day=(d,h,m)=>{const t=new Date();t.setDate(t.getDate()+d);t.setHours(h,m,0,0);return t.toISOString();};
-      const backup=(dir,name,created,bytes,check=null)=>({name,dir:dir+'/'+name,homeId:'h',root:'/Users/me/ri',createdAt:created,totalBytes:bytes,keyId:'k',check});
+      const backup=(dir,name,created,bytes,check=null)=>({name,dir:dir+'/'+name,homeId:'h',root:'/Users/me/ri',createdAt:created,totalBytes:bytes,check});
       const place=(id,kind,label,location,patch={})=>({id,kind,label,location,isThisComputer:id==='this-computer',offComputer:id!=='this-computer',keep:7,ownKeep:false,lastAttempt:null,lastSuccess:null,backups:[],...patch});
       const has=q.get('backups')==='1', partial=q.get('partial')==='1';
       const ok=(id,label)=>({id,label,ok:true});
@@ -50,7 +51,7 @@ beforeAll(async () => {
       ]:[place('this-computer','folder','This computer',HOME)];
       if(q.get('cloud')==='1')places.push(place('c9','cloud','Backblaze','b2:my-ri-backups',{...saved(),backups:[backup('b2:my-ri-backups','ri-20261207-033000',day(-1,3,30),5.2*1024**3)]}));
       const rclone=q.get('rclone')==='none'?{installed:false,remotes:[]}:q.get('rclone')==='empty'?{installed:true,remotes:[]}:{installed:true,remotes:['b2:','mini:']};
-      export const state=window.backupServer??={calls:[],key:'ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567-ABCD-EFGH-IJKL-MNOP-QRST',
+      export const state=window.backupServer??={calls:[],
         places:q.get('problem')==='1'
           ?{suggestions:[{kind:'this-computer',label:'This computer',path:HOME,offComputer:false}],rclone,problem:"Ri couldn't look for drives and cloud folders here. It didn't answer within 20 seconds. If a drive isn't answering, disconnect it and try again."}
           :{suggestions:[{kind:'this-computer',label:'This computer',path:HOME,offComputer:false},{kind:'icloud',label:'iCloud Drive',path:ICLOUD,offComputer:true},{kind:'drive',label:'Backup Drive',path:'/Volumes/Backup Drive/Ri Backups',offComputer:true}],rclone},
@@ -67,8 +68,7 @@ beforeAll(async () => {
         const refuse=message=>{throw new Error(message);};
         export const trpc={backups:{
           overview:{queryKey:()=>[['backups','overview'],{type:'query'}],queryOptions:options('overview',async()=>view())},
-          places:{queryOptions:options('places',async()=>structuredClone(state.places))},
-          recoveryKey:{queryOptions:options('recoveryKey',async()=>{state.calls.push(['recoveryKey']);return {key:state.key};})}}};
+          places:{queryOptions:options('places',async()=>structuredClone(state.places))}}};
         export const trpcClient={backups:{
           addFolder:{mutate:async({folder,label})=>{state.calls.push(['addFolder',folder]);await later();
             if(folder&&!folder.startsWith('/'))refuse('Give the full path to a folder.');
@@ -91,7 +91,7 @@ beforeAll(async () => {
               const run={startedAt:started,finishedAt:new Date().toISOString(),ok:true,by:'person',bytes:5.3*1024**3,seconds:2,name:'ri-20261208-100000',places:placesRun};
               Object.assign(state.overview,{running:null,lastAttempt:run,lastSuccess:run});
               for(const p of state.overview.places){p.lastAttempt={at:run.finishedAt,ok:true};p.lastSuccess={at:run.finishedAt,name:run.name};
-                p.backups.unshift({name:run.name,dir:p.location+'/'+run.name,homeId:'h',root:'/Users/me/ri',createdAt:started,totalBytes:5.3*1024**3,keyId:'k',check:null});}},600);
+                p.backups.unshift({name:run.name,dir:p.location+'/'+run.name,homeId:'h',root:'/Users/me/ri',createdAt:started,totalBytes:5.3*1024**3,check:null});}},600);
             return {started:true};}},
           check:{mutate:async({placeId,name})=>{state.calls.push(['check',placeId,name]);state.overview.running={pid:1,startedAt:new Date().toISOString(),kind:'check',by:'person',target:placeId+'/'+name};
             setTimeout(()=>{state.overview.running=null;const b=state.overview.places.find(p=>p.id===placeId).backups.find(b=>b.name===name);b.check={at:new Date().toISOString(),ok:true,problems:[]};},600);return {started:true};}},
@@ -108,7 +108,7 @@ afterAll(async () => { await fixture?.close(); });
 
 async function open(params: Record<string, string> = {}, width = 680, theme = 'light'): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width, height: 900 } });
-  page.setDefaultTimeout(3000);
+  testTimeouts(page, 3000);
   page.on('pageerror', error => { throw error; });
   // Headless Chromium has no clipboard to grant, so keep what's copied.
   await page.addInitScript(() => {
@@ -311,18 +311,11 @@ it('lists cloud backups without Check, since checking reads a backup back in ful
   } finally { await page.close(); }
 });
 
-it('keeps the recovery key hidden until asked, and copies it', async () => {
+it('says a backup holds sign-ins, and asks for no key', async () => {
   const page = await open();
   try {
-    expect((await server(page)).calls).toEqual([]);
-    expect(await page.getByText('ABCD-EFGH').count()).toBe(0);
-    await page.getByRole('button', { name: 'Show' }).click();
-    await page.getByText('ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567-ABCD-EFGH-IJKL-MNOP-QRST').waitFor();
-    await page.getByRole('button', { name: 'Copy' }).click();
-    await page.getByText('Recovery key copied').waitFor();
-    expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe('ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567-ABCD-EFGH-IJKL-MNOP-QRST');
-    await page.getByRole('button', { name: 'Hide' }).click();
-    expect(await page.getByText('ABCD-EFGH').count()).toBe(0);
+    await page.getByText('A backup is a full copy, with your sign-ins, so choose places only you can open.', { exact: false }).waitFor();
+    expect(await page.getByText('Recovery key').count()).toBe(0);
   } finally { await page.close(); }
 });
 

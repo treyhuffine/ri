@@ -9,6 +9,7 @@ import { ChoiceRow } from '@/components/system/choice-row';
 
 import { Button } from '@/components/system/button';
 import { parseSourceMarkers } from '@/lib/chat-sources/reference';
+import { MessagePullLinks } from '@/components/chat-ui/references/message-pull-links';
 import { SourceText, SourceMetadataProvider, type SourceChipTone } from '@/components/chat-ui/references/source-chip';
 import { ConnectedView } from '@/components/mcp-apps/view';
 import { MCP_TOOL_RESULT_EVENTS } from '@/lib/mcp-apps/metadata';
@@ -34,7 +35,8 @@ import { EntityEditChip, parseEntityEditTool } from '@/components/chat-ui/edits/
 import type { Attachment } from '@/db/types';
 import { useClaudeAuthStatus, useClaudeLogin } from '@/hooks/use-claude-login';
 import type { ClientEventStatus } from '@/hooks/use-execution';
-import { useCancelDelivery, useDeliveries, useRetrySend, useScratchpad, useSendMessage, useSessionEntities, useSessionEvents } from '@/hooks/use-execution';
+import { trpc } from '@/lib/trpc/client';
+import { useCancelDelivery, useDeliveries, useRetrySend, useSendMessage, useSessionEntities, useSessionEvents } from '@/hooks/use-execution';
 import { useHarnessConnection, useRecheckHarnessConnection } from '@/hooks/use-harness-connection';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 import { displaySkillReferences } from '@/lib/agent-skills/parse-invocation';
@@ -53,7 +55,7 @@ import { describeToolCall, describeToolResult, fileTargetPath, isSubagentTool, t
 import { decodeBackgroundTaskEvent, isSubagentTaskType } from '@/lib/executor/background-task-event';
 import { DEFAULT_HARNESS, harnessDefinition, isKnownHarnessId, type HarnessId } from '@/lib/harness/registry';
 import { cn } from '@/lib/utils';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, skipToken, useQuery } from '@tanstack/react-query';
 import {
 	AlertTriangle,
 	ArrowRightLeft,
@@ -67,6 +69,7 @@ import {
 	FileText,
 	Globe,
 	HelpCircle,
+	Hourglass,
 	ListTodo,
 	Loader2,
 	LogIn,
@@ -91,7 +94,11 @@ import { backgroundTaskOutcomePresentation } from './background-task-presentatio
 import { useBackgroundTaskForCall } from './background-task-context';
 import { ranInBackground } from '@/lib/executions/main-feed';
 import { isSubagentEvent } from '@/lib/executions/subagent';
+import { BrowserHandedBack, BrowserRequestCard } from '@/components/chat-ui/approvals/browser-request-card';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
+import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT } from '@/lib/browser/request-events';
+import { GoalNote } from '@/components/chat-ui/goal/goal-note';
+import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
 import { DiffLines, FileChip } from '@/components/chat-ui/artifacts/file-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
@@ -108,6 +115,8 @@ interface ExecutionEventProps {
   sessionId?: string;
   /** True when this is the literal last event in the transcript. */
   isLast?: boolean;
+  /** The agent's latest reply in a chat that isn't working: it says when it came. */
+  isLatestReply?: boolean;
   /**
    * True when this event represents an unresolved condition that the
    * user still needs to act on. Computed by the transcript (e.g., an
@@ -178,12 +187,19 @@ function CheckInOrigin({ sessionId, at }: { sessionId: string; at: string }) {
  *   - tool_call / tool_result — collapsible cards, paired visually.
  *   - system / result / background_task / recap / rate_limit / error / unknown — bespoke.
  */
-export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoff }: ExecutionEventProps) {
+/**
+ * Tools that only read or search, under names tool-display doesn't classify
+ * (OpenCode's lowercase built-ins, Codex's web search). A PR link in what they
+ * return is something they found, not a PR the call made.
+ */
+const MENTION_ONLY_TOOLS: ReadonlySet<string> = new Set(['read', 'grep', 'glob', 'list', 'webfetch', 'websearch', 'codesearch', 'web_search', 'webSearch']);
+
+export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestReply, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoff }: ExecutionEventProps) {
   hot(`render ExecutionEvent[${event.source}]`);
   const [expanded, setExpanded] = useState(false);
   const capabilities = useChatCapabilities();
   const backgroundTask = useBackgroundTaskForCall(event.source === 'tool_call' ? event.externalToolCallId : null);
-  const coordinationMessage = (event.raw as {agentCoordination?: {checkIn?: {at?: string}; deliveryId?: string; content?: string; senderKind?: string; sourceSessionId?: string; sourceEventId?: string; kind?: string; directions?: string; originalRequest?: string; relatedRequestId?: string; lateFollowup?: boolean}} | null)?.agentCoordination;
+  const coordinationMessage = (event.raw as {agentCoordination?: {checkIn?: {at?: string}; pullWatch?: {note?: boolean}; deliveryId?: string; content?: string; senderKind?: string; sourceSessionId?: string; sourceEventId?: string; kind?: string; directions?: string; originalRequest?: string; relatedRequestId?: string; lateFollowup?: boolean}} | null)?.agentCoordination;
   // A system-authored outcome retains its saved role and error source, with
   // the same provenance and full-message presentation as other received sends.
   const presentationSource = event.source === 'error' && coordinationMessage ? 'user' : event.source;
@@ -203,7 +219,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       // A check-in's note is for the main agent. What the person reads is its
       // reply, and this says why it spoke and opens what prompted it.
       if (metadata?.checkIn && sourceId) return <CheckInOrigin sessionId={sourceId} at={metadata.checkIn.at ?? event.createdAt} />;
-      const origin = metadata ? { body: metadata.content ?? event.content ?? '', originalRequest: metadata.originalRequest ?? null, label: metadata.senderKind === 'human' ? 'Shared by you' : metadata.senderKind === 'system' ? 'Ri coordination update' : metadata.kind === 'request' ? 'Request from' : metadata.kind === 'answer' ? 'Answer from' : 'Message from' }
+      const origin = metadata ? { body: metadata.content ?? event.content ?? '', originalRequest: metadata.originalRequest ?? null, label: metadata.senderKind === 'human' ? 'Shared by you' : metadata.pullWatch ? 'Pull request watch' : metadata.senderKind === 'system' ? 'Ri coordination update' : metadata.kind === 'request' ? 'Request from' : metadata.kind === 'answer' ? 'Answer from' : 'Message from' }
         : event.senderSessionId ? agentMessagePresentation(event.content ?? '', event.senderSessionId) : null;
       // A schedule's message reads as the message, with the schedule named under it.
       const content = displaySkillReferences(origin?.body ?? (event.fromSchedule ? withoutScheduleHeader(event.content ?? '') : event.content ?? ''));
@@ -228,10 +244,10 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
             >
               {origin ? (
                 <CoordinationText text={content}>
-                  {hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} tone="surface" /> : undefined}
+                  {hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} eventId={event.id} tone="surface" /> : undefined}
                 </CoordinationText>
               ) : (
-                hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} tone="bubble" /> : content
+                hasMarkers ? <RenderMessageSegments segments={segments} attachments={event.attachments ?? []} sessionId={sessionId} eventId={event.id} tone="bubble" /> : <MessagePullLinks text={content} />
               )}
             </MessageContent>
           </Message>
@@ -239,9 +255,15 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
             <summary className="w-fit cursor-pointer rounded py-1 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Original request</summary>
             <p className="mt-1 whitespace-pre-wrap break-words text-[12px] leading-5">{origin.originalRequest}</p>
           </details>}
-          {metadata?.deliveryId && sessionId && <IncomingDeliveryStatus sessionId={sessionId} deliveryId={metadata.deliveryId} />}
+          {metadata?.deliveryId && !metadata.pullWatch?.note && sessionId && <IncomingDeliveryStatus sessionId={sessionId} deliveryId={metadata.deliveryId} />}
           {voiceSent && <VoiceSentBadge />}
           {event.sentLaterAt && <SentLaterLine sendAt={event.sentLaterAt} sentAt={event.createdAt} afterLimit={event.sentAfterLimit === true} />}
+          {event.sentAfterRestart && (
+            <div className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
+              <RefreshCw size={10} aria-hidden />
+              <span>Ri restarted and sent this to carry on</span>
+            </div>
+          )}
           {event.fromSchedule && !origin && (
             <div className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
               <Repeat size={10} aria-hidden />
@@ -317,6 +339,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
               align="left"
               alwaysVisible
               timestamp={event.createdAt}
+              age={isLatestReply ? event.createdAt : null}
             />
           )}
         </div>
@@ -377,9 +400,12 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       const leftRunningOutcome = leftRunning && !leftRunning.isActive
         ? backgroundTaskOutcomePresentation(leftRunning.status)
         : null;
-      const pr =
-        extractPullRequestUrl(paired?.content) ??
-        extractPullRequestUrl(typeof event.toolInput === 'string' ? event.toolInput : null);
+      // A PR this call made or touched: a command's output (`gh pr create`) or
+      // a GitHub tool's result. Reading, searching and fetching only mention
+      // PRs, and a web search that listed one showed it as this call's PR.
+      const pr = d.kind === 'read' || d.kind === 'search' || d.kind === 'web' || MENTION_ONLY_TOOLS.has(event.toolName ?? '') ? null
+        : extractPullRequestUrl(paired?.content) ??
+          extractPullRequestUrl(typeof event.toolInput === 'string' ? event.toolInput : null);
       // A call that spawns nested work owns that work's whole transcript.
       // Those events arrive on this session's stream tagged with this call's
       // id; showing them here is what keeps them out of the parent
@@ -401,34 +427,38 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       const nestedIsSubagent = isSubagentTool(event.toolName);
       return (
         <div className="group/row w-full text-[11px]">
+          {/* What an agent calls its work can be any length, so on a narrow
+              screen the detail or file name goes first, then the label is
+              cut. What trails (a PR, a result) always shows. */}
           <div className="flex items-center gap-1.5 min-w-0">
             <Button
               onClick={() => setExpanded((v) => !v)}
               variant="ghost"
               size="xs"
-              className="flex flex-shrink-0 items-center gap-1.5"
+              className="flex min-w-0 shrink items-center gap-1.5"
             >
               <RowDisclosure expanded={expanded}>
                 <ToolGlyphIcon glyph={d.glyph} />
               </RowDisclosure>
-              <span className={cn(d.mono ? 'font-mono text-foreground/90' : 'font-medium text-foreground/90')}>
+              <span className={cn('truncate leading-normal', d.mono ? 'font-mono text-foreground/90' : 'font-medium text-foreground/90')}>
                 {d.verb}
               </span>
             </Button>
             {entityEdit ? (
               <EntityEditChip entityType={entityEdit.entityType} entityId={entityEdit.entityId} />
             ) : filePath ? (
-              <FileChip path={filePath} diff={editDiff} sessionId={event.sessionId} />
+              <FileChip path={filePath} diff={editDiff} sessionId={event.sessionId} className="gives-way" />
             ) : (
               <>
                 {d.target && (
-                  <StatusBadge code className="flex-shrink-0 truncate max-w-[40%]">
-                    {d.target}
+                  <StatusBadge code className="max-w-[40%]">
+                    <span className="truncate">{d.target}</span>
                   </StatusBadge>
                 )}
                 {d.detail && d.detail !== d.target && (
-                  <InlineAction code  onClick={() => setExpanded((v) => !v)} className="flex-1 truncate text-left">
-                    {d.detail}
+                  <InlineAction code  onClick={() => setExpanded((v) => !v)} className="@container flex-1 text-left">
+                    {/* Too narrow to read, it would be a stray letter. */}
+                    <span className="block truncate @max-[3rem]:hidden">{d.detail}</span>
                   </InlineAction>
                 )}
               </>
@@ -621,6 +651,9 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       if (MCP_TOOL_RESULT_EVENTS.has(event.content ?? '')) return <ConnectedView captureId={event.id} chatId={event.sessionId} />;
       if (event.content === MCP_FORM_EVENT) return <ConnectedForm formId={event.id} />;
       if (event.content === MCP_FORM_RESPONSE_EVENT) return <ConnectedFormOutcome raw={event.raw} />;
+      if (event.content === BROWSER_REQUEST_EVENT) return <BrowserRequestCard event={event} sessionId={sessionId} />;
+      if (event.content === BROWSER_HANDED_BACK_EVENT) return <BrowserHandedBack raw={event.raw} />;
+      if (event.content === GOAL_NOTE_EVENT) return <GoalNote raw={event.raw} />;
       return (
         <div className="flex items-center gap-2 my-1 text-[10px] text-muted-foreground/70">
           <div className="flex-1 h-px bg-border/60" />
@@ -714,8 +747,8 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
         <Callout padding="sm" density="compact" tone={"info"} >
           <div className="flex items-center gap-1.5 text-[11px]">
             <ShieldCheck size={11} className="text-blue-500" />
-            <span className="text-foreground/90">Permission requested</span>
-            <span className="text-muted-foreground/60 font-mono">{tool}</span>
+            <span className="shrink-0 text-foreground/90">Permission requested</span>
+            <span className="max-w-[40%] shrink-0 truncate text-muted-foreground/60 font-mono">{tool}</span>
             {summary && <span className="text-muted-foreground/70 truncate">{summary}</span>}
           </div>
           {event.content && (
@@ -732,7 +765,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       return (
         <StatusBadge tone={allowed ? 'success' : 'danger'}>
           {allowed ? <ShieldCheck /> : <ShieldAlert />}
-          <span>{allowed ? 'Allowed' : 'Denied'}</span>
+          <span className="shrink-0">{allowed ? 'Allowed' : 'Denied'}</span>
           {event.content && event.content !== (allowed ? 'allowed' : 'denied') && (
             <span className="font-normal opacity-80">: {event.content}</span>
           )}
@@ -766,15 +799,15 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, voiceSent
       return (
         <ChoiceRow density="compact"  aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="group/row w-full text-left"
+          className="group/row w-full flex-col items-stretch text-left"
         >
-          <div className="flex items-center gap-1.5 text-[11px]">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
             <RowDisclosure expanded={expanded}>
               <HelpCircle size={11} className="text-foreground/80" />
             </RowDisclosure>
-            <span className="text-foreground/90">Your answer</span>
+            <span className="shrink-0 text-foreground/90">Your answer</span>
             {!expanded && text && (
-              <span className="text-muted-foreground/70 truncate">: {truncate(text, 80)}</span>
+              <span className="text-muted-foreground/70 truncate">{truncate(text, 80)}</span>
             )}
           </div>
           {expanded && text && (
@@ -878,7 +911,8 @@ function ClaudeAuthRequiredBanner({
   sessionId?: string;
 }) {
   const login = useClaudeLogin();
-  const { data: authStatus } = useClaudeAuthStatus();
+  const { data: authStatus, isLoading } = useClaudeAuthStatus(true);
+  const recheck = useRecheckHarnessConnection();
   const isLoggedIn = authStatus?.loggedIn === true;
 
   const reason = meta.reason ?? null;
@@ -899,11 +933,18 @@ function ClaudeAuthRequiredBanner({
     ? (login.error.message || 'Login failed. Try again.')
     : null;
 
-  // Two distinct visual states for the actionable banner:
-  // - Logged in: auth's been restored (either via our button or
-  //   out-of-band). The only remaining action is to retry the message
-  //   that originally failed. Calm, green-tinted.
-  // - Logged out: the original failure state. Loud, amber.
+  // An inconclusive check is separate from a confirmed need to log in.
+  if (authStatus?.loggedIn === undefined) {
+    const checking = isLoading || recheck.isPending;
+    return (
+      <Callout padding="md" density="row" tone="neutral">
+        <div className="flex items-center justify-between gap-2">
+          <span>{checking ? 'Checking Claude sign-in…' : 'Ri could not confirm the Claude sign-in.'}</span>
+          <Button size="xs" variant="secondary" disabled={checking} onClick={() => recheck.mutate('claude')}>Check again</Button>
+        </div>
+      </Callout>
+    );
+  }
   if (isLoggedIn && !!sessionId) {
     return <AuthRestoredBanner sessionId={sessionId} />;
   }
@@ -964,7 +1005,7 @@ function CliSignInBanner({
 }) {
   // A disabled query still returns whatever its key has cached, so the
   // placeholder id is only read when `harness` is real.
-  const { connection, isLoading } = useHarnessConnection(harness ?? DEFAULT_HARNESS, harness !== null);
+  const { connection, isLoading } = useHarnessConnection(harness ?? DEFAULT_HARNESS, harness !== null, true);
   const recheck = useRecheckHarnessConnection();
   const command = loginCommand ?? (harness ? harnessDefinition(harness).loginCommand : null);
   // A cached success may predate this failure. Only a fresh, explicit check
@@ -1055,6 +1096,8 @@ function ResendLastMessageButton({ sessionId }: { sessionId: string }) {
     mutationFn: () =>
       sessionsApi.sendMessage(sessionId, lastUser?.content ?? '', {
         attachments: lastUser?.attachments ?? undefined,
+        // Shares what the original shared for @scratchpad, never the pad now.
+        resendOf: lastUser?.id,
       }),
   });
 
@@ -1244,11 +1287,12 @@ const TOOL_GLYPH_ICONS: Record<ToolGlyph, typeof Wrench> = {
   bash: Terminal,
   search: Search,
   web: Globe,
-  task: Boxes,
+  task: Bot,
   plan: ClipboardList,
   todo: ListTodo,
   question: HelpCircle,
   terminal: SquareTerminal,
+  wait: Hourglass,
   tool: Wrench,
 };
 
@@ -1431,22 +1475,35 @@ function extractQuestions(input: unknown): MinimalQuestion[] {
  * task/note/scratchpad markers for `MessageEntityChip`. Pictures and PDFs
  * show as a row of thumbnails below the words (`layoutMessageFiles`).
  * Tasks/notes look up against `useSessionEntities`; the scratchpad text
- * comes from `useScratchpad`.
+ * comes from `useScratchpad`, the pad of the chat's workstream.
  */
 function RenderMessageSegments({
   segments,
   attachments,
   sessionId,
+  eventId,
   tone,
 }: {
   segments: EntitySegment[];
   attachments: Attachment[];
   sessionId?: string;
+  /** The message these segments belong to, whose `@scratchpad` copy a chip shows. */
+  eventId?: string;
   tone: SourceChipTone;
 }) {
   hot('render RenderMessageSegments');
   const entitiesQuery = useSessionEntities(sessionId ?? null);
-  const scratchpadQuery = useScratchpad(sessionId ?? null);
+  // A scratchpad chip shows what this message shared, kept when it was sent,
+  // never the pad as it is now (docs/scratchpad.md). The copy never changes.
+  const mentionsPad = segments.some((s) => s.kind === 'marker' && s.marker.kind === 'scratchpad');
+  const sharedPad = useQuery({
+    ...trpc.sessions.sharedScratchpadGet.queryOptions(
+      mentionsPad && sessionId && eventId ? { params: { id: sessionId }, query: { messageId: eventId } } : skipToken,
+    ),
+    // A copy never changes once kept. "Not shared" is asked again whenever
+    // the transcript shows it, since the message may only just have been saved.
+    staleTime: (query) => (query.state.data?.body == null ? 0 : Infinity),
+  });
   // Agent chips draw from the rail's own list, already in the cache.
   const agentsQuery = useWorkspaces({ status: 'active' });
   const attachmentMap = new Map(attachments.map((a) => [a.fileName, a]));
@@ -1456,7 +1513,7 @@ function RenderMessageSegments({
     tasksById: new Map((entitiesQuery.data?.tasks ?? []).map((t) => [t.id, t])),
     notesById: new Map((entitiesQuery.data?.notes ?? []).map((n) => [n.id, n])),
     agentsById: new Map((agentsQuery.data ?? []).map((w) => [w.id, w])),
-    scratchpad: scratchpadQuery.data?.scratchPad ?? null,
+    scratchpad: sharedPad.data === undefined ? undefined : sharedPad.data.body,
     loaded: entitiesQuery.isSuccess,
   };
 

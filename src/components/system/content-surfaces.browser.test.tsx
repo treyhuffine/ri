@@ -42,7 +42,7 @@ beforeAll(async () => {
     build.onResolve({ filter: /hooks\/use-execution$/ }, args => args.importer.endsWith('question-card.tsx') ? ({ path: 'question', namespace: 'question-data' }) : undefined);
     build.onLoad({ filter: /.*/, namespace: 'question-data' }, () => ({ loader: 'ts', contents: 'export const useResolvePendingInput=()=>({isPending:false,mutateAsync:async input=>{window.questionAnswer=input;}});' }));
     build.onResolve({ filter: /hooks\/use-(areas|tasks|slash-commands)$/ }, args => ({ path: args.path, namespace: 'content-data' }));
-    build.onLoad({ filter: /.*/, namespace: 'content-data' }, args => ({ loader: 'ts', contents: args.path.endsWith('use-areas') ? 'export const useAreas=()=>({data:[{id:"work",name:"Work"}]});' : args.path.endsWith('use-tasks') ? 'export const useTasks=()=>({data:[]});export const useDeadlines=()=>({data:[]});' : 'export const useSlashCommands=()=>({data:{commands:[]}});' }));
+    build.onLoad({ filter: /.*/, namespace: 'content-data' }, args => ({ loader: 'ts', contents: args.path.endsWith('use-areas') ? 'export const useAreas=()=>({data:[{id:"work",name:"Work"}]});' : args.path.endsWith('use-tasks') ? 'export const useTasks=()=>({data:[]});export const useDeadlines=()=>({data:[]});export const useUpdateDeadlineTask=()=>async()=>{};' : 'export const useSlashCommands=()=>({data:{commands:[]}});' }));
   } }], { css: true });
 }, 120_000);
 afterAll(async () => { await fixture?.close(); });

@@ -25,6 +25,7 @@ import { readSnapshot } from '../src/lib/service/snapshot';
 import type { UpdateRecord } from '../src/lib/service/update';
 import type { ReleasePreferences } from '../src/lib/service/update-settings';
 import { noteTitleField } from './renderer-locators';
+import { waitForAcceptance, waitForHttpsReady } from './acceptance-readiness';
 
 const source = path.resolve(process.argv[2] ?? `release/ri-runtime-0.1.0-${process.platform}-${process.arch}`);
 const guiPackage = process.env.RI_UPDATE_SMOKE_GUI;
@@ -43,31 +44,36 @@ let archive: string;
 let gui: ElectronApplication | undefined;
 const guiNavigation: Record<string, unknown> = {};
 let result: Record<string, unknown> | undefined;
-async function waitFor<T>(read: () => Promise<T>, ready: (value: T) => boolean, label: string, timeout = 240_000): Promise<T> {
-  const deadline = Date.now() + timeout;
-  let last: T | undefined;
-  while (Date.now() < deadline) {
-    try { const value = last = await read(); if (ready(value)) return value; }
-    catch (error) { if (!['ENOENT', 'ECONNREFUSED'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error; }
-    await new Promise(resolve => setTimeout(resolve, 300));
-  }
-  const phase = last && typeof last === 'object' && 'phase' in last ? ` (still ${String(last.phase)})` : '';
-  throw new Error(`Timed out after ${Math.round(timeout / 1000)} s: ${label}${phase}. See ${temporary}`);
+const UPDATE_PREPARATION_MS = 25 * 60_000;
+function waitFor<T>(read: () => Promise<T>, ready: (value: T) => boolean, label: string, timeout = 240_000): Promise<T> {
+  return waitForAcceptance(read, ready, label, { timeoutMs: timeout, diagnostics: temporary });
 }
 /** The service refuses to stop while an update action runs, such as preparing a
  * download after a wait for it timed out. Let that finish so cleanup stops it. */
 async function stopFixtureService() {
-  const deadline = Date.now() + 600_000;
+  const deadline = Date.now() + UPDATE_PREPARATION_MS;
   for (;;) {
     try { await stopService(); return; }
     catch (error) {
-      if (!/service action is in progress/.test((error as Error).message) || Date.now() > deadline) throw error;
+      if ((!/service action is in progress/.test((error as Error).message) && (error as NodeJS.ErrnoException).code !== 'ETIMEDOUT') || Date.now() > deadline) throw error;
       await new Promise(resolve => setTimeout(resolve, 5_000));
     }
   }
 }
-async function update() { return (await serviceRequest<{ update: UpdateRecord & { policy: ReleasePreferences | null } }>('/update')).update; }
-async function action(action: string) { await serviceRequest('/update', 'POST', 30_000, { action }); }
+let lastUpdatePhase: string | undefined;
+async function update() {
+  const state = (await serviceRequest<{ update: UpdateRecord & { policy: ReleasePreferences | null } }>('/update')).update;
+  if (state.phase !== lastUpdatePhase) {
+    console.info(`Observed updater phase ${state.phase}, bytes ${state.bytes ?? 0}`);
+    lastUpdatePhase = state.phase;
+  }
+  return state;
+}
+async function action(action: string) {
+  console.info(`Submitting updater action ${action}`);
+  await serviceRequest('/update', 'POST', 30_000, { action });
+  console.info(`Updater action ${action} acknowledged`);
+}
 async function assertSwitch(page: Page, name: string, checked: boolean) {
   const control = page.getByRole('switch', { name, exact: true });
   await control.waitFor();
@@ -213,6 +219,8 @@ try {
   writeOrigin({ auto: false, metered: true });
   console.info('Starting the standalone service');
   const initial = await ensureService({ repo: first.repo, node: first.node, env: { ...process.env, NODE_EXTRA_CA_CERTS: caFile } });
+  const httpsReadiness = await waitForHttpsReady({ origin: initial.origin, ca: fs.readFileSync(getCaCertPath()), token: initial.token });
+  console.info(`Standalone HTTPS ready after ${httpsReadiness.elapsedMs} ms across ${httpsReadiness.attempts} request(s)`);
   await assertMalformedRequestsRejected(initial);
   const created = await request(initial, '/api/notes', { body: 'Keep this note across the update.' });
   assert.equal(created.status, 201);
@@ -248,7 +256,7 @@ try {
   // That took 2.5 min on the Linux runners, 7 min on macos-15 and over 10 min on
   // macos-15-intel, so the budget leaves the slowest runner room.
   const downloadStarted = Date.now();
-  const downloaded = await waitFor(update, v => ['ready', 'failed'].includes(v.phase), 'verified download', 1_500_000);
+  const downloaded = await waitFor(update, v => ['ready', 'failed'].includes(v.phase), 'verified download', UPDATE_PREPARATION_MS);
   const downloadSeconds = Math.round((Date.now() - downloadStarted) / 1000);
   assert.equal(downloaded.phase, 'ready', downloaded.error);
   if (gui) {
@@ -307,8 +315,14 @@ try {
   const after = await request(current, '/api/notes', { body: 'New data after upgrade.' }); assert.equal(after.status, 201);
   assert.equal(fs.readFileSync(unpublished, 'utf8'), 'unpublished work');
   assert(fs.existsSync(first.repo));
-  result = { passed: true, guiAttached: !!gui, notificationBridgeReconnected: !!gui, guiNavigation, malformedRequestsRejected: true, downloadPreferencesVerified: !!gui, maintenanceWindowVerified: !!gui, originStable: true, publisherVerified: true, migrated: true, controllerReplaced: true, priorRuntimeRetained: true, newWritesAccepted: true, snapshotVerified: true, downloadSeconds, temporary };
+  result = { passed: true, httpsReadiness, guiAttached: !!gui, notificationBridgeReconnected: !!gui, guiNavigation, malformedRequestsRejected: true, downloadPreferencesVerified: !!gui, maintenanceWindowVerified: !!gui, originStable: true, publisherVerified: true, migrated: true, controllerReplaced: true, priorRuntimeRetained: true, newWritesAccepted: true, snapshotVerified: true, downloadSeconds, temporary };
 } finally {
+  if (!result) {
+    try {
+      const state = JSON.parse(fs.readFileSync(path.join(getRuntimeInstallDir(), 'update.json'), 'utf8'));
+      console.info('Incomplete updater state before cleanup:', JSON.stringify({ phase: state.phase, bytes: state.bytes, size: state.release?.runtime?.size, error: state.error }));
+    } catch { /* Earlier failures may not have created an update journal. */ }
+  }
   if (gui) {
     await Promise.all([
       gui.waitForEvent('close', { timeout: 30_000 }),
@@ -318,7 +332,12 @@ try {
   await stopFixtureService().catch(error => console.error('Isolated service cleanup:', error.message));
   server?.closeAllConnections(); await new Promise<void>(resolve => server ? server.close(() => resolve()) : resolve());
   // An assertion thrown here would replace the error that ended the run.
-  const leftRunning = await serviceStatus();
+  let leftRunning: Awaited<ReturnType<typeof serviceStatus>> = null;
+  try { leftRunning = await serviceStatus(); }
+  catch (error) {
+    if (result) throw error;
+    console.error('Unable to read fixture cleanup status:', (error as Error).message);
+  }
   if (result) assert.equal(leftRunning, null, 'Update fixture service was left running');
   else if (leftRunning) console.error(`Update fixture service was left running (pid ${leftRunning.pid}) after the failure below`);
   if (result) {

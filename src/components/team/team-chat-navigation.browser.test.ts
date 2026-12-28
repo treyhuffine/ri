@@ -27,16 +27,19 @@ beforeAll(async () => {
       '@/hooks/use-workspaces': `const workspace={id:'agent',name:'Shared agent',status:'active'};export const useWorkspaces=()=>({data:[workspace]});export const useWorkspace=()=>({data:workspace});`,
       '@/hooks/use-execution': `import {useQuery} from '@tanstack/react-query';export const useSession=id=>useQuery({queryKey:['fixture-session',id],enabled:!!id,queryFn:async()=>{if(id==='missing'&&!window.fixed)throw new Error('Chat not found');return{id,workspaceId:'agent',executionId:null,label:id,status:'active'};}});`,
       '@/hooks/use-devices': `export const useDevice=()=>null;`,
-      '@/components/home/home-context': `export const useHomeStorageScope=()=>'team:member';`,
+      '@/components/home/home-context': `export const useHomeStorageScope=()=>'team:member';export const useHomeDocumentScope=()=>null;`,
       '@/lib/trpc/client': `export const trpc={};export const trpcClient={workspaces:{chatGet:{query:async()=>({session:{id:window.current}})},chatNewPost:{mutate:async input=>{window.requests.push(input);window.current='created-'+window.requests.length;return{session:{id:window.current,workspaceId:'agent',executionId:null}};}}}};`,
       '@/components/chat/main-chat-history-menu': `export const MainChatHistoryMenu=()=>null;`,
       '@/components/chat-ui/chat-menu': `export const ChatMenu=()=>null;`,
       '@/components/chat-ui/read-state-button': `export const ReadStateButton=()=>null;`,
+      '@/components/code-review/review-tool': `export const ReviewTool=()=>null;`,
       './agent-tools-box': `export const AgentToolsBox=()=>null;`,
       './agent-beside-chat': `export const AgentBesideChat=()=>null;export const BesideChatTabLabel=()=>null;`,
       '@/components/chat/harness-chat': `import React from 'react';export const HarnessChat=()=> <div>Start a conversation</div>;export const HarnessChatSession=({sessionId,onSwitchProvider})=><section><div>Conversation {sessionId}</div><button onClick={()=>onSwitchProvider({harness:'codex',model:'fixture-codex'})}>Switch model</button></section>;`,
       '@/components/executions/execution-view': `import React from 'react';export const ExecutionView=({sessionId})=><div>Execution {sessionId}</div>;`,
-      './agent-header': `import React from 'react';export const AgentHeader=({workspace,pane})=><header><h2>{workspace.name}</h2>{pane&&<><button onClick={()=>pane.onChange('chat')}>Chat pane</button><button onClick={()=>pane.onChange('tools')}>Tools pane</button></>}</header>;`,
+      '@/hooks/use-started-chats': `export const useStartedSummary=()=>({count:0,open:0,needs:0,working:0});`,
+      '@/components/executions/workbench/started-chats-view': `export const StartedChatsView=()=>null;`,
+      './agent-header': `import React from 'react';import {SegmentedList} from '@/components/system/segmented-control';export const AgentHeader=({workspace,tabs})=><header><h2>{workspace.name}</h2>{tabs&&<SegmentedList ariaLabel="Agent tabs" options={[{value:'chat',label:'Agent'},...['Files','Preview','Setup'].map(label=>({value:label.toLowerCase(),label}))]}/>}</header>;`,
       './agent-overview': `import React from 'react';export const AgentOverview=()=> <div>Agent overview</div>;`,
       './agent-files': `import React from 'react';export const AgentFiles=()=> <div>Files body</div>;`,
       '../execution-terminal-panel': `import React from 'react';export const ExecutionTerminalPanel=()=> <div>Terminal body</div>;`,
@@ -57,7 +60,6 @@ it.skipIf(!enabled).each([390, 1280])('retains the linked conversation through F
   try {
     await page.goto(fixture.url + '?view=chat&chat=linked-X');
     await page.getByText('Conversation linked-X', { exact: true }).waitFor();
-    if (width === 390) await page.getByRole('button', { name: 'Tools pane' }).click();
     for (const name of ['Files', 'Preview', 'Setup']) {
       await page.getByRole('tab', { name, exact: true }).click();
       expect(new URL(page.url()).searchParams.get('chat')).toBe('linked-X');
@@ -66,7 +68,7 @@ it.skipIf(!enabled).each([390, 1280])('retains the linked conversation through F
     await page.evaluate('window.reorder()');
     await page.reload();
     expect(new URL(page.url()).searchParams.get('chat')).toBe('linked-X');
-    if (width === 390) await page.getByRole('button', { name: 'Chat pane' }).click();
+    if (width === 390) await page.getByRole('tab', { name: 'Agent', exact: true }).click();
     await page.getByText('Conversation linked-X', { exact: true }).waitFor();
   } finally { await page.close(); }
 }, 30_000);

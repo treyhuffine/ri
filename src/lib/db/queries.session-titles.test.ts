@@ -22,7 +22,7 @@ describe('title ownership and revision', () => {
   it('accepts a suggestion once and leaves unrelated updates out of the title revision', async () => {
     const q = await import('./queries');
     const chat = q.createChatSession({ harness: 'codex', type: 'content' });
-    q.updateChatSession(chat.id, { scratchPad: 'Keep this' });
+    q.updateChatSession(chat.id, { tabSortKey: 'a0' });
     expect(q.getChatSession(chat.id)?.labelRevision).toBe(0);
     expect(q.setGeneratedChatSessionLabel(chat.id, { label: 'Automatic', source: 'fallback', expectedRevision: 0 })).toMatchObject({ labelRevision: 1 });
     expect(q.setGeneratedChatSessionLabel(chat.id, { label: 'Replay', source: 'fallback', expectedRevision: 0 })).toBeNull();

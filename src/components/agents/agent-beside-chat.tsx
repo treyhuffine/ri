@@ -97,7 +97,7 @@ export function AgentBesideChat({
   }
 
   return (
-    <section aria-label="Chat beside the agent's main chat" className="flex h-full min-h-0 min-w-0 flex-col bg-background">
+    <section aria-label="Chat beside the agent" className="flex h-full min-h-0 min-w-0 flex-col bg-background">
       {body}
     </section>
   );

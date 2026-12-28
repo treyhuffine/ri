@@ -9,7 +9,7 @@ import { build } from 'esbuild';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { afterAll, beforeAll, beforeEach, expect, it } from 'vitest';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
-import { testTimeouts } from '@/test/fixtures/browser-timeouts';
+import { BROWSER_SETUP_MS, testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 let server: http.Server;
 let browser: Browser;
@@ -150,7 +150,7 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const executablePath = testChromiumPath();
   browser = await chromium.launch({ executablePath, headless: true });
-}, 30_000);
+}, BROWSER_SETUP_MS);
 beforeEach(() => {
   failPrepare = false;
   prepareReady = undefined;

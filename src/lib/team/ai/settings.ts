@@ -34,12 +34,16 @@ export async function teamAiStatus(options: { freshAuth?: boolean } = {}): Promi
   const results = await Promise.all(HARNESS_IDS.map(async id => {
     try {
       const [runtime, auth] = await Promise.all([getHarnessRuntime(id, { refresh: options.freshAuth }), resolveHarnessAuth(id, { fresh: options.freshAuth })]);
-      return { id, runtime, signedIn: auth.options.some(option => option.present) };
+      return { id, runtime, authState: auth.authState };
     } catch { return null; }
   }));
   const installed = results.filter(result => result?.runtime.binary.status === 'supported');
-  const ready = installed.find(result => result?.signedIn && result.id === harness) ?? installed.find(result => result?.signedIn);
+  const connected = installed.filter(result => result?.authState === 'connected');
+  const ready = connected.find(result => result?.id === harness) ?? connected[0];
   if (ready) return { ...base, state: 'ready', harness: ready.id, runtime: harnessDefinition(ready.id).name, runtimeVersion: ready.runtime.binary.version ?? null };
+  if (results.some(result => !result || (result.runtime.binary.status === 'supported' && result.authState === 'unknown'))) {
+    return { ...base, state: 'unavailable', reason: 'Could not check the team server’s sign-in. Try again.' };
+  }
   return { ...base, state: installed.length ? 'needs_sign_in' : 'unavailable', reason: installed.length
     ? 'Sign in to an installed harness on this team server. Everyone on the team uses this sign-in.'
     : 'Install and sign in to a supported harness on this team server.' };

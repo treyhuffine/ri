@@ -11,16 +11,17 @@
  * resets model and effort on a provider switch that doesn't restate them.
  */
 
-import { useState } from 'react';
+import { useState, type RefObject } from 'react';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import {
   effortForModel,
   findProvider,
+  lastingEffort,
 } from '@/lib/harness/options';
 import { readProviderEfforts } from '@/lib/executions/provider-effort';
 import { ProviderIcon } from '@/components/settings/harness-connection-ui';
 import { ModelControl } from '@/components/workspaces/launcher/launch-controls';
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import type { HarnessId } from '@/lib/harness/registry';
 
 export interface RunsOnValue {
@@ -28,23 +29,28 @@ export interface RunsOnValue {
   /** Null means the provider's default model. */
   model: string | null;
   /** Null means the model's default effort. */
-  effort: EffortLevel | null;
+  effort: DefaultEffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean | null;
 }
 
 export interface RunsOnChange {
   provider?: HarnessId;
   model?: string | null;
-  effort?: EffortLevel | null;
+  effort?: DefaultEffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
 }
 
 export function RunsOnPicker({
+  rowRef,
   value,
   onChange,
   disabled,
   error,
 }: {
+  /** The full-width row this sits in, which the model menu centers on. */
+  rowRef: RefObject<HTMLElement | null>;
   value: RunsOnValue;
   onChange: (change: RunsOnChange) => void;
   disabled?: boolean;
@@ -52,7 +58,7 @@ export function RunsOnPicker({
 }) {
   // Lazy init is safe: this only renders on the client after data loads, so
   // there is no server render for localStorage to disagree with.
-  const [efforts] = useState<Record<string, EffortLevel>>(readProviderEfforts);
+  const [efforts] = useState<Record<string, DefaultEffortLevel>>(readProviderEfforts);
   const { provider, model, effort: savedEffort } = value;
   const { models } = useHarnessModels(provider ?? undefined);
 
@@ -67,7 +73,7 @@ export function RunsOnPicker({
   const selectedModelOption = model ? models.find((m) => m.id === model) ?? null : null;
   // A null effort means "the model's default", so show that rather than an
   // empty control.
-  const effort: EffortLevel | null =
+  const effort: DefaultEffortLevel | null =
     savedEffort
     ?? effortForModel(provider, selectedModelOption, null);
 
@@ -79,13 +85,15 @@ export function RunsOnPicker({
           {findProvider(provider)?.name ?? provider}
         </span>
         <ModelControl
+          rowRef={rowRef}
           selection={{ harness: provider, model: model ?? '' }}
           label={selectedModelOption?.label ?? model ?? 'Default model'}
           rememberedEfforts={efforts}
           effort={effort}
           serviceTier={value.serviceTier ?? null}
-          onEffortChange={(next) => onChange({ effort: next })}
-          onChange={(next) => onChange({ provider: next.harness, model: next.model, effort: next.effort, serviceTier: next.serviceTier })}
+          ultracode={value.ultracode}
+          onEffortChange={(next) => onChange({ effort: lastingEffort(next) })}
+          onChange={(next) => onChange({ provider: next.harness, model: next.model, effort: lastingEffort(next.effort), serviceTier: next.serviceTier, ultracode: next.ultracode })}
           disabled={disabled}
         />
       </div>

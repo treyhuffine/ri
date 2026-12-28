@@ -17,6 +17,43 @@
 /** A scratchpad holds working memory, not documents. Far above real use. */
 export const SCRATCHPAD_MAX_LENGTH = 200_000;
 
+/**
+ * The longest stored text a save may start from (its `base`), and the
+ * longest copy a message may share. New saves never store more than
+ * SCRATCHPAD_MAX_LENGTH, but pads from before (each chat tab's, joined into
+ * one at the update, and the personal pad's older merges) were never held to
+ * it, and a base refused for its length would leave such a pad impossible to
+ * cut down. So this is only a sanity bound far above any real pad. What a
+ * person writes (`body`) stays within the limit.
+ */
+export const SCRATCHPAD_BASE_MAX_LENGTH = 10_000_000;
+
+/**
+ * A save refused because merging it with what another tab, device or member
+ * wrote meanwhile would pass SCRATCHPAD_MAX_LENGTH. Nothing is stored, so the
+ * stored pad never passes the limit, and the saving editor keeps its typing
+ * and says why. Shortening it and saving again goes through.
+ */
+/**
+ * A message's `@scratchpad` copy came from the pad as this window last loaded
+ * it, and the stored pad has changed since (on another screen, by another
+ * member). The window can't know which version the person means, so nothing
+ * is sent: they check the pad and send again (docs/scratchpad.md).
+ */
+export class ScratchpadChangedError extends Error {
+  constructor() {
+    super('The scratchpad changed somewhere else since this window loaded it. Check it, then send again.');
+    this.name = 'ScratchpadChangedError';
+  }
+}
+
+export class ScratchpadTooLongError extends Error {
+  constructor() {
+    super('With what was written elsewhere meanwhile, the scratchpad would pass 200,000 characters. Shorten it and it saves.');
+    this.name = 'ScratchpadTooLongError';
+  }
+}
+
 /** Past this, two versions are too far apart to line up line by line, and
  *  this side's new lines are added after the stored text instead. */
 const MAX_COMPARISONS = 1_000_000;

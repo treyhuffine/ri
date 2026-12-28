@@ -1,4 +1,6 @@
 'use client';
+
+import { useCallback } from 'react';
 /**
  * A chat's message queue on the client (docs/message-queue.md), with the
  * messages waiting for a time and any usage limit the chat waits out
@@ -14,6 +16,8 @@ import { uuidv7 } from 'uuidv7';
 import type { Attachment } from '@/db/types';
 import { apiErrorText } from '@/lib/api/client';
 import { flushConnectedContext } from '@/lib/client/mcp-app-context';
+import { useScratchpadCopy } from '@/hooks/use-scratchpad';
+import { isScratchpadChangedRefusal, padCopyFields } from '@/lib/client/workstream-pad-savers';
 import { withRunningStatus, type SessionRuntimeStatus } from '@/lib/executor/runtime-status';
 import { trpc, trpcClient } from '@/lib/trpc/client';
 import type { RouterOutputs } from '@/lib/trpc/router';
@@ -93,11 +97,12 @@ export interface QueueInput {
 /** Add a message to the end of the queue. */
 export function useQueueMessage(sessionId: string) {
   const qc = useQueryClient();
-  return useMutation({
+  const copyPad = useScratchpadCopy(sessionId);
+  const mutation = useMutation({
     // The composer clears on queue and restores only on failure, so until the
     // home acknowledges it this request holds the only copy of the message.
     meta: { carriesInput: true },
-    mutationFn: async ({ id, ...input }: QueueInput & { id: string }) => trpcClient.messageQueue.add.mutate({
+    mutationFn: async ({ id, ...input }: QueueInput & { id: string; scratchpad?: string; scratchpadVersion?: string }) => trpcClient.messageQueue.add.mutate({
       sessionId,
       id,
       content: input.content,
@@ -106,6 +111,8 @@ export function useQueueMessage(sessionId: string) {
       connectedAppContext: await flushConnectedContext(sessionId),
       sendNow: input.sendNow,
       sendAt: input.sendAt,
+      scratchpad: input.scratchpad,
+      scratchpadVersion: input.scratchpadVersion,
     }),
     onMutate: async (input) => {
       await qc.cancelQueries({ queryKey: messageQueueKey(sessionId) });
@@ -118,10 +125,23 @@ export function useQueueMessage(sessionId: string) {
     },
     onError: (error, input) => {
       patchQueue(qc, sessionId, (queue) => queue.filter((item) => item.id !== input.id));
+      // Refused as out of date: reload the pad so the next press takes it as it is.
+      if (isScratchpadChangedRefusal(error)) void qc.invalidateQueries({ queryKey: trpc.executions.scratchpadGet.pathKey() });
       toast.error(input.sendNow ? "Couldn't send that message" : input.sendAt ? "Couldn't schedule that message" : "Couldn't queue that message", { description: apiErrorText(error) });
     },
     onSettled: () => { void qc.invalidateQueries({ queryKey: messageQueueKey(sessionId) }); },
   });
+  // What `@scratchpad` shares is taken here, as Queue (or Send later) is
+  // pressed, before anything waits. The Home keeps it with the queued
+  // message, so writing in the pad while it waits isn't shared.
+  const { mutate: rawMutate, mutateAsync: rawMutateAsync } = mutation;
+  const mutate = useCallback((input: QueueInput & { id: string }, options?: Parameters<typeof rawMutate>[1]) => {
+    rawMutate({ ...input, ...padCopyFields(copyPad(input.content)) }, options);
+  }, [copyPad, rawMutate]);
+  const mutateAsync = useCallback((input: QueueInput & { id: string }, options?: Parameters<typeof rawMutateAsync>[1]) => {
+    return rawMutateAsync({ ...input, ...padCopyFields(copyPad(input.content)) }, options);
+  }, [copyPad, rawMutateAsync]);
+  return { ...mutation, mutate, mutateAsync };
 }
 
 /** Mint the message's id once, so a retried add finds the first. */

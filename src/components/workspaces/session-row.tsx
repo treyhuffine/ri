@@ -93,7 +93,12 @@ export function SessionRow({
   inactive = false,
 }: SessionRowProps) {
   const { activeSessionId, activeExecutionId, setActiveView } = useDashboard();
-  const { rowRef, onMouseEnter, onMouseLeave, closeNow } = useSessionRowHover(session.id);
+  // Working, needs input, unread, background: one reading for every rail row.
+  // A row stands for its whole chat, so it sums up every open tab and opens
+  // the one that needs you (chat-rollup.ts).
+  const status = useChatStatus(session);
+  const { isPending, isUnread, openTabId, unreadTabIds } = status;
+  const { rowRef, onMouseEnter, onMouseLeave, closeNow } = useSessionRowHover(openTabId);
   const dismissFlyout = useDismissRailFlyout();
 
   // Multi-select for bulk archive lives only on the canonical tree row;
@@ -102,23 +107,15 @@ export function SessionRow({
   // Pinned), which keeps the row inert there.
   const { selectable, selected, toggle } = useRowSelection(session.id, { enabled: variant === 'tree' });
 
-  // Working, needs input, unread, background: one reading for every rail row.
-  const status = useChatStatus(session);
-  const { isPending, isUnread } = status;
-
   // Activity, not outcome: this is the row's rank made visible. The unread
   // derivation above deliberately stays on `lastOutcomeEventAt`.
   const timestamp = session.lastActivityAt ?? session.lastOutcomeEventAt ?? session.startedAt;
-  // This row stands for an execution (its primary chat). It's "active"
-  // when the open view is its primary chat OR — in the tree — any sibling
-  // chat of the same execution (tracked via activeExecutionId), so opening
-  // a different chat from the in-execution history doesn't drop the
-  // highlight onto nothing. needs-review rows stay strict (per-chat).
+  // This row stands for a chat (an execution and its tabs). It's "active"
+  // while any of its tabs is open (tracked via activeExecutionId), so
+  // switching tabs inside the chat doesn't drop the highlight onto nothing.
   const isActive =
     activeSessionId === session.id ||
-    (variant === 'tree' &&
-      !!session.executionId &&
-      activeExecutionId === session.executionId);
+    (!!session.executionId && activeExecutionId === session.executionId);
 
   // Read receipt fires on navigate-away, not click-in (handled in
   // ExecutionView's cleanup). Clicking the row stays cheap and the
@@ -132,7 +129,7 @@ export function SessionRow({
     }
     closeNow();
     dismissFlyout?.();
-    setActiveView(executionView(session.id));
+    setActiveView(executionView(openTabId));
   };
 
   // Title by the execution (stable across its chats), falling back to the
@@ -149,6 +146,7 @@ export function SessionRow({
   const actions = !selectable && (
     <SessionRowActions
       sessionId={session.id}
+      unreadTabIds={unreadTabIds}
       executionId={session.executionId ?? null}
       workspaceId={session.workspaceId ?? null}
       isUnread={isUnread || isPending}
@@ -284,7 +282,7 @@ export function SessionRow({
             {/* The status line its agent set (docs/chat-status-lines.md):
                 what it did, or what it needs from you. Part of the row's
                 data, so it never arrives late. */}
-            <ChatStatusLine status={session.turnStatus} className="mt-0.5" />
+            <ChatStatusLine status={status.turnStatus} className="mt-0.5" />
             {/* Metadata line: the timestamp anchors it, then the workspace
                 tag (Pinned and Unread), where it runs and, at its end, how
                 much of your time an ask takes. */}
@@ -318,7 +316,7 @@ export function SessionRow({
                   <span className="text-muted-foreground/60 truncate">· {session.location.name}</span>
                 </Tip>
               )}
-              <ChatAskSize status={session.turnStatus} />
+              <ChatAskSize status={status.turnStatus} />
             </div>
           </div>
           {actions}

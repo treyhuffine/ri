@@ -20,4 +20,11 @@ export const BACKGROUND_DOT = 'rounded-full bg-transparent ring-[1.5px] ring-ins
  */
 export const UNREAD_WITH_BACKGROUND_DOT = 'rounded-full bg-amber-500 ring-[1.5px] ring-sky-500 ring-offset-1 ring-offset-background';
 
+/**
+ * A chat's dot when one tab has a new reply while another is still working:
+ * the amber dot with a green ring. Only a chat's row draws it. A tab is one
+ * or the other.
+ */
+export const UNREAD_WHILE_WORKING_DOT = 'rounded-full bg-amber-500 ring-[1.5px] ring-emerald-500 ring-offset-1 ring-offset-background';
+
 export const BACKGROUND_LABEL = 'Background task running';

@@ -15,11 +15,12 @@
  *   app its older version. Never fetched, or never newer: the shipped list, exactly as before.
  *
  * Trust: the feed comes only from `CATALOG_FEED_URL` (https, no redirects, at most 1 MiB, within 5
- * seconds). It must be a valid catalog whose every entry names one of Ri's own repositories
- * (`FEED_REPOSITORIES`), never a folder on this computer or another host. As with the shipped
- * list, a version installs only if its files match the entry's checksum (catalog-checksum.ts). The
- * feed isn't signed: whoever can change Ri's main branch can change it, as they can change Ri's
- * code. The docs say when to sign it.
+ * seconds). It must be a valid catalog, and Ri uses only its entries that name one of Ri's own
+ * repositories (`FEED_REPOSITORIES`), never a folder on this computer or another host. It skips any
+ * other entry and keeps the rest, so an app this Ri can't take doesn't stop the others' updates. As
+ * with the shipped list, a version installs only if its files match the entry's checksum
+ * (catalog-checksum.ts). The feed isn't signed: whoever can change Ri's main branch can change it, as
+ * they can change Ri's code. The docs say when to sign it.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,8 +34,16 @@ import { bundledCatalog, catalogSerial, CatalogError, parseCatalog, readCatalogF
  * so moving the file stops the feed for all of them (they keep their shipped lists).
  */
 export const CATALOG_FEED_URL = 'https://raw.githubusercontent.com/dynamismlabs/ri/main/src/lib/apps/catalog.json';
-/** The only repositories a feed may name. The shipped list and a developer's override aren't limited. */
-export const FEED_REPOSITORIES = 'https://github.com/dynamismlabs/';
+/**
+ * The only repositories Ri takes from a feed: those of the GitHub accounts Ri's own are in. The
+ * shipped list and a developer's override aren't limited.
+ *
+ * The apps moved from dynamismlabs to treyhuffine in December 2026, and GitHub forwards their old
+ * addresses. Ris released before this list had both (0.1.5 and older) refuse a whole feed that names
+ * any other account, so `catalog.json` keeps the dynamismlabs addresses until those are gone. A test
+ * in catalog-feed.test.ts holds it to that.
+ */
+export const FEED_REPOSITORIES: readonly string[] = ['https://github.com/dynamismlabs/', 'https://github.com/treyhuffine/'];
 const FEED_MAX_BYTES = 1024 * 1024;
 const FEED_TIMEOUT_MS = 5_000;
 /** How long a fetched feed counts as current. */
@@ -65,15 +74,22 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 function fromRiRepositories(entry: CatalogEntry): boolean {
   let url: URL;
   try { url = new URL(entry.git); } catch { return false; }
-  return url.protocol === 'https:' && !url.search && !url.hash && `${url.origin}${url.pathname}`.startsWith(FEED_REPOSITORIES);
+  const address = `${url.origin}${url.pathname}`;
+  return url.protocol === 'https:' && !url.search && !url.hash && FEED_REPOSITORIES.some((repositories) => address.startsWith(repositories));
 }
 
-/** A feed as Ri accepts it: a valid catalog, every entry from Ri's own repositories. */
+/**
+ * A feed as Ri accepts it: a valid catalog, with only its entries from Ri's own repositories. One
+ * that lists nothing else isn't used at all, rather than leaving Ri with no apps to offer.
+ */
 export function parseFeed(raw: unknown, where: string): Catalog {
   const catalog = parseCatalog(raw, where);
-  const outside = catalog.apps.filter((entry) => !fromRiRepositories(entry)).map((entry) => entry.id);
-  if (outside.length) throw new CatalogError(`The app catalog at ${where} lists ${outside.join(', ')} from outside ${FEED_REPOSITORIES}, so Ri didn’t use it.`);
-  return catalog;
+  const apps = catalog.apps.filter(fromRiRepositories);
+  if (apps.length === catalog.apps.length) return catalog;
+  const outside = catalog.apps.filter((entry) => !apps.includes(entry)).map((entry) => entry.id).join(', ');
+  if (!apps.length) throw new CatalogError(`The app catalog at ${where} lists only apps from outside Ri’s own repositories (${outside}), so Ri didn’t use it.`);
+  console.warn(`[apps] The app catalog at ${where} lists ${outside} from outside Ri’s own repositories. Ri skipped that and used the rest.`);
+  return { ...catalog, apps };
 }
 
 /** The JSON at `url`, at most FEED_MAX_BYTES, within FEED_TIMEOUT_MS, without following a redirect. */

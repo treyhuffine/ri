@@ -1,4 +1,5 @@
 /** Results own durable intent. Existing sessions, runs and executor own execution. */
+import { hasHandoffPreview } from './preview';
 import { validateWorkResultActor, requireWorkResultRequester } from './home-policy';
 import { processState } from '@/lib/process-state';
 import { localWorkResultSourceFolder } from './source-location';
@@ -26,7 +27,7 @@ import {
   observeWorkResultAiReviewScope,
 } from '@/lib/db/queries';
 import type {
-  Attachment, EffortLevel, WorkResultActor, WorkResultAiReviewRecord, WorkResultDetail,
+  Attachment, DefaultEffortLevel, WorkResultActor, WorkResultAiReviewRecord, WorkResultDetail,
   WorkResultReviewScope, WorkResultReviewSelection, RunRecord, StoredAttachment,
   WorkResultDecisionRecord,
   WorkResultReviewProvenance,
@@ -43,6 +44,7 @@ import { getHarnessModelCatalog, resolveHarnessSelection } from '@/lib/harness/m
 import { harnessSupportsEffort } from '@/lib/harness/options';
 import { getHarnessRuntime } from '@/lib/harness/runtime';
 import { isHarnessId, type HarnessId } from '@/lib/harness/registry';
+import { splitLegacyUltracode } from '@/lib/harness/ultracode';
 import { budgetGate } from '@/lib/runs/budget';
 import { runWith } from '@/lib/runs/artifact-bucket';
 import { withApiLease } from '@/lib/runs/rate-lease';
@@ -182,7 +184,7 @@ export async function sendWorkResultFeedback(actor: WorkResultActor, input: {
     .some((file) => file.fileName === input.context!.attachmentFileName)) {
     throw new ActionError('invalid_params', 'The selected file is not attached to this result or feedback.');
   }
-  if (input.context?.previewTargetId && !detail.result.links.some((link) => link.kind === 'preview' && link.previewTargetId === input.context!.previewTargetId)) {
+  if (input.context?.previewTargetId && !hasHandoffPreview(detail.result, input.context.previewTargetId)) {
     throw new ActionError('invalid_params', 'The selected preview is not part of this result.');
   }
   const messageId = operationId(actor, 'result_feedback_message', input.requestId);
@@ -218,12 +220,11 @@ export async function sendWorkResultFeedback(actor: WorkResultActor, input: {
 
 export interface WorkResultReviewRequestInput {
   requestId: string; resultId: string; focus?: string; harness?: HarnessId; model?: string;
-  variant?: string | null; effort?: EffortLevel | null; rerun?: boolean;
+  variant?: string | null; effort?: DefaultEffortLevel | null; rerun?: boolean;
 }
 
 /** Explicit settings fail closed. Inherited cross-harness settings never form a mixed tuple. */
 export async function resolveWorkResultReviewerSelection(input: WorkResultReviewRequestInput, cwd: string, context?: WorkResultDetail | WorkspaceRecord): Promise<WorkResultReviewSelection> {
-  const workspace = context ? ('result' in context ? getAssociatedWorkResultWorkspace(context) : context) : null;
   if (getHome()?.kind === 'team' && !getTeamAiSettings()?.enabled) throw new ActionError('unsupported', 'Team AI is off.');
   const defaults = getUserState();
   const agent = context ? ('result' in context ? getAssociatedWorkResultWorkspace(context) : context) : null;
@@ -243,7 +244,7 @@ export async function resolveWorkResultReviewerSelection(input: WorkResultReview
     if (preferred.effort != null && model?.supportedEfforts && !model.supportedEfforts.includes(preferred.effort)) {
       throw new Error(`Effort ${preferred.effort} is unavailable for model ${selection.model}. Choose a compatible effort before reviewing.`);
     }
-    return { harness, model: selection.model, variant: selection.variant, effort: selection.effort, serviceTier: selection.serviceTier ?? null,
+    return { harness, model: selection.model, variant: selection.variant, effort: selection.effort, serviceTier: selection.serviceTier ?? null, ultracode: selection.ultracode,
       explicit: { ...(input.harness !== undefined ? { harness: input.harness } : {}),
         ...(input.model !== undefined ? { model: input.model } : {}),
         ...(input.variant !== undefined ? { variant: input.variant } : {}),
@@ -265,13 +266,14 @@ export async function captureWorkResultReviewScope(detail: WorkResultDetail): Pr
   const sourceWorkspace = getWorkResultSourceWorkspace(result.userId, result.sourceChatSessionId, result.sourceExecutionId);
   const remote = getHome()?.kind === 'team';
   const recorded = execution ? placementOf(execution.id)?.worktreePath : sourceWorkspace?.cwd;
-  const worktreePath = remote ? recorded : localWorkResultSourceFolder(session, execution, sourceWorkspace);
+  const pinned = !!result.walkthrough?.changes?.length;
+  const worktreePath = pinned ? null : remote ? recorded : localWorkResultSourceFolder(session, execution, sourceWorkspace);
   let repository: string | null = null;
   const limitations: string[] = [];
-  if (result.sourceExecutionId && (!worktreePath || (!remote && !existsSync(worktreePath)))) limitations.push('The producing execution directory is unavailable.');
+  if (!pinned && result.sourceExecutionId && (!worktreePath || (!remote && !existsSync(worktreePath)))) limitations.push('The producing execution directory is unavailable.');
   if (remote && worktreePath) repository = worktreePath;
   else if (worktreePath && existsSync(worktreePath)) repository = realpathSync(worktreePath);
-  else if (session?.workspaceId && !session.executionId && chatPlacement(session.id)?.isHome !== false) {
+  else if (!pinned && session?.workspaceId && !session.executionId && chatPlacement(session.id)?.isHome !== false) {
     const workspace = getWorkspace(session.workspaceId);
     if (workspace && existsSync(workspace.cwd)) repository = realpathSync(workspace.cwd);
   }
@@ -284,7 +286,7 @@ export async function captureWorkResultReviewScope(detail: WorkResultDetail): Pr
   const taskFiles = detail.taskIds.flatMap((id) => getTask(id)?.attachments ?? []);
   const retained = new Map([...(result.attachments ?? []), ...(original?.attachments ?? []), ...taskFiles]
     .map((file) => [file.fileName, file]));
-  const scope: WorkResultReviewScope = { requested: { resultId: result.id, repository, baseSha: session?.baseSha ?? execution?.baseSha ?? null,
+  const scope: WorkResultReviewScope = { requested: { resultId: result.id, repository, baseSha: pinned ? null : session?.baseSha ?? execution?.baseSha ?? null,
     codeRevision: result.codeRevision, attachments: storedAttachments([...retained.values()]),
     capturedAt: new Date().toISOString(), limitations } };
   scope.observed = await observeWorkResultReviewScope({ scope });
@@ -299,11 +301,15 @@ export function compatibleWorkResultReviewEvidence(
     || review.focus !== (focus?.trim() || null) || review.scope.requested.resultId !== scope.requested.resultId) return false;
   // Speed is a dispatch policy, not evidence quality. Reusing an existing
   // completed report performs no inference and incurs no new tier choice.
-  const tuple = (value: WorkResultReviewSelection) => [value.harness, value.model, value.variant, value.effort];
+  const tuple = (value: WorkResultReviewSelection) => {
+    const { effort, ultracode } = splitLegacyUltracode(value.harness, value);
+    return [value.harness, value.model, value.variant, effort, ultracode ?? false];
+  };
   if (hash(tuple(review.selection)) !== hash(tuple(selection))) return false;
   if (review.scope.requested.repository !== scope.requested.repository
     || review.scope.requested.baseSha !== scope.requested.baseSha
     || hash(review.scope.requested.attachments) !== hash(scope.requested.attachments)) return false;
+  if (scope.observed?.drift || review.scope.observed?.drift) return false;
   if (!scope.requested.codeRevision) return !review.scope.requested.codeRevision && !scope.requested.repository;
   const expected = scope.requested.codeRevision;
   const prior = review.scope.observed?.codeRevision;
@@ -326,9 +332,14 @@ export function buildWorkResultReviewBrief(detail: WorkResultDetail, scope: Work
     ...tasks.map((task) => `Linked task requirements: ${task!.title}\n${task!.body ?? ''}`),
     ...(focus?.trim() ? [`Requested focus:\n${focus.trim()}`] : []),
     `Saved handoff:\n${detail.result.body}`,
+    ...(detail.result.walkthrough?.details ? [`Technical details:\n${detail.result.walkthrough.details}`] : []),
+    ...(detail.result.walkthrough?.changes?.length ? [
+      'Review each saved diff below. The commit pair and retained patch define each target. Ignore the current checkout and any later changes on GitHub. Report the inspected SHAs and limits of diff-only inspection, including omitted binary content.',
+      ...detail.result.walkthrough.changes.map(c => `${c.repo} ${c.branch} ${c.baseSha}...${c.headSha} [[file:${c.fileName}]]`),
+    ] : []),
     `Durable files:\n${(detail.result.attachments ?? []).map((file) => `${file.originalName}: [[file:${file.fileName}]]`).join('\n') || 'No retained files.'}`,
     `Retained request and task files:\n${scope.requested.attachments.map((file) => `${file.original_name}: [[file:${file.file_name}]]`).join('\n') || 'No additional retained files.'}`,
-    `Saved links:\n${JSON.stringify(detail.result.links)}`,
+    `Saved links:\n${JSON.stringify([...detail.result.links, ...detail.result.walkthrough?.tryIt ?? []])}`,
     `Requested inspection scope:\n${JSON.stringify(scope.requested)}`,
     'Inspect the actual material, record what you inspected, and keep requested and observed scope distinct. A missing original brief, unavailable code, dirty-unbound revision or mutable preview is a limitation, not proof that the current work matches this snapshot.',
   ].join('\n\n');
@@ -360,7 +371,7 @@ export function bindWorkResultReviewRuntime(actor: WorkResultActor, review: Work
       executionId: null, createdByMemberId: actor.memberId ?? null,
       deviceId: source ? chatPlacement(source.id)?.deviceId ?? null : null,
       permissionMode: 'plan', model: review.selection.model, modelVariant: review.selection.variant, effort: review.selection.effort,
-      serviceTier: review.selection.serviceTier ?? null });
+      serviceTier: review.selection.serviceTier ?? null, ultracode: review.selection.ultracode });
     ensureWorkResultOperationMessage(actor, { id: messageId, runId, sessionId, content: review.brief!,
       attachments: review.scope.requested.attachments.map((file) => ({ fileName: file.file_name,
         originalName: file.original_name, mimeType: file.mime_type, size: file.size, uploadedAt: file.uploaded_at })), metadata: {
@@ -400,7 +411,8 @@ export async function requestWorkResultAiReview(actor: WorkResultActor, input: W
   }
   if ((selection.effort && runtime.capabilities.reasoningEffort?.supported === false)
     || (selection.variant && runtime.capabilities.modelVariants?.supported === false)
-    || (selection.serviceTier && !runtime.capabilities.serviceTiers?.supported)) {
+    || (selection.serviceTier && !runtime.capabilities.serviceTiers?.supported)
+    || (selection.ultracode && !runtime.capabilities.ultracode?.supported)) {
     throw new ActionError('unsupported', 'The selected harness cannot apply these reviewer settings. Choose compatible settings before reviewing.');
   }
   const brief = assignedWorkResultReviewBrief(detail, scope, reviewId, input.requestId, !!runtime.capabilities.mcp?.supported, input.focus);
@@ -471,14 +483,15 @@ export async function verifyQueuedWorkResultReviewScope(runId: string): Promise<
   const review = getWorkResultAiReview(op.reviewId, op.actorUserId);
   if (!review || !['queued', 'running'].includes(review.status)) return false;
   const expected = review.scope.requested.codeRevision;
-  if (!expected?.commitSha || expected.workingTreeState !== 'clean') return true;
+  if ((!expected?.commitSha || expected.workingTreeState !== 'clean')
+    && !getWorkResult(review.scope.requested.resultId)?.result.walkthrough?.changes?.length) return true;
   const observation = await observeWorkResultReviewScope(review);
   if (observation) observeWorkResultAiReviewScope(review.id, observation, op.actorUserId);
   if (observation?.drift !== true) return true;
   transitionWorkResultOperationRun(run.id, ['queued', 'running'], 'failed', { statusReason: 'target_changed' });
   transitionWorkResultAiReview(review.id, ['queued', 'running'], 'failed', { statusReason: 'target_changed',
     provenance: { ...review.provenance, limitations: [...(review.provenance.limitations ?? []),
-      'The requested clean code revision no longer matches the live directory. This request did not inspect a different revision.'] } }, op.actorUserId);
+      'The requested code snapshot is no longer available unchanged. This request did not inspect a different revision.'] } }, op.actorUserId);
   publishWorkResultOperationState(run.id);
   return false;
 }
@@ -841,7 +854,13 @@ export function recoverWorkResultOperations(): void {
 /** Capture live observations separately from immutable requested scope. */
 export async function observeWorkResultReviewScope(review: Pick<WorkResultAiReviewRecord, 'scope'>): Promise<WorkResultReviewScope['observed']> {
   const requested = review.scope.requested;
-  const source = getWorkResult(requested.resultId)?.result.sourceExecutionId;
+  const result = getWorkResult(requested.resultId)?.result;
+  if (result?.walkthrough?.changes?.length) {
+    const intact = await (await import('./change-snapshots')).snapshotsIntact(result.walkthrough.changes, requested.attachments);
+    return { attachments: requested.attachments, capturedAt: new Date().toISOString(), drift: !intact,
+      limitations: [intact ? 'Review is limited to the saved commit diffs.' : 'A saved change is missing or has changed.'] };
+  }
+  const source = result?.sourceExecutionId;
   if (getHome()?.kind === 'team') {
     const { observeWorkResultExecutionCodeRevision } = await import('./observe');
     const codeRevision = await observeWorkResultExecutionCodeRevision(source, 'local');

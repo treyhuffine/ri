@@ -21,7 +21,12 @@ import type { LocalPageStyleOptions } from './local-page-style';
 export const FIND_BAR = { width: 380, height: 56, top: 40, right: 8 } as const;
 const MAX_QUERY = 1000;
 
-export function findBarBounds(content: { width: number; height: number }) {
+export function findBarBounds(content: { width: number; height: number }, area?: { x: number; y: number; width: number; height: number }) {
+  // Inside a page that has only part of the window, at its own top right.
+  if (area) {
+    const width = Math.max(0, Math.min(FIND_BAR.width, area.width));
+    return { x: area.x + Math.max(0, area.width - width - FIND_BAR.right), y: area.y, width, height: FIND_BAR.height };
+  }
   const width = Math.max(0, Math.min(FIND_BAR.width, content.width));
   return { x: Math.max(0, content.width - width - FIND_BAR.right), y: FIND_BAR.top, width, height: FIND_BAR.height };
 }
@@ -57,6 +62,8 @@ interface Bar {
 export interface FindBarOptions {
   /** The page Find searches in this window, or nothing while it shows none (desktop settings, startup). */
   target(window: BrowserWindow): WebContents | undefined;
+  /** Where the page being searched is, when it isn't the whole window. */
+  area?(window: BrowserWindow): { x: number; y: number; width: number; height: number } | undefined;
   /** Theme and bundled assets for the bar's page. */
   page(): LocalPageStyleOptions;
 }
@@ -101,7 +108,7 @@ export function createFindBars(options: FindBarOptions) {
   function position(bar: Bar) {
     if (!alive(bar)) return;
     const { width, height } = bar.parent.getContentBounds();
-    bar.view.setBounds(findBarBounds({ width, height }));
+    bar.view.setBounds(findBarBounds({ width, height }, bar.target === bar.parent.webContents ? undefined : options.area?.(bar.parent)));
   }
 
   function create(parent: BrowserWindow, target: WebContents): Bar {

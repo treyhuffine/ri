@@ -27,3 +27,10 @@ export function formatCompactRelative(iso: string | null | undefined): string {
   if (days < 28) return `${Math.floor(days / 7)}w`;
   return new Date(norm).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
+
+/** The same time in words: "just now", "5m ago", "Mar 12". */
+export function formatAgo(iso: string | null | undefined): string {
+  const compact = formatCompactRelative(iso);
+  if (compact === 'now') return 'just now';
+  return /^\d/.test(compact) ? `${compact} ago` : compact;
+}

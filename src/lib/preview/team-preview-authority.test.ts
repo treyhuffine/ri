@@ -58,3 +58,17 @@ it('records manual preview changes under the member who made them', async () => 
   await client.executions.previewUrlsPut.mutate({ params: { id: shared.execution.id }, body: { urls: [{ url: 'https://preview.example.invalid/' }] } });
   expect(q.listTeamActivity(fixture.workspace.id)).toMatchObject([{ kind: 'preview_change', operation: 'set_preview_urls', memberId: fixture.member.member.id, apiKeyId: fixture.member.key.id }]);
 });
+
+it('checks the same team permission when starting from a saved handoff', async () => {
+  const client = await teamTrpc(fixture.member.token.plaintext);
+  const shared = q.createExecutionWithChat({ label: 'Handoff', workspaceId: fixture.workspace.id, harness: 'claude', surfaceKind: q.TEAM_CHAT_SURFACE, createdByMemberId: fixture.owner.member.id, worktreePath: fixture.workspace.cwd });
+  const target = q.createPreviewTarget({ executionId: shared.execution.id, previewName: 'team-handoff' });
+  const { result } = q.createWorkResult({ source: 'human', userId: 'local', memberId: fixture.owner.member.id, apiKeyId: fixture.owner.key.id }, {
+    requestId: 'team-handoff', body: 'Try the app.', walkthrough: { tryIt: [{ kind: 'preview', previewTargetId: target.id, label: 'Try it' }] },
+  });
+  deny('editAgentFolder');
+  const input = { id: result.id, targetId: target.id };
+  expect(await client.results.preview.query(input)).toMatchObject({ serverStatus: 'idle' });
+  await expect(client.results.openPreview.mutate(input)).rejects.toThrow(/cannot perform/);
+  expect(q.getPreviewTargetById(target.id)?.port).toBeNull();
+});

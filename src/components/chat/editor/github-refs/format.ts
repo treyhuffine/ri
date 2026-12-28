@@ -11,11 +11,11 @@ import type { IssueMentionItem, PrMentionItem } from './types'
  *   "PR #193 \"Add SEO footer\" (head: codex/seo-footer, base: main,
  *     state: OPEN) https://github.com/owner/repo/pull/193"
  *
- * A PR chip is only ever created by the user picking one from the `@#`
- * picker (`mention-menu`), so there is no raw-text `#193` expansion path
- * anymore — a number typed as plain text stays exactly as typed.
+ * Both the mention menu and Code review add this chip. A number typed
+ * as plain text stays exactly as typed.
  */
 export function formatPrRef(pr: PrMentionItem): string {
+  if (pr.state === 'UNKNOWN') return pr.url
   const draft = pr.isDraft ? ', draft' : ''
   return `PR #${pr.number} "${pr.title}" (head: ${pr.headRefName}, base: ${pr.baseRefName}, state: ${pr.state}${draft}) ${pr.url}`
 }

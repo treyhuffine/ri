@@ -1,11 +1,13 @@
 'use client';
 
+import { setHarnessAuthentication } from '@/hooks/use-harness-connection';
+
 import { autoHarness, suggestedHarness, type HarnessReports } from '@/components/onboarding/harness-pick';
 import type { HarnessAuthReport } from '@/components/onboarding/harness-setup';
 import { apiErrorText } from '@/lib/api/client';
 import { HARNESS_IDS, type HarnessId } from '@/lib/harness/registry';
 import { trpcClient } from '@/lib/trpc/client';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 export type HarnessCheck =
   | { status: 'ready'; harness: HarnessId; report: HarnessAuthReport }
@@ -22,9 +24,10 @@ export type HarnessCheck =
  * repeats the round trip.
  */
 export function useHarnessCheck(enabled: boolean) {
+  const queryClient = useQueryClient();
   return useQuery({
     queryKey: ['onboarding', 'harness-check'],
-    queryFn: runHarnessCheck,
+    queryFn: () => runHarnessCheck(queryClient),
     enabled,
     staleTime: Infinity,
     gcTime: Infinity,
@@ -33,10 +36,11 @@ export function useHarnessCheck(enabled: boolean) {
   });
 }
 
-async function runHarnessCheck(): Promise<HarnessCheck> {
+export async function runHarnessCheck(queryClient: QueryClient): Promise<HarnessCheck> {
   const entries = await Promise.all(
     HARNESS_IDS.map(async (id) => {
-      const report = await trpcClient.harness.authPost.mutate({body: { harness: id }}).catch(() => null);
+      const result = await trpcClient.harness.authPost.mutate({ body: { harness: id } }).catch(() => null);
+      const report = result && setHarnessAuthentication(queryClient, id, result);
       return [id, report] as const;
     }),
   );
@@ -45,7 +49,12 @@ async function runHarnessCheck(): Promise<HarnessCheck> {
   if (!harness) return { status: 'attention', suggested: suggestedHarness(reports), reports, problem: null };
   try {
     const verify = await trpcClient.harness.verifyPost.mutate({body: { harness }});
-    if (verify.ok) return { status: 'ready', harness, report: reports[harness]! };
+    const report = verify.authentication && setHarnessAuthentication(queryClient, harness, verify.authentication);
+    if (report) reports[harness] = report;
+    // Credentials may change during verification. Only the final check can approve setup.
+    if (verify.ok && report && autoHarness({ [harness]: report }) === harness) {
+      return { status: 'ready', harness, report };
+    }
     return { status: 'attention', suggested: harness, reports, problem: verify.errorMessage ?? null };
   } catch (err) {
     return { status: 'attention', suggested: harness, reports, problem: apiErrorText(err) };

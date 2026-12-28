@@ -9,6 +9,10 @@ import { prepareAutomaticWorkResultReview, dispatchAutomaticWorkResultReviews } 
 import { saveWorkResultSchema, workResultDecisionSchema, requestAiReviewSchema, prepareWorkResultSchema } from '@/lib/work-results/validation';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import { requireWorkResultOwner, validateWorkResultActor } from '@/lib/work-results/home-policy';
+import { hasHandoffPreview } from '@/lib/work-results/preview';
+import { executionAuthority } from '@/lib/workspaces/access';
+import { getRequestKey } from '@/lib/auth/request-key';
+import { recordHomeActivity } from '@/lib/home/activity';
 import { ActionError } from '@/lib/actions/types';
 
 const id = z.string().min(1);
@@ -18,7 +22,7 @@ export const resultIdInput = z.object({ id }).strict();
 export const reviewIdInput = z.object({ reviewId: id }).strict();
 export const capabilitiesInput = z.object({ handoffsEnabled: z.boolean().optional(), aiReviewEnabled: z.boolean().optional() }).strict();
 export const listInput = z.object({ taskId: id.optional(), executionId: id.optional(), sourceChatSessionId: id.optional(), sourceEventId: id.optional(), query: z.string().optional(), limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().min(0).optional(), includeSuperseded: z.boolean().optional() }).strict();
-export const saveInput = z.object({ requestId, body: z.string(), sourceChatSessionId: id.optional(), sourceEventId: id.optional(), title: z.string().optional(), attachments: z.array(attachment).optional(), links: z.array(z.discriminatedUnion('kind', [z.object({ kind: z.literal('url'), label: id, url: z.url() }).strict(), z.object({ kind: z.literal('preview'), label: id, previewTargetId: id }).strict()])).optional(), attention: z.string().optional(), taskIds: z.array(id).optional(), supersedesId: id.optional() }).strict();
+export const saveInput = z.object({ requestId, body: z.string(), sourceChatSessionId: id.optional(), sourceEventId: id.optional(), title: z.string().optional(), attachments: z.array(attachment).optional(), links: z.array(z.discriminatedUnion('kind', [z.object({ kind: z.literal('url'), label: id, url: z.url() }).strict(), z.object({ kind: z.literal('preview'), label: id, previewTargetId: id, path: z.string().optional() }).strict()])).optional(), attention: z.string().optional(), taskIds: z.array(id).optional(), supersedesId: id.optional() }).strict();
 export const prepareInput = z.object({ requestId, sourceChatSessionId: id, sourceEventId: id.optional(), resultId: id.optional() }).strict();
 export const cancelPreparationInput = z.object({ messageId: id }).strict();
 export const decisionInput = z.object({ id, requestId, disposition: z.enum(['accepted', 'changes_requested', 'dismissed']), note: z.string().optional(), context: z.object({ reviewId: id.optional(), attachmentFileName: id.optional(), previewTargetId: id.optional() }).strict().optional(), attachments: z.array(attachment).optional() }).strict();
@@ -113,24 +117,36 @@ export async function review(input: z.infer<typeof reviewIdInput>, context: Oper
 export async function cancelReview(input: z.infer<typeof reviewIdInput>, context: OperationContext) {
   return operation(async () => (await import('@/lib/work-results/runtime')).cancelWorkResultAiReview(actor(context, 'POST'), input.reviewId));
 }
+async function previewOperation<T>(work: () => Promise<T>) {
+  try { return reply(await work()); }
+  catch (error) {
+    if (error instanceof ActionError) return failureResponse(workResultErrorResponse(error));
+    const { previewErrorResponse } = await import('@/lib/preview/route-helpers');
+    return failureResponse(previewErrorResponse(error, 'Handoff preview'));
+  }
+}
+
 function authorizedTarget(context: OperationContext, input: z.infer<typeof previewInput>, method: 'GET' | 'POST') {
   const caller = actor(context, method);
   const result = getWorkResult(input.id, caller.userId);
-  if (!result || !result.result.links.some((link) => link.kind === 'preview' && link.previewTargetId === input.targetId)) throw new ActionError('not_found', 'This result does not contain that preview.');
+  if (!result || !hasHandoffPreview(result.result, input.targetId)) throw new ActionError('not_found', 'This result does not contain that preview.');
   const target = getPreviewTargetById(input.targetId);
   const execution = target ? getExecution(target.executionId) : null;
   if (!target || !execution || execution.userId !== caller.userId) throw new ActionError('not_found', 'The original preview is unavailable. The saved result and files remain readable.');
-  return target;
+  const authority = executionAuthority(getRequestKey(context.headers), execution.id, method === 'GET' ? 'read' : 'editFiles');
+  return { target, authority };
 }
 export async function preview(input: z.infer<typeof previewInput>, context: OperationContext) {
-  return operation(async () => {
-    const target = authorizedTarget(context, input, 'GET');
+  return previewOperation(async () => {
+    const { target } = authorizedTarget(context, input, 'GET');
     return (await import('@/lib/preview/service')).getPreviewState(target.executionId, target.service);
   });
 }
 export async function openPreview(input: z.infer<typeof openPreviewInput>, context: OperationContext) {
-  return operation(async () => {
-    const target = authorizedTarget(context, input, 'POST');
-    return (await import('@/lib/preview/service')).resolvePreview(target.executionId, { service: target.service, remote: input.remote ?? false });
+  return previewOperation(async () => {
+    const { target, authority } = authorizedTarget(context, input, 'POST');
+    const state = await (await import('@/lib/preview/service')).resolvePreview(target.executionId, { service: target.service, remote: input.remote ?? false });
+    recordHomeActivity(authority, 'preview_start', target.executionId);
+    return state;
   });
 }

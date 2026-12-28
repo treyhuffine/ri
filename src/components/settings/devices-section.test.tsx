@@ -11,12 +11,14 @@ await vi.hoisted(async () => {
   vi.stubGlobal('document', document);
 });
 
-const mocks = vi.hoisted(() => ({ devices: [] as unknown[] }));
+const mocks = vi.hoisted(() => ({ devices: [] as unknown[], mutate: vi.fn(), agents: [] as unknown[] }));
 vi.mock('@/hooks/use-devices', () => ({ useDevices: () => ({ data: mocks.devices, isLoading: false }) }));
 vi.mock('@/lib/api/settings', () => ({ settingsApi: { getBaseUrls: vi.fn().mockResolvedValue({}) } }));
 vi.mock('@/lib/api/devices', () => ({ devicesApi: { list: vi.fn(), pair: vi.fn(), update: vi.fn(), remove: vi.fn(), addKey: vi.fn(), revokeKey: vi.fn() } }));
 vi.mock('@/components/system/confirm-dialog', () => ({ useConfirm: () => vi.fn() }));
 vi.mock('@/components/settings/qr-code', () => ({ QrCode: () => null }));
+vi.mock('@/hooks/use-user-state', () => ({ useUpdateUserState: () => ({ mutate: mocks.mutate }) }));
+vi.mock('@/hooks/use-workspaces', () => ({ useWorkspaces: () => ({ data: mocks.agents }) }));
 import { DevicesSection } from './devices-section';
 
 const NOW = new Date('2026-12-08T12:00:00.000Z');
@@ -32,6 +34,9 @@ beforeEach(() => {
   }
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const media = () => ({ matches: false, media: '', onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false });
+  Object.assign(window, { matchMedia: media });
+  vi.stubGlobal('matchMedia', media);
   // Query updates land in a microtask inside act, not in a timer that can fire
   // after this test's window is gone (React reads window.event on every update).
   notifyManager.setScheduler(queueMicrotask);
@@ -55,6 +60,7 @@ function device(id: string, name: string, overrides: Record<string, unknown> = {
     id, name, kind: 'computer', platform: 'darwin', hostname: null, status: 'active', isHome: false, isThisDevice: false, runsAgents: true, lastSeenAt: null,
     worker: { enrolled: true, connected: false, protocol: 1, version: '0.1.2', reportedState: null },
     keys: [key(`${id}-worker`, `${name} worker`, 'worker')],
+    holdings: { agents: 0, chats: 0, openChats: 0, waiting: 0, unconfirmed: 0 },
     ...overrides,
   };
 }
@@ -131,4 +137,63 @@ it('marks a laptop Home, whose schedules run only while it is awake', async () =
   expect(list('Computers')).toEqual([{ name: 'MacBook Pro', line: 'Home', dot: 'online' }]);
   expect(document.body.textContent).toContain("A laptop, so schedules run while it's awake.");
   expect(document.querySelector('section[aria-label="Other devices"]')).toBeNull();
+});
+
+it('offers to fold an entry nothing signs in with that still holds agents into a computer that runs them', async () => {
+  const imported = device('imported', 'Old laptop', {
+    runsAgents: false, worker: null, keys: [],
+    holdings: { agents: 14, chats: 213, openChats: 10, waiting: 134, unconfirmed: 0 },
+  });
+  mocks.devices = [device('mini', 'Mac Mini', { isHome: true, worker: null }), device('laptop', 'Laptop'), imported];
+  await render();
+  expect(list('Other devices')).toEqual([{ name: 'Old laptop', line: 'Computer · No longer signs in · 14 agents and 213 chats, 10 of them open', dot: null }]);
+  expect(document.querySelector('li[data-device="imported"]')?.textContent).toContain('Same computer as…');
+  // A phone that signs in, or an entry holding nothing, isn't offered it.
+  expect(document.querySelector('li[data-device="laptop"]')?.textContent).not.toContain('Same computer as…');
+});
+
+it('offers no fold when no other computer runs agents', async () => {
+  mocks.devices = [
+    device('mini', 'Mac Mini', { isHome: true, worker: null }),
+    device('imported', 'Old laptop', { runsAgents: false, worker: null, keys: [], holdings: { agents: 2, chats: 0, openChats: 0, waiting: 0, unconfirmed: 0 } }),
+  ];
+  await render();
+  expect(document.body.textContent).not.toContain('Same computer as…');
+});
+
+it('picks the computer new chats start on, and marks it', async () => {
+  mocks.mutate.mockClear();
+  mocks.devices = [device('mini', 'Mac Mini', { isHome: true, worker: null }), device('laptop', 'Laptop', { newChatsDefault: true, worker: { enrolled: true, connected: true, protocol: 1, version: '0.1.2', reportedState: 'awake' } })];
+  await render();
+  expect(list('Computers')[1]).toEqual({ name: 'Laptop', line: 'Online · Default for new chats', dot: 'online' });
+  const select = document.querySelector<HTMLSelectElement>('section[aria-label="Computers"] select')!;
+  expect(select.value).toBe('laptop');
+  // Back to the computer running Ri: the preference clears.
+  // The test DOM's select has no value setter: give it the one the person picked.
+  Object.defineProperty(select, 'value', { configurable: true, get: () => 'mini' });
+  await act(async () => select.dispatchEvent(new window.Event('change', { bubbles: true })));
+  expect(mocks.mutate).toHaveBeenCalledWith({ defaultDeviceId: null }, expect.anything());
+});
+
+it('offers no choice with one computer', async () => {
+  mocks.devices = [device('mini', 'Mac Mini', { isHome: true, worker: null })];
+  await render();
+  expect(document.querySelector('section[aria-label="Computers"] select')).toBeNull();
+});
+
+it('says how many agents are set up on each other computer, and offers to set up the rest', async () => {
+  mocks.agents = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }, { id: 'e' }];
+  mocks.devices = [
+    device('mini', 'Mac Mini', { isHome: true, worker: null, holdings: { agents: 5, chats: 0, openChats: 0, waiting: 0, unconfirmed: 0 } }),
+    device('laptop', 'Laptop', { holdings: { agents: 3, chats: 0, openChats: 0, waiting: 0, unconfirmed: 0 } }),
+    device('studio', 'Studio', { holdings: { agents: 5, chats: 0, openChats: 0, waiting: 0, unconfirmed: 0 } }),
+  ];
+  await render();
+  const laptop = document.querySelector<HTMLElement>('li[data-device="laptop"]')!;
+  expect(laptop.querySelector('[data-device-agents]')?.textContent).toBe('3 of 5 agents set up here');
+  expect(laptop.textContent).toContain('Set up agents');
+  // All set up: no button. The computer running Ri has no count.
+  expect(document.querySelector('li[data-device="studio"]')?.textContent).not.toContain('Set up agents');
+  expect(document.querySelector('li[data-device="mini"] [data-device-agents]')).toBeNull();
+  mocks.agents = [];
 });

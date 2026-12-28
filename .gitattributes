@@ -1,0 +1,2 @@
+# Unified patches contain a space on blank context lines by definition.
+patches/*.patch -whitespace

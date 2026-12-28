@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({ getIntegrationRuntime: vi.fn() }));
 vi.mock('@/lib/integrations/runtime', () => ({
   getIntegrationOwnerId: () => 'local',
   getIntegrationRuntime: mocks.getIntegrationRuntime,
+  getIntegrationConnectionStore: () => ({ list: async () => [] }),
 }));
 
 vi.mock('@/lib/db/queries', () => ({
@@ -12,7 +13,7 @@ vi.mock('@/lib/db/queries', () => ({
 }));
 
 import { ensureCalendarProvider } from './calendar-integration';
-import { getCalendarEventsForDay, setCalendarProvider } from './calendar';
+import { getCalendarEventsForDay, readCalendarDay, setCalendarProvider } from './calendar';
 import { clearCalendarRangeCache } from '@/lib/calendar/service';
 
 const DATE = '2026-06-26';
@@ -92,4 +93,38 @@ describe('calendar-integration adapter', () => {
     ]);
     expect(mocks.getIntegrationRuntime).not.toHaveBeenCalled();
   });
+});
+
+it('keeps availability known when a non-blocking Holidays calendar fails', async () => {
+  mocks.getIntegrationRuntime.mockResolvedValue({
+    listConnections: async () => [{ id: 'c1', providerId: 'google' }],
+    runAction: async (action: string, input: { calendarId?: string }) => {
+      if (action === 'google_calendar.list_calendars') return { ok: true, result: { calendars: [
+        { id: 'personal', primary: true, accessRole: 'owner' },
+        { id: 'holidays', selected: true, accessRole: 'reader' },
+      ] } };
+      return input.calendarId === 'holidays'
+        ? { ok: false, reason: 'error', code: 'unavailable', message: 'offline' }
+        : { ok: true, result: { events: [] } };
+    },
+  });
+  ensureCalendarProvider();
+  expect(await readCalendarDay(DATE)).toEqual({ blocks: [], availability: 'known' });
+});
+
+it('keeps successful busy blocks under an aggregate error while availability remains partial', async () => {
+  mocks.getIntegrationRuntime.mockResolvedValue({
+    listConnections: async () => [{ id: 'c1', providerId: 'google' }],
+    runAction: async (action: string, input: { calendarId?: string }) => {
+      if (action === 'google_calendar.list_calendars') return { ok: true, result: { calendars: [
+        { id: 'personal', primary: true, accessRole: 'owner' },
+        { id: 'second', selected: true, accessRole: 'owner' },
+      ] } };
+      return input.calendarId === 'personal'
+        ? { ok: false, reason: 'error', code: 'unavailable', message: 'offline' }
+        : { ok: true, result: { events: [{ id: 'meeting', summary: 'Known', start: `${DATE}T09:00:00`, end: `${DATE}T10:00:00` }] } };
+    },
+  });
+  ensureCalendarProvider();
+  expect(await readCalendarDay(DATE)).toMatchObject({ blocks: [{ title: 'Known' }], availability: 'partial' });
 });

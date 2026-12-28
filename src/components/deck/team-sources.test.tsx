@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import type { DeadlineTask } from '@/db/types';
 import type { TaskListDTO } from '@/lib/api/dto/entity-list';
 const data = vi.hoisted(() => ({ deadlines: [] as DeadlineTask[], tasks: [] as TaskListDTO[] }));
-vi.mock('@/hooks/use-tasks', () => ({ useDeadlines: () => ({ data: data.deadlines }), useTasks: () => ({ data: data.tasks }) }));
+vi.mock('@/hooks/use-tasks', () => ({ useDeadlines: () => ({ data: data.deadlines }), useTasks: () => ({ data: data.tasks }), useUpdateDeadlineTask: () => async () => {} }));
 vi.mock('@/hooks/use-areas', () => ({ useAreas: () => ({ data: [{ id: 'private', name: 'My private Area' }] }) }));
 vi.mock('@/contexts/dashboard-context', () => ({ useDashboard: () => ({ openTask() {} }) }));
 vi.mock('@/components/spaces/space-selector', () => ({ useConnectedTeams: () => ({ data: [{ id: 'team-a', name: 'Same team' }, { id: 'team-b', name: 'Same team' }] }) }));
@@ -19,7 +19,7 @@ const sourceArea = { id: 'canonical', name: 'Source Area' };
 const render = (children: React.ReactNode) => renderToStaticMarkup(<TipProvider>{children}</TipProvider>);
 
 it('shows disambiguated canonical sources in alternatives, bumped tasks and the deterministic deadline floor', () => {
-  data.deadlines = [{ id: 'a', title: 'Deadline outcome', sourceTeamId: 'team-a', sourceArea, status: 'todo', areaId: 'private', parentId: null, hardDeadline: '2026-10-20', daysUntil: 0, overdue: false, dueToday: true, blocked: false, blockedOn: null }];
+  data.deadlines = [{ id: 'a', title: 'Deadline outcome', sourceTeamId: 'team-a', sourceArea, status: 'todo', areaId: 'private', parentId: null, hardDeadline: '2026-10-20', daysUntil: 0, overdue: false, dueToday: true, blocked: false, blockedOn: null, resurfaceAfter: null }];
   const deadlines = render(<DeadlineBand/>);
   expect(deadlines).toContain('Same team (team-a) • Source Area'); expect(deadlines).toContain('Deadline outcome');
   const alternatives = render(<DeckMoreOptions alternatives={[{ id: 'a', taskId: 'a', title: 'Alternative', reason: 'Later', sourceTeamId: 'team-a', sourceArea, areaName: 'My private Area' }]} bumped={[{ taskId: 'b', title: 'Bumped', kind: 'bumped', reason: 'Changed', sourceTeamId: 'team-b', sourceArea }]} onPromote={() => {}} collapsed={false} onToggleCollapse={() => {}}/>);

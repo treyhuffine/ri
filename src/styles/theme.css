@@ -29,6 +29,7 @@
   --raised: oklch(0.962 0.002 264);
   --thumb: oklch(1 0 0);
   --track: oklch(0.2 0.01 264 / 0.055);
+  --track-subtle: oklch(0.2 0.01 264 / 0.025);
   --hover: oklch(0.2 0.01 264 / 0.045);
   --selected: oklch(0.2 0.01 264 / 0.075);
   --line: oklch(0.2 0.01 264 / 0.1);
@@ -133,6 +134,7 @@
   --raised: oklch(0.228 0.003 264);
   --thumb: oklch(0.305 0.003 264);
   --track: oklch(1 0 0 / 0.055);
+  --track-subtle: oklch(1 0 0 / 0.025);
   --hover: oklch(1 0 0 / 0.045);
   --selected: oklch(1 0 0 / 0.08);
   --line: oklch(1 0 0 / 0.09);

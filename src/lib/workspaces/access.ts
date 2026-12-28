@@ -1,7 +1,7 @@
 import { WorktreesFolderError } from './worktrees-folder';
 import { HarnessSelectionError } from '@/lib/harness/model-discovery';
 import type { RequestKey } from '@/lib/auth/request-key';
-import { getHome, getExecution, listChatSessions, getTeamChat, placementOf, TeamError, isTeamError, isTeamChatError } from '@/lib/db/queries';
+import { getHome, getExecution, listChatSessions, getTeamChat, placementOf, TeamError, isTeamError, isTeamChatError, TEAM_CHAT_SURFACE } from '@/lib/db/queries';
 import { authorizeTeamExecution, type ExecutionOperation } from '@/lib/home/execution-authority';
 import { isTeamBoundaryError } from '@/lib/home/authority';
 import { reply } from '@/lib/server/operation';
@@ -18,6 +18,16 @@ export function sessionAuthority(key: RequestKey | null, chatId: string, operati
 }
 export function executionCatalogAuthority(key: RequestKey | null) {
   return getHome()?.kind === 'team' ? authorizeTeamExecution(key, { operation: 'readCatalog' }) : null;
+}
+
+/** Only for sibling tabs of rows already authorized for read in this request.
+ * Membership and agent access are identical, placement belongs to the
+ * execution. Each tab must still be shared and match that exact agent. */
+export function sharedSiblingFilter(authorized: readonly { executionId: string | null; workspaceId: string | null }[]) {
+  const agents = new Map(authorized.map(row => [row.executionId, row.workspaceId]));
+  return (tab: { executionId: string | null; workspaceId: string | null; surfaceKind: string | null }) =>
+    tab.surfaceKind === TEAM_CHAT_SURFACE && !!tab.executionId && !!tab.workspaceId
+    && agents.get(tab.executionId) === tab.workspaceId;
 }
 export function executionAuthority(key: RequestKey | null, executionId: string, operation: ExecutionOperation) {
   if (getHome()?.kind !== 'team') return null;

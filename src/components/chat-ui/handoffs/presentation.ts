@@ -110,3 +110,12 @@ export function sameUrl(a: string, b: string): boolean {
 export function prNumberFromUrl(url: string): string | null {
   return /\/pull\/(\d+)/.exec(url)?.[1] ?? null;
 }
+
+/** The viewer selects the origin. A saved handoff may select only the page. */
+export function previewPageUrl(base: string | null, path?: string): string | null {
+  if (!base || !path) return base;
+  try {
+    const url = new URL(path, base);
+    return path.startsWith('/') && url.origin === new URL(base).origin && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}

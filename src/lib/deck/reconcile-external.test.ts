@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -113,4 +113,24 @@ describe('reconcileDeckWithExternalChanges', () => {
     expect(result.summary).toMatch(/still fits/i);
   });
 
+});
+
+it('reconciles healthy busy-calendar changes while a non-blocking Holidays feed is unavailable', async () => {
+  await seedDeck([]);
+  const { rec } = await setup();
+  const service = await import('@/lib/calendar/service');
+  const { calendarRange, calendarRead, calendarMeeting } = await import('@/test/fixtures/calendar-data');
+  const range = calendarRange(DATE, 1, [], 0, [
+    calendarRead('primary', [calendarMeeting(DATE, 'New commitment', { start: `${DATE}T09:00:00`, end: `${DATE}T17:00:00` })]),
+    calendarRead('Holidays', [], 'error', false),
+  ]);
+  const read = vi.spyOn(service, 'getCalendarRange').mockResolvedValue(range);
+  try {
+    const { ensureCalendarProvider } = await import('./calendar-integration');
+    ensureCalendarProvider();
+    const result = await rec.reconcileDeckWithExternalChanges({ date: DATE });
+    expect(result.changed).toBe(true);
+    expect(result.deck?.items.length).toBeLessThan(5);
+    expect(result.deck?.calendarSnapshot).toMatchObject([{ title: 'New commitment' }]);
+  } finally { read.mockRestore(); }
 });

@@ -1,5 +1,5 @@
 import { useLifecycleGuard } from '@/components/tasks/lifecycle-guard';
-import type { TaskFilter, TaskRecord } from '@/db/types';
+import type { DeadlineTask, TaskFilter, TaskRecord } from '@/db/types';
 import { apiErrorCode, apiErrorDetails, apiErrorText } from '@/lib/api/client';
 import type { TaskListDTO } from '@/lib/api/dto/entity-list';
 import { tasksApi } from '@/lib/api/tasks';
@@ -14,6 +14,7 @@ import {
 	settleEntity,
 	type OptimisticSnapshot,
 } from '@/lib/query/optimistic-entity';
+import { applyDeadlinePatch, type DeadlinePatch } from '@/lib/deck/deadline-badge';
 import { targetState, type TransitionCommand } from '@/lib/tasks/lifecycle';
 import { PRIORITY_RANK_FILTER, placeAtRank } from '@/lib/tasks/priority-rank';
 import { trpc } from '@/lib/trpc/client';
@@ -78,9 +79,10 @@ export function useTaskAttention(ids: string[]) {
  * unavailable. Polls lightly so a task that crosses into "due" surfaces without
  * a reload.
  */
-export function useDeadlines(withinDays?: number) {
+export function useDeadlines(withinDays?: number, opts: { enabled?: boolean } = {}) {
   return useQuery({
     ...trpc.tasks.deadlines.queryOptions({ withinDays }),
+    enabled: opts.enabled,
     staleTime: 30_000,
     refetchInterval: 60_000,
   });
@@ -114,6 +116,23 @@ export function useUpdateTask() {
     },
     onSettled: () => settleEntity(qc, 'tasks'),
   });
+}
+
+/**
+ * Move a task's deadline or snooze it from the deadlines list. That list is
+ * its own query (`tasks.deadlines`), outside the entity caches the update
+ * patches, so it moves here at once. The update's settle refetches it, which
+ * also undoes this if the write fails.
+ */
+export function useUpdateDeadlineTask() {
+  const qc = useQueryClient();
+  const update = useUpdateTask();
+  return async (task: Pick<DeadlineTask, 'id'>, patch: DeadlinePatch) => {
+    const deadlines = { queryKey: trpc.tasks.deadlines.pathKey() };
+    await qc.cancelQueries(deadlines);
+    qc.setQueriesData<DeadlineTask[]>(deadlines, (rows) => rows && applyDeadlinePatch(rows, task.id, patch));
+    update.mutate({ id: task.id, ...patch });
+  };
 }
 
 export function useDeleteTask() {

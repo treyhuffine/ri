@@ -116,6 +116,8 @@ export async function serverFetch<T>(path: string, init: RequestInit = {}): Prom
 export interface LiveSignals {
   /** Chat-session ids with an in-flight turn right now. */
   runningSessionIds: string[];
+  /** Everything the app shows as Working: those, plus chats whose turn ended while a subagent they wait on still runs (`continuing.ts`). */
+  workingSessionIds: string[];
   /** Chat-session ids blocked on a permission/question prompt. */
   pendingSessionIds: string[];
   /** Chat-session ids whose turn ended with a background task still running. */
@@ -132,11 +134,14 @@ export async function fetchLiveSignals(): Promise<LiveSignals | null> {
   try {
     const rail = await serverFetch<{
       runningSessionIds: string[];
+      continuingSessionIds?: string[];
       pendingSessionIds: string[];
       backgroundSessionIds?: string[];
     }>('/sessions/rail');
+    const runningSessionIds = rail.runningSessionIds ?? [];
     return {
-      runningSessionIds: rail.runningSessionIds ?? [],
+      runningSessionIds,
+      workingSessionIds: [...runningSessionIds, ...(rail.continuingSessionIds ?? [])],
       pendingSessionIds: rail.pendingSessionIds ?? [],
       backgroundSessionIds: rail.backgroundSessionIds ?? [],
     };

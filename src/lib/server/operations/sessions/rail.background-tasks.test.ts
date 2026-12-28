@@ -7,6 +7,7 @@ import { unwrapOperation } from '@/lib/server/operation';
 let home: TestHome | undefined;
 afterEach(async () => {
   runnerState.backgroundTasks.clear();
+  runnerState.backgroundTaskFacts.clear();
   runnerState.runningSessions.clear();
   clearDeviceMirror('background-test-device');
   vi.restoreAllMocks();
@@ -45,6 +46,8 @@ it('counts live tasks in exact chats, including main chats and a sibling omitted
   expect(rail.backgroundChats.reduce((sum, chat) => sum + chat.taskCount, 0)).toBe(4);
   expect(rail.backgroundChats[0]).not.toHaveProperty('scratchPad');
   expect(rail.backgroundChats[0]).not.toHaveProperty('externalTranscriptPath');
+  // Progress's closed checklist is the server's own note, never on the polled list.
+  expect(rail.sessions[0]).not.toHaveProperty('planClosedId');
 });
 
 it('uses live state after completion or a restart, even when historical starts remain', async () => {
@@ -58,10 +61,38 @@ it('uses live state after completion or a restart, even when historical starts r
   expect(rail.backgroundChats).toEqual([]);
 });
 
+it('says what each chat has running, and leaves out one only on a step of its turn', async () => {
+  const { session, sibling, read } = await setup();
+  const facts = (taskType: string, backgrounded: boolean) => ({ taskType, parentTaskId: null, backgrounded });
+  runnerState.backgroundTasks.set(session.id, new Set(['review', 'server']));
+  runnerState.backgroundTaskFacts.set(session.id, new Map([['review', facts('subagent', true)], ['server', facts('process', true)]]));
+  runnerState.backgroundTasks.set(sibling.id, new Set(['tests']));
+  runnerState.backgroundTaskFacts.set(sibling.id, new Map([['tests', facts('process', false)]]));
+  const rail = await read();
+  expect(rail.backgroundChats).toEqual([expect.objectContaining({ id: session.id, subagents: 1, commands: 1, taskCount: 2 })]);
+  // A restart would still cut it off, so the live list keeps it.
+  expect(rail.backgroundSessionIds).toContain(sibling.id);
+});
+
 it('includes background work reported by a connected device', async () => {
-  const { session, read } = await setup();
-  replaceDeviceMirror('background-test-device', { running: [], pending: [], backgroundTasks: { [session.id]: ['remote-a', 'remote-b'] } });
-  expect((await read()).backgroundChats).toEqual([expect.objectContaining({ id: session.id, taskCount: 2 })]);
+  const { q, session, read } = await setup();
+  q.insertChatEvent({ sessionId: session.id, source: 'system', role: 'system', content: 'background_task',
+    raw: { type: 'background_task', taskId: 'remote-a', taskType: 'subagent', phase: 'started', status: 'running', toolUseId: 'call' } });
+  const { getRawDb } = await import('@/lib/db');
+  const prepare = vi.spyOn(getRawDb(), 'prepare');
+  const details = vi.spyOn(q, 'listBackgroundTaskEvents');
+  const live = { pending: [], backgroundTasks: { [session.id]: ['remote-a', 'remote-b'] },
+    backgroundTaskFacts: { [session.id]: { 'remote-a': { taskType: 'subagent', parentTaskId: null, backgrounded: true } } } };
+  replaceDeviceMirror('background-test-device', { ...live, running: [] });
+  const rail = await read();
+  expect(rail.backgroundChats).toEqual([expect.objectContaining({ id: session.id, taskCount: 2, subagents: 1 })]);
+  expect(rail.backgroundChats[0]).not.toHaveProperty('turnStatus');
+  expect(rail.continuingSessionIds).toEqual([session.id]);
+  replaceDeviceMirror('background-test-device', { ...live, running: [session.id] });
+  expect((await read()).backgroundChats).toEqual([expect.objectContaining({ id: session.id, subagents: 1, commands: 1 })]);
+  // Agent previews still fetch their last message. Task counts never fetch history.
+  expect(prepare.mock.calls.filter(([sql]) => /idx_chat_events_background_task|json_extract|task_progress/.test(sql))).toEqual([]);
+  expect(details).not.toHaveBeenCalled();
   clearDeviceMirror('background-test-device');
   expect((await read()).backgroundChats).toEqual([]);
 });

@@ -34,11 +34,15 @@ export type GlobalSessionStreamMessage =
    * asleep, stopped): what executions there say about it changes (P3.2).
    */
   | { kind: 'device_updated'; deviceId: string }
-  | { kind: 'rate_limits_updated' };
+  | { kind: 'rate_limits_updated' }
+  | { kind: 'model_favorites_updated' }
+  | { kind: 'harness_models_updated'; harness: import('@/lib/harness/registry').HarnessId };
 
 /** Payload variants carried by the in-process realtime bus. */
 export type SessionStreamMessage =
   | { kind: 'title_changed' }
+  /** Something the chat's own row says changed: its goal, or its level (docs/goals.md). */
+  | { kind: 'session_changed' }
   | { kind: 'chat_event'; event: ChatEventRecord }
   | { kind: 'runtime'; running: boolean }
   | { kind: 'background_tasks'; active: boolean; taskIds: string[] }
@@ -66,6 +70,8 @@ export type SessionStreamMessage =
   | { kind: 'transfer'; transfer: unknown }
   /** The chat's queue of messages waiting for their turn (docs/message-queue.md), in full. */
   | { kind: 'queue'; messages: unknown[]; limit: unknown }
+  /** Its work finished and closed the checklist, so what Progress shows changed. */
+  | { kind: 'plan_closed' }
   | GlobalSessionStreamMessage;
 
 type Listener = (message: SessionStreamMessage) => void;
@@ -152,6 +158,16 @@ export function publishChatEvent(event: ChatEventRecord): void {
 export function publishRuntime(sessionId: string, running: boolean): void {
   publish(sessionChannel(sessionId), { kind: 'runtime', running });
   publishGlobal({ kind: 'session_updated', sessionId, reason: 'runtime' });
+}
+
+/** A chat's goal or level changed, so a screen showing it reads the chat again. */
+export function publishSessionChanged(sessionId: string): void {
+  publish(sessionChannel(sessionId), { kind: 'session_changed' });
+}
+
+/** A chat's work finished and closed its checklist (sessions/plan-close.ts). */
+export function publishPlanClosed(sessionId: string): void {
+  publish(sessionChannel(sessionId), { kind: 'plan_closed' });
 }
 
 /** A chat's queue changed: every screen showing the chat gets the whole queue. */

@@ -67,7 +67,24 @@ describe('describeChatStatus', () => {
 
   it('keeps background work visible after the turn ends', () => {
     const s = describeChatStatus('background', '2026-07-15T20:00:00.000Z', ago('3m'));
-    expect(s).toMatchObject({ label: 'Finished 3m ago', detail: 'background task running', tone: 'sky', pulse: false });
+    expect(s).toMatchObject({ label: 'Background task running', tone: 'sky', pulse: false });
+    expect(s.detail).toBeUndefined();
+  });
+
+  it('says what the chat is waiting on when the agent left subagents working', () => {
+    expect(describeChatStatus('background', '2026-07-15T20:00:00.000Z', ago('3m'), null, 2)).toMatchObject({
+      label: 'Waiting on 2 subagents', tone: 'sky', pulse: false,
+    });
+    expect(describeChatStatus('background', '2026-07-15T20:00:00.000Z', ago('3m'), null, 1).label).toBe('Waiting on 1 subagent');
+    expect(describeChatStatus('background', '2026-07-15T20:00:00.000Z', ago('3m'), null, 0).label).toBe('Background task running');
+  });
+
+  it('says no reply is needed only when the agent said so', () => {
+    const said = describeChatStatus('background', '2026-07-15T20:00:00.000Z', ago('3m'), null, 2, true);
+    expect(said.title).toMatch(/^No reply needed\./);
+    const silent = describeChatStatus('background', '2026-07-15T20:00:00.000Z', ago('3m'), null, 2);
+    expect(silent.label).toBe('Waiting on 2 subagents');
+    expect(silent.title).not.toMatch(/no reply/i);
   });
 
   it('background work never looks like the agent working', () => {
@@ -85,6 +102,21 @@ describe('describeChatStatus', () => {
 
   it('a chat with no turns yet is not "finished"', () => {
     expect(describeChatStatus('ready', null, ago('')).label).toBe('Not started');
+  });
+
+  it('is quiet only when nothing is happening and nothing is wrong', () => {
+    for (const k of ['respond', 'idle', 'ready'] as const) expect(describeChatStatus(k, null, ago('1m')).quiet).toBe(true);
+    for (const k of ['archived', 'setup-failed', 'setting-up', 'pending', 'waiting', 'disconnected', 'asleep', 'working', 'background'] as const) {
+      expect(describeChatStatus(k, null, ago('1m')).quiet).toBeUndefined();
+    }
+  });
+
+  it('marks what one tab is doing, which the tab says instead of the bar beside the chat\u2019s title', () => {
+    for (const k of ['pending', 'working', 'background'] as const) expect(describeChatStatus(k, null, ago('1m')).tabOnly).toBe(true);
+    expect(describeChatStatus('background', null, ago('1m'), null, 2).tabOnly).toBe(true);
+    for (const k of ['archived', 'setup-failed', 'setting-up', 'waiting', 'disconnected', 'asleep'] as const) {
+      expect(describeChatStatus(k, null, ago('1m')).tabOnly).toBeUndefined();
+    }
   });
 
   it('never says "Ready"', () => {

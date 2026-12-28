@@ -158,7 +158,7 @@ export class CommandProcessor {
     if (command.kind === 'quiesce') {
       return (command.payload as { chatSessionIds?: string[] })?.chatSessionIds?.includes(chat) === true;
     }
-    return ['answer_pending_input', 'interrupt', 'stop_task', 'stop'].includes(command.kind)
+    return ['answer_pending_input', 'interrupt', 'stop_task', 'clear_goal', 'stop'].includes(command.kind)
       && (command.target.chatSessionId === chat || this.options.handlers[command.kind]?.canPassIdleWait?.(command) === true);
   }
 

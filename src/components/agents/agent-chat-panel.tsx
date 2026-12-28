@@ -8,6 +8,7 @@ import { HarnessChat, HarnessChatSession } from '@/components/chat/harness-chat'
 import { MainChatHistoryMenu } from '@/components/chat/main-chat-history-menu';
 import { agentMainChatIntro } from '@/components/chat/main-chat-intro';
 import { useMainChat, useNewMainChat } from '@/hooks/use-main-chat';
+import { replacementChat } from '@/hooks/use-replacement-chat';
 import { useDevice } from '@/hooks/use-devices';
 import type { WorkspaceRecord } from '@/db/types';
 import { ChatMenu } from '@/components/chat-ui/chat-menu';
@@ -15,6 +16,7 @@ import { ReadStateButton } from '@/components/chat-ui/read-state-button';
 import { Tip } from '@/components/ui/tip';
 import { useSession } from '@/hooks/use-execution';
 import { useWorkNavigation } from '@/contexts/work-context';
+import { AGENT_PANE_LABEL } from '@/lib/client/agent-view-tab';
 import { TOOLS_BOX_CLEARANCE } from '@/components/executions/workbench/tools-box';
 
 /**
@@ -27,11 +29,14 @@ export function AgentChatPanel({
   workspace,
   sessionId,
   overlay,
+  titled = true,
 }: {
   workspace: WorkspaceRecord;
   sessionId?: string;
   /** Floats over the chat's right side, which pads clear of it: the tools box while the tools are closed. */
   overlay?: ReactNode;
+  /** Say "Agent" over it. Not under a tab that already does (a phone). */
+  titled?: boolean;
 }) {
   const newChat = useNewMainChat(workspace.id);
   const archived = workspace.status === 'archived';
@@ -49,7 +54,7 @@ export function AgentChatPanel({
     <div className="flex flex-col h-full min-h-0">
       <div className="shrink-0 flex items-center justify-between gap-2 px-3 py-1 border-b border-border/50">
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className="text-[9.5px] font-bold text-muted-foreground">{sessionId ? saved?.label ?? 'Chat' : 'Main chat'}</span>
+          {(titled || sessionId) && <span className="text-[9.5px] font-bold text-muted-foreground">{sessionId ? saved?.label ?? 'Chat' : AGENT_PANE_LABEL}</span>}
           {elsewhere && (
             <Tip
               label={
@@ -97,7 +102,7 @@ export function AgentChatPanel({
       {/* The chat's own container, so a floating box sizes by it as the execution view's does. */}
       <div className="@container/chat relative flex min-h-0 flex-1 flex-col">
       {sessionId ? <HarnessChatSession sessionId={sessionId} chatMenuInHeader composerPlaceholder={`Tell ${workspace.name} what to build, or ask about its work`}
-        onSwitchProvider={next => newChat.mutate({ sourceChatId: sessionId, providerId: next.harness, model: next.model, variant: next.variant, effort: next.effort }, { onSuccess: data => openExecution(data.session.id) })}
+        onSwitchProvider={(next, draft) => newChat.mutate({ sourceChatId: sessionId, ...replacementChat(next, draft) }, { onSuccess: data => openExecution(data.session.id) })}
         switchingProvider={newChat.isPending} clearBox={clearBox} /> : <HarnessChat
         scope={workspace.id}
         composerPlaceholder={`Tell ${workspace.name} what to build, or ask about its work`}

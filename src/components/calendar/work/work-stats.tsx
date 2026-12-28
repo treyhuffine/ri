@@ -13,15 +13,15 @@ import { Tip } from '@/components/ui/tip';
  * "The numbers"), the same on every tab: the leverage as a chain (your time,
  * the agent time it set going, the human time for the same work), then tiles that
  * read as sentences. With `legend`, a row keying the ribbon's colors. The
- * sentences live in the Report tab, so the numbers stay scannable. While the
- * next range loads, the last one's numbers hold, dimmed.
+ * sentences live in the Report tab, so the numbers stay scannable. Only
+ * show numbers for the dates in the toolbar.
  */
-export function WorkStats({ range, stale = false, legend = false }: { range: WorkRange | undefined; stale?: boolean; legend?: boolean }) {
+export function WorkStats({ range, stale = false, failed = false, legend = false }: { range: WorkRange | undefined; stale?: boolean; failed?: boolean; legend?: boolean }) {
   if (!range) {
     return (
       <div className="flex min-h-16 items-center gap-2 px-1 pb-3 text-xs text-muted-foreground">
-        <Loader2 size={13} className="animate-spin" />
-        Adding up the work. The first time reads all your history, which takes a few seconds.
+        {!failed && <Loader2 size={13} className="animate-spin" />}
+        {failed ? 'Could not load agent work.' : 'Loading agent work'}
       </div>
     );
   }

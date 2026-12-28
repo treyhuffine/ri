@@ -10,10 +10,21 @@ import { executionView } from '@/lib/client/active-view';
 
 import { StatusPill } from './status-pill';
 
-/** Global visibility for detached work. The chat's existing strip owns task details. */
+/** "2 subagents, 1 command": what a chat has running, in the plan box's words. */
+export function backgroundWorkLabel({ subagents, commands }: { subagents: number; commands: number }): string {
+  const count = (n: number, one: string) => (n === 0 ? null : `${n} ${n === 1 ? one : `${one}s`}`);
+  return [count(subagents, 'subagent'), count(commands, 'command')].filter(Boolean).join(', ');
+}
+
+/**
+ * Work left running in any chat, and gone when there is none: unlike the
+ * activity counts beside it, a zero here says nothing anyone needs. The plan
+ * box in each chat has the details.
+ */
 export function BackgroundTasksPill({ chats }: { chats: RailResponse['backgroundChats'] }) {
   const { activeSessionId, setActiveView } = useDashboard();
   const count = chats.reduce((sum, chat) => sum + chat.taskCount, 0);
+  if (count === 0) return null;
   return (
     <StatusPill
       label="Background tasks"
@@ -52,7 +63,7 @@ export function BackgroundTasksPill({ chats }: { chats: RailResponse['background
                     </span>
                   </span>
                   <span className="shrink-0 text-[10px] text-sky-600 dark:text-sky-400">
-                    {chat.taskCount} {chat.taskCount === 1 ? 'task' : 'tasks'}
+                    {backgroundWorkLabel(chat)}
                   </span>
                 </MenuAction>
               </Tip>

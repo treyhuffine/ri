@@ -40,6 +40,30 @@ it('creates ordinary sibling conversations with the original execution destinati
   await expect(member.sessions.newChatPost.mutate({ params: params(), body: {} })).rejects.toThrow(/Team AI is off/);
 });
 
+it('keeps sibling unread markers private to the member who set them', async () => {
+  const { session: next } = await member.sessions.newChatPost.mutate({ params: params(), body: {} });
+  q.updateChatSession(next.id, { lastActivityAt: '2099-01-01T00:00:00.000Z' });
+  await member.sessions.unreadPost.mutate({ params: params(), body: {} });
+  const sibling = async (viewer: typeof member) => (await viewer.sessions.railGet.query({}))
+    .sessions.find(row => row.id === next.id)?.otherTabs?.find(tab => tab.id === session.id);
+  expect((await sibling(member))?.unreadMarkerAt).toBeTruthy();
+  expect((await sibling(owner))?.unreadMarkerAt).toBeNull();
+  expect((await member.sessions.needsReviewGet.query({})).map(row => row.id)).toContain(session.id);
+  expect((await owner.sessions.needsReviewGet.query({})).map(row => row.id)).not.toContain(session.id);
+});
+
+it('excludes unshared tabs even when they have the newest activity inside a shared execution', async () => {
+  const hidden = q.createChatSession({
+    type: 'execution', workspaceId: fixture.workspace.id, executionId: session.executionId,
+    userId: 'local', harness: 'codex', label: 'Unshared tab',
+    lastActivityAt: '2099-01-01T00:00:00.000Z', lastOutcomeEventAt: '2099-01-01T00:00:00.000Z',
+  });
+  const rail = await member.sessions.railGet.query({});
+  expect(rail.sessions.map(row => row.id)).toContain(session.id);
+  expect(JSON.stringify(rail)).not.toContain(hidden.id);
+  expect((await member.sessions.needsReviewGet.query({})).map(row => row.id)).not.toContain(hidden.id);
+});
+
 it('allows another member to close accepted work and preserves shared history', async () => {
   const sibling = await member.sessions.newChatPost.mutate({ params: params(), body: {} });
   const accepted = q.acceptTeamChatSend({ chatId: session.id, memberId: fixture.owner.member.id, requestingApiKeyId: fixture.owner.key.id, clientSendId: 'owner-work', text: 'Keep this accepted request' });
@@ -90,11 +114,19 @@ it('keeps read markers and execution pins independent for each member across det
 });
 
 it('shares the scratchpad and journal-backed health check without running a Home harness or replaying member sends', async () => {
-  await member.sessions.scratchpadPut.mutate({ params: params(), body: { scratchPad: 'Shared execution context' } });
-  expect(await owner.sessions.scratchpadGet.query({ params: params() })).toEqual({ scratchPad: 'Shared execution context' });
+  const workstream = { id: session.executionId! };
+  await member.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'Shared execution context', base: '' } });
+  // The owner saving from the same starting text keeps the member's line.
+  expect(await owner.executions.scratchpadPut.mutate({ params: workstream, body: { body: 'Owner note', base: '' } }))
+    .toMatchObject({ merged: true, record: { body: 'Shared execution context\n\nOwner note' } });
+  expect(await owner.executions.scratchpadGet.query({ params: workstream })).toMatchObject({ body: 'Shared execution context\n\nOwner note' });
+  // The REST address works for an active member too.
+  const rest = await serveTeam(`http://team.test/api/executions/${session.executionId}/scratchpad`, { headers: headers() });
+  expect(rest.status).toBe(200);
+  expect(await rest.json()).toMatchObject({ body: 'Shared execution context\n\nOwner note' });
   expect(await member.sessions.reconcilePost.mutate({ params: params(), body: {} })).toMatchObject({ drift: false, replayed: 0, redispatched: false });
 
   q.removeMember(fixture.member.member.id);
   await expect(member.sessions.readPost.mutate({ params: params(), body: {} })).rejects.toThrow(/401/);
-  expect((await serveTeam(`http://team.test/api/sessions/${session.id}/scratchpad`, { headers: headers() })).status).toBe(401);
+  expect((await serveTeam(`http://team.test/api/executions/${session.executionId}/scratchpad`, { headers: headers() })).status).toBe(401);
 });

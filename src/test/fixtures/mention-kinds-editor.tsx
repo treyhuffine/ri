@@ -55,6 +55,7 @@ function Fixture() {
             onSubmit={() => { sent.push(ref.current?.getMarkerOutput().text ?? ''); ref.current?.clear(); }}
             mentionFiles={[{ kind: 'file', path: 'README.md', name: 'README.md' }, { kind: 'file', path: 'src/app/page.tsx', name: 'page.tsx' }]}
             searchMentionEntities={searchMentionEntities}
+            mentionScratchpad
             mentionAgents={[{ kind: 'agent', id: 'ws-finances', name: 'Finances', slug: 'finances', picture: { image: null, emoji: null }, purpose: 'Budgets and bills' }]}
             prs={[{ number: 193, title: 'Add SEO footer', state: 'OPEN', isDraft: false, headRefName: 'seo-footer', baseRefName: 'main', url: 'https://github.com/o/r/pull/193', updatedAt: '2026-10-29T00:00:00.000Z' }]}
             issues={[{ number: 188, title: 'Footer overlaps on mobile', state: 'OPEN', url: 'https://github.com/o/r/issues/188', updatedAt: '2026-10-28T00:00:00.000Z' }]}

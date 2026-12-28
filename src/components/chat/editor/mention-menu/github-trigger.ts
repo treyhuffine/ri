@@ -5,9 +5,8 @@
  * chips' Backspace re-trigger (which reopens the picker in it) can't drift
  * apart.
  *
- * `#` is GitHub's own syntax for both, and the two share one number space in
- * a repository, so `@#193` names exactly one of them. Gating them behind the
- * prefix keeps the default `@` list (files, tasks, notes) uncluttered.
+ * The mixed @ list previews a few PRs from this chat. @# includes other
+ * PRs and issues. The same number can occur across repositories.
  */
 
 /** The `@`-picker lists issues and pull requests when its query begins with this. */

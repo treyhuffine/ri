@@ -208,6 +208,46 @@ describe('message queue', () => {
     expect(sentContents()).toEqual(['actually use the other file']);
   });
 
+  it('puts a message whose time came into a turn toward a goal, and waits once the goal is paused', async () => {
+    const { q, queue, chat, add, sentContents } = await load();
+    const id = chat();
+    live.running.add(id);
+    const goal = { objective: 'Ship it', typed: null, status: 'active' as const, reason: null, blockedReason: null, startedAt: new Date().toISOString(), statusAt: new Date().toISOString(), activeMs: 0 };
+    q.setChatGoal(id, goal);
+    const due = async (content: string) => {
+      q.updateQueuedMessage(id, add(id, content).id, { sendAt: new Date(Date.now() - 1000).toISOString() });
+      await queue.drainMessageQueue(id);
+    };
+    await due('where does it stand?');
+    expect(sentContents()).toEqual(['where does it stand?']);
+    q.setChatGoal(id, { ...goal, status: 'paused' });
+    await due('and now?');
+    expect(sentContents()).toHaveLength(1);
+  });
+
+  it('puts a message whose time came into a Persistent turn, and leaves the plain queue waiting', async () => {
+    const { q, queue, state, chat, add, sentContents } = await load();
+    const persistent = chat({ harness: 'codex', effort: 'persistent' });
+    const ordinary = chat({ harness: 'codex', effort: 'high' });
+    for (const id of [persistent, ordinary]) {
+      live.running.add(id);
+      state.noteTurnEnded(id, true);
+      add(id, 'when you are done');
+      const later = add(id, 'where does it stand?');
+      q.updateQueuedMessage(id, later.id, { sendAt: new Date(Date.now() - 1000).toISOString() });
+      await queue.drainMessageQueue(id);
+    }
+    expect(sendHumanMessage.mock.calls.map(([session, input]) => [session.id, input.content])).toEqual([[persistent, 'where does it stand?']]);
+    expect(q.listQueuedMessages(persistent).map((m) => m.content)).toEqual(['when you are done']);
+    expect(abort).not.toHaveBeenCalled();
+
+    // Background work isn't a turn to join, so it waits as in any chat.
+    live.running.delete(persistent);
+    live.background.add(persistent);
+    await queue.drainMessageQueue(persistent);
+    expect(sentContents()).toHaveLength(1);
+  });
+
   it('stops the turn first on a harness that takes one message at a time', async () => {
     const { queue, chat, add, sentContents } = await load();
     const id = chat({ harness: 'opencode' });
@@ -216,7 +256,7 @@ describe('message queue', () => {
     const message = add(id, 'stop and do this');
     const actor = { source: 'human' as const, sessionId: null, apiKeyId: 'key-1' };
     await queue.sendQueuedNow(id, message.id, actor);
-    expect(abort).toHaveBeenCalledWith(id, actor);
+    expect(abort).toHaveBeenCalledWith(id, actor, { forMessage: true });
     expect(sentContents()).toEqual(['stop and do this']);
   });
 
@@ -259,5 +299,39 @@ describe('message queue', () => {
     expect(() => add(chat({ status: 'archived' }), 'hi')).toThrow(/archived/);
     expect(() => add('missing', 'hi')).toThrow(/no longer exists/);
     expect(() => queue.queueMessage({ chatSessionId: chat(), id: uuidv7(), content: '   ', attachments: [], draft: null, appContext: null, apiKeyId: null })).toThrow(/nothing to queue/);
+  });
+
+  it('fixes what @scratchpad shares when the message is queued, and forgets it when the message is taken back out', async () => {
+    const { q, queue } = await load();
+    const ws = q.createWorkspace({ name: 'Pads', cwd: tmpDir, isGit: false, filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false });
+    const { session } = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Work' });
+    q.saveExecutionScratchpad(session.executionId!, 'Stored text', '');
+    live.running.add(session.id);
+    const queued = (content: string, sharedScratchpad?: string) => queue.queueMessage({
+      chatSessionId: session.id, id: uuidv7(), content, attachments: [], draft: null, appContext: null, apiKeyId: 'key-1', sharedScratchpad,
+    });
+    const seen = queued('Use [[scratchpad]]', 'What I saw on screen');
+    const stored = queued('Also [[scratchpad]]');
+    const plain = queued('No mention');
+    // Written while they wait: none of it is shared.
+    q.saveExecutionScratchpad(session.executionId!, 'Something private written later', 'Stored text');
+    expect(q.sharedScratchpadFor(seen.id)).toBe('What I saw on screen');
+    // Queued without a copy from the person's app: nothing is shared, the Home never fills it in.
+    expect(q.sharedScratchpadFor(stored.id)).toBeUndefined();
+    expect(q.sharedScratchpadFor(plain.id)).toBeUndefined();
+    // Its turn coming sends it with nothing new: sendQueued passes no pad text.
+    q.shareScratchpadWithMessage({ messageId: seen.id, chatSessionId: session.id, content: 'Use [[scratchpad]]' });
+    expect(q.sharedScratchpadFor(seen.id)).toBe('What I saw on screen');
+    // Taken back out (to edit), it shares the pad as it is when queued again.
+    queue.removeFromQueue(session.id, seen.id);
+    expect(q.sharedScratchpadFor(seen.id)).toBeUndefined();
+  });
+
+  it('sends a queued message as one from the queue, so its delivery makes no new scratchpad copy', async () => {
+    const { queue, chat } = await load();
+    const chatId = chat();
+    const queued = queue.queueMessage({ chatSessionId: chatId, id: uuidv7(), content: 'Use [[scratchpad]]', attachments: [], draft: null, appContext: null, apiKeyId: 'key-1', sendingNow: true });
+    await queue.sendQueuedNow(chatId, queued.id, { source: 'human', sessionId: null, apiKeyId: null });
+    expect(sendHumanMessage.mock.calls.at(-1)?.[1]).toMatchObject({ id: queued.id, fromQueue: true });
   });
 });

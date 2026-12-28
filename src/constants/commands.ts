@@ -102,6 +102,10 @@ export const HOTKEYS = {
   previewZoomInEquals: { key: '=', anyShift: true, label: '+' },
   previewZoomOut: { key: '-', label: '-' },
   previewZoomFit: { key: '0', label: '0' },
+  // While the page in the Browser view has the keyboard, as in any browser.
+  // Every other key there is the page's own.
+  browserAddress: { key: 'l', meta: true, label: '\u2318L' },
+  browserReload: { key: 'r', meta: true, label: '\u2318R' },
   // Leaves the rail's select-to-archive while focus is in the rail's list.
   cancelSelection: { key: 'Escape', label: 'Esc' },
   // The `@` menu's kind chips (All, Tasks, Notes...), while nothing is
@@ -121,6 +125,11 @@ export function isMacPlatform(): boolean {
   const platform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform;
   return /mac/i.test(platform || navigator.platform || '');
 }
+
+/** ⌘1 to ⌘9 in the model menu: pick that row and close. */
+export const MODEL_PICK_HOTKEYS: readonly Hotkey[] = Array.from({ length: 9 }, (_, index) => ({
+  key: String(index + 1), meta: true, label: `⌘${index + 1}`,
+}));
 
 /** Check if a KeyboardEvent matches a Hotkey (strict modifier match) */
 export function matchesHotkey(e: HotkeyEvent, hotkey: Hotkey): boolean {
@@ -205,6 +214,7 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   { id: 'go-notes', label: 'Go to Notes', keywords: 'navigate notes', icon: 'FileText', group: 'navigate' },
   { id: 'go-stream', label: 'Go to Stream', keywords: 'navigate stream capture', icon: 'Radio', group: 'navigate' },
   { id: 'go-chat', label: 'Go to Chat', keywords: 'navigate chat ai', icon: 'MessagesSquare', group: 'navigate' },
+  { id: 'open-code-review', label: 'Open code review', keywords: 'github pull requests pr changes diff approvals', icon: 'GitPullRequest', group: 'navigate' },
   { id: 'open-calendar', label: 'Open calendar', keywords: 'calendar day week schedule meetings agenda events', icon: 'Calendar', shortcut: HOTKEYS.calendar.label, group: 'navigate' },
   { id: 'open-schedules', label: 'Schedules and Triggers', keywords: 'schedules triggers recurring cron automation heartbeat runs', icon: 'Clock', group: 'navigate' },
   SAVED_RESULTS_COMMAND,

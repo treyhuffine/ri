@@ -11,6 +11,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 
@@ -39,7 +40,7 @@ beforeAll(async () => {
       '2026-12-13':[],
     };
     const days=dates.map(date=>({date,allDay:date==='2026-12-12'?[{...ev(date,'00:00','00:00','Lowe\\'s workshop','family'),allDay:true,start:date,end:'2026-12-13'}]:[],
-      events:events[date],gaps:[],freeMinutes:date==='2026-12-08'?150:540,largestGapMinutes:0,busyMinutes:0,complete:true}));
+      events:events[date],gaps:[],freeMinutes:date==='2026-12-08'?150:540,largestGapMinutes:0,busyMinutes:0,eventsComplete:true,complete:true}));
     const deadlines=new Map([['2026-12-08',[{taskId:'t1',title:'Ri Push Day'},{taskId:'t2',title:'Post 6 (Dec 8): A shot at the moon'}]]]);
     createRoot(document.getElementById('root')).render(<TipProvider>
       <div className="bg-background text-foreground px-4 pt-3" style={{width:1440,height:860}}>
@@ -58,7 +59,7 @@ afterAll(async () => {
 
 async function open(theme: 'light' | 'dark'): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 860 } });
-  page.setDefaultTimeout(5000);
+  testTimeouts(page, 5000);
   // 8:51 on Tuesday morning, local time.
   await page.clock.install({ time: new Date(2026, 11, 8, 8, 51) });
   await page.goto(`${fixture.url}/?theme=${theme}`);

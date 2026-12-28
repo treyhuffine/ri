@@ -40,9 +40,9 @@ Built-in interfaces share one home at `src/components/chat-ui/`:
 - Transcript events, grouping and background task displays: `activity/`.
 - Shared transcript paging, scrolling and contextual authorship: `chat-transcript.tsx`.
 - Explicit saved conversations use `AgentView` → `AgentChatPanel` → `HarnessChatSession`. Team chat conversion retains the conversation ID and uses that same surface. Only unconverted restricted chats retain their narrow data adapter.
-- Shared composer and model selection: `chat-composer.tsx` and the `model-menu/` components. The shared-conversation example uses the real editor, retains visible member authors and shows saved history with AI off.
+- Shared composer and model selection: `chat-composer.tsx` and the `model-picker/` components. The shared-conversation example uses the real editor, retains visible member authors and shows saved history with AI off.
 - Message presentation and controls: `messages/`.
-- Combined model, effort, variant and speed controls: `model-menu/`.
+- Combined model, effort, variant and speed controls: `model-picker/`.
 
 Both production surfaces and the gallery import those same modules directly.
 Component-specific presentation helpers and tests are colocated with them.
@@ -68,7 +68,9 @@ and no access to the parent document, real storage or account credentials. It
 has a restrictive CSP with `connect-src 'none'` and `form-action 'none'`.
 
 The preview bundle replaces the production tRPC client with an in-memory link
-at build time. Production components and their hooks otherwise use their normal
+at build time, and the page's live stream with a stand-in that subscribes to
+nothing (`gallery/page-stream.ts`), so a handoff on its own page never opens
+`/api/live`. Production components and their hooks otherwise use their normal
 behavior. A separate query cache, disposable browser-storage maps and
 `GalleryRuntime` belong to that preview. There is no fallthrough to a live
 client. Unknown operations fail explicitly. The one text attachment, and the

@@ -115,3 +115,46 @@ it('takes a revised part from the stream, live and on a complete resume, with no
   expect(client.getQueryData<ChatEventDTO[]>(key())!.map((e) => e.content)).toEqual(['Hello, world.']);
   expect(vi.mocked(sessionsApi.events).mock.calls.length).toBe(fetches);
 });
+
+it("asks again for Progress's checklist after any reconnect, and on each live change", async () => {
+  const q = await import('@/lib/db/queries');
+  const { publishPlanClosed } = await import('@/lib/realtime/bus');
+  const plan = (title: string, time: number) => q.insertChatEvent({
+    sessionId: chat, role: 'system', source: 'system', content: 'plan',
+    createdAt: new Date(time).toISOString(), raw: { steps: [{ id: title, title, status: 'in_progress' }] },
+  })!;
+  const first = plan('Review', 0);
+  client.setQueryData(key(), [toChatEventDTO(first)]);
+  observe();
+  const shown = new QueryObserver(client, {
+    queryKey: ['session', chat, 'plan'], queryFn: async () => ({ plan: q.getVisiblePlan(chat) }),
+    initialData: { plan: q.getVisiblePlan(chat) }, staleTime: 60_000,
+  });
+  state.cleanup.push(shown.subscribe(() => {}));
+  const title = () => shown.getCurrentResult().data?.plan?.steps[0]?.title ?? null;
+  const connect = (after: string) => openSessionFeed(chat, after, (event, data) => state.receiver!(event, data));
+
+  // Away: the checklist moved on, then fell behind more than a page of events.
+  plan('Verify', 1);
+  for (let i = 2; i <= 1001; i++) {
+    q.insertChatEvent({ sessionId: chat, role: 'assistant', source: 'text', content: String(i), createdAt: new Date(i).toISOString() });
+  }
+  let stop = connect(first.id);
+  await vi.waitFor(() => expect(title()).toBe('Verify'));
+  const seen = q.listChatEvents(chat, { limit: 1 })[0]!.id;
+  stop();
+
+  // Away briefly: the work finished and closed it. A resume replays only
+  // transcript events, so the chat asks again anyway.
+  q.closeChatPlan(chat);
+  stop = connect(seen);
+  await vi.waitFor(() => expect(title()).toBeNull());
+
+  // Live: new work writes its own checklist, then finishes and closes it.
+  plan('Ship', 2000);
+  await vi.waitFor(() => expect(title()).toBe('Ship'));
+  q.closeChatPlan(chat);
+  publishPlanClosed(chat);
+  await vi.waitFor(() => expect(title()).toBeNull());
+  stop();
+});

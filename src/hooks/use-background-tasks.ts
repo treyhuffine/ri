@@ -24,10 +24,22 @@ export interface BackgroundTask {
   /** tool_call id that launched it — links back to the Task/Bash tool row. */
   toolUseId?: string;
   taskType?: BackgroundTaskType;
-  /** The command (for a shell) or the subagent's description. */
+  /** The command (for a shell) or the subagent's description: its name. */
   description?: string;
+  /**
+   * What a running subagent is doing now ("Reading week-view.tsx"), from its
+   * latest progress record when that names something other than the task
+   * itself. Claude's progress records carry the current step there.
+   */
+  activity?: string;
   summary?: string;
+  /** The task that started this one: a subagent's helper. Absent for the chat's own tasks. */
   parentTaskId?: string;
+  /**
+   * Runs detached, so the turn can end while it keeps going. `false` is a
+   * foreground step the agent is waiting on. Absent when nothing said.
+   */
+  backgrounded?: boolean;
   status: BackgroundTaskStatus;
   totalTokens?: number;
   toolUses?: number;
@@ -75,14 +87,23 @@ export function deriveBackgroundTasks(events: ChatEventRecord[]): BackgroundTask
       ?? prev?.status
       ?? 'running';
 
+    // The task's name is what it started as. A progress record's description
+    // is what it is doing now, so it must not rename the task.
+    const name = prev?.description ?? d.description ?? undefined;
+    const activity = d.phase === 'progress' && d.description && d.description !== name
+      ? d.description
+      : prev?.activity;
+
     const next: BackgroundTask = {
       taskId: d.taskId,
       providerType: d.providerType ?? prev?.providerType,
       toolUseId: d.toolUseId ?? prev?.toolUseId,
       taskType: d.taskType ?? prev?.taskType,
-      description: d.description ?? prev?.description,
+      description: d.phase === 'started' && d.description ? d.description : name,
+      activity,
       summary: d.summary ?? prev?.summary,
       parentTaskId: d.parentTaskId ?? prev?.parentTaskId,
+      backgrounded: d.backgrounded ?? prev?.backgrounded,
       status,
       totalTokens: d.usage?.totalTokens ?? prev?.totalTokens,
       toolUses: d.usage?.toolUses ?? prev?.toolUses,

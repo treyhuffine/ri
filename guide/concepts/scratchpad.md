@@ -23,6 +23,6 @@ When a line turns into something to keep, click it (or select some text) and use
 
 Agents don't read your scratchpad unless you point them at it, and they can't change it. Ask your main chat to "look at my scratchpad" when you want its help with what's there.
 
-Each chat also has a scratchpad of its own, in its side panel's More menu. It's handy for drafting your next message while an agent works.
+Each chat also has a scratchpad of its own, in its side panel's More menu. It's handy for drafting your next message while an agent works, or keeping a list of what's left in that piece of work. When a chat has more than one tab, every tab shares the same scratchpad, so switching or closing a tab never hides what you wrote. Type @scratchpad in a message to show it to the chat's agent. The agent gets the scratchpad as it is when you press Send or Queue, so anything you write afterwards stays with you, even while the message waits its turn or is sent again. Click the scratchpad chip in the message to see exactly what was shared. If the scratchpad changed on another screen since this one loaded it, Ri asks you to check it and send again rather than guess which version you meant. Agents never see it otherwise, including when one chat writes to another, and a repeating message can't include it.
 
-The scratchpad is part of your own Ri. A team has no scratchpad.
+The scratchpad beside every screen is part of your own Ri, and a team has none. A chat in a team keeps its own scratchpad, shared with everyone in the team.

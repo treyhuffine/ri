@@ -3,6 +3,8 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
+/** A computer under heavy load can take seconds to list its processes, and failing here means the browser doesn't open. */
+const PS_MS = 10_000;
 
 /** Match the browser itself and the exact profile, never a helper or another home. */
 export function usesBrowserProfile(command: string, executablePath: string, profileDir: string): boolean {
@@ -21,7 +23,7 @@ export async function findProfileBrowserPids(executablePath: string, profileDir:
   // profile lock there, so Ri does not remove a live POSIX singleton lock.
   if (process.platform === 'win32') return [];
   const { stdout } = await run('ps', ['-ww', '-axo', 'pid=,command='], {
-    timeout: 3_000,
+    timeout: PS_MS,
     maxBuffer: 16 * 1024 * 1024,
   });
   return stdout.split('\n').flatMap(line => {
@@ -34,7 +36,7 @@ export async function findProfileBrowserPids(executablePath: string, profileDir:
 export async function isProfileBrowserPid(pid: number, executablePath: string, profileDir: string): Promise<boolean> {
   if (process.platform === 'win32') return true; // the existing pidfile backstop
   try {
-    const { stdout } = await run('ps', ['-ww', '-p', String(pid), '-o', 'command='], { timeout: 3_000 });
+    const { stdout } = await run('ps', ['-ww', '-p', String(pid), '-o', 'command='], { timeout: PS_MS });
     return usesBrowserProfile(stdout.trim(), executablePath, profileDir);
   } catch (error) {
     if ((error as { code?: unknown }).code === 1) return false; // exited

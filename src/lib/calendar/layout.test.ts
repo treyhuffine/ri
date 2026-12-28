@@ -30,7 +30,7 @@ function day(events: CalendarEvent[]): CalendarDay {
     gaps: [],
     freeMinutes: 0,
     largestGapMinutes: 0,
-    busyMinutes: 0, complete: true,
+    busyMinutes: 0, eventsComplete: true, complete: true,
   };
 }
 

@@ -4,7 +4,7 @@ How releases get from this repository to computers (docs/always-on-spec.md secti
 
 ## The feed's address
 
-Every installation pins `https://releases.ri.app/` and the release root public key in its `release-policy.json` on first install, for good (`src/lib/service/store.ts`, and "Signing keys" below). That host holds nothing. It answers every path with a temporary redirect to `https://github.com/dynamismlabs/ri/releases/download/feed/<path>`, and Ri's updater and the install script follow redirects (`secureFetch` in `src/lib/service/release-trust.ts`, `curl -L`). So the files can move to another host later without moving anyone, by changing where the redirect points. The address is `RI_RELEASE_FEED` in `.github/workflows/release.yml`.
+Every installation pins `https://releases.ri.app/` and the release root public key in its `release-policy.json` on first install, for good (`src/lib/service/store.ts`, and "Signing keys" below). That host holds nothing. It answers every path with a temporary redirect to `https://github.com/treyhuffine/ri/releases/download/feed/<path>`, and Ri's updater and the install script follow redirects (`secureFetch` in `src/lib/service/release-trust.ts`, `curl -L`). So the files can move to another host later without moving anyone, by changing where the redirect points. The address is `RI_RELEASE_FEED` in `.github/workflows/release.yml`.
 
 People install with `curl -fsSL https://ri.app/install | sh`. The website redirects that to the feed's `install.sh`.
 
@@ -51,7 +51,7 @@ The website (ri.app, its own repository) reads one file per channel, so it never
   "version": "0.2.0",
   "commit": "abc1234",
   "publishedAt": "2026-11-19T12:00:00Z",
-  "notesUrl": "https://github.com/dynamismlabs/ri/releases/tag/v0.2.0",
+  "notesUrl": "https://github.com/treyhuffine/ri/releases/tag/v0.2.0",
   "files": [
     { "platform": "mac", "arch": "arm64", "kind": "dmg", "name": "Ri-0.2.0-arm64.dmg", "url": "https://github.com/...", "sha256": "...", "size": 123, "commit": "abc1234", "builtAt": "2026-11-19T11:00:00Z" }
   ]
@@ -81,7 +81,7 @@ shasum -a 256 -c SHA256SUMS --ignore-missing    # sha256sum on Linux
 Each file also has a provenance attestation from the workflow run that built it, which says which commit and workflow made those exact bytes:
 
 ```sh
-gh attestation verify Ri-0.2.0-arm64.dmg --repo dynamismlabs/ri
+gh attestation verify Ri-0.2.0-arm64.dmg --repo treyhuffine/ri
 ```
 
 ## Signing keys
@@ -108,6 +108,8 @@ A key's id is the first 16 hex digits of the SHA-256 of its public key (SPKI, DE
 **The keys file never expires, on purpose.** Release metadata expires after 30 days, which already stops a frozen feed holding a computer back. An expiring keys file would add a second clock that only the offline root key can reset, and forgetting it once would stop every installation updating. What it would guard against is a computer that never saw a revocation being served the keys file from before it, which needs both the revoked key and control of the feed, and is over once the computer sees the newer file.
 
 **Publishing checks the chain before it signs.** `desktop/publish-release.mjs` reads this checkout's keys file and the feed's, checks both against the root public key, and uses the newer one, so the feed's never goes back. It refuses to sign with an online key that file doesn't list. The release workflow runs the same check (`publish-release.mjs check`) as its first job, before any build, so an unlisted key fails in a minute instead of after hours. Each run also signs again any file on the feed whose key the keys file no longer lists, so the feed is whole after every run.
+
+To check the configured signing key without building or publishing, run **Verify release signing key** (`release-check.yml`) on `main`. It uses the existing `release` environment and its protections, checks both the checkout's and published feed's keys file, and uploads nothing. A full release still verifies the key before building.
 
 ### Rotating the signing key
 
@@ -142,10 +144,10 @@ Moving to a new root means installing again everywhere. Move the old `desktop/re
 
 Nothing here can be undone cheaply once the first installation exists, so do it in this order.
 
-1. **Point releases.ri.app at the feed, and check it.** It must answer with a temporary redirect (302 or 307) to the same path under `https://github.com/dynamismlabs/ri/releases/download/feed/`. Before anything is published GitHub answers that with 404, which is fine. What matters is the `location`:
+1. **Point releases.ri.app at the feed, and check it.** It must answer with a temporary redirect (302 or 307) to the same path under `https://github.com/treyhuffine/ri/releases/download/feed/`. Before anything is published GitHub answers that with 404, which is fine. What matters is the `location`:
    ```sh
-   curl -sI https://releases.ri.app/install.sh | grep -i '^location: https://github.com/dynamismlabs/ri/releases/download/feed/install.sh'
-   curl -sI https://releases.ri.app/stable-darwin-arm64.json | grep -i '^location: https://github.com/dynamismlabs/ri/releases/download/feed/stable-darwin-arm64.json'
+   curl -sI https://releases.ri.app/install.sh | grep -i '^location: https://github.com/treyhuffine/ri/releases/download/feed/install.sh'
+   curl -sI https://releases.ri.app/stable-darwin-arm64.json | grep -i '^location: https://github.com/treyhuffine/ri/releases/download/feed/stable-darwin-arm64.json'
    curl -sI https://ri.app/install | grep -i '^location:'
    ```
 2. **Make the keys.** `pnpm release:keygen` writes the root key, its public half and the first online signing key to `~/.config/ri-release`, and keys version 1 to `desktop/release-keys.json` ("Signing keys" above). It prints these steps with the exact file names:
@@ -189,7 +191,11 @@ Nothing here can be undone cheaply once the first installation exists, so do it 
 
 ## Publishing a version
 
-First run **Desktop and headless runtime** on main and wait for it to pass.
+The release workflow runs **Desktop and headless runtime** on the exact tagged
+source, alongside the five platform builds. Publication waits for both the
+four-platform native qualification suite and every release build to pass.
+You can also run the qualification workflow on main before tagging to catch
+failures earlier.
 
 ```sh
 npm version 0.2.0 --no-git-tag-version
@@ -201,7 +207,7 @@ git push origin main v0.2.0
 
 CI builds all five platforms (Mac arm64 and x64, Linux x64 and arm64 as an AppImage and a deb, Windows x64). A Mac build with a Developer ID is signed, notarized, stapled and checked by Gatekeeper before anything uploads. Then the publish job writes `SHA256SUMS`, attests every file, signs the feed for `latest`, creates the version's release, writes `downloads-latest.json` and rebuilds the website. The notes come from `desktop/release-notes/<version>.txt` when the release commit adds one: plain lines written for people, with no Markdown, the most important three first since the update card shows three. Without one, they are the `feat:` and `fix:` commit subjects since the previous tag. Everyone on `latest` updates at their next quiet moment.
 
-Each platform builds on its own, and the publish job waits for all five, so nothing publishes until every platform passes. When one fails, the others keep going: **Re-run failed jobs** rebuilds only that platform, then publishes. Two failures have come and gone on a re-run. On Windows, Node sometimes aborts while exiting after packaging is done (libuv's `UV_HANDLE_CLOSING` assertion, nodejs/node#56645), which `desktop/windows-package.sh` lets through once packaging printed its last lines, with a warning. And GitHub sometimes can't find a Mac arm64 runner ("not acquired by Runner"), which cancels that job.
+Each platform builds on its own, and the publish job waits for all five builds and all four native qualification jobs. Qualification reports are kept as Actions artifacts, separate from the release downloads. Nothing publishes until every platform passes. When one fails, the others keep going: **Re-run failed jobs** rebuilds only that platform, then publishes. Two failures have come and gone on a re-run. On Windows, Node sometimes aborts while exiting after packaging is done (libuv's `UV_HANDLE_CLOSING` assertion, nodejs/node#56645), which `desktop/windows-package.sh` lets through once packaging printed its last lines, with a warning. And GitHub sometimes can't find a Mac arm64 runner ("not acquired by Runner"), which cancels that job.
 
 Notarizing rides out the network drops GitHub's Mac runners have (`desktop/notarize.mjs`). Packaging uploads the app again if an upload fails before Apple returns a submission id, prints that id, then checks on that one submission for up to an hour, retrying timeouts and lost connections, and staples the ticket. If Apple finds the app Invalid, the build fails with the reasons from Apple's log. If a run stops anyway, `xcrun notarytool info <id>` with the same Apple credentials says what became of it.
 
@@ -217,7 +223,7 @@ Arch and Omarchy get Ri from the AUR as `ri-bin`, which repackages the stable re
 
 `.github/workflows/aur.yml` keeps it current. After every run of **Publish a release** it reads the stable channel from its signed feed entry, checked against the release root key (`RI_RELEASE_PUBLIC_KEY`) and the newer of the two keys files, as installations do. When the AUR is behind, it:
 
-1. downloads both debs and checks each one's attestation against its signing certificate, which must name this version's tag and `release.yml` (`--signer-workflow`, `--source-ref`). The attestation's own description is written by the workflow, so it isn't trusted. Each deb's checksum must also match the release's `downloads.json`.
+1. downloads both debs and checks each one's attestation against its signing certificate, which must name this version's tag and `release.yml` in Ri's repository (`--signer-workflow`, `--source-ref`). A certificate names the repository as it was when the build ran, so a release from before Ri's move from `dynamismlabs/ri` to `treyhuffine/ri` is checked against the old name. The attestation's own description is written by the workflow, so it isn't trusted. Each deb's checksum must also match the release's `downloads.json`.
 2. writes `PKGBUILD` and `ri-bin.install`, and builds the package in an Arch container
 3. installs it, checks every library the app, its helpers and its native modules link is there, and lints it with namcap
 4. opens the app's window as an ordinary user through `ri-desktop`, with Chromium's sandbox on, under a virtual X display, and saves a picture of it in the run's `ri-bin` artifact (`desktop/aur/window-smoke.mjs`)

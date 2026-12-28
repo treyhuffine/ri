@@ -1,6 +1,7 @@
 'use client';
 import { MetaItem } from '@/components/system/meta';
 
+import { replacementChat } from '@/hooks/use-replacement-chat';
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea';
 import { TextArea } from '@/components/system/text-area';
 
@@ -90,7 +91,7 @@ export function EntityAgentView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Top region: identity, exact fields, brief. */}
-      <div className="flex-[0_1_auto] min-h-0 max-h-[55dvh] overflow-y-auto border-b border-border/60">
+      <div className="flex-[0_1_auto] min-h-0 max-h-[55dvh] scrolls-down border-b border-border/60">
         <div className="mx-auto w-full max-w-3xl px-4 pb-4 pt-3 md:px-8">
           {!entity ? (
             <div className="flex h-24 items-center justify-center text-sm text-muted-foreground">Loading…</div>
@@ -174,15 +175,7 @@ export function EntityAgentView({
                   ? `Describe this ${entityType}, or paste anything in. I'll write it up.`
                   : `Ask, add, change, or remove anything in this ${entityType}. Or just talk.`
             }
-            onSwitchProvider={(next) =>
-              chat.newChat.mutate({
-                providerId: next.harness,
-                model: next.model,
-                variant: next.variant,
-                effort: next.effort,
-                serviceTier: next.serviceTier,
-              })
-            }
+            onSwitchProvider={(next, draft) => chat.newChat.mutate(replacementChat(next, draft))}
             switchingProvider={chat.newChat.isPending}
           />
         )}

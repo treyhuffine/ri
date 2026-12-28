@@ -42,6 +42,8 @@ import * as operation32 from "@/lib/server/operations/devices/[id]";
 import * as operation33 from "@/lib/server/operations/devices/[id]/folders";
 import * as operation34 from "@/lib/server/operations/devices/[id]/harnesses";
 import * as operation35 from "@/lib/server/operations/devices/[id]/keys";
+import * as deviceFold from "@/lib/server/operations/devices/[id]/fold";
+import * as deviceSetupPlan from "@/lib/server/operations/devices/[id]/setup-plan";
 import * as operation36 from "@/lib/server/operations/devices/[id]/keys/[keyId]";
 import * as operation37 from "@/lib/server/operations/devices/associate";
 import * as operation38 from "@/lib/server/operations/devices/me/desktop-notifications";
@@ -78,6 +80,8 @@ import * as operation67 from "@/lib/server/operations/harness/harnesses";
 import * as operation262 from "@/lib/server/operations/harness/rate-limits";
 import * as operation68 from "@/lib/server/operations/harness/models";
 import * as operation69 from "@/lib/server/operations/harness/models/custom";
+import * as modelFavorites from "@/lib/server/operations/harness/models/favorites";
+import * as recentModels from "@/lib/server/operations/harness/models/recent";
 import * as operation70 from "@/lib/server/operations/harness/models/enabled";
 import * as operation71 from "@/lib/server/operations/harness/opencode/oauth";
 import * as operation72 from "@/lib/server/operations/harness/opencode/operations/[id]/retry";
@@ -131,11 +135,13 @@ import * as operation114 from "@/lib/server/operations/service/update";
 import * as operation115 from "@/lib/server/operations/service/update/policy";
 import * as operationServiceTouch from "@/lib/server/operations/service/touch";
 import * as operationServiceComputer from "@/lib/server/operations/service/computer";
+import * as operationServiceHolding from "@/lib/server/operations/service/holding";
 import * as operationServiceRollback from "@/lib/server/operations/service/update/rollback";
 import * as operation116 from "@/lib/server/operations/sessions/[id]";
 import * as operation117 from "@/lib/server/operations/sessions/[id]/archive";
 import * as operation118 from "@/lib/server/operations/sessions/[id]/auto-merge";
 import * as operation119 from "@/lib/server/operations/sessions/[id]/background-tasks";
+import * as sessionPlan from "@/lib/server/operations/sessions/[id]/plan";
 import * as operation120 from "@/lib/server/operations/sessions/[id]/close-chat";
 import * as operation121 from "@/lib/server/operations/sessions/[id]/commit";
 import * as operation122 from "@/lib/server/operations/sessions/[id]/continue";
@@ -180,7 +186,8 @@ import * as operation158 from "@/lib/server/operations/sessions/[id]/retry-setup
 import * as operation159 from "@/lib/server/operations/sessions/[id]/review";
 import * as operation160 from "@/lib/server/operations/sessions/[id]/review/open";
 import * as operation161 from "@/lib/server/operations/sessions/[id]/runtime-status";
-import * as operation162 from "@/lib/server/operations/sessions/[id]/scratchpad";
+import * as operation162 from "@/lib/server/operations/executions/[id]/scratchpad";
+import * as operationSharedPad from "@/lib/server/operations/sessions/[id]/shared-scratchpad";
 import * as operation163 from "@/lib/server/operations/sessions/[id]/slash-commands";
 import * as operation164 from "@/lib/server/operations/sessions/[id]/status";
 import * as operation165 from "@/lib/server/operations/sessions/[id]/take-over-import";
@@ -346,6 +353,9 @@ export const internalRouters = {
     delete: p.input(operation32.DELETEInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation32.DELETE(input, operationContext(ctx.request, input, "/devices/[id]")))),
     foldersGet: p.input(operation33.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation33.GET(input, operationContext(ctx.request, input, "/devices/[id]/folders")))),
     harnessesGet: p.input(operation34.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation34.GET(input, operationContext(ctx.request, input, "/devices/[id]/harnesses")))),
+    foldGet: p.input(deviceFold.GETInput).query(async ({ input, ctx }) => unwrapOperation(await deviceFold.GET(input, operationContext(ctx.request, input, "/devices/[id]/fold")))),
+    foldPost: p.input(deviceFold.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await deviceFold.POST(input, operationContext(ctx.request, input, "/devices/[id]/fold")))),
+    setupPlanGet: p.input(deviceSetupPlan.GETInput).query(async ({ input, ctx }) => unwrapOperation(await deviceSetupPlan.GET(input, operationContext(ctx.request, input, "/devices/[id]/setup-plan")))),
     keysPost: p.input(operation35.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation35.POST(input, operationContext(ctx.request, input, "/devices/[id]/keys")))),
     keysKeyIdDelete: p.input(operation36.DELETEInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation36.DELETE(input, operationContext(ctx.request, input, "/devices/[id]/keys/[keyId]")))),
     associatePost: p.input(operation37.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation37.POST(input, operationContext(ctx.request, input, "/devices/associate")))),
@@ -377,6 +387,8 @@ export const internalRouters = {
     previewStatusGet: sp.input(operation50.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation50.GET(input, operationContext(ctx.request, input, "/executions/[id]/preview/status")))),
     previewStopPost: sp.input(operation51.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation51.POST(input, operationContext(ctx.request, input, "/executions/[id]/preview/stop")))),
     previewUrlsPut: sp.input(operation52.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation52.PUT(input, operationContext(ctx.request, input, "/executions/[id]/preview-urls")))),
+    scratchpadGet: sp.input(operation162.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation162.GET(input, operationContext(ctx.request, input, "/executions/[id]/scratchpad")))),
+    scratchpadPut: sp.input(operation162.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation162.PUT(input, operationContext(ctx.request, input, "/executions/[id]/scratchpad")))),
     retrySetupScriptPost: sp.input(operation53.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation53.POST(input, operationContext(ctx.request, input, "/executions/[id]/retry-setup-script")))),
     reviewPost: sharedActionProcedure('editContent').input(operation54.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation54.POST(input, operationContext(ctx.request, input, "/executions/[id]/review")))),
     reviewContextGet: sharedActionProcedure('read').input(operation55.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation55.GET(input, operationContext(ctx.request, input, "/executions/[id]/review-context")))),
@@ -395,6 +407,9 @@ export const internalRouters = {
     statusGet: sp.input(operation64.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation64.GET(input, operationContext(ctx.request, input, "/gh/status")))),
   }),
   harness: router({
+    modelFavoritesGet: sp.input(modelFavorites.GETInput).query(async ({ input, ctx }) => unwrapOperation(await modelFavorites.GET(input, operationContext(ctx.request, input, "/harness/models/favorites")))),
+    modelFavoritesPut: sp.input(modelFavorites.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await modelFavorites.PUT(input, operationContext(ctx.request, input, "/harness/models/favorites")))),
+    recentModelsGet: sp.input(recentModels.GETInput).query(async ({ input, ctx }) => unwrapOperation(await recentModels.GET(input, operationContext(ctx.request, input, "/harness/models/recent")))),
     authPost: sp.input(operation65.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation65.POST(input, operationContext(ctx.request, input, "/harness/auth")))),
     authGet: sp.input(operation65.POSTInput).query(async ({ input, ctx }) => unwrapOperation(await operation65.POST(input, operationContext(ctx.request, input, "/harness/auth")))),
     cursorKeyGet: sp.input(operation66.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation66.GET(input, operationContext(ctx.request, input, "/harness/cursor/key")))),
@@ -492,6 +507,7 @@ export const internalRouters = {
     updatePost: sp.input(operation114.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation114.POST(input, operationContext(ctx.request, input, "/service/update")))),
     updatePolicyPatch: sp.input(operation115.PATCHInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation115.PATCH(input, operationContext(ctx.request, input, "/service/update/policy")))),
     computerGet: p.input(operationServiceComputer.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operationServiceComputer.GET(input, operationContext(ctx.request, input, "/service/computer")))),
+    holdingGet: p.input(operationServiceHolding.GETInput).query(async () => unwrapOperation(await operationServiceHolding.GET())),
     touchPost: sp.input(operationServiceTouch.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operationServiceTouch.POST(input, operationContext(ctx.request, input, "/service/touch")))),
     updateRollbackGet: p.input(operationServiceRollback.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operationServiceRollback.GET(input, operationContext(ctx.request, input, "/service/update/rollback")))),
   }),
@@ -501,6 +517,7 @@ export const internalRouters = {
     archivePost: sp.input(operation117.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation117.POST(input, operationContext(ctx.request, input, "/sessions/[id]/archive")))),
     autoMergePost: sharedActionProcedure('openAgentTerminal').input(operation118.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation118.POST(input, operationContext(ctx.request, input, "/sessions/[id]/auto-merge")))),
     backgroundTasksGet: sp.input(operation119.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation119.GET(input, operationContext(ctx.request, input, "/sessions/[id]/background-tasks")))),
+    planGet: sp.input(sessionPlan.GETInput).query(async ({ input, ctx }) => unwrapOperation(await sessionPlan.GET(input, operationContext(ctx.request, input, "/sessions/[id]/plan")))),
     closeChatPost: sp.input(operation120.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation120.POST(input, operationContext(ctx.request, input, "/sessions/[id]/close-chat")))),
     commitPost: sp.input(operation121.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation121.POST(input, operationContext(ctx.request, input, "/sessions/[id]/commit")))),
     continuePost: sp.input(operation122.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation122.POST(input, operationContext(ctx.request, input, "/sessions/[id]/continue")))),
@@ -512,6 +529,7 @@ export const internalRouters = {
     dirDelete: sharedActionProcedure('editAgentFolder').input(operation127.DELETEInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation127.DELETE(input, operationContext(ctx.request, input, "/sessions/[id]/dir")))),
     entitiesGet: sp.input(operation128.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation128.GET(input, operationContext(ctx.request, input, "/sessions/[id]/entities")))),
     eventsGet: sp.input(operation129.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation129.GET(input, operationContext(ctx.request, input, "/sessions/[id]/events")))),
+    sharedScratchpadGet: sp.input(operationSharedPad.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operationSharedPad.GET(input, operationContext(ctx.request, input, "/sessions/[id]/shared-scratchpad")))),
     fileGet: sp.input(operation130.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation130.GET(input, operationContext(ctx.request, input, "/sessions/[id]/file")))),
     filePut: sp.input(operation130.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation130.PUT(input, operationContext(ctx.request, input, "/sessions/[id]/file")))),
     fileDelete: sp.input(operation130.DELETEInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation130.DELETE(input, operationContext(ctx.request, input, "/sessions/[id]/file")))),
@@ -552,8 +570,6 @@ export const internalRouters = {
     reviewPost: p.input(operation159.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation159.POST(input, operationContext(ctx.request, input, "/sessions/[id]/review")))),
     reviewOpenPost: p.input(operation160.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation160.POST(input, operationContext(ctx.request, input, "/sessions/[id]/review/open")))),
     runtimeStatusGet: sp.input(operation161.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation161.GET(input, operationContext(ctx.request, input, "/sessions/[id]/runtime-status")))),
-    scratchpadGet: sp.input(operation162.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation162.GET(input, operationContext(ctx.request, input, "/sessions/[id]/scratchpad")))),
-    scratchpadPut: sp.input(operation162.PUTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation162.PUT(input, operationContext(ctx.request, input, "/sessions/[id]/scratchpad")))),
     slashCommandsGet: sp.input(operation163.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation163.GET(input, operationContext(ctx.request, input, "/sessions/[id]/slash-commands")))),
     statusGet: sp.input(operation164.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation164.GET(input, operationContext(ctx.request, input, "/sessions/[id]/status")))),
     takeOverImportPost: p.input(operation165.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation165.POST(input, operationContext(ctx.request, input, "/sessions/[id]/take-over-import")))),

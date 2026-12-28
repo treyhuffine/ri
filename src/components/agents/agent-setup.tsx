@@ -53,6 +53,7 @@ interface SetupForm {
   reviewBeforeHandoff: WorkspaceRecord['reviewBeforeHandoff'];
   reviewDefaults: WorkspaceRecord['reviewDefaults'];
   browserEnabled: boolean;
+  ownSignIns: boolean;
   baseBranch: string;
   worktreeRoot: string;
   skipLiveConfirm: boolean;
@@ -74,6 +75,7 @@ function formFromWorkspace(ws: WorkspaceRecord): SetupForm {
     reviewBeforeHandoff: ws.reviewBeforeHandoff,
     reviewDefaults: ws.reviewDefaults,
     browserEnabled: ws.browserEnabled ?? true,
+    ownSignIns: ws.ownSignIns ?? false,
     baseBranch: ws.baseBranch ?? '',
     worktreeRoot: ws.worktreeRoot ?? '',
     skipLiveConfirm: ws.skipLiveConfirm ?? false,
@@ -105,6 +107,7 @@ function patchFrom(form: SetupForm, ws: WorkspaceRecord): Omit<UpdateWorkspaceIn
   if (form.reviewBeforeHandoff !== base.reviewBeforeHandoff) patch.reviewBeforeHandoff = form.reviewBeforeHandoff;
   if (JSON.stringify(form.reviewDefaults) !== JSON.stringify(base.reviewDefaults)) patch.reviewDefaults = form.reviewDefaults;
   if (form.browserEnabled !== base.browserEnabled) patch.browserEnabled = form.browserEnabled;
+  if (form.ownSignIns !== base.ownSignIns) patch.ownSignIns = form.ownSignIns;
   if (form.baseBranch.trim() !== base.baseBranch.trim()) patch.baseBranch = text(form.baseBranch);
   if (form.worktreeRoot.trim() !== base.worktreeRoot.trim()) patch.worktreeRoot = text(form.worktreeRoot);
   if (form.skipLiveConfirm !== base.skipLiveConfirm) patch.skipLiveConfirm = form.skipLiveConfirm;
@@ -351,7 +354,7 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
               className="w-full"
               resize="vertical"
               label="Purpose"
-              description="What this agent is for, in a sentence or two. Its main chat keeps this in mind."
+              description="What this agent is for, in a sentence or two. The agent keeps this in mind."
               counter={{ value: form.purpose.trim().length, max: PURPOSE_MAX }}
             />
           </Section>
@@ -360,7 +363,7 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
 
           <Section
             title="Instructions"
-            description="Standing instructions every chat in this agent receives when it starts. The agent's main chat follows them too."
+            description="Standing instructions every chat in this agent receives when it starts. The agent follows them too."
           >
             <TextArea
               aria-invalid={instructionsOver}
@@ -436,12 +439,22 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
               <span className="text-[12px] text-muted-foreground/85 leading-relaxed">
                 Let this agent use the browser
                 <span className="block text-[11px] text-muted-foreground/60">
-                  Its executions and main chat can read and act on the web, in an isolated profile, not your
-                  logged-in one.
+                  The agent and its chats can read and act on the web.
                 </span>
               </span>
               <Switch checked={form.browserEnabled} onCheckedChange={(on) => set('browserEnabled', on)} className="mt-0.5" />
             </label>
+            {form.browserEnabled && <label className="flex items-start justify-between gap-3 cursor-pointer">
+              <span className="text-[12px] text-muted-foreground/85 leading-relaxed">
+                Its own sign-ins
+                <span className="block text-[11px] text-muted-foreground/60">
+                  {form.ownSignIns
+                    ? 'It doesn\'t use yours. What you sign in to in its browser stays with this agent.'
+                    : 'It uses yours. Turn this on to give it a different account.'}
+                </span>
+              </span>
+              <Switch checked={form.ownSignIns} onCheckedChange={(on) => set('ownSignIns', on)} className="mt-0.5" />
+            </label>}
           </Section>}
 
           <Section title="Git">

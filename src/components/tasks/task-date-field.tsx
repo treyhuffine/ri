@@ -23,9 +23,9 @@ function keepFromRow(event: SyntheticEvent) {
  * field that opens it. A picked day saves at once. Typed text saves on Enter or
  * on leaving, and Escape leaves everything as it was.
  */
-export function TaskDatePicker({ label, value, onChange, children, open, onOpenChange }: {
+export function TaskDatePicker({ label, value, onChange, children, open, onOpenChange, align = 'start' }: {
   label: string; value: string | null | undefined; onChange: (date: string | null) => void; children: ReactElement;
-  open?: boolean; onOpenChange?: (open: boolean) => void;
+  open?: boolean; onOpenChange?: (open: boolean) => void; align?: 'start' | 'center' | 'end';
 }) {
   const [ownOpen, setOwnOpen] = useState(false);
   const isOpen = open ?? ownOpen;
@@ -34,18 +34,20 @@ export function TaskDatePicker({ label, value, onChange, children, open, onOpenC
     <Popover open={isOpen} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{children}</PopoverTrigger>
       {/* Mounted per opening, so a new opening starts from the saved date. */}
-      {isOpen && <DatePanel label={label} value={value} onChange={onChange} onClose={() => setOpen(false)} />}
+      {isOpen && <DatePanel label={label} value={value} onChange={onChange} onClose={() => setOpen(false)} align={align} />}
     </Popover>
   );
 }
 
-function DatePanel({ label, value, onChange, onClose }: {
+function DatePanel({ label, value, onChange, onClose, align }: {
   label: string; value: string | null | undefined; onChange: (date: string | null) => void; onClose: () => void;
+  align: 'start' | 'center' | 'end';
 }) {
   const saved = toDateOnly(value);
   const initial = formatLocalDate(saved, FULL_DATE) ?? '';
   const [text, setText] = useState(initial);
-  const [month, setMonth] = useState(() => parseLocalDate(saved) ?? new Date());
+  // A date already past opens on this month: moving it is about what's ahead.
+  const [month, setMonth] = useState(() => (saved && !isPastDate(saved) ? parseLocalDate(saved) : null) ?? new Date());
   const input = useRef<HTMLInputElement>(null);
   const settled = useRef(false);
 
@@ -66,7 +68,7 @@ function DatePanel({ label, value, onChange, onClose }: {
 
   return (
     <PopoverContent padding="sm"
-      align="start"
+      align={align}
       className="w-auto"
       data-cancel-on-escape=""
       onOpenAutoFocus={(event) => {
@@ -82,6 +84,15 @@ function DatePanel({ label, value, onChange, onClose }: {
       }}
     >
       <div onClick={keepFromRow} onTouchStart={keepFromRow} className="flex flex-col gap-2">
+        <div className="flex flex-wrap gap-1.5">
+          {quickPicks().map((pick) => (
+            <Button key={pick.label} type="button" variant="secondary" size="xs" onClick={() => finish(pick.date)}>
+              {pick.label}
+              {/* Inline: the button family sets its spans' color. */}
+              <span style={{ color: 'var(--t3)' }}>{pick.day}</span>
+            </Button>
+          ))}
+        </div>
         <Field
           inlineMessage
           error={unreadable ? 'Not a date' : undefined}
@@ -126,6 +137,18 @@ function DatePanel({ label, value, onChange, onClose }: {
       </div>
     </PopoverContent>
   );
+}
+
+/** The two days people pick most, one click each. Anything else is typed or
+ *  picked on the calendar. "Next week" is next Monday. */
+function quickPicks(now: Date = new Date()): { label: string; day: string; date: string }[] {
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ((8 - now.getDay()) % 7 || 7));
+  const weekday = (date: Date) => date.toLocaleDateString('en-US', { weekday: 'short' });
+  return [
+    { label: 'Tomorrow', day: weekday(tomorrow), date: todayLocalDate(tomorrow) },
+    { label: 'Next week', day: weekday(monday), date: todayLocalDate(monday) },
+  ];
 }
 
 /** A task date as a labeled field, for the task page's properties. `emptyLabel` says what no date means here. */

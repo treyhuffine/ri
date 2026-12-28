@@ -22,6 +22,7 @@ import { useSyncExternalStore } from 'react';
 export interface LauncherSeed {
   workspaceId?: string | null;
   taskId?: string | null;
+  pullRequest?: { url: string; repo: string; number: number };
   contextTitle?: string | null;
   contextBody?: string | null;
   onCancel?: () => void;

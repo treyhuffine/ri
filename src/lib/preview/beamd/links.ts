@@ -5,7 +5,7 @@
  */
 export const BEAMD_LINKS = {
   /** Open-source repo / project home. */
-  repo: 'https://github.com/dynamismlabs/beamd',
+  repo: 'https://github.com/treyhuffine/beamd',
   /** "Consuming Beamd" doc — how a client app drives it. */
-  docs: 'https://github.com/dynamismlabs/beamd/blob/main/docs/consuming-beamd.md',
+  docs: 'https://github.com/treyhuffine/beamd/blob/main/docs/consuming-beamd.md',
 } as const;

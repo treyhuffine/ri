@@ -14,9 +14,12 @@ import {
   ChevronLeft,
   CornerDownRight,
   File,
+  FileCheck2,
   FileText,
   Files,
   GitCompareArrows,
+  GitPullRequest,
+  Globe,
   ListTodo,
   MoreHorizontal,
   NotebookPen,
@@ -39,6 +42,9 @@ export const VIEW_ICONS: Record<PanelView, React.ComponentType<{ size?: number; 
   artifacts: Files,
   changes: GitCompareArrows,
   files: FileText,
+  browser: Globe,
+  review: GitPullRequest,
+  results: FileCheck2,
   notes: ListTodo,
   scratch: NotebookPen,
   started: CornerDownRight,
@@ -58,8 +64,8 @@ interface WorkbenchPanelProps {
 
 /**
  * The right-hand panel. Its header navigates: Run · Preview · Artifacts · Changes ·
- * Files as tabs, Notes & tasks and Scratchpad under More (which takes the
- * name of whichever is open), then the file opened from the chat as its own
+ * Files as tabs, Results, Notes & tasks and Scratchpad under More (which takes
+ * the name of whichever is open), then the file opened from the chat as its own
  * tab while there is one, then expand and close. A jump from the chat or
  * from one view into another shows a "‹ Changes" pill to go back.
  *
@@ -80,8 +86,9 @@ export function WorkbenchPanel({ workbench, ctx, changedFiles, linkedCount, scra
 
   const status = ctx.controller.runStatus;
   const moreActive = MORE_VIEWS.includes(view);
-  // Started chats is listed once the chat has started one, or while it's open.
-  const moreViews = MORE_VIEWS.filter((v) => v !== 'started' || (started?.count ?? 0) > 0 || view === 'started');
+  // Results and Started chats are listed once there can be some, or while open.
+  const moreViews = MORE_VIEWS.filter((v) => v === 'review' ? !!ctx.review : v === view
+    || (v === 'results' ? ctx.hasResults : v === 'started' ? (started?.count ?? 0) > 0 : true));
   const MoreIcon = moreActive ? VIEW_ICONS[view] : MoreHorizontal;
   const runTone = RUN_STATUS_TONE[status];
   const dots = {

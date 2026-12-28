@@ -41,7 +41,7 @@ changed = sorted(p for p in git('diff', '--name-only', comparison, '--', 'src', 
                  if p.endswith(('.ts', '.tsx', '.js', '.mjs', '.cjs')) and (repo / p).is_file())
 browser = [
     'src/components/board/board.browser.test.ts',
-    'src/components/chat-ui/model-menu/model-menu.browser.test.ts',
+    'src/components/chat-ui/model-picker/model-picker.browser.test.ts',
     'src/components/chat-ui/messages/markdown-link.browser.test.ts',
     'src/components/dashboard/rate-limits-pill.browser.test.ts',
     'src/components/team/team-shell.browser.test.ts', 'src/components/team/team-search.browser.test.ts',
@@ -118,7 +118,7 @@ def run(name):
     if name == 'browser':
         if not env.get('RI_REVIEW_CHROMIUM'):
             raise RuntimeError('Set RI_REVIEW_CHROMIUM to the explicit browser executable.')
-        env.update(RI_SPACES_BROWSER_TEST='1', RI_MODEL_MENU_BROWSER_TEST='1', RI_CHAT_LINK_BROWSER_TEST='1', RI_USAGE_BROWSER_TEST='1', RI_ARTIFACT_SCREENSHOTS=str(out / 'screenshots'))
+        env.update(RI_SPACES_BROWSER_TEST='1', RI_MODEL_PICKER_BROWSER_TEST='1', RI_CHAT_LINK_BROWSER_TEST='1', RI_USAGE_BROWSER_TEST='1', RI_ARTIFACT_SCREENSHOTS=str(out / 'screenshots'))
     if name == 'gallery':
         env['RI_BROWSER_EXECUTABLE'] = os.environ['RI_REVIEW_CHROMIUM']
     if name == 'desktop-app-build':
@@ -131,7 +131,7 @@ def run(name):
     # iso deliberately removes inherited RI_* settings. Apply test opt-ins
     # inside that boundary, after its Home/path isolation is established.
     options = {key: value for key, value in env.items() if key in {
-        'RI_USAGE_BROWSER_TEST', 'RI_BROWSER_EXECUTABLE', 'RI_CHAT_LINK_BROWSER_TEST', 'RI_VERIFICATION_COMMIT', 'RI_SPACES_BROWSER_TEST', 'RI_MODEL_MENU_BROWSER_TEST', 'RI_ARTIFACT_SCREENSHOTS',
+        'RI_USAGE_BROWSER_TEST', 'RI_BROWSER_EXECUTABLE', 'RI_CHAT_LINK_BROWSER_TEST', 'RI_VERIFICATION_COMMIT', 'RI_SPACES_BROWSER_TEST', 'RI_MODEL_PICKER_BROWSER_TEST', 'RI_ARTIFACT_SCREENSHOTS',
         'RI_DESKTOP_ROOT', 'RI_REVIEW_MAIN_REPO', 'RI_REVIEW_CHROMIUM', 'RI_TEAM_NAV_ELECTRON', 'RI_VERIFICATION_OUTPUT', 'RI_SERVICE_BOOT_TEST',
         'NEXT_TELEMETRY_DISABLED', 'npm_config_verifyDepsBeforeRun', 'npm_config_strictDepBuilds'}}
     command = pnpm + ['iso', str(out / ('home-' + name)), '--port', str(43101 + index), '--', 'env'] + [key + '=' + value for key, value in options.items()] + pnpm + tasks[name]

@@ -122,6 +122,30 @@ describe('the command journal', () => {
     expect(reopened.cursor()).toBeGreaterThan(0);
   });
 
+  it('remembers which folders it made however much it trims, by the newest prepare that made or used one', () => {
+    const journal = new CommandJournal('home', file);
+    const prepare = (seq: number, result: object | null) => {
+      const command = { ...send('chat-1', 1, `t-${seq}`), id: `prepare-${seq}`, seq, kind: 'prepare' as const, payload: {} };
+      journal.received(command);
+      journal.started(command.id);
+      journal.finished(command.id, result ? { state: 'delivered', result } : { state: 'failed', error: 'no' });
+      journal.confirmed(command.id);
+    };
+    // A chat that was here before this worker: its first command isn't a prepare.
+    deliver(journal, send('chat-1', 1, 'first'));
+    journal.turnEnded('first');
+    prepare(1000, { worktreePath: '/made', isolated: true });
+    prepare(1001, null);
+    for (let n = 0; n < 5; n++) {
+      deliver(journal, send('chat-1', 1, `later-${n}`));
+      journal.turnEnded(`later-${n}`);
+    }
+    journal.compact(0);
+    const reopened = new CommandJournal('home', file);
+    expect(reopened.madeWorktree('exec-1')).toBe('/made');
+    expect(reopened.preparedWorktree('exec-1')).toBe('/made');
+  });
+
   it('repairs a torn last line before appending, and keeps a whole one missing its newline', () => {
     const whole = JSON.stringify({ stage: 'released', executionId: 'exec-1', generation: 4, at: 'x' });
     fs.writeFileSync(file, whole);

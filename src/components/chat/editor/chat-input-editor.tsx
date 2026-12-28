@@ -277,6 +277,11 @@ export interface ChatInputEditorProps {
    */
   mentionAgents?: AgentMentionItem[];
   /**
+   * Offer `@scratchpad`: the chat belongs to a workstream, whose pad every
+   * tab shares (docs/scratchpad.md). Omitted: not offered.
+   */
+  mentionScratchpad?: boolean;
+  /**
    * Reference folders surfaced in the `@`-picker
    * (docs/reference-folders-spec.md §8). Selecting one inserts a folder
    * mention. Typing `/` after it optionally searches within the folder.
@@ -440,6 +445,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       mentionFiles,
       searchMentionEntities,
       mentionAgents,
+      mentionScratchpad,
       sourceChatId,
       mentionReferenceFolders,
       loadReferenceTree,
@@ -499,6 +505,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     searchMentionEntitiesRef.current = searchMentionEntities;
     const mentionAgentsRef = useRef(mentionAgents);
     mentionAgentsRef.current = mentionAgents;
+    const mentionScratchpadRef = useRef(mentionScratchpad);
+    mentionScratchpadRef.current = mentionScratchpad;
     const mentionReferenceFoldersRef = useRef(mentionReferenceFolders);
     mentionReferenceFoldersRef.current = mentionReferenceFolders;
     const loadReferenceTreeRef = useRef(loadReferenceTree);
@@ -867,6 +875,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
             searchMentionEntitiesRef.current?.(search) ??
             Promise.resolve({ tasks: [], notes: [], totals: { tasks: 0, notes: 0 } }),
           getAgents: () => mentionAgentsRef.current ?? [],
+          hasScratchpad: () => mentionScratchpadRef.current ?? false,
           getReferenceFolders: () => mentionReferenceFoldersRef.current ?? [],
           loadReferenceTree: (id: string) =>
             loadReferenceTreeRef.current?.(id) ?? Promise.resolve([]),
@@ -881,7 +890,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         attributes: () => ({
           class: cn(
             'outline-none text-[13px] text-foreground leading-snug',
-            'min-h-[20px] max-h-[200px] overflow-y-auto',
+            'min-h-[20px] max-h-[200px] scrolls-down',
             'px-3 pt-2.5 pb-2 break-words',
           ),
           role: 'textbox',
@@ -1053,6 +1062,26 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       const entry: ComposerEntry = {
         el: editor.view.dom,
         focus: () => editor.chain().focus('end').run(),
+        insertPull: (pull) => {
+          if (editor.isDestroyed || !editor.isEditable) return;
+          // Added from outside the draft (Code review's Add to chat), so it
+          // goes at the end, not wherever the caret was last left.
+          const away = !editor.view.hasFocus();
+          // Focus immediately so the next space types in the draft.
+          editor.view.focus();
+          let present = false;
+          editor.state.doc.descendants(node => {
+            if (node.type.name === PR_CHIP_NAME && node.attrs.url?.toLowerCase() === pull.url.toLowerCase()) present = true;
+          });
+          if (present) return;
+          const { selection } = editor.state;
+          if (away) editor.commands.setTextSelection(editor.state.doc.content.size);
+          else if (!selection.empty) editor.commands.setTextSelection(selection.to);
+          const prev = editor.state.selection.$from.nodeBefore;
+          const chain = editor.chain();
+          if (prev && (!prev.isText || !/\s$/.test(prev.text ?? ''))) chain.insertContent(' ');
+          chain.insertPrChip(pull).insertContent(' ').run();
+        },
         insert: (text) => editor.chain().focus('end').insertContent(text).run(),
       };
       const unregister = registerComposer(entry);

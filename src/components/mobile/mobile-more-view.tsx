@@ -2,10 +2,12 @@
 import { MenuAction } from '@/components/system/menu-action';
 
 import { IconButton } from '@/components/system/icon-button';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
-  CheckSquare, FileText, Activity, Layers, LayoutGrid, Calendar, Moon, Settings, Sun, SunMoon, ChevronLeft, FileCheck2, MessageSquarePlus,
+  CheckSquare, FileText, Activity, Layers, LayoutGrid, Calendar, Moon, Settings, Sun, SunMoon, ChevronLeft, FileCheck2, MessageSquarePlus, Globe,
 } from 'lucide-react';
+import { useOptionalHomeContext } from '@/components/home/home-context';
+import { GitPullRequest } from 'lucide-react';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { TaskList } from '@/components/tasks/task-list';
 import { NoteList } from '@/components/notes/note-list';
@@ -17,22 +19,27 @@ import { cn } from '@/lib/utils';
 import { useRouter } from 'next/navigation';
 import { useResultCapabilities } from '@/hooks/use-results';
 import { SAVED_RESULTS_COMMAND } from '@/constants/commands';
+import { openResultsModal } from '@/lib/client/results-modal';
 import { SegmentedControl } from '@/components/system/segmented-control';
 import { THEME_OPTIONS } from '@/components/settings/sections/theme-settings';
+import { BrowserView } from '@/components/browser/browser-view';
+import { useWorkbenchViewRequests } from '@/components/executions/workbench/view-request';
 
-type MoreSubView = 'menu' | 'tasks' | 'notes' | 'stream' | 'calendar';
+type MoreSubView = 'menu' | 'tasks' | 'notes' | 'stream' | 'calendar' | 'browser';
 
 export function MobileMoreView() {
   const router = useRouter();
+  const team = useOptionalHomeContext()?.home.kind === 'team';
   const capabilities = useResultCapabilities();
-  const { theme, themePreference, setThemePreference, openAreasList, setActiveView, openTask, openNote } = useDashboard();
+  const { theme, themePreference, setThemePreference, setMobileTab, openAreasList, setActiveView, openTask, openNote } = useDashboard();
   const isDark = theme === 'dark';
   const ThemeIcon = themePreference === 'system' ? SunMoon : themePreference === 'dark' ? Moon : Sun;
   const [subView, setSubView] = useState<MoreSubView>('menu');
+  useWorkbenchViewRequests(team ? null : 'home', useCallback(({ view }) => { if (view === 'browser') setSubView('browser'); }, []));
 
   // Sub-view rendering
   if (subView !== 'menu') {
-    const labels: Record<MoreSubView, string> = { menu: '', tasks: 'Tasks', notes: 'Notes', stream: 'Stream', calendar: 'Calendar' };
+    const labels: Record<MoreSubView, string> = { menu: '', tasks: 'Tasks', notes: 'Notes', stream: 'Stream', calendar: 'Calendar', browser: 'Browser' };
     return (
       <div className="flex flex-col h-full">
         <div className="flex items-center gap-2 px-4 py-3 border-b border-border shrink-0 touch-none">
@@ -52,6 +59,7 @@ export function MobileMoreView() {
           {subView === 'notes' && <NoteList onOpenNote={openNote} />}
           {subView === 'stream' && <StreamList />}
           {subView === 'calendar' && <CalendarPanel />}
+          {subView === 'browser' && <BrowserView />}
         </div>
       </div>
     );
@@ -62,8 +70,10 @@ export function MobileMoreView() {
     { id: 'notes' as const, label: 'Notes', icon: FileText, action: () => setSubView('notes') },
     { id: 'stream' as const, label: 'Stream', icon: Activity, action: () => setSubView('stream') },
     { id: 'calendar' as const, label: 'Calendar', icon: Calendar, action: () => setSubView('calendar') },
+    { id: 'browser' as const, label: 'Browser', icon: Globe, action: () => setSubView('browser') },
+    ...(!team ? [{ id: 'code-review', label: 'Code review', icon: GitPullRequest, action: () => setMobileTab('review') }] : []),
     { id: 'areas' as const, label: 'Areas', icon: Layers, action: () => openAreasList() },
-    ...(capabilities.data?.handoffsEnabled ? [{ id: 'results' as const, label: SAVED_RESULTS_COMMAND.label, icon: FileCheck2, action: () => router.push(SAVED_RESULTS_COMMAND.href) }] : []),
+    ...(capabilities.data?.handoffsEnabled ? [{ id: 'results' as const, label: SAVED_RESULTS_COMMAND.label, icon: FileCheck2, action: () => { if (!openResultsModal()) router.push(SAVED_RESULTS_COMMAND.href); } }] : []),
     { id: 'apps' as const, label: 'Apps', icon: LayoutGrid, action: () => setActiveView({ kind: 'apps', route: '' }) },
   ];
 

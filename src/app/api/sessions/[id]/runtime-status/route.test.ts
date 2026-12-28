@@ -34,6 +34,7 @@ describe('GET /api/sessions/:id/runtime-status', () => {
 
     expect(await response.json()).toEqual({
       running: false,
+      needsYou: false,
       backgroundTasks: true,
       backgroundTaskIds: ['child-1'],
       canStop: true,

@@ -8,7 +8,7 @@
  * re-check).
  */
 
-import { getChatEventById, heldFireFor } from '@/lib/db/queries';
+import { getChatEventById, heldFireFor, sharedScratchpadFor } from '@/lib/db/queries';
 import { deliverHeldFire } from '@/lib/runs/dispatch';
 import { expandEntityMarkers } from '@/lib/entity-refs/expand-markers';
 import { expandMarkers } from '@/lib/attachments/expand-markers';
@@ -27,7 +27,7 @@ export async function redispatchStoredMessage(
     return;
   }
   const attachments = (event.attachments ?? []) as Attachment[];
-  const expanded = await expandMarkers(expandEntityMarkers(event.content, event.sessionId), attachments);
+  const expanded = await expandMarkers(expandEntityMarkers(event.content, sharedScratchpadFor(event.id)), attachments);
   // Resolves once the harness (or its device's queue) has it, not when the
   // turn is over: messages delivered one after another keep their order
   // without each waiting on the last one's whole turn. Only `onAccepted`

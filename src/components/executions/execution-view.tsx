@@ -1,4 +1,8 @@
 'use client';
+import { referencePull } from '@/lib/client/code-review';
+import { useHomeStorageScope } from '@/components/home/home-context';
+import { useOpenablePrLookup } from '@/hooks/use-execution-actions';
+import { usePullWatches } from '@/hooks/use-code-review';
 import { useStartedSummary } from '@/hooks/use-started-chats';
 
 import { Button } from '@/components/system/button';
@@ -12,9 +16,12 @@ import {
   useSession,
   useContinueSession,
   useSessionReferences,
-  useScratchpad,
 } from '@/hooks/use-execution';
+import { useWorkstreamScratchpadText } from '@/hooks/use-scratchpad';
 import { useDiffStats, useReadOnLeave } from '@/hooks/use-workspaces';
+import { useHasResults } from '@/hooks/use-results';
+import { ResultOpenerProvider } from '@/components/results/result-link';
+import type { ResultsTarget } from '@/lib/client/results-modal';
 import { useElementWidth } from '@/hooks/use-element-width';
 import { cn } from '@/lib/utils';
 import { ArchivedChatNotice } from './archived-chat-notice';
@@ -28,8 +35,6 @@ import { useFileHistory } from '@/hooks/use-file-history';
 import { ExecutionActionBar } from './action-bar/execution-action-bar';
 import { ExecutionTaskChips } from './execution-task-chips';
 import { MobileGitPill } from './mobile-git-pill';
-import { PrSuggestion } from './pr-suggestion';
-import { usePrSuggestions } from '@/hooks/use-pr-suggestions';
 import { ExecutionSkeleton } from './execution-skeleton';
 import { useOpenReferenceListener } from '@/lib/entity-refs/open-event';
 import { hot } from '@/lib/_debug/hot-path';
@@ -177,6 +182,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   // ── Which subtree is on screen ───────────────────────────────────────
   // Width 0 means hidden (this subtree, or this whole instance). Heavy
   // parts mount only where the width is real.
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const [desktopRef, desktopWidth] = useElementWidth<HTMLDivElement>();
   const [mobileRef, mobileWidth] = useElementWidth<HTMLDivElement>();
   // Which half the viewport shows, by the CSS breakpoint that hides the
@@ -186,6 +192,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   const tier = useViewportTier();
   const wide = tier === null ? null : tier === 'desktop';
   const isPhone = tier === 'phone';
+  const watching = !!usePullWatches(sessionId).data?.length;
   const desktopVisible = (desktopWidth ?? 0) > 0;
   const mobileVisible = (mobileWidth ?? 0) > 0;
   const desktopVisibleRef = useRef(desktopVisible);
@@ -223,16 +230,22 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   // The phone's own navigation: a tool opened full width, and the sheet.
   const [mobileView, setMobileView] = useState<PanelView | null>(null);
   const [toolsSheetOpen, setToolsSheetOpen] = useState(false);
+  const canReview = !useHomeStorageScope();
+  const reviewing = (wide ? wb.view : mobileView) === 'review';
+  const chatPull = useOpenablePrLookup(canReview && reviewing ? session : undefined);
 
   // Selected file in the Files view. Lifted here because Changes (open in
   // Files), the transcript's file chips and the tree all set it. Starts
   // empty on every open, and resets on a different execution, but survives
   // hopping between chats on one execution (same worktree, same files).
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
+  // The handoff open in Results, the same way: per execution, its list by default.
+  const [resultId, setResultId] = useState<string | null>(null);
   const lastExecutionRef = useRef(executionId);
   if (lastExecutionRef.current !== executionId) {
     lastExecutionRef.current = executionId;
     setSelectedPath(null);
+    setResultId(null);
     setMobileView(null);
     setToolsSheetOpen(false);
   }
@@ -274,6 +287,12 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
       [folder, selectFile, openViewHere],
     ),
   );
+
+  // A link to a handoff in this chat reads it in Results, beside the chat.
+  const openResult = useCallback(({ resultId: id }: ResultsTarget) => {
+    setResultId(id ?? null);
+    openViewHere('results', 'jump');
+  }, [openViewHere]);
 
   // Transcript task / note chips fire `ri:open-reference`: show Notes & tasks.
   useOpenReferenceListener(useCallback(() => openViewHere('notes', 'jump'), [openViewHere]));
@@ -332,9 +351,9 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   const diffStats = useDiffStats(folder ? sessionId : null, executionId);
   const references = useSessionReferences(sessionId);
   const linkedCount = references.data?.pages[0]?.counts.inChat ?? 0;
-  const { data: scratch } = useScratchpad(sessionId);
-  const scratchHasContent = !!scratch?.scratchPad?.trim();
+  const scratchHasContent = !!useWorkstreamScratchpadText(executionId)?.trim();
   const started = useStartedSummary(executionId ? { executionId } : null);
+  const hasResults = useHasResults(executionId);
 
   // ── Keyboard: ⌃` terminal, ⌃. tools, ⌘P go to file, Escape restores then closes ─
   // The same keys as the agent view (use-workbench-hotkeys.ts).
@@ -380,6 +399,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   }
 
   const isGitWorktree = !!workspace?.isGit && !!folder;
+  const showGit = isGitWorktree || session.prNumber != null || watching;
   const reopenFailed = session.status === 'archived' && reopenFailedFor === sessionId;
   const chatLabel = session.label ?? 'this chat';
   const needsInput = pendingInputSessionIds.has(session.id);
@@ -392,7 +412,8 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     linkedCount,
     scratchHasContent,
     started,
-    executionId: session.executionId,
+    hasResults,
+    canReview,
   };
 
   const viewContext = (surface: 'desktop' | 'phone'): WorkbenchViewContext => ({
@@ -402,11 +423,25 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     // Its folder wherever it runs: the Files view's paths and Open are on that device (P3.5).
     worktreePath: folder,
     baseBranch: workspace?.baseBranch ?? null,
-    chatLabel,
     settingUp: isSettingUp ? { failed: !!session.setupError } : null,
     controller,
     selectedPath,
     onSelectFile: selectFile,
+    resultId,
+    onSelectResult: setResultId,
+    hasResults,
+    review: canReview ? {
+      scope: session.id,
+      owner: { sessionId: session.id },
+      place: worktreeId,
+      initialUrl: chatPull.pr?.url,
+      initialPending: chatPull.pending,
+      onAddToChat: pull => {
+        if (surface === 'phone') setMobileView(null);
+        else if (wb.maximized) workbench.dispatch({ type: 'toggleMaximize' });
+        referencePull(pull, () => surfaceRef.current);
+      },
+    } : undefined,
     fileHistory,
     onReferenceInChat: handleReferenceFileInChat,
     onInsertChip: handleInsertChip,
@@ -428,6 +463,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   // ~1390px of chat width the parts it would cover pad themselves clear of
   // it, and below ~1060px the box folds into an icon strip.
   const renderChatBody = (withBox: boolean) => (
+    <ResultOpenerProvider value={executionId ? openResult : null}>
     <ExecutionChatColumn
       chat={chat}
       composerRef={composerHandleRef}
@@ -441,18 +477,15 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
           newChatPending={newChat.isPending}
         />
       )}
-      mobileShelfStart={isPhone && (isGitWorktree || session.prNumber != null) && workspace ? (
+      mobileShelfStart={isPhone && showGit && workspace ? (
         <MobileGitPill
           session={session}
           workspace={workspace}
           onOpenChanges={() => setMobileView('changes')}
         />
       ) : undefined}
-      mobileShelfEnd={isPhone ? (
-        <>
-          <MobilePrSuggestionPill session={session} isGit={!!workspace?.isGit} />
-          {session.executionId && <ExecutionTaskChips executionId={session.executionId} presentation="pill" />}
-        </>
+      mobileShelfEnd={isPhone && session.executionId ? (
+        <ExecutionTaskChips executionId={session.executionId} presentation="pill" />
       ) : undefined}
       // It reopens as it's opened. When that fails, say why rather than "Resuming…" for good.
       composerDisabledReason={reopenFailed && !continueWork.isPending ? 'Reopen this chat to reply' : undefined}
@@ -468,6 +501,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
       onSwitchProvider={newChat.start}
       switchingProvider={newChat.isPending}
     />
+    </ResultOpenerProvider>
   );
 
   const panelOpen = !!wb.view;
@@ -481,7 +515,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
 
   return (
     <>
-    <div className="flex flex-col flex-1 min-w-0 min-h-0">
+    <div ref={surfaceRef} className="flex flex-col flex-1 min-w-0 min-h-0">
       {/* ─── Phone / tablet (under lg) ─────────────────────────────────── */}
       <div ref={mobileRef} className="lg:hidden relative flex flex-1 min-w-0 min-h-0">
         {/* The chat stays mounted under a tool opened full width, so its
@@ -498,7 +532,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
             onNewChat={() => newChat.start()}
             newChatPending={newChat.isPending}
           />
-          {(isGitWorktree || session.prNumber != null) && workspace && (
+          {showGit && workspace && (
             // Tablet keeps the action bar row; phones show a compact git pill on the status shelf.
             <div className="hidden md:block flex-shrink-0 border-b border-border px-3 py-2 empty:hidden">
               <ExecutionActionBar session={session} workspace={workspace} />
@@ -592,19 +626,5 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
       </div>
     </div>
     </>
-  );
-}
-
-function MobilePrSuggestionPill({ session, isGit }: { session: NonNullable<ReturnType<typeof useExecutionChat>['session']>; isGit: boolean }) {
-  const prSuggestions = usePrSuggestions(session, isGit);
-  return (
-    <PrSuggestion
-      presentation="pill"
-      prs={prSuggestions.prs}
-      onLink={prSuggestions.link}
-      onDismiss={prSuggestions.dismiss}
-      pending={prSuggestions.pending}
-      error={prSuggestions.error}
-    />
   );
 }

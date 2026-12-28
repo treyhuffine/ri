@@ -9,6 +9,8 @@ html:root .ri-message-queue {
   font-size: 12.5px;
   line-height: 18px;
 }
+/* The chat's goal sits on the queue the same way, split from it by the hairline. */
+html:root [data-goal-strip] + * > .ri-message-queue { border-radius: 0; border-top: 1px solid var(--line); }
 html:root .ri-message-queue-note {
   padding: 6px 12px 0;
   color: var(--t3);
@@ -32,12 +34,4 @@ html:root .ri-message-queue-row[data-busy] { opacity: 0.6; }
 html:root .ri-message-queue-fold {
   border-top: 1px solid var(--line);
   padding: 4px 12px;
-}
-/* Under the background-task strip, Up next continues the same tab rather
-   than starting a second rounded one: a square top, and the hairline that
-   parts its own rows. */
-html:root [data-slot="background-tasks-bar"] ~ * [data-slot="message-queue"] {
-  border-top: 1px solid var(--line);
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
 }

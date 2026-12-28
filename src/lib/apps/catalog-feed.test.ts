@@ -18,7 +18,7 @@ const shippedSerial = catalogSerial(shipped);
 
 const tideLog: CatalogEntry = {
   id: 'tide-log', name: 'Tide Log', description: 'Tides you saw.', reaches: [],
-  git: `${FEED_REPOSITORIES}app-tide-log.git`, version: 'v1.0.0', checksum: `sha256-${'b'.repeat(64)}`,
+  git: `${FEED_REPOSITORIES[0]}app-tide-log.git`, version: 'v1.0.0', checksum: `sha256-${'b'.repeat(64)}`,
 };
 
 /** A feed one newer than the shipped list (or as given), with one more app. */
@@ -57,12 +57,25 @@ describe('the feed', () => {
     const url = new URL(CATALOG_FEED_URL);
     expect(url.protocol).toBe('https:');
     const [, owner, repo, branch, ...file] = url.pathname.split('/');
-    expect(`https://github.com/${owner}/`).toBe(FEED_REPOSITORIES);
+    expect(FEED_REPOSITORIES).toContain(`https://github.com/${owner}/`);
     expect([repo, branch]).toEqual(['ri', 'main']);
     // Moving the file stops the feed for every Ri already released.
     expect(fs.existsSync(path.join(process.cwd(), ...file))).toBe(true);
     expect(path.join(...file)).toBe(path.join('src', 'lib', 'apps', 'catalog.json'));
-    expect(() => parseFeed(bundled, 'the shipped list')).not.toThrow();
+    expect(parseFeed(bundled, 'the shipped list')).toEqual(shipped);
+  });
+
+  it('keeps the addresses every released Ri accepts', () => {
+    // Ri 0.1.5 and older refuse the whole feed if one entry is from any other account, so a single
+    // treyhuffine address here would stop app updates for all of them. GitHub forwards these to where
+    // the apps are now. Change this only once those Ris are gone (docs/personal-apps.md, "The catalog feed").
+    for (const app of shipped.apps) expect(app.git, app.id).toMatch(/^https:\/\/github\.com\/dynamismlabs\/[\w.-]+$/);
+  });
+
+  it('takes apps from either of the accounts Ri\'s repositories are in', async () => {
+    const moved = { ...tideLog, git: 'https://github.com/treyhuffine/app-tide-log.git' };
+    answer = json(feed({ apps: [...shipped.apps, moved] }));
+    expect(await readCatalog()).toEqual([...shipped.apps, moved]);
   });
 
   it('asks only the fixed address, without following a redirect', async () => {
@@ -110,18 +123,31 @@ describe('the feed', () => {
     }
   });
 
-  it('refuses a feed that names a repository that isn\'t one of Ri\'s own', async () => {
+  it('skips an app whose repository isn\'t one of Ri\'s own, and takes the rest', async () => {
     const outside = [
       '/Users/someone/apps/tide-log', 'file:///Users/someone/apps/tide-log', 'https://github.com/someone-else/tide-log.git',
       'https://gitlab.com/dynamismlabs/tide-log.git', 'https://github.com/dynamismlabs/../someone-else/x.git',
       'https://github.com/dynamismlabs/tide-log.git?x=1', 'https://github.com.evil.example/dynamismlabs/tide-log.git',
+      'https://github.com/treyhuffine-else/tide-log.git', 'https://github.com/treyhuffine/../someone-else/x.git',
     ];
+    // An update to an app Ri takes, in the same feed as one it doesn't.
+    const updated = shipped.apps.map((app, index) => index ? app : { ...app, version: 'v99.0.0' });
     for (const git of outside) {
       forgetCatalogFeed();
-      answer = json(feed({ apps: [...shipped.apps, { ...tideLog, git }] }));
-      expect(await readCatalog(), git).toEqual(shipped.apps);
+      fs.rmSync(savedFeedFile(), { force: true });
+      answer = json(feed({ apps: [{ ...tideLog, git }, ...updated] }));
+      expect(await readCatalog(), git).toEqual(updated);
+      expect(await catalogEntry('tide-log'), git).toBeNull();
+      expect(fs.readFileSync(savedFeedFile(), 'utf8')).not.toContain('tide-log');
     }
-    expect(() => parseFeed(feed({ apps: [{ ...tideLog, git: outside[0] }] }), 'a feed')).toThrow(/lists tide-log from outside/);
+    expect(console.warn).toHaveBeenCalledWith(expect.stringContaining('lists tide-log from outside Ri’s own repositories'));
+  });
+
+  it('keeps the shipped list when a feed has no app Ri takes', async () => {
+    const outside = feed({ apps: [{ ...tideLog, git: 'https://github.com/someone-else/tide-log.git' }] });
+    answer = json(outside);
+    expect(await readCatalog()).toEqual(shipped.apps);
+    expect(() => parseFeed(outside, 'a feed')).toThrow(/lists only apps from outside Ri’s own repositories \(tide-log\)/);
   });
 
   it('asks again only once it\'s due: after ten minutes, or a minute after it failed', async () => {

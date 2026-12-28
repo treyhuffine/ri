@@ -80,6 +80,32 @@ describe('preview service (local flow)', () => {
     expect(second.assignedPort).toBe(port1);
   }, 20_000);
 
+  it('restarts a live watcher whose HTTP listener has disappeared on reopen', async () => {
+    const { exec } = makeExecution(`node -e "const s = require('http').createServer((q,r)=>{r.end('closing');s.close()});s.listen(process.env.PORT);setInterval(()=>{},1000)"`);
+    const first = await resolvePreview(exec.id, { remote: false });
+    const target = getPreviewTarget(exec.id)!;
+    const watcher = getSupervisor().status(target.id)!;
+    expect(await (await fetch(first.localUrl!)).text()).toBe('closing');
+    expect(await isPortListening(first.port!)).toBe(false);
+    expect(getSupervisor().status(target.id)?.status).toBe('running');
+    const next = await resolvePreview(exec.id, { remote: false });
+    expect(getSupervisor().status(target.id)?.pid).not.toBe(watcher.pid);
+    expect(next.localUrl).toBe(first.localUrl);
+    expect(await isPortListening(next.port!)).toBe(true);
+  }, 30_000);
+
+  it('leaves a server that is reloading alone when it comes back within the grace period', async () => {
+    // Stops listening on its first request and listens again two seconds later, like a dev server reloading.
+    const { exec } = makeExecution(`node -e "const h=require('http');let s=h.createServer((q,r)=>{r.writeHead(200,{connection:'close'});r.end('reloading');s.close();setTimeout(()=>{s=h.createServer((q,r)=>r.end('back')).listen(process.env.PORT)},2000)});s.listen(process.env.PORT);setInterval(()=>{},1000)"`);
+    const first = await resolvePreview(exec.id, { remote: false });
+    const target = getPreviewTarget(exec.id)!;
+    const server = getSupervisor().status(target.id)!;
+    expect(await (await fetch(first.localUrl!)).text()).toBe('reloading');
+    const next = await resolvePreview(exec.id, { remote: false });
+    expect(getSupervisor().status(target.id)?.pid).toBe(server.pid);
+    expect(await (await fetch(next.localUrl!)).text()).toBe('back');
+  }, 20_000);
+
   it('surfaces a clear no-command error', async () => {
     const { exec } = makeExecution(null);
     await expect(resolvePreview(exec.id, { remote: false })).rejects.toMatchObject({ code: 'no_command' });
@@ -235,4 +261,16 @@ describe('listWorkspacePreviews (the agent view)', () => {
     const { ws } = makeExecution(PORT_SERVER);
     expect(listWorkspacePreviews(ws.id)).toEqual([]);
   });
+});
+
+it('refuses archived, missing and provisioning folders before spawning a preview', async () => {
+  const { exec } = makeExecution(PORT_SERVER);
+  archiveExecution(exec.id);
+  await expect(resolvePreview(exec.id)).rejects.toMatchObject({ code: 'archived' });
+  const git = createWorkspace({ name: 'Provisioning', cwd: workCwd, isGit: true, startCommand: PORT_SERVER });
+  const waiting = createExecution({ workspaceId: git.id });
+  await expect(resolvePreview(waiting.id)).rejects.toMatchObject({ code: 'setup' });
+  updateExecution(waiting.id, { worktreePath: path.join(workCwd, 'gone') });
+  await expect(resolvePreview(waiting.id)).rejects.toMatchObject({ code: 'missing_folder' });
+  expect(getSupervisor().liveKeys()).toEqual([]);
 });

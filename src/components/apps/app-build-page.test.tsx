@@ -65,7 +65,7 @@ it('switches from OpenCode to the selected harness, carrying every model setting
   let finish!: (value: { session: { id: string } }) => void;
   h.create.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
   expect(h.props!.onSwitchProvider).toBeTypeOf('function');
-  await act(async () => h.props!.onSwitchProvider!({ harness: 'codex', model: 'gpt-6.1-sol', variant: 'thinking', effort: 'xhigh', serviceTier: 'priority' }));
+  await act(async () => h.props!.onSwitchProvider!({ harness: 'codex', model: 'gpt-6.1-sol', variant: 'thinking', effort: 'xhigh', serviceTier: 'priority' }, null));
   expect(h.create).toHaveBeenCalledExactlyOnceWith({ body: {
     entityType: 'app-builder', entityId: 'source-1', providerId: 'codex',
     model: 'gpt-6.1-sol', variant: 'thinking', effort: 'xhigh', serviceTier: 'priority',
@@ -79,7 +79,7 @@ it('switches from OpenCode to the selected harness, carrying every model setting
 
 it('keeps the current thread and shows the error if the new chat cannot start', async () => {
   h.create.mockRejectedValue(new Error('Codex is not connected.'));
-  await act(async () => h.props!.onSwitchProvider!({ harness: 'codex', model: 'gpt-6.1-sol' }));
+  await act(async () => h.props!.onSwitchProvider!({ harness: 'codex', model: 'gpt-6.1-sol' }, null));
   await vi.waitFor(() => expect(h.error).toHaveBeenCalledWith('Could not start a new chat', { description: 'Codex is not connected.' }));
   expect(h.props!.sessionId).toBe('opencode-chat');
   expect(h.props!.switchingProvider).toBe(false);

@@ -25,7 +25,7 @@ async function handle(request: Request) {
   }, {
     name: 'ri-results',
     version: '0.1.0',
-    instructions: assigned ? 'Inspect only your assigned exact result. Save your findings with report_result_review and the assigned review_id. Do not edit, accept, complete, merge, or publish work.' : 'When you finish work the person will check, use or decide on, call get_handoff_context, then hand it off with report_result so checking it is quick: where to try it, screenshots, steps, what you checked and couldn\'t, and your next step. Ordinary questions, progress and confirmations stay in chat. Independent review is requested explicitly by the user or scheduled by Ri settings. Use a stable request_id for retries.',
+    instructions: assigned ? 'Inspect only your assigned exact result. Save your findings with report_result_review and the assigned review_id. Do not edit, accept, complete, merge, or publish work.' : 'When you finish work the person will check, use or decide on, call get_handoff_context, then hand it off with report_result: where to open it, screenshots, the calls you made without asking, checks only they can make, and your next step or a decision. Your final message still says everything that matters. Ordinary questions, progress and confirmations stay in chat. Independent review is requested explicitly by the user or scheduled by Ri settings. Use a stable request_id for retries.',
   });
   return handler(request);
 }

@@ -1,6 +1,6 @@
 # Feedback and bugs
 
-All feedback, bug reports and questions go to public GitHub issues in `dynamismlabs/ri`. There is one flow: describe the feedback in Ri, continue to GitHub, review the issue draft, then publish it there. Ri requires no feedback receiver, webhook, or separate private inbox.
+All feedback, bug reports and questions go to public GitHub issues in `treyhuffine/ri`. There is one flow: describe the feedback in Ri, continue to GitHub, review the issue draft, then publish it there. Ri requires no feedback receiver, webhook, or separate private inbox.
 
 The interface names GitHub and public visibility before the person continues. The action says **Continue on GitHub**. After opening the issue composer, Ri says **Finish on GitHub** and explains that the person must publish there. Opening a composer is never treated as a created issue. GitHub handles sign-in, publication and subsequent discussion.
 

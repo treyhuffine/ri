@@ -14,13 +14,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import Database from 'better-sqlite3';
 import { atomicWriteFile } from '@/lib/config/atomic-file';
 import { serviceIdentity } from './paths';
 import { restoreCheckpointDatabase } from './checkpoint';
-import { clonesOnMac } from './clone';
-import { untraced } from '@/lib/utils/untraced';
+import { cloneFile, clonesInto } from './clone';
 
 /** Room an update needs beyond the snapshot itself. A clone starts out free but
  * grows as the update rewrites pages, and SQLite needs room for its log. A
@@ -76,24 +74,6 @@ function fsyncPath(file: string) {
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 
-/**
- * An instant copy that shares the original's blocks until either changes.
- * macOS: clonefile, through `cp -c`. Node's FICLONE flag makes a full copy
- * there, which on a nearly full disk would fill it. Checked first: the same
- * APFS volume, since `cp -c` quietly copies when it can't clone. Linux: the
- * FICLONE ioctl, on btrfs or xfs. False when this disk can't clone.
- */
-function cloneFile(source: string, target: string) {
-  const directory = path.dirname(target);
-  if (process.platform === 'darwin') {
-    if (!clonesOnMac(source, directory)) return false;
-    try { execFileSync(untraced('/bin/cp'), ['-c', source, target], { stdio: 'ignore' }); return true; }
-    catch { fs.rmSync(/* turbopackIgnore: true */ target, { force: true }); return false; }
-  }
-  try { fs.copyFileSync(/* turbopackIgnore: true */ source, target, fs.constants.COPYFILE_FICLONE_FORCE); return true; }
-  catch { fs.rmSync(/* turbopackIgnore: true */ target, { force: true }); return false; }
-}
-
 /** Move committed writes out of the log, and note the newest row per table. */
 function checkpointDatabase(database: string) {
   const db = new Database(database, { fileMustExist: true, timeout: 5000 });
@@ -135,21 +115,13 @@ function copyConfig(source: string, destination: string) {
 
 export interface SnapshotOptions { from: string; to: string; identity?: Identity; now?: number; margin?: number }
 
-/** Whether this disk makes instant copies, tried on a small file. */
-function clonesHere(root: string) {
-  const probe = path.join(/* turbopackIgnore: true */ root, `.clone-probe-${randomUUID()}`);
-  fs.writeFileSync(/* turbopackIgnore: true */ probe, 'x');
-  try { return cloneFile(probe, `${probe}-copy`); }
-  finally { for (const file of [probe, `${probe}-copy`]) fs.rmSync(/* turbopackIgnore: true */ file, { force: true }); }
-}
-
 /** Whether there's room for a snapshot, asked while the Home still serves, by the
  * same measure `createSnapshot` uses once the server has stopped. */
 export function snapshotSpaceProblem(identity = serviceIdentity(), margin = SNAPSHOT_MARGIN_BYTES) {
   const root = snapshotRoot(identity);
   fs.mkdirSync(/* turbopackIgnore: true */ root, { recursive: true, mode: 0o700 });
   const free = freeBytes(root);
-  const needed = clonesHere(root) ? margin : sizeOf(identity.database) + margin;
+  const needed = clonesInto(root, root) ? margin : sizeOf(identity.database) + margin;
   return free < needed ? `Not enough free disk space to update safely. The update needs ${gib(needed)} free and ${gib(free)} is.` : null;
 }
 

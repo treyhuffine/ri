@@ -161,7 +161,8 @@ The coordinator can watch and steer executions (both harness modes; legacy
 is frozen and doesn't get these):
 
 - `list_executions` — rail view across workspaces with live `running` /
-  `awaitingInput` flags.
+  `awaitingInput` flags, summed over each execution's open tabs as the app
+  does (`rollUpChat`). `openSessionId` is the tab behind them.
 - `get_session_messages` — condensed transcript tail (`session-oversight.ts`
   drops noise, one-lines tool calls, truncates content) + pending-prompt
   detail derived from the event log.

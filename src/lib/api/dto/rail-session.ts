@@ -13,8 +13,9 @@
  * still kept off the wire.
  *
  * The rest is weight: `externalTranscriptPath` is a filesystem path nothing
- * renders and was 22.8% of rail bytes, and `scratchPad` is per-session prose
- * the list never shows.
+ * renders and was 22.8% of rail bytes, and `scratchPad` is a retired chat
+ * column (the pad lives in `execution_scratchpads` now) that only ever held
+ * the person's own working memory.
  *
  * This is a denylist rather than an allowlist on purpose. The rail reads a
  * wide spread of fields across several views, so enumerating what to keep
@@ -28,7 +29,10 @@ const REDACTED_EXECUTION_FIELDS = [
   'externalTranscriptPath',
 ] as const;
 
-const REDACTED_SESSION_FIELDS = ['scratchPad', 'externalTranscriptPath'] as const;
+// `scratchPad` on a chat is retired (the pad moved to its execution) but the
+// column stays until the next baseline squash, so it stays off the wire too.
+// `planClosedId` is the server's own note for Progress (sessions.planGet).
+const REDACTED_SESSION_FIELDS = ['scratchPad', 'externalTranscriptPath', 'planClosedId'] as const;
 
 type Redacted<T> = Omit<
   T,

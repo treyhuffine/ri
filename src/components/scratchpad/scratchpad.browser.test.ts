@@ -44,7 +44,7 @@ beforeAll(async () => {
   `, [{
     name: 'scratchpad-data',
     setup(api) {
-      api.onResolve({ filter: /^@\/(hooks\/use-(scratchpad|tasks|notes|stream)|components\/home\/home-context)$/ },
+      api.onResolve({ filter: /^@\/(hooks\/use-(scratchpad|tasks|notes|stream)|components\/home\/home-context|contexts\/dashboard-context)$/ },
         () => ({ path: 'scratchpad-data', namespace: 'fixture' }));
       api.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({
         loader: 'tsx', resolveDir: process.cwd(), contents: `
@@ -55,6 +55,8 @@ beforeAll(async () => {
           let record={body:'Call the printer\\n\\nReview the launch checklist\\n\\n## This week\\n\\n- [ ] Outline the release notes\\n- [ ] Choose the launch screenshots\\n- [ ] Try onboarding on my phone\\n\\n## Later\\n\\n- Collect feedback from the first users\\n- Review the calendar layout',updatedAt:'2026-11-11T09:00:00Z'};
           export const useOptionalHomeContext=()=>({capabilities:{privatePlanning:true}});
           export const useHomeStorageScope=()=>null;
+          export const useDeadlines=()=>({data:undefined});
+          export const useDashboard=()=>({goHome(){},showPanelTab(){}});
           export const useLaptopHome=()=>null;
           export function useScratchpad() {
             const [saver]=useState(()=>{
@@ -497,12 +499,16 @@ describe('the deck beside', () => {
     } finally { await page.close(); }
   });
 
-  it('leaves the button off a tablet, where the deck is its own tab', async () => {
+  it('keeps the button on a tablet, where it opens Home on the deck rather than a column', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 820, height: 1180 }, hasTouch: true });
     try {
       await page.goto(fixture.url);
       await page.getByRole('button', { name: 'Scratchpad', exact: true }).waitFor();
-      expect(await page.getByRole('button', { name: 'Deck', exact: true }).count()).toBe(0);
+      const deck = page.getByRole('button', { name: 'Deck', exact: true });
+      await deck.waitFor();
+      expect(await deck.getAttribute('aria-pressed')).toBeNull();
+      await deck.click();
+      expect(await page.locator('[data-deck-beside]').count()).toBe(0);
     } finally { await page.close(); }
   });
 });

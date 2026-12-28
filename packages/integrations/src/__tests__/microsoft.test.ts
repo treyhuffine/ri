@@ -9,7 +9,7 @@ import { createRedactor } from '../core/redactor';
 import { staticAuthConfigs } from '../auth-configs';
 import { registerMicrosoft, MICROSOFT_SCOPES } from '../providers/microsoft';
 import { inMemoryStore, plaintextSecretBox, fakeHttp } from '../testing';
-import type { FakeHttpCall } from '../testing';
+import type { FakeHttpHandler } from '../testing';
 
 const RU = 'http://127.0.0.1/cb';
 const SCOPES = [
@@ -23,7 +23,7 @@ const SCOPES = [
 ];
 
 function setup() {
-  const env = { action: (_c: FakeHttpCall) => ({ json: {} as unknown, status: 200 as number | undefined }) };
+  const env: { action: FakeHttpHandler } = { action: () => ({ json: {}, status: 200 }) };
   const http = fakeHttp(async (call) => {
     if (call.url.startsWith('https://login.microsoftonline.com')) {
       return { json: { access_token: 'AT', refresh_token: 'RT', expires_in: 3600, scope: SCOPES.join(' ') } };
@@ -153,5 +153,48 @@ describe('microsoft 365 integration', () => {
       joinUrl: 'https://teams.example/j',
       isAllDay: false,
     });
+  });
+});
+
+describe('Outlook calendar continuation', () => {
+  it('returns Graph continuation metadata and follows its exact opaque URL', async () => {
+    const s = setup();
+    await connect(s);
+    const urls: string[] = [];
+    const nextLink = 'https://graph.microsoft.com/v1.0/me/calendarView?startDateTime=2026-07-20T00%3A00%3A00Z&%24skiptoken=opaque%2Btoken%3D&%24top=1';
+    s.env.action = call => {
+      urls.push(call.url);
+      return { status: 200, json: call.url === nextLink
+        ? { value: [{ id: 'second', subject: 'Second page' }] }
+        : { value: [{ id: 'first', subject: 'First page' }], '@odata.nextLink': nextLink } };
+    };
+    const first = await s.runtime.runAction('outlook_calendar.list_events', { top: 1, startDateTime: '2026-07-20T00:00:00Z', endDateTime: '2026-07-27T00:00:00Z' });
+    expect(first).toMatchObject({ ok: true, result: { nextLink, events: [{ id: 'first' }] } });
+    const second = await s.runtime.runAction('outlook_calendar.list_events', { nextLink });
+    expect(second).toMatchObject({ ok: true, result: { events: [{ id: 'second' }] } });
+    expect((second as { result: { nextLink?: string } }).result.nextLink).toBeUndefined();
+    expect(urls[1]).toBe(nextLink);
+  });
+
+  it('accepts Graph calendar continuations using the account ID path', async () => {
+    const s = setup();
+    await connect(s);
+    const nextLink = 'https://graph.microsoft.com/v1.0/users/u1/calendar/calendarView?$skiptoken=next';
+    s.env.action = call => { expect(call.url).toBe(nextLink); return { status: 200, json: { value: [] } }; };
+    expect(await s.runtime.runAction('outlook_calendar.list_events', { nextLink })).toMatchObject({ ok: true, result: { events: [] } });
+  });
+
+  it('rejects continuation URLs outside the Graph calendar read routes before sending credentials', async () => {
+    const s = setup();
+    await connect(s);
+    let calls = 0;
+    s.env.action = () => { calls++; return { status: 200, json: { value: [] } }; };
+    for (const nextLink of [
+      'https://other.example/v1.0/me/calendarView',
+      'https://graph.microsoft.com/v1.0/me/messages',
+      'http://graph.microsoft.com/v1.0/me/calendarView',
+      'not a URL',
+    ]) expect((await s.runtime.runAction('outlook_calendar.list_events', { nextLink })).ok).toBe(false);
+    expect(calls).toBe(0);
   });
 });

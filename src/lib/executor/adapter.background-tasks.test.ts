@@ -121,6 +121,13 @@ describe('executor adapter background-task lifecycle', () => {
     }
   });
 
+  it('reports changes to task facts, skipping progress that changes only the description', () => {
+    const first = { ...taskEvent('started', 'running'), taskType: 'process', backgrounded: false };
+    expect(_recordBackgroundTaskEvent('chat-1', first)).toBe(true);
+    expect(_recordBackgroundTaskEvent('chat-1', { ...first, phase: 'progress', description: 'Testing' })).toBe(false);
+    expect(_recordBackgroundTaskEvent('chat-1', { ...first, phase: 'progress', backgrounded: true })).toBe(true);
+  });
+
   it('updates ephemeral membership only for explicitly live persistence', async () => {
     const writer: EventWriter = {
       async write() {

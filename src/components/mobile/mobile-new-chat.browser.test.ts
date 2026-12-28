@@ -10,6 +10,7 @@ import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { BrowserContext, Page, Route } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
 import { testTimeouts } from '@/test/fixtures/browser-timeouts';
+import { IPHONE_UPRIGHT, setSafeArea } from '@/test/fixtures/safe-area';
 
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 
@@ -29,24 +30,32 @@ const MODULES: Record<string, string> = {
       {id:'home',name:'Household',emoji:'🏠',attachments:[],areaId:null,isGit:false,cwd:'/tmp/home',baseBranch:null},
     ];
     const idle={mutate:()=>{},isPending:false};
-    export const useWorkspaces=()=>({data:agents});export const useWorkspace=id=>({data:agents.find(a=>a.id===id)});export const useRunOn=()=>({data:undefined});export const useSetDefaultDevice=()=>idle;
-    export const useWorkspacePRs=()=>({data:[]});export const useWorkspaceIssues=()=>({data:[]});export const useWorkspaceBranches=()=>({data:[],isLoading:false});
+    const many=Array.from({length:40},(_,i)=>({...agents[1],id:'agent-'+i,name:'Agent '+String(i+1).padStart(2,'0')}));
+    export const useWorkspaces=()=>({data:new URLSearchParams(location.search).has('manyAgents')?[...agents,...many]:agents});export const useWorkspace=id=>({data:agents.find(a=>a.id===id)});export const useRunOn=()=>({data:location.search.includes('devices')?{defaultId:'mini',choices:[{deviceId:'mini',name:'Mac Mini',isHome:true,ready:true,connected:true},{deviceId:'laptop',name:'MacBook',isHome:false,ready:true,connected:true}]}:undefined});export const useSetDefaultDevice=()=>idle;
+    export const useWorkspacePRs=()=>({data:[]});export const useWorkspaceIssues=()=>({data:[]});export const useWorkspaceBranches=()=>({data:['main','staging',...Array.from({length:35},(_,i)=>'branch-'+i)],isLoading:false});
     export const useSetUpAgent=()=>idle;export const useSetupPlan=()=>({data:undefined});
     export const useMentionAgents=enabled=>enabled && !new URLSearchParams(location.search).has('noAgents') ? agents.map(a=>({kind:'agent',id:a.id,name:a.name,slug:a.id,purpose:'Helps with '+a.name,picture:{image:null,emoji:a.emoji}})) : [];`,
-  'hooks/use-devices': `export const useRunsOnSeveralDevices=()=>false;`,
+  'hooks/use-devices': `export const useRunsOnSeveralDevices=()=>location.search.includes('devices');`,
   'hooks/use-reference-folders': `export const useReferenceFolders=()=>({data:[]});export const useLoadReferenceTree=()=>async()=>[];`,
-  'hooks/use-harness-models': `export const useHarnessModels=()=>({models:[]});`,
+  'hooks/use-harness-models': `
+    const models={claude:[{id:'opus',label:location.search.includes('longModel')?'A model with a very long display name':'Opus',supportedEfforts:['low','medium','high','max'],supportsUltracode:true}],codex:Array.from({length:32},(_,i)=>({id:i===0?'gpt-test':'gpt-'+i,label:i===0?'Test model':'Model '+String(i+1).padStart(2,'0'),supportedEfforts:['low','medium','high','xhigh']}))};
+    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const harnessModelsQueryOptions=(harness,options={})=>({queryKey:["fixture-models",harness,options.catalog],enabled:options.enabled,queryFn:async()=>{const result=useHarnessModels(harness,options);return {...result.data,models:result.models,enabledModelIds:result.data?.enabledModelIds??result.models.map(row=>row.id)}}}); export const useHarnessModels=h=>({models:models[h]??[],data:{defaultModel:h==='claude'?'opus':'gpt-test'},isLoading:false,isError:false});`,
+  'hooks/use-harness-connection': `
+    const connected=h=>h==='claude'||h==='codex';
+    export const useHarnessConnection=h=>({connection:{connected:connected(h)}});
+    export const useHarnessConnections=hs=>hs.map(h=>({harness:h,connection:{connected:connected(h)}}));
+    export const useRecheckHarnessConnection=()=>({isPending:false,mutate:()=>{}});`,
+  'hooks/use-harnesses': `export const useSaveHarnessModels=()=>({mutateAsync:async()=>{}});`,
   'hooks/use-user-state': `export const useUserState=()=>({data:{defaultHarness:'claude',defaultModel:'opus'}});`,
-  'hooks/use-default-selection': `export const useDefaultSelection=()=>({harness:'claude',model:'opus',variant:null,effort:null});`,
+  'hooks/use-default-selection': `export const useDefaultSelection=()=>({harness:'claude',model:'opus',variant:null,...(location.search.includes('ultracodeDefault')?{effort:'max',ultracode:true}:{effort:null,ultracode:false})});export const useSetDefaultSelection=()=>({mutate:()=>{},isPending:false});`,
   'hooks/use-notes': `export const useCreateNote=()=>({mutate:()=>{}});`,
   'hooks/use-tasks': `export const useCreateTask=()=>({mutate:()=>{}});`,
   'hooks/use-start-skill': `export const useStartSkill=()=>({start:()=>{},isPending:false});`,
   'dashboard/area-create-modal': `export const AreaCreateModal=()=>null;`,
-  'model-controls': `export const ModelControl=({onChange})=>{window.pickHarness=onChange;return <button type="button">Opus</button>;};`,
   'use-launch-sources': `
     export const useLaunchSuggestions=()=>[];
     const group={id:'task',kind:'task',label:'Your tasks',items:[{kind:'task',key:'t1',title:'Chart roast curves'}],isLoading:false,isFetching:false,error:null};
-    export const useLaunchSources=()=>({groups:[group],integrationSources:[],supportedSources:[]});`,
+    export const useLaunchSources=()=>({groups:[location.search.includes('manySources')?{...group,items:[...group.items,...Array.from({length:35},(_,i)=>({kind:'task',key:'extra-'+i,title:'Example task '+i}))]}:group],integrationSources:[],supportedSources:[]});`,
   'executions/start-execution': `export const startExecution=(_qc,input)=>{window.started=input;return {sessionId:'chat-1',done:Promise.resolve()};};`,
 };
 
@@ -104,8 +113,8 @@ async function skillRequests(page: Page, pause = false) {
 }
 
 /** A phone whose visual viewport the test can shrink, the way an on-screen keyboard does. */
-async function phone(): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await fixture.browser.newContext({ viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+async function phone(width = 390, height = 664, query = ''): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await fixture.browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true });
   await context.addInitScript(() => {
     let keyboard = 0;
     const viewport = new EventTarget();
@@ -123,12 +132,283 @@ async function phone(): Promise<{ context: BrowserContext; page: Page }> {
   testTimeouts(page, 5_000);
   page.on('pageerror', (e) => console.error(e.message));
   await skillRequests(page);
-  await page.goto(fixture.url);
+  await page.goto(fixture.url + query);
   return { context, page };
 }
 
 const editor = (page: Page) => page.locator('[role=dialog] .ProseMirror[contenteditable="true"]');
 const bottomOf = async (page: Page, name: RegExp) => { const box = (await page.getByRole('button', { name }).boundingBox())!; return box.y + box.height; };
+
+async function capture(page: Page, name: string) {
+  if (!process.env.RI_LAUNCHER_SCREENSHOTS) return;
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), theme === 'dark');
+    await page.screenshot({ path: `${process.env.RI_LAUNCHER_SCREENSHOTS}/${name}-${theme}.png`, animations: 'disabled' });
+  }
+}
+
+it.each([
+  { width: 390, height: 844 },
+  { width: 320, height: 568 },
+  { width: 767, height: 390 },
+])('gives the draft and long picker lists room at $width by $height', async ({ width, height }) => {
+  const { context, page } = await phone(width, height, `?manyAgents${width === 320 ? '&longModel' : ''}`);
+  try {
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as unknown as { openLauncher: (seed: { workspaceId: null }) => void }).openLauncher({ workspaceId: null }));
+    const launch = page.getByRole('dialog', { name: 'New chat', exact: true });
+    await expect.poll(async () => (await launch.boundingBox())!.y).toBeLessThanOrEqual(16);
+    const box = (await launch.boundingBox())!;
+    expect(box.height).toBeGreaterThan(height * 0.9);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    await editor(page).pressSequentially('Keep my draft');
+    const controls = page.locator('[data-launcher-context-controls]');
+    const add = controls.getByRole('button', { name: 'Add to this chat' });
+    expect(await add.evaluate(el => el.classList.contains('ri-button--secondary'))).toBe(true);
+    const plus = (await add.boundingBox())!;
+    const browse = (await controls.getByRole('button', { name: 'Browse', exact: true }).boundingBox())!;
+    expect(browse.x).toBeGreaterThan(plus.x + plus.width);
+    expect(Math.abs(plus.y - browse.y)).toBeLessThan(2);
+    const footer = page.locator('[data-launcher-footer]');
+    const footerButtons = await Promise.all([
+      footer.getByRole('button', { name: /Model and settings:/ }).boundingBox(),
+      footer.getByRole('button', { name: 'Open', exact: true }).boundingBox(),
+      footer.getByRole('button', { name: /^Start/ }).boundingBox(),
+    ]);
+    for (const button of footerButtons) {
+      expect(Math.abs(button!.y - footerButtons[0]!.y)).toBeLessThan(2);
+      expect(button!.x).toBeGreaterThanOrEqual(0);
+      expect(button!.x + button!.width).toBeLessThanOrEqual(width);
+    }
+    const model = footer.getByRole('button', { name: /Model and settings:/ });
+    const modelBox = (await model.boundingBox())!;
+    const chevron = (await model.locator('svg').last().boundingBox())!;
+    expect(modelBox.x + modelBox.width - (chevron.x + chevron.width)).toBeLessThanOrEqual(16);
+    if (width === 390) await capture(page, 'new-chat-drawer');
+    await page.getByRole('button', { name: /Pick an agent/ }).tap();
+
+    const agents = page.getByRole('dialog', { name: 'Choose an agent', exact: true });
+    await expect.poll(async () => (await agents.boundingBox())!.y).toBeLessThanOrEqual(16);
+    expect(await page.getByRole('combobox', { name: 'Find an agent' }).evaluate(el => el === document.activeElement)).toBe(false);
+    if (width === 390) await capture(page, 'new-chat-agent-picker');
+    const list = agents.locator('[cmdk-list]');
+    expect(await list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+    const last = page.getByRole('option', { name: 'Household', exact: true });
+    await page.getByRole('option', { name: 'Agent 40', exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole('combobox', { name: 'Find an agent' }).fill('Household');
+    await last.tap();
+    await expect.poll(() => page.getByRole('dialog', { name: 'Choose an agent' }).count()).toBe(0);
+    expect(await editor(page).innerText()).toBe('Keep my draft');
+
+    await page.getByRole('button', { name: /Model and settings:/ }).tap();
+    const models = page.getByRole('dialog', { name: 'Models', exact: true });
+    await expect.poll(async () => (await models.boundingBox())!.y).toBeLessThanOrEqual(16);
+    await models.getByRole('group', { name: 'Show models from' }).getByRole('button', { name: 'Codex', exact: true }).tap();
+    if (width === 390) await capture(page, 'new-chat-model-picker');
+    const modelList = models.locator('[cmdk-list]');
+    expect(await modelList.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+    await page.getByRole('option', { name: 'Model 32, Codex', exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole('option', { name: 'Model 32, Codex', exact: true }).tap();
+    await models.getByRole('button', { name: 'Back to models' }).tap();
+    // Returning to the list retains the provider filter and can still scroll.
+    expect(await models.getByRole('group', { name: 'Show models from' }).getByRole('button', { name: 'Codex', exact: true }).getAttribute('aria-pressed')).toBe('true');
+    await page.getByRole('option', { name: 'Test model, Codex', exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole('option', { name: 'Test model, Codex', exact: true }).tap();
+    await page.getByRole('menuitemradio', { name: /^High/ }).tap();
+    await expect.poll(() => page.getByRole('dialog', { name: 'Models', exact: true }).count()).toBe(0);
+    await page.getByRole('button', { name: /Model and settings: Test model, High effort/ }).waitFor();
+    expect(await editor(page).innerText()).toBe('Keep my draft');
+
+    // Dismissing a second panel leaves the draft drawer open.
+    await page.getByRole('button', { name: /Household/ }).tap();
+    await page.getByRole('button', { name: 'Close picker' }).tap();
+    await launch.waitFor();
+    expect(await editor(page).innerText()).toBe('Keep my draft');
+  } finally { await context.close(); }
+}, 60_000);
+
+it('keeps Start above the home indicator, and spends no room on it above the keyboard', async () => {
+  const { context, page } = await phone(402, 812);
+  try {
+    await setSafeArea(page, IPHONE_UPRIGHT);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as unknown as { openLauncher: (seed: { workspaceId: null }) => void }).openLauncher({ workspaceId: null }));
+    await page.getByRole('button', { name: /^Start/ }).waitFor();
+    await expect.poll(() => bottomOf(page, /^Start/)).toBe(812 - 34);
+    // The keyboard covers the indicator, so the row sits its usual 8px above the keys.
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(300));
+    await expect.poll(() => bottomOf(page, /^Start/)).toBe(812 - 300 - 8);
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(0));
+    await expect.poll(() => bottomOf(page, /^Start/)).toBe(812 - 34);
+  } finally { await context.close(); }
+});
+
+it('uses the CSS width breakpoint with a mouse and preserves desktop typing rules', async () => {
+  const context = await fixture.browser.newContext({ viewport: { width: 767, height: 844 } });
+  const page = await context.newPage();
+  testTimeouts(page, 5_000);
+  await skillRequests(page);
+  try {
+    await page.goto(fixture.url);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as unknown as { openLauncher: (seed: { workspaceId: null }) => void }).openLauncher({ workspaceId: null }));
+    const launch = page.getByRole('dialog', { name: 'New chat', exact: true });
+    await expect.poll(async () => (await launch.boundingBox())!.y).toBeLessThanOrEqual(16);
+    await page.locator('[data-launcher-context-controls]').waitFor();
+    await editor(page).pressSequentially('Keep my draft');
+    await page.keyboard.press('Enter');
+    await page.getByRole('dialog', { name: 'Choose an agent', exact: true }).waitFor();
+    expect(await page.getByRole('combobox', { name: 'Find an agent' }).evaluate(el => el === document.activeElement)).toBe(true);
+    expect(await editor(page).locator('br:not(.ProseMirror-trailingBreak)').count()).toBe(0);
+    await page.getByRole('option', { name: 'Household', exact: true }).click();
+    await page.getByRole('button', { name: /Model and settings:/ }).click();
+    await page.getByRole('dialog', { name: 'Models', exact: true }).waitFor();
+    expect(await page.getByRole('combobox', { name: 'Search models' }).evaluate(el => el === document.activeElement)).toBe(true);
+    await page.keyboard.press('Escape');
+
+    // At md the same mounted launcher becomes the desktop layout.
+    await page.setViewportSize({ width: 768, height: 844 });
+    await expect.poll(() => page.locator('[data-launcher-context-controls]').count()).toBe(0);
+    expect((await launch.boundingBox())!.height).toBeLessThan(844 * 0.9);
+    expect(await editor(page).innerText()).toBe('Keep my draft');
+    await page.getByRole('button', { name: /Household/ }).click();
+    await page.getByRole('combobox', { name: 'Find an agent' }).waitFor();
+    expect(await page.locator('.ri-launch-picker').count()).toBe(0);
+  } finally { await context.close(); }
+}, 60_000);
+
+it('keeps wide touch screens in the desktop layout with touch typing and search focus', async () => {
+  const { context, page } = await phone(1024, 800);
+  try {
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as unknown as { openLauncher: (seed: { workspaceId: null }) => void }).openLauncher({ workspaceId: null }));
+    await editor(page).pressSequentially('First line');
+    await page.keyboard.press('Enter');
+    await editor(page).pressSequentially('Second line');
+    expect(await editor(page).locator('br:not(.ProseMirror-trailingBreak)').count()).toBe(1);
+    expect(await page.locator('[data-launcher-context-controls]').count()).toBe(0);
+    expect(await page.locator('[role=dialog] kbd').count()).toBe(0);
+    expect((await page.getByRole('dialog', { name: 'New chat', exact: true }).boundingBox())!.height).toBeLessThan(720);
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(300));
+    await page.getByRole('button', { name: 'Browse', exact: true }).tap();
+    await page.getByText('Chart roast curves', { exact: true }).waitFor();
+    await expect.poll(() => bottomOf(page, /^Start/)).toBeLessThanOrEqual(500);
+    await page.getByRole('button', { name: 'Done', exact: true }).tap();
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(0));
+    await page.getByRole('button', { name: /Model and settings:/ }).tap();
+    await page.getByRole('combobox', { name: 'Search models' }).waitFor();
+    expect(await page.locator('.ri-launch-picker').count()).toBe(0);
+    expect(await page.getByRole('combobox', { name: 'Search models' }).evaluate(el => el === document.activeElement)).toBe(false);
+  } finally { await context.close(); }
+}, 60_000);
+
+it('browses sources in a separate touch drawer and returns to the draft with its picks', async () => {
+  const { context, page } = await phone(390, 664, '?manySources');
+  try {
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as unknown as { openLauncher: (seed: { workspaceId: null }) => void }).openLauncher({ workspaceId: null }));
+    await editor(page).pressSequentially('Plan the next roast');
+    await page.getByRole('button', { name: 'Browse', exact: true }).tap();
+    const browse = page.getByRole('dialog', { name: 'Browse', exact: true });
+    await expect.poll(async () => (await browse.boundingBox())!.y).toBeLessThanOrEqual(16);
+    expect((await browse.boundingBox())!.height).toBeGreaterThan(600);
+    expect(await page.getByRole('textbox', { name: 'Search everything' }).evaluate(el => el === document.activeElement)).toBe(false);
+    await browse.getByRole('button', { name: /Example task/ }).last().scrollIntoViewIfNeeded();
+    await browse.getByRole('button', { name: 'Chart roast curves', exact: true }).scrollIntoViewIfNeeded();
+    if (process.env.RI_LAUNCHER_SCREENSHOTS) await capture(page, 'new-chat-browse');
+    await browse.getByRole('button', { name: 'Chart roast curves', exact: true }).tap();
+    await browse.waitFor();
+    await browse.getByRole('textbox', { name: 'Search everything' }).fill('roast');
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(300));
+    await expect.poll(() => bottomOf(page, /^Done$/)).toBeLessThanOrEqual(364);
+    await browse.getByRole('button', { name: 'Done', exact: true }).tap();
+    await expect.poll(() => page.getByRole('dialog', { name: 'Browse', exact: true }).count()).toBe(0);
+    expect(await editor(page).innerText()).toBe('Plan the next roast');
+    await page.getByText('Chart roast curves', { exact: true }).waitFor();
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(0));
+    await page.getByRole('button', { name: 'Browse', exact: true }).tap();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog', { name: 'New chat', exact: true }).waitFor();
+    expect(await editor(page).innerText()).toBe('Plan the next roast');
+  } finally { await context.close(); }
+}, 60_000);
+
+it('opens a chat without sending the draft from Open', async () => {
+  const { context, page } = await phone();
+  try {
+    await page.getByRole('button', { name: /New chat/ }).tap();
+    await editor(page).pressSequentially('Save this draft');
+    await page.getByRole('button', { name: /Pick an agent/ }).tap();
+    await page.getByRole('option', { name: 'Household', exact: true }).tap();
+    await page.getByRole('button', { name: 'Open', exact: true }).tap();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { opened?: string }).opened)).toBe('chat-1');
+    expect(await page.evaluate(() => (window as unknown as { started: { message: unknown | null } }).started.message)).toBeNull();
+    await page.evaluate(() => (window as unknown as { openLauncher: (seed: { workspaceId: null }) => void }).openLauncher({ workspaceId: null }));
+    await expect.poll(() => editor(page).innerText()).toBe('Save this draft');
+  } finally { await context.close(); }
+}, 60_000);
+
+it.each([['', { effort: 'medium', ultracode: false }], ['?ultracodeDefault', { effort: 'max', ultracode: true }]] as const)('starts on the whole default model until something is picked here (%s)', async (query, expected) => {
+  const { context, page } = await phone(390, 664, query);
+  try {
+    await page.getByRole('button', { name: /New chat/ }).tap();
+    await page.getByRole('button', { name: /Pick an agent/ }).tap();
+    await page.getByRole('option', { name: 'Household', exact: true }).tap();
+    await page.getByRole('button', { name: 'Open', exact: true }).tap();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { opened?: string }).opened)).toBe('chat-1');
+    expect(await page.evaluate(() => (window as unknown as { started: unknown }).started)).toMatchObject({ harness: 'claude', model: 'opus', ...expected });
+  } finally { await context.close(); }
+}, 60_000);
+
+it('keeps picker search and dismissal above the phone keyboard', async () => {
+  const { context, page } = await phone();
+  try {
+    await page.getByRole('button', { name: /New chat/ }).tap();
+    await editor(page).pressSequentially('Keep my draft');
+    await page.getByRole('button', { name: /Pick an agent/ }).tap();
+    await page.getByRole('combobox', { name: 'Find an agent' }).fill('House');
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(300));
+    const agents = page.getByRole('dialog', { name: 'Choose an agent', exact: true });
+    await expect.poll(async () => { const box = (await agents.boundingBox())!; return box.y + box.height; }).toBeLessThanOrEqual(364);
+    await page.getByRole('option', { name: 'Household', exact: true }).tap();
+    await expect.poll(() => bottomOf(page, /^Start/)).toBeLessThanOrEqual(364);
+    expect(await editor(page).innerText()).toBe('Keep my draft');
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(0));
+    await page.getByRole('button', { name: /Model and settings:/ }).tap();
+    await page.getByRole('combobox', { name: 'Search models' }).fill('Opus');
+    await page.evaluate(() => (window as unknown as { setKeyboard: (px: number) => void }).setKeyboard(300));
+    const models = page.getByRole('dialog', { name: 'Models', exact: true });
+    await expect.poll(async () => { const box = (await models.boundingBox())!; return box.y + box.height; }).toBeLessThanOrEqual(364);
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.getByRole('dialog', { name: 'Models', exact: true }).count()).toBe(0);
+    await page.getByRole('dialog', { name: 'New chat', exact: true }).waitFor();
+    expect(await editor(page).innerText()).toBe('Keep my draft');
+  } finally { await context.close(); }
+}, 60_000);
+
+it('gives branch and computer choices their own touch drawers', async () => {
+  const { context, page } = await phone(390, 664, '?devices');
+  try {
+    await page.getByRole('button', { name: /New chat/ }).tap();
+    await editor(page).pressSequentially('Keep my draft');
+    await page.getByRole('button', { name: /Pick an agent/ }).tap();
+    await page.getByRole('option', { name: 'Roast lab', exact: true }).tap();
+    await page.getByRole('button', { name: 'from main', exact: true }).tap();
+    const branches = page.getByRole('dialog', { name: 'Choose a branch', exact: true });
+    await expect.poll(async () => (await branches.boundingBox())!.y).toBeLessThanOrEqual(16);
+    expect(await page.getByRole('textbox', { name: 'Filter branches' }).evaluate(el => el === document.activeElement)).toBe(false);
+    await branches.getByRole('button', { name: 'branch-34', exact: true }).scrollIntoViewIfNeeded();
+    await page.getByRole('textbox', { name: 'Filter branches' }).fill('staging');
+    await branches.getByRole('button', { name: 'staging', exact: true }).tap();
+    await page.getByRole('button', { name: 'from staging', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Mac Mini', exact: true }).tap();
+    const computers = page.getByRole('dialog', { name: 'Run on', exact: true });
+    await expect.poll(async () => (await computers.boundingBox())!.y).toBeLessThanOrEqual(16);
+    await computers.getByRole('button', { name: 'MacBook', exact: true }).tap();
+    await page.getByRole('button', { name: 'MacBook', exact: true }).waitFor();
+    expect(await editor(page).innerText()).toBe('Keep my draft');
+  } finally { await context.close(); }
+}, 60_000);
 
 it('starts a chat from the phone + sheet with touch rules', async () => {
   const { context, page } = await phone();
@@ -182,6 +462,38 @@ it('starts a chat from the phone + sheet with touch rules', async () => {
   } finally {
     await context.close();
   }
+}, 60_000);
+
+it.each([[1506, 914], [1280, 720], [800, 900]])('opens the model menu squarely under the window at %i by %i', async (width, height) => {
+  const context = await fixture.browser.newContext({ viewport: { width, height } });
+  const page = await context.newPage();
+  testTimeouts(page, 5_000);
+  try {
+    await skillRequests(page);
+    await page.goto(fixture.url);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as unknown as { openLauncher: (seed: { workspaceId: string }) => void }).openLauncher({ workspaceId: 'roast' }));
+    const chip = page.getByRole('button', { name: /Model and settings:/ });
+    await chip.click();
+    const menu = page.locator('[data-slot="popover-content"]');
+    const launch = page.getByRole('dialog', { name: 'New chat', exact: true });
+    // Polled, since the menu grows as its models load and is then placed again.
+    await expect.poll(async () => {
+      const [window, box] = [(await launch.boundingBox())!, (await menu.boundingBox())!];
+      return {
+        centered: Math.abs(window.x + window.width / 2 - (box.x + box.width / 2)) <= 1,
+        withinSides: box.x >= window.x && box.x + box.width <= window.x + window.width,
+        clearOfWindow: box.y >= window.y + window.height - 1,
+        near: box.y - (window.y + window.height) <= 8,
+        onScreen: box.y + box.height <= height,
+      };
+    }).toEqual({ centered: true, withinSides: true, clearOfWindow: true, near: true, onScreen: true });
+    await menu.getByText('Opus', { exact: true }).nth(1).waitFor();
+    if (width === 1506) await capture(page, 'model-menu');
+    await chip.click();
+    await expect.poll(() => menu.count()).toBe(0);
+    expect(await launch.count()).toBe(1);
+  } finally { await context.close(); }
 }, 60_000);
 
 it('keeps Enter-to-start and key hints on desktop', async () => {
@@ -252,13 +564,13 @@ it('changes the skill list with the chosen agent and harness and opens it from +
     await page.locator('[data-slot="suggestion-menu"][data-density="compact"]').getByRole('button', { name: /first-principles-thinking/ }).waitFor();
     expect(await page.locator('[data-slot="suggestion-menu"][data-density="compact"]').getByText(/weekly-review/).count()).toBe(0);
 
-    await page.evaluate(() => (window as unknown as { pickHarness: (pick: unknown) => void }).pickHarness({ harness: 'codex', model: 'gpt-test', variant: null, effort: null }));
-    await page.locator('[data-slot="suggestion-menu"][data-density="compact"]').getByRole('button', { name: /first-principles-codex/ }).waitFor();
-    expect(skills.requests.at(-1)).toEqual({ workspaceId: 'roast', harness: 'codex' });
+    await page.getByRole('button', { name: /Model and settings:/ }).click();
+    await page.getByRole('option', { name: 'Test model, Codex', exact: true }).click();
+    await page.getByRole('menuitemradio', { name: /^High/ }).click();
+    await expect.poll(() => skills.requests.at(-1)).toEqual({ workspaceId: 'roast', harness: 'codex' });
     expect(await editor(page).innerText()).toBe('/');
 
     await editor(page).click();
-    await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Add to this chat' }).click();
     await page.getByRole('menuitem', { name: 'Skills' }).click();
     await page.locator('[data-slot="suggestion-menu"][data-density="compact"]').getByRole('button', { name: /first-principles-codex/ }).click();

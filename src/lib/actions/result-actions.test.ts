@@ -39,6 +39,65 @@ describe('signed handoff action surface', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  it('makes handoff links available to the originating chat picker even without a saved diff', async () => {
+    const q = await import('@/lib/db/queries');
+    const { runAction } = await import('./dispatch');
+    const session = q.createChatSession({ harness: 'codex', type: 'coordinator', userId: 'local' });
+    const ctx = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
+    const report = await runAction('report_result', {
+      request_id: 'pull-links', body: 'Review both changes.',
+      links: ['Calendar', 'Web'].map(label => ({ kind: 'url', label, url: 'https://github.com/example/' + label + '/pull/7' })),
+    }, ctx);
+    expect(report.error).toBeUndefined();
+    expect(q.chatChanges(session.id).map(row => row.repo).sort()).toEqual(['example/calendar', 'example/web']);
+    expect(q.chatChanges('unrelated')).toEqual([]);
+  });
+
+  it('reviews the delivered commits independently of the chat folder, retries, and later pushes', async () => {
+    const { execFileSync } = await import('node:child_process');
+    const q = await import('@/lib/db/queries');
+    const { runAction } = await import('./dispatch');
+    const { captureWorkResultReviewScope, buildWorkResultReviewBrief } = await import('@/lib/work-results/runtime');
+    const repo = path.join(root, 'project');
+    fs.mkdirSync(repo);
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+      '-c', 'commit.gpgsign=false', ...args], { cwd: repo, encoding: 'utf8' }).trim();
+    git('init', '-q', '-b', 'main');
+    git('commit', '--allow-empty', '-qm', 'Base');
+    const base_sha = git('rev-parse', 'HEAD');
+    git('checkout', '-qb', 'feature');
+    fs.writeFileSync(path.join(repo, 'change.txt'), 'delivered');
+    git('add', 'change.txt');
+    git('commit', '-qm', 'Feature');
+    const head_sha = git('rev-parse', 'HEAD');
+    git('checkout', '-q', 'main');
+    fs.writeFileSync(path.join(repo, 'unrelated'), 'another chat');
+    const ws = q.createWorkspace({ name: 'Project', cwd: repo, isGit: true });
+    const session = q.createChatSession({ harness: 'codex', type: 'coordinator', userId: 'local', workspaceId: ws.id });
+    const ctx = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
+    const change = { repo: 'project', branch: 'feature', head_sha, base_sha };
+    const input = { request_id: 'pin', body: 'Delivered', details: 'Check the feature', changes: [change] };
+    const first = await runAction('report_result', input, ctx);
+    expect(first.error).toBeUndefined();
+    const id = (first.result as { result_id: string }).result_id;
+    const detail = q.getWorkResult(id)!;
+    expect(detail.result.codeRevision).toBeNull();
+    expect(detail.result.walkthrough?.changes).toMatchObject([{ headSha: head_sha, baseSha: base_sha }]);
+    const name = path.join(root, 'attachments', detail.result.attachments![0].fileName);
+    expect(fs.readFileSync(name, 'utf8')).toContain('+delivered');
+    git('branch', '-f', 'feature', base_sha);
+    expect((await runAction('report_result', input, ctx)).result).toMatchObject({ idempotent_replay: true });
+    expect((await runAction('report_result', { ...input, request_id: 'stale' }, ctx)).error?.code).toBe('conflict');
+    const scope = await captureWorkResultReviewScope(detail);
+    expect(scope.requested.repository).toBeNull();
+    expect(scope.observed?.drift).toBe(false);
+    const brief = buildWorkResultReviewBrief(detail, scope);
+    expect(brief).toContain(head_sha);
+    expect(brief).toContain('Check the feature');
+    fs.writeFileSync(name, Buffer.alloc(fs.statSync(name).size));
+    expect((await captureWorkResultReviewScope(detail)).observed?.drift).toBe(true);
+  }, 30000);
+
   it('gates discovery and rejects stale calls, but keeps reads and committed retries available', async () => {
     const { discoverableResultActions } = await import('./result-actions');
     const { runAction } = await import('./dispatch');
@@ -65,6 +124,104 @@ describe('signed handoff action surface', () => {
     expect((await runAction('report_result', { ...input, request_id: 'two' }, context)).error?.code).toBe('unsupported');
     expect((await runAction('report_result', { ...input, body: 'Changed content.' }, context)).error?.code).toBe('conflict');
     expect((await runAction('report_result', input, { remote: false })).error?.code).toBe('unsupported');
+  });
+
+  it('opens a saved Try it target after the chat finishes and again after idle eviction', async () => {
+    const { runAction } = await import('./dispatch');
+    const q = await import('@/lib/db/queries');
+    const api = await import('@/lib/server/operations/results');
+    const { getSupervisor } = await import('@/lib/preview/supervisor');
+    const { idleEvictSweep } = await import('@/lib/preview/service');
+    const startCommand = `node -e "require('http').createServer((req,res)=>res.end('demo ' + req.url)).listen(process.env.PORT)"`;
+    const workspace = q.createWorkspace({ name: 'Handoff App', cwd: root, isGit: false, startCommand });
+    const execution = q.createExecution({ workspaceId: workspace.id });
+    const session = q.createChatSession({ type: 'execution', harness: 'claude', executionId: execution.id });
+    const context = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
+    const guidance = await runAction('get_handoff_context', {}, context);
+    const { preview } = guidance.result as { preview: Record<string, string> };
+    expect(preview).toEqual({ kind: 'preview', label: 'Open preview', preview_target_id: 'current' });
+    expect(q.getPreviewTarget(execution.id)).toBeUndefined();
+    const page = '/tasks?view=day';
+    const input = { request_id: 'app', body: 'Try the new calendar.', try_it: [{ ...preview, path: page }] };
+    for (const path of ['//example.org', '/\\example.org', 'https://example.org', '/\n/example.org']) {
+      expect((await runAction('report_result', { ...input, try_it: [{ ...preview, path }] }, context)).error?.code).toBe('invalid_params');
+    }
+    const created = await runAction('report_result', input, context);
+    expect(created.ok, JSON.stringify(created.error)).toBe(true);
+    const id = (created.result as { result_id: string }).result_id;
+    const target = q.getPreviewTarget(execution.id)!;
+    expect(target.port).toBeNull();
+    expect(q.getWorkResult(id)?.result.walkthrough?.tryIt).toEqual([{ kind: 'preview', previewTargetId: target.id, label: 'Open preview', path: page }]);
+    expect((await runAction('report_result', input, context)).result).toMatchObject({ result_id: id });
+    const params = { id, targetId: target.id };
+    const url = 'http://localhost/api/results/' + id + '/previews/' + target.id;
+    const request = { headers: new Headers(), url, nextUrl: new URL(url), signal: new AbortController().signal };
+    expect(await api.openPreview({ ...params, targetId: 'unlisted' }, request)).toMatchObject({ status: 404 });
+    const manual = api.saveInput.parse({ requestId: 'page', body: 'Open a specific page', links: [{ kind: 'preview', label: 'Open', previewTargetId: target.id, path: page }] });
+    expect(await api.save(manual, request)).toMatchObject({ ok: true });
+    expect(await api.save({ ...manual, requestId: 'bad-page', links: [{ kind: 'preview', label: 'Open', previewTargetId: target.id, path: '//other.test' }] }, request)).toMatchObject({ status: 422 });
+    expect(await api.preview(params, request)).toMatchObject({ ok: true, data: { serverStatus: 'idle' } });
+    expect(getSupervisor().liveKeys()).toEqual([]);
+    const beamd = await import('@/lib/preview/beamd/cli');
+    const list = vi.spyOn(beamd, 'beamdList').mockResolvedValue([]);
+    const close = vi.spyOn(beamd, 'beamdClose').mockResolvedValue({ name: 'handoff-app', removed: true });
+    const openTunnel = vi.spyOn(beamd, 'beamdOpen').mockRejectedValue(new Error('Unexpected public tunnel'));
+    try {
+      const open = async () => {
+        const answer = await api.openPreview(params, request);
+        if (!answer.ok) throw new Error(JSON.stringify(answer.body));
+        expect(answer.data.serverStatus).toBe('running');
+        expect(await (await fetch(answer.data.localUrl + page)).text()).toBe('demo ' + page);
+        return answer.data.localUrl;
+      };
+      const [first, second] = await Promise.all([open(), open()]);
+      expect(first).toBe(second);
+      expect(first).toBe('http://localhost:' + q.getPreviewTarget(execution.id)!.port);
+      expect(await idleEvictSweep(-1)).toBe(1);
+      expect(await api.preview(params, request)).toMatchObject({ data: { localUrl: null } });
+      expect(await open()).toBe(first);
+      expect(close).not.toHaveBeenCalled();
+      expect(openTunnel).not.toHaveBeenCalled();
+
+      // A reported healthy tunnel can exist with its backend gone. The first
+      // remote viewer must bring up a real listener before reusing the URL.
+      await getSupervisor().stop(target.id);
+      const { writePreviewSettings } = await import('@/lib/preview/settings');
+      writePreviewSettings({ activeProvider: 'beamd' });
+      const remoteUrl = 'https://handoff-app.example.test';
+      const port = q.getPreviewTarget(execution.id)!.port!;
+      list.mockImplementation(async () => {
+        expect(await (await fetch(first + page)).text()).toBe('demo ' + page);
+        return [{ name: target.previewName, url: remoteUrl, port, healthy: true }];
+      });
+      expect(await api.openPreview({ ...params, remote: true }, request)).toMatchObject({ ok: true, data: { remoteUrl, serverStatus: 'running' } });
+      expect(openTunnel).not.toHaveBeenCalled();
+      list.mockResolvedValue([{ name: target.previewName, url: remoteUrl, port: port + 1, healthy: true }]);
+      expect(await idleEvictSweep(-1)).toBe(1);
+      expect(close).not.toHaveBeenCalled();
+    } finally {
+      await getSupervisor().stopAll();
+      list.mockRestore();
+      openTunnel.mockRestore();
+      close.mockRestore();
+    }
+  }, 30_000);
+
+  it('does not offer an unconfigured app or bind a target from a different chat', async () => {
+    const { runAction } = await import('./dispatch');
+    const q = await import('@/lib/db/queries');
+    const workspace = q.createWorkspace({ name: 'No command', cwd: root, isGit: false });
+    const execution = q.createExecution({ workspaceId: workspace.id });
+    const session = q.createChatSession({ type: 'execution', harness: 'claude', executionId: execution.id });
+    const context = { remote: true, actor: { source: 'ai' as const, sessionId: session.id } };
+    expect((await runAction('get_handoff_context', {}, context)).result).toMatchObject({ preview: null });
+    const other = q.createExecution({ workspaceId: workspace.id });
+    const target = q.createPreviewTarget({ executionId: other.id, previewName: 'other' });
+    for (const preview_target_id of ['current', target.id]) {
+      const input = { request_id: 'unavailable', body: 'Test', try_it: [{ kind: 'preview', label: 'Open', preview_target_id }] };
+      expect((await runAction('report_result', input, context)).ok).toBe(false);
+    }
+    expect(q.getPreviewTarget(execution.id)).toBeUndefined();
   });
 
   it('saves the parts that make checking quick, and folds a replaced handoff from its event alone', async () => {
@@ -94,6 +251,8 @@ describe('signed handoff action surface', () => {
     expect(next.ok).toBe(true);
     const events = q.listChatEvents(session.id).filter((event) => event.source === 'work_result');
     expect(events.map((event) => event.raw)).toEqual([{ resultId: id }, { resultId: (next.result as { result_id: string }).result_id, supersedesId: id }]);
+    // The shape `/api/live` takes back from a reconnecting page. Any other makes it scan the whole chat.
+    for (const event of events) expect(event.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
     // A link with credentials is refused wherever it appears.
     expect((await runAction('report_result', { request_id: 'bad', body: 'x', try_it: [{ kind: 'url', label: 'Open', url: 'https://user:pass@example.com' }] }, context)).error?.code).toBe('invalid_params');
     // A handoff with none of the parts stores none.

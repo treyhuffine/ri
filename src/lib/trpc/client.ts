@@ -58,4 +58,6 @@ function documentClientOptions(): Parameters<typeof createAppTRPCClient>[0] {
 export const trpcClient = createAppTRPCClient(documentClientOptions());
 /** Terminal traffic remains bidirectional even when ordinary API calls use HTTP. */
 export const terminalTRPCClient = createAppTRPCClient({ ...documentClientOptions(), websocketOnly: true });
+/** Browser video and input share an authenticated, bidirectional connection. */
+export const browserTRPCClient = createAppTRPCClient({ ...documentClientOptions(), websocketOnly: true });
 export const trpc = createTRPCOptionsProxy<AppRouter>({ client: trpcClient, queryClient: getQueryClient });

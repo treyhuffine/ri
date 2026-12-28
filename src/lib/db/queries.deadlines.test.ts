@@ -126,4 +126,14 @@ describe('getDeadlineTasks — deterministic deadline surface', () => {
     const rows = q.getDeadlineTasks();
     expect(rows.map((r) => r.id)).toEqual([keep.id]);
   });
+
+  it('keeps a snoozed deadline listed and carries its "Snooze until" day', async () => {
+    const { q } = await setup();
+    const snoozed = q.createTask({ title: 'Snoozed', rawInput: 'x', hardDeadline: dateStr(-2) });
+    q.updateTask(snoozed.id, { resurfaceAfter: dateStr(3) }, META);
+    q.createTask({ title: 'Awake', rawInput: 'x', hardDeadline: dateStr(0) });
+
+    const rows = q.getDeadlineTasks();
+    expect(rows.map((r) => [r.title, r.resurfaceAfter])).toEqual([['Snoozed', dateStr(3)], ['Awake', null]]);
+  });
 });

@@ -20,7 +20,7 @@ const shareBuild = process.argv.includes('--share');
 const signing = macSigning({ release: releaseBuild, share: shareBuild });
 const { build, Platform, Arch } = await import('electron-builder');
 const tar = await import('tar');
-const { copyNextVectorExtension, appPartId, assertCompanionPackage, assertShellDependencies, assertWindowPreloadsShipped, LINUX_ICON_RELATIVE_PATH, MAC_MINIMUM_SYSTEM_VERSION, MAC_SIGN_IGNORE, pruneDependencySourceMaps, pruneForeignSearchEngines, removeUnusedPackageCopy, removeWhatInstallersDrop, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } = await import('./package-files.mjs');
+const { copyNextVectorExtension, appPartId, assertCompanionPackage, assertShellDependencies, assertWindowPreloadsShipped, electronFuses, LINUX_ICON_RELATIVE_PATH, MAC_DOCUMENT_TYPES, MAC_MINIMUM_SYSTEM_VERSION, MAC_SIGN_IGNORE, MAC_USAGE, PROTOCOLS, pruneDependencySourceMaps, pruneForeignSearchEngines, removeUnusedPackageCopy, removeWhatInstallersDrop, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } = await import('./package-files.mjs');
 const { signRuntime } = await import('./sign-runtime.mjs');
 const { notarizeApp } = await import('./notarize.mjs');
 const { stageSpeechHelper } = await import('./speech/package.mjs');
@@ -189,7 +189,8 @@ if (!headless) {
     directories: { app: shell, output: path.join(repo, 'release/desktop'), buildResources: path.join(repo, 'assets/brand/icons') },
     files: [...SHELL_ENTRYPOINTS, 'package.json', '!node_modules/**/*'], asar: true,
     npmRebuild: false, nodeGypRebuild: false, forceCodeSigning: signing.notarize,
-    protocols: [{ name: 'Ri OAuth callback', schemes: ['ri'] }],
+    protocols: PROTOCOLS,
+    electronFuses: electronFuses(signing),
     // Macs find the icon in Assets.car by CFBundleIconName (Liquid Glass on macOS 26 and
     // later, flat images before), with icon.icns as the last fallback. Both come from
     // assets/brand/Ri.icon (scripts/compile-mac-icon.mjs), committed compiled so packaging needs no Xcode.
@@ -197,7 +198,7 @@ if (!headless) {
       // Notarized in afterSign instead (desktop/notarize.mjs), which rides out network drops.
       notarize: false,
       extraResources: [{ from: path.join(repo, MAC_ICON_CATALOG), to: 'Assets.car' }],
-      extendInfo: { CFBundleIconName: MAC_ICON_NAME, NSMicrophoneUsageDescription: 'Ri uses the microphone when you record a voice message.', NSCameraUsageDescription: 'Ri uses the camera when you scan a pairing code.' } },
+      extendInfo: { CFBundleIconName: MAC_ICON_NAME, CFBundleDocumentTypes: MAC_DOCUMENT_TYPES, ...MAC_USAGE } },
     // The mounted disk is named Ri, as the app is. The file keeps its version and
     // architecture, which the release, checksums, feed and updater name it by.
     dmg: { title: '${productName}' },

@@ -7,7 +7,9 @@ import { resultLinkUrl } from './presentation';
 
 /** Live provider observations remain separate from the immutable agent answer. */
 export function ResultGithubChecks({ result }: { result: WorkResultRecord }) {
-  const query = useSessionPr(result.sourceChatSessionId);
+  const changes = result.walkthrough?.changes;
+  const query = useSessionPr(changes?.length ? null : result.sourceChatSessionId);
+  if (changes?.length) return null;
   const pr = query.data?.pr;
   // Non-code work without a producing conversation has no relevant PR context.
   if (!result.codeRevision && !pr && !query.error) return null;

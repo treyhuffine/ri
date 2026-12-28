@@ -10,6 +10,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 const shots = process.env.RI_ARTIFACT_SCREENSHOTS ?? path.join(os.tmpdir(), 'ri-get-started');
 
@@ -46,7 +47,7 @@ afterAll(async () => { await fixture?.close(); });
 
 async function open(theme = 'light'): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width: 900, height: 700 } });
-  page.setDefaultTimeout(3000);
+  testTimeouts(page, 3000);
   page.on('pageerror', error => { throw error; });
   await page.goto(`${fixture.url}/?theme=${theme}`);
   await page.getByText('Choose where backups go').waitFor();

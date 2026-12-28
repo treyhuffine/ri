@@ -28,6 +28,11 @@ describe('recent chat references', () => {
   it('uses the newest three distinct references, with agent replies included', () => {
     expect(recentPrCandidates([user('#1 #2 #3'), { role: 'assistant', source: 'agent', content: 'PR #3 and #4' }])).toEqual([ref(4), ref(3), ref(2)]);
   });
+  it('can count only GitHub links, so bare numbers after a link don\'t hide it', () => {
+    const chat = [user('https://github.com/o/web/pull/7'), user('see #12'), user('#13'), user('PR 14')];
+    expect(recentPrCandidates(chat)).toEqual([ref(14), ref(13), ref(12)]);
+    expect(recentPrCandidates(chat, { links: true })).toEqual([ref(7, 'o/web')]);
+  });
   it('keeps a foreign URL separate from a repository-local number', () => {
     expect(recentPrCandidates([user('#123 https://github.com/foreign/repo/pull/123')])).toEqual([ref(123, 'foreign/repo'), ref(123)]);
   });

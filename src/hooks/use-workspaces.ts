@@ -5,7 +5,7 @@ import { worktreeScopeFor } from '@/hooks/use-execution';
 import { apiErrorBody, apiErrorStatus, apiErrorText } from '@/lib/api/client';
 import { workspaceFolderScope } from '@/lib/folders/source';
 import type { ChatSessionRecord, ChatSessionWithExecution } from '@/lib/api/dto/records';
-import { sessionsApi, type HistoryResponse, type RailResponse } from '@/lib/api/sessions';
+import { sessionsApi, type ExecutionChatHistoryEntry, type HistoryResponse, type RailResponse } from '@/lib/api/sessions';
 import { workspacesApi, type StackSuggestion } from '@/lib/api/workspaces';
 import type { DirtyWorktreeBody, UncommittedFile } from '@/lib/workspaces/uncommitted-files';
 import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
@@ -430,6 +430,28 @@ export function useWorkspaceBranches(id: string | null) {
   });
 }
 
+/** Update just the addressed chat, even when another tab owns the rail row. */
+function patchRailReadState(qc: QueryClient, id: string, patch: { lastViewedAt?: string; unreadMarkerAt: string | null }) {
+  let executionId = qc.getQueryData<ChatSessionWithExecution>(sessionKey(id))?.executionId;
+  qc.setQueryData<RailResponse>(RAIL_KEY, prev => prev && {
+    ...prev,
+    sessions: prev.sessions.map(row => {
+      if (row.id !== id && !row.otherTabs?.some(tab => tab.id === id)) return row;
+      executionId = row.executionId;
+      if (row.id === id) return { ...row, ...patch };
+      return { ...row, otherTabs: row.otherTabs?.map(tab => tab.id === id ? { ...tab, ...patch } : tab) };
+    }),
+    mainChats: prev.mainChats?.map(c => c.id === id ? { ...c, ...patch } : c),
+    homeChat: prev.homeChat?.id === id ? { ...prev.homeChat, ...patch } : prev.homeChat,
+  });
+  // The tab strip keeps its own copy. Update just this execution's cache.
+  if (executionId) {
+    qc.setQueryData<{ sessions: ExecutionChatHistoryEntry[] }>(['execution', executionId, 'chats'], prev =>
+      prev && { ...prev, sessions: prev.sessions.map(tab => tab.id === id ? { ...tab, ...patch } : tab) });
+  }
+  return executionId;
+}
+
 export function useMarkSessionRead() {
   const qc = useQueryClient();
   return useMutation({
@@ -442,20 +464,7 @@ export function useMarkSessionRead() {
     // didn't seem to "do" anything.
     onMutate: async (id) => {
       const now = new Date().toISOString();
-      qc.setQueryData<RailResponse>(RAIL_KEY, (prev) => prev && {
-        ...prev,
-        sessions: prev.sessions.map((s) =>
-          s.id === id
-            ? { ...s, lastViewedAt: now, unreadMarkerAt: null }
-            : s,
-        ),
-        // An agent's main chat: reading it clears the agent's "New reply"
-        // on its rail row and everywhere attention is counted.
-        mainChats: prev.mainChats?.map((c) =>
-          c.id === id ? { ...c, lastViewedAt: now, unreadMarkerAt: null } : c,
-        ),
-        homeChat: prev.homeChat?.id === id ? { ...prev.homeChat, lastViewedAt: now, unreadMarkerAt: null } : prev.homeChat,
-      });
+      const executionId = patchRailReadState(qc, id, { lastViewedAt: now, unreadMarkerAt: null });
       qc.setQueryData<ChatSessionRecord[]>(NEEDS_REVIEW_KEY, (prev) =>
         prev ? prev.filter((s) => s.id !== id) : prev,
       );
@@ -478,6 +487,10 @@ export function useMarkSessionRead() {
       qc.setQueryData<ChatSessionWithExecution>(['session', id], (prev) =>
         prev ? { ...prev, lastViewedAt: now, unreadMarkerAt: null } : prev,
       );
+      return executionId;
+    },
+    onError: (_error, _id, executionId) => {
+      if (executionId) void qc.invalidateQueries({ queryKey: ['execution', executionId, 'chats'] });
     },
     onSettled: () => {
       // Invalidate after the server confirms so the cache converges
@@ -491,14 +504,16 @@ export function useMarkSessionRead() {
 }
 
 /**
- * A chat's read state as this client knows it. The rail holds one chat per
- * execution, so a sibling chat comes from its own record. An agent's main
- * chat and the app's own are the rail's too, where its unread mark comes from.
+ * Use the same read receipt as the rail for each tab and main chat.
  */
 function cachedReadState(qc: QueryClient, chatId: string) {
   const rail = qc.getQueryData<RailResponse>(RAIL_KEY);
-  return rail?.sessions.find((s) => s.id === chatId)
-    ?? rail?.mainChats?.find((c) => c.id === chatId)
+  for (const row of rail?.sessions ?? []) {
+    if (row.id === chatId) return row;
+    const tab = row.otherTabs?.find(t => t.id === chatId);
+    if (tab) return tab;
+  }
+  return rail?.mainChats?.find((c) => c.id === chatId)
     ?? (rail?.homeChat?.id === chatId ? rail.homeChat : undefined)
     ?? qc.getQueryData<ChatSessionWithExecution>(['session', chatId]);
 }
@@ -577,14 +592,7 @@ export function useMarkSessionUnread() {
     // affordance feels instant.
     onMutate: async (id) => {
       const now = new Date().toISOString();
-      qc.setQueryData<RailResponse>(RAIL_KEY, (prev) => prev && {
-        ...prev,
-        sessions: prev.sessions.map((s) =>
-          s.id === id ? { ...s, unreadMarkerAt: now } : s,
-        ),
-        mainChats: prev.mainChats?.map((c) => (c.id === id ? { ...c, unreadMarkerAt: now } : c)),
-        homeChat: prev.homeChat?.id === id ? { ...prev.homeChat, unreadMarkerAt: now } : prev.homeChat,
-      });
+      const executionId = patchRailReadState(qc, id, { unreadMarkerAt: now });
       qc.setQueriesData<ChatSessionRecord[]>(
         { predicate: (q) =>
           q.queryKey[0] === 'workspaces'
@@ -598,6 +606,10 @@ export function useMarkSessionUnread() {
       qc.setQueryData<ChatSessionWithExecution>(['session', id], (prev) =>
         prev ? { ...prev, unreadMarkerAt: now } : prev,
       );
+      return executionId;
+    },
+    onError: (_error, _id, executionId) => {
+      if (executionId) void qc.invalidateQueries({ queryKey: ['execution', executionId, 'chats'] });
     },
     onSettled: () => {
       qc.invalidateQueries({ queryKey: NEEDS_REVIEW_KEY });

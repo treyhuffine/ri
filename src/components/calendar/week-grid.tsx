@@ -18,14 +18,14 @@ import { MenuAction } from '@/components/system/menu-action';
  * meeting into a sliver. Each date also gets a line of what the day was worth.
  */
 
-import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { cn } from '@/lib/utils';
+import { useCalendarScroll } from './use-calendar-scroll';
 import {
   FULL_DAY_BOUNDS,
   hourMarks,
   minutePct,
   packColumns,
-  landingTopMinute,
   trackHeight,
   windowPct,
 } from '@/lib/calendar/layout';
@@ -40,6 +40,7 @@ import type { DeadlineMarker } from './week-view';
 import { WorkWorth } from './work/work-worth';
 import { WorkRibbon } from './work/work-ribbon';
 import type { WorkLayer } from './work/work-style';
+import { CalendarAvailabilityUnknown, CalendarEventsLoading } from './calendar-events-loading';
 
 const GRID_COLS = 'grid-cols-[3rem_repeat(7,minmax(0,1fr))]';
 /** The height of an hour, in rem (`--hour-h`). */
@@ -62,11 +63,11 @@ export interface WeekGridProps {
   work?: WorkLayer;
   /** Free time per day: only meaningful with a calendar connected. */
   showOpen?: boolean;
+  loading?: boolean;
 }
 
-export function WeekGrid({ days, workday, today, deadlinesByDate, onSelectDay, onOpenTask, work, showOpen = true }: WeekGridProps) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const trackRef = useRef<HTMLDivElement>(null);
+export function WeekGrid({ days, today, deadlinesByDate, onSelectDay, onOpenTask, work, showOpen = true, loading = false }: WeekGridProps) {
+  const { scrollRef, trackRef, onScroll } = useCalendarScroll(days.map((day) => day.date).join(','), days, today, loading);
   // The full day, always — workday bounds size the DECK, not the calendar.
   const bounds = FULL_DAY_BOUNDS;
   const packed = useMemo(
@@ -80,20 +81,9 @@ export function WeekGrid({ days, workday, today, deadlinesByDate, onSelectDay, o
   const hasToday = days.some((d) => d.date === today);
   const showNow = hasToday && nowMinute >= bounds.startMinute && nowMinute <= bounds.endMinute;
 
-  // Land the viewport: 7 AM anchored, sliding only when now + 2h of
-  // lookahead needs it (today on screen). Lengths from rendered elements.
-  useEffect(() => {
-    const el = scrollRef.current;
-    const track = trackRef.current;
-    if (!el || !track || days.length === 0 || track.clientHeight === 0) return;
-    const viewportMinutes = (el.clientHeight / track.clientHeight) * 1440;
-    const top = landingTopMinute({ days, today, now: new Date(), viewportMinutes });
-    el.scrollTop = (minutePct(top, bounds) / 100) * track.clientHeight;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [days.length, hasToday]);
 
   return (
-    <div className="flex flex-col h-full min-h-0">
+    <div className="flex flex-col h-full min-h-0" aria-busy={loading}>
       {/* Pinned header: day labels + the hour-less facts (all-day, deadlines) */}
       <div className={cn('shrink-0 grid border-b border-border/60', GRID_COLS)}>
         <div />
@@ -121,7 +111,7 @@ export function WeekGrid({ days, workday, today, deadlinesByDate, onSelectDay, o
                   {dayOfMonth(day.date)}
                 </span>
               </button>
-              {showOpen && (
+              {loading ? <CalendarEventsLoading /> : showOpen && !day.complete ? <CalendarAvailabilityUnknown /> : showOpen && (
                 <span className="truncate text-[10px] leading-3 text-muted-foreground/80">
                   {formatMinutes(day.freeMinutes)} open
                 </span>
@@ -139,7 +129,7 @@ export function WeekGrid({ days, workday, today, deadlinesByDate, onSelectDay, o
       </div>
 
       {/* The time grid */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto">
+      <div ref={scrollRef} onScroll={onScroll} data-slot="calendar-time-scroll" className="flex-1 overflow-y-auto">
         <div
           ref={trackRef}
           className="relative mt-2 mb-2"

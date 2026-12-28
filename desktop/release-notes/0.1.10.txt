@@ -1,0 +1,9 @@
+Find tasks, notes and chats by meaning with local search models or a provider you choose.
+Keep due and overdue work visible across Ri and on the Deck.
+Phone chats give more room to the conversation, with easier model selection and navigation.
+Each chat has one scratchpad shared across its tabs, plus a clearer view of ongoing work.
+Nightly backups can save to several places, and chats keep their worktrees when a drive is disconnected.
+Source links and release downloads now work from the personal GitHub repository.
+Desktop Settings keeps working after you open a note, without losing your capture draft.
+Calendar shows known meetings while refreshing and keeps Day and Week in sync.
+Chat handoffs make decisions and review actions easier to find.

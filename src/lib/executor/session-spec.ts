@@ -38,6 +38,7 @@ import {
   renderContentFocusPrompt,
 } from '@/lib/coordinator/harness-surface';
 import { resolveCoordinatorName } from '@/lib/coordinator/name';
+import { agentBrowserProfile } from '@/lib/browser/agent-profile';
 import { isBrowserEnabled } from '@/lib/browser/config';
 import { BROWSER_CONNECTION_INSTRUCTIONS } from '@/lib/browser/instructions';
 import { listUsableReferenceFolders } from '@/lib/reference-folders/resolve';
@@ -65,6 +66,7 @@ import { emailMcpServer, EMAIL_COMPOSER_INSTRUCTIONS } from '@/lib/email/surface
 import { handoffPreamble } from '@/lib/transfer/handoff';
 import { coordinationMcpServer, COORDINATION_INSTRUCTIONS } from '@/lib/coordination/surface';
 import { GUIDE_INSTRUCTION } from '@/lib/guide/instructions';
+import { planInstructions } from '@/lib/executions/plan-instructions';
 import { configureTeamSession } from './team-session-policy';
 import { assertPersonalCapability } from '@/lib/home/authority';
 import { conservativePlanReturn } from './permission-map';
@@ -246,6 +248,7 @@ export interface SessionSpecInput {
   modelVariant: string | null;
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
 }
 
 /** Take the provider config fields a spec carries. These are the only ones the surfaces set. */
@@ -307,6 +310,7 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
     modelVariant: args.modelVariant,
     effort: args.effort,
     serviceTier: args.serviceTier ?? null,
+    ultracode: args.ultracode ?? false,
     mcpServers: [],
     strictMcpConfig: false,
     disallowedTools: [],
@@ -464,12 +468,12 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
         if (integrations) servers.push(integrations);
       }
       // Agent browser, when the app allows it AND the workspace opted in (default
-      // on). Executions browse an ISOLATED per-workspace profile so an autonomous
-      // run cannot reach the user's logged-in default identity. The profile is
+      // on). Its chats have the agent's own profile: tabs apart from the person's,
+      // and the person's sign-ins unless they gave it its own. The profile is
       // forced by the browser MCP route, the execution cannot switch it.
       const browserOn = isBrowserEnabled() && (workspace ? workspace.browserEnabled : true);
       if (browserOn && args.surfaceKind !== 'result_review') {
-        const profile = args.workspaceId ? `ws-${args.workspaceId}` : 'execution';
+        const profile = agentBrowserProfile(args.workspaceId);
         const browser = browserMcpServer(undefined, { profile, sessionId: args.chatSessionId });
         if (browser) servers.push(browser);
       }
@@ -492,6 +496,7 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
       ...(args.surfaceKind !== 'result_review' ? [{ name: 'agent coordination', text: COORDINATION_INSTRUCTIONS }] : []),
       ...(args.surfaceKind !== 'result_review' ? [{ name: 'email composer', text: EMAIL_COMPOSER_INSTRUCTIONS }] : []),
       ...(args.surfaceKind !== 'result_review' ? [{ name: 'user guide', text: GUIDE_INSTRUCTION }] : []),
+      ...(args.surfaceKind !== 'result_review' ? [{ name: 'plan', text: planInstructions(args.harness) }] : []),
     ];
 
     // Reference folders (docs/reference-folders-spec.md §6/§7). The prompt

@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RailSessionRow } from '@/lib/db/queries';
 import { readDesktopActivity } from '@/lib/sessions/desktop-activity-contract';
 
-const { sessions, running, pending, startedBy, startedActivity, continuing } = vi.hoisted(() => ({ sessions: vi.fn(), running: vi.fn(), pending: vi.fn(), startedBy: vi.fn(), startedActivity: vi.fn(), continuing: vi.fn() }));
-vi.mock('@/lib/db/queries', () => ({ listRailSessions: sessions, startedByForChats: startedBy, startedChatActivity: startedActivity }));
+const { sessions, siblings, running, pending, startedBy, startedActivity, continuing } = vi.hoisted(() => ({ sessions: vi.fn(), siblings: vi.fn(), running: vi.fn(), pending: vi.fn(), startedBy: vi.fn(), startedActivity: vi.fn(), continuing: vi.fn() }));
+vi.mock('@/lib/db/queries', () => ({ listRailSessions: sessions, listRailSiblingTabs: siblings, getHome: () => null, startedByForChats: startedBy, startedChatActivity: startedActivity }));
 vi.mock('@/lib/executor/status-snapshot', () => ({ listRunningSessions: running, listSessionsWithPending: pending }));
 vi.mock('@/lib/sessions/continuing', () => ({ listContinuingSessions: continuing }));
 vi.mock('@/lib/auth/config-file', () => ({ readAuthConfig: () => ({ localToken: 'owner' }) }));
@@ -20,7 +20,8 @@ const request = (owner = 'owner', capability = 'private-desktop-capability') => 
 });
 beforeEach(() => {
   vi.stubEnv('RI_DESKTOP_CLIENT_SECRET', 'private-desktop-capability');
-  sessions.mockReset().mockReturnValue([]); running.mockReset().mockReturnValue([]); pending.mockReset().mockReturnValue([]);
+  sessions.mockReset().mockReturnValue([]); siblings.mockReset().mockReturnValue([]);
+  running.mockReset().mockReturnValue([]); pending.mockReset().mockReturnValue([]);
   startedBy.mockReset().mockReturnValue(new Map()); startedActivity.mockReset().mockReturnValue(new Map());
   continuing.mockReset().mockReturnValue([]);
 });
@@ -59,6 +60,25 @@ describe('owner desktop activity API', () => {
       { sessionId: 'done', label: 'Chat done', state: 'unread' },
       { sessionId: 'subagent', label: 'Chat subagent', state: 'running' },
     ]);
+  });
+
+  it('counts a chat once by all its tabs and opens the tab that needs you, as the rail does', async () => {
+    sessions.mockReturnValue([session('build', { executionId: 'launch', execution: { label: 'Launch' } } as Partial<RailSessionRow>)]);
+    // A sibling tab carries no execution of its own (`listRailSiblingTabs`).
+    const tab = (id: string, over: Partial<RailSessionRow> = {}) => {
+      const row: Partial<RailSessionRow> = session(id, { executionId: 'launch', ...over });
+      delete row.execution;
+      return row;
+    };
+    siblings.mockReturnValue([tab('review', { lastOutcomeEventAt: '2026-09-26T00:00:00Z' }), tab('ask')]);
+    running.mockReturnValue(['build', 'ask']);
+    const replied = readDesktopActivity(await GET(request()).json());
+    expect(replied).toMatchObject({ running: 0, unread: 1, needsInput: 0, attention: 1 });
+    expect(replied.targets).toEqual([{ sessionId: 'review', label: 'Launch', state: 'unread' }]);
+    pending.mockReturnValue(['ask']);
+    const asking = readDesktopActivity(await GET(request()).json());
+    expect(asking).toMatchObject({ running: 0, unread: 0, needsInput: 1, attention: 1 });
+    expect(asking.targets).toEqual([{ sessionId: 'ask', label: 'Launch', state: 'needsInput' }]);
   });
 
   it('leaves out a started chat whose answer already went back, as the rail does', async () => {

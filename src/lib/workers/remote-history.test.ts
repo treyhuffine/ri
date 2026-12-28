@@ -177,6 +177,11 @@ describe('terminal history on a connected device', () => {
     // Nothing of the session that wasn't chosen reached the home.
     expect(JSON.stringify(q.listChatEvents(chatId))).not.toContain('Private notes');
 
+    // The laptop is told where the new chat's folder is, so its files open right away.
+    fs.writeFileSync(path.join(demo, 'plan.md'), 'on the laptop\n');
+    const { readAnswerOnOwner } = await import('@/lib/executor/owner-files');
+    await expect.poll(async () => (await readAnswerOnOwner(chatId, { kind: 'file', path: 'plan.md', base: false }))?.status, { timeout: 10_000 }).toBe(200);
+
     const { takeOverImportedSession } = await import('@/lib/import/external-agents');
     expect(() => takeOverImportedSession(chatId)).toThrow('This session lives on Laptop. It can be read here, and continued in a terminal there.');
   }, 60_000);

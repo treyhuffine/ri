@@ -71,7 +71,7 @@ export interface CalendarProviderStatus {
   providerId: string;
   connectionId: string;
   ok: boolean;
-  /** Read, but not to the end (a page bound cut the list short): what's known is shown. */
+  /** An account list or calendar read was incomplete. What's known is still shown. */
   partial?: boolean;
   /** The managed source this calendar is read through ("Composio"), when not direct. */
   via?: string;
@@ -89,6 +89,26 @@ export interface CalendarGap {
   minutes: number;
 }
 
+/** Original observations from one calendar, before cross-calendar copies merge. */
+export interface CalendarReadCoverage {
+  providerId: string;
+  connectionId: string;
+  calendarId: string;
+  calendar: CalendarSource | null;
+  countsAsBusy: boolean;
+  status: 'complete' | 'partial' | 'error';
+  events: CalendarEvent[];
+}
+
+export interface CalendarCoverage {
+  /** Requested local dates, end exclusive. */
+  start: string;
+  end: string;
+  /** All connected accounts and their selected calendars were listed. */
+  inventoryComplete: boolean;
+  calendars: CalendarReadCoverage[];
+}
+
 export interface CalendarDay {
   /** YYYY-MM-DD, server-local (local-first: server and user share a machine). */
   date: string;
@@ -101,11 +121,10 @@ export interface CalendarDay {
   largestGapMinutes: number;
   /** Busy minutes within workday bounds (workday span minus free minutes). */
   busyMinutes: number;
-  /**
-   * Every calendar that takes your time was read in full. False means the gaps cover only what
-   * was read: some time may be busy that shows as free.
-   */
+  /** Every calendar that can block time was read in full. */
   complete: boolean;
+  /** Every visible calendar was read in full, including non-blocking feeds. */
+  eventsComplete: boolean;
 }
 
 export interface CalendarRangeResult {
@@ -115,5 +134,9 @@ export interface CalendarRangeResult {
   /** Local HH:MM workday bounds the gap math ran against. */
   workday: { start: string; end: string };
   providers: CalendarProviderStatus[];
+  coverage: CalendarCoverage;
   days: CalendarDay[];
 }
+
+/** UI projections may combine original reads with different windows and timestamps. */
+export type CalendarRangeView = Omit<CalendarRangeResult, 'coverage'>;

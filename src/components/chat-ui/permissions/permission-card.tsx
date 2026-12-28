@@ -39,7 +39,7 @@ export function PermissionCard({
     <Card padding="none" className="overflow-hidden animate-in fade-in slide-in-from-bottom-1">
       <div className="flex items-center gap-2.5 px-3.5 py-2 bg-blue-500/5 border-b border-blue-500/20">
         <ShieldCheck size={12} className="text-blue-500 shrink-0" />
-        <div className="flex-1 min-w-0 flex items-baseline gap-2">
+        <div className="flex-1 min-w-0 flex flex-wrap items-baseline gap-x-2">
           <span className="text-[11.5px] font-semibold text-foreground">
             {session ? `${harnessDefinition(session.harness).name} requests permission` : 'Permission requested'}
           </span>

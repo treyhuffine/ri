@@ -33,6 +33,7 @@ import { MobileStatusShelf } from '@/components/chat-ui/mobile-status-shelf';
 import { useUserState, useUpdateUserState } from '@/hooks/use-user-state';
 import {
   useUpdateSession,
+  useSession,
   useSessionMeta,
   useSessionTree,
   usePicker,
@@ -42,6 +43,9 @@ import {
 } from '@/hooks/use-execution';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
 import { useMessageRecall } from '@/hooks/use-message-recall';
+import { useClearGoal } from '@/hooks/use-goal';
+import { RESUME_GOAL_MESSAGE, editGoalMessage, worksForHours } from '@/lib/goals/goal';
+import { GoalStrip } from '@/components/chat-ui/goal/goal-strip';
 import { useMarkSessionRead, useMentionAgents, useReadOnEngage } from '@/hooks/use-workspaces';
 import { cn } from '@/lib/utils';
 import { PERMISSION_MODE_META } from '@/lib/permission-modes';
@@ -54,14 +58,11 @@ import {
 } from '@/db/types';
 import {
   effortForModel,
-  explicitEffortForModel,
   explicitModelForProvider,
   explicitVariantForModel,
   type ProviderId,
 } from '@/lib/harness/options';
-import { writeProviderEffort } from '@/lib/executions/provider-effort';
-import { writeProviderSpeed } from '@/lib/executions/provider-speed';
-import { ComposerProviderMenu } from './composer-provider-menu';
+import { ComposerProviderMenu, type ChatModelChange } from './composer-provider-menu';
 import {
   ChatInputEditor,
   type ChatInputEditorHandle,
@@ -84,6 +85,10 @@ import type {
 } from '@/components/chat/editor/mention-menu/types';
 import { ENTITY_PREVIEW_LIMIT } from '@/components/chat/editor/mention-menu/ranking';
 import type { IssueMentionItem, PrMentionItem } from '@/components/chat/editor/github-refs/types';
+import { recentPrCandidates } from '@/lib/executions/pr-candidates';
+import { chatPullMentions } from '@/components/chat/editor/github-refs/chat-pulls';
+import { useAttachedChanges } from '@/hooks/use-code-review';
+import { useOpenablePr } from '@/hooks/use-execution-actions';
 import { usePrList } from '@/hooks/use-prs';
 import { useIssueList } from '@/hooks/use-issues';
 import { useHarnessModels } from '@/hooks/use-harness-models';
@@ -101,7 +106,7 @@ import { useCreateTrigger, useDeleteTrigger, useTriggers, useUpdateTrigger } fro
 import { chatRepeatInput, CHECK_IN_MESSAGE } from '@/lib/triggers/chat-schedule';
 import { openSchedulesWindow } from '@/lib/client/schedules-window';
 import { apiErrorText } from '@/lib/api/client';
-import { appendDraft, composerSendRoute, limitPlaceholder, queuePlaceholder } from './composer-send-route';
+import { appendDraft, composerSendRoute, doneByRi, limitPlaceholder, PERSISTENT_PLACEHOLDER, queuePlaceholder } from './composer-send-route';
 import { ComposerSendControl } from './composer-send-control';
 import { engineName, whenSentence } from '@/components/chat-ui/queue/send-later-time';
 import { useStillBefore } from '@/hooks/use-still-before';
@@ -116,6 +121,7 @@ import {
   type QueuedMessage,
 } from '@/hooks/use-message-queue';
 import { Button } from '@/components/ui/button';
+import { useScratchpadCopy, useWorkstreamScratchpadText } from '@/hooks/use-scratchpad';
 
 /**
  * What the box is for, and a pointer to the two menus. Each menu explains
@@ -172,6 +178,7 @@ interface ExecutionComposerProps {
   /** Per-session effort. Null is accepted only for legacy rows and repaired. */
   effort: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean | null;
   /** The session's harness: picks the model catalog and supported controls. */
   harness: HarnessId | null;
   /** Rendered after the + menu, in the left cluster. */
@@ -218,7 +225,7 @@ interface ExecutionComposerProps {
    * don't support switching provider (executions keep the model-only picker).
    */
   onSwitchProvider?: (
-    next: { harness: ProviderId; model: string; variant?: string; effort?: EffortLevel; serviceTier?: string },
+    next: { harness: ProviderId; model: string; variant?: string; effort?: EffortLevel; serviceTier?: string; ultracode?: boolean },
     draft: EditorSnapshot | null,
   ) => void;
   /** A provider switch (new chat) is in flight. */
@@ -249,6 +256,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       modelVariant,
       effort,
       serviceTier,
+      ultracode,
       harness,
       leadingActions,
       mobileShelfStart,
@@ -281,6 +289,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Whether ⌘I comes to this composer, when there's more than one on screen.
     const [hotkeyTarget, setHotkeyTarget] = useState(true);
     const editorRef = useRef<ChatInputEditorHandle | null>(null);
+    const controlsRow = useRef<HTMLDivElement>(null);
 
     // The chat's message queue (docs/message-queue.md). While it works, the
     // send key queues and ⌘↩ sends now. A team's shared chat queues turns
@@ -291,6 +300,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const queueSnapshot = queueAvailable ? queuedData : undefined;
     const queued = queueSnapshot?.messages ?? [];
     const queueMessage = useQueueMessage(sessionId);
+    const copyPad = useScratchpadCopy(sessionId);
     const removeQueued = useRemoveQueuedMessage(sessionId);
     const sendQueuedNow = useSendQueuedNow(sessionId);
     const rescheduleQueued = useRescheduleQueued(sessionId);
@@ -346,6 +356,12 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Send now goes into the turn under way only where the harness takes
     // messages mid-turn. Elsewhere it stops the turn first.
     const takesMessagesMidTurn = harnessDefinition(harness ?? DEFAULT_HARNESS).maximumCapabilities.concurrentSend;
+    // In Persistent or toward a goal the chat may work for hours, so the send
+    // key sends into its turn (docs/persistent-mode.md, docs/goals.md). The
+    // level can't change while it works, so this is the one the turn runs at.
+    const goal = useSession(sessionId || null).data?.goal;
+    const clearGoal = useClearGoal(sessionId);
+    const persistent = !!isRunning && worksForHours({ effort, goal }) && takesMessagesMidTurn;
 
     // Expose a narrow imperative surface — just enough for the file tree
     // (and any future panel) to drop text into the editor and focus it.
@@ -463,24 +479,30 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // Agents → `@`-picker items, from the rail's own list. Offered only where
     // chats can reach each other: a team chat has no coordination.
     const mentionAgents = useMentionAgents(chatCapabilities.coordination !== false);
+    // `@scratchpad` names the workstream's pad, so only a chat in one offers it.
+    const session = useSession(sessionId || null).data;
+    const executionId = session?.executionId ?? null;
+    const attached = useAttachedChanges(!storageScope && !externalConversation ? sessionId : null);
+    const linked = useOpenablePr(!storageScope && !externalConversation && session?.prNumber ? session : undefined);
+    const inWorkstream = !!executionId;
+    // The pad `@scratchpad` shares is taken from what this window has loaded,
+    // so the message box loads it wherever it is (a chat beside its agent shows
+    // no pad, so nothing else would).
+    useWorkstreamScratchpadText(executionId);
 
-    // GitHub PRs and issues → items in the `@`-picker's `#` filter (`@#193`).
-    // Empty when gh is missing / unauthenticated or the workspace is non-git;
-    // the picker just shows its empty state in those cases.
+    // Reuse the GitHub list already loaded for @#. Other repositories and
+    // offline handoffs can still be referenced by their canonical URL.
+    const { data: sessionEvents, isSuccess: transcriptReady } = useSessionEvents(sessionId || null);
+    const recent = useMemo(() => {
+      if (storageScope || externalConversation) return [];
+      // Only explicit GitHub links identify a repository. A bare # could be an issue.
+      return recentPrCandidates(sessionEvents ?? [], { links: true }).flatMap(({ repo, number }) =>
+        repo ? [{ repo, number }] : []);
+    }, [sessionEvents, storageScope, externalConversation]);
     const prListQuery = usePrList(sessionId);
     const prMentions = useMemo<PrMentionItem[]>(
-      () =>
-        (prListQuery.data?.prs ?? []).map((p) => ({
-          number: p.number,
-          title: p.title,
-          state: p.state,
-          isDraft: p.isDraft,
-          headRefName: p.headRefName,
-          baseRefName: p.baseRefName,
-          url: p.url,
-          updatedAt: p.updatedAt,
-        })),
-      [prListQuery.data?.prs],
+      () => chatPullMentions(prListQuery.data?.prs ?? [], [...recent, ...(attached.data ?? [])], linked?.url),
+      [prListQuery.data?.prs, attached.data, recent, linked?.url],
     );
     const issueListQuery = useIssueList(sessionId);
     const issueMentions = useMemo<IssueMentionItem[]>(
@@ -497,7 +519,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
     // Recall has its own small, deferred query so tool activity cannot push
     // the person's messages out of reach. Live sends merge in without a fetch.
-    const { data: sessionEvents, isSuccess: transcriptReady } = useSessionEvents(sessionId || null);
     const messageHistory = useMessageRecall(sessionId || null, sessionEvents, transcriptReady);
     // Send later's History picks a message to show. One further back than the
     // transcript has loaded brings in earlier pages first, a few at most,
@@ -563,11 +584,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       pinnedModelOption,
       effort,
     );
-    const explicitEffort = explicitEffortForModel(
-      providerId ?? DEFAULT_HARNESS,
-      pinnedModelOption,
-      effort,
-    );
 
     const setPermissionMode = useCallback(
       (next: PermissionMode) => {
@@ -587,86 +603,16 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       setPermissionMode(supportedPermissionModes[nextIndex]!);
     }, [permissionMode, setPermissionMode, supportedPermissionModes]);
 
-    // The session PATCH also stores this provider-bound tuple as the user's
-    // next-chat preference on the server.
-    // The model menu passes the effort chosen on its effort screen. Without
-    // one, the chat's effort carries over, checked against the new model.
-    const setModel = (id: string, chosenEffort?: EffortLevel) => {
-      setModelMenuOpen(false);
-      if (!sessionId || isRunning) return;
-      if (id === explicitModel) return;
-      const nextModel = explicitModelForProvider(
-        providerId ?? DEFAULT_HARNESS,
-        id,
-        harnessModels,
-      );
-      const nextEffort = effortForModel(
-        providerId ?? DEFAULT_HARNESS,
-        nextModel,
-        chosenEffort ?? explicitEffort,
-      );
-      // An explicit pick, remembered for this provider like setEffort's.
-      if (chosenEffort && nextEffort) writeProviderEffort(providerId, nextEffort, storageScope);
-      if (!canChangeModel && onSwitchProvider && providerId) {
-        onSwitchProvider({
-          harness: providerId,
-          model: nextModel.id,
-          ...(explicitVariantForModel(nextModel, null) ? { variant: explicitVariantForModel(nextModel, null)! } : {}),
-          ...(nextEffort ? { effort: nextEffort } : {}),
-        }, editorRef.current?.snapshot() ?? null);
-        return;
-      }
-      updateSession.mutate({
-        id: sessionId,
-        model: nextModel.id,
-        // Only carry an effort when the target model actually has a
-        // reasoning-effort axis (Cursor, Orchestrators and non-reasoning
-        // OpenCode models resolve effort to null on the server).
-        ...(nextEffort ? { effort: nextEffort } : {}),
-      });
-    };
-
-    const setVariant = (variant: string) => {
-      setModelMenuOpen(false);
-      if (!sessionId || isRunning) return;
-      if (variant === explicitVariant) return;
-      if (!canChangeVariant && onSwitchProvider && providerId) {
-        onSwitchProvider({
-          harness: providerId,
-          model: explicitModel,
-          variant,
-          ...(resolvedEffort ? { effort: resolvedEffort } : {}),
-        }, editorRef.current?.snapshot() ?? null);
-        return;
-      }
-      updateSession.mutate({ id: sessionId, modelVariant: variant });
-    };
-
-    const setEffort = (level: EffortLevel) => {
-      setModelMenuOpen(false);
-      if (!sessionId || isRunning) return;
-      if (level === explicitEffort) return;
-      // An explicit pick, so it's worth remembering for this provider — both
-      // for later chats here and for the launcher.
-      writeProviderEffort(providerId, level, storageScope);
-      if (!canChangeEffort && onSwitchProvider && providerId) {
-        onSwitchProvider({
-          harness: providerId,
-          model: explicitModel,
-          ...(explicitVariant ? { variant: explicitVariant } : {}),
-          effort: level,
-        }, editorRef.current?.snapshot() ?? null);
-        return;
-      }
-      updateSession.mutate({ id: sessionId, effort: level });
-    };
-
-    const setSpeed = (tier: string) => {
-      setModelMenuOpen(false);
-      if (isRunning || selectionControlsDisabled) return;
-      updateSession.mutate({ id: sessionId, serviceTier: tier }, {
-        onSuccess: () => { if (providerId) writeProviderSpeed(providerId, tier, storageScope); },
-      });
+    // Model, effort, variant and speed go out together, so a chat never sits
+    // between two of them. Set until the Home has them, and false when it refused.
+    const modelChange = useRef<Promise<boolean> | null>(null);
+    const changeModel = (change: ChatModelChange) => {
+      if (!sessionId || Object.keys(change).length === 0) return;
+      const saving = updateSession.mutateAsync({ id: sessionId, ...change }).then(() => true, error => {
+        toast.error('Could not change the model', { description: apiErrorText(error) });
+        return false;
+      }).finally(() => { if (modelChange.current === saving) modelChange.current = null; });
+      modelChange.current = saving;
     };
 
     const handleSend = useCallback(
@@ -674,6 +620,17 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         override?: { text: string; attachments: Attachment[] },
         opts?: { viaVoice?: boolean; mode?: 'auto' | 'queue' | 'now'; sendAt?: string; repeat?: RepeatChoice },
       ) => {
+        // A new chat is taking over with this draft in its box.
+        if (sending || disabled || (switchingProvider && !override)) return;
+        // Clicking Send closes the model menu and saves its pick. The message
+        // waits for that, or it would run on the model just left. If the save
+        // fails the words stay in the box. Spoken ones aren't in it, so they go.
+        if (modelChange.current) {
+          setSending(true);
+          const saved = await modelChange.current;
+          setSending(false);
+          if (!saved && !override) return;
+        }
         const editor = editorRef.current;
         const out = override ??
           editor?.getMarkerOutput() ?? { text: '', attachments: [] };
@@ -685,13 +642,20 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         // While the chat works, the message waits in its queue unless it's
         // sent now (docs/message-queue.md). Sent now, Claude takes it at its
         // next step and Codex steers the turn with it.
-        if (!text || sending || disabled) return;
+        if (!text) return;
         // Block while any attached file is still uploading. The button is
         // already disabled in this state, but Enter / Cmd+Enter can race
         // the upload round-trip — read the editor synchronously so we
         // catch it even before the disabled re-render lands. The voice
         // override path carries no editor chips, so let it through.
         if (!override && editor?.hasPendingUploads()) return;
+        // `@scratchpad` shares the pad as this window has it at the press.
+        // Until the pad has loaded there is nothing to take, so the message
+        // stays in the box (docs/scratchpad.md).
+        if (copyPad(text) === 'loading') {
+          toast('The scratchpad is still loading', { description: 'Send again in a moment.' });
+          return;
+        }
         // Send is an interaction — mark read even if the user pasted and
         // sent without ever focusing the editor (the focus handler would
         // have missed that path).
@@ -726,6 +690,13 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             toast.error("A repeating message can't carry files yet", { description: 'Send the files once, then repeat the words.' });
             return;
           }
+          // Each repeat goes out with nobody pressing Send, so none of them
+          // could share the scratchpad as the person saw it (docs/scratchpad.md).
+          if (text.includes('[[scratchpad]]')) {
+            restore();
+            toast.error("A repeating message can't share the scratchpad", { description: 'Send it once, or take out @scratchpad to repeat it.' });
+            return;
+          }
           const wasArmedRepeat = !opts?.repeat;
           setSending(true);
           try {
@@ -757,7 +728,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
         const sendAt = queueAvailable ? opts?.sendAt ?? armedAt ?? undefined : undefined;
         // Set from the + menu: Undo arms the box again, as it was.
         const wasArmed = !opts?.sendAt && !!armedAt;
-        const route = sendAt ? 'later' : composerSendRoute({ working: !!isRunning, limited, queueAvailable, takesMessagesMidTurn }, opts?.mode ?? 'auto');
+        const route = sendAt ? 'later' : composerSendRoute({ working: !!isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, byRi: doneByRi(text, harness) }, opts?.mode ?? 'auto');
         if (route !== 'send') {
           setSending(true);
           try {
@@ -832,7 +803,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
           setSending(false);
         }
       },
-      [sending, disabled, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, queueMessage, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
+      [sending, disabled, switchingProvider, onSend, sessionId, markRead, queryClient, isRunning, limited, queueAvailable, takesMessagesMidTurn, persistent, harness, queueMessage, copyPad, armedAt, armedRepeat, setArmedAt, setArmedChoice, removeQueued, createTrigger, deleteTrigger],
     );
 
     /**
@@ -856,6 +827,26 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       // A scheduled message keeps its time: the box is armed with it again.
       if (removed.sendAt && Date.parse(removed.sendAt) > Date.now()) setArmedAt(removed.sendAt);
     }, [removeQueued, setArmedAt]);
+
+    // Straight to the agent, whatever the box holds or is set to send later.
+    const resumeGoal = async () => {
+      setSending(true);
+      try { await onSend(RESUME_GOAL_MESSAGE); }
+      catch { /* The send said why. */ }
+      finally { setSending(false); }
+    };
+
+    /** The goal comes back into the box as the command that sets it, after anything already typed. */
+    const editGoal = useCallback(() => {
+      const editor = editorRef.current;
+      if (!editor || !goal) return;
+      const doc = textToDocJSON(editGoalMessage(goal));
+      const current = editor.snapshot();
+      // The command only works at the start of a message.
+      editor.restore({ doc: current ? appendDraft(doc, current.doc) : doc });
+      editor.focus({ end: true });
+      setHasContent(true);
+    }, [goal]);
 
     // What connected apps attached to the next message, one group per app.
     const contextGroups = useConnectedContextGroups(sessionId || null);
@@ -913,7 +904,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       }
     }, [onStop, stopping]);
 
-    const canSend = hasContent && !sending && !disabled && !hasPendingUploads;
+    const canSend = hasContent && !sending && !disabled && !switchingProvider && !hasPendingUploads;
     const showVoiceButton = voice.isSupported;
     // From the mic until the words arrive (or fail, or are canceled): the
     // editor steps aside for the waveform, then the Transcribing label.
@@ -991,11 +982,26 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       limit: limited ? chatLimit : null,
     };
 
+    const goalStrip = (
+      <GoalStrip
+        goal={goal}
+        working={!!isRunning}
+        resumesAt={limited ? limitWaitUntil : null}
+        busy={stopping || sending}
+        onPause={onStop ? () => void handleStop() : undefined}
+        onResume={() => void resumeGoal()}
+        onEdit={editGoal}
+        onClear={() => clearGoal.mutate()}
+        presentation={isPhone ? 'pill' : 'strip'}
+      />
+    );
+
     return (
       <div className="flex-shrink-0" onKeyDown={handleKeyDown}>
         {isPhone ? (
           <MobileStatusShelf hidden={keyboardOpen}>
             {mobileShelfStart}
+            {goalStrip}
             {queueAvailable && (
               <MessageQueueStrip
                 {...queueStripProps}
@@ -1009,8 +1015,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
             <CoordinationControls sessionId={sessionId} presentation="pill" />
             {mobileShelfEnd}
           </MobileStatusShelf>
-        ) : (
-          queueAvailable && (
+        ) : (<>
+          {goalStrip}
+          {queueAvailable && (
             <MessageQueueStrip
               {...queueStripProps}
               onSendNow={(message) => queueStripProps.onSendNow(message as QueuedMessage)}
@@ -1018,8 +1025,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               onDelete={(message) => queueStripProps.onDelete(message as QueuedMessage)}
               onReschedule={(message, at) => queueStripProps.onReschedule(message as QueuedMessage, at)}
             />
-          )
-        )}
+          )}
+        </>)}
         {/* No top padding: a band of solid background above the card would
             cut scrolling transcript text off short of the card's edge. */}
         <ChatComposer disabled={disabled && !showStopButton} hint="⇧⇥ to cycle modes" status={statusLine} statusIsError={statusIsError} reserveStatus={voiceActive}>
@@ -1131,6 +1138,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     ? `Write the message to send ${whenSentence(armedAt)}`
                     : limited && !isRunning && chatLimit
                       ? limitPlaceholder(engineName(chatLimit.harness), chatLimit.resetAt ?? limitWaitUntil!)
+                      : persistent ? PERSISTENT_PLACEHOLDER
                       : queueing ? queuePlaceholder(touchFirst) : placeholder ?? DEFAULT_COMPOSER_PLACEHOLDER}
                   // The placeholder wraps short of the focus hint rather than
                   // under it, in the composer ⌘I reaches. Held while focused
@@ -1159,6 +1167,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   loadReferenceTree={loadReferenceTree}
                   searchMentionEntities={searchMentionEntities}
                   mentionAgents={mentionAgents}
+                  mentionScratchpad={inWorkstream}
                   prs={prMentions}
                   issues={issueMentions}
                   draftKey={draftKey ?? (sessionId ? `exec:${sessionId}` : undefined)}
@@ -1188,7 +1197,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               model mid-record meaningfully), so we hide them and surface
               auto-send labeled clearly so the user knows what hitting
               Stop will do. */}
-            <ComposerControls touch={touchFirst}>{modeIconOnly => <>
+            <ComposerControls rowRef={controlsRow} touch={touchFirst}>{modeIconOnly => <>
               {voiceActive ? (
                 // Push everything to the right so the recording cluster
                 // (Auto-send + X + stop) reads as one unit. Auto-send sits
@@ -1225,32 +1234,32 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 
                   <div className="flex-1" />
 
-                  {/* Model, effort and variant share one searchable menu. */}
+                  {/* Model, effort, variant and speed share one menu. */}
                   <ComposerProviderMenu
+                    rowRef={controlsRow}
+                    // A pick belongs to the chat it was made in.
+                    key={sessionId}
                     size={touchFirst ? "touch" : "compact"}
                     open={modelMenuOpen}
                     onOpenChange={setModelMenuOpen}
                     currentProvider={providerId ?? DEFAULT_HARNESS}
                     model={explicitModel}
                     fallbackLabel={displayModelLabel}
-                    onSelectModel={setModel}
-                    onSwitchProvider={onSwitchProvider ? (next) => {
-                      onSwitchProvider(next, editorRef.current?.snapshot() ?? null);
-                    } : undefined}
-                    currentProviderOnly={!onSwitchProvider}
-                    canChangeModel={canChangeModel && !isRunning}
-                    canChangeEffort={canChangeEffort}
-                    running={Boolean(isRunning)}
-                    isEmpty={sessionEvents?.length === 0 && !isRunning && !sending}
-                    switching={switchingProvider}
-                    disabled={updateSession.isPending}
-                    selectionDisabled={selectionControlsDisabled}
                     variant={explicitVariant}
                     effort={resolvedEffort}
                     serviceTier={serviceTier}
-                    onSelectSpeed={setSpeed}
-                    onSelectEffort={setEffort}
-                    onSelectVariant={setVariant}
+                    ultracode={ultracode}
+                    onChange={changeModel}
+                    onSwitchProvider={onSwitchProvider ? (next) => {
+                      onSwitchProvider(next, editorRef.current?.snapshot() ?? null);
+                    } : undefined}
+                    canChangeModel={canChangeModel}
+                    canChangeEffort={canChangeEffort}
+                    canChangeVariant={canChangeVariant}
+                    running={Boolean(isRunning)}
+                    isEmpty={sessionEvents?.length === 0 && !isRunning && !sending}
+                    switching={switchingProvider}
+                    disabled={!sessionId || updateSession.isPending}
                   />
 
                   {sessionMeta.contextUsedFraction != null && (
@@ -1345,7 +1354,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   </IconButton>
               ) : !voiceActive ? (
                   <ComposerSendControl
-                    state={isRunning && queueAvailable ? 'working' : queueing ? 'waiting' : 'idle'}
+                    state={isRunning && queueAvailable ? (persistent ? 'persistent' : 'working') : queueing ? 'waiting' : 'idle'}
                     canSend={canSend}
                     sending={sending}
                     touch={touchFirst}

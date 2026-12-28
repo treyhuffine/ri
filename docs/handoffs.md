@@ -1,6 +1,6 @@
 # Handoffs: making finished work quick to check
 
-Status: current design, revised December 8 and 9, 2026. It replaces the record-keeping surface of the durable results pilot ([spec](durable-results-spec.md), [pilot](durable-results-pilot.md), [personal](durable-results-personal.md)). Storage, actions, AI review and retention from those documents still apply.
+Status: current design, revised December 17, 2026. It replaces the record-keeping surface of the durable results pilot ([spec](durable-results-spec.md), [pilot](durable-results-pilot.md), [personal](durable-results-personal.md)). Storage, actions, AI review and retention from those documents still apply.
 
 ## Why it changed
 
@@ -31,25 +31,35 @@ So a handoff is for understanding and steering first, checking second. In order:
 
 ## The design
 
-**The final message is the answer, and the handoff never replaces it.** The handoff renders at the end of its turn, after the final message, whether the turn is live or done (`placeHandoffsLast` in `src/components/chat-ui/activity/transcript-grouping.ts`). In a chat it renders nothing until it has loaded, so it appears once at full size. Agents are told to write the final message as if there were no handoff, every finding and decision included, and never to point at the handoff for them. The card drops its headline and moves its body behind **Show details** only when the turn's final message is at least as long as that body (`handoffSummaryInMessage`). A message that just points at the handoff keeps the summary on the card.
+**The final message is the answer, and the handoff never replaces it.** The handoff renders at the end of its turn, after the final message, whether the turn is live or done (`placeHandoffsLast` in `src/components/chat-ui/activity/transcript-grouping.ts`). In a chat it renders nothing until it has loaded, so it appears once at full size. Agents are told to write the final message as if there were no handoff, every finding and decision included, and never to point at the handoff for them. The card drops its headline and folds its body into the agent checks only when the turn's final message is at least as long as that body (`handoffSummaryInMessage`). A message that just points at the handoff keeps the summary on the card.
 
 Why: the first instructions asked for "a short plain-English final message" and told agents not to repeat the handoff in it. Codex followed that literally. In the week of December 1, 271 of its 445 final messages were shorter than the handoff's own body, against 30 of 223 for Claude. On December 9 a Codex review of PR #138 ended with "Findings and regression evidence are in the handoff", and the owner had to ask "Tell me in the chat". Duplicating a summary costs a few lines. Hiding a finding costs a wrong merge.
 
-**Every action looks like a button.** Filled with an edge (`handoff-card.css`, hooked by `data-handoff`, since Ri's Button owns `data-slot`). Nothing appears only on hover, and there is no ⋯ menu. Its page link sits under **Show details**.
+**Actions stay visible.** One frame holds the links, files and sections. Thin dividers and short headings separate choices, personal checks and the decision. The footer uses the same system buttons as other chat cards. At widths below 470 px the footer stacks its buttons and the checks label shortens to a count. The card measures the space available in the chat, including beside a preview.
 
 **The parts** are optional fields on `report_result`, stored together as `work_results.walkthrough` (JSON, so new parts need no migration): `try_it`, `calls`, `steps` (each with `expect`), `checked`, `not_checked`, `next_step` (`label` and the `message` sent as the person's reply), `decision` (`question` and two to four `options`, each with `label`, `detail`, `message` and at most one `recommended`) and `details`. Each renders only when present.
 
 - **Links.** A local address (`isLocalAddress`) shows only when the page runs on that computer (`clientIsHost`). Elsewhere it's left out, and if it was the only way in the card says where it opens. The chat's PR shows its live checks when its head is the commit the handoff saved, and Ri adds the PR when the agent didn't link it.
-- **Calls the agent made.** Each with what it means for the person, and **Change this** to start a reply about it.
-- **Check it yourself.** Numbered, each with what the person should see, and **Didn't work** to start a reply.
-- **Show details.** What the agent checked and couldn't test as plain lists (never empty circles that read as unfinished work), the summary, the technical record, and the handoff's page.
-- **The bottom of the card** is what the person can say next. One go step is the primary button. A decision shows as **Your decision**: the question, each option as a large button with what it means, the recommended one marked, and "Something else? Reply below." Both show only while nothing the person said came after the handoff, and not while its turn is still running.
+- **Agent checks** sits beside the links. It expands to show the checks, anything the agent couldn't test, the summary, technical details and a link to the handoff on its own. With no checks the label is **Details**.
+- **What the agent chose.** Each choice includes what it means and a **Change this** button to start a reply.
+- **For you to check.** Each step shows what to expect, with **Didn't work** to start a reply. Multiple steps get numbers.
+- **Your decision** uses a neutral header and a question followed by one system `ChoiceRow` per answer. The subtle surface uses 2.5% of the theme's track color at rest and the normal selected color on hover. The arrow signals that each option sends a reply immediately. The chat offers a single next step in the footer when there is no decision. Once the person has moved on, choices are read-only and the next step disappears.
 
-**Reviews by another agent** are a button, **Have another agent review the code** (or **check this** for work that isn't code), never "second review", which implies a first. A separate read-only agent inspects the work against the original request. Its status and findings show next to the button. Running one on every handoff is the per-agent **Review before handoff** switch, off by default because each review costs time and plan usage, and harnesses are adding their own review commands.
+**Reviews by another agent.** The secondary button at the bottom asks a separate agent to read the work against the original request. The status and findings appear above the footer. A review in progress shows a cancel button and hides the request button. **Review before handoff** in the agent's settings requests a review on every handoff. It starts off because each review takes time and uses the person's plan. A reviewer can read the work and send its findings back without asking (`REVIEW_TOOLS` in `src/lib/runner/local-runner.ts`). It can't edit, and anything else it needs still asks.
+
+**Reading saved ones.** Handoffs are read where you are, never on a page you leave for (`ResultsBrowser` in `src/components/results/`): a list of titles and times, newest first, and the one you pick with a way back. A chat's own are **Results** in its Tools, beside the chat, and links to a handoff in its messages open there too. Anywhere else they open in the Results window: **Saved results** in ⌘K, a task's **All results**, an AI review in the top bar. `ResultLink` picks the place, and stays a real link, so ⌘-click and pages without the window (`/results/<id>`, a task's own page) still work.
 
 **One current handoff per chat.** A handoff saved with `supersedes_id` records it on its chat event (`raw.supersedesId`), so the transcript folds the replaced one to a line before any card loads. Older events without that field fold once their saved successor is known.
 
-**What agents are told** lives in `src/lib/work-results/instructions.ts`. Every turn carries a short rule. `get_handoff_context` returns the method: spend agent effort to make the check cheap, run the work and give both an **Open locally** and an **Open remotely** link, crop screenshots to what changed, name the real judgment calls, keep person checks to what only the person can do, fold the rest, and ask a decision as buttons instead of in the final message.
+**What agents are told** lives in `src/lib/work-results/instructions.ts`. Every turn carries a short rule. `get_handoff_context` returns the method: spend agent effort to make the check cheap, check the work and offer a preview that can reopen after the chat finishes, crop screenshots to what changed, name the real judgment calls, keep person checks to what only the person can do, fold the rest, and ask a decision as buttons instead of in the final message.
+
+### Opening a preview after the chat finishes
+
+For a live app, `get_handoff_context` offers a preview when the producing chat has an active execution here and its agent has a start command. The agent copies that object into `try_it` with an optional root-relative page, query and fragment. The save transaction binds `current` to the execution's default preview target after checking for retries. Saving reserves no port and starts no process. A signed producer can only link its own preview targets.
+
+The person's click goes through the normal Preview permission checks and supervisor. The viewer chooses local or remote. A remote viewer needs a configured provider or a manual URL. Ri verifies the local listener before asking Beamd for a tunnel. An open card keeps the app warm through status reads. Idle eviction can stop the app and close its matching tunnel. Reopening the handoff resolves both again. A raw URL has no such lifecycle. The live app follows the current files and requires the original execution and folder.
+
+For a standalone HTML demo, save the file as an attachment. The handoff opens that copy through the sandboxed HTML viewer after checking membership on the result. Normal downloads and plain text reads stay unchanged. Forwarded team files keep the team relay's script restrictions.
 
 **On by default.** `handoffsEnabled` and `aiReviewEnabled` are on unless set to `false` (`src/lib/work-results/capabilities.ts`). The switches in Settings, General remain as the way to turn them off.
 
@@ -63,7 +73,9 @@ The card's Accept, Dismiss, Request changes, Update handoff, Accept and complete
 
 On December 8 the card's ⋯ menu went too. Its page link moved under **Show details**, and **Review with AI** became the review button on the card. Hover-only **Didn't work** became a visible button, and the empty circles for what wasn't checked became a plain list under **Show details**.
 
+The December 17 update removes nested panels and the uppercase yellow label. **Your decision** stays visible in the same style as a chat question. The review button stays at the bottom, separate from checks that have already run.
+
 ## Checking it
 
 - Gallery: the **Handoffs** example has five states: a change to check, a decision for you, findings, replaced by a newer one, and its own page.
-- Tests: `transcript-grouping.test.ts` (placement, fold, next step, offer), `result-renderer.test.ts` (card contents by placement), `result-actions.test.ts` (saving the parts, conflicts, refused links, replaced events), `capabilities.test.ts` and `adapter.instructions.test.ts` (on by default, guidance delivery).
+- Tests: `transcript-grouping.test.ts` (placement, fold, next step, offer), `result-renderer.test.ts` (card contents by placement), `handoff-card.browser.test.ts` (phone wrapping, footer actions, decision fill and hover), `results-browser.browser.test.ts` (reading saved ones in place), `result-actions.test.ts` (saving the parts, conflicts, refused links, replaced events), `capabilities.test.ts` and `adapter.instructions.test.ts` (on by default, guidance delivery).

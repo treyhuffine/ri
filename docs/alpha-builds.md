@@ -1,23 +1,23 @@
 # Alpha installers
 
 The newest alpha installers built from `main` are on the
-[`alpha` pre-release](https://github.com/dynamismlabs/ri/releases/tag/alpha).
+[`alpha` pre-release](https://github.com/treyhuffine/ri/releases/tag/alpha).
 These links never change, and they download without a GitHub account:
 
 | Platform | Download |
 | --- | --- |
-| Mac, Apple silicon | [Ri-mac-arm64.dmg](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-mac-arm64.dmg) |
-| Mac, Intel | [Ri-mac-x64.dmg](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-mac-x64.dmg) |
-| Windows x64 | [Ri-Setup-x64.exe](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-Setup-x64.exe) |
-| Linux x64 | [Ri-linux-x64.AppImage](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-linux-x64.AppImage), [Ri-linux-x64.deb](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-linux-x64.deb) |
-| Linux arm64 | [Ri-linux-arm64.AppImage](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-linux-arm64.AppImage), [Ri-linux-arm64.deb](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-linux-arm64.deb) |
+| Mac, Apple silicon | [Ri-mac-arm64.dmg](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-mac-arm64.dmg) |
+| Mac, Intel | [Ri-mac-x64.dmg](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-mac-x64.dmg) |
+| Windows x64 | [Ri-Setup-x64.exe](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-Setup-x64.exe) |
+| Linux x64 | [Ri-linux-x64.AppImage](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-x64.AppImage), [Ri-linux-x64.deb](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-x64.deb) |
+| Linux arm64 | [Ri-linux-arm64.AppImage](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-arm64.AppImage), [Ri-linux-arm64.deb](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-arm64.deb) |
 
 The release notes give the commit, date and run each file came from, and how to
 open Ri on each platform. Send people these links rather than run artifacts.
 The release also carries
-[`SHA256SUMS`](https://github.com/dynamismlabs/ri/releases/download/alpha/SHA256SUMS)
+[`SHA256SUMS`](https://github.com/treyhuffine/ri/releases/download/alpha/SHA256SUMS)
 for checking a download, and
-[`downloads.json`](https://github.com/dynamismlabs/ri/releases/download/alpha/downloads.json),
+[`downloads.json`](https://github.com/treyhuffine/ri/releases/download/alpha/downloads.json),
 the list the website reads (docs/publishing.md, "Downloads for the website").
 
 ## Building
@@ -83,7 +83,7 @@ release. A file this run built is described from its bytes, and a kept one from
 the digest GitHub recorded when it was uploaded. After uploading, it checks
 GitHub's digest of each new file against the bytes it built, and stops before
 the notes change if they differ. Then it attests this run's files
-(`gh attestation verify <file> --repo dynamismlabs/ri`) and calls the website's
+(`gh attestation verify <file> --repo treyhuffine/ri`) and calls the website's
 deploy hook when `VERCEL_DEPLOY_HOOK` is set.
 
 Branch runs and `installer_run` retests publish nothing. The release is a
@@ -198,8 +198,8 @@ Reports and reopened-note screenshots were reviewed.
 | `Ri-0.1.0-arm64.dmg` | `9d14b8c8d1ad662ed480079dc2f28b7ead438c6acc69d210682abf26ab44da77` |
 | `Ri-0.1.0.dmg` | `a26aa1ba1e2522d4ec7969b34514372bfabf259b148ce54668c918775d47d4df` |
 
-Download [Ri-mac-arm64.dmg](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-mac-arm64.dmg) or
-[Ri-mac-x64.dmg](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-mac-x64.dmg), open it and drag Ri into Applications. Open it once. If blocked, use System Settings,
+Download [Ri-mac-arm64.dmg](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-mac-arm64.dmg) or
+[Ri-mac-x64.dmg](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-mac-x64.dmg), open it and drag Ri into Applications. Open it once. If blocked, use System Settings,
 Privacy & Security, Open Anyway. Complete setup and test a real provider sign-in
 and chat. Browser-downloaded Gatekeeper handling, real accounts and recipient
 hardware remain manual checks. These builds require macOS 13.5 or newer.
@@ -229,8 +229,8 @@ note after reinstalling and reopening.
 | `ri-desktop_0.1.0_arm64.deb` | `73523bdd125c0540af68817152e7ad237e6d2b5a4328cc8bba5b9b2626393161` |
 | arm64 `Ri-0.1.0-arm64.AppImage` | `c79420c7612abc5dac01eb7ff456eae10676e476141c8475264009b979e66161` |
 
-Download [Ri-linux-x64.deb](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-linux-x64.deb) or
-[Ri-linux-arm64.deb](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-linux-arm64.deb) and open it on Ubuntu or Debian. Complete setup,
+Download [Ri-linux-x64.deb](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-x64.deb) or
+[Ri-linux-arm64.deb](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-linux-arm64.deb) and open it on Ubuntu or Debian. Complete setup,
 sign into a real coding tool, create a task and note in chat, and check them
 after quitting and reopening. Actual provider accounts, recipient hardware,
 other distributions and FUSE mounting were not exercised by these runner checks.
@@ -267,7 +267,7 @@ For the HP, no terminal commands are needed:
 
 1. In Settings, System, About, confirm 64-bit Intel/AMD Windows 10 version 1809
    or newer, or Windows 11. Windows 7 and 8 cannot run this build.
-2. Download [Ri-Setup-x64.exe](https://github.com/dynamismlabs/ri/releases/download/alpha/Ri-Setup-x64.exe) and open it.
+2. Download [Ri-Setup-x64.exe](https://github.com/treyhuffine/ri/releases/download/alpha/Ri-Setup-x64.exe) and open it.
    If Windows blocks it, choose **More info**, then **Run anyway**. Installation can take several minutes.
 3. Start a new Ri, install Claude Code or Codex using its button, and sign in.
    Ask it to create a task and a note. Open and edit the note, then complete the task.

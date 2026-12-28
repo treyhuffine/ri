@@ -30,6 +30,16 @@ export function useResultCapabilities() {
   });
 }
 
+/**
+ * Whether a chat has a Results tool: handoffs are on, or it made some while
+ * they were. Its whole execution's, so every tab of a chat shows the same.
+ */
+export function useHasResults(executionId: string | null): boolean {
+  const capabilities = useResultCapabilities();
+  const saved = useResults({ executionId: executionId ?? undefined, includeSuperseded: true, limit: 1 }, !!executionId);
+  return !!executionId && (!!capabilities.data?.handoffsEnabled || !!saved.data?.length);
+}
+
 export function useResult(id: string | null) {
   return useQuery({
     queryKey: resultKey(id),

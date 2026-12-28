@@ -49,29 +49,29 @@ beforeAll(async () => {
     export const useCheckInNow=()=>({isPending:false,mutate:()=>{}});
     export const useUserState=()=>({data:{timezone:'America/Denver'}});
     export const useCoordinatorName=()=>'Rye';
-    export const useHarnessModels=()=>({models:query.has('opencode')?[{id:'anthropic/claude-sonnet-5-5',label:'Claude Sonnet 5.5',supportedEfforts:['none','low','medium','high','xhigh','max']}]:[{id:'opus',label:'Opus'}]});
+    export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const useHarnessModels=()=>({models:query.has('opencode')?[{id:'anthropic/claude-sonnet-5-5',label:'Claude Sonnet 5.5',supportedEfforts:['none','low','medium','high','xhigh','max']}]:[{id:'opus',label:'Opus'}]});
     export const useDefaultSelection=()=>null;
     export const useSettingsLink=()=>null;
-    export const useHomeStorageScope=()=>null;
+    export const useHomeStorageScope=()=>null;export const useHomeDocumentScope=()=>null;
     export const useLaptopHome=()=>null;
     export const closeSettings=()=>{};
     export const AwakeNote=()=>null;
-    export const MakeDefaultRow=()=>null;
+    export const useMakeDefault=()=>undefined;
+    export const useRecentModels=()=>({});
+    export const useShowModel=()=>async()=>{};
     export const ProviderIcon=()=>null;
-    export const HarnessIcon=()=>null;
+    export const ConnectionBadge=()=>null; export const HarnessIcon=()=>null;
     export const HarnessMark=()=>null;
     export const useRouter=()=>({push:()=>{}});
     export default function Link({href,children,...rest}){return <a href={href} {...rest}>{children}</a>;}
-    export const useVisibleModelProviders=()=>[];
-    export function VisibleModelOptions(){
-      return <div data-testid="model-list">{Array.from({length:40},(_,i)=><div key={i} className="px-3 py-1.5 text-sm">Model {i+1}</div>)}</div>;
-    }
+    export const usePickerRows=()=>({favorites:[],onFavorite(){},providers:['claude'],ready:true,loading:false,
+      rows:Array.from({length:40},(_,i)=>({harness:'claude',model:{id:'model-'+i,label:'Model '+(i+1)},listed:true,usedAt:null}))});
   `;
   const stubbed = [
     '@/hooks/use-heartbeat', '@/hooks/use-user-state', '@/hooks/use-harness-models', '@/hooks/use-default-selection',
     '@/components/settings/settings-destination', '@/components/home/home-context', '@/components/settings/settings-store',
-    '@/components/triggers/awake-note', '@/components/settings/make-default-row', '@/components/settings/harness-connection-ui',
-    '@/components/settings/visible-model-options', 'next/link', 'next/navigation',
+    '@/components/triggers/awake-note', '@/hooks/use-make-default', '@/hooks/use-recent-models', '@/hooks/use-picker-rows', '@/components/settings/harness-connection-ui',
+    'next/link', 'next/navigation',
   ];
   const stubFilter = new RegExp(`^(?:fixture-data|${stubbed.join('|')})$`);
   const bundle = await build({
@@ -142,13 +142,14 @@ async function openModelMenu(page: Page) {
   // The dialog's zoom animation has to finish before its box stops moving.
   await page.waitForTimeout(250);
   await page.getByRole('button', { name: /^Model and settings/ }).click();
-  const menu = page.locator('[data-slot="popover-content"]');
-  await menu.getByTestId('model-list').waitFor();
-  await page.waitForTimeout(100);
+  const menu = page.locator('[data-slot="popover-content"], .ri-launch-picker');
+  await menu.locator('[cmdk-list]').waitFor();
+  await menu.evaluate(element => Promise.all(element.getAnimations().map(animation => animation.finished.catch(() => {}))));
   return page.evaluate(() => {
-    const el = document.querySelector('[data-slot="popover-content"]') as HTMLElement;
+    const el = document.querySelector('[data-slot="popover-content"], .ri-launch-picker') as HTMLElement;
     const box = el.getBoundingClientRect();
     const button = document.querySelector('button[aria-label^="Model and settings"]')!.getBoundingClientRect();
+    const panel = document.querySelector('[role="dialog"]')!.getBoundingClientRect();
     let hits = 0;
     const samples = 10;
     for (let x = 0; x < samples; x += 1) {
@@ -159,7 +160,9 @@ async function openModelMenu(page: Page) {
     }
     return {
       reachable: hits / (samples * samples),
+      drawer: el.classList.contains('ri-launch-picker'),
       insideViewport: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+      withinPanelSides: box.left >= panel.left && box.right <= panel.right,
       height: box.height,
       gap: Math.min(Math.abs(box.top - button.bottom), Math.abs(button.top - box.bottom)),
     };
@@ -179,7 +182,10 @@ describe('the model menu shows whole', () => {
       const menu = await openModelMenu(page);
       expect(menu.reachable).toBe(1);
       expect(menu.insideViewport).toBe(true);
-      expect(menu.gap).toBeLessThan(12);
+      if (menu.drawer) expect(menu.height).toBeGreaterThan(viewport.height * 0.9);
+      else expect(menu.gap).toBeLessThan(12);
+      // The side panel is narrower than the menu, so only the window can hold it.
+      if (!query && !menu.drawer) expect(menu.withinPanelSides).toBe(true);
       expect(menu.height).toBeGreaterThan(100);
     } finally { await page.close(); }
   });
@@ -381,7 +387,7 @@ describe('runs on', () => {
     try {
       await openModelMenu(page);
       // Nothing saved: the effort it will run on, like any provider.
-      await page.getByRole('button', { name: 'Effort: Medium' }).click();
+      expect(await page.getByRole('menuitemradio', { name: /^Medium/ }).getAttribute('aria-checked')).toBe('true');
       // Every level the model offers, the ones below Low included.
       await page.getByRole('menuitemradio', { name: /^None/ }).waitFor();
       await page.getByRole('menuitemradio', { name: /^High/ }).click();
@@ -389,7 +395,7 @@ describe('runs on', () => {
       const chip = page.getByRole('button', { name: 'Model and settings: Claude Sonnet 5.5, High effort', exact: true });
       await chip.waitFor();
       await chip.click();
-      await page.getByRole('button', { name: 'Effort: High' }).waitFor();
+      expect(await page.getByRole('menuitemradio', { name: /^High/ }).getAttribute('aria-checked')).toBe('true');
       expect(await page.getByRole('button', { name: /^Variant:/ }).count()).toBe(0);
     } finally { await page.close(); }
   });

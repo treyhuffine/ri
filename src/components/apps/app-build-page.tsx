@@ -8,8 +8,8 @@ import { HarnessChatSession } from '@/components/chat/harness-chat';
 import { Button } from '@/components/system/button';
 import { useConfirm } from '@/components/system/confirm-dialog';
 import { APP_NAME } from '@/constants/app';
+import { replacementChat, useStartWithDraft, type ReplacementChat } from '@/hooks/use-replacement-chat';
 import { trpc, trpcClient } from '@/lib/trpc/client';
-import type { RouterInputs } from '@/lib/trpc/router';
 import { removeAppDescription, removedNotice } from '@/lib/apps/remove-copy';
 import { TurnOffAccessChoice } from './turn-off-access-choice';
 import { versionLabel } from '@/lib/apps/version-label';
@@ -54,9 +54,10 @@ export function AppBuildPage({ sourceId, navigate }: { sourceId: string; navigat
   // A catalog app's page is its progress until the person changes it or asks the builder.
   const showChat = !fromCatalog || changing || chatAsked;
   const chat = useQuery({ queryKey: ['app-builder-chat', sourceId], queryFn: () => ensureAppBuilderChat(sourceId), staleTime: 30_000, enabled: !!source.data && showChat });
+  const withDraft = useStartWithDraft();
   const newChat = useMutation({
-    mutationFn: (choice: Omit<RouterInputs['documentChat']['create']['body'], 'entityType' | 'entityId'>) =>
-      trpcClient.documentChat.create.mutate({ body: { entityType: 'app-builder', entityId: sourceId, ...choice } }),
+    mutationFn: ({ draft, ...choice }: ReplacementChat) =>
+      withDraft(trpcClient.documentChat.create.mutate({ body: { entityType: 'app-builder', entityId: sourceId, ...choice } }), draft),
     onSuccess: ({ session }) => queryClient.setQueryData(['app-builder-chat', sourceId], session),
     onError: (error) => toast.error('Could not start a new chat', { description: error.message }),
   });
@@ -295,13 +296,7 @@ export function AppBuildPage({ sourceId, navigate }: { sourceId: string; navigat
           {chat.data ? <HarnessChatSession
             sessionId={chat.data.id}
             autoFocusComposer={false}
-            onSwitchProvider={(next) => newChat.mutate({
-              providerId: next.harness,
-              model: next.model,
-              variant: next.variant,
-              effort: next.effort,
-              serviceTier: next.serviceTier,
-            })}
+            onSwitchProvider={(next, draft) => newChat.mutate(replacementChat(next, draft))}
             switchingProvider={newChat.isPending}
           />
             : <p role="status" className="p-6 text-xs text-muted-foreground">{chat.error?.message ?? 'Opening the builder chat…'}</p>}

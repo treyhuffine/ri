@@ -101,12 +101,46 @@ async function main() {
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       return frame;
     }
+    /** A handoff's replies start in the message box, its review and go step reach the fixture, and a decision's option sends. */
+    async function exerciseHandoffs() {
+      let frame = await select('handoffs');
+      let card = frame.locator('[data-handoff="card"]').last();
+      await card.getByRole('button', { name: 'Change this', exact: true }).first().click();
+      await frame.getByText('About "The next copy counts from the due date', { exact: false }).waitFor();
+      const checks = card.getByRole('button', { name: /^(Agent checks \(2\)|2 checks)$/ });
+      await checks.click();
+      await card.getByText('What the agent checked', { exact: true }).waitFor();
+      await checks.click();
+      await card.getByRole('button', { name: 'Have another agent review the code', exact: true }).click();
+      await waitForText(frame, 'Example review requested. No agent was started');
+      await card.getByText('Another agent is reviewing it', { exact: true }).waitFor();
+      await card.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await waitForText(frame, 'Example review cancelled');
+      await card.getByRole('button', { name: 'Merge PR #81', exact: true }).click();
+      await waitForText(frame, 'Example message received');
+      // The review button and the go step stay apart at phone width.
+      const width = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 1050 });
+      frame = await select('handoffs');
+      card = frame.locator('[data-handoff="card"]').last();
+      const review = await card.getByRole('button', { name: 'Have another agent review the code', exact: true }).boundingBox();
+      const go = await card.getByRole('button', { name: 'Merge PR #81', exact: true }).boundingBox();
+      assert(review && go, 'Handoff review and go step are visible');
+      assert(review.y + review.height <= go.y, 'Review stacks above the next step on a phone');
+      if (width) await page.setViewportSize(width);
+      frame = await select('handoffs', 'decision');
+      card = frame.locator('[data-handoff="card"]').last();
+      await card.getByRole('heading', { name: 'Your decision' }).waitFor();
+      await card.locator('footer').getByRole('button', { name: 'Have another agent review the code' }).waitFor();
+      await card.getByRole('button', { name: /^Merge now/ }).click();
+      await waitForText(frame, 'Example message received');
+    }
     async function exerciseSharedChat() {
       let frame = await select('shared-chat');
       await frame.getByRole('textbox', { name: 'Example shared message', exact: true }).fill('A message in the shared example');
       await frame.getByRole('button', { name: 'Model and settings: Balanced example', exact: true }).click();
       await settleAnimations(frame);
-      await frame.getByRole('option', { name: 'Fast example', exact: true }).click();
+      await frame.getByRole('option', { name: /^Fast example/ }).click();
       try { await frame.getByRole('button', { name: 'Model and settings: Fast example', exact: true }).waitFor(); }
       catch (error) {
         console.error('Shared model state:', await frame.locator('body').innerText());
@@ -289,9 +323,7 @@ async function main() {
       const viewport = await frame.evaluate(() => ({width:innerWidth,height:innerHeight}));
       assert(modelBox.x >= 0 && modelBox.y >= 0 && modelBox.x+modelBox.width <= viewport.width+1 && modelBox.y+modelBox.height <= viewport.height+1, `Model picker fits the viewport: ${JSON.stringify({modelBox,viewport})}`);
       await assertDialogLayout();
-      await frame.getByRole('option', { name: 'Example codex model', exact: true }).click();
-      await dialog.getByRole('button', { name: /^Model and settings: Example codex model/ }).click();
-      await frame.getByRole('button', { name: 'Effort: Medium', exact: true }).click();
+      await frame.getByRole('option', { name: /^Example codex model/ }).click();
       await frame.getByRole('menuitemradio', { name: /^High/ }).click();
       await dialog.getByRole('button', { name: /^Model and settings: Example codex model, High effort/ }).waitFor();
       await frame.waitForFunction(() => !document.querySelector('[data-slot="popover-content"]'));
@@ -452,6 +484,7 @@ async function main() {
       if (focusedExample === 'text-files') await exerciseTextFiles();
       if (focusedExample === 'file-previews') await exerciseRichFiles();
       if (focusedExample === 'artifact-list') await exerciseArtifactList();
+      if (focusedExample === 'handoffs') await exerciseHandoffs();
       const focusedStates: readonly { id: string }[] = CHAT_UI_EXAMPLES.find(example => example.id === focusedExample)!.states;
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 1050 });
@@ -569,15 +602,7 @@ async function main() {
     await settleAnimations(frame);
     await documentFrame.getByRole('button', { name: 'Record an example decision' }).click();
     await documentFrame.getByText('1 decisions recorded', { exact: true }).waitFor();
-    frame = await select('handoffs');
-    await frame.getByRole('button', { name: 'Accept', exact: true }).click();
-    await waitForText(frame, 'Example handoff accepted');
-    await frame.getByRole('button', { name: 'Request changes', exact: true }).click();
-    await frame.locator('[contenteditable="true"]').fill('Please include the release date');
-    await frame.getByRole('button', { name: 'Send feedback', exact: true }).click();
-    await waitForText(frame, 'Example feedback saved');
-    await frame.getByRole('button', { name: 'Update handoff', exact: true }).click();
-    await waitForText(frame, 'Example handoff update requested. No agent was started');
+    await exerciseHandoffs();
     frame = await select('connected-app');
     await frame.getByText('Opening app…', { exact: true }).waitFor({ state: 'hidden' });
     await frame.getByText('Loading interface…', { exact: true }).waitFor({ state: 'hidden' });

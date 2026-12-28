@@ -1,4 +1,5 @@
 'use client';
+import { MessagePullLinks } from './message-pull-links';
 import { IconButton } from '@/components/system/icon-button';
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -119,7 +120,7 @@ export function SourceChip({ sourceRef, onRemove, tone = 'surface' }: { sourceRe
           aria-label={`${label}, ${SOURCE_STATUS_LABELS[status]}`}
           variant="ghost"
           size="xs"
-          className="inline-flex min-w-0 items-center gap-1"
+          className="inline-flex min-w-0 shrink items-center gap-1"
         >
           <SourceMark mark={source?.mark} name={source?.service ?? chipLabel} size={13} />
           <span className="max-w-[230px] truncate">{chipLabel}</span>
@@ -191,6 +192,6 @@ export function SourceChip({ sourceRef, onRemove, tone = 'surface' }: { sourceRe
 export function SourceText({ text, chatId, resolve = true, tone }: { text: string; chatId?: string; resolve?: boolean; tone?: SourceChipTone }) {
   const segments = useMemo(() => parseSourceMarkers(text), [text]);
   const refs = segments.flatMap(s => s.type === 'source' && s.valid ? [s.encoded] : []);
-  const content = segments.map((s, i) => s.type === 'text' ? <span key={i}>{s.text}</span> : <SourceChip key={i} sourceRef={s.encoded} tone={tone} />);
+  const content = segments.map((s, i) => s.type === 'text' ? <span key={i}>{tone === 'bubble' ? <MessagePullLinks text={s.text} /> : s.text}</span> : <SourceChip key={i} sourceRef={s.encoded} tone={tone} />);
   return resolve ? <SourceMetadataProvider chatId={chatId} refs={refs}>{content}</SourceMetadataProvider> : <>{content}</>;
 }

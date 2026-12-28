@@ -1,0 +1,1 @@
+CREATE INDEX `idx_chat_events_plan` ON `chat_events` (`session_id`) WHERE ("chat_events"."source" = 'system' AND "chat_events"."content" = 'plan');

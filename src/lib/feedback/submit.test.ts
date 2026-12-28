@@ -14,7 +14,7 @@ describe('GitHub feedback drafts', () => {
     const fetcher = vi.spyOn(globalThis, 'fetch');
     const draft = prepareGitHubIssue(value());
     const url = new URL(draft.githubIssueUrl);
-    expect(url.origin + url.pathname).toBe('https://github.com/dynamismlabs/ri/issues/new');
+    expect(url.origin + url.pathname).toBe('https://github.com/treyhuffine/ri/issues/new');
     expect(url.searchParams.get('title')).toBe('[Bug] The task did not open');
     expect(url.searchParams.get('labels')).toBe('bug');
     expect(url.searchParams.get('body')).toBe(draft.body);

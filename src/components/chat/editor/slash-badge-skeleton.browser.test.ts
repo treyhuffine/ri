@@ -78,6 +78,7 @@ beforeAll(async () => {
                 slashCommands={commands}
                 slashCommandsLoading={commandsLoading}
                 mentionFiles={[{ kind: 'file', path: 'src/index.ts', name: 'index.ts' }]}
+                mentionScratchpad
                 searchMentionEntities={() => new Promise((resolve) => { resolveEntities = resolve; })}
               />
             </div>

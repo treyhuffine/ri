@@ -66,6 +66,23 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it('reads a sibling optimistically without touching the primary or any other tab', async () => {
+  const other = unread('other');
+  const primary = read('primary');
+  const tabs = ['execution', 'launch', 'chats'];
+  client.setQueryData(tabs, { sessions: [primary, unread('target'), other] });
+  client.setQueryData(RAIL, { sessions: [{ ...primary, executionId: 'launch', otherTabs: [unread('target'), other] }] });
+  await open(read('target'));
+  expect(latest()).toBe(VIEWED);
+  await render(createElement(ReadsOnArrival, { chatId: 'target' }));
+  const row = client.getQueryData<{ sessions: (Chat & { otherTabs: Chat[] })[] }>(RAIL)!.sessions[0]!;
+  expect(row).toMatchObject(primary);
+  expect(row.otherTabs[0]!.lastViewedAt).not.toBe(VIEWED);
+  expect(row.otherTabs[1]).toEqual(other);
+  expect(client.getQueryData(tabs)).toEqual({ sessions: [primary, ...row.otherTabs] });
+  expect(markRead).toHaveBeenCalledWith('target');
+});
+
 it('starts at the last read when the chat is unread on arrival', async () => {
   client.setQueryData(RAIL, { sessions: [unread('chat-a')] });
   await open(unread('chat-a'));

@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_INACTIVE_AFTER_DAYS,
   formatInactiveAfter,
+  isChatInactive,
   isSessionInactive,
   isValidInactiveAfterDays,
   partitionInactive,
+  partitionListedChats,
   resolveInactiveAfterDays,
 } from './inactive';
 
@@ -52,6 +54,36 @@ describe('isSessionInactive', () => {
     const old = session({ lastActivityAt: daysAgo(60) });
     expect(isSessionInactive(old, 7, NOW, true)).toBe(false);
     expect(isSessionInactive(old, null, NOW)).toBe(false);
+  });
+});
+
+describe('isChatInactive', () => {
+  const tab = (id: string, days: number) => ({ id, ...session({ lastActivityAt: daysAgo(days) }) });
+  const inactive = (chat: Parameters<typeof isChatInactive>[0], running: string[] = []) =>
+    isChatInactive(chat, 7, NOW, (id) => running.includes(id));
+
+  it('keeps a chat while any of its tabs is running or recent', () => {
+    // The row is the newest tab, idle for eight days. Another tab still works.
+    const chat = { ...tab('row', 8), otherTabs: [tab('build', 20)] };
+    expect(inactive(chat)).toBe(true);
+    expect(inactive(chat, ['build'])).toBe(false);
+    expect(inactive(chat, ['row'])).toBe(false);
+    expect(inactive({ ...tab('row', 8), otherTabs: [tab('review', 1)] })).toBe(false);
+    expect(inactive(tab('alone', 8))).toBe(true);
+  });
+
+  it('judges a chat in a list of unread tabs by all its open tabs, not the listed ones', () => {
+    const listed = (id: string, executionId: string | null) => ({ ...tab(id, 12), executionId });
+    const rows = [
+      { ...listed('launch', 'launch'), otherTabs: [tab('build', 20)] },
+      { ...listed('old', 'old') },
+    ];
+    // `launch` is listed for an old reply in one tab while `build` works. A
+    // scheduled run has no chat to look up and goes by itself.
+    const chats = [listed('reply', 'launch'), listed('old', 'old'), listed('run', null), listed('gone', 'not-in-rail')];
+    const split = partitionListedChats(chats, rows, (chat) => inactive(chat, ['build']));
+    expect(split.active.map((c) => c.id)).toEqual(['reply']);
+    expect(split.inactive.map((c) => c.id)).toEqual(['old', 'run', 'gone']);
   });
 });
 

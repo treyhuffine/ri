@@ -22,12 +22,12 @@
  * file markers, so the agent / user can see something went sideways
  * rather than the reference silently disappearing.
  */
-import { getTask, getNote, getChatSession, getWorkspace, getTaskProjection, getNoteProjection, getTeamConnection } from '@/lib/db/queries';
+import { getTask, getNote, getWorkspace, getTaskProjection, getNoteProjection, getTeamConnection } from '@/lib/db/queries';
+import { ENTITY_BODY_CHAR_CAP } from './limits';
 
 const MARKER_RE = /\[\[(?:(task|note|area):([A-Za-z0-9_-]+)\/([A-Za-z0-9_.-]+)|(task|note|agent|scratchpad)(?::([A-Za-z0-9_.-]+))?)\]\]/g;
 
 /** Truncate the body inlined into a turn so a 50k-char note doesn't blow context. */
-const ENTITY_BODY_CHAR_CAP = 20_000;
 
 function trim(s: string | null | undefined, cap = ENTITY_BODY_CHAR_CAP): string {
   if (!s) return '';
@@ -82,28 +82,43 @@ function renderRemoteMarker(kind: string, homeId: string, id: string): string | 
   return `<${kind} id="${id}" target_home_id="${homeId}" team="${escapeXmlAttr(connection.name)}" read_with="get_${kind}" />`;
 }
 
-function renderScratchpadMarker(sessionId: string): string | null {
-  const s = getChatSession(sessionId);
-  if (!s) return null;
-  const body = trim(s.scratchPad);
-  return body
+/**
+ * `[[scratchpad]]` as the agent sees it: the pad as the person shared it with
+ * this message (`sharedScratchpadFor`), never the live pad. A message that
+ * shared none (one an agent wrote, or one from before shares were kept) says
+ * so, so an agent can't pull the person's working memory by writing the
+ * marker itself (docs/scratchpad.md, "A workstream's pad").
+ */
+function renderScratchpadMarker(shared: string | undefined): string {
+  if (shared === undefined) return `<scratchpad status="not shared" />`;
+  const body = trim(shared);
+  return body.trim()
     ? `<scratchpad>\n${body}\n</scratchpad>`
     : `<scratchpad status="empty" />`;
 }
 
 /**
- * Resolve every task/note/agent/scratchpad marker in `content` into its
- * inlined body form. `sessionId` is required because `[[scratchpad]]`
- * resolves against the owning session's pad. File markers are handled
- * by the sibling module — this one passes them through untouched.
+ * Resolve only `[[scratchpad]]`, for a team chat's turn: a team resolves task
+ * and note links its own way (`src/lib/spaces/team-links.ts`), but the pad is
+ * the team chat's shared one, so the agent sees what the member shared.
  */
-export function expandEntityMarkers(content: string, sessionId: string): string {
+export function expandScratchpadMarkers(content: string, shared: string | undefined): string {
+  if (!content.includes('[[scratchpad]]')) return content;
+  return content.replaceAll('[[scratchpad]]', () => renderScratchpadMarker(shared));
+}
+
+/**
+ * Resolve every task/note/agent/scratchpad marker in `content` into its
+ * inlined body form. `[[scratchpad]]` takes `sharedScratchpad`, the pad as
+ * the person shared it with this message, and says "not shared" without one.
+ * File markers are handled by the sibling module — this one passes them
+ * through untouched.
+ */
+export function expandEntityMarkers(content: string, sharedScratchpad?: string): string {
   if (!content) return content;
   return content.replace(MARKER_RE, (raw, remoteKind?: string, homeId?: string, remoteId?: string, kind?: string, id?: string) => {
     if (remoteKind && homeId && remoteId) return renderRemoteMarker(remoteKind, homeId, remoteId) ?? raw;
-    if (kind === 'scratchpad') {
-      return renderScratchpadMarker(sessionId) ?? raw;
-    }
+    if (kind === 'scratchpad') return renderScratchpadMarker(sharedScratchpad);
     if (!id) return raw;
     if (kind === 'task') return renderTaskMarker(id) ?? raw;
     if (kind === 'note') return renderNoteMarker(id) ?? raw;

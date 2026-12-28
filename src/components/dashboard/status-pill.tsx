@@ -11,6 +11,8 @@ import type { ButtonTone } from '@/components/system/button';
 interface StatusPillProps {
   label: string;
   count: number;
+  /** An empty current list can still reveal older entries in its popover. */
+  hasContent?: boolean;
   tone?: Exclude<ButtonTone, `mode-${string}`>;
   icon: ReactNode;
   accentClass: string;
@@ -20,14 +22,14 @@ interface StatusPillProps {
   children: (close: () => void) => ReactNode;
 }
 
-/** The header's existing status pattern: a stable, dim zero or a live popover. */
+/** The header's status pattern: with nothing in it, the pill keeps its place
+ *  as a dim icon (no 0, to save room), otherwise a live count and popover. */
 export function StatusPill(props: StatusPillProps) {
-  if (props.count === 0) {
+  if (props.count === 0 && !props.hasContent) {
     return (
       <ChipButton asChild disabled>
         <span aria-label={`${props.label}: 0`}>
           {props.icon}
-          <span className="font-mono tabular-nums">0</span>
         </span>
       </ChipButton>
     );

@@ -24,11 +24,13 @@ export function GithubRefChip({
   icon,
   tooltip,
   noun,
+  repo,
 }: Pick<NodeViewProps, 'node' | 'editor' | 'getPos' | 'selected'> & {
   icon: ReactNode
   tooltip: string
   /** `PR` or `issue`, for the remove button's label. */
   noun: string
+  repo?: string
 }) {
   const number = node.attrs.number as number
 
@@ -60,12 +62,12 @@ export function GithubRefChip({
         )}
       >
         {icon}
-        <span className="font-mono text-[11px]">#{number}</span>
+        <span className="max-w-56 truncate font-mono text-[11px]">{repo}#{number}</span>
         <IconButton
           type="button"
           onMouseDown={handleRemove}
           tabIndex={-1}
-          label={`Remove ${noun} #${number}`}
+          label={`Remove ${noun} ${repo ?? ''}#${number}`}
           variant="ghost"
           size="xs"
           focus="inside"

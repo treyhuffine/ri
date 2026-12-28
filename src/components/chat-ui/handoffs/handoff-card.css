@@ -1,25 +1,36 @@
-/* The handoff card's controls read as buttons before you touch them: a fill
-   and an edge, never a hover-only ghost. Unlayered, so it wins over the layered
-   .ri-button drawing (spans inside buttons inherit, see button.css). */
-html:root [data-handoff="action"] { background-color: color-mix(in oklab, var(--t1) 8%, var(--card)); color: var(--t1); box-shadow: inset 0 0 0 1px var(--line-2); }
-html:root [data-handoff="action"]:where(:hover, [aria-expanded='true']):not(:disabled, [aria-disabled='true']) { background-color: color-mix(in oklab, var(--t1) 14%, var(--card)); color: var(--t1); }
-html:root [data-handoff="action"] [data-handoff="external"] { color: var(--t3); }
-html:root [data-handoff="checks"] { font-weight: 500; color: var(--t3); }
-html:root [data-handoff="checks"][data-state="passing"] { color: var(--success); }
-html:root [data-handoff="checks"][data-state="failing"] { color: var(--danger); }
+/* In Results the surrounding page already provides the inset. */
+[data-handoff="card"] { --handoff-inset: 16px; }
+[data-handoff="card"].ri-surface--plain { --handoff-inset: 0px; }
+[data-handoff="section"] { padding-inline: var(--handoff-inset); }
+[data-handoff="decision-heading"] { margin-inline: calc(-1 * var(--handoff-inset)); padding-inline: var(--handoff-inset); }
+[data-handoff="actions"] { padding: 11px var(--handoff-inset); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
 
-/* Calls and your own checks: bordered panels, one row per item. */
-html:root [data-handoff="panel"] { padding: 12px; border: 1px solid var(--line-2); border-radius: 12px; }
-html:root [data-handoff="rows"] > li + li { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
-html:root [data-handoff="step-number"] { display: inline-flex; width: 20px; height: 20px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 999px; background-color: var(--t1); color: var(--pane); font-size: 11px; font-weight: 600; }
+/* Handoff text can be longer than the chat. The button grows with its label. */
+[data-handoff="links"] .ri-button, [data-handoff="actions"] .ri-button {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--control-size);
+  padding-block: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+[data-handoff="links"] > button:not(:first-child) { margin-left: auto; }
+[data-handoff="external"] { color: var(--t3); }
+[data-handoff="checks"] { font-weight: 500; color: var(--t3); }
+[data-handoff="checks"][data-state="passing"] { color: var(--success); }
+[data-handoff="checks"][data-state="failing"] { color: var(--danger); }
+[data-handoff="step-number"] { display: inline-flex; width: 18px; height: 18px; flex-shrink: 0; align-items: center; justify-content: center; border-radius: 999px; background-color: var(--track); color: var(--t2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
 
-/* What the agent did, behind Show details. */
-html:root [data-handoff="detail-block"] { padding: 12px; border-radius: 12px; background-color: var(--raised); }
+[data-handoff="option"] { width: 100%; }
+[data-handoff="option"] .ri-choice-title { color: var(--t1); }
+[data-handoff="option-arrow"] { color: var(--t3); transition: color 120ms, transform 120ms; }
+[data-handoff="option"]:hover:not(:disabled) [data-handoff="option-arrow"] { color: var(--t1); transform: translateX(2px); }
 
-/* The bottom of the card: what you can tell the agent to do next. */
-html:root [data-handoff="card"]:not([class*="ri-inset--none"]) > [data-handoff="band"] { margin: 16px calc(-1 * var(--content-inset)) calc(-1 * var(--content-inset)); padding: 12px var(--content-inset); border-top: 1px solid var(--line); }
-html:root [data-handoff="decision-label"] { color: var(--attention); }
-html:root [data-handoff="option"] { width: 100%; box-shadow: inset 0 0 0 1px var(--line-2); background-color: color-mix(in oklab, var(--t1) 6%, var(--card)); }
-html:root [data-handoff="option"]:hover:not(:disabled) { box-shadow: inset 0 0 0 1px var(--t4); background-color: color-mix(in oklab, var(--t1) 12%, var(--card)); }
-html:root [data-handoff="option"] .ri-choice-title { color: var(--t1); font-size: 13.5px; font-weight: 600; }
-html:root [data-handoff="option"] .ri-choice-description { color: var(--t3); }
+/* A narrow chat beside the work needs the same layout as a phone. */
+@container (width < 470px) {
+  [data-handoff="links"] { gap: 6px; }
+  [data-handoff="links"] > button:not(:first-child) { margin-left: 0; }
+  [data-handoff="links"] > .ri-button { min-height: 32px; padding-inline: 8px; gap: 4px; font-size: 12px; }
+  [data-handoff="actions"] .ri-button { width: 100%; min-height: 40px; }
+}

@@ -19,15 +19,18 @@
  *     Opening it is a jump, so closing it goes back where you were.
  */
 
-export const PANEL_VIEWS = ['run', 'preview', 'artifacts', 'changes', 'files', 'notes', 'scratch', 'started', 'file'] as const;
+export const PANEL_VIEWS = ['run', 'preview', 'artifacts', 'changes', 'files', 'browser', 'review', 'results', 'notes', 'scratch', 'started', 'file'] as const;
 export type PanelView = (typeof PANEL_VIEWS)[number];
 /** The panel's own tools: every view but the file opened from the chat. */
 export type ToolView = Exclude<PanelView, 'file'>;
 
 /** Views shown as tabs. The rest live in the panel's More menu. */
 export const PRIMARY_VIEWS: readonly PanelView[] = ['run', 'preview', 'artifacts', 'changes', 'files'];
-/** `started` shows only once the chat has started one (docs/started-chats.md). */
-export const MORE_VIEWS: readonly PanelView[] = ['notes', 'scratch', 'started'];
+/**
+ * `results` shows only where there can be some (docs/handoffs.md), and
+ * `started` once the chat has started one (docs/started-chats.md).
+ */
+export const MORE_VIEWS: readonly PanelView[] = ['browser', 'review', 'results', 'notes', 'scratch', 'started'];
 
 export const PANEL_VIEW_LABELS: Record<PanelView, string> = {
   run: 'Run',
@@ -35,6 +38,9 @@ export const PANEL_VIEW_LABELS: Record<PanelView, string> = {
   artifacts: 'Artifacts',
   changes: 'Changes',
   files: 'Files',
+  browser: 'Browser',
+  review: 'Code review',
+  results: 'Results',
   notes: 'Notes & tasks',
   scratch: 'Scratchpad',
   started: 'Started chats',

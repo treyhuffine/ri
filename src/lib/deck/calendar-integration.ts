@@ -34,9 +34,9 @@ async function fetchCalendarDay(date: string): Promise<CalendarDayRead> {
     // The known busy blocks always stand. An outage or a cut-short read leaves the rest of the
     // day unconfirmed, rather than reported as free.
     const detail = range.providers.filter((p) => !p.ok || p.partial).map((p) => p.detail).filter(Boolean).join(' ');
-    if (range.status === 'error') return { blocks, availability: 'unknown', ...(detail ? { detail } : {}) };
-    if (range.status === 'degraded' || (day && !day.complete)) return { blocks, availability: 'partial', ...(detail ? { detail } : {}) };
-    return { blocks, availability: 'known' };
+    if (day?.complete) return { blocks, availability: 'known' };
+    const readSomeBusyTime = range.coverage.calendars.some((read) => read.countsAsBusy && read.status !== 'error');
+    return { blocks, availability: readSomeBusyTime ? 'partial' : 'unknown', ...(detail ? { detail } : {}) };
   } catch (err) {
     console.warn('[calendar] day-shape read failed — availability unknown', err);
     return { blocks: [], availability: 'unknown', detail: err instanceof Error ? err.message : String(err) };

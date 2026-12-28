@@ -1,5 +1,6 @@
 'use client';
 
+import { useHomeStorageScope } from '@/components/home/home-context';
 import { Fragment } from 'react';
 import { flushSync } from 'react-dom';
 import { MessageSquare } from 'lucide-react';
@@ -55,7 +56,7 @@ export function AgentToolsBox({
   const { data } = useAgentPreviews(workspace.id);
   const running = (data?.previews ?? []).filter((p) => p.serverStatus === 'running').length;
   const started = useStartedSummary({ workspaceId: workspace.id });
-  const tabs = agentToolTabs(started.count > 0, 'overview');
+  const tabs = agentToolTabs(started.count > 0, 'overview', !useHomeStorageScope());
 
   const status: Partial<Record<AgentTab, { text: string; tone: string; dot: string } | null>> = {
     overview: needsYou.length > 0
@@ -151,7 +152,7 @@ function BesideChatRow({ chatId, onShow }: { chatId: string; onShow: () => void 
       icon={<MessageSquare size={15} />}
       label={title}
       right={dot && <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', dot)} />}
-      title="The chat open beside the main chat"
+      title="The chat open beside the agent"
       onClick={onShow}
     />
   );

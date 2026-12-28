@@ -23,7 +23,8 @@ const event = normalizeGoogleEvent({
 }, 'hud-smoke-calendar')!;
 const calendar: CalendarRangeResult = {
   status: 'ok', asOf: NOW.toISOString(), workday: { start: '09:00', end: '17:00' }, providers: [],
-  days: [{ date: DATE, allDay: [], events: [event], gaps: [], freeMinutes: 420, largestGapMinutes: 300, busyMinutes: 60, complete: true }],
+  coverage: { start: DATE, end: '2026-10-13', inventoryComplete: true, calendars: [{ providerId: 'google', connectionId: 'hud-smoke-calendar', calendarId: 'primary', calendar: null, countsAsBusy: true, status: 'complete', events: [event] }] },
+  days: [{ date: DATE, allDay: [], events: [event], gaps: [], freeMinutes: 420, largestGapMinutes: 300, busyMinutes: 60, complete: true, eventsComplete: true }],
 };
 const stats: WorkStats = {
   handsOnMinutes: 60, agentMinutes: 180, whileAwayMinutes: 120, activeMinutes: 180,
@@ -54,7 +55,11 @@ async function checkLayout(page: Page, label: string) {
       previousRight = box.right;
     }
     const timing = header.querySelector<HTMLElement>('.hud-calendar-timing');
-    if (timing && timing.scrollWidth > timing.clientWidth + 1) failures.push('Event time is clipped');
+    const calendar = timing?.closest('button');
+    if (timing && calendar && (timing.scrollWidth > timing.clientWidth + 1
+      || timing.getBoundingClientRect().right > calendar.getBoundingClientRect().right + 1)) {
+      failures.push('Event time is clipped');
+    }
     return failures;
   });
   assert.deepEqual(problems, [], label);
@@ -98,15 +103,19 @@ async function main() {
       });
       await page.goto(`${base}/apps#token=${encodeURIComponent(config.localToken)}`);
       await page.locator('.hud-calendar-timing').waitFor({ timeout: 120_000 });
+      // Work and budget data arrive independently of the calendar.
+      await page.getByRole('button', { name: /^Today so far/ }).waitFor();
+      await page.getByRole('button', { name: /^Budget exceeded/ }).waitFor();
+      await page.evaluate(() => document.fonts.ready);
       if (desktop) await page.waitForFunction(() => document.documentElement.dataset.riDesktop === 'darwin');
       assert.equal(await page.locator('[data-desktop-titlebar] button[aria-label="Back"]').count(), desktop ? 1 : 0);
       assert.equal(await page.locator('[data-desktop-titlebar]').evaluate(header => getComputedStyle(header).paddingLeft), desktop ? '88px' : '16px');
       assert.equal(await page.locator('.hud-calendar-timing').innerText(), 'in 14m');
-      assert.equal(await page.locator('[data-desktop-titlebar] button[aria-label^="Today so far"]').count(), 1);
-      for (const width of [1440, 1280, 1200, 1184, 1152, 1024, 960, 928, 900, 896, 832, 800, 768]) {
+      for (const width of [1440, 1280, 1200, 1184, 1152, 1088, 1024, 992, 960, 928, 900, 896, 832, 800, 768]) {
         await page.setViewportSize({ width, height: 900 });
         assert.equal(await page.locator('[data-desktop-titlebar]').getByRole('button', { name: 'Quick capture', exact: true }).count(), 0);
         await checkLayout(page, `${desktop ? 'Mac renderer' : 'browser'} at ${width}px`);
+        if (!desktop && width === 928) await page.locator('[data-desktop-titlebar]').screenshot({ path: path.join(output, 'calendar-countdown-928.png') });
       }
       // Stress layout with larger counts without creating any sessions.
       await page.locator('.top-hud-row > div:first-child span.font-mono').evaluateAll(nodes => {
@@ -117,7 +126,7 @@ async function main() {
       await page.setViewportSize({ width: 800, height: 900 });
       assert.equal(await page.locator('.hud-shortcut').isVisible(), false);
       assert.equal(await page.locator('.hud-view-label').isVisible(), false);
-      await page.locator('.hud-create').click();
+      await page.locator('[data-desktop-titlebar]').getByRole('button', { name: 'Create', exact: true }).click();
       await page.getByRole('button', { name: 'Quick Capture', exact: false }).waitFor();
       await page.keyboard.press('Escape');
       await page.locator('[data-desktop-titlebar] button[aria-label^="Day shape:"]').click();
@@ -134,9 +143,9 @@ async function main() {
       if (!desktop) {
         for (const width of [767, 390, 320]) {
           await page.setViewportSize({ width, height: 850 });
-          await page.getByRole('button', { name: 'Search', exact: true }).first().waitFor();
+          const phoneHeader = page.locator('header').filter({ has: page.getByRole('button', { name: /^Search (chats|tasks)/ }) });
+          await phoneHeader.waitFor();
           assert.equal(await page.locator('[data-desktop-titlebar]').isVisible(), false);
-          const phoneHeader = page.locator('header').filter({ has: page.getByRole('button', { name: 'Search', exact: true }) }).last();
           assert.equal(await phoneHeader.getByRole('button', { name: 'Quick capture', exact: true }).count(), 0);
           assert.equal(await phoneHeader.evaluate(header => header.scrollWidth > header.clientWidth), false);
         }

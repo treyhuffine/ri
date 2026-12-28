@@ -15,20 +15,24 @@ import os from 'node:os';
 import { generateKeyBetween, generateNKeysBetween } from 'fractional-indexing';
 import { assertPersonalCapability, registerHomeKindReader } from '@/lib/home/authority';
 import { getDb, getRawDb, isDatabaseOpen } from '@/lib/db';
-import { agentMessageAdmission, settleCoordinationForDeletedChat } from './coordination-queries';
+import { agentMessageAdmission, agentRequestForRun, settleCoordinationForDeletedChat } from './coordination-queries';
 import { processState } from '@/lib/process-state';
+export { getModelFavorites, setModelFavorite } from './model-favorites';
 import { defaultPersonalArea, recordReferenceAreaChoice, referenceAreaChoice } from './private-area-defaults';
+export { harnessHasDependentWork } from './harness-auth';
 export { bindLegacyTeamChat } from './team-chat-cutover';
 export { projectMemberWorkViews, setMemberChatRead, setMemberSessionPinned, getMemberPreferences, updateMemberPreferences, setMemberCurrentMainChat } from './member-work-views';
 import { clearMemberExecutionPins } from './member-work-views';
+import { memberChatViews } from './schema';
 export { listPersonalAreaDefaults, setPersonalAreaDefault } from './private-area-defaults';
 import { emailDraftFieldsSchema, emailDraftPatchSchema, parseEmailDraft, EmailDraftError, type EmailDraftFields } from '@/lib/email/validation';
 import type { EmailDraft } from '@/db/types';
 import { teamContentChanged } from '@/lib/spaces/generation';
-import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, executionReviews, executionTasks, decks, userState, scratchpad, harnessSettings, harnessModelUsage, harnessOperations, apiKeys, home, devices, deviceGrants, members, teamActivity, teamGrants, teamConnections, sharedOperationReceipts, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks, workspaces, referenceFolders, executions, chatSessions, externalSessionImports, chatEvents, chatRefs, mcpToolResults, triggers, runs, previewTargets, entityVersions, entityLinks, entityProjectionState, notificationChannels, webPushSubscriptions, notificationDeliveries, triagePasses, triageDecisions, streamLinks, skillUsage, hubApps, hubTokens, hubCalls, hubApprovals, appSources, isBackgroundTaskEvent, isAuthRequiredEvent, isConnectionCardEvent, NOTE_KINDS } from '@/lib/db/schema';
+import { tasks, notes, areas, stream, taskCompletions, taskStatusChanges, executionReviews, executionTasks, decks, userState, scratchpad, executionScratchpads, messageScratchpads, harnessSettings, harnessModelUsage, harnessOperations, apiKeys, home, devices, deviceGrants, members, teamActivity, teamGrants, teamConnections, sharedOperationReceipts, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks, workspaces, referenceFolders, executions, chatSessions, externalSessionImports, chatEvents, chatRefs, mcpToolResults, triggers, runs, previewTargets, entityVersions, entityLinks, entityProjectionState, notificationChannels, webPushSubscriptions, notificationDeliveries, triagePasses, triageDecisions, streamLinks, skillUsage, hubApps, hubTokens, hubCalls, hubApprovals, appSources, isBackgroundTaskEvent, isPlanEvent, isAuthRequiredEvent, isConnectionCardEvent, NOTE_KINDS } from '@/lib/db/schema';
 import { decodeBackgroundTaskEvent, isSubagentTaskType, SUBAGENT_TASK_TYPES } from '@/lib/executor/background-task-event';
 import { normalizeNoteRow } from '@/lib/notes/kind';
 import { eq, ne, and, or, desc, asc, sql, gt, lt, inArray, notInArray, isNull, isNotNull, notExists, gte, lte, getTableColumns, type SQL } from 'drizzle-orm';
+import { isCapturePlaceholder } from '@/lib/stream-triage/placeholder';
 import { uuidv7 } from 'uuidv7';
 import slugify from '@sindresorhus/slugify';
 import { scheduleEmbedding, deleteEmbedding } from '@/lib/embeddings/embed';
@@ -38,16 +42,18 @@ import { calendarDaysUntil, toDateOnly } from '@/lib/dates';
 import { todayLocalDate } from '@/lib/deck/date';
 import { syncEntity, syncDeletion, MutationContext, syncBatch } from '@/lib/export/mirror';
 import { placeAtRank } from '@/lib/tasks/priority-rank';
-import type { AgentMainChatState, TaskRecord, TaskListRecord, CreateTaskInput, UpdateTaskInput, TaskFilter, TaskAttentionSignals, DeadlineTask, NoteRecord, CreateNoteInput, UpdateNoteInput, NoteFilter, NoteKind, AreaRecord, CreateAreaInput, UpdateAreaInput, AreaFilter, StreamRecord, CreateStreamInput, UpdateStreamInput, DeckRecord, CreateDeckInput, UpdateDeckInput, UpdateUserStateInput, UserStateRecord, ScratchpadRecord, ApiKeyRecord, CreateApiKeyInput, UpdateApiKeyInput, TeamAiSettingsRecord, TeamChatTurnRecord, HomeRecord, HomeKind, DeviceRecord, CreateDeviceInput, UpdateDeviceInput, DeviceGrantRecord, DeviceGrantKind, DeviceKind, WorkerReportedState, WorkerHarnessReport, MemberRecord, MemberRole, TeamGrantRecord, TeamGrantKind, TeamConnectionRecord, TeamConnectionStatus, SharedTaskSource, SharedNoteSource, SharedSourceState, WorkerCommandRecord, WorkerCommandKind, WorkerCommandState, WorkerCommandActor, ExecutionPlacementRecord, ExecutionTransferRecord, NativeSessionRecord, ReviewCheckoutRecord, WorkspaceSetupRecord, SetupReferenceReport, FolderLinkRecord, Attachment, WorkspaceRecord, CreateWorkspaceInput, UpdateWorkspaceInput, WorkspaceWithCounts, WorkspaceStatus, WorkspaceIntegrationScope, ReferenceFolderRecord, CreateReferenceFolderInput, UpdateReferenceFolderInput, ExecutionRecord, ExecutionReviewRecord, ExecutionReviewContext, ExecutionTaskRecord, CreateExecutionInput, UpdateExecutionInput, ChatSessionWithExecution, ExecutionLocation, PreviewTargetRecord, CreatePreviewTargetInput, UpdatePreviewTargetInput, PreviewUrl, ChatSessionRecord, CreateChatSessionInput, UpdateChatSessionInput, ExternalSessionImportRecord, CreateExternalSessionImportInput, UpdateExternalSessionImportInput, ChatEventRecord, CreateChatEventInput, ChatEventSource, ChatRefRecord, CreateChatRefInput, ChatRefEntityType, TriggerRecord, CreateTriggerInput, UpdateTriggerInput, RunRecord, CreateRunInput, UpdateRunInput, RunStatus, RunTrigger, TriggerWithLastRun, RunArtifactRef, EntityVersionRecord, EntityVersionSnapshot, EntityVersionSource, EntityVersionEntityType, TaskStatus, Energy, Effort, NotificationChannelRecord, CreateNotificationChannelInput, UpdateNotificationChannelInput, WebPushSubscriptionRecord, CreateWebPushSubscriptionInput, NotificationDeliveryRecord, CreateNotificationDeliveryInput, StoredRenderedNotification, SkillUsageRecord, HarnessSettingsRecord, UpsertHarnessSettingsInput, HarnessOperationRecord, StreamStatus, TriagePassRecord, TriagePassTrigger, TriageDecisionRecord, TriageDecisionState, TriageActor, StreamLinkRecord, CreateStreamLinkInput, StreamOutcome, StreamRecordWithOutcomes, TriageDisposition, TriageDraft, StreamAutonomyConfig, StreamAutonomyLevel } from '@/db/types';
+import type { AgentMainChatState, TaskRecord, TaskListRecord, CreateTaskInput, UpdateTaskInput, TaskFilter, TaskAttentionSignals, DeadlineTask, NoteRecord, CreateNoteInput, UpdateNoteInput, NoteFilter, NoteKind, AreaRecord, CreateAreaInput, UpdateAreaInput, AreaFilter, StreamRecord, CreateStreamInput, UpdateStreamInput, DeckRecord, CreateDeckInput, UpdateDeckInput, UpdateUserStateInput, UserStateRecord, ScratchpadRecord, ExecutionScratchpadRecord, ApiKeyRecord, CreateApiKeyInput, UpdateApiKeyInput, TeamAiSettingsRecord, TeamChatTurnRecord, HomeRecord, HomeKind, DeviceRecord, CreateDeviceInput, UpdateDeviceInput, DeviceGrantRecord, DeviceGrantKind, DeviceKind, WorkerReportedState, WorkerHarnessReport, MemberRecord, MemberRole, TeamGrantRecord, TeamGrantKind, TeamConnectionRecord, TeamConnectionStatus, SharedTaskSource, SharedNoteSource, SharedSourceState, WorkerCommandRecord, WorkerCommandKind, WorkerCommandState, WorkerCommandActor, ExecutionPlacementRecord, ExecutionTransferRecord, NativeSessionRecord, ReviewCheckoutRecord, WorkspaceSetupRecord, SetupReferenceReport, FolderLinkRecord, Attachment, WorkspaceRecord, CreateWorkspaceInput, UpdateWorkspaceInput, WorkspaceWithCounts, WorkspaceStatus, WorkspaceIntegrationScope, ReferenceFolderRecord, CreateReferenceFolderInput, UpdateReferenceFolderInput, ExecutionRecord, ExecutionReviewRecord, ExecutionReviewContext, ExecutionTaskRecord, CreateExecutionInput, UpdateExecutionInput, ChatSessionWithExecution, ExecutionLocation, PreviewTargetRecord, CreatePreviewTargetInput, UpdatePreviewTargetInput, PreviewUrl, ChatSessionRecord, CreateChatSessionInput, UpdateChatSessionInput, ExternalSessionImportRecord, CreateExternalSessionImportInput, UpdateExternalSessionImportInput, ChatEventRecord, CreateChatEventInput, ChatEventSource, ChatRefRecord, CreateChatRefInput, ChatRefEntityType, TriggerRecord, CreateTriggerInput, UpdateTriggerInput, RunRecord, CreateRunInput, UpdateRunInput, RunStatus, RunTrigger, TriggerWithLastRun, RunArtifactRef, EntityVersionRecord, EntityVersionSnapshot, EntityVersionSource, EntityVersionEntityType, TaskStatus, Energy, Effort, NotificationChannelRecord, CreateNotificationChannelInput, UpdateNotificationChannelInput, WebPushSubscriptionRecord, CreateWebPushSubscriptionInput, NotificationDeliveryRecord, CreateNotificationDeliveryInput, StoredRenderedNotification, SkillUsageRecord, HarnessSettingsRecord, UpsertHarnessSettingsInput, HarnessOperationRecord, StreamStatus, TriagePassRecord, TriagePassTrigger, TriageDecisionRecord, TriageDecisionState, TriageActor, StreamLinkRecord, CreateStreamLinkInput, StreamOutcome, StreamRecordWithOutcomes, TriageDisposition, TriageDraft, StreamAutonomyConfig, StreamAutonomyLevel } from '@/db/types';
 import { DEFAULT_HARNESS, isKnownHarnessId, type HarnessId } from '@/lib/harness/registry';
 import { workspaceReviewPreferencesSchema } from '@/lib/workspaces/review-preferences';
 import { listEntityMarkers, remoteLinkTarget, splitRemoteId } from '@/lib/entity-refs/parse-markers';
 import { linksFromTexts } from '@/lib/entity-refs/derive-links';
 import { CHAT_PAGE_SIZE, MESSAGE_RECALL_LIMIT, TIMED_HISTORY_LIMIT } from '@/constants/chat';
 import { OUTCOME_SOURCES } from '@/db/types';
-import { mergeScratchpad } from '@/lib/scratchpad/merge';
+import { mergeScratchpad, SCRATCHPAD_MAX_LENGTH, ScratchpadChangedError, ScratchpadTooLongError } from '@/lib/scratchpad/merge';
 import { FILE_TOOL_NAMES, fileTargetPath, isSubagentTool } from '@/lib/executions/tool-display';
 import { isProgressNote, PROGRESS_NOTE_PHASE } from '@/lib/executions/progress-note';
+import { decodePlan, visiblePlan, type PlanSnapshot } from '@/lib/executions/plan';
+import { HARNESS_PLANS } from '@/lib/executions/plan-instructions';
 import { replyNamesTextFile } from '@/lib/sessions/reply-text';
 import { replyNamesFile } from '@/lib/sessions/reply-artifacts';
 import { isArtifactMessage, isRecallMessage } from '@/lib/db/schema';
@@ -55,6 +61,7 @@ import type { ArtifactCursor, ArtifactMessage } from '@/lib/sessions/artifact-me
 import { activityReasonForEventSource, isActivity, shouldThrottledBump, type ActivityReason } from '@/lib/sessions/activity';
 import type { ReferencePage, ReferenceRow, ReferenceSection } from '@/lib/sessions/contracts';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
+import type { ChatGoal } from '@/lib/goals/goal';
 import { generateToken, hashToken, teamAdmissionToken, type GeneratedToken } from '@/lib/auth/tokens';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
 import { assertSupportedPermissionMode, conservativePlanReturn } from '@/lib/executor/permission-map';
@@ -77,6 +84,9 @@ import { queueConversationHumanMessage, failConversationMessage } from './conver
 import { NOTIFICATION_MAX_PENDING, NOTIFICATION_CLEANUP_BATCH, NOTIFICATION_EXPIRED_REASON } from '@/lib/notifications/backlog-policy';
 import { deviceDesktopNotificationChannelId } from '@/lib/notifications/desktop-contract';
 export * from '@/lib/work-results/queries';
+export * from '@/lib/github/review/queries';
+export * from '@/lib/github/watch/queries';
+import { recordCreatedPull } from '@/lib/github/review/queries';
 export * from '@/lib/work-results/completion-queries';
 export * from './work-result-runtime-queries';
 export * from './coordination-queries';
@@ -281,6 +291,7 @@ export function getDeadlineTasks(opts: DeadlineTasksOptions = {}): DeadlineTask[
       parentId: tasks.parentId,
       hardDeadline: tasks.hardDeadline,
       blockedOn: tasks.blockedOn,
+      resurfaceAfter: tasks.resurfaceAfter,
       sourceTeamId: tasks.sourceTeamId, source: tasks.source,
     })
     .from(tasks)
@@ -313,6 +324,7 @@ export function getDeadlineTasks(opts: DeadlineTasksOptions = {}): DeadlineTask[
       dueToday: daysUntil === 0,
       blocked: isBlockerUnresolved(r.blockedOn),
       blockedOn: r.blockedOn ?? null,
+      resurfaceAfter: toDateOnly(r.resurfaceAfter) ?? null,
     });
   }
   return out;
@@ -2853,12 +2865,7 @@ export function createExternalStream(
  * in `updateStream` and docs/streaming-spec-tasks.md §1.2.
  */
 export function streamRawTextIsPlaceholder(rawText: string): boolean {
-  const head = rawText.trimStart();
-  return (
-    head.startsWith('[Voice memo, transcription failed]') ||
-    head.startsWith('[Voice memo, pending transcription]') ||
-    head.startsWith('[Images, extraction pending]')
-  );
+  return isCapturePlaceholder(rawText);
 }
 
 export function updateStream(id: string, input: UpdateStreamInput): StreamRecord | null {
@@ -4483,6 +4490,7 @@ export function saveScratchpad(body: string, base: string): ScratchpadSave {
     const stored = current?.body ?? '';
     const merged = stored !== base;
     const next = merged ? mergeScratchpad(base, body, stored) : body;
+    if (merged && next.length > SCRATCHPAD_MAX_LENGTH) throw new ScratchpadTooLongError();
     if (current && next === stored) return { record: current, merged };
     const now = new Date().toISOString();
     const record = db.insert(scratchpad)
@@ -4571,6 +4579,7 @@ export function upsertHarnessSettings(
         defaultVariant: input.defaultVariant,
         defaultEffort: input.defaultEffort,
         defaultServiceTier: input.defaultServiceTier,
+        defaultUltracode: input.defaultUltracode,
         catalogRefreshedAt: input.catalogRefreshedAt,
         updatedAt: now,
       },
@@ -4622,6 +4631,7 @@ export function setEnabledHarnessModels(
         defaultVariant: existing?.defaultVariant,
         defaultEffort: existing?.defaultEffort,
         defaultServiceTier: defaultModel === existing?.defaultModel ? existing.defaultServiceTier : null,
+        defaultUltracode: existing?.defaultUltracode,
         catalogRefreshedAt: existing?.catalogRefreshedAt,
         updatedAt: now,
       })
@@ -4695,6 +4705,7 @@ export function removeCustomHarnessModel(harness: HarnessId, modelId: string): H
       defaultVariant: replacesDefault ? null : row.defaultVariant,
       defaultEffort: replacesDefault ? null : row.defaultEffort,
       defaultServiceTier: replacesDefault ? null : row.defaultServiceTier,
+      defaultUltracode: replacesDefault ? null : row.defaultUltracode,
       updatedAt: now,
     }).where(eq(harnessSettings.harness, harness)).returning().get();
     // The global default model was this pin: it moves to the harness's own
@@ -4705,6 +4716,7 @@ export function removeCustomHarnessModel(harness: HarnessId, modelId: string): H
         defaultVariant: replacesDefault ? null : row.defaultVariant,
         defaultEffort: replacesDefault ? null : row.defaultEffort,
         defaultServiceTier: replacesDefault ? null : row.defaultServiceTier,
+        defaultUltracode: replacesDefault ? null : row.defaultUltracode,
         updatedAt: now,
       }).where(eq(userState.id, 1)).run();
     }
@@ -4714,7 +4726,7 @@ export function removeCustomHarnessModel(harness: HarnessId, modelId: string): H
 
 export function setHarnessDefaultSelection(
   harness: HarnessId,
-  selection: { model: string; variant?: string | null; effort?: HarnessSettingsRecord['defaultEffort']; serviceTier?: string | null },
+  selection: { model: string; variant?: string | null; effort?: HarnessSettingsRecord['defaultEffort']; serviceTier?: string | null; ultracode?: boolean },
 ): HarnessSettingsRecord {
   const db = getDb();
   return db.transaction((tx) => {
@@ -4729,14 +4741,15 @@ export function setHarnessDefaultSelection(
       defaultVariant: selection.variant ?? null,
       defaultEffort: selection.effort ?? null,
       defaultServiceTier: selection.serviceTier ?? null,
+      defaultUltracode: selection.ultracode ?? false,
       updatedAt: new Date().toISOString(),
     }).where(eq(harnessSettings.harness, harness)).returning().get();
   });
 }
 
 /**
- * Set the global default model: the harness, model, variant and effort
- * new chats, executions and background calls start on. The model joins that
+ * Set the global default model: the harness, model, variant, effort and
+ * Ultracode new chats and executions start on. The model joins that
  * harness's visible models (never narrowing them) so the model menus can mark
  * it. The harness's own default is left alone: it's a separate setting.
  * Callers validate the selection against the live catalog first
@@ -4748,6 +4761,7 @@ export function setHomeDefaultSelection(selection: {
   variant: string | null;
   effort: UserStateRecord['defaultEffort'];
   serviceTier?: string | null;
+  ultracode?: boolean;
 }): UserStateRecord {
   ensureHarnessSettings(selection.harness);
   const db = getDb();
@@ -4769,6 +4783,7 @@ export function setHomeDefaultSelection(selection: {
       defaultVariant: selection.variant,
       defaultEffort: selection.effort,
       defaultServiceTier: selection.serviceTier ?? null,
+      defaultUltracode: selection.ultracode ?? false,
       updatedAt: now,
     }).where(eq(userState.id, 1)).returning().get();
     if (!saved) throw new Error('This Ri has no user state yet');
@@ -4796,6 +4811,7 @@ export function beginProviderDisconnectSaga(input: {
         defaultVariant: sameAsHarness ? replacement.defaultVariant : null,
         defaultEffort: replacement.defaultEffort,
         defaultServiceTier: sameAsHarness ? replacement.defaultServiceTier : null,
+        defaultUltracode: replacement.defaultUltracode,
         updatedAt: new Date().toISOString(),
       }).where(eq(userState.id, 1)).run();
     }
@@ -4995,7 +5011,170 @@ function retireIfEmpty(tx: Tx, deviceId: string | null, now: string): void {
   if (!device || device.status !== 'active') return;
   const key = tx.select({ id: apiKeys.id }).from(apiKeys).where(and(eq(apiKeys.deviceId, deviceId), isNull(apiKeys.revokedAt))).get();
   if (key) return;
+  // A device that owns work stays, keyless, so its folders and chats aren't
+  // stranded on a revoked row: it can be folded into the computer it is
+  // (docs/multi-device-spec.md, item 2).
+  if (deviceOwnsWork(tx, deviceId)) return;
   tx.update(devices).set({ status: 'revoked', revokedAt: now, updatedAt: now }).where(eq(devices.id, deviceId)).run();
+}
+
+/**
+ * Whether a device owns work that revoking it would strand: an agent folder
+ * there, a chat open there, or an agent whose default it is.
+ */
+function deviceOwnsWork(tx: Pick<ReturnType<typeof getDb>, 'select'>, deviceId: string): boolean {
+  return !!(
+    tx.select({ id: workspaceSetups.id }).from(workspaceSetups).where(eq(workspaceSetups.deviceId, deviceId)).get()
+    ?? tx.select({ id: executionPlacements.id }).from(executionPlacements)
+      .where(and(eq(executionPlacements.deviceId, deviceId), isNull(executionPlacements.endedAt))).get()
+    ?? tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.defaultDeviceId, deviceId)).get()
+  );
+}
+
+/** What a device holds, for its line in Settings, Devices and a fold's preview. */
+export interface DeviceHoldings {
+  /** Agents with a folder there. */
+  agents: number;
+  /** Chats that ran there, open or not. */
+  chats: number;
+  /** Chats that run there now. */
+  openChats: number;
+  /** Instructions waiting for it, never sent. */
+  waiting: number;
+  /** Instructions sent to it that it never confirmed: they may have run there. */
+  unconfirmed: number;
+}
+
+export function deviceHoldings(deviceId: string): DeviceHoldings {
+  const db = getDb();
+  const count = (rows: { n: number } | undefined) => rows?.n ?? 0;
+  return {
+    agents: count(db.select({ n: sql<number>`count(*)` }).from(workspaceSetups).where(eq(workspaceSetups.deviceId, deviceId)).get()),
+    chats: count(db.select({ n: sql<number>`count(distinct ${executionPlacements.executionId})` }).from(executionPlacements).where(eq(executionPlacements.deviceId, deviceId)).get()),
+    openChats: count(db.select({ n: sql<number>`count(*)` }).from(executionPlacements)
+      .where(and(eq(executionPlacements.deviceId, deviceId), isNull(executionPlacements.endedAt))).get()),
+    waiting: count(db.select({ n: sql<number>`count(*)` }).from(workerCommands)
+      .where(and(eq(workerCommands.deviceId, deviceId), eq(workerCommands.state, 'queued'))).get()),
+    unconfirmed: count(db.select({ n: sql<number>`count(*)` }).from(workerCommands)
+      .where(and(eq(workerCommands.deviceId, deviceId), eq(workerCommands.state, 'sent'))).get()),
+  };
+}
+
+export class DeviceFoldError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DeviceFoldError';
+  }
+}
+
+/**
+ * Why `fromId` can't be folded into `intoId`, or null when it can
+ * (docs/multi-device-spec.md, item 2): `from` is an entry nothing signs in
+ * with any more, `into` a computer that runs agents, and neither is the
+ * computer running Ri.
+ */
+export function deviceFoldProblem(fromId: string, intoId: string): string | null {
+  const db = getDb();
+  if (fromId === intoId) return 'Pick another computer.';
+  const from = getDevice(fromId);
+  const into = getDevice(intoId);
+  if (!from || from.status !== 'active') return 'That entry is no longer here.';
+  if (!into || into.status !== 'active') return 'That computer is no longer connected to this Ri.';
+  const host = getHome()?.hostDeviceId ?? null;
+  if (fromId === host || intoId === host) return `Ri runs on ${getDevice(host ?? '')?.name ?? 'that computer'}. Moving Ri is a separate step.`;
+  const fromKey = db.select({ id: apiKeys.id }).from(apiKeys).where(and(eq(apiKeys.deviceId, fromId), isNull(apiKeys.revokedAt))).get();
+  if (fromKey) return `${from.name} still signs in to this Ri, so it may be a different computer. Remove its sign-ins first if it isn't.`;
+  if (!activeWorkerKeyIn(db, intoId)) return `${into.name} doesn't run agents yet.`;
+  return null;
+}
+
+/** What moved in a fold. */
+export interface DeviceFoldResult {
+  agents: number;
+  chats: number;
+  /** Folders or links both had: the live computer's were kept. */
+  keptLive: number;
+}
+
+/**
+ * Fold `fromId`'s records into `intoId`: the same computer, filed under two
+ * entries. Agent folders and links, chat placements (history included: it
+ * ran on this computer), native sessions, pinned chats, imported sessions,
+ * review checkouts, transfers, agent defaults and the default for new chats
+ * move. Where both have a row
+ * for the same thing, the live computer's is kept. Command history stays on
+ * the old entry, which is retired. The caller holds the transaction and has
+ * already settled the old entry's commands, so none of them is ever sent to
+ * the computer it folds into.
+ */
+export function foldDeviceRecords(fromId: string, intoId: string, reason: string): DeviceFoldResult {
+  const problem = deviceFoldProblem(fromId, intoId);
+  if (problem) throw new DeviceFoldError(problem);
+  const db = getDb();
+  const now = new Date().toISOString();
+  let keptLive = 0;
+
+  // Agent folders: one per agent per device.
+  const liveAgents = new Set(db.select({ id: workspaceSetups.workspaceId }).from(workspaceSetups).where(eq(workspaceSetups.deviceId, intoId)).all().map((r) => r.id));
+  const fromSetups = db.select({ id: workspaceSetups.id, workspaceId: workspaceSetups.workspaceId }).from(workspaceSetups).where(eq(workspaceSetups.deviceId, fromId)).all();
+  let agents = 0;
+  for (const setup of fromSetups) {
+    if (liveAgents.has(setup.workspaceId)) {
+      db.delete(workspaceSetups).where(eq(workspaceSetups.id, setup.id)).run();
+      keptLive += 1;
+    } else {
+      db.update(workspaceSetups).set({ deviceId: intoId, updatedAt: now }).where(eq(workspaceSetups.id, setup.id)).run();
+      agents += 1;
+    }
+  }
+
+  // Linked folders: one per reference per device.
+  const liveLinks = new Set(db.select({ id: folderLinks.referenceFolderId }).from(folderLinks).where(eq(folderLinks.deviceId, intoId)).all().map((r) => r.id));
+  for (const link of db.select({ id: folderLinks.id, ref: folderLinks.referenceFolderId }).from(folderLinks).where(eq(folderLinks.deviceId, fromId)).all()) {
+    if (liveLinks.has(link.ref)) {
+      db.delete(folderLinks).where(eq(folderLinks.id, link.id)).run();
+      keptLive += 1;
+    } else db.update(folderLinks).set({ deviceId: intoId, updatedAt: now }).where(eq(folderLinks.id, link.id)).run();
+  }
+
+  // Imported sessions: one per external session per device.
+  const liveImports = new Set(
+    db.select({ provider: externalSessionImports.providerType, external: externalSessionImports.externalSessionId })
+      .from(externalSessionImports).where(eq(externalSessionImports.deviceId, intoId)).all()
+      .map((r) => `${r.provider}\u0000${r.external}`),
+  );
+  for (const row of db.select({ id: externalSessionImports.id, provider: externalSessionImports.providerType, external: externalSessionImports.externalSessionId })
+    .from(externalSessionImports).where(eq(externalSessionImports.deviceId, fromId)).all()) {
+    if (liveImports.has(`${row.provider}\u0000${row.external}`)) {
+      db.delete(externalSessionImports).where(eq(externalSessionImports.id, row.id)).run();
+      keptLive += 1;
+    } else db.update(externalSessionImports).set({ deviceId: intoId }).where(eq(externalSessionImports.id, row.id)).run();
+  }
+
+  // Review checkouts: one per execution per device.
+  const liveCheckouts = new Set(db.select({ id: reviewCheckouts.executionId }).from(reviewCheckouts).where(eq(reviewCheckouts.deviceId, intoId)).all().map((r) => r.id));
+  for (const row of db.select({ id: reviewCheckouts.id, executionId: reviewCheckouts.executionId }).from(reviewCheckouts).where(eq(reviewCheckouts.deviceId, fromId)).all()) {
+    if (liveCheckouts.has(row.executionId)) db.delete(reviewCheckouts).where(eq(reviewCheckouts.id, row.id)).run();
+    else db.update(reviewCheckouts).set({ deviceId: intoId, updatedAt: now }).where(eq(reviewCheckouts.id, row.id)).run();
+  }
+  db.update(reviewCheckouts).set({ sourceDeviceId: intoId, updatedAt: now }).where(eq(reviewCheckouts.sourceDeviceId, fromId)).run();
+
+  // No unique key per device: these simply move.
+  const chats = db.select({ n: sql<number>`count(distinct ${executionPlacements.executionId})` }).from(executionPlacements).where(eq(executionPlacements.deviceId, fromId)).get()?.n ?? 0;
+  db.update(executionPlacements).set({ deviceId: intoId, updatedAt: now }).where(eq(executionPlacements.deviceId, fromId)).run();
+  db.update(executionTransfers).set({ fromDeviceId: intoId, updatedAt: now }).where(eq(executionTransfers.fromDeviceId, fromId)).run();
+  db.update(executionTransfers).set({ toDeviceId: intoId, updatedAt: now }).where(eq(executionTransfers.toDeviceId, fromId)).run();
+  db.update(nativeSessions).set({ deviceId: intoId, updatedAt: now }).where(eq(nativeSessions.deviceId, fromId)).run();
+  db.update(chatSessions).set({ deviceId: intoId }).where(eq(chatSessions.deviceId, fromId)).run();
+  db.update(workspaces).set({ defaultDeviceId: intoId, updatedAt: now }).where(eq(workspaces.defaultDeviceId, fromId)).run();
+  db.update(userState).set({ defaultDeviceId: intoId }).where(eq(userState.defaultDeviceId, fromId)).run();
+
+  db.update(notificationChannels).set({ enabled: false, updatedAt: now })
+    .where(eq(notificationChannels.id, deviceDesktopNotificationChannelId(fromId))).run();
+  db.update(devices).set({ status: 'revoked', revokedAt: now, updatedAt: now }).where(eq(devices.id, fromId)).run();
+  console.info(`[devices] folded ${fromId} into ${intoId}: ${reason}`);
+  recomputeWorkspaceSetups(intoId);
+  return { agents, chats, keptLive };
 }
 
 /**
@@ -6728,6 +6907,12 @@ export function runningTeamChatTurn(chatId: string): TeamChatTurnRecord | null {
   return getDb().select().from(teamChatTurns).where(and(eq(teamChatTurns.status, 'running'), eq(teamChatTurns.chatSessionId, chatId))).limit(1).get() ?? null;
 }
 
+/** Use the status index once for the rail, regardless of the number of tabs. */
+export function runningTeamChatIds(): string[] {
+  return getDb().selectDistinct({ id: teamChatTurns.chatSessionId }).from(teamChatTurns)
+    .where(eq(teamChatTurns.status, 'running')).all().map(row => row.id);
+}
+
 /** Chats with a turn waiting, for restarting work after the team starts. */
 export function teamChatsWithQueuedTurns(): string[] {
   return getDb().selectDistinct({ chatId: teamChatTurns.chatSessionId }).from(teamChatTurns).where(eq(teamChatTurns.status, 'queued')).all().map((r) => r.chatId);
@@ -7051,18 +7236,24 @@ export function sendForRun(deviceId: string, chatSessionId: string, runId: strin
  * ones become uncertain, since they may have arrived. Returns them, for
  * their runs.
  */
-export function retireDeviceCommands(deviceId: string): WorkerCommandRecord[] {
+export function retireDeviceCommands(
+  deviceId: string,
+  reasons: { cancelled: string; uncertain: string } = {
+    cancelled: 'Local execution on this device was turned off before this reached it.',
+    uncertain: 'Local execution on this device was turned off before it acknowledged this.',
+  },
+): WorkerCommandRecord[] {
   const db = getDb();
   const now = new Date().toISOString();
   const cancelled = db
     .update(workerCommands)
-    .set({ state: 'cancelled', error: 'Local execution on this device was turned off before this reached it.', finishedAt: now, updatedAt: now })
+    .set({ state: 'cancelled', error: reasons.cancelled, finishedAt: now, updatedAt: now })
     .where(and(eq(workerCommands.deviceId, deviceId), eq(workerCommands.state, 'queued')))
     .returning()
     .all();
   const uncertain = db
     .update(workerCommands)
-    .set({ state: 'uncertain', error: 'Local execution on this device was turned off before it acknowledged this.', updatedAt: now })
+    .set({ state: 'uncertain', error: reasons.uncertain, updatedAt: now })
     .where(and(eq(workerCommands.deviceId, deviceId), eq(workerCommands.state, 'sent')))
     .returning()
     .all();
@@ -7566,6 +7757,29 @@ export function latestTransfer(executionId: string): ExecutionTransferRecord | n
   );
 }
 
+/**
+ * Whether the last move that made this folder on a device stopped before the
+ * work arrived in it: nothing has run there since, so it may not have finished
+ * being set up, whatever ran at that path before it was made again.
+ */
+export function moveStoppedInFolder(transfer: Pick<ExecutionTransferRecord, 'id' | 'executionId' | 'toDeviceId'>, worktreePath: string): boolean {
+  const last = getDb()
+    .select({ toGeneration: executionTransfers.toGeneration })
+    .from(executionTransfers)
+    .where(
+      and(
+        eq(executionTransfers.executionId, transfer.executionId),
+        eq(executionTransfers.toDeviceId, transfer.toDeviceId),
+        eq(executionTransfers.targetWorktreePath, worktreePath),
+        ne(executionTransfers.id, transfer.id),
+      ),
+    )
+    .orderBy(desc(executionTransfers.id))
+    .limit(1)
+    .get();
+  return !!last && last.toGeneration === null;
+}
+
 export function updateTransfer(
   id: string,
   patch: Partial<Omit<ExecutionTransferRecord, 'id' | 'createdAt' | 'executionId'>>,
@@ -7954,6 +8168,17 @@ export function listOpenPlacementsForDevice(deviceId: string): ExecutionPlacemen
     .from(executionPlacements)
     .where(and(eq(executionPlacements.deviceId, deviceId), isNull(executionPlacements.endedAt)))
     .all();
+}
+
+/** Where each chat placed on a device has its folder there, by agent. */
+export function listChatFoldersOn(deviceId: string): Array<{ workspaceId: string; executionId: string; path: string }> {
+  return getDb()
+    .select({ workspaceId: executions.workspaceId, executionId: executionPlacements.executionId, path: executionPlacements.worktreePath })
+    .from(executionPlacements)
+    .innerJoin(executions, eq(executions.id, executionPlacements.executionId))
+    .where(and(eq(executionPlacements.deviceId, deviceId), isNull(executionPlacements.endedAt), isNotNull(executionPlacements.worktreePath)))
+    .all()
+    .flatMap((r) => (r.workspaceId && r.path ? [{ workspaceId: r.workspaceId, executionId: r.executionId, path: r.path }] : []));
 }
 
 /** Whether a device held an execution at a generation, now or before. */
@@ -9800,20 +10025,28 @@ export function recordHarnessModelUse(harness: HarnessId, model: string, at: Dat
     }).run();
 }
 
-/** Two recent choices are shown by the menu. Bootstrap from small chat metadata,
- * never transcripts. Empty drafts and unattended schedule/review chats do not
- * count as use. Archived chats and native history imports still count. */
-export function listRecentHarnessModelIds(harness: HarnessId, options: { now?: Date; modelIds?: string[] } = {}): string[] {
-  const { now = new Date(), modelIds } = options;
-  if (modelIds?.length === 0) return [];
+const RECENT_MODEL_DAYS = 30;
+
+export interface RecentModel {
+  harness: HarnessId;
+  model: string;
+  /** When it last did work, in ms. */
+  usedAt: number;
+}
+
+/**
+ * Every model used in the last 30 days, newest first, for the model picker's
+ * Recent list. Reads small chat metadata, never transcripts. Empty drafts and
+ * unattended schedule or review chats do not count as use. Archived chats and
+ * native history imports still count.
+ */
+export function listRecentModels(now = new Date()): RecentModel[] {
   const db = getDb();
   const activity = sql`julianday(coalesce(${chatSessions.lastActivityAt}, ${chatSessions.startedAt}))`;
-  const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
-  const history = db.select({ model: chatSessions.model, lastUsed: sql<number>`max(${activity})` })
+  const since = new Date(now.getTime() - RECENT_MODEL_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const history = db.select({ harness: chatSessions.harness, model: chatSessions.model, lastUsed: sql<number>`max(${activity})` })
     .from(chatSessions)
     .where(and(
-      eq(chatSessions.harness, harness),
-      modelIds ? inArray(chatSessions.model, modelIds) : undefined,
       isNotNull(chatSessions.model),
       isNull(chatSessions.createdByRunId),
       sql`(${chatSessions.surfaceKind} IS NULL OR ${chatSessions.surfaceKind} <> 'result_review')`,
@@ -9822,24 +10055,21 @@ export function listRecentHarnessModelIds(harness: HarnessId, options: { now?: D
       ))`,
       sql`${activity} >= julianday(${since})`,
     ))
-    .groupBy(chatSessions.model)
-    .orderBy(sql`max(${activity}) DESC`, asc(chatSessions.model))
-    .limit(32)
+    .groupBy(chatSessions.harness, chatSessions.model)
     .all();
-  const recorded = db.select({ model: harnessModelUsage.model, lastUsed: sql<number>`julianday(${harnessModelUsage.lastUsedAt})` })
+  const recorded = db.select({ harness: harnessModelUsage.harness, model: harnessModelUsage.model, lastUsed: sql<number>`julianday(${harnessModelUsage.lastUsedAt})` })
     .from(harnessModelUsage)
-    .where(and(
-      eq(harnessModelUsage.harness, harness),
-      modelIds ? inArray(harnessModelUsage.model, modelIds) : undefined,
-      gte(harnessModelUsage.lastUsedAt, since),
-    ))
-    .orderBy(desc(harnessModelUsage.lastUsedAt), asc(harnessModelUsage.model))
-    .limit(32).all();
-  const recent = new Map<string, number>();
-  for (const { model, lastUsed } of [...history, ...recorded]) {
-    if (model) recent.set(model, Math.max(lastUsed, recent.get(model) ?? 0));
+    .where(gte(harnessModelUsage.lastUsedAt, since))
+    .all();
+  const recent = new Map<string, RecentModel>();
+  for (const { harness, model, lastUsed } of [...history, ...recorded]) {
+    if (!model) continue;
+    const key = `${harness}:${model}`;
+    // A julian day is days since noon on 24 November 4714 BC. 2440587.5 is the Unix epoch.
+    const usedAt = Math.round((lastUsed - 2440587.5) * 86_400_000);
+    if (usedAt > (recent.get(key)?.usedAt ?? 0)) recent.set(key, { harness, model, usedAt });
   }
-  return [...recent].sort(([a, aTime], [b, bTime]) => bTime - aTime || a.localeCompare(b)).slice(0, 32).map(([model]) => model);
+  return [...recent.values()].sort((a, b) => b.usedAt - a.usedAt || a.model.localeCompare(b.model));
 }
 
 export function createChatSession(input: CreateChatSessionInput & { id?: string }): ChatSessionRecord {
@@ -9850,7 +10080,7 @@ export function createChatSession(input: CreateChatSessionInput & { id?: string 
   if (input.prePlanMode) assertSupportedPermissionMode(input.prePlanMode, providerId);
   const selection = explicitHarnessSelection(
     providerId,
-    { model: input.model, variant: input.modelVariant, effort: input.effort, serviceTier: input.serviceTier },
+    { model: input.model, variant: input.modelVariant, effort: input.effort, serviceTier: input.serviceTier, ultracode: input.ultracode },
   );
   const row = db
     .insert(chatSessions)
@@ -9863,6 +10093,7 @@ export function createChatSession(input: CreateChatSessionInput & { id?: string 
       modelVariant: selection.variant,
       effort: selection.effort,
       serviceTier: selection.serviceTier,
+      ultracode: selection.ultracode,
       externalProviderType: input.externalProviderType
         ?? (input.externalSessionId ? providerId : null),
       id: input.id ?? uuidv7(),
@@ -9922,6 +10153,14 @@ export function updateChatSession(id: string, input: UpdateChatSessionInput): Ch
     .returning()
     .get();
   return row ?? null;
+}
+
+/** Chats saved with an effort on models that take none run without one. */
+export function clearChatEffort(harness: ChatSessionRecord['harness'], models: string[]): void {
+  if (models.length === 0) return;
+  getDb().update(chatSessions).set({ effort: null })
+    .where(and(eq(chatSessions.harness, harness), isNotNull(chatSessions.effort), inArray(chatSessions.model, models)))
+    .run();
 }
 
 /** Accept an automatic suggestion only while the title revision and ownership still match. */
@@ -10101,6 +10340,7 @@ export function createExecutionWithChat(params: {
   /** Optional preferred effort, normalized against the selected model. */
   effort?: ChatSessionRecord['effort'];
   serviceTier?: ChatSessionRecord['serviceTier'];
+  ultracode?: ChatSessionRecord['ultracode'];
   /** Live catalog used by the caller to resolve this tuple. Keep its model
    *  metadata through insertion instead of applying a bundled fallback. */
   modelCatalog?: readonly ModelOption[];
@@ -10122,7 +10362,7 @@ export function createExecutionWithChat(params: {
   const now = new Date().toISOString();
   const selection = explicitHarnessSelection(
     params.harness,
-    { model: params.model, variant: params.modelVariant, effort: params.effort, serviceTier: params.serviceTier },
+    { model: params.model, variant: params.modelVariant, effort: params.effort, serviceTier: params.serviceTier, ultracode: params.ultracode },
     params.modelCatalog,
   );
   const result = db.transaction((tx) => {
@@ -10176,6 +10416,7 @@ export function createExecutionWithChat(params: {
         modelVariant: selection.variant,
         effort: selection.effort,
         serviceTier: selection.serviceTier,
+        ultracode: selection.ultracode,
       })
       .returning()
       .get();
@@ -10273,6 +10514,7 @@ export function createExecutionChat(args: {
   modelVariant?: string | null;
   effort?: ChatSessionRecord['effort'];
   serviceTier?: ChatSessionRecord['serviceTier'];
+  ultracode?: ChatSessionRecord['ultracode'];
   permissionMode?: ChatSessionRecord['permissionMode'];
   prePlanMode?: ChatSessionRecord['prePlanMode'];
   label?: string | null;
@@ -10295,6 +10537,7 @@ export function createExecutionChat(args: {
     ...(args.modelVariant !== undefined ? { modelVariant: args.modelVariant } : {}),
     ...(args.effort !== undefined ? { effort: args.effort } : {}),
     ...(args.serviceTier !== undefined ? { serviceTier: args.serviceTier } : {}),
+    ...(args.ultracode !== undefined ? { ultracode: args.ultracode } : {}),
   });
 }
 
@@ -10354,6 +10597,31 @@ export function setChatTurnStatus(id: string, status: ChatTurnStatus): ChatSessi
 export function clearChatTurnStatus(id: string): void {
   getDb().update(chatSessions).set({ turnStatus: null })
     .where(and(eq(chatSessions.id, id), isNotNull(chatSessions.turnStatus))).run();
+}
+
+/** The chat's goal (docs/goals.md), as its harness last reported it. */
+export function setChatGoal(id: string, goal: ChatGoal | null): void {
+  getDb().update(chatSessions).set({ goal }).where(eq(chatSessions.id, id)).run();
+}
+
+/** Give a chat back the level it had before `/goal` turned Persistent on (docs/goals.md). False when there's none to give back. */
+export function restoreLevelBeforeGoal(id: string): boolean {
+  return getDb().update(chatSessions).set({ effort: sql`${chatSessions.effortBeforeGoal}`, effortBeforeGoal: null })
+    .where(and(eq(chatSessions.id, id), isNotNull(chatSessions.effortBeforeGoal))).run().changes > 0;
+}
+
+/** When the newest event before `at` landed in a chat: the end of whatever it did last. */
+export function lastChatEventBefore(sessionId: string, at: string): string | null {
+  return getDb().select({ at: chatEvents.createdAt }).from(chatEvents)
+    .where(and(eq(chatEvents.sessionId, sessionId), lt(chatEvents.createdAt, at)))
+    .orderBy(desc(chatEvents.createdAt)).limit(1).get()?.at ?? null;
+}
+
+/** Sample the answer with the running flag, so the end of a turn is one UI update. */
+export function chatTurnState(id: string, running: boolean) {
+  const needsYou = !running && getDb().select({ status: chatSessions.turnStatus })
+    .from(chatSessions).where(eq(chatSessions.id, id)).get()?.status?.needsYou === true;
+  return { running, needsYou };
 }
 
 /** Turning status lines off clears them all, so nothing stale waits on anyone. */
@@ -10501,6 +10769,25 @@ export function listNeedsReviewSessionCandidates(): ChatSessionWithExecution[] {
   );
 }
 
+/** The team's Unread list uses the member's own receipts for every open
+ * tab. As on the rail, only active agents and active executions qualify. */
+export function listMemberUnreadCandidates(memberId: string): ChatSessionWithExecution[] {
+  const rows = getDb().select({ ...getTableColumns(chatSessions), execution: getTableColumns(executions) })
+    .from(chatSessions)
+    .innerJoin(executions, eq(executions.id, chatSessions.executionId))
+    .innerJoin(workspaces, eq(workspaces.id, executions.workspaceId))
+    .leftJoin(memberChatViews, and(eq(memberChatViews.memberId, memberId), eq(memberChatViews.chatSessionId, chatSessions.id)))
+    .where(and(
+      eq(workspaces.status, 'active'), eq(executions.status, 'active'), eq(chatSessions.status, 'active'),
+      eq(chatSessions.surfaceKind, TEAM_CHAT_SURFACE),
+      sql`MAX(COALESCE(${chatSessions.lastOutcomeEventAt}, ''), COALESCE(${memberChatViews.unreadMarkerAt}, ''))
+        > COALESCE(${memberChatViews.lastViewedAt}, '')`,
+    ))
+    .orderBy(sql`COALESCE(${chatSessions.lastActivityAt}, ${chatSessions.startedAt}) DESC`)
+    .all();
+  return rows.map(row => flattenSessionExecution(row));
+}
+
 // ─── Rail (status view) ────────────────────────────────────────
 //
 // One join of chat_sessions × workspaces for the left-rail "by status"
@@ -10527,12 +10814,10 @@ export interface RailSessionRow extends ChatSessionWithExecution {
  * running/pending correlation, mark-read all key off chat_session_id), and
  * the bucket classification reads the chat's outcome/viewed timestamps.
  *
- * V1 is 1:1 (one chat per execution), so "primary chat" is simply the one
- * chat. When multi-chat-per-execution lands (spec §7), this is where the
- * per-execution state rollup goes — the structure (one row per execution)
- * is already correct.
+ * The UI also reads listRailSiblingTabs for unread replies. Keep this
+ * primary row stable for selection, archive, pin and activity ordering.
  */
-export function listRailSessions(): RailSessionRow[] {
+export function listRailSessions({ sharedOnly = false }: { sharedOnly?: boolean } = {}): RailSessionRow[] {
   const db = getDb();
   const rows = db
     .select({
@@ -10561,7 +10846,8 @@ export function listRailSessions(): RailSessionRow[] {
         SELECT cs2.id FROM chat_sessions cs2
         WHERE cs2.execution_id = ${executions.id} AND cs2.status = 'active'
           AND COALESCE(cs2.surface_kind, '') <> 'result_review'
-        ORDER BY COALESCE(cs2.last_activity_at, cs2.started_at) DESC
+          ${sharedOnly ? sql`AND cs2.surface_kind = ${TEAM_CHAT_SURFACE}` : sql.empty()}
+        ORDER BY COALESCE(cs2.last_activity_at, cs2.started_at) DESC, cs2.id DESC
         LIMIT 1
       )`,
     )
@@ -10569,6 +10855,54 @@ export function listRailSessions(): RailSessionRow[] {
     .orderBy(sql`COALESCE(${chatSessions.lastActivityAt}, ${chatSessions.startedAt}) DESC`)
     .all();
   return rows.map((r) => hydrateRailRow(r));
+}
+
+// Drive the join from the visible rail, looking up only active tabs by
+// (execution_id, status). One parameter regardless of the number of rows.
+// No transcript, placement, workspace or full execution reads per tab.
+export const RAIL_SIBLING_TABS_SQL = `
+  SELECT s.id, s.execution_id AS executionId, s.workspace_id AS workspaceId,
+         s.surface_kind AS surfaceKind, s.label, s.started_at AS startedAt,
+         s.last_activity_at AS lastActivityAt, s.last_outcome_event_at AS lastOutcomeEventAt,
+         s.last_viewed_at AS lastViewedAt, s.unread_marker_at AS unreadMarkerAt,
+         s.created_by_run_id AS createdByRunId, s.turn_status AS turnStatus
+    FROM json_each(?) AS rail
+    CROSS JOIN chat_sessions AS s
+   WHERE s.execution_id = rail.key AND s.status = 'active'
+     AND s.id <> rail.value AND COALESCE(s.surface_kind, '') <> 'result_review'
+`;
+
+type RailSiblingTab = Pick<ChatSessionRecord, 'id' | 'executionId' | 'workspaceId' | 'surfaceKind' | 'label' | 'startedAt'
+  | 'lastActivityAt' | 'lastOutcomeEventAt' | 'lastViewedAt' | 'unreadMarkerAt' | 'createdByRunId' | 'turnStatus'>;
+
+export function listRailSiblingTabs(rows: readonly Pick<RailSessionRow, 'executionId' | 'id'>[]): RailSiblingTab[] {
+  if (!rows.length) return [];
+  const primary = Object.fromEntries(rows.map(row => [row.executionId!, row.id]));
+  const tabs = getRawDb().prepare(RAIL_SIBLING_TABS_SQL).all(JSON.stringify(primary)) as (Omit<RailSiblingTab, 'turnStatus'> & { turnStatus: string | null })[];
+  return tabs.map(tab => ({ ...tab, turnStatus: tab.turnStatus ? JSON.parse(tab.turnStatus) as RailSiblingTab['turnStatus'] : null }));
+}
+
+// Seeks each chat, its run and its own typed messages by index. The recall
+// index holds only what people typed (and a schedule's own prompt, which
+// comes before the run ends), so no transcript is read. Literal predicate, as
+// `isRecallMessage` says, so the partial index applies.
+export const CONTINUED_SCHEDULED_CHATS_SQL = `
+  SELECT s.id
+    FROM json_each(?) AS listed
+    CROSS JOIN chat_sessions AS s
+    CROSS JOIN runs AS r
+   WHERE s.id = listed.value AND r.id = s.created_by_run_id AND r.completed_at IS NOT NULL
+     AND EXISTS (
+       SELECT 1 FROM chat_events AS e INDEXED BY idx_chat_events_recall
+        WHERE e.session_id = s.id AND (e.role = 'user' AND e.source = 'user' AND e.sender_session_id IS NULL)
+          AND julianday(e.created_at) > julianday(r.completed_at)
+     )
+`;
+
+/** Of these chats a schedule started, the ones a person carried on: they wrote in it after its run ended. */
+export function listContinuedScheduledChats(ids: readonly string[]): Set<string> {
+  if (!ids.length) return new Set();
+  return new Set((getRawDb().prepare(CONTINUED_SCHEDULED_CHATS_SQL).all(JSON.stringify(ids)) as { id: string }[]).map(row => row.id));
 }
 
 /**
@@ -10580,6 +10914,7 @@ export function listBackgroundTaskChats(sessionIds: readonly string[]) {
   if (!sessionIds.length) return [];
   const rows = getDb().select({
     id: chatSessions.id,
+    turnStatus: chatSessions.turnStatus,
     label: chatSessions.label,
     executionId: chatSessions.executionId,
     executionLabel: executions.label,
@@ -11116,6 +11451,7 @@ function insertChatEventRow(input: CreateChatEventInput, broadcasts?: ChatEventR
     .all();
   if (rows.length === 0) return null;
   const row = hydrateRow(rows[0]!);
+  if (input.source === 'tool_result') recordCreatedPull(row);
 
   if (isOutcomeEvent(input)) {
     bumpSessionOutcome(input.sessionId, at);
@@ -11169,6 +11505,7 @@ export function replaceChatEventPart(input: CreateChatEventInput): ChatEventReco
   if (!row) return null;
 
   const hydrated = hydrateRow(row);
+  if (input.source === 'tool_result') recordCreatedPull(hydrated);
   const at = input.createdAt ?? new Date().toISOString();
   if (isOutcomeEvent(input)) {
     bumpSessionOutcome(input.sessionId, at);
@@ -11310,13 +11647,18 @@ export function getRunForSourceEvent(eventId: string): RunRecord | null {
  * fresh events land at the tail mid-scroll — offset paging would shift
  * its window under live appends and produce gaps/dupes. A short page
  * (fewer than `limit` rows) tells the client it has reached the start.
+ *
+ * `conversation` leaves out background work and the harness's own records,
+ * for a reader that wants the last things said and done: thousands of those
+ * can follow the last message.
  */
 export function listChatEvents(
   sessionId: string,
-  opts: { limit?: number; offset?: number; before?: string } = {},
+  opts: { limit?: number; offset?: number; before?: string; conversation?: boolean } = {},
 ): ChatEventRecord[] {
   const db = getDb();
   const limit = opts.limit ?? CHAT_PAGE_SIZE;
+  const inConversation = opts.conversation ? notInArray(chatEvents.source, ['system', 'background_task']) : undefined;
   const chat = getChatSession(sessionId);
   if (chat?.surfaceKind === TEAM_CHAT_SURFACE && chat.createdByMemberId == null) {
     const anchor = opts.before ? chatEventInsertionCursor(sessionId, opts.before) : undefined;
@@ -11348,6 +11690,7 @@ export function listChatEvents(
       .where(
         and(
           eq(chatEvents.sessionId, sessionId),
+          inConversation,
           or(
             lt(chatEvents.createdAt, anchor.createdAt),
             and(eq(chatEvents.createdAt, anchor.createdAt), lt(chatEvents.id, anchor.id)),
@@ -11364,7 +11707,7 @@ export function listChatEvents(
   const tail = db
     .select()
     .from(chatEvents)
-    .where(eq(chatEvents.sessionId, sessionId))
+    .where(and(eq(chatEvents.sessionId, sessionId), inConversation))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
     .limit(limit)
     .offset(offset)
@@ -11394,6 +11737,21 @@ export function listRecallMessages(sessionId: string, authorMemberId: string | n
 }
 
 /**
+ * When the person last wrote to a chat themselves, not through a schedule. A
+ * queued message counts from when they wrote it, not when it was its turn.
+ * One row off the same small human-message index as `listRecallMessages`.
+ */
+export function lastPersonMessageAt(sessionId: string): string | null {
+  return getDb().select({ at: sql<string>`coalesce(json_extract(${chatEvents.raw}, '$.writtenAt'), ${chatEvents.createdAt})` }).from(chatEvents)
+    .where(and(
+      eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents), isNull(chatEvents.authorMemberId),
+      sql`${chatEvents.content} NOT LIKE '[from trigger %'`,
+    ))
+    .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
+    .limit(1).get()?.at ?? null;
+}
+
+/**
  * The person's messages that arrived by time, newest first, for Send later's
  * History (docs/send-later.md): sent later or after a usage limit
  * (`raw.sentLater`), or sent by a schedule (its `[from trigger …]` header).
@@ -11412,6 +11770,15 @@ export function listTimedMessages(sessionId: string, limit = TIMED_HISTORY_LIMIT
     ))
     .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
     .limit(limit).all();
+}
+
+/** Whether Ri has taken the chat's work up again after a restart since then (docs/goals.md). Walks the same small index. */
+export function pickedUpAfterRestartSince(sessionId: string, since: string): boolean {
+  return !!getDb().select({ id: chatEvents.id }).from(chatEvents)
+    .where(and(
+      eq(chatEvents.sessionId, sessionId), isRecallMessage(chatEvents), gte(chatEvents.createdAt, since),
+      sql`${chatEvents.raw} LIKE '%"afterRestart"%'`,
+    )).limit(1).get();
 }
 
 /**
@@ -11605,19 +11972,74 @@ export function listChatEventsToResume(
 
 /**
  * Where a session's transcript stands: the event written last, and the
- * newest change to any (`updatedAt`). A stream client resumes from here once
- * it has read the transcript. The last written rather than the greatest id:
- * a message keeps the id its sender minted, on its sender's clock.
+ * home's clock. A stream client resumes from here once it has read the
+ * transcript. The last written rather than the greatest id: a message keeps
+ * the id its sender minted, on its sender's clock.
+ *
+ * The clock rather than the newest `updatedAt`, which says no more (anything
+ * changed from here on is stamped at or after it, by the same clock) and has
+ * no index: finding it read every event in the chat, on every connect. That
+ * froze the server for 9s on a 300k-event chat not in memory.
  */
 export function chatEventsPosition(sessionId: string): { after: string | null; since: string | null } {
-  const db = getDb();
-  const last = db.select({ id: chatEvents.id }).from(chatEvents).where(eq(chatEvents.sessionId, sessionId)).orderBy(desc(sql`rowid`)).limit(1).get();
-  const since = db
-    .select({ since: sql<string | null>`max(${chatEvents.updatedAt})` })
+  const last = getDb()
+    .select({ id: chatEvents.id, now: sql<string>`datetime('now')` })
     .from(chatEvents)
     .where(eq(chatEvents.sessionId, sessionId))
+    .orderBy(desc(sql`rowid`))
+    .limit(1)
     .get();
-  return { after: last?.id ?? null, since: since?.since ?? null };
+  return { after: last?.id ?? null, since: last?.now ?? null };
+}
+
+/**
+ * A chat's latest stored plan (the agent's to-do list, lib/executions/plan.ts).
+ * Through `idx_chat_events_plan`: with no ANALYZE stats SQLite would otherwise
+ * walk the whole session through `idx_chat_events_session_created`, which
+ * `INDEXED BY` rules out. Only the one row's payload is read.
+ */
+export function getLatestPlanEvent(sessionId: string): ChatEventRecord | null {
+  const db = getDb();
+  const newest = db.select({ rowid: sql<number>`rowid` })
+    .from(sql`${chatEvents} INDEXED BY idx_chat_events_plan`)
+    .where(and(eq(chatEvents.sessionId, sessionId), isPlanEvent(chatEvents)))
+    .orderBy(desc(chatEvents.createdAt), desc(chatEvents.id))
+    .limit(1);
+  const row = db.select().from(chatEvents).where(inArray(sql`${chatEvents}.rowid`, newest)).get();
+  return row ? hydrateRow(row) : null;
+}
+
+/**
+ * What Progress shows for a chat: its latest checklist, less what finished
+ * work left behind. The closed checklist's steps are read from its own event,
+ * by id, only when a list that lasts the session needs them.
+ */
+export function getVisiblePlan(sessionId: string): PlanSnapshot | null {
+  const row = getLatestPlanEvent(sessionId);
+  const plan = row && decodePlan(row.raw);
+  if (!row || !plan) return null;
+  const chat = getDb().select({ closedId: chatSessions.planClosedId, harness: chatSessions.harness }).from(chatSessions)
+    .where(eq(chatSessions.id, sessionId)).get();
+  const closedId = chat?.closedId ?? null;
+  const lastsSession = !!chat && !!HARNESS_PLANS[chat.harness]?.listLastsSession;
+  const closedRaw = closedId && closedId !== row.id && lastsSession
+    ? getDb().select({ raw: chatEvents.raw }).from(chatEvents).where(eq(chatEvents.id, closedId)).get()?.raw
+    : undefined;
+  const closed = closedId ? { id: closedId, steps: decodePlan(closedRaw)?.steps ?? [] } : null;
+  return visiblePlan({ id: row.id, at: row.createdAt, ...plan }, closed, lastsSession);
+}
+
+/**
+ * The chat's work finished, so its latest checklist becomes the closed one:
+ * Progress clears, and later work shows only the steps it adds or changes.
+ * False when the chat has no checklist, or it's closed already.
+ */
+export function closeChatPlan(sessionId: string): boolean {
+  const latest = getLatestPlanEvent(sessionId);
+  if (!latest) return false;
+  return getDb().update(chatSessions).set({ planClosedId: latest.id })
+    .where(and(eq(chatSessions.id, sessionId), sql`${chatSessions.planClosedId} IS NOT ${latest.id}`))
+    .run().changes > 0;
 }
 
 /**
@@ -12246,17 +12668,116 @@ export function listSessionReferences(opts: {
   };
 }
 
+/** A workstream's scratchpad, or null before anything was written in it (docs/scratchpad.md, "A workstream's pad"). */
+export function getExecutionScratchpad(executionId: string): ExecutionScratchpadRecord | null {
+  return getDb().select().from(executionScratchpads).where(eq(executionScratchpads.executionId, executionId)).get() ?? null;
+}
+
+export interface ExecutionScratchpadSave {
+  record: ExecutionScratchpadRecord;
+  /** True when another tab, device or team member wrote since `base`, so the saved text is both merged. */
+  merged: boolean;
+}
+
 /**
- * Update the session's scratch pad. Null clears it. Returns the updated
- * session row. The chat_refs side is unchanged — refs survive the
- * scratchpad text changing (the agent reads the latest body at
- * hydration time regardless).
+ * Save a workstream's scratchpad, shared by every chat tab in it. The same
+ * rule as the personal pad's `saveScratchpad`: `base` is the text the saving
+ * editor last had from here, and when the stored text moved on since, someone
+ * else wrote in between (another device, or a team member on a team's Home),
+ * so what's saved is the two merged (mergeScratchpad) and neither loses lines.
  */
-export function setSessionScratchPad(
-  sessionId: string,
-  scratchPad: string | null,
-): ChatSessionRecord | null {
-  return updateChatSession(sessionId, { scratchPad: scratchPad });
+export function saveExecutionScratchpad(executionId: string, body: string, base: string): ExecutionScratchpadSave {
+  const db = getDb();
+  return db.transaction(() => {
+    const current = db.select().from(executionScratchpads).where(eq(executionScratchpads.executionId, executionId)).get();
+    const stored = current?.body ?? '';
+    const merged = stored !== base;
+    const next = merged ? mergeScratchpad(base, body, stored) : body;
+    if (merged && next.length > SCRATCHPAD_MAX_LENGTH) throw new ScratchpadTooLongError();
+    if (current && next === stored) return { record: current, merged };
+    const now = new Date().toISOString();
+    const record = db.insert(executionScratchpads)
+      .values({ executionId, body: next, createdAt: now, updatedAt: now })
+      .onConflictDoUpdate({ target: executionScratchpads.executionId, set: { body: next, updatedAt: now } })
+      .returning().get();
+    return { record, merged };
+  }, { behavior: 'immediate' });
+}
+
+/**
+ * Refuse a message whose `@scratchpad` copy is out of date, before anything is
+ * saved. `version` is set when the person's app took the copy from the pad as
+ * that window last loaded it (its `updatedAt`, or '' when nothing was stored):
+ * if the stored pad has changed since, the app couldn't know which version the
+ * person means (docs/scratchpad.md). A copy from the open pad, or from typing
+ * kept in the browser, is what the person saw, and isn't checked.
+ */
+export function checkScratchpadCopy(input: { chatSessionId: string; content: string; version?: string | null }): void {
+  if (input.version == null || !input.content.includes('[[scratchpad]]')) return;
+  const stored = getDb()
+    .select({ updatedAt: executionScratchpads.updatedAt })
+    .from(chatSessions)
+    .innerJoin(executionScratchpads, eq(executionScratchpads.executionId, chatSessions.executionId))
+    .where(eq(chatSessions.id, input.chatSessionId))
+    .get();
+  if ((stored?.updatedAt ?? '') !== input.version) throw new ScratchpadChangedError();
+}
+
+/**
+ * Record what a message that mentions `@scratchpad` shares, once, when the
+ * person sends or queues it. Like an attachment, the copy belongs to the
+ * message from then on: a retry, a delivery from the queue or a later
+ * resend never changes it (docs/scratchpad.md, "A workstream's pad").
+ *
+ * - `visible`: the copy the person's app took as they pressed Send or Queue.
+ * - `copyFrom`: a resend of an earlier message in the same chat shares that
+ *   message's copy, or nothing if it had none.
+ *
+ * With neither, nothing is shared: the Home never fills in the pad itself,
+ * since only the person's app knows which version they meant. A message
+ * without the mention records nothing.
+ */
+export function shareScratchpadWithMessage(input: { messageId: string; chatSessionId: string; content: string; visible?: string | null; copyFrom?: string | null }): void {
+  if (!input.content.includes('[[scratchpad]]')) return;
+  const db = getDb();
+  let body: string;
+  if (input.copyFrom) {
+    const original = db.select({ body: messageScratchpads.body }).from(messageScratchpads)
+      .where(and(eq(messageScratchpads.messageId, input.copyFrom), eq(messageScratchpads.chatSessionId, input.chatSessionId))).get();
+    if (!original) return;
+    body = original.body;
+  } else if (input.visible != null) {
+    body = input.visible;
+  } else {
+    return;
+  }
+  const now = new Date().toISOString();
+  db.insert(messageScratchpads)
+    .values({ messageId: input.messageId, chatSessionId: input.chatSessionId, body, createdAt: now, updatedAt: now })
+    .onConflictDoNothing({ target: messageScratchpads.messageId })
+    .run();
+}
+
+/** Drop what a queued message shared, when the person takes it back out of the queue (to delete or edit it). */
+export function forgetSharedScratchpad(messageId: string): void {
+  getDb().delete(messageScratchpads).where(eq(messageScratchpads.messageId, messageId)).run();
+}
+
+/** The pad as shared with this message, or undefined when it shared none (an agent's message, or one from before shares were kept). */
+export function sharedScratchpadFor(messageId: string, chatSessionId?: string): string | undefined {
+  return getDb().select({ body: messageScratchpads.body }).from(messageScratchpads)
+    .where(chatSessionId ? and(eq(messageScratchpads.messageId, messageId), eq(messageScratchpads.chatSessionId, chatSessionId)) : eq(messageScratchpads.messageId, messageId))
+    .get()?.body;
+}
+
+/** The scratchpad of the workstream a chat belongs to. Null when the chat has no workstream or nothing was written. */
+export function getSessionScratchPad(sessionId: string): string | null {
+  return getDb()
+    .select({ body: executionScratchpads.body })
+    .from(chatSessions)
+    .innerJoin(executionScratchpads, eq(executionScratchpads.executionId, chatSessions.executionId))
+    .where(eq(chatSessions.id, sessionId))
+    .get()?.body ?? null;
 }
 
 // ─── Triggers ────────────────────────────────────────────────
@@ -12555,6 +13076,9 @@ export const HELD_BY_MOVE = 'held_by_move';
 /** An unaccepted coordination input keeps its reservation while it waits or retries. */
 export const WAITING_FOR_COORDINATION = 'coordination_wait';
 
+/** An update someone asked for ended this run's turn, and its chat is about to carry on (docs/always-on-spec.md 6.3). */
+export const ENDED_BY_UPDATE = 'ended_by_update';
+
 export function markRunWaitingForCoordination(id: string): RunRecord | null {
   return (
     getDb()
@@ -12679,10 +13203,13 @@ export function markRunCancelled(id: string, reason: string | null = null): RunR
  * Unaccepted coordination reservations are also durable. Their scheduler
  * retries the saved input with the same run. Once started, local work is
  * interrupted on restart rather than replayed.
+ *
+ * `carryingOn` names the chats an update ended, which the startup sweep is
+ * about to carry on. Their runs wait for that instead of failing, since
+ * whoever asked for the work would hear it failed while the chat finishes it.
  */
-export function reapStaleRunningRuns(): number {
+export function reapStaleRunningRuns(carryingOn: ReadonlySet<string> = new Set()): number {
   const db = getDb();
-  const now = new Date().toISOString();
   const active = db
     .select({ id: runs.id, chatSessionId: runs.chatSessionId, status: runs.status, statusReason: runs.statusReason })
     .from(runs)
@@ -12690,21 +13217,53 @@ export function reapStaleRunningRuns(): number {
     .all();
   const ghosts = active
     .filter((r) => !(r.status === 'queued' && (r.statusReason === HELD_BY_MOVE || r.statusReason === WAITING_FOR_COORDINATION)))
-    .filter((r) => !r.chatSessionId || getChatDeviceId(r.chatSessionId) === null || !hasSendForRun(r.id))
-    .map((r) => r.id);
-  if (ghosts.length === 0) return 0;
-  const result = db
+    .filter((r) => !r.chatSessionId || getChatDeviceId(r.chatSessionId) === null || !hasSendForRun(r.id));
+  const [kept, gone] = [true, false].map((keep) =>
+    ghosts.filter((r) => (!!r.chatSessionId && carryingOn.has(r.chatSessionId)) === keep).map((r) => r.id));
+  if (kept.length) db.update(runs).set({ status: 'queued', statusReason: ENDED_BY_UPDATE }).where(inArray(runs.id, kept)).run();
+  return failInterruptedRuns(gone);
+}
+
+function failInterruptedRuns(ids: string[]): number {
+  if (ids.length === 0) return 0;
+  return getDb()
     .update(runs)
     .set({
       status: 'failed',
+      statusReason: null,
       errorCode: 'process_restart',
       errorMessage: 'Process restarted while this run was active.',
-      completedAt: now,
+      completedAt: new Date().toISOString(),
     })
-    .where(and(inArray(runs.id, ghosts), inArray(runs.status, ['queued', 'running'])))
-    .returning()
+    .where(and(inArray(runs.id, ids), inArray(runs.status, ['queued', 'running'])))
+    .run().changes;
+}
+
+function runsEndedByUpdate(chatSessionId: string): RunRecord[] {
+  return getDb()
+    .select()
+    .from(runs)
+    .where(and(eq(runs.status, 'queued'), eq(runs.statusReason, ENDED_BY_UPDATE), eq(runs.chatSessionId, chatSessionId)))
+    .orderBy(runs.createdAt, runs.id)
     .all();
-  return result.length;
+}
+
+/**
+ * The run the chat's next turn finishes, when an update ended the turn before.
+ * One turn finishes one run, so it's the one somebody waits on: another chat's
+ * request, then a schedule's, then the newest. Messages sent into the same turn
+ * had runs of their own, and those end here.
+ */
+export function takeRunEndedByUpdate(chatSessionId: string): RunRecord | null {
+  const left = runsEndedByUpdate(chatSessionId);
+  const run = left.find((r) => agentRequestForRun(r.id)) ?? left.find((r) => r.triggerId) ?? left.at(-1) ?? null;
+  failInterruptedRuns(left.filter((r) => r !== run).map((r) => r.id));
+  return run;
+}
+
+/** Nothing carries the chat on after all, so its work failed, as it does after a crash. */
+export function failRunsEndedByUpdate(chatSessionId: string): void {
+  failInterruptedRuns(runsEndedByUpdate(chatSessionId).map((r) => r.id));
 }
 
 /** The execution-level mutex check — one row max in `running`. */

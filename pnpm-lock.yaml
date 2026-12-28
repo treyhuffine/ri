@@ -181,7 +181,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+packageExtensionsChecksum: sha256-lRXWi7chKKvxK6s1DJ2Szu1a6gfAqUF3Tj55J8mfQzk=
+
 patchedDependencies:
+  '@agentex/agent@0.0.64': a2b3771a4002dd06c185e4075401c61ff3a5f63dda3c95ad5613eabdd24b9ebf
   '@electron/osx-sign@1.3.3': 2cc4f7941ab4a08ff612fe02dc5609ccdd892e3400e5c36af1162843ae15e514
   tar@7.5.22: 259b49abf67419de16cf91698e156d2173d0683424325bd2de383f2331cddbab
 
@@ -190,8 +193,8 @@ importers:
   .:
     dependencies:
       '@agentex/agent':
-        specifier: ^0.0.56
-        version: 0.0.56(zod@3.25.76)
+        specifier: ^0.0.64
+        version: 0.0.64(patch_hash=a2b3771a4002dd06c185e4075401c61ff3a5f63dda3c95ad5613eabdd24b9ebf)(zod@3.25.76)
       '@agentex/github':
         specifier: ^0.0.3
         version: 0.0.3
@@ -459,6 +462,9 @@ importers:
       jsonc-parser:
         specifier: ^3.3.1
         version: 3.3.1
+      katex:
+        specifier: ^0.16.40
+        version: 0.16.40
       libheif-js:
         specifier: ^1.23.5
         version: 1.23.5
@@ -728,9 +734,14 @@ packages:
     peerDependencies:
       zod: ^3.25.0 || ^4.0.0
 
-  '@agentex/agent@0.0.56':
-    resolution: {integrity: sha512-7K+p48MkLMRwJ8IrrM9ZCLtFm6QaXoeJJPH7QBub0eH5S4TMxGJAC1aeCLchxzJ95x9eZjnlAdZAXeoZnz+Dmw==}
+  '@agentex/agent@0.0.64':
+    resolution: {integrity: sha512-sEx44QAQ6XQOoDU6qdnUllEP5jrHnJeo1/rASwUvQ5GIG6c3Y0dtI/2QBwPKnBKZ4KYoOmugbArQNaEwEJhu0Q==}
     engines: {node: '>=20.19.0'}
+    peerDependencies:
+      '@anthropic-ai/claude-agent-sdk': '>=0.3.282 <1'
+    peerDependenciesMeta:
+      '@anthropic-ai/claude-agent-sdk':
+        optional: true
 
   '@agentex/github@0.0.3':
     resolution: {integrity: sha512-Ntgqv7lEF9hMlu4f338E6kI0qRJbD8Yfzm/YUQ7Q8/Qm/IsWAaKhUlyYKuR8eD0W9yUWDx0iG4LjTuEA/jAPRQ==}
@@ -4298,6 +4309,7 @@ packages:
 
   '@ungap/structured-clone@1.3.0':
     resolution: {integrity: sha512-WmoN8qaIAo7WTYWbAZuG8PYEhn5fkz7dZrqTBZ7dtt//lL2Gwms1IcnQ5yHqjDfX8Ft5j4YzDM23f87zBfDe9g==}
+    deprecated: Potential CWE-502 - Update to 1.3.1 or higher
 
   '@unrs/resolver-binding-android-arm-eabi@1.11.1':
     resolution: {integrity: sha512-ppLRUgHVaGRWUx0R0Ut06Mjo9gBaBkg3v/8AxusGLhsIotbBLuRk51rAzqLC8gq6NyyAojEXglNjzf6R948DNw==}
@@ -4441,10 +4453,12 @@ packages:
   '@xmldom/xmldom@0.8.13':
     resolution: {integrity: sha512-KRYzxepc14G/CEpEGc3Yn+JKaAeT63smlDr+vjB8jRfgTBBI9wRj/nkQEO+ucV8p8I9bfKLWp37uHgFrbntPvw==}
     engines: {node: '>=10.0.0'}
+    deprecated: this version has critical issues, please update to the latest version
 
   '@xmldom/xmldom@0.9.10':
     resolution: {integrity: sha512-A9gOqLdi6cV4ibazAjcQufGj0B1y/vDqYrcuP6d/6x8P27gRS8643Dj9o1dEKtB6O7fwxb2FgBmJS2mX7gpvdw==}
     engines: {node: '>=14.6'}
+    deprecated: this version has critical issues, please update to the latest version
 
   '@xterm/addon-fit@0.11.0':
     resolution: {integrity: sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g==}
@@ -9080,6 +9094,7 @@ packages:
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-7bziOlRqH0hJx80h/3mbicLW7o8qLsH5+RaLR2t+OHM3D0JlWGODQKQ4cxbK7WlvmUxpcj6Kgu6EKqjrGFe3QQ==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   type-check@0.4.0:
     resolution: {integrity: sha512-XleUoc9uwGXqjWwXaUTZAmzMcFZ5858QA2vvx1Ur5xIcixXIP+8LnFDgRplU30us6teqdlskFfu+ae4K79Ooew==}
@@ -9628,7 +9643,7 @@ snapshots:
     dependencies:
       zod: 3.25.76
 
-  '@agentex/agent@0.0.56(zod@3.25.76)':
+  '@agentex/agent@0.0.64(patch_hash=a2b3771a4002dd06c185e4075401c61ff3a5f63dda3c95ad5613eabdd24b9ebf)(zod@3.25.76)':
     dependencies:
       '@agentclientprotocol/sdk': 1.8.0(zod@3.25.76)
     transitivePeerDependencies:
@@ -16163,10 +16178,14 @@ snapshots:
 
   langium@4.2.1:
     dependencies:
+      '@chevrotain/regexp-to-ast': 11.1.2
       chevrotain: 11.1.2
       chevrotain-allstar: 0.3.1(chevrotain@11.1.2)
+      vscode-jsonrpc: 8.2.0
       vscode-languageserver: 9.0.1
+      vscode-languageserver-protocol: 3.17.5
       vscode-languageserver-textdocument: 1.0.12
+      vscode-languageserver-types: 3.17.5
       vscode-uri: 3.1.0
 
   language-subtag-registry@0.3.23: {}

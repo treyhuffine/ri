@@ -5,9 +5,12 @@
  * Small, stable surface: two verbs the agent drives (`browser_read`,
  * `browser_act`) plus operational actions. See docs/browser-capability-proposal.md.
  *
- * Profiles: a `profile` is a separate logged-in identity (its own cookie jar).
- * Every action takes an optional `profile` (default "agent"). Pass a different
- * name to use a different logged-in browser. `browser_profiles` lists them.
+ * Profiles: a `profile` says whose tabs. Every action takes an optional
+ * `profile`. A chat's calls default to its own agent's, the ones the person
+ * sees beside it, and a terminal's to "agent", the person's. Those are all in
+ * one browser, signed in to the same sites. An agent given sign-ins of its own
+ * and any other name each have a separate one (`browserOf`).
+ * `browser_profiles` lists them.
  *
  * Trust is the login scope (proposal §6): every act, `evaluate` included, runs
  * for any caller within what the profile is signed into. What is recorded is
@@ -24,21 +27,33 @@ import {
   browserConfigSummary,
   listBrowserProfiles,
   resolveProfile,
-  getDefaultProfile,
 } from '@/lib/browser/config';
 import {
   getSession,
   getActivePage,
   setMarks,
-  forgetSession,
+  stopBrowser,
   listTabs,
   selectTab,
   closeTab,
   openTab,
   rememberBaseline,
+  answerDialog,
+  returnToTab,
+  sawTab,
+  targetIdOf,
+  usedByOthers,
+  type BrowserSession,
+  type TabInfo,
 } from '@/lib/browser/runtime';
-import { isBrowserOpen, closeBrowser } from '@/lib/browser/session';
-import { readPage } from '@/lib/browser/read';
+import { isBrowserOpen, isRunningHidden } from '@/lib/browser/session';
+import { assertAgentMayRead, askPerson, endAgentTurns, untilTaken, withAgentTurn, type AgentTurn, type BrowserCaller } from '@/lib/browser/control';
+import { browserIdentity, browserOf, chatBrowserProfile, sharesSignIns } from '@/lib/browser/profiles';
+import { flushBrowserHistory } from '@/lib/browser/history';
+import { agentName, showBrowserRequest } from '@/lib/browser/hand-back';
+import { asksToSignIn } from '@/lib/browser/request-events';
+import { lastPersonMessageAt } from '@/lib/db/queries';
+import { readPage, type ReadResult } from '@/lib/browser/read';
 import { performAct, performBatch, type ActInput, type ActOptions } from '@/lib/browser/act';
 import { assertNavigable } from '@/lib/browser/confine';
 import { importCookies } from '@/lib/browser/cookie-import';
@@ -62,7 +77,7 @@ const actKind = z.enum([
 const waitFor = z.enum(['load', 'domcontentloaded', 'networkidle']);
 const typing = z.enum(['keys', 'fill']);
 const profileParam = z.string().optional().describe(
-  'Signed-in browser identity. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one.',
+  'Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one.',
 );
 
 /** The fields shared by a single act and a batch step (minus the kind). */
@@ -108,10 +123,51 @@ function chatOf(ctx: ActionContext): string | undefined {
   return ctx.actor?.sessionId ?? undefined;
 }
 
+/** The browser a call means: the one it names, else its chat's own. */
+function profileFor(ctx: ActionContext, name: string | undefined): string {
+  const chat = chatOf(ctx);
+  return resolveProfile(name ?? (chat ? chatBrowserProfile(chat) : null));
+}
+
+/** Who is asking for the page: the chat's agent, by the name the person knows it by. */
+function callerOf(ctx: ActionContext): BrowserCaller {
+  const chat = chatOf(ctx) ?? null;
+  return {
+    chat,
+    name: chat ? agentName(chat) : 'A command',
+    lastMessageAt: () => {
+      const at = chat ? lastPersonMessageAt(chat) : null;
+      return at ? Date.parse(at) : null;
+    },
+    signal: ctx.signal,
+  };
+}
+
+/** One call that uses the page. Anything the person left open is closed first. */
+function withBrowser<T>(
+  ctx: ActionContext, profile: string, where: 'my tab' | 'my refs' | 'the open tab', work: (session: BrowserSession, turn: AgentTurn) => Promise<T>, headless = getHeadlessDefault(),
+): Promise<T> {
+  const chat = chatOf(ctx) ?? null;
+  return withAgentTurn(profile, callerOf(ctx), async (turn) => {
+    const session = await getSession({ profile, headless });
+    await answerDialog(session, false);
+    if (where !== 'the open tab') await returnToTab(session, chat, where === 'my refs');
+    try {
+      const result = await work(session, turn);
+      await flushBrowserHistory(profile);
+      return result;
+    } finally {
+      // Someone who took over may have moved on already. What this chat saw is where it was.
+      if (!turn.signal.aborted) sawTab(session, chat);
+    }
+  });
+}
+
 /** Act options that audit each evaluate in full, success or failure. */
-function actOptions(ctx: ActionContext, profile: string): ActOptions {
+function actOptions(ctx: ActionContext, profile: string, turn: AgentTurn): ActOptions {
   return {
     session: profile,
+    turn,
     onEvaluate: (record) =>
       appendAudit({
         action: 'evaluate',
@@ -126,25 +182,23 @@ function actOptions(ctx: ActionContext, profile: string): ActOptions {
   };
 }
 
-async function goto(url: string, profile: string, headless: boolean) {
-  assertNavigable(url);
-  const session = await getSession({ profile, headless });
+async function goto(url: string, session: BrowserSession, turn: AgentTurn): Promise<void> {
   const page = await getActivePage(session);
   try {
-    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+    await untilTaken(turn, page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 }), 'The page was still loading.');
   } catch (err) {
+    if (err instanceof ActionError) throw err;
     throw new ActionError(
       'unsupported',
       `Navigation to ${url} failed: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
-  return session;
 }
 
 export const browser_read_action = defineAction({
   name: 'browser_read',
   description:
-    'Read a web page through the agent browser. Reuses an already-open profile automatically, launching only when needed. Do not ask the user to close the browser to take it over. Navigates when a url is given, then returns the page. mode "snapshot" (default) is the accessibility tree of the whole page with [ref=..] ids to act on (selector narrows it to one element\'s subtree, the way to look at part of a big page), "text" is the readable article body, "screenshot" is a set-of-marks image for canvas or shadow-DOM pages, "pdf" files the page as a Ri attachment. Reads are ungated within the login scope you curate. A "blocked" field describes a detected login or challenge wall, not an automatic stop. Working in an account includes signing in with credentials available for that site and account from the user or a credential source they have given you access to, such as a 1Password vault. Do not ask for separate login permission. Login-form testing can proceed without credentials when the test does not need them. If needed credentials are unavailable or verification requires the user, use browser_open for them to sign in, then reuse the saved session. Try CAPTCHA and verification challenges through the normal browser controls. Hand back if you cannot complete them, they require the user, or the site reports a hard block. Do not loop on failed attempts. profile selects which logged-in identity to use (default "agent").',
+    'Read a web page through the agent browser. Reuses an already-open profile automatically, launching only when needed. Do not ask the user to close the browser to take it over. Navigates when a url is given, then returns the page. mode "snapshot" (default) is the accessibility tree of the whole page with [ref=..] ids to act on (selector narrows it to one element\'s subtree, the way to look at part of a big page), "text" is the readable article body, "screenshot" is a set-of-marks image for canvas or shadow-DOM pages, "pdf" files the page as a Ri attachment. Reads are ungated within the login scope you curate. A "blocked" field describes a detected login or challenge wall, not an automatic stop. Working in an account includes signing in with credentials available for that site and account from the user or a credential source they have given you access to, such as a 1Password vault. Do not ask for separate login permission. Login-form testing can proceed without credentials when the test does not need them. If needed credentials are unavailable or verification requires the user, call browser_open with a reason so they can sign in, then reuse the saved session. Try CAPTCHA and verification challenges through the normal browser controls. Hand back if you cannot complete them, they require the user, or the site reports a hard block. Do not loop on failed attempts. profile selects which logged-in identity to use (default: this chat\'s own, or "agent" from a terminal).',
   params: {
     url: z.string().url().optional(),
     profile: profileParam,
@@ -157,24 +211,42 @@ export const browser_read_action = defineAction({
   cli: { positional: ['url'] },
   handler: async (ctx, input) => {
     requireBrowser();
-    const profile = resolveProfile(input.profile);
-    const headless = getHeadlessDefault();
-    const session = input.url
-      ? await goto(input.url, profile, headless)
-      : await getSession({ profile, headless });
-
-    const page = await getActivePage(session);
-    const result = await readPage(page, {
-      mode: input.mode,
-      selector: input.selector,
-      maxChars: input.max_chars,
-      efficient: input.efficient,
-      fullPage: input.full_page,
-      session: profile,
-      // What the agent just saw, so the next act can say what is new.
-      onSnapshot: (baseline) => rememberBaseline(session, page, baseline),
-    });
-    if (result.marks) setMarks(session, result.marks);
+    const profile = profileFor(ctx, input.profile);
+    const read = async (session: BrowserSession) => {
+      const page = await getActivePage(session);
+      const result = await readPage(page, {
+        mode: input.mode,
+        selector: input.selector,
+        maxChars: input.max_chars,
+        efficient: input.efficient,
+        fullPage: input.full_page,
+        session: profile,
+        // What the agent just saw, so the next act can say what is new.
+        onSnapshot: (baseline) => rememberBaseline(session, page, baseline),
+      });
+      if (result.marks) setMarks(session, result.marks);
+      return result;
+    };
+    const { url } = input;
+    if (url) assertNavigable(url);
+    let result: ReadResult;
+    if (url) {
+      result = await withBrowser(ctx, profile, 'my tab', async (session, turn) => {
+        await goto(url, session, turn);
+        return untilTaken(turn, read(session), 'The page opened, but it wasn\'t read.');
+      });
+    } else {
+      // Looking at the page the person has open is fine. Looking over their shoulder isn't.
+      const caller = callerOf(ctx);
+      assertAgentMayRead(profile, caller);
+      const session = await getSession({ profile, headless: getHeadlessDefault() });
+      // A box the person left open stops the page answering at all, so this waits its turn to close it.
+      result = session.pendingDialog
+        ? await withBrowser(ctx, profile, 'the open tab', read)
+        : await read(session);
+      assertAgentMayRead(profile, caller);
+      sawTab(session, caller.chat);
+    }
 
     appendAudit({
       action: 'browser_read',
@@ -201,26 +273,26 @@ export const browser_act_action = defineAction({
   },
   handler: async (ctx, input) => {
     requireBrowser();
-    const profile = resolveProfile(input.profile);
-    const session = await getSession({ profile, headless: getHeadlessDefault() });
+    const profile = profileFor(ctx, input.profile);
+    return withBrowser(ctx, profile, 'my refs', async (session, turn) => {
+      if (input.idempotency_key && session.appliedKeys.has(input.idempotency_key)) {
+        return session.appliedKeys.get(input.idempotency_key);
+      }
 
-    if (input.idempotency_key && session.appliedKeys.has(input.idempotency_key)) {
-      return session.appliedKeys.get(input.idempotency_key);
-    }
+      const result = await performAct(session, toActInput(input), actOptions(ctx, profile, turn));
 
-    const result = await performAct(session, toActInput(input), actOptions(ctx, profile));
-
-    if (input.idempotency_key) session.appliedKeys.set(input.idempotency_key, result);
-    appendAudit({
-      action: 'browser_act',
-      session: profile,
-      chat: chatOf(ctx),
-      url: result.pageState.url,
-      kind: input.kind,
-      ref: input.ref,
-      detail: `navigated=${result.navigated} downloads=${result.downloads.length}`,
+      if (input.idempotency_key) session.appliedKeys.set(input.idempotency_key, result);
+      appendAudit({
+        action: 'browser_act',
+        session: profile,
+        chat: chatOf(ctx),
+        url: result.pageState.url,
+        kind: input.kind,
+        ref: input.ref,
+        detail: `navigated=${result.navigated} downloads=${result.downloads.length}`,
+      });
+      return result;
     });
-    return result;
   },
 });
 
@@ -236,23 +308,23 @@ export const browser_batch_action = defineAction({
   },
   handler: async (ctx, input) => {
     requireBrowser();
-    const profile = resolveProfile(input.profile);
-    const session = await getSession({ profile, headless: getHeadlessDefault() });
+    const profile = profileFor(ctx, input.profile);
+    return withBrowser(ctx, profile, 'my refs', async (session, turn) => {
+      if (input.idempotency_key && session.appliedKeys.has(input.idempotency_key)) {
+        return session.appliedKeys.get(input.idempotency_key);
+      }
 
-    if (input.idempotency_key && session.appliedKeys.has(input.idempotency_key)) {
-      return session.appliedKeys.get(input.idempotency_key);
-    }
-
-    const result = await performBatch(session, input.steps.map(toActInput), actOptions(ctx, profile));
-    if (input.idempotency_key) session.appliedKeys.set(input.idempotency_key, result);
-    appendAudit({
-      action: 'browser_batch',
-      session: profile,
-      chat: chatOf(ctx),
-      url: result.pageState.url,
-      detail: `steps=${input.steps.length} aborted=${result.aborted?.reason ?? 'no'}`,
+      const result = await performBatch(session, input.steps.map(toActInput), actOptions(ctx, profile, turn));
+      if (input.idempotency_key) session.appliedKeys.set(input.idempotency_key, result);
+      appendAudit({
+        action: 'browser_batch',
+        session: profile,
+        chat: chatOf(ctx),
+        url: result.pageState.url,
+        detail: `steps=${input.steps.length} aborted=${result.aborted?.reason ?? 'no'}`,
+      });
+      return result;
     });
-    return result;
   },
 });
 
@@ -269,27 +341,29 @@ export const browser_tabs_action = defineAction({
   },
   handler: async (ctx, input) => {
     requireBrowser();
-    const profile = resolveProfile(input.profile);
-    const session = await getSession({ profile, headless: getHeadlessDefault() });
+    const profile = profileFor(ctx, input.profile);
     const action = input.action ?? 'list';
-
-    if (action === 'select') {
-      if (input.index === undefined) throw new ActionError('invalid_params', 'select needs an index.');
-      selectTab(session, input.index);
-    } else if (action === 'close') {
-      if (input.index === undefined) throw new ActionError('invalid_params', 'close needs an index.');
-      await closeTab(session, input.index);
-    } else if (action === 'new') {
-      const page = await openTab(session);
-      if (input.url) {
-        assertNavigable(input.url);
-        await page.goto(input.url, { waitUntil: 'domcontentloaded', timeout: 45_000 }).catch((err) => {
-          throw new ActionError('unsupported', `Navigation failed: ${err instanceof Error ? err.message : String(err)}`);
-        });
-      }
+    const { index, url } = input;
+    if ((action === 'select' || action === 'close') && index === undefined) {
+      throw new ActionError('invalid_params', `${action} needs an index.`);
     }
+    if (action === 'new' && url) assertNavigable(url);
 
-    const tabs = await listTabs(session);
+    let tabs: TabInfo[];
+    if (action === 'list') {
+      assertAgentMayRead(profile, callerOf(ctx));
+      tabs = await listTabs(await getSession({ profile, headless: getHeadlessDefault() }));
+    } else {
+      tabs = await withBrowser(ctx, profile, 'the open tab', async (session, turn) => {
+        if (action === 'select') selectTab(session, index!);
+        else if (action === 'close') await closeTab(session, index!);
+        else {
+          await openTab(session);
+          if (url) await goto(url, session, turn);
+        }
+        return listTabs(session);
+      });
+    }
     appendAudit({ action: 'browser_tabs', session: profile, chat: chatOf(ctx), detail: `${action} tabs=${tabs.length}` });
     return { action, tabs };
   },
@@ -298,41 +372,86 @@ export const browser_tabs_action = defineAction({
 export const browser_open_action = defineAction({
   name: 'browser_open',
   description:
-    'Connect to the agent browser if it is already open, or launch a headed window. An open browser is supported and does not need to be closed first. If needed credentials are unavailable or verification requires the user, ask them to sign in here, then continue with the saved session in the same profile. If credentials for that site and account are available, sign in with browser_act without asking for separate login permission. Login-form testing also uses browser_act. For ordinary browsing use browser_read or browser_tabs directly, which also connect automatically. profile selects which identity to open (default "agent").',
+    'Bring the person into the browser. Pass reason when you need them to do something there themselves, such as signing in with credentials you don\'t have, entering a code, or passing a check you couldn\'t: say it in a few plain words that start with a verb ("Sign in to Northwind"). They get a card in this chat that opens the same page you are on, from any of their devices. Then end your turn. You get a message when they hand the page back, and the sign-in is saved in this profile. If credentials for that site and account are available, sign in with browser_act instead, without asking for separate login permission. Login-form testing also uses browser_act. Without a reason this only connects to the browser. headless=false opens it in a window on the person\'s computer, with its tabs, which only someone sitting there can use. For ordinary browsing use browser_read or browser_tabs directly, which also connect automatically. profile selects which identity to open (default: this chat\'s own, or "agent" from a terminal).',
   mutating: true,
   params: {
     url: z.string().url().optional(),
+    reason: z.string().trim().min(1).max(200).optional(),
     profile: profileParam,
     headless: z.boolean().optional(),
   },
   cli: { positional: ['url'] },
   handler: async (ctx, input) => {
     requireBrowser();
-    const profile = resolveProfile(input.profile);
-    const headless = input.headless ?? false; // headed by default: the point is a human logging in
-    const session = input.url
-      ? await goto(input.url, profile, headless)
-      : await getSession({ profile, headless });
-    const url = (await getActivePage(session)).url();
-    appendAudit({ action: 'browser_open', session: profile, chat: chatOf(ctx), url });
-    return { ok: true, opened: true, profile, headless, url };
+    const profile = profileFor(ctx, input.profile);
+    const { url: target, reason } = input;
+    if (target) assertNavigable(target);
+    // The person comes to the page through the app, so nothing needs a window here unless it's asked for.
+    const headless = input.headless ?? getHeadlessDefault();
+    const opened = await withAgentTurn(profile, callerOf(ctx), async (turn) => {
+      if (input.headless === false && (await isRunningHidden(browserOf(profile)))) {
+        if (usedByOthers(browserOf(profile), profile)) throw new ActionError('conflict', 'Someone else is using this browser, and opening it in a window would close their pages. Sign in from Browser in Ri, or try again later.', 'Leave out headless, and it opens without a window.');
+        await stopBrowser(profile);
+      }
+      const session = await getSession({ profile, headless });
+      await answerDialog(session, false);
+      // Asking the person in is about the page this chat is on, not whichever one is in front.
+      if (target || reason) await returnToTab(session, chatOf(ctx) ?? null, false);
+      if (target) await goto(target, session, turn);
+      await flushBrowserHistory(profile);
+      const page = await getActivePage(session);
+      // A window was asked for to look at this.
+      if (input.headless === false) await page.bringToFront().catch(() => {});
+      sawTab(session, chatOf(ctx) ?? null);
+      const url = page.url();
+      const tabId = reason ? await targetIdOf(session, page).catch(() => null) : null;
+      return { url, asked: reason ? askForPerson(ctx, profile, reason, url, tabId) : null };
+    });
+    appendAudit({ action: 'browser_open', session: profile, chat: chatOf(ctx), url: opened.url });
+    return {
+      ok: true, opened: true, profile, headless, url: opened.url,
+      ...(opened.asked === null ? {} : {
+        asked: opened.asked,
+        next: opened.asked
+          ? 'The person has a card in this chat that opens the page. End your turn now. You get a message when they hand it back.'
+          : 'No card could be shown for this caller. Tell the person what you need and that they can open Browser to do it.',
+      }),
+    };
   },
 });
+
+/** Put the card in the asking chat and hold the page open for the person. */
+function askForPerson(ctx: ActionContext, profile: string, reason: string, url: string, tabId: string | null): boolean {
+  const { chat, name } = callerOf(ctx);
+  if (!chat) return false;
+  const id = showBrowserRequest(chat, {
+    profile, reason, workspaceId: browserIdentity(profile).workspaceId, site: siteOf(url), tabId, everywhere: asksToSignIn(reason) && sharesSignIns(profile),
+  });
+  if (!id) return false;
+  askPerson(profile, { id, chat, name, reason });
+  return true;
+}
+
+function siteOf(url: string): string | null {
+  const { protocol, host } = new URL(url);
+  return protocol === 'http:' || protocol === 'https:' ? host.replace(/^www\./, '') : null;
+}
 
 export const browser_profiles_action = defineAction({
   name: 'browser_profiles',
   description:
-    'List the agent browser profiles. Each profile is a separate logged-in identity with its own cookie jar. The default is "agent". Pass profile=<name> to any browser action to use a different one, and open a new one with browser_open profile=<name> to log into it.',
+    'List the browser profiles. A profile has its own tabs, and nobody else\'s calls touch them. The default is this chat\'s own, or "agent" from a terminal. The person\'s profile ("agent") and their agents\' are open in one browser, so they\'re signed in to the same sites (shares_sign_ins). An agent they gave sign-ins of its own has a separate browser. Pass profile=<name> to any browser action to use a different one: a name of your own opens a separate browser that starts signed out. "agent" has the person\'s own tabs, so use it from an agent\'s chat only when they ask you to.',
   params: {},
-  handler: () => {
-    return { default: getDefaultProfile(), profiles: listBrowserProfiles() };
+  handler: (ctx) => {
+    const profile = profileFor(ctx, undefined);
+    return { default: profile, shares_sign_ins: sharesSignIns(profile), profiles: listBrowserProfiles().map((known) => ({ ...known, shares_sign_ins: sharesSignIns(known.name) })) };
   },
 });
 
 export const browser_import_cookies_action = defineAction({
   name: 'browser_import_cookies',
   description:
-    'macOS only, trusted local callers only. Copy a domain\'s cookies from your everyday Chrome or Brave into an agent profile, so it is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the target agent profile) to "agent".',
+    'macOS only, trusted local callers only. Copy a domain\'s cookies from your everyday Chrome or Brave into a profile\'s browser, so everyone who uses that browser is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the browser to copy into) to this chat\'s own, or "agent" from a terminal.',
   mutating: true,
   params: {
     domain: z.string().min(1),
@@ -345,7 +464,7 @@ export const browser_import_cookies_action = defineAction({
     if (ctx.remote ?? true) {
       throw new ActionError('unsupported', 'Cookie import is restricted to trusted local callers.');
     }
-    const profile = resolveProfile(input.profile);
+    const profile = profileFor(ctx, input.profile);
     const result = await importCookies({
       domain: input.domain,
       source: input.source,
@@ -369,8 +488,8 @@ export const browser_status_action = defineAction({
     profile: profileParam,
     audit_limit: z.number().int().positive().max(200).optional(),
   },
-  handler: async (_ctx, input) => {
-    const open = await isBrowserOpen(resolveProfile(input.profile));
+  handler: async (ctx, input) => {
+    const open = await isBrowserOpen(browserOf(profileFor(ctx, input.profile)));
     return {
       enabled: isBrowserEnabled(),
       open,
@@ -384,15 +503,18 @@ export const browser_status_action = defineAction({
 export const browser_close_action = defineAction({
   name: 'browser_close',
   description:
-    'Stop the agent browser and every tab in the profile. The kill switch, not routine cleanup after browsing. Connecting to an open browser or opening another tab does not require this tool. Idempotent: closing when nothing is open is a no-op. profile selects which one to close (default "agent").',
+    'Close every tab in the profile, and the browser with them unless others are using it. The kill switch, not routine cleanup after browsing. The tabs open again next time. Connecting to an open browser or opening another tab does not require this tool. Idempotent: closing when nothing is open is a no-op. profile selects which one to close (default: this chat\'s own, or "agent" from a terminal).',
   mutating: true,
   params: {
     profile: profileParam,
   },
-  handler: async (_ctx, input) => {
-    const profile = resolveProfile(input.profile);
-    const result = await closeBrowser(profile);
-    forgetSession(profile);
+  handler: async (ctx, input) => {
+    const profile = profileFor(ctx, input.profile);
+    // It stops anything stuck, so it never waits its turn. An agent still can't close it on the person.
+    if (chatOf(ctx) && isBrowserEnabled()) assertAgentMayRead(profile, callerOf(ctx));
+    endAgentTurns(profile);
+    // An agent closes its own tabs. The person can stop the browser itself, whoever is in it.
+    const result = await stopBrowser(profile, { whole: !chatOf(ctx) && browserOf(profile) === profile });
     appendAudit({ action: 'browser_close', session: profile, detail: `closed=${result.closed}` });
     return result;
   },

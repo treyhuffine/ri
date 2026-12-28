@@ -29,13 +29,12 @@ const sheetVariants = cva('ri-sheet', {
 });
 type SheetFrameProps = ComponentProps<typeof SheetContentPrimitive> &
   VariantProps<typeof sheetVariants> &
-  Omit<OverlayDrawing, 'kind'> & { animated?: boolean; safeArea?: boolean };
+  Omit<OverlayDrawing, 'kind'> & { animated?: boolean };
 export function SheetFrame({
   side,
   padding = 'none',
   className,
   animated = false,
-  safeArea = false,
   ...props
 }: SheetFrameProps) {
   return (
@@ -46,7 +45,6 @@ export function SheetFrame({
       className={cn(
         overlayVariants({ kind: 'sheet', padding }),
         side && sheetVariants({ side }),
-        safeArea && 'ri-sheet--safe-area',
         className,
       )}
       {...props}
@@ -55,16 +53,24 @@ export function SheetFrame({
 }
 export function SheetContent({
   showCloseButton = true,
+  overlay = true,
   side = 'right',
   children,
   ...props
-}: SheetFrameProps & { showCloseButton?: boolean }) {
+}: SheetFrameProps & {
+  showCloseButton?: boolean;
+  /**
+   * The dimmed scrim behind the sheet. Off for a sheet that sits beside what
+   * it describes (a non-modal `Sheet`), so the page stays readable and usable.
+   */
+  overlay?: boolean;
+}) {
   return (
     <SheetPortalPrimitive>
-      <SheetOverlayPrimitive
+      {overlay && <SheetOverlayPrimitive
         data-slot="sheet-overlay"
         className="ri-overlay-scrim fixed inset-0 z-50"
-      />
+      />}
       <SheetFrame animated side={side} {...props}>
         {children}
         {showCloseButton && (

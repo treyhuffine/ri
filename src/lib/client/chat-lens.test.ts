@@ -14,11 +14,11 @@ describe('parsePhoneChatLens', () => {
     expect(parsePhoneChatLens('agents')).toBe('agents');
   });
 
-  it('opens on Unread, what the tab led with before', () => {
-    expect(DEFAULT_PHONE_CHAT_LENS).toBe('unread');
-    expect(parsePhoneChatLens(null)).toBe('unread');
+  it('opens on Agents', () => {
+    expect(DEFAULT_PHONE_CHAT_LENS).toBe('agents');
+    expect(parsePhoneChatLens(null)).toBe('agents');
     // An agent's tab name isn't one of the phone's.
-    expect(parsePhoneChatLens('all')).toBe('unread');
+    expect(parsePhoneChatLens('all')).toBe('agents');
   });
 });
 

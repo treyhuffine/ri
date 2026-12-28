@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({ getIntegrationRuntime: vi.fn() }));
 vi.mock('@/lib/integrations/runtime', () => ({
   getIntegrationOwnerId: () => 'local',
   getIntegrationRuntime: mocks.getIntegrationRuntime,
+  getIntegrationConnectionStore: () => ({ list: async () => [] }),
 }));
 
 vi.mock('@/lib/db/queries', () => ({
@@ -40,6 +41,20 @@ beforeEach(() => {
 });
 
 describe('getCalendarRange', () => {
+  it('shares a concurrent provider read for the same range', async () => {
+    const { runAction } = makeRuntime([{ id: 'c1', providerId: 'google' }], {
+      'google_calendar.list_events': () => ({ ok: true, result: { events: [] } }),
+    });
+    const results = await Promise.all([
+      getCalendarRange({ start: DATE, days: 7 }),
+      getCalendarRange({ start: DATE, days: 7 }),
+      getCalendarRange({ start: DATE, days: 7, fresh: true }),
+    ]);
+    expect(runAction.mock.calls.filter(([action]) => action === 'google_calendar.list_events')).toHaveLength(1);
+    expect(results[0]).toBe(results[1]);
+    expect(results[1]).toBe(results[2]);
+  });
+
   it('merges google + outlook connections into one sorted day shape', async () => {
     // Local-naive timestamps so gap math is timezone-independent in CI.
     const { runAction } = makeRuntime(
@@ -150,7 +165,7 @@ describe('getCalendarRange', () => {
     });
     // The surviving provider's data still comes through — never a silently thin day.
     expect(r.days[0].events).toHaveLength(1);
-    expect(r.days[0].freeMinutes).toBe(480);
+    expect(r.days[0].freeMinutes).toBe(0);
   });
 
   it('every connection failing → error', async () => {
@@ -298,8 +313,10 @@ describe('calendars and copies', () => {
           : { ok: true, result: { events: [ev('focus', 'u1', 10)] } },
     });
     const r = await getCalendarRange({ start: DATE });
-    expect(r.status).toBe('ok');
-    expect(r.providers[0]).toEqual({ providerId: 'google', connectionId: 'c1', ok: true, detail: 'Holidays: forbidden: no access' });
+    expect(r.status).toBe('degraded');
+    expect(r.providers[0]).toEqual({ providerId: 'google', connectionId: 'c1', ok: true, partial: true, detail: 'Holidays: forbidden: no access' });
+    expect(r.days[0]).toMatchObject({ complete: true, eventsComplete: false, freeMinutes: 480 });
+    expect(r.coverage.calendars.map((read) => [read.calendarId, read.status, read.countsAsBusy])).toEqual([['me@x.com', 'complete', true], ['holidays', 'error', false]]);
     expect(r.days[0].events).toHaveLength(1);
   });
 
@@ -341,5 +358,201 @@ describe('calendars and copies', () => {
     expect(runAction.mock.calls.filter(([a]) => a === 'google_calendar.list_events')).toHaveLength(1);
     await getCalendarRange({ start: DATE, fresh: true });
     expect(runAction.mock.calls.filter(([a]) => a === 'google_calendar.list_calendars')).toHaveLength(2);
+  });
+});
+
+describe('per-calendar coverage and native pagination', () => {
+  const event = (id: string) => ({ id, summary: id, start: `${DATE}T10:00:00`, end: `${DATE}T11:00:00` });
+
+  it('retains the successful calendar observations even when an owned sibling makes the account error', async () => {
+    makeRuntime([{ id: 'c1', providerId: 'google' }], {
+      'google_calendar.list_calendars': () => ({ ok: true, result: { calendars: [
+        { id: 'primary', primary: true, accessRole: 'owner' },
+        { id: 'second', selected: true, accessRole: 'owner' },
+      ] } }),
+      'google_calendar.list_events': ({ calendarId }) => calendarId === 'primary'
+        ? { ok: false, reason: 'error', code: 'unavailable', message: 'offline' }
+        : { ok: true, result: { events: [event('Returned meeting')] } },
+    });
+    const result = await getCalendarRange({ start: DATE });
+    expect(result.status).toBe('error');
+    expect(result.days[0]).toMatchObject({ complete: false, eventsComplete: false });
+    expect(result.days[0].events.map((event) => event.title)).toEqual(['Returned meeting']);
+    expect(result.coverage).toMatchObject({ start: DATE, end: '2026-07-21', inventoryComplete: true });
+    expect(result.coverage.calendars.map((read) => [read.calendarId, read.status, read.events.length])).toEqual([
+      ['primary', 'error', 0], ['second', 'complete', 1],
+    ]);
+  });
+
+  it('follows Google page tokens before declaring the calendar complete', async () => {
+    const { runAction } = makeRuntime([{ id: 'c1', providerId: 'google' }], {
+      'google_calendar.list_events': ({ pageToken }) => ({ ok: true, result: pageToken
+        ? { events: [event('Last page')] }
+        : { events: [event('First page')], nextPageToken: 'page-two' } }),
+    });
+    const result = await getCalendarRange({ start: DATE, days: 7 });
+    expect(result.coverage.calendars[0].status).toBe('complete');
+    expect(result.days[0].events.map((event) => event.title)).toEqual(['First page', 'Last page']);
+    const inputs = runAction.mock.calls.filter(([action]) => action === 'google_calendar.list_events').map(([, input]) => input);
+    expect(inputs).toHaveLength(2);
+    expect(inputs[0].pageToken).toBeUndefined();
+    expect(inputs[1]).toEqual({ ...inputs[0], pageToken: 'page-two' });
+    expect(result.days.every((day) => day.eventsComplete && day.complete)).toBe(true);
+  });
+
+  for (const failure of ['outcome', 'throw']) it(`keeps earlier Google pages when a later page fails by ${failure}`, async () => {
+    makeRuntime([{ id: 'c1', providerId: 'google' }], {
+      'google_calendar.list_events': ({ pageToken }) => {
+        if (!pageToken) return { ok: true, result: { events: [event('First page')], nextPageToken: 'page-two' } };
+        if (failure === 'throw') throw new Error('offline');
+        return { ok: false, reason: 'error', code: 'unavailable', message: 'offline' };
+      },
+    });
+    const result = await getCalendarRange({ start: DATE });
+    expect(result.status).toBe('degraded');
+    expect(result.coverage.calendars[0].status).toBe('partial');
+    expect(result.days[0].events.map((event) => event.title)).toEqual(['First page']);
+    expect(result.days[0]).toMatchObject({ complete: false, eventsComplete: false, gaps: [] });
+  });
+
+  it('bounds Google pagination and leaves the calendar incomplete when more pages remain', async () => {
+    let page = 0;
+    makeRuntime([{ id: 'c1', providerId: 'google' }], {
+      'google_calendar.list_events': () => ({ ok: true, result: { events: [event(`Page ${++page}`)], nextPageToken: String(page) } }),
+    });
+    const result = await getCalendarRange({ start: DATE, days: 7 });
+    expect(page).toBe(8);
+    expect(result.coverage.calendars[0].status).toBe('partial');
+    expect(result.days[0].events).toHaveLength(8);
+    expect(result.days.every((day) => !day.eventsComplete && !day.complete)).toBe(true);
+  });
+});
+
+it('sorts provider timestamps by instant even when offsets differ', async () => {
+  makeRuntime([{ id: 'c1', providerId: 'google' }], {
+    'google_calendar.list_events': () => ({ ok: true, result: { events: [
+      { id: 'later', summary: 'Later', start: `${DATE}T09:30:00Z`, end: `${DATE}T10:30:00Z` },
+      { id: 'earlier', summary: 'Earlier', start: `${DATE}T10:00:00+01:00`, end: `${DATE}T11:00:00+01:00` },
+    ] } }),
+  });
+  expect((await getCalendarRange({ start: DATE })).days[0].events.map((event) => event.title)).toEqual(['Earlier', 'Later']);
+});
+
+it('discards a read invalidated by a settings change and returns the current no-provider result', async () => {
+  let finish!: (value: unknown) => void;
+  let entered!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  let connections = [{ id: 'c1', providerId: 'google' }];
+  mocks.getIntegrationRuntime.mockResolvedValue({
+    listConnections: async () => connections,
+    runAction: async (action: string) => {
+      if (action === 'google_calendar.list_calendars') return { ok: true, result: { calendars: [] } };
+      entered();
+      return new Promise(resolve => { finish = resolve; });
+    },
+  });
+  const old = getCalendarRange({ start: DATE });
+  await started;
+  connections = [];
+  clearCalendarRangeCache();
+  expect((await getCalendarRange({ start: DATE })).status).toBe('no_providers');
+  finish({ ok: true, result: { events: [{ id: 'old', summary: 'Old meeting', start: `${DATE}T09:00:00`, end: `${DATE}T10:00:00` }] } });
+  expect((await old).status).toBe('no_providers');
+  expect((await getCalendarRange({ start: DATE })).status).toBe('no_providers');
+});
+
+it('keeps a newer pending read shared when invalidated work finishes', async () => {
+  const finishes: ((value: unknown) => void)[] = [];
+  mocks.getIntegrationRuntime.mockResolvedValue({
+    listConnections: async () => [{ id: 'c1', providerId: 'google' }],
+    runAction: async (action: string) => action === 'google_calendar.list_calendars'
+      ? { ok: true, result: { calendars: [] } }
+      : new Promise(resolve => { finishes.push(resolve); }),
+  });
+  const old = getCalendarRange({ start: DATE });
+  await vi.waitFor(() => expect(finishes).toHaveLength(1));
+  clearCalendarRangeCache();
+  const current = getCalendarRange({ start: DATE });
+  await vi.waitFor(() => expect(finishes).toHaveLength(2));
+  finishes[0]({ ok: true, result: { events: [] } });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const shared = getCalendarRange({ start: DATE });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(finishes).toHaveLength(2);
+  finishes[1]({ ok: true, result: { events: [{ id: 'new', summary: 'Current meeting', start: `${DATE}T09:00:00`, end: `${DATE}T10:00:00` }] } });
+  const results = await Promise.all([old, current, shared]);
+  expect(results.every(result => result.days[0].events[0]?.title === 'Current meeting')).toBe(true);
+  expect(results[0]).toBe(results[1]);
+  expect(results[1]).toBe(results[2]);
+});
+
+it('prevents a calendar list finishing after invalidation from replacing the current list', async () => {
+  let finish!: (value: unknown) => void;
+  let lists = 0;
+  const readIds: string[] = [];
+  mocks.getIntegrationRuntime.mockResolvedValue({
+    listConnections: async () => [{ id: 'c1', providerId: 'google' }],
+    runAction: async (action: string, input: { calendarId: string }) => {
+      if (action === 'google_calendar.list_calendars') {
+        if (++lists === 1) return new Promise(resolve => { finish = resolve; });
+        return { ok: true, result: { calendars: [{ id: 'current', primary: true, accessRole: 'owner' }] } };
+      }
+      readIds.push(input.calendarId);
+      return { ok: true, result: { events: [] } };
+    },
+  });
+  const old = getCalendarRange({ start: DATE });
+  await vi.waitFor(() => expect(lists).toBe(1));
+  clearCalendarRangeCache();
+  await getCalendarRange({ start: DATE });
+  finish({ ok: true, result: { calendars: [{ id: 'old', primary: true, accessRole: 'owner' }] } });
+  await old;
+  await getCalendarRange({ start: DATE, fresh: true });
+  expect(lists).toBe(2);
+  expect(readIds.at(-1)).toBe('current');
+});
+
+describe('Outlook pagination completeness', () => {
+  const event = (id: string) => ({ id, subject: id, start: `${DATE}T09:00:00`, end: `${DATE}T10:00:00` });
+  const nextLink = 'https://graph.microsoft.com/v1.0/me/calendarView?$skiptoken=opaque%2Btoken';
+
+  it('follows the opaque continuation URL and only marks the last page complete', async () => {
+    const { runAction } = makeRuntime([{ id: 'o1', providerId: 'microsoft' }], {
+      'outlook_calendar.list_events': input => ({ ok: true, result: input.nextLink
+        ? { events: [event('Last page')] } : { events: [event('First page')], nextLink } }),
+    });
+    const result = await getCalendarRange({ start: DATE, days: 7 });
+    const calls = runAction.mock.calls.filter(([action]) => action === 'outlook_calendar.list_events');
+    expect(calls).toHaveLength(2);
+    expect(calls[1][1]).toEqual({ nextLink });
+    expect(calls[1][2]).toEqual(calls[0][2]);
+    expect(result.coverage.calendars[0].status).toBe('complete');
+    expect(result.days[0].events.map(event => event.title)).toEqual(['First page', 'Last page']);
+  });
+
+  for (const failure of ['outcome', 'throw']) it(`keeps earlier Outlook pages incomplete after a later ${failure}`, async () => {
+    makeRuntime([{ id: 'o1', providerId: 'microsoft' }], {
+      'outlook_calendar.list_events': input => {
+        if (!input.nextLink) return { ok: true, result: { events: [event('First page')], nextLink } };
+        if (failure === 'throw') throw new Error('offline');
+        return { ok: false, reason: 'error', code: 'unavailable', message: 'offline' };
+      },
+    });
+    const result = await getCalendarRange({ start: DATE });
+    expect(result.coverage.calendars[0].status).toBe('partial');
+    expect(result.days[0].events.map(event => event.title)).toEqual(['First page']);
+    expect(result.days[0]).toMatchObject({ complete: false, eventsComplete: false, gaps: [] });
+  });
+
+  it('bounds Outlook pagination and does not claim completeness with more pages remaining', async () => {
+    let pages = 0;
+    makeRuntime([{ id: 'o1', providerId: 'microsoft' }], {
+      'outlook_calendar.list_events': () => ({ ok: true, result: { events: [event(`Page ${++pages}`)], nextLink } }),
+    });
+    const result = await getCalendarRange({ start: DATE, days: 7 });
+    expect(pages).toBe(8);
+    expect(result.coverage.calendars[0].status).toBe('partial');
+    expect(result.days[0].events).toHaveLength(8);
+    expect(result.days.every(day => !day.complete && !day.eventsComplete)).toBe(true);
   });
 });

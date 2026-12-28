@@ -14,17 +14,29 @@ export function fileDigest(file: string) {
   finally { fs.closeSync(fd); }
   return hash.digest('hex');
 }
-export function validateDatabase(file: string, searchIndexes = false) {
+/** A full read of the database. Only a full checkpoint uses it, never a switch
+ * between releases: it takes minutes on a large one. */
+export function validateDatabase(file: string) {
   const db = new Database(file, { fileMustExist: true });
   try {
     sqliteVec.load(db);
     if (db.pragma('integrity_check', { simple: true }) !== 'ok') throw new Error('Database integrity check failed');
     if ((db.pragma('foreign_key_check') as unknown[]).length) throw new Error('Database has existing broken references. Repair these before updating.');
-    if (searchIndexes) {
-      for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND sql LIKE '%USING fts5%'").all() as { name: string }[]) {
-        const quoted = `"${name.replaceAll('"', '""')}"`;
-        db.prepare(`INSERT INTO ${quoted} (${quoted}, rank) VALUES ('integrity-check', 1)`).run();
-      }
+  } finally { db.close(); }
+}
+
+/**
+ * Compare each search index that points into another table by rowid (tasks,
+ * notes, stream) with that table. A migration that rebuilds the table moves its
+ * rowids, which leaves search returning the wrong records. These tables are
+ * small, so this takes milliseconds.
+ */
+export function checkSearchIndexes(file: string) {
+  const db = new Database(file, { fileMustExist: true });
+  try {
+    for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND sql LIKE '%USING fts5%content_rowid=%'").all() as { name: string }[]) {
+      const quoted = `"${name.replaceAll('"', '""')}"`;
+      db.prepare(`INSERT INTO ${quoted} (${quoted}, rank) VALUES ('integrity-check', 1)`).run();
     }
   } finally { db.close(); }
 }
@@ -71,7 +83,7 @@ export async function createCheckpoint(directory: string, identity = serviceIden
   fs.mkdirSync(path.dirname(directory), { recursive: true, mode: 0o700 });
   const databaseSize = fs.statSync(identity.database).size;
   requireDiskSpace(path.dirname(directory), entries.reduce((n, e) => n + (e.size ?? 0), 0) + databaseSize * 3 + 128 * 1024 * 1024);
-  validateDatabase(identity.database, true);
+  validateDatabase(identity.database);
   const temporary = `${directory}.partial-${randomUUID()}`;
   fs.mkdirSync(temporary, { mode: 0o700 });
   try {

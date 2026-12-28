@@ -59,3 +59,20 @@ export function withLivePlaceholders(
   const now = new Date().toISOString();
   return [...tasks, ...missing.map((taskId) => ({ taskId, status: 'running' as const, updatedAt: now, isActive: true }))];
 }
+
+/**
+ * Live task ids whose events must be fetched: the ones the loaded page
+ * doesn't describe at all, and the ones it knows only from a later record.
+ * A task's start names its type, its parent and whether it runs in the
+ * background, so without it a helper could pass for the agent's own command.
+ * Sorted, so the list is a stable cache key.
+ */
+export function liveTaskIdsToFetch(
+  tasks: BackgroundTask[],
+  runtimeHasBackgroundTasks: boolean | undefined,
+  runtimeBackgroundTaskIds: string[] | undefined,
+): string[] {
+  const live = new Set(runtimeHasBackgroundTasks ? runtimeBackgroundTaskIds ?? [] : []);
+  const partial = tasks.filter((t) => live.has(t.taskId) && !t.startedAt).map((t) => t.taskId);
+  return [...new Set([...missingLiveTaskIds(tasks, runtimeHasBackgroundTasks, runtimeBackgroundTaskIds), ...partial])].sort();
+}

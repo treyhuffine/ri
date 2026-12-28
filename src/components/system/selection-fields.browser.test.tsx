@@ -17,7 +17,7 @@ beforeAll(async () => {
       '@/hooks/use-host-info':`export const useHostInfo=()=>({data:{hostname:'Test host'}});`,
       '@/hooks/use-workspaces':`export const useWorkspaces=()=>({data:[]});`,
       '@/hooks/use-default-selection':`export const useDefaultSelection=()=>({harness:'codex'});`,
-      '@/hooks/use-harness-models':`export const useHarnessModels=()=>({models:[]});`,
+      '@/hooks/use-harness-models':`export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const harnessModelsQueryOptions=(harness,options={})=>({queryKey:["fixture-models",harness,options.catalog],enabled:options.enabled,queryFn:async()=>{const result=useHarnessModels(harness,options);return {...result.data,models:result.models,enabledModelIds:result.data?.enabledModelIds??result.models.map(row=>row.id)}}}); export const useHarnessModels=()=>({models:[]});`,
       '@/components/workspaces/launcher/model-controls':`export const ModelControl=()=> <p>Model picker</p>;`,
       '@/components/chat-ui/chat-capabilities':`export const useChatCapabilities=()=>({coordination:true});`,
       '@/lib/trpc/client':`export const trpcClient={};`,

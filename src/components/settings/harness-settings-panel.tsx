@@ -14,7 +14,7 @@ import { Button } from '@/components/system/button';
 import { Checkbox } from '@/components/ui/checkbox';
 
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/system/select';
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import {
 	useHarnesses,
@@ -25,21 +25,24 @@ import {
 import { useUserState } from '@/hooks/use-user-state';
 import {
 	effortForModel,
-	effortOptionsForModel,
+	defaultEffortOptionsForModel,
 	type ModelOption,
 } from '@/lib/harness/options';
 import { harnessServerSnapshot, reconcileHarnessPaneDraft, type HarnessPaneDraft } from './harness-draft';
 import { cn } from '@/lib/utils';
 import { serviceTierForModel, serviceTierOptions } from '@/lib/harness/service-tiers';
+import { offersUltracode, ultracodeForModel, ULTRACODE_HINT } from '@/lib/harness/ultracode';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Loader2, RefreshCw, Search, X } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { CursorCredentialPanel } from './cursor-credential-panel';
 import { ConnectionBadge, ConnectionPanel, ProviderIcon } from './harness-connection-ui';
 import { OpenCodeProviderPanel } from './opencode-provider-panel';
 import { PinModelInput } from './pin-model-input';
+import { Switch } from '@/components/ui/switch';
 import { Tip } from '@/components/ui/tip';
+import { useSettingsStore } from './settings-store';
 
 /**
  * Every harness as one row that opens in place: its sign-in, the models it
@@ -47,8 +50,20 @@ import { Tip } from '@/components/ui/tip';
  * above (`DefaultModelSection`).
  */
 export function HarnessSettingsPanel() {
+  const { anchor, requestId } = useSettingsStore();
   const { data: userState } = useUserState();
   const { data, isLoading } = useHarnesses();
+  const target = useRef<HTMLDivElement>(null);
+  const focusedRequest = useRef<number | null>(null);
+  useEffect(() => {
+    if (!anchor || isLoading || !target.current || focusedRequest.current === requestId) return;
+    const frame = requestAnimationFrame(() => {
+      target.current?.querySelector<HTMLButtonElement>('[data-slot="accordion-trigger"]')?.focus({ preventScroll: true });
+      target.current?.scrollIntoView({ block: 'nearest' });
+      focusedRequest.current = requestId;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [anchor, isLoading, requestId]);
 
   return (
     <section className="@container space-y-3 text-[12px]">
@@ -60,9 +75,9 @@ export function HarnessSettingsPanel() {
       </header>
 
       {isLoading || !data ? <SettingsSkeleton rows={5} /> : (
-        <Accordion type="multiple" className="rounded-lg">
+        <Accordion key={`${anchor}:${requestId}`} type="multiple" defaultValue={anchor ? [anchor] : []} className="rounded-lg">
           {data.harnesses.map((harness) => (
-            <AccordionItem key={harness.id} value={harness.id} data-harness-row={harness.id}>
+            <AccordionItem ref={anchor === harness.id ? target : undefined} key={harness.id} value={harness.id} data-harness-row={harness.id}>
               <AccordionTrigger className="items-center gap-3 p-3 hover:no-underline">
                 <span className="flex min-w-0 flex-1 items-center gap-2.5">
                   <ProviderIcon id={harness.id} />
@@ -111,6 +126,7 @@ function HarnessPane({
   const [query, setQuery] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [draft, setDraft] = useState<HarnessPaneDraft | null>(null);
+  const ultracodeId = useId();
 
   const serverSnapshot = useMemo<HarnessPaneDraft>(
     () => harnessServerSnapshot(catalog.data, harness.settings),
@@ -123,7 +139,7 @@ function HarnessPane({
       : serverSnapshot),
     [catalog.models, draft, harness.id, serverSnapshot],
   );
-  const { enabled, defaultModel, defaultVariant, defaultEffort, defaultServiceTier } = currentDraft;
+  const { enabled, defaultModel, defaultVariant, defaultEffort, defaultServiceTier, defaultUltracode } = currentDraft;
   const updateDraft = (updater: (prev: HarnessPaneDraft) => HarnessPaneDraft) =>
     setDraft((prev) => updater(prev
       ? reconcileHarnessPaneDraft(harness.id, prev, serverSnapshot, catalog.models, true)
@@ -131,17 +147,20 @@ function HarnessPane({
 
   const selectedDefault = catalog.models.find((model) => model.id === defaultModel) ?? null;
   const variants = selectedDefault?.variants?.filter((variant) => !variant.disabled) ?? [];
-  const efforts = effortOptionsForModel(harness.id, selectedDefault);
+  const efforts = defaultEffortOptionsForModel(harness.id, selectedDefault);
   const speeds = serviceTierOptions(selectedDefault);
   const effectiveDefaultEffort = selectedDefault
     ? effortForModel(harness.id, selectedDefault, defaultEffort)
     : defaultEffort;
+  const offersUltra = offersUltracode(harness.id, selectedDefault, defaultUltracode);
+  const effectiveUltracode = selectedDefault ? ultracodeForModel(harness.id, selectedDefault, defaultUltracode) : defaultUltracode;
   const dirty =
     [...serverSnapshot.enabled].sort().join('\n') !== [...enabled].sort().join('\n')
     || defaultModel !== serverSnapshot.defaultModel
     || defaultVariant !== serverSnapshot.defaultVariant
     || effectiveDefaultEffort !== serverSnapshot.defaultEffort
-    || defaultServiceTier !== serverSnapshot.defaultServiceTier;
+    || defaultServiceTier !== serverSnapshot.defaultServiceTier
+    || effectiveUltracode !== serverSnapshot.defaultUltracode;
 
   const persist = async () => {
     try {
@@ -152,6 +171,7 @@ function HarnessPane({
         defaultVariant,
         defaultEffort: effectiveDefaultEffort,
         defaultServiceTier,
+        defaultUltracode: effectiveUltracode,
       });
       setDraft(null);
       toast.success(`${harness.name} models saved`);
@@ -180,7 +200,7 @@ function HarnessPane({
           <div>
             <p className="font-medium text-foreground">Visible models</p>
             <p className="text-[10.5px] text-muted-foreground">
-              {enabled.length} selected. Recent choices appear first in the composer. Expand a provider to see more.
+              {enabled.length} selected. The model menu lists these under All. Search there finds the rest.
             </p>
           </div>
           <Button
@@ -258,7 +278,7 @@ function HarnessPane({
                   defaultModel: fallbackId,
                   defaultVariant: fallbackModel?.variants?.find((variant) => variant.isDefault)?.id ?? null,
                   defaultEffort: effortForModel(harness.id, fallbackModel, prev.defaultEffort),
-                  defaultServiceTier: serviceTierForModel(fallbackModel ?? undefined, prev.defaultServiceTier),
+                  defaultServiceTier: serviceTierForModel(harness.id, fallbackModel, prev.defaultServiceTier),
                 };
               }
               if (checked && !prev.defaultModel) {
@@ -269,7 +289,7 @@ function HarnessPane({
                   defaultModel: id,
                   defaultVariant: model?.variants?.find((variant) => variant.isDefault)?.id ?? null,
                   defaultEffort: effortForModel(harness.id, model, prev.defaultEffort),
-                  defaultServiceTier: serviceTierForModel(model ?? undefined, prev.defaultServiceTier),
+                  defaultServiceTier: serviceTierForModel(harness.id, model, prev.defaultServiceTier),
                 };
               }
               return { ...prev, enabled: next };
@@ -311,7 +331,7 @@ function HarnessPane({
                   defaultModel: value,
                   defaultVariant: model?.variants?.find((variant) => variant.isDefault)?.id ?? null,
                   defaultEffort: effortForModel(harness.id, model, prev.defaultEffort),
-                  defaultServiceTier: serviceTierForModel(model ?? undefined, prev.defaultServiceTier),
+                  defaultServiceTier: serviceTierForModel(harness.id, model, prev.defaultServiceTier),
                 }));
               }}
             />
@@ -331,7 +351,7 @@ function HarnessPane({
                 label="Reasoning"
                 value={effectiveDefaultEffort ?? selectedDefault?.defaultEffort ?? 'medium'}
                 options={efforts.map((effort) => ({ id: effort.id, label: effort.label }))}
-                onValue={(value) => updateDraft((prev) => ({ ...prev, defaultEffort: value as EffortLevel }))}
+                onValue={(value) => updateDraft((prev) => ({ ...prev, defaultEffort: value as DefaultEffortLevel }))}
               />
             )}
             {(speeds.some(speed => speed.id !== 'default') || (defaultServiceTier && speeds.length > 0)) && (
@@ -339,6 +359,16 @@ function HarnessPane({
                 options={speeds} onValue={(value) => updateDraft((prev) => ({ ...prev, defaultServiceTier: value }))} />
             )}
           </div>
+          {offersUltra && (
+            <label className="flex cursor-pointer items-center justify-between gap-3 pt-1">
+              <span className="min-w-0">
+                <span id={`${ultracodeId}-name`} className="block text-[11.5px] text-foreground">Ultracode</span>
+                <span id={`${ultracodeId}-hint`} className="block text-[10.5px] text-muted-foreground">{ULTRACODE_HINT}</span>
+              </span>
+              <Switch size="sm" checked={effectiveUltracode} aria-labelledby={`${ultracodeId}-name`} aria-describedby={`${ultracodeId}-hint`}
+                onCheckedChange={(on) => updateDraft((prev) => ({ ...prev, defaultUltracode: on }))} />
+            </label>
+          )}
         </div>
       )}
 

@@ -19,6 +19,7 @@ import { eventColorStyle } from './event-color';
 import { DeadlineChip } from './event-card';
 import { EventPopoverContent } from './event-popover';
 import type { DeadlineMarker } from './week-view';
+import { CalendarEventsLoading } from './calendar-events-loading';
 
 /** A free stretch shorter than this isn't worth a row. */
 const MIN_GAP_MINUTES = 30;
@@ -34,6 +35,7 @@ export function DayList({
   onOpenTask,
   isToday,
   showGaps,
+  loading = false,
 }: {
   day: CalendarDay | undefined;
   deadlines: readonly DeadlineMarker[];
@@ -41,6 +43,7 @@ export function DayList({
   isToday: boolean;
   /** Free time means nothing without a calendar connected. */
   showGaps: boolean;
+  loading?: boolean;
 }) {
   if (!day) return null;
   const rows: Row[] = [];
@@ -48,7 +51,7 @@ export function DayList({
     const w = eventWindowOnDate(event, day.date);
     if (w) rows.push({ kind: 'event', at: w.startMinute, end: w.endMinute, event });
   }
-  if (showGaps) {
+  if (showGaps && day.complete) {
     for (const g of day.gaps) if (g.minutes >= MIN_GAP_MINUTES) rows.push({ kind: 'gap', at: g.startMinute, minutes: g.minutes });
   }
   if (isToday) {
@@ -61,7 +64,7 @@ export function DayList({
   const hasEvents = rows.some((r) => r.kind === 'event');
 
   return (
-    <div className="h-full overflow-y-auto pb-6 pr-1">
+    <div className="h-full overflow-y-auto pb-6 pr-1" aria-busy={loading}>
       <div className="max-w-3xl space-y-3">
         {(day.allDay.length > 0 || deadlines.length > 0) && (
           <div className="flex flex-wrap items-center gap-1.5">
@@ -89,9 +92,11 @@ export function DayList({
           </div>
         )}
 
-        {!hasEvents ? (
+        {loading && <div className="py-4"><CalendarEventsLoading /></div>}
+        {!loading && !day.complete && <p className="py-2 text-xs text-muted-foreground">Availability unknown</p>}
+        {!hasEvents && !loading && day.eventsComplete ? (
           <p className="py-8 text-sm text-muted-foreground">Nothing booked.</p>
-        ) : (
+        ) : hasEvents ? (
           <ol className="space-y-1">
             {rows.map((row) =>
               row.kind === 'event' ? (
@@ -113,7 +118,7 @@ export function DayList({
               ),
             )}
           </ol>
-        )}
+        ) : null}
       </div>
     </div>
   );

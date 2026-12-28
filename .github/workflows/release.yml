@@ -26,7 +26,7 @@ permissions:
 
 env:
   # The address written into every installation, for good. It only redirects, to
-  # https://github.com/dynamismlabs/ri/releases/download/feed/, so the files can move
+  # https://github.com/treyhuffine/ri/releases/download/feed/, so the files can move
   # without moving anyone. Version files and installers stay on each version's release.
   RI_RELEASE_FEED: https://releases.ri.app/
 
@@ -52,6 +52,14 @@ jobs:
           # The feed's keys file too, since publishing uses the newer of the two.
           if gh release view feed >/dev/null 2>&1; then gh release download feed --dir feed-now --pattern keys.json || true; fi
           node desktop/publish-release.mjs check --existing feed-now
+
+  qualify:
+    needs: keys
+    if: github.event_name == 'push'
+    # Build in parallel, but nothing publishes until all native walkthroughs pass.
+    uses: ./.github/workflows/desktop.yml
+    permissions:
+      contents: read
 
   build:
     needs: keys
@@ -236,7 +244,7 @@ jobs:
             release/desktop/*.blockmap
 
   publish:
-    needs: build
+    needs: [build, qualify]
     runs-on: ubuntu-24.04
     # The signing key can live in this environment alone, and it can wait for approval.
     environment: release
@@ -257,6 +265,9 @@ jobs:
           node-version: '26.5.0'
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          # Qualification also uploads reports. Only signed release-build
+          # artifacts belong in the downloads list and the public release.
+          pattern: ri-{darwin,linux,win32}-{arm64,x64}
           path: artifacts
       - name: Gather the files and their checksums
         run: |

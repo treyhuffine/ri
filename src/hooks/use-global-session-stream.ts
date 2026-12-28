@@ -2,10 +2,13 @@
 
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { invalidateDevices } from '@/lib/query/invalidate-devices';
 import { invalidateRailSoon } from '@/lib/query/invalidate-rail';
 import { invalidateTaskListsSoon } from '@/lib/query/invalidate-tasks';
 import { invalidateChatRows } from '@/lib/query/session-keys';
 import { pageStream } from '@/lib/realtime/page-stream';
+import { trpc } from '@/lib/trpc/client';
+import { isKnownHarnessId } from '@/lib/harness/registry';
 
 /**
  * Refresh rail-facing state when any session changes lifecycle, including
@@ -20,6 +23,14 @@ export function useGlobalSessionStream(): void {
     // Chat-tab strips too: any open strip refreshes whichever chat changed.
     const refresh = () => invalidateRailSoon(queryClient, { includeChatStrips: true });
     return pageStream().subscribeGlobal((event, data) => {
+      if (event === 'ready' || event === 'model_favorites_updated') void queryClient.invalidateQueries({ queryKey: trpc.harness.modelFavoritesGet.pathKey() });
+      if (event === 'ready') void queryClient.invalidateQueries({ queryKey: trpc.harness.modelsGet.pathKey() });
+      if (event === 'harness_models_updated') {
+        const harness = (data as { harness?: unknown } | null)?.harness;
+        if (isKnownHarnessId(harness)) void queryClient.invalidateQueries({
+          queryKey: trpc.harness.modelsGet.queryKey({ query: { provider: harness } }),
+        });
+      }
       if (event === 'session_updated' || event === 'ready') refresh();
       // A turn starting or ending, or a reconnect that may have missed some:
       // tasks the agent moved and its Working badge (invalidate-tasks.ts).
@@ -35,9 +46,10 @@ export function useGlobalSessionStream(): void {
         invalidateTaskListsSoon(queryClient);
       }
       // A device connected, dropped, or reported sleep (P3.2). Device events
-      // aren't replayed, so a reconnect reads the list again: a computer that
-      // went offline while this page was cut off must not keep a green dot.
-      if (event === 'device_updated' || event === 'ready') queryClient.invalidateQueries({ queryKey: ['devices'] });
+      // aren't replayed, so a reconnect reads them again: a computer that went
+      // offline while this page was cut off must not keep a green dot, or
+      // look ready in an open Run on.
+      if (event === 'device_updated' || event === 'ready') invalidateDevices(queryClient);
     });
   }, [queryClient]);
 }

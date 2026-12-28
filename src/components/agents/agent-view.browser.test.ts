@@ -5,7 +5,7 @@
  * terminal as a drawer across the bottom in the agent's own folder, the
  * floating box with its Terminal row while the tools are closed, expand and
  * Escape, ⌘P to Files, and open or closed kept per agent. The phone has no
- * terminal. The real view, header, tools, box, splits and compiled CSS in
+ * terminal, and one row of tabs for the main chat and every tool (§11). The real view, header, tools, box, splits and compiled CSS in
  * Chromium. Data hooks, the chat, the tabs' contents and the shell are
  * fixtures, so no server is behind it.
  */
@@ -20,17 +20,19 @@ const STUBS: Record<string, string> = {
     export const useWorkspace = (id) => ({ data: { id, name: names[id] ?? id, status: 'active', cwd: '/Users/maya/code/' + id, isGit: true, emoji: null, attachments: [], areaId: null }, error: null, fetchStatus: 'idle', refetch() {} });
     export const useRunOn = () => ({ data: null });`,
   '@/hooks/use-agent': `
-    export const useAgentExecutions = () => ({ working: [], needsYou: [] });
+    // ?needs=2 and ?working=1 give the agent chats that want you, or run.
+    const some = (key) => Array.from({ length: Number(new URLSearchParams(location.search).get(key) ?? 0) }, (_, i) => ({ id: key + i }));
+    export const useAgentExecutions = () => ({ working: some('working'), needsYou: some('needs') });
     export const useAgentPreviews = () => ({ data: { previews: [] } });`,
   '@/hooks/use-main-chat': `export const useMainChat = (scope) => ({ data: { session: { id: 'main-' + scope } } });`,
-  '@/hooks/use-started-chats': `export const useStartedSummary = () => ({ count: 0, open: 0, needs: 0, working: 0 });`,
+  '@/hooks/use-started-chats': `const count = Number(new URLSearchParams(location.search).get('started') ?? 0); export const useStartedSummary = () => ({ count, open: count, needs: 0, working: 0 });`,
   '@/components/executions/workbench/started-chats-view': `export const StartedChatsView = () => null;`,
   '@/hooks/use-areas': `export const useAreas = () => ({ data: [] });`,
   '@/components/home/home-context': `
     export const useHomeStorageScope = () => null;
     export const useOptionalHomeContext = () => null;`,
   '@/components/workspaces/launcher/launcher-store': `export const openLauncher = () => {};`,
-  '@/components/chat-ui/artifacts/artifact-preview-provider': `
+  '@/components/chat-ui/artifacts/artifact-preview-provider': `export const useArtifactPreview = () => null;
     export const useBesidePreview = () => null;
     export const useBesideRegion = () => {};
     export const useArtifactPreviewStore = () => ({});`,
@@ -50,14 +52,21 @@ const STUBS: Record<string, string> = {
         jsx('button', { type: 'button', 'aria-label': collapseTitle, onClick: onToggleCollapsed, children: 'Hide' }),
       ] });
     }`,
+  '@/components/code-review/review-tool': `
+    import { jsx } from 'react/jsx-runtime';
+    export const ReviewTool = ({ onAddToChat }) => jsx('button', { onClick: () => onAddToChat({ url: 'https://github.com/acme/app/pull/17' }), children: 'Ask the current agent' });
+  `,
   './agent-chat-panel': `
+    import { registerComposer } from '@/components/chat/editor/composer-focus';
     import { jsx, jsxs } from 'react/jsx-runtime';
     export function AgentChatPanel({ workspace, overlay }) {
       return jsxs('div', { 'data-main-chat': workspace.id, className: '@container/chat relative flex h-full min-h-0 flex-1 flex-col', children: [
-        jsx('textarea', { 'aria-label': 'Message ' + workspace.name }), overlay,
+        jsx('textarea', { 'aria-label': 'Message ' + workspace.name, ref: el => el && registerComposer({
+          el, focus: () => el.focus(), insert: text => { el.value += text; el.focus(); },
+        }) }), overlay,
       ] });
     }`,
-  './agent-overview': `import { jsx } from 'react/jsx-runtime'; export const AgentOverview = () => jsx('p', { children: 'Overview body' });`,
+  './agent-overview': `import { jsx } from 'react/jsx-runtime'; export const AgentOverview = ({ startedShown }) => jsx('p', { 'data-overview': startedShown === undefined ? 'beside' : startedShown ? 'started' : 'chats', children: 'Overview body' });`,
   './agent-files': `import { jsx } from 'react/jsx-runtime'; export const AgentFiles = () => jsx('input', { 'data-tree-search': '', 'aria-label': 'Search files' });`,
   './agent-preview': `import { jsx } from 'react/jsx-runtime'; export const AgentPreview = () => jsx('p', { children: 'Preview body' });`,
   './agent-setup': `import { jsx } from 'react/jsx-runtime'; export const AgentSetup = () => jsx('p', { children: 'Setup body' });`,
@@ -89,21 +98,27 @@ beforeAll(async () => {
     const agent=params.get('agent')??'agent-1';
     // A narrower view than the window: a squeezed window beside the rail, still the desktop layout.
     const width=params.get('width');
+    // The phone's URL, as the dashboard keeps it: ?tab= or nothing.
+    const start=params.get('tab')??undefined;
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
-    const navigation={openAgent(){},openExecution(){},openTask(){},openNote(){},goHome(){}};
     const activity={activeSessionId:null,streamingSessionIds:new Set(),backgroundSessionIds:new Set(),pendingInputSessionIds:new Set(),setActiveExecutionId(){},setSessionStreaming(){}};
+    function App(){
+      const [tab,setTab]=React.useState(start);
+      const navigation={openAgent(id,next){window.tab=next??null;setTab(next);},openExecution(){},openTask(){},openNote(){},goHome(){}};
+      return <WorkContext navigation={navigation} activity={activity}>
+        <div className="flex h-screen bg-background text-foreground" style={width?{width:width+'px'}:undefined}><AgentView workspaceId={agent} tab={tab}/></div>
+      </WorkContext>;
+    }
     createRoot(document.getElementById('root')).render(
-      <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}>
-        <div className="flex h-screen bg-background text-foreground" style={width?{width:width+'px'}:undefined}><AgentView workspaceId={agent}/></div>
-      </WorkContext></TipProvider></QueryClientProvider>);
+      <QueryClientProvider client={client}><TipProvider><App/></TipProvider></QueryClientProvider>);
   `, [stubs], { css: true });
 }, 120_000);
 
 afterAll(async () => { await fixture?.close(); });
 
-async function open(width: number, agent = 'agent-1', page?: Page, viewWidth?: number) {
+async function open(width: number, agent = 'agent-1', page?: Page, viewWidth?: number, query = '') {
   const p = page ?? await fixture.browser.newPage({ viewport: { width, height: 900 } });
-  await p.goto(`${fixture.url}/?agent=${agent}${viewWidth ? `&width=${viewWidth}` : ''}`);
+  await p.goto(`${fixture.url}/?agent=${agent}${viewWidth ? `&width=${viewWidth}` : ''}${query}`);
   await p.locator(`[data-main-chat="${agent}"]`).first().waitFor();
   return p;
 }
@@ -112,6 +127,9 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const pressed = async (page: Page, name: string) => (await button(page, name).getAttribute('aria-pressed')) === 'true';
 const drawer = (page: Page) => page.locator('[data-terminal]');
 const toolTabs = (page: Page) => page.getByRole('tablist', { name: 'Agent tools' });
+/** One pane at a time: the header's tabs, and the one picked. */
+const paneTabs = (page: Page) => page.getByRole('tablist', { name: 'Field Notes tabs' }).getByRole('tab');
+const pickedPane = (page: Page) => page.locator('[role="tab"][aria-selected="true"]').textContent();
 const box = (page: Page) => page.getByRole('group', { name: 'Field Notes tools' }).first();
 
 it('toggles the terminal drawer with ⌃` and the header button, in the agent folder, below the chat and tools', async () => {
@@ -162,7 +180,7 @@ it('toggles the tools with ⌃. and the header button, with the box and its Term
   try {
     expect(await pressed(page, 'Tools')).toBe(true);
     await toolTabs(page).waitFor();
-    expect(await toolTabs(page).getByRole('tab').allTextContents()).toEqual(['Chats', 'Files', 'Preview', 'Setup']);
+    expect(await toolTabs(page).getByRole('tab').allTextContents()).toEqual(['Chats', 'Files', 'Preview', 'Browser', 'Code review', 'Setup']);
     expect(await box(page).count()).toBe(0);
 
     await page.getByLabel('Message Field Notes').focus();
@@ -172,7 +190,7 @@ it('toggles the tools with ⌃. and the header button, with the box and its Term
     await box(page).waitFor();
     // The execution box's rows, with the terminal after Files.
     expect(await box(page).getByRole('button').allTextContents()).toEqual([
-      'Chats', `Files${'⌘P'}`, `Terminal${'⌃`'}`, 'Preview', 'Setup',
+      'Chats', `Files${'⌘P'}`, `Terminal${'⌃`'}`, 'Preview', 'Browser', 'Code review', 'Setup',
     ]);
 
     // Its Terminal row opens the drawer below and says so, without opening the tools.
@@ -267,27 +285,110 @@ it('keeps the terminal and tools open or closed per agent, across a reload', asy
   }
 }, 60_000);
 
-it('has no terminal on a phone, as an execution has none', async () => {
-  const page = await open(390);
+it('puts the agent, its chats and each tool in one row of tabs on a phone', async () => {
+  const page = await open(390, 'agent-1', undefined, undefined, '&needs=2&working=1&started=3');
   try {
-    await page.getByRole('tab', { name: 'Chat', exact: true }).waitFor();
-    expect(await button(page, 'Terminal').count()).toBe(0);
-    await page.keyboard.press('Control+Backquote');
-    await page.waitForTimeout(200);
-    expect(await drawer(page).count()).toBe(0);
-    // ⌃. switches panes there.
-    await page.keyboard.press('Control+Period');
-    await page.waitForFunction(() => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Tools');
+    // No "Tools" to look inside. Chats says what wants you. Started chats is a filter in it.
+    expect(await paneTabs(page).allTextContents()).toEqual(['Agent', 'Chats2', 'Files', 'Preview', 'Web', 'PRs', 'Setup']);
+    expect(await page.getByRole('tab').count()).toBe(7);
+    expect(await pickedPane(page)).toBe('Agent');
+    // Nothing a tool loads starts behind the main chat.
+    expect(await page.getByRole('tabpanel', { includeHidden: true }).count()).toBe(1);
+
+    // A tab is a tool in the URL, so Back from a chat returns to this list.
+    await page.getByRole('tab', { name: /^Chats/ }).click();
+    expect(await pickedPane(page)).toBe('Chats2');
+    await page.locator('[data-overview="chats"]').waitFor();
+    expect(await page.evaluate('window.tab')).toBe('overview');
+    expect(await page.locator('[data-main-chat]').evaluate((el) => !!el.closest('[inert]'))).toBe(true);
+
+    await page.getByRole('tab', { name: 'Files' }).click();
+    await page.getByLabel('Search files').waitFor();
+    expect(await page.evaluate('window.tab')).toBe('files');
+
+    // The main chat's draft is where it was, and the URL says so too.
+    await page.getByRole('tab', { name: 'Agent', exact: true }).click();
+    expect(await pickedPane(page)).toBe('Agent');
+    expect(await page.evaluate('window.tab')).toBe(null);
   } finally {
     await page.close();
   }
 }, 60_000);
 
-it('keeps the drawer in one-pane mode on the desktop layout, under the Chat / Tools switch', async () => {
+it.each([390, 1440])('returns the PR to the same agent’s draft at %ipx', async width => {
+  const page = await open(width);
+  try {
+    const composer = page.getByLabel('Message Field Notes');
+    await composer.fill('Please check ');
+    await page.getByRole('tab', { name: 'Code review' }).click();
+    expect(await page.getByRole('dialog').count()).toBe(0);
+    await button(page, 'Ask the current agent').click();
+    await expect.poll(() => composer.inputValue()).toBe('Please check https://github.com/acme/app/pull/17 ');
+    expect(await composer.evaluate(el => document.activeElement === el)).toBe(true);
+    expect(await button(page, 'Ask the current agent').isVisible()).toBe(width === 1440);
+  } finally { await page.close(); }
+}, 60_000);
+
+it('counts what runs on the Chats tab when nothing wants you', async () => {
+  const page = await open(390, 'agent-1', undefined, undefined, '&working=1');
+  try {
+    const count = paneTabs(page).nth(1).locator('.ri-segment-count');
+    expect(await count.textContent()).toBe('1');
+    expect(await count.getAttribute('class')).toContain('ri-segment-count--working');
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it('opens a phone on the tool its URL names, and Started chats on Chats', async () => {
+  const page = await open(390, 'agent-1', undefined, undefined, '&tab=setup');
+  try {
+    expect(await pickedPane(page)).toBe('Setup');
+    await open(390, 'agent-1', page, undefined, '&tab=started&started=2');
+    expect(await pickedPane(page)).toBe('Chats');
+    expect(await page.locator('[data-overview]').getAttribute('data-overview')).toBe('started');
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it('fits every tab on a 375px phone with a count showing, and scrolls on a narrower one', async () => {
+  const page = await open(375, 'agent-1', undefined, undefined, '&needs=6');
+  try {
+    const overflow = () => page.getByRole('tablist', { name: 'Field Notes tabs' }).evaluate((el) => el.parentElement!.scrollWidth - el.parentElement!.clientWidth);
+    expect(await overflow()).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.waitForFunction(() => !!document.querySelector('[data-edge-right]'));
+    await page.getByRole('tab', { name: 'Setup' }).click();
+    expect(await pickedPane(page)).toBe('Setup');
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it('has no terminal on a phone, as an execution has none', async () => {
+  const page = await open(390);
+  try {
+    await page.getByRole('tab', { name: 'Agent', exact: true }).waitFor();
+    expect(await button(page, 'Terminal').count()).toBe(0);
+    await page.keyboard.press('Control+Backquote');
+    await page.waitForTimeout(200);
+    expect(await drawer(page).count()).toBe(0);
+    // ⌃. switches between the main chat and the last tool.
+    await page.keyboard.press('Control+Period');
+    await page.waitForFunction(() => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Chats');
+    await page.keyboard.press('Control+Period');
+    await page.waitForFunction(() => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Agent');
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+it('keeps the drawer in one-pane mode on the desktop layout, under the tabs', async () => {
   const page = await open(1280, 'agent-1', undefined, 760);
   try {
-    await page.getByRole('tab', { name: 'Chat', exact: true }).waitFor();
-    // The switch stands in for the Tools toggle. The Terminal toggle stays.
+    await page.getByRole('tab', { name: 'Agent', exact: true }).waitFor();
+    // The tabs stand in for the Tools toggle. The Terminal toggle stays.
     expect(await button(page, 'Tools').count()).toBe(0);
     expect(await pressed(page, 'Terminal')).toBe(false);
     await page.keyboard.press('Control+Backquote');
@@ -296,7 +397,7 @@ it('keeps the drawer in one-pane mode on the desktop layout, under the Chat / To
     expect(termBox!.y).toBeGreaterThanOrEqual(chatBox!.y + chatBox!.height - 1);
     // ⌃. switches panes, and the drawer stays.
     await page.keyboard.press('Control+Period');
-    await page.waitForFunction(() => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Tools');
+    await page.waitForFunction(() => document.querySelector('[role="tab"][aria-selected="true"]')?.textContent === 'Chats');
     expect(await drawer(page).isVisible()).toBe(true);
     await button(page, 'Terminal').click();
     await drawer(page).waitFor({ state: 'detached' });

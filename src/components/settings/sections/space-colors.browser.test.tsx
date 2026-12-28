@@ -9,6 +9,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { Page } from 'playwright-core';
 import { browserFixture } from '@/test/fixtures/browser-fixture';
+import { testTimeouts } from '@/test/fixtures/browser-timeouts';
 
 const shots = process.env.RI_ARTIFACT_SCREENSHOTS ?? path.join(os.tmpdir(), 'ri-space-colors');
 
@@ -63,7 +64,7 @@ afterAll(async () => { await fixture?.close(); });
 
 async function open(params: Record<string, string>, width = 640, theme = 'light'): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width, height: 360 } });
-  page.setDefaultTimeout(3000);
+  testTimeouts(page, 3000);
   page.on('pageerror', error => { throw error; });
   await page.goto(`${fixture.url}/?${new URLSearchParams({ theme, ...params })}`);
   return page;

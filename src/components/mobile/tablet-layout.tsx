@@ -16,7 +16,7 @@ import { MobileAgentsView } from './mobile-agents-view';
  * The rail's Agents button opens the agent tree as a flyout over the page
  * (tap it, or rest a pointer on it), so the window never gives up 256px to
  * it. The agent view measures itself, so at these widths it shows one pane
- * at a time with a Chat / Tools switch (docs/agents-view-spec.md Phase 9).
+ * at a time, picked by tabs in its header (docs/agents-view-spec.md §11).
  */
 export function TabletLayout() {
   const { activeView, mobileTab } = useDashboard();

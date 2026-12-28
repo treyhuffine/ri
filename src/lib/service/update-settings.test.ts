@@ -59,6 +59,9 @@ it('refuses malformed disk policy instead of treating strings as enabled boolean
 it('normalizes valid time zones and keeps the allowed action surface narrow', () => {
   expect(MaintenanceWindowSchema.parse({ hour: 23, durationHours: 3, timeZone: ' UTC ' })).toEqual({ hour: 23, durationHours: 3, timeZone: 'UTC' });
   expect(UpdateActionSchema.parse({ action: 'when-idle', window: { hour: 3, durationHours: 2, timeZone: 'America/Denver' } }).window?.hour).toBe(3);
+  // Left out keeps the window there is, and null removes it.
+  expect(UpdateActionSchema.parse({ action: 'when-idle' })).toEqual({ action: 'when-idle' });
+  expect(UpdateActionSchema.parse({ action: 'when-idle', window: null })).toEqual({ action: 'when-idle', window: null });
   expect(UpdatePreferencesSchema.parse({ auto: false, metered: true })).toEqual({ auto: false, metered: true });
 });
 

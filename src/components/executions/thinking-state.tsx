@@ -32,7 +32,8 @@ export function ThinkingState({ since }: ThinkingStateProps) {
   return (
     <div className="flex items-center gap-2 text-muted-foreground/70">
       <ThinkingDots />
-      <span className="font-mono text-[11px]">{formatElapsed(elapsed)}</span>
+      {/* It ticks every second, which a screen reader in the chat's log would read out. */}
+      <span aria-live="off" className="font-mono text-[11px]">{formatElapsed(elapsed)}</span>
     </div>
   );
 }

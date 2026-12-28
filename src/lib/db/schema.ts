@@ -16,6 +16,7 @@ import { PERMISSION_MODES } from '@/lib/permissions/modes';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import type { OnboardingRecord } from '@/lib/onboarding/progress';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
+import type { ChatGoal } from '@/lib/goals/goal';
 import type { ChatLimitState } from '@/lib/sessions/chat-limit-state';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExplicitHarnessSelection } from '@/lib/harness/options';
@@ -130,6 +131,11 @@ export const userState = sqliteTable('user_state', {
   // reset (docs/send-later.md). The limit line's checkbox sets it. Null →
   // readers resolve `?? true`, the product default.
   limitAutoContinue: integer({ mode: 'boolean' }),
+  // The computer new chats start on when a start names none and the agent
+  // has no default of its own, if the agent is set up there
+  // (docs/multi-device-spec.md, item 4). Null → the computer running Ri, as
+  // before. Readers ignore one that no longer runs agents.
+  defaultDeviceId: text(),
   // The global default model: the harness, model, variant and effort
   // new chats, executions and background calls start on. Its own value, not a
   // copy of that harness's own default in `harness_settings` (used when
@@ -143,6 +149,10 @@ export const userState = sqliteTable('user_state', {
   defaultVariant: text(),
   defaultEffort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
   defaultServiceTier: text(),
+  // Claude Code's Ultracode, on top of whatever effort is set. NULL is off.
+  defaultUltracode: integer({ mode: 'boolean' }),
+  // Personal shortcuts, independent of visibility and model defaults.
+  modelFavorites: text({ mode: 'json' }).$type<Array<{ harness: (typeof HARNESS_VALUES)[number]; modelId: string }>>(),
   // Monthly spend ceiling in USD for scheduled + manual runs combined.
   // Null means no budget enforced. When `currentMonthSpend()` crosses
   // thresholds, dispatch behavior changes: <75% no-op, 75–99% warn in
@@ -230,6 +240,7 @@ export const harnessSettings = sqliteTable('harness_settings', {
   defaultVariant: text(),
   defaultEffort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
   defaultServiceTier: text(),
+  defaultUltracode: integer({ mode: 'boolean' }),
   catalogRefreshedAt: text(),
 });
 
@@ -1111,6 +1122,7 @@ export const WORKER_COMMAND_KINDS = [
   'recycle',
   'interrupt',
   'stop_task',
+  'clear_goal',
   'generate_title',
   'set_title',
   'stop',
@@ -1244,7 +1256,8 @@ export const executionTransfers = sqliteTable(
     branch: text(),
     remote: text(),
     checkpointSha: text(),
-    // The destination's worktree, once prepared.
+    // The destination's folder once the work arrives, and before that only one
+    // the move made there, which may still need its setup (`moveStoppedInFolder`).
     targetWorktreePath: text(),
     // What the destination session starts from (§8.3).
     handoff: text(),
@@ -1528,6 +1541,7 @@ export const memberPreferences = sqliteTable('member_preferences', {
   memberId: text().notNull().references((): AnySQLiteColumn => members.id, { onDelete: 'cascade' }),
   voiceAutoSend: integer({ mode: 'boolean' }),
   voiceModel: text(),
+  modelFavorites: text({ mode: 'json' }).$type<NonNullable<(typeof userState.$inferSelect)['modelFavorites']>>(),
   currentMainChats: text({ mode: 'json' }).$type<Record<string, string>>().notNull().default({}),
 }, table => [uniqueIndex('uniq_member_preferences').on(table.memberId)]);
 
@@ -1746,6 +1760,10 @@ export const workspaces = sqliteTable(
     // `isBrowserEnabled()`): a workspace execution browses only when both the
     // app and this workspace allow it. See docs/browser-capability-proposal.md.
     browserEnabled: integer({ mode: 'boolean' }).notNull(),
+    // It has a separate browser, for a different account from the person's.
+    // Null means never chosen, which is theirs: they sign in once and every
+    // agent is signed in (docs/shared-home-browser.md, "One browser for everyone").
+    ownSignIns: integer({ mode: 'boolean' }),
     status: text({ enum: ['active', 'archived'] }).notNull(),
     archivedAt: text(),
     createdByMemberId: text().references((): AnySQLiteColumn => members.id),
@@ -1967,6 +1985,44 @@ export const executions = sqliteTable(
   ],
 );
 
+// ─── Execution scratchpads ────────────────────────────────────
+// A workstream's scratchpad: Markdown the person jots while the work runs
+// (the next ask, what's left, a question for later). One per execution,
+// shared by every chat tab in it, so switching or closing a tab never hides
+// it (docs/scratchpad.md, "A workstream's pad"). Its own table, as the
+// personal pad has, so nothing that reads executions or chats (lists, the
+// rail, agent actions) carries the person's working memory. Agents see it
+// only when a message mentions it (`[[scratchpad]]`). A row exists once
+// something was written. `updatedAt` is when it last changed.
+export const executionScratchpads = sqliteTable('execution_scratchpads', {
+  executionId: text()
+    .primaryKey()
+    .references(() => executions.id, { onDelete: 'cascade' }),
+  ...timestamps,
+  body: text().notNull(),
+});
+
+// ─── A scratchpad as shared with one message ──────────────────
+// What a workstream's pad said when the person sent or queued a message that
+// mentions it (`@scratchpad`), keyed by the message's id (a queued message
+// keeps its id when it's sent). The agent gets this, never the live pad, so
+// what's shared is what the person chose when they sent it, and a message
+// that waits in the queue doesn't pick up what they wrote afterwards. Only
+// the person's own messages get one: a message an agent writes never carries
+// the pad (docs/scratchpad.md, "A workstream's pad").
+export const messageScratchpads = sqliteTable(
+  'message_scratchpads',
+  {
+    messageId: text().primaryKey(),
+    ...timestamps,
+    chatSessionId: text()
+      .notNull()
+      .references((): AnySQLiteColumn => chatSessions.id, { onDelete: 'cascade' }),
+    body: text().notNull(),
+  },
+  (table) => [index('idx_message_scratchpads_chat').on(table.chatSessionId)],
+);
+
 // ─── Execution ↔ Task ownership ───────────────────────────────
 // Many-to-many: an execution can own several tasks (a batch that shares
 // context), and a task can be worked by several executions (several attempts =
@@ -2029,7 +2085,7 @@ export const executionReviews = sqliteTable(
 // Durable handoff snapshots. These feature-owned rows never change task lifecycle.
 export type WorkResultLink =
   | { kind: 'url'; label: string; url: string }
-  | { kind: 'preview'; label: string; previewTargetId: string };
+  | { kind: 'preview'; label: string; previewTargetId: string; path?: string };
 
 /**
  * What helps a person understand, check and steer a handoff, shown under the
@@ -2039,6 +2095,11 @@ export type WorkResultLink =
  * decision between options.
  */
 export interface WorkResultWalkthrough {
+  /** Server-captured changes. A review belongs to these patches, even after a force push. */
+  changes?: {
+    repo: string; branch: string; headSha: string; baseSha: string;
+    number?: number; base?: string; fileName: string; digest: string;
+  }[];
   /** Where the person can use the work now: a running local app, a beamd link, a preview, staging. */
   tryIt?: WorkResultLink[];
   /** Choices the agent made without asking that the person might want otherwise, each with what it means for them. */
@@ -2069,6 +2130,8 @@ export type WorkResultReviewSelection = {
   effort: ExplicitHarnessSelection['effort'];
   /** Absent on legacy saved assignments, which retain native defaults. */
   serviceTier?: ExplicitHarnessSelection['serviceTier'];
+  /** Absent on assignments saved before it was its own setting. */
+  ultracode?: ExplicitHarnessSelection['ultracode'];
   explicit?: {
     harness?: ExplicitHarnessSelection['providerId'];
     model?: string | null;
@@ -2330,11 +2393,13 @@ export const chatSessions = sqliteTable(
     labelSource: text({ enum: ['manual', 'native', 'fallback', 'truncated'] }),
     labelRevision: integer().notNull().default(0),
 
-    // Free-form scratch space scoped to this session. Markdown text the
-    // user jots into during work — observations, error logs, half-formed
-    // todos — without polluting global tasks/notes. Hydrated into the
-    // agent's turn context when the user `@scratchpad`-mentions it in a
-    // message (renders as a `[[scratchpad]]` marker in `chat_events.content`).
+    // Retired 2026-12-14: the pad belongs to the workstream now
+    // (`execution_scratchpads`), shared by every chat tab in it. Nothing
+    // reads or writes this column except `moveChatPadsToWorkstreams` at
+    // boot, which moves what an older version left here and clears it.
+    // Dropping it now would make the update check every link in the
+    // database (minutes offline on a large Home) for a column that's empty,
+    // so it goes at the next baseline squash, with that boot step.
     scratchPad: text(),
 
     // Execution-specific fields.
@@ -2385,6 +2450,13 @@ export const chatSessions = sqliteTable(
     // until set, cleared when a new message reaches the chat. It never
     // changes whether the chat is read.
     turnStatus: text({ mode: 'json' }).$type<ChatTurnStatus>(),
+    // What the agent keeps working toward, set with `/goal` (docs/goals.md),
+    // as its harness last reported it. Null when there is none.
+    goal: text({ mode: 'json' }).$type<ChatGoal>(),
+    // The plan event (chat_events.id) that was the agent's checklist when its
+    // work last finished. Progress shows nothing for it, and for a list that
+    // lasts the session leaves its steps behind (lib/executions/plan.ts, visiblePlan).
+    planClosedId: text(),
 
     // Rail sort key: "when did anything last happen here", human OR agent.
     //
@@ -2445,11 +2517,19 @@ export const chatSessions = sqliteTable(
     // native session protocol. Changing either recycles the cached session.
     //
     // Effort enum values are literal provider tokens, not display strings.
+    // `persistent` is a chat's alone: no default, schedule or review has it
+    // (docs/persistent-mode.md).
     model: text(),
     modelVariant: text(),
-    effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
+    effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] }),
+    // The level the chat had when `/goal` turned Persistent on, to go back to
+    // when that work ends (docs/goals.md). Null when the person chose the level.
+    effortBeforeGoal: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] }),
     // Provider-native speed id. NULL preserves a legacy chat's native setting.
     serviceTier: text(),
+    // Claude Code's Ultracode, a switch on top of whatever effort is set
+    // (src/lib/harness/ultracode.ts). NULL is off, as is every other harness.
+    ultracode: integer({ mode: 'boolean' }),
     // Which personal apps' tools this chat's model sees (docs/personal-apps.md "Loading app
     // tools"): the person's switch per app, and the apps loaded so far while automatic. NULL is
     // every app automatic and none loaded.
@@ -2560,6 +2640,14 @@ export const externalSessionImports = sqliteTable(
  */
 export const isBackgroundTaskEvent = (t: { source: AnySQLiteColumn; content: AnySQLiteColumn }) =>
   sql`(${t.source} = 'background_task' OR (${t.source} = 'system' AND ${t.content} IN ('background_task', 'task_started', 'task_progress', 'task_updated', 'task_notification')))`;
+
+/**
+ * A stored plan: the agent's to-do list (lib/executions/plan.ts). The plan box
+ * reads a chat's plans through `idx_chat_events_plan`, which holds only these
+ * rows. Literal SQL, like `isBackgroundTaskEvent`, so the index applies.
+ */
+export const isPlanEvent = (t: { source: AnySQLiteColumn; content: AnySQLiteColumn }) =>
+  sql`(${t.source} = 'system' AND ${t.content} = 'plan')`;
 
 /**
  * A chat paused on a sign-in. The "sessions paused for login" check finds its
@@ -2682,6 +2770,12 @@ export const chatEvents = sqliteTable(
     index('idx_chat_events_background_task')
       .on(table.sessionId)
       .where(isBackgroundTaskEvent(table)),
+    // A chat's plans, for the plan box. The latest can sit far behind the
+    // loaded page once subagents stream their steps, and without this the
+    // lookup walked every event of the chat.
+    index('idx_chat_events_plan')
+      .on(table.sessionId)
+      .where(isPlanEvent(table)),
     // The few chats ever paused on a sign-in, so the paused-sessions poll
     // (every 30s) checks those instead of probing every active chat.
     index('idx_chat_events_auth_required')
@@ -2995,7 +3089,9 @@ export interface AgentCoordinationPayload {
   contextOnly?: boolean;
   /** A heartbeat check-in's note for the main agent: it gets its own turn, and the reply is pushed. */
   checkIn?: { runId: string; at: string };
-  launch?: { workspaceId: string; executionId?: string; provider?: HarnessId; model?: string; modelVariant?: string | null; effort?: typeof chatSessions.$inferSelect.effort; serviceTier?: string | null; permissionMode?: (typeof PERMISSION_MODES)[number]; taskId?: string; deviceId?: string; label?: string };
+  /** Word from a pull request watch (docs/pull-request-watch.md). It goes to the agent right away or not at all. */
+  pullWatch?: { watchId: string };
+  launch?: { workspaceId: string; executionId?: string; provider?: HarnessId; model?: string; modelVariant?: string | null; effort?: typeof chatSessions.$inferSelect.effort; serviceTier?: string | null; ultracode?: boolean; permissionMode?: (typeof PERMISSION_MODES)[number]; taskId?: string; deviceId?: string; label?: string };
 }
 
 /** Questions and assignments whose outcomes are owed. */
@@ -3279,6 +3375,8 @@ export const triggers = sqliteTable(
     model: text(),
     effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
     serviceTier: text(),
+    // Claude Code's Ultracode on every fire. NULL is off.
+    ultracode: integer({ mode: 'boolean' }),
     // Optional hard cap on wall-clock runtime per fire. NULL = no
     // timeout (the default for new triggers); positive int = seconds.
     // The honest signal for "is this run stuck" lives in the observe-
@@ -3584,3 +3682,55 @@ export const skillUsage = sqliteTable('skill_usage', {
   score: real().notNull().default(0),
   lastUsedAt: text(),
 });
+
+// The personal Code review inbox is disposable. A chat's association survives
+// a refresh, a closed pull request and even clearing the GitHub cache.
+export const pullRequests = sqliteTable('pull_requests', {
+  id: text().primaryKey(),
+  ...timestamps,
+  viewer: text().notNull(),
+  repo: text().notNull(),
+  number: integer().notNull(),
+  section: text({ enum: ['authored', 'requested'] }),
+  summary: text({ mode: 'json' }).$type<import('@/lib/github/review/types').PullSummary>().notNull(),
+  details: text({ mode: 'json' }).$type<import('@/lib/github/review/types').PullDetails>(),
+  etag: text(),
+  fetchedAt: text().notNull(),
+}, (t) => [index('idx_pull_requests_inbox').on(t.viewer, t.section)]);
+
+export const pullRequestChats = sqliteTable('pull_request_chats', {
+  id: text().primaryKey(),
+  ...timestamps,
+  repo: text().notNull(),
+  number: integer().notNull(),
+  sessionId: text().notNull().references(() => chatSessions.id, { onDelete: 'cascade' }),
+  source: text({ enum: ['created', 'handoff'] }).notNull(),
+  resultId: text().references(() => workResults.id, { onDelete: 'cascade' }),
+}, (t) => [
+  index('idx_pull_request_chats_pr').on(t.repo, t.number),
+  index('idx_pull_request_chats_session').on(t.sessionId),
+  index('idx_pull_request_chats_result').on(t.resultId),
+]);
+
+/** A chat watching a pull request for the person (docs/pull-request-watch.md). */
+export const pullRequestWatches = sqliteTable('pull_request_watches', {
+  id: text().primaryKey(),
+  ...timestamps,
+  sessionId: text().notNull().references(() => chatSessions.id, { onDelete: 'cascade' }),
+  repo: text().notNull(),
+  number: integer().notNull(),
+  goal: text({ enum: ['ready', 'merged'] }).notNull(),
+  /** The person asked for failures to be fixed too. */
+  fix: integer({ mode: 'boolean' }).notNull(),
+  /** The person's own message that asked for this. Always quoted from there, so an agent can't word its own permission. */
+  askedEventId: text().notNull(),
+  state: text({ mode: 'json' }).$type<import('@/lib/github/watch/decide').WatchState>().notNull(),
+  nextReadAt: text().notNull(),
+  /** The last time GitHub answered. */
+  checkedAt: text().notNull(),
+  /** How it ended. Empty while it's watching. */
+  outcome: text({ enum: ['ready', 'merged', 'closed', 'stopped', 'replaced', 'chat_closed', 'lost'] }),
+}, (t) => [
+  uniqueIndex('uniq_pull_request_watches_active').on(t.sessionId, t.repo, t.number).where(sql`outcome IS NULL`),
+  index('idx_pull_request_watches_session').on(t.sessionId, t.createdAt),
+]);

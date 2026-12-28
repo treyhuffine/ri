@@ -30,6 +30,8 @@ import { useTranscriptDensity, type TranscriptDensity } from '@/lib/client/trans
 import { useDeviceLabelMode, type DeviceLabelMode } from '@/lib/client/device-label-mode';
 import { useEntityViewMode, type EntityViewMode } from '@/lib/client/entity-view-mode';
 import { useAgentViewMode, type AgentViewMode } from '@/lib/client/agent-view-mode';
+import { useHomeStorageScope } from '@/components/home/home-context';
+import { usePullLinks, setPullLinks } from '@/lib/client/pull-navigation';
 import { useAgentChatPlace, type AgentChatPlace } from '@/lib/client/agent-chat-place';
 import { useRailStyle, type RailStyle } from '@/lib/client/rail-style';
 import { ChatStatusLinesSetting } from '../chat-status-lines-setting';
@@ -86,6 +88,8 @@ function allTimezones(): string[] {
  * per-browser (localStorage).
  */
 export function GeneralSection() {
+  const pullLinks = usePullLinks();
+  const team = useHomeStorageScope();
   const { data: userState } = useUserState();
   const update = useUpdateUserState();
 
@@ -292,6 +296,13 @@ export function GeneralSection() {
               ? 'Completed turns fold their thinking, tool calls, and results into a summary you can expand. Every message the agent wrote to you stays visible, along with the live turn.'
               : 'Every event renders as its own row.'}
           </p>
+          {!team && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/60 pt-2">
+            <label className="text-sm text-foreground" htmlFor="chat-pull-links">Pull request links in chat</label>
+            <NativeSelect id="chat-pull-links" value={pullLinks} onChange={e => setPullLinks(e.target.value)} className="w-auto">
+              <option value="panel">Open in Ri</option>
+              <option value="github">Open on GitHub</option>
+            </NativeSelect>
+          </div>}
         </Card>
       </section>
 
@@ -337,7 +348,7 @@ export function GeneralSection() {
           </div>
           <p className="text-[11px] text-muted-foreground/85">
             {agentViewMode === 'view'
-              ? "Clicking an agent's name in the rail opens its view: its main chat on the left, its work and tools on the right. The chevron still folds its list. Switch back here at any time."
+              ? "Clicking an agent's name in the rail opens its view: the agent on the left, its chats and tools on the right. The chevron still folds its list. Switch back here at any time."
               : "Clicking an agent's name in the rail folds or unfolds its list of chats."}
           </p>
           <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2">
@@ -348,13 +359,13 @@ export function GeneralSection() {
               className="w-auto"
               aria-label={'Open chats'}
             >
-              <option value="beside">Beside its main chat (trial)</option>
+              <option value="beside">Beside the agent (trial)</option>
               <option value="full">Full view</option>
             </NativeSelect>
           </div>
           <p className="text-[11px] text-muted-foreground/85">
             {agentChatPlace === 'beside'
-              ? "A chat you open from an agent's view (a link in its main chat, a row in its Chats tab) opens on the right as one more tab, so you can read and answer it next to the main chat. Full view is one click away for its files, preview and terminal."
+              ? "A chat you open from an agent's view (a link the agent gave you, a row in its Chats tab) opens on the right as one more tab, so you can read and answer it next to the agent. Full view is one click away for its files, preview and terminal."
               : "A chat you open from an agent's view leaves the agent for that chat's full view, with its files, preview and terminal."}
           </p>
           <div className="flex items-center justify-between gap-3 border-t border-border/60 pt-2">

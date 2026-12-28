@@ -4,7 +4,8 @@ import { agentsApi } from '@/lib/api/agents';
 import { useWorkActivity } from '@/contexts/work-context';
 import { useRailSessions } from '@/hooks/use-workspaces';
 import { useInactivity } from '@/hooks/use-inactivity';
-import { classifySession, type BucketId } from '@/components/workspaces/bucket-config';
+import type { BucketId } from '@/components/workspaces/bucket-config';
+import { rollUpChat } from '@/lib/sessions/chat-rollup';
 import { selectPinnedSessions, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
 import type { RailSession } from '@/lib/api/sessions';
 
@@ -64,7 +65,8 @@ export function useAgentExecutions(workspaceId: string): AgentExecutions & { isL
       if (!session.execution?.pinnedAt) (isInactive(session) ? out.unpinnedInactive : out.unpinned).push(session);
     }
     for (const session of all) {
-      const bucket = classifySession(session, pendingInputSessionIds, streamingSessionIds);
+      // The chat's tabs summed up: a question or reply in any tab (chat-rollup.ts).
+      const { bucket } = rollUpChat(session, pendingInputSessionIds, streamingSessionIds);
       const inactive = isInactive(session);
       if (bucket === 'needsApproval' || bucket === 'unread') {
         (inactive ? out.needsYouInactive : out.needsYou).push({ session, bucket });

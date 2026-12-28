@@ -7,6 +7,7 @@ import {
   ArrowUpToLine,
   CheckCircle2,
   ChevronRight,
+  Eye,
   GitBranch,
   GitCommitHorizontal,
   GitCompareArrows,
@@ -17,6 +18,7 @@ import { MenuAction } from '@/components/system/menu-action';
 import { Sheet, SheetContent, SheetTitle } from '@/components/system/sheet';
 import type { WorkspaceRecord } from '@/db/types';
 import { useExecutionActions, type ActionState, type OpenablePr, type PrOpenSignal } from '@/hooks/use-execution-actions';
+import { usePullWatches } from '@/hooks/use-code-review';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 import { ExecutionActionBar, prSignalLabel } from './action-bar/execution-action-bar';
 
@@ -55,7 +57,7 @@ export function summarizeGitPill(state: ActionState, openablePr: OpenablePr | nu
       return { label: `${count} uncommitted`, tone: 'warning', icon: <GitCommitHorizontal size={12} aria-hidden /> };
     }
     case 'behindBase':
-      return { label: `${state.behind} behind`, tone: 'warning', icon: <ArrowDownToLine size={12} aria-hidden /> };
+      return { label: `${state.behind} behind`, tone: 'neutral', icon: <ArrowDownToLine size={12} aria-hidden /> };
     case 'behindRemote':
       return { label: `${state.behind} new`, tone: 'warning', icon: <ArrowDownToLine size={12} aria-hidden /> };
     case 'aheadNoPr':
@@ -115,8 +117,11 @@ export function MobileGitPill({
 }) {
   const { state, openablePr } = useExecutionActions(session, workspace?.isGit ?? false);
   const [open, setOpen] = useState(false);
+  const watched = usePullWatches(session.id).data?.[0];
 
-  const summary = summarizeGitPill(state, openablePr);
+  const own = summarizeGitPill(state, openablePr);
+  // A chat can watch a pull request that isn't its own, with no branch to show.
+  const summary: GitPillSummary | null = own ?? (watched ? { label: `Watching #${watched.number}`, tone: 'neutral', icon: <Eye size={12} aria-hidden /> } : null);
   if (!summary) return null;
 
   return (
@@ -124,16 +129,17 @@ export function MobileGitPill({
       <StatusShelfPill
         tone={summary.tone}
         onClick={() => setOpen(true)}
-        aria-label={`Git status: ${summary.label}`}
+        aria-label={`Git status: ${summary.label}${own && watched ? ', watching' : ''}`}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
         {summary.icon}
         <span>{summary.label}</span>
+        {own && watched && <Eye size={12} aria-hidden />}
       </StatusShelfPill>
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="space-y-4">
+        <SheetContent side="bottom" showCloseButton={false} padding="md" className="space-y-4">
           <SheetTitle className="sr-only">Git and pull request</SheetTitle>
           <div aria-hidden className="mx-auto h-1 w-9 rounded-full bg-muted-foreground/30" />
 

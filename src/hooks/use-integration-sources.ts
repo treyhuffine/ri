@@ -68,7 +68,13 @@ export function useSourceMutations() {
     disconnect: useMutation({ mutationFn: (input: { connectionId: string }) => trpcClient.integrationSources.disconnect.mutate(input), ...options }),
     revoke: useMutation({ mutationFn: (input: { connectionId: string }) => trpcClient.integrationSources.revoke.mutate(input), ...options }),
     renameAccount: useMutation({ mutationFn: (input: { connectionId: string; label: string }) => trpcClient.integrationSources.renameAccount.mutate(input), ...options }),
-    setCalendarUse: useMutation({ mutationFn: (input: { connectionId: string; enabled: boolean }) => trpcClient.integrationSources.setCalendarUse.mutate(input), ...options }),
+    setCalendarUse: useMutation({
+      mutationFn: (input: { connectionId: string; enabled: boolean }) => trpcClient.integrationSources.setCalendarUse.mutate(input),
+      // A visibility change applies to every date. Drop retained reads and preloads
+      // immediately, and let visible calendars reload without delaying Settings.
+      onSuccess: () => { void qc.resetQueries({ queryKey: ['calendar'] }); },
+      ...options,
+    }),
   };
 }
 

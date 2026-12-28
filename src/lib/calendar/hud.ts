@@ -47,7 +47,7 @@ export function hudLabel(
     .filter((x): x is { title: string; window: { startMinute: number; endMinute: number } } => x.window != null)
     .sort((a, b) => a.window.startMinute - b.window.startMinute);
 
-  if (windows.length === 0) return { text: 'Nothing scheduled today', tone: 'default' };
+  if (windows.length === 0) return { text: day.eventsComplete ? 'Nothing scheduled today' : 'Calendar partly read', tone: 'default' };
 
   const ongoing = windows.filter(
     (w) => w.window.startMinute <= nowMinute && nowMinute < w.window.endMinute,
@@ -75,7 +75,7 @@ export function hudLabel(
   // Status, not an instruction ('Clear rest of day' read like a command to
   // empty the calendar), and 'scheduled' not 'meetings' — events aren't all
   // meetings.
-  if (!next) return { text: 'Nothing else scheduled today', tone: 'default' };
+  if (!next) return { text: day.eventsComplete ? 'Nothing else scheduled today' : 'Calendar partly read', tone: 'default' };
 
   const minutesUntil = next.window.startMinute - nowMinute;
   if (minutesUntil <= SOON_MINUTES) {

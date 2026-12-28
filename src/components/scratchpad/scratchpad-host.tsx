@@ -1,6 +1,7 @@
 'use client';
 
 import { IconButton } from '@/components/system/icon-button';
+import { HideBadgeControl } from '@/components/deck/deadline-badge-picker';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/core';
@@ -11,6 +12,9 @@ import { useHomeStorageScope, useOptionalHomeContext } from '@/components/home/h
 import { composerTarget } from '@/components/chat/editor/composer-focus';
 import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import { useViewportTier } from '@/hooks/use-viewport-tier';
+import { useDeadlineBadge } from '@/hooks/use-deadline-badge';
+import { useDashboard } from '@/contexts/dashboard-context';
+import { deadlineBadgeSummary } from '@/lib/deck/deadline-badge';
 import { useDragResize } from '@/hooks/use-drag-resize';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
 import {
@@ -274,7 +278,7 @@ export function ScratchpadSheet() {
         // The pad's editor takes the caret itself once its text has loaded.
         onOpenAutoFocus={(e) => e.preventDefault()}>
         <SheetTitle className="sr-only">Scratchpad</SheetTitle>
-        <div className="flex min-h-0 flex-1 flex-col" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+        <div className="flex min-h-0 flex-1 flex-col">
           <ScratchpadPad onClose={() => setScratchpadSheetOpen(false)} closeShortcut={HOTKEYS.scratchpadClose.label} />
         </div>
       </SheetContent>
@@ -311,28 +315,52 @@ export function ScratchpadButton({ variant = 'hud' }: { variant?: 'hud' | 'phone
 }
 
 /**
- * Shows the deck in the column beside the page, or closes it there. Wide
- * windows only: a phone or tablet has the deck as a tab of its own.
+ * Shows the deck in the column beside the page, or closes it there. On a
+ * tablet, where there's no column, it opens Home on the deck. A phone has
+ * the deck as a tab of its own.
+ *
+ * It carries the Deck badge (docs/deck-layout.md, "Deadlines badge"): the
+ * tasks overdue or due today, red when any is overdue. The count and Deck
+ * are sibling buttons with separate click targets and keyboard stops.
  */
 export function DeckBesideButton() {
   const available = useScratchpadAvailable();
   const tier = useViewportTier();
   const columnOpen = useScratchpadColumnOpen();
   const view = useBesideView();
-  if (!available || tier !== 'desktop') return null;
-  const open = columnOpen && view === 'deck';
+  const { goHome, showPanelTab } = useDashboard();
+  const { badge, hide } = useDeadlineBadge({ enabled: available });
+  const deckButton = useRef<HTMLButtonElement>(null);
+  if (!available || tier === null || tier === 'phone') return null;
+  const wide = tier === 'desktop';
+  const open = wide && columnOpen && view === 'deck';
+  const summary = badge.count > 0 ? deadlineBadgeSummary(badge) : '';
+  const purpose = wide ? 'Deck beside this screen' : 'Open the deck';
   return (
+    <div className="inline-flex shrink-0 items-center">
       <IconButton
         type="button"
-        aria-pressed={open}
-        onClick={() => (nextDeckBesideAction(columnOpen, view) === 'close' ? closeScratchpad(true) : showDeckBeside())}
-        label="Deck"
-        tooltip="Deck beside this screen"
+        ref={deckButton}
+        aria-pressed={wide ? open : undefined}
+        onClick={() => {
+          if (!wide) {
+            goHome();
+            showPanelTab('deck');
+          } else if (nextDeckBesideAction(columnOpen, view) === 'close') closeScratchpad(true);
+          else showDeckBeside();
+        }}
+        label={summary ? `Deck, ${summary}` : 'Deck'}
+        tipAlign="end"
+        tooltip={summary ? `${purpose}. ${summary}.\nSelect the number to hide it.`
+          : badge.hidden ? `${purpose}.\nShow the badge under Deadlines.` : purpose}
         variant="ghost"
         size="sm"
-        className="flex items-center justify-center"
+        data-deadline-count={badge.count || undefined}
+        className="relative flex items-center justify-center"
       >
         <Layers3 size={14} />
       </IconButton>
+      {badge.count > 0 && <HideBadgeControl badge={badge} hide={hide} deckButton={deckButton} />}
+    </div>
   );
 }

@@ -19,7 +19,6 @@ vi.mock('@/components/stream/stream-list', () => ({ StreamList: () => null }));
 vi.mock('@/components/calendar/calendar-panel', () => ({ CalendarPanel: () => null }));
 import { ResultList } from './result-list';
 import { TaskResults } from './task-results';
-import { ExecutionResultsShortcut } from './execution-results-shortcut';
 import { MobileMoreView } from '@/components/mobile/mobile-more-view';
 import { SAVED_RESULTS_COMMAND, PALETTE_COMMANDS } from '@/constants/commands';
 import { resultListTitle, uniqueResultPages } from './result-list-presentation';
@@ -34,16 +33,16 @@ describe('saved result rediscovery', () => {
     const html = renderToStaticMarkup(createElement(ResultList));
     expect(html).toContain('Retained research');
     expect(html).toContain('/results/taskless-pruned');
-    expect(html).toContain('Filter saved results');
-    expect(html).toContain('Current saved snapshots');
+    expect(html).toContain('Filter results');
+    expect(html).toContain('aria-pressed="false"');
     expect(lists.pages).toHaveBeenCalledWith(expect.objectContaining({ includeSuperseded: false }));
   });
-  it('exposes exact replacement history without claiming paged rows are current', () => {
-    state.pages = [[{ ...result, supersedesId: 'earlier-snapshot' }]];
+  it('marks the versions a newer one replaced', () => {
+    state.pages = [[{ ...result, id: 'newer', supersedesId: 'taskless-pruned' }, result]];
     const html = renderToStaticMarkup(createElement(ResultList, { initialHistory: true }));
-    expect(html).toContain('/results/earlier-snapshot');
-    expect(html).toContain('including earlier versions');
-    expect(html).not.toContain('Current saved snapshots');
+    expect(html).toContain('/results/taskless-pruned');
+    expect(html.split('Replaced by a newer one')).toHaveLength(2);
+    expect(html).toContain('aria-pressed="true"');
     expect(lists.pages).toHaveBeenCalledWith(expect.objectContaining({ includeSuperseded: true }));
   });
   it('derives a readable title for verbatim untitled output and collapses overlapping offset pages', () => {
@@ -78,13 +77,8 @@ describe('linked result surfaces', () => {
     expect(html).not.toContain(result.body);
     expect(html).not.toContain('contenteditable');
   });
-  it('retains historical-only task associations and execution shortcuts after disable', () => {
+  it('retains historical-only task associations after disable', () => {
     state.history = [result];
     expect(renderToStaticMarkup(createElement(TaskResults, { taskId: 'task-1' }))).toContain('Earlier saved snapshots are available');
-    const html = renderToStaticMarkup(createElement(ExecutionResultsShortcut, { executionId: 'work' }));
-    expect(html).toContain('/results?executionId=work');
-    expect(html).not.toContain('tab');
-    state.history = [];
-    expect(renderToStaticMarkup(createElement(ExecutionResultsShortcut, { executionId: 'work' }))).toBe('');
   });
 });

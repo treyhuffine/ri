@@ -23,7 +23,7 @@ it('failed Resume shows the server reason, keeps History open and leaves selecti
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   const runtimeKey = trpc.sessions.runtimeStatusGet.queryKey({ params: { id: 'current' } });
   const otherRuntimeKey = trpc.sessions.runtimeStatusGet.queryKey({ params: { id: 'other' } });
-  for (const key of [runtimeKey, otherRuntimeKey]) client.setQueryData(key, { running: false, backgroundTasks: false, backgroundTaskIds: [], canStop: true, canAnswer: true, canApprove: true, activeTurnId: null });
+  for (const key of [runtimeKey, otherRuntimeKey]) client.setQueryData(key, { running: false, needsYou: false, backgroundTasks: false, backgroundTaskIds: [], canStop: true, canAnswer: true, canApprove: true, activeTurnId: null });
   const container = document.createElement('div'), root = createRoot(container);
   const tick = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
   const click = async (text: string) => {

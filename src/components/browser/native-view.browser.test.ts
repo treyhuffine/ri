@@ -1,0 +1,251 @@
+/**
+ * The Browser view in the desktop app, where the page is a real one the app
+ * puts over the space this keeps for it. The app itself is stood in for here.
+ * Its own side is checked in Electron (desktop/browser-pane.electron.test.ts).
+ */
+import type { Page } from 'playwright-core';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { DesktopBrowserAction, DesktopBrowserEvent, DesktopBrowserState } from '@/lib/client/desktop-browser';
+import { BROWSER_SETUP_MS } from '@/test/fixtures/browser-timeouts';
+import { startBrowserViewPage, type BrowserViewPage } from '@/test/fixtures/browser-view-page';
+import { testChromiumPath } from '@/test/fixtures/test-chromium';
+
+const chromium = testChromiumPath();
+type Placed = Extract<DesktopBrowserAction, { type: 'place' }>;
+interface Shell { log: DesktopBrowserAction[]; state: DesktopBrowserState; set: (change: Partial<DesktopBrowserState>) => void; tell: (event: DesktopBrowserEvent) => void }
+declare global { interface Window { shell: Shell } }
+
+/** The app's side, as far as this view can tell. */
+const pretendApp = () => {
+  const listeners = new Set<(event: DesktopBrowserEvent) => void>();
+  const shell: Shell = {
+    log: [],
+    state: {
+      tabs: [{ id: 'one', url: 'https://northwind.example/plans', title: 'Plans', icon: null, blank: false }, { id: 'two', url: 'https://docs.example/', title: 'Docs', icon: null, blank: false }],
+      activeTabId: 'one', canGoBack: true, canGoForward: false, loading: false, page: 'ready', failure: null, ask: null, downloads: [], allowed: [], playing: false, muted: false, zoom: 1,
+    },
+    set(change) { shell.state = { ...shell.state, ...change }; shell.tell({ type: 'state', state: shell.state }); },
+    tell(event) { for (const listener of listeners) listener(event); },
+  };
+  window.shell = shell;
+  window.riDesktop = {
+    platform: 'darwin',
+    browser: {
+      async act(action: DesktopBrowserAction) {
+        shell.log.push(action);
+        if (action.type === 'open') return shell.state;
+        if (action.type === 'picture') {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 40;
+          canvas.getContext('2d')!.fillRect(0, 0, 40, 40);
+          return canvas.toDataURL('image/jpeg');
+        }
+        return true;
+      },
+      onEvent(listener: (event: DesktopBrowserEvent) => void) { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    },
+  } as unknown as typeof window.riDesktop;
+};
+
+describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
+  let view: BrowserViewPage;
+  const pages: Page[] = [];
+  beforeAll(async () => { view = await startBrowserViewPage(chromium!); }, BROWSER_SETUP_MS);
+  afterEach(async () => {
+    await Promise.all(pages.splice(0).map(page => page.context().close()));
+    expect(view.complaints.splice(0)).toEqual([]);
+  });
+  afterAll(async () => { await view?.close(); }, 60_000);
+
+  async function open(options: Parameters<BrowserViewPage['open']>[0] = {}): Promise<Page> {
+    const page = await view.open({ ...options, before: async page => { await page.addInitScript(pretendApp); } });
+    pages.push(page);
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    return page;
+  }
+  const placed = (page: Page) => page.evaluate(() => window.shell.log.filter(action => action.type === 'place').at(-1) as Placed);
+  const log = (page: Page, type: DesktopBrowserAction['type']) => page.evaluate(type => window.shell.log.filter(action => action.type === type), type);
+  const set = (page: Page, change: Partial<DesktopBrowserState>) => page.evaluate(change => window.shell.set(change), change);
+
+  it('keeps a space for the page and says where it is', async () => {
+    const page = await open();
+    const box = await page.locator('.ri-browser-page').boundingBox();
+    await expect.poll(() => placed(page)).toMatchObject({ rect: box, covered: false, engaged: false });
+    await page.setViewportSize({ width: 800, height: 500 });
+    await expect.poll(async () => (await placed(page)).rect).toEqual(await page.locator('.ri-browser-page').boundingBox());
+    await page.getByRole('button', { name: 'Back' }).click();
+    expect(await log(page, 'run')).toEqual([{ type: 'run', command: { kind: 'back' } }]);
+    await expect.poll(async () => (await placed(page)).engaged).toBe(true);
+  });
+
+  it('waits for the connection when Ri\'s page is up before it', async () => {
+    const page = await view.open({ before: async page => {
+      await page.addInitScript(pretendApp);
+      await page.addInitScript(() => { const browser = window.riDesktop!.browser!; const { act } = browser; browser.act = async action => (action.type === 'open' ? null : act(action)); });
+    } });
+    pages.push(page);
+    // Where the page goes is said at once, and only once.
+    await expect.poll(async () => (await log(page, 'place')).length).toBeGreaterThan(0);
+    await set(page, {});
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    expect((await placed(page)).covered).toBe(false);
+  });
+
+  it('swaps the page for a picture while a menu is over it', async () => {
+    const page = await open();
+    await expect.poll(async () => (await placed(page)).covered).toBe(false);
+    await page.getByRole('button', { name: 'More' }).click();
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
+    await page.locator('.ri-browser-page img').waitFor();
+    await page.getByRole('button', { name: 'Bigger' }).click();
+    expect(await log(page, 'zoom')).toEqual([{ type: 'zoom', zoom: 1.1 }]);
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await placed(page)).covered).toBe(false);
+    // The address bar's own list hangs over the page too.
+    await page.getByRole('button', { name: /^Address:/ }).click();
+    await page.getByRole('combobox').fill('north');
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => (await placed(page)).covered).toBe(false);
+    expect((await log(page, 'run')).at(-1)).toEqual({ type: 'run', command: { kind: 'go', address: 'north' } });
+  });
+
+  it('comes back when what was over it goes just as the page steps aside', async () => {
+    const page = await view.open({ before: async page => {
+      await page.addInitScript(pretendApp);
+      // A slow computer, where React shows a change and leaves its cleanup for later. The page's wait for its picture ends right in between.
+      await page.addInitScript(() => {
+        const waits = new Map<number, () => void>();
+        const { setTimeout: wait, clearTimeout: stop } = window;
+        window.setTimeout = ((run: () => void, ms?: number, ...rest: unknown[]) => {
+          const id = wait(ms === 450 ? () => {} : run, ms, ...rest);
+          if (ms === 450) waits.set(id, run);
+          return id;
+        }) as typeof window.setTimeout;
+        window.clearTimeout = ((id?: number) => { if (id !== undefined) waits.delete(id); stop(id); }) as typeof window.clearTimeout;
+        const now = performance.now.bind(performance);
+        let slow = 0;
+        performance.now = () => now() + (slow += 6);
+        const test = Object.assign(window, { gone: false, ended: 0 });
+        const commit = () => { if (test.gone && !document.getElementById('sheet')) queueMicrotask(() => { test.ended += waits.size; for (const run of waits.values()) run(); }); };
+        Object.assign(window, { __REACT_DEVTOOLS_GLOBAL_HOOK__: { supportsFiber: true, inject: () => 1, onCommitFiberRoot: commit, onCommitFiberUnmount() {}, onPostCommitFiberRoot() {} } });
+      });
+    } });
+    pages.push(page);
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    await page.evaluate(() => {
+      const sheet = Object.assign(document.createElement('div'), { id: 'sheet' });
+      Object.assign(sheet.style, { position: 'fixed', inset: '0' });
+      document.body.append(sheet);
+    });
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
+    await page.evaluate(() => { Object.assign(window, { gone: true }); document.getElementById('sheet')!.remove(); });
+    await page.waitForTimeout(800);
+    expect(await page.evaluate(() => (window as unknown as { ended: number }).ended)).toBeGreaterThan(0);
+    expect((await placed(page)).covered).toBe(false);
+  });
+
+  it('keeps the page live under a button at its corner, and not under a sheet', async () => {
+    const page = await open();
+    // Drawn by the app itself, not at the end of the document, as the dashboard's own Reset layout button is.
+    const draw = (id: string, left: number, top: number, width: number, height: number) => page.evaluate(([id, ...at]) => {
+      const box = document.querySelector('.ri-browser-page')!.getBoundingClientRect();
+      const [x, y, width, height] = at as number[];
+      const element = Object.assign(document.createElement('div'), { id });
+      Object.assign(element.style, { position: 'fixed', zIndex: '40', left: `${box.left + x * box.width}px`, top: `${box.top + y * box.height}px`, width: `${width}px`, height: `${height}px` });
+      document.querySelector('.ri-browser')!.parentElement!.append(element);
+      document.dispatchEvent(new Event('keyup'));
+    }, [id, left, top, width, height] as const);
+    await draw('corner', 0, 0.95, 28, 28);
+    await page.waitForTimeout(500);
+    expect((await placed(page)).covered).toBe(false);
+    await draw('sheet', 0.5, 0, 2000, 2000);
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
+    await page.evaluate(() => document.getElementById('sheet')!.remove());
+    // Ri's own cards stay in the corner until they're dismissed. The page makes room, and can still be used.
+    const { height } = (await page.locator('.ri-browser-page').boundingBox())!;
+    await page.evaluate(() => {
+      const card = Object.assign(document.createElement('section'), { id: 'card' });
+      card.setAttribute('data-corner-card', '');
+      Object.assign(card.style, { position: 'fixed', right: '16px', bottom: '16px', width: '340px', height: '120px' });
+      document.body.append(card);
+    });
+    await expect.poll(async () => { const { rect, covered } = await placed(page); return !covered && rect!.height < height - 100 && rect!.height > height - 200; }).toBe(true);
+    await page.evaluate(() => document.getElementById('card')!.remove());
+    await expect.poll(async () => (await placed(page)).rect!.height).toBe(height);
+  });
+
+  it('leaves the page be for a tooltip, and makes room for a passing message', async () => {
+    const page = await open();
+    const box = (await page.locator('.ri-browser-page').boundingBox())!;
+    await page.getByRole('button', { name: 'Reload' }).hover();
+    await page.locator('[data-slot="tooltip-content"]').waitFor();
+    const tip = (await page.locator('[data-slot="tooltip-content"]').boundingBox())!;
+    expect(tip.y + tip.height).toBeLessThanOrEqual(box.y);
+    expect((await placed(page)).covered).toBe(false);
+    const running = { id: 'd', name: 'report.pdf', site: 'northwind.example', state: 'running' as const, received: 10, total: 100, fileName: null, mimeType: 'application/pdf', mine: true };
+    await set(page, { downloads: [running] });
+    await set(page, { downloads: [{ ...running, state: 'done', received: 100 }] });
+    await page.getByText('report.pdf downloaded').waitFor();
+    await expect.poll(async () => { const { rect, covered } = await placed(page); return !covered && rect!.height < box.height - 40 && rect!.height > box.height - 160; }).toBe(true);
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    expect(await log(page, 'download')).toEqual([{ type: 'download', id: 'd', show: false }]);
+    await expect.poll(async () => (await placed(page)).rect!.height).toBe(box.height);
+  });
+
+  it('asks for the page, and tells it the answer', async () => {
+    const page = await open();
+    await set(page, { ask: { id: 'a', kind: 'permission', site: 'northwind.example', wants: 'camera and microphone' } });
+    await page.getByText('northwind.example wants to use your camera and microphone').waitFor();
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
+    await page.getByRole('button', { name: 'Allow', exact: true }).click();
+    expect(await log(page, 'answer')).toEqual([{ type: 'answer', ask: 'a', allow: true }]);
+    await set(page, { ask: null, allowed: ['camera', 'microphone'] });
+    await expect.poll(async () => (await placed(page)).covered).toBe(false);
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Stop allowing the camera and microphone' }).click();
+    expect(await log(page, 'forget-site')).toHaveLength(1);
+    await set(page, { ask: { id: 'b', kind: 'password', site: 'staff.example', realm: 'Staff' } });
+    await page.getByLabel('Username').fill('sam');
+    await page.getByLabel('Password', { exact: true }).fill('secret');
+    await page.keyboard.press('Enter');
+    expect((await log(page, 'answer')).at(-1)).toEqual({ type: 'answer', ask: 'b', allow: true, username: 'sam', password: 'secret' });
+  });
+
+  it('says why a page is missing, and shows a new tab in its place', async () => {
+    const page = await open();
+    await set(page, { failure: { title: 'northwind.example refused to connect', detail: 'It may be down, or not running.' } });
+    await page.getByText('northwind.example refused to connect').waitFor();
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
+    expect(await log(page, 'picture')).toEqual([]);
+    await page.getByRole('button', { name: 'Try again' }).click();
+    expect((await log(page, 'run')).at(-1)).toEqual({ type: 'run', command: { kind: 'reload' } });
+    // A page another one is writing, or that hasn't answered, isn't a new tab.
+    await set(page, { failure: null, tabs: [{ id: 'one', url: '', title: '', icon: null, blank: false }] });
+    await page.getByRole('tab', { name: 'Untitled' }).waitFor();
+    await expect.poll(async () => (await placed(page)).covered).toBe(false);
+    expect(await page.getByRole('heading', { name: 'Your browser' }).count()).toBe(0);
+    await set(page, { failure: null, tabs: [{ id: 'one', url: '', title: '', icon: null, blank: true }] });
+    await page.getByRole('heading', { name: 'Your browser' }).waitFor();
+    await page.evaluate(() => window.shell.tell({ type: 'address' }));
+    await page.getByRole('combobox', { name: 'Search or enter an address' }).waitFor();
+  });
+
+  it('has the main chat\'s browser beside theirs, still as a picture', async () => {
+    const page = await open();
+    await page.getByRole('button', { name: 'Browser: Your browser' }).click();
+    await page.getByRole('menuitem', { name: 'Main chat' }).click();
+    await expect.poll(async () => (await placed(page)).rect).toBe(null);
+    await page.locator('[data-browser-page="ready"]').waitFor({ timeout: 25_000 });
+    await page.getByRole('button', { name: 'Browser: Main chat' }).click();
+    await page.getByRole('menuitem', { name: 'Your browser' }).click();
+    await expect.poll(async () => (await placed(page)).rect).not.toBe(null);
+  });
+
+  it('leaves an agent\'s browser on the Home', async () => {
+    const page = await view.open({ agent: 'elsewhere', before: async page => { await page.addInitScript(pretendApp); } });
+    pages.push(page);
+    await page.locator('[data-browser-page="ready"]').waitFor({ timeout: 25_000 });
+    expect(await log(page, 'open')).toEqual([]);
+  });
+});

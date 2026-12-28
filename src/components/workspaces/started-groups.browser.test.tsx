@@ -43,6 +43,13 @@ beforeAll(async () => {
       chat('approve-a','Approval A',by()),chat('approve-b','Approval B',by()),
       chat('unread-a','Unread A',by('home','ri-main'),{lastViewedAt:null,lastOutcomeEventAt:at}),
       chat('unread-b','Unread B',by('home','ri-main'),{lastViewedAt:null,lastOutcomeEventAt:at})];
+    if(new URLSearchParams(location.search).get('surface')==='tabs') {
+      localStorage.setItem('ri.client.railStyle','agents');
+      const tab=(id,label)=>chat(id,label,null,{executionId:'work-a',lastViewedAt:null,lastOutcomeEventAt:at});
+      sessions.splice(0,sessions.length,chat('work-a','Plan the launch',null,{
+        otherTabs:[tab('review','Review copy'),tab('pricing','Check pricing')],
+      }));
+    }
     client.setQueryData(['workspaces',{status:'active'}],[workspace]);
     client.setQueryData(['sessions','rail'],{sessions,mainChats:[],homeChat:null,pendingSessionIds:['approve-a','approve-b'],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[],resultReviewAttention:[]});
     client.setQueryData(['sessions','history'],{sessions});
@@ -157,6 +164,23 @@ it('keeps status counts and approval rows while every parent type opens independ
   await page.close();
 });
 
+it('keeps a chat with replies in two tabs to one row and one Unread entry, opening a reply', async () => {
+  const page = await pageFor('tabs');
+  const row = page.locator('aside div[role="button"]').filter({ hasText: 'Plan the launch' });
+  await row.locator('[aria-label="working, unread in another tab"]').waitFor();
+  expect(await row.count()).toBe(1);
+  await row.click();
+  expect(await actions(page)).toEqual([{ kind: 'navigate', value: { kind: 'execution', id: 'review' } }]);
+  // The chat counts once in the top bar, under what it needs from you first.
+  await page.getByRole('button', { name: 'Unread: 1', exact: true }).click();
+  expect(await page.locator('[data-started-stack]').count()).toBe(0);
+  expect(await page.getByText('Review copy', { exact: true }).count()).toBe(0);
+  const entry = page.getByText('Plan the launch', { exact: true }).last();
+  await entry.click();
+  expect((await actions(page)).at(-1)).toEqual({ kind: 'navigate', value: { kind: 'execution', id: 'review' } });
+  await page.close();
+});
+
 it('keeps Board parent navigation available before and after expanding', async () => {
   const page = await pageFor('board');
   const group = page.getByRole('region', { name: 'Waiting response', exact: true }).locator('[data-started-stack="session:plan"]');
@@ -175,6 +199,7 @@ it('keeps Board parent navigation available before and after expanding', async (
 it('uses separate touch targets for mobile activity groups and groups the expanded agent list', async () => {
   const page = await pageFor('mobile');
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: /^Unread/ }).click();
   const group = page.locator('[data-started-stack="coordinator"]');
   const disclosure = group.getByRole('button', { name: 'Expand chats started by Rye', exact: true });
   const box = await disclosure.boundingBox();
