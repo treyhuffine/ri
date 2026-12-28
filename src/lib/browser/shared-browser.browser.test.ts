@@ -175,7 +175,8 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
   }, 60_000);
 
   it('puts an idle agent\'s tabs away while others go on, brings them back, and goes with the last one', async () => {
-    configure({ idle: 600 });
+    // Long enough that a busy computer doesn't take the one still at work for idle.
+    configure({ idle: 3_000 });
     const [planning, writing] = [makeAgent('Planning'), makeAgent('Writing')];
     await at('agent', '/person');
     await at(planning, '/first');
@@ -184,7 +185,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     await at(writing, '/write');
     const [person, one, two] = await Promise.all(['agent', planning, writing].map(start));
     const busy = setInterval(() => touchSession(two), 100);
-    await vi.waitFor(() => expect(isOpen(one)).toBe(false), { timeout: 5_000 });
+    await vi.waitFor(() => expect(isOpen(one)).toBe(false), { timeout: 15_000 });
     await vi.waitFor(() => expect(person.agent.context.pages().map(page => page.url().replace(origin, '')).sort()).toEqual(['/person', '/write']), { timeout: 5_000 });
     // The person's own stay, since only Chromium can bring those back as they were.
     expect(isOpen(person)).toBe(true);

@@ -38,8 +38,8 @@ const PROBE_TIMEOUT_MS = 1_500;
  * fast enough to relaunch and retry instead of hanging the action.
  */
 const CONNECT_TIMEOUT_MS = 10_000;
-/** They come together, and a browser with none from last time has nothing to wait for. */
-const REOPEN_MS = 1_500;
+/** They come together, but a busy computer takes a while over them, and that's when a page gets stuck. */
+const REOPEN_MS = 5_000;
 
 export interface AgentBrowser {
   browser: Browser;
