@@ -87,7 +87,7 @@ describe.each(['darwin', 'linux'] as const)('%s user service adapter', platform 
   // The template Ri shipped just before this one.
   function previousContent(content: string) {
     return platform === 'darwin'
-      ? content.replace('<key>ExitTimeOut</key><integer>60</integer>', '<key>ExitTimeOut</key><integer>30</integer>')
+      ? content.replace('<key>ProcessType</key><string>Interactive</string>\n', '')
       : content.replace('StartLimitIntervalSec=0\n', 'StartLimitIntervalSec=300\nStartLimitBurst=5\n').replace(/^Standard(?:Output|Error)=append:.*\n/gm, '');
   }
 
@@ -95,17 +95,23 @@ describe.each(['darwin', 'linux'] as const)('%s user service adapter', platform 
     const job = await installService(true);
     const previous = previousDefinitions(job);
     expect(previous[0]).toBe(previousContent(job.content));
-    if (platform === 'linux') expect(previous).toEqual([previousContent(job.content), previousContent(job.content).replace('TimeoutStopSec=60\n', 'TimeoutStopSec=30\n')]);
-    else expect(previous).toHaveLength(1);
+    expect(previous).toEqual([previousContent(job.content), platform === 'linux'
+      ? previousContent(job.content).replace('TimeoutStopSec=60\n', 'TimeoutStopSec=30\n')
+      : previousContent(job.content).replace('<key>ExitTimeOut</key><integer>60</integer>', '<key>ExitTimeOut</key><integer>30</integer>')]);
     expect(previous).not.toContain(job.content);
   });
 
   it('migrates the template from before the one Ri shipped last, too', async () => {
-    if (platform === 'darwin') return;
     const job = await installService(); const older = previousDefinitions(job)[1];
     write(job.file, older); mocks.exec.mockClear();
     await expect(startInstalledService()).resolves.toBe(true);
     expect(fs.readFileSync(job.file, 'utf8')).toBe(job.content);
+    if (platform === 'darwin') {
+      const domain = `gui/${process.getuid!()}`;
+      expect(mocks.exec).toHaveBeenCalledWith('launchctl', ['bootout', domain, job.file], { stdio: 'pipe' });
+      expect(mocks.exec).toHaveBeenLastCalledWith('launchctl', ['bootstrap', domain, job.file], { stdio: 'pipe' });
+      return;
+    }
     expect(mocks.exec).toHaveBeenCalledWith('systemctl', ['--user', 'stop', `${job.label}.service`], { stdio: 'pipe' });
     expect(mocks.exec).toHaveBeenLastCalledWith('systemctl', ['--user', 'enable', '--now', `${job.label}.service`], { stdio: 'pipe' });
   });
@@ -232,12 +238,18 @@ it('bootstraps an installed macOS job after its launch domain lost the registrat
 
 it('migrates an unloaded previous macOS registration without booting out a different job', async () => {
   Object.defineProperty(process, 'platform', { value: 'darwin' });
-  const job = await installService(); write(job.file, job.content.replace('<key>ExitTimeOut</key><integer>60</integer>', '<key>ExitTimeOut</key><integer>30</integer>')); mocks.exec.mockClear();
+  const job = await installService(); write(job.file, previousDefinitions(job)[0]); mocks.exec.mockClear();
   mocks.exec.mockImplementation((_command, args: string[]) => { if (args[0] === 'print') throw new Error('Not loaded'); });
   await startInstalledService();
   expect(mocks.exec.mock.calls.some(([, args]) => args[0] === 'bootout')).toBe(false);
   expect(fs.readFileSync(job.file, 'utf8')).toBe(job.content);
   expect(mocks.exec).toHaveBeenLastCalledWith('launchctl', ['bootstrap', `gui/${process.getuid!()}`, job.file], { stdio: 'pipe' });
+});
+
+it('runs as an app does on a Mac, so chats and the browser are not held back', () => {
+  const { content } = serviceDefinition({ platform: 'darwin', home: '/Users/person', launcher: '/Users/person/launch', id: 'abc', root: '/Users/person/ri',
+    database: '/Users/person/ri/data.db', config: '/Users/person/ri/.config', work: '/Users/person/ri/.work', log: '/Users/person/ri/.work/service.log' });
+  expect(content).toContain('<key>ProcessType</key><string>Interactive</string>\n');
 });
 
 describe('systemd unit', () => {
