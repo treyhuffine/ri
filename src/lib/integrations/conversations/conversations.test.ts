@@ -317,3 +317,22 @@ it('allows a linked Buzz host only in explicitly configured channels', () => {
   expect(acceptExternalConversation(input)).toMatchObject({ accepted: true });
   expect(acceptExternalConversation({ ...input, channelId: 'another-channel' })).toMatchObject({ accepted: false });
 });
+
+it('answers a Slack thread after an update ended its turn, without showing it that Ri went down', async () => {
+  let turns = 0;
+  harness.onTurn(async turn => {
+    if (++turns > 1) { await turn.say('The release checklist is ready.'); return; }
+    await turn.say('Looking.');
+    await new Promise<void>(resolve => { turn.signal.addEventListener('abort', () => resolve()); });
+  });
+  const accepted = event('<@UBOT> Review the release');
+  await drainConversations();
+  const chatId = () => q.getConversationThread(accepted!.threadId!)!.sessionId!;
+  await vi.waitFor(() => expect(q.listRecentChatEvents(chatId(), 5).some(row => row.content === 'Looking.')).toBe(true), { timeout: 15_000 });
+  const { restartRi } = await import('@/test/fixtures/restart');
+  expect(await restartRi(harness, { update: true })).toMatchObject({ pickedUp: 1 });
+  await vi.waitFor(async () => { await drainConversations(); expect(sent.filter(row => row.method === 'chat.postMessage')).toHaveLength(1); }, { timeout: 15_000 });
+  await drainConversations();
+  expect(turns).toBe(2);
+  expect(sent.filter(row => row.method === 'chat.postMessage').map(row => row.body.text)).toEqual(['The release checklist is ready.']);
+}, 40_000);

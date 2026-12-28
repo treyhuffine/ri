@@ -13,5 +13,5 @@ export const updateStatusSchema = z.object({
   origin: z.object({ source: z.enum(['published', 'checkout']), checkout: z.string().optional() }),
   waitingLong: z.boolean(), automatic: z.boolean().optional(), heldUntil: z.string().optional(),
   waitingSince: z.string().optional(), lastAutomaticAt: z.string().optional(), rejected: z.string().optional(),
-  local: z.object({ commit: z.string().optional(), checkout: z.string().optional() }).optional(), force: z.boolean().optional(),
+  local: z.object({ commit: z.string().optional(), checkout: z.string().optional() }).optional(), force: z.boolean().optional(), now: z.boolean().optional(),
 }) satisfies z.ZodType<ReturnType<UpdateCoordinator['status']>>;

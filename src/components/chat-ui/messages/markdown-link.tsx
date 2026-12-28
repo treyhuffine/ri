@@ -45,7 +45,7 @@ export function MarkdownLink({ href: renderedHref, children, className, title, n
   void node; // Markdown's syntax node is not a DOM attribute.
   const href = renderedHref ? markdownLinkTarget(renderedHref) : renderedHref;
   const url = markdownWebUrl(href);
-  const style = cn('wrap-anywhere text-left font-medium text-primary underline underline-offset-2', className);
+  const style = cn('text-left font-medium text-primary underline underline-offset-2', className);
   if (!href || href === 'streamdown:incomplete-link') return <span className={style}>{children}</span>;
   if (url) return <WebLink {...props} href={url} className={style} description={title}>{children}</WebLink>;
   return <Dialog>

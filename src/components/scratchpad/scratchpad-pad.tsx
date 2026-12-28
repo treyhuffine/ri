@@ -143,7 +143,7 @@ function PadBody({ saver, draft, revision, expanded, onEditor, onSendToChat }: {
   return (
     <>
       <div data-compact={!expanded} className={cn(
-        'scratchpad-editor min-h-0 flex-1 overflow-y-auto pb-6',
+        'scratchpad-editor min-h-0 flex-1 scrolls-down pb-6',
         expanded ? 'pl-12 pr-6 pt-5 pointer-coarse:pl-4' : 'px-4 pt-3',
       )}>
         <RichEditor

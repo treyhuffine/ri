@@ -112,13 +112,13 @@ it('keeps a held message recoverable when preparation fails before any send is a
   q.holdForTransfer(executionId, first.id);
   q.holdForTransfer(executionId, second.id);
   q.updateTransfer(transfer.id, { state: 'failed', stage: 'saving', failedStage: 'saving', error: 'push rejected' });
-  const models = await import('@/lib/harness/model-discovery');
-  vi.spyOn(models, 'getHarnessModelCatalog').mockRejectedValueOnce(new Error('temporary model discovery failure'));
+  const devices = await import('@/lib/executor/devices');
+  vi.spyOn(devices, 'harnessCapabilitiesOn').mockRejectedValueOnce(new Error('temporary capability check failure'));
   const { resumeOnSource, retryHeldDelivery, viewOf } = await import('@/lib/transfer/continue');
   const resumed = await resumeOnSource(executionId);
   // Nothing took the first: it stays first in line, the second behind it, and the card says why.
   expect(resumed).toMatchObject({ state: 'cancelled', heldEventIds: [first.id, second.id] });
-  expect(viewOf(resumed)).toMatchObject({ heldCount: 2, delivering: false, error: '2 held messages didn\'t reach ' + q.getDevice(hostId)!.name + ': temporary model discovery failure' });
+  expect(viewOf(resumed)).toMatchObject({ heldCount: 2, delivering: false, error: '2 held messages didn\'t reach ' + q.getDevice(hostId)!.name + ': temporary capability check failure' });
   expect(fake.sessions.flatMap((s) => s.messages)).toEqual([]);
   const { deliveriesForChat } = await import('@/lib/workers/delivery');
   expect(deliveriesForChat(chatId)[first.id]).toMatchObject({ state: 'held' });

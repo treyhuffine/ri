@@ -535,10 +535,18 @@ export type PermissionMode = NonNullable<ChatSessionRecord['permissionMode']>;
 
 export { PERMISSION_MODES } from '@/lib/permissions/modes';
 
+/** Every effort a chat can run at. */
 export type EffortLevel = NonNullable<ChatSessionRecord['effort']>;
+/**
+ * An effort that can be a default, or set on a schedule, a review or a chat an
+ * agent starts. Persistent isn't one: its turn can run for a day, so a person
+ * picks it for one chat at a time (docs/persistent-mode.md).
+ */
+export type DefaultEffortLevel = Exclude<EffortLevel, 'persistent'>;
 export type ServiceTier = NonNullable<ChatSessionRecord['serviceTier']>;
 
-export const EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const satisfies readonly EffortLevel[];
+export const DEFAULT_EFFORT_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] as const satisfies readonly DefaultEffortLevel[];
+export const EFFORT_LEVELS = [...DEFAULT_EFFORT_LEVELS, 'persistent'] as const satisfies readonly EffortLevel[];
 
 // ─── Triggers ─────────────────────────────────────────────────
 

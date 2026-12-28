@@ -25,6 +25,8 @@ const buttonVariants = cva('ri-button', {
     pressed: { true: 'ri-button--pressed' },
     floating: { true: 'ri-button--floating' },
     clip: { true: 'ri-button--clip' },
+    /** Grows to a second line instead of running past its row. */
+    wrap: { true: 'ri-button--wrap' },
     reveal: { true: 'ri-button--reveal', nav: 'ri-button--reveal-nav', tag: 'ri-button--reveal-tag', fold: 'ri-button--reveal-fold' },
     focus: { inside: 'ri-button--focus-inside', outside: '' },
     tone: {
@@ -96,6 +98,7 @@ function Button({
   pressed,
   floating,
   clip,
+  wrap,
   reveal,
   focus = 'outside',
   ...props
@@ -108,7 +111,7 @@ function Button({
       data-size={size}
       data-tone={tone}
       aria-pressed={pressed ?? props['aria-pressed']}
-      className={cn(buttonVariants({ variant, size, tone, icon, pressed, floating, clip, reveal, focus }), className)}
+      className={cn(buttonVariants({ variant, size, tone, icon, pressed, floating, clip, wrap, reveal, focus }), className)}
     />
   );
 }

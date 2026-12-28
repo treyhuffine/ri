@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { readRunning } from '@/lib/backups/state';
 import { atomicWriteFile } from '@/lib/config/atomic-file';
 import { serviceIdentity } from './paths';
 import { getRuntimeInstallDir, installedRuntime, verifyRuntime } from './runtime';
@@ -15,7 +16,7 @@ import { withStoreLock } from './store';
 import { checkRelease, checkReleaseVersion, downloadRelease, releasePolicy, type Release } from './release';
 import { MaintenanceWindowSchema, type MaintenanceWindow } from './update-settings';
 import { readOrigin } from './origin';
-import { nextTimingStep, QUIET_REASON, updateTiming } from './update-timing';
+import { GETTING_READY, nextTimingStep, QUIET_REASON, updateTiming } from './update-timing';
 import { compareVersions } from './version-order';
 
 export type UpdatePhase = 'idle' | 'available' | 'downloading' | 'ready' | 'waiting' | 'draining' | 'checkpointing' | 'validating' | 'committed' | 'failed' | 'recovery-required';
@@ -77,6 +78,8 @@ export interface UpdateBackend {
   verifyDatabase?(target: RuntimeTarget): Promise<unknown>;
   prepareIdle?(): Promise<void>;
   resumeAdmission?(): Promise<void>;
+  /** Write down the chats `stop` is about to end, so the next server carries them on. */
+  noteEndedWork?(): Promise<void>;
   stop(): Promise<void>;
   /** The check-only start. `migrations` it will apply, which can take minutes. */
   validate(target: RuntimeTarget, token: string, migrations?: number): Promise<void>;
@@ -125,6 +128,8 @@ export function snapshotsInUse(record: Pick<UpdateRecord, 'phase' | 'checkpoint'
 /** One instance in the service owner. Every GUI/CLI action uses its private
  * control socket, so there is no second updater or independent DB migrator. */
 const DRAIN_RETRY_MS = 5 * 60_000;
+/** A `ri` command in another process, which stopping the server doesn't end. */
+class CommandRunning extends Error {}
 const NOT_WAITING = { automatic: undefined, now: undefined, heldUntil: undefined, waitingSince: undefined };
 
 export class UpdateCoordinator {
@@ -136,6 +141,10 @@ export class UpdateCoordinator {
   private drainAfter = 0;
   /** The quiet stretch starts no earlier than this: the wait began, or work was seen. */
   private quietFrom = Date.now();
+  /** Settles when the download an answer started is over, so the update goes on from there without waiting for a tick. */
+  fetched = Promise.resolve();
+  /** Counts the answers people give, so a step under way sees one arrive and starts over with it. */
+  private answers = 0;
   private record: UpdateRecord;
   private readonly file: string;
   constructor(private backend: UpdateBackend, private directory = getRuntimeInstallDir(), private timing = { drain: 15_000, poll: 500, grace: 2000 }) {
@@ -192,12 +201,14 @@ export class UpdateCoordinator {
     finally { this.busy = false; }
   }
   async check(background = false) {
-    return this.exclusive(async () => {
+    await this.exclusive(async () => {
       if (transient.has(this.record.phase) || this.record.phase === 'recovery-required') throw new Error('Resolve the current update before checking another release');
       // A release built from a checkout waits for its switch. The feed doesn't replace it.
       if (this.record.local && ['ready', 'waiting'].includes(this.record.phase)) return this.status();
       return this.considerRelease(await checkRelease());
     }, background);
+    // Already asked for, so nothing else is going to fetch it.
+    return this.record.approved && this.record.phase === 'available' ? this.download() : this.status();
   }
   /** A connected computer asks for its Home's version rather than the newest. */
   async checkVersion(version: string) {
@@ -222,10 +233,15 @@ export class UpdateCoordinator {
       if (!['idle', 'committed'].includes(this.record.phase)) this.save({ release, phase: 'idle', local: undefined, approved: false, force: false, bytes: 0, error: undefined, reason: undefined, ...NOT_WAITING });
       return settled();
     }
-    this.save({ release, phase: 'available', local: undefined, approved: false, force: false, bytes: 0, error: undefined,
+    const rejected = release.runtime.id === this.record.rejected;
+    // Update when idle asked for a quiet moment, so it holds for a newer release
+    // too. Update now was about the one on screen, so that's asked again.
+    const { approved, automatic, now, waitingSince } = this.record;
+    const whenIdle = !!approved && !automatic && !now && !rejected;
+    this.save({ release, phase: 'available', local: undefined, approved: whenIdle, force: false, bytes: 0, error: undefined,
       // Rolled back from this one: the reason it isn't moving stays on show.
-      reason: release.runtime.id === this.record.rejected ? this.record.reason : undefined,
-      committedAt: undefined, checkpoint: undefined, priorId: undefined, ...NOT_WAITING });
+      reason: rejected ? this.record.reason : whenIdle ? QUIET_REASON : undefined,
+      committedAt: undefined, checkpoint: undefined, priorId: undefined, ...NOT_WAITING, ...(whenIdle ? { automatic: false, now: false, waitingSince } : {}) });
     return this.status();
   }
   private isOlder(release: Release, repo: string) {
@@ -247,6 +263,8 @@ export class UpdateCoordinator {
         this.save({ phase: 'downloading', bytes: 0, error: undefined });
         let lastProgress = 0;
         await (this.backend.download ?? downloadRelease)(release, bytes => { if (Date.now() - lastProgress > 1000 || bytes === release.runtime.size) { lastProgress = Date.now(); this.save({ bytes }); } });
+        // The download checked every file, so Update now doesn't read them all again.
+        this.verified = release.runtime.id;
         this.save({ phase: this.afterDownload(), bytes: release.runtime.size });
       } catch (error) { this.save({ phase: 'failed', approved: false, force: false, error: message(error), ...NOT_WAITING }); throw error; }
       return this.status();
@@ -270,22 +288,26 @@ export class UpdateCoordinator {
   }
   /** A person asking: Update now in Settings or the update notice, or `ri update`. It
    * skips the quiet stretch, and waits for running chats unless told not to.
-   * `now` is false for a scheduled update, which leaves the rule in charge. */
-  approve(window?: UpdateRecord['window'], force = false, now = !window) {
+   * `now` is false for Update when idle and a scheduled update, which wait for a
+   * quiet moment. A window left out keeps the one there is, and null removes it. */
+  approve(window?: UpdateRecord['window'] | null, force = false, now = !window) {
     if (window) window = MaintenanceWindowSchema.parse(window);
+    this.assertAnswerable();
     // Update now also works before the release has downloaded: with automatic
     // updates off, or on a limited connection, nothing else would fetch it.
     const fetchFirst = !this.busy && !!this.record.release && !this.record.local && ['available', 'failed'].includes(this.record.phase);
-    if (this.busy || (!fetchFirst && !['ready', 'waiting'].includes(this.record.phase))) {
+    if (!fetchFirst && !['ready', 'waiting'].includes(this.record.phase)) {
       // A window can be chosen before any release exists, and applies to the next one.
-      if (window && !this.busy) { this.save({ window }); return this.status(); }
+      if (window !== undefined) { this.save({ window: window ?? undefined }); return this.status(); }
       throw new Error('Download an update before scheduling activation');
     }
     this.drainAfter = 0;
-    const waiting = { approved: true, window: now ? this.record.window : window, now, force, reason: 'Waiting for the service to be idle', automatic: false, heldUntil: undefined, waitingSince: this.record.waitingSince ?? new Date().toISOString() };
+    this.answers++;
+    if (!now) this.quietFrom = Date.now();
+    const waiting = { approved: true, window: window === undefined ? this.record.window : window ?? undefined, now, force, reason: now ? GETTING_READY : QUIET_REASON, error: undefined, automatic: false, heldUntil: undefined, waitingSince: this.record.waitingSince ?? new Date().toISOString() };
     if (fetchFirst) {
       this.save(waiting);
-      void this.download().catch(error => console.warn('[update] Download failed:', message(error)));
+      this.fetched = this.download().then(() => {}, error => console.warn('[update] Download failed:', message(error)));
       return this.status();
     }
     this.save({ ...waiting, phase: 'waiting' });
@@ -300,16 +322,31 @@ export class UpdateCoordinator {
     this.save({ approved: true, automatic: true, phase: 'waiting', force: false, reason: QUIET_REASON, heldUntil: undefined, waitingSince: new Date().toISOString() });
     return this.status();
   }
-  /** Not now. The rule asks again after the hold. A wait a person approved goes
-   * back to ready, since they can ask again themselves. */
+  /** Checking a release keeps this busy for up to half a minute, and nothing has
+   * started by then, so a person's answer still counts. */
+  private assertAnswerable() {
+    if (transient.has(this.record.phase)) throw new Error('The update has already started');
+    if (this.busy && !['ready', 'waiting'].includes(this.record.phase)) throw new Error('Ri is busy getting the update. Try again in a moment');
+  }
+  /** Don't update yet. With automatic updates on, the rule asks again after the
+   * hold. Otherwise the update goes back to ready, for them to ask again. */
   later() {
-    if (this.busy || transient.has(this.record.phase)) throw new Error('The update is already in progress');
+    this.assertAnswerable();
     if (this.record.phase !== 'waiting') return this.status();
-    if (this.record.automatic) this.save({ heldUntil: new Date(Date.now() + updateTiming().holdMs).toISOString(), reason: 'you asked to update later' });
-    else this.save({ approved: false, force: false, phase: 'ready', window: undefined, reason: undefined, ...NOT_WAITING });
+    this.answers++;
+    const { automatic, local, rejected, release } = this.record;
+    if (automatic || (this.backend.quiet && readOrigin().auto && !local && rejected !== release?.runtime.id)) this.save({ automatic: true, now: undefined, force: false,
+      heldUntil: new Date(Date.now() + updateTiming().holdMs).toISOString(), reason: 'you asked to update later' });
+    else this.save({ approved: false, force: false, phase: 'ready', reason: undefined, ...NOT_WAITING });
     return this.status();
   }
   async tick() {
+    const answers = this.answers;
+    await this.step();
+    // Someone answered during that step. Act on it now, not at the next tick.
+    if (this.answers !== answers) await this.tick();
+  }
+  private async step() {
     if (this.busy || !this.record.approved || this.record.phase !== 'waiting') return;
     // The switch went off after the rule took this release on. Someone can still
     // press Update now. A connected computer has no switch: it follows its Home.
@@ -320,28 +357,31 @@ export class UpdateCoordinator {
       const hour = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: window.timeZone }).format(new Date()));
       if ((hour - window.hour + 24) % 24 >= window.durationHours) { this.save({ reason: `Waiting for the maintenance window (${window.timeZone})` }); return; }
     }
-    // A window narrows when the rule can run, so a scheduled update follows it too.
-    if ((this.record.automatic || window) && this.backend.quiet && !(await this.quietEnough())) return;
+    // Update now is the only one that doesn't wait for a quiet moment.
+    if (!this.record.now && this.backend.quiet && !(await this.quietEnough())) return;
     await this.apply().catch(() => {});
   }
   /** One step of the rule in section 7.2. A server that doesn't answer isn't quiet. */
   private async quietEnough(): Promise<boolean> {
+    const answers = this.answers;
     let facts: { work: string[]; lastUseAt: number };
     try { facts = await this.backend.quiet!(); } catch { return false; }
-    // A check may have replaced the release while that was running.
-    if (this.record.phase !== 'waiting' || !this.record.approved) return false;
+    // A check may have replaced the release while that was running, or someone answered.
+    if (this.record.phase !== 'waiting' || !this.record.approved || this.answers !== answers) return false;
     const now = Date.now();
     if (facts.work.length) this.quietFrom = now;
     const time = (value?: string) => value ? Date.parse(value) : undefined;
     const decide = () => nextTimingStep({ now, work: facts.work, lastUseAt: facts.lastUseAt, quietFrom: this.quietFrom,
-      heldUntil: time(this.record.heldUntil), lastAutomaticAt: time(this.record.lastAutomaticAt) });
+      heldUntil: time(this.record.heldUntil),
+      // The 12 hours between updates are for the ones nobody asked for.
+      lastAutomaticAt: this.record.automatic ? time(this.record.lastAutomaticAt) : undefined });
     let step = decide();
     if (step.step !== 'wait') {
       const clear = await this.clearToSwitch();
+      if (this.answers !== answers) return false;
       // Checking the release took a while, so the facts it decided on have gone stale.
       if (clear === 'checked') return this.quietEnough();
       if (clear === 'blocked') return false;
-      // Someone may have answered while that was running.
       if (this.record.phase !== 'waiting' || !this.record.approved) return false;
       step = decide();
     }
@@ -349,18 +389,21 @@ export class UpdateCoordinator {
     if (this.record.reason !== step.reason) this.save({ reason: step.reason });
     return false;
   }
-  /** A connected computer keeps no Home data, so it takes no snapshot. */
-  private roomProblem() {
+  /** What stopping the server wouldn't clear, so it's asked while the Home still
+   * serves: a backup, which is a process of its own, or a disk too full for the
+   * snapshot. A connected computer keeps no Home data, so it has neither. */
+  private notYet() {
     if (this.backend.storage === 'worker') return null;
+    if (readRunning()) return 'the backup to finish';
     try { return snapshotSpaceProblem(); } catch (error) { return message(error); }
   }
   /**
-   * What could stop a switch, settled before anyone sees the notice. Hashing a
-   * release takes a while and nothing can be answered during it, so doing it after
-   * the minute would leave Not now doing nothing just when someone presses it.
+   * What could stop a switch, settled while the Home still serves. Hashing a
+   * release takes a while, and an answer during it is acted on as soon as it's done.
    */
   private async clearToSwitch(): Promise<'clear' | 'checked' | 'blocked'> {
     const id = this.record.release!.runtime.id;
+    const answers = this.answers;
     if (this.busy) return 'blocked';
     if (this.verified !== id) {
       try { await this.exclusive(() => this.target(id, true)); this.verified = id; return 'checked'; }
@@ -373,18 +416,20 @@ export class UpdateCoordinator {
     let blocked: string[];
     try { blocked = await this.backend.compatibility?.(await this.target(id)) ?? []; }
     catch (error) { blocked = [message(error)]; }
-    const noRoom = this.roomProblem();
-    if (noRoom) blocked = [...blocked, noRoom];
+    const notYet = this.notYet();
+    if (notYet) blocked = [...blocked, notYet];
+    if (this.answers !== answers) return 'blocked';
     if (blocked.length) { this.save({ reason: blocked.join(', ') }); return 'blocked'; }
     return 'clear';
   }
 
-  /** Close admission and wait for in-flight requests and, unless forced, for
-   * running work. Returns the exclusive activity lease, or the reasons to wait. */
-  private async drain(gate: MaintenanceGate, waitFor: () => Promise<string[]>, force: boolean): Promise<{ lease?: () => void } | { reasons: string[] }> {
+  /** Close admission, give requests in flight a moment and wait for the work
+   * `waitFor` names. Returns the exclusive activity lease when everything let
+   * go of it, or the reasons to wait. */
+  private async drain(gate: MaintenanceGate, waitFor: () => Promise<string[]>): Promise<{ lease?: () => void } | { reasons: string[] }> {
     writeMaintenance(gate);
-    try { await this.backend.prepareIdle?.(); }
-    catch (error) { if (!force) return { reasons: [message(error)] }; }
+    // An idle agent that won't close ends with the server instead.
+    await this.backend.prepareIdle?.().catch(error => console.warn('[update] Closing idle agents failed:', message(error)));
     // A server that doesn't answer for a moment is a reason to wait, not to give up.
     const check = () => waitFor().catch(() => ['the server to answer']);
     const reasons = await check();
@@ -393,16 +438,17 @@ export class UpdateCoordinator {
     // is refused, document PATCH completions still get acknowledged.
     const started = Date.now();
     const deadline = started + this.timing.drain;
+    let current: string[] = [];
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, this.timing.poll));
-      const current = await check();
+      current = await check();
       if (current.length) { this.save({ reason: current.join(', ') }); continue; }
       if (Date.now() - started < this.timing.grace) continue;
       try { return { lease: exclusiveActivity() }; } catch { /* admitted request/CLI is still draining */ }
     }
-    // Running turns hold the lease until the server stops, and Update now is
-    // asking for exactly that, so it goes ahead without it.
-    return force ? {} : { reasons: ['Waiting for active requests, CLI commands or background work'] };
+    // Only work with a name is worth more waiting. Anything else has had its
+    // moment, as in a restart: a request left open never holds up an update.
+    return current.length ? { reasons: current } : {};
   }
 
   /** With the server gone, its turns have let go, and any `ri` command an agent
@@ -413,7 +459,7 @@ export class UpdateCoordinator {
       try { return exclusiveActivity(); } catch { await new Promise(resolve => setTimeout(resolve, this.timing.poll)); }
     }
     try { return exclusiveActivity(); }
-    catch { throw new Error('A command is still running against this Home. Try again when it finishes.'); }
+    catch { throw new CommandRunning('A command is still running against this Home. Try again when it finishes.'); }
   }
 
   async apply() {
@@ -425,18 +471,22 @@ export class UpdateCoordinator {
       // Update now still drains requests and keeps peers compatible. It only
       // stops waiting for running chats, which the restart then ends.
       const force = !!this.record.force;
+      // Until draining starts, another answer changes what this does.
+      const answers = this.answers;
+      const answered = () => this.answers !== answers;
       // This runs every 30 seconds for as long as a chat takes. Waiting costs
       // nothing: the Home stays open, nothing is hashed, and a later `--now` is
       // free to act.
       if (!force) {
         const running = await this.backend.work?.() ?? [];
+        if (answered()) return this.status();
         if (running.length) { this.save({ phase: 'waiting', reason: running.join(', ') }); return this.status(); }
       }
-      // A disk too full for the snapshot means waiting, and costs no downtime (7.4 step 3).
-      const noRoom = this.roomProblem();
-      if (noRoom) {
+      // Waiting for these costs no downtime (7.4 step 3).
+      const notYet = this.notYet();
+      if (notYet) {
         this.drainAfter = Date.now() + DRAIN_RETRY_MS;
-        this.save({ phase: 'waiting', reason: noRoom });
+        this.save({ phase: 'waiting', reason: notYet });
         return this.status();
       }
       // The one full check of the release, while the Home still serves.
@@ -454,6 +504,7 @@ export class UpdateCoordinator {
           const eligible = await checkReleaseVersion(this.record.release.version);
           if (eligible.runtime.id !== target.id) throw new Error('This release is no longer eligible. Check for updates again.');
         } catch (error) {
+          if (answered()) return this.status();
           // Do not repeatedly hash/retry a withdrawn or untrusted release every
           // idle tick. A fresh check and approval are required after failure.
           this.save({ phase: 'failed', approved: false, error: message(error), ...NOT_WAITING });
@@ -462,6 +513,7 @@ export class UpdateCoordinator {
       }
       const compatibility = () => this.backend.compatibility?.(target) ?? Promise.resolve([]);
       const blocked = await compatibility();
+      if (answered()) return this.status();
       if (blocked.length) { this.save({ phase: 'waiting', reason: blocked.join(', ') }); return this.status(); }
       const token = randomBytes(32).toString('hex');
       const gate = { phase: 'draining' as const, token, startedAt: new Date().toISOString() };
@@ -470,12 +522,13 @@ export class UpdateCoordinator {
       let access: (() => void) | undefined;
       let stopped = false;
       try {
-        const drained = await this.drain(gate, async () => [...(force ? [] : await this.backend.activity()), ...await compatibility()], force);
+        const drained = await this.drain(gate, async () => [...(force ? [] : await this.backend.activity()), ...await compatibility()]);
         if ('reasons' in drained) {
           this.drainAfter = Date.now() + DRAIN_RETRY_MS;
           clearMaintenance(); this.save({ phase: 'waiting', reason: drained.reasons.join(', ') }); return this.status();
         }
         activity = drained.lease;
+        if (force) await this.backend.noteEndedWork?.().catch(error => console.warn('[update] Noting the chats this ends failed:', message(error)));
         writeMaintenance({ ...gate, phase: 'offline' });
         stopped = true;
         await this.backend.stop();
@@ -537,17 +590,20 @@ export class UpdateCoordinator {
         clearMaintenance();
         access?.(); access = undefined;
         activity?.(); activity = undefined;
-        // The disk filled up after the check above. That's no fault of the release.
-        if (/^Not enough free disk space/.test(message(error))) {
+        // The disk filled up after the check above, or someone's `ri` command is
+        // still going. That's no fault of the release, and it tries again by itself.
+        const again = error instanceof CommandRunning || /^Not enough free disk space/.test(message(error));
+        if (again) {
           this.drainAfter = Date.now() + DRAIN_RETRY_MS;
           this.quietFrom = Date.now();
           // Update now was about the chats running when it was asked, and it has ended those.
-          this.save({ phase: 'waiting', force: false, reason: message(error), error: undefined, checkpoint: undefined, priorId: undefined });
+          this.save({ phase: 'waiting', force: false, reason: error instanceof CommandRunning ? 'another Ri command to finish' : message(error), error: undefined, checkpoint: undefined, priorId: undefined });
         } else this.save({ phase: 'failed', approved: false, force: false, error: message(error), ...NOT_WAITING, rejected: this.record.release?.runtime.id });
         if (stopped) {
           try { await this.backend.restart(await this.target(prior.id)); stopped = false; }
           catch (restartError) { this.save({ error: message(restartError) }); throw restartError; }
         }
+        if (again) return this.status();
         throw error;
       } finally {
         access?.(); activity?.();
@@ -591,13 +647,14 @@ export class UpdateCoordinator {
     return this.exclusive(async () => {
       const state = this.rollbackStatus();
       if (!state.available) throw new Error(state.reason);
+      if (readRunning()) throw new Error('A backup is running. Try again when it finishes.');
       const target = await this.target(state.from!, true);
       const gate = { phase: 'draining' as const, token: randomBytes(32).toString('hex'), startedAt: new Date().toISOString() };
       let activity: (() => void) | undefined;
       let access: (() => void) | undefined;
       try {
         // Rolling back is a deliberate request: it waits for requests, not for chats.
-        const drained = await this.drain(gate, async () => [], true);
+        const drained = await this.drain(gate, async () => []);
         if ('reasons' in drained) { clearMaintenance(); throw new Error(drained.reasons.join(', ')); }
         activity = drained.lease;
         writeMaintenance({ ...gate, phase: 'offline' });

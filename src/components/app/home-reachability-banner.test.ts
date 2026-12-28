@@ -174,6 +174,8 @@ it('waits for fresh confirmation after the grace period and ignores an obsolete 
 it('keeps a known update visible immediately', async () => {
   mocks.service.mockResolvedValue({ phase: 'updating' });
   await mount();
+  // The card reads the status the rail and Settings share, which arrives on a timer.
+  await advance(0);
   expect(notice()?.textContent).toContain('Updating Ri.');
 });
 

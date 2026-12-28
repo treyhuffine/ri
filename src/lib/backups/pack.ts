@@ -1,17 +1,14 @@
 /**
- * The two transforms a backup gets on its way to its place (docs/backups.md):
+ * The database's compression, and opening older backups' locked sign-ins
+ * (docs/backups.md).
  *
- * - The database is compressed with zstd, built into Node, so nothing needs
- *   installing on any platform. gzip stands in on a Node without zstd.
- * - The Home's secrets (`.config`: Connector tokens, the host token, team
- *   keys) are locked into one file with the Home's recovery key, so a backup
- *   in iCloud Drive or a bucket never holds them in the clear. Without the
- *   key a backup still restores everything else, and the person reconnects.
+ * The database is compressed with zstd, built into Node, so nothing needs
+ * installing on any platform. gzip stands in on a Node without zstd.
  *
- * The recovery key is 32 random bytes, written as 13 groups of 4 base32
- * characters. It isn't a password: nobody types it from memory, so it needs
- * no stretching, and each locked file derives its own AES-256-GCM key from it
- * with HKDF and a fresh salt.
+ * A backup is a full copy: protecting it is the job of the drive or cloud it
+ * sits in, as it is for the Home itself. Backups made in December 2026 locked
+ * `.config` (Connector tokens, the host token, team keys) with a recovery key
+ * instead. Ri no longer writes those, and still opens them.
  */
 
 import crypto from 'node:crypto';
@@ -98,25 +95,11 @@ export async function decompressFile(src: string, codec: Codec, dest?: string): 
   return out.result();
 }
 
-// ─── recovery key ─────────────────────────────────────────────────────────
+// ─── older backups' recovery key ───────────────────────────────────────────
+
+// 32 random bytes, written as 13 groups of 4 base32 characters.
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
-
-function toBase32(bytes: Buffer): string {
-  let bits = 0;
-  let value = 0;
-  let out = '';
-  for (const byte of bytes) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      out += BASE32[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  if (bits > 0) out += BASE32[(value << (5 - bits)) & 31];
-  return out;
-}
 
 function fromBase32(text: string): Buffer {
   let bits = 0;
@@ -139,15 +122,6 @@ const KEY_BYTES = 32;
 /** 32 bytes are 52 base32 characters. */
 const KEY_CHARS = Math.ceil((KEY_BYTES * 8) / 5);
 
-/** A new recovery key, as a person sees it: `ABCD-EFGH-...`, 13 groups. */
-export function newRecoveryKey(): string {
-  return formatRecoveryKey(toBase32(crypto.randomBytes(KEY_BYTES)));
-}
-
-function formatRecoveryKey(chars: string): string {
-  return chars.match(/.{1,4}/g)!.join('-');
-}
-
 /**
  * The key's bytes from however it was pasted or typed: any case, with or
  * without dashes and spaces, and the letters people mix up for digits (O for
@@ -169,7 +143,7 @@ export function recoveryKeyId(key: Buffer): string {
   return crypto.createHash('sha256').update('ri-backup-key-id').update(key).digest('hex').slice(0, 12);
 }
 
-// ─── secrets ───────────────────────────────────────────────────────────────
+// ─── older backups' secrets ────────────────────────────────────────────────
 
 const MAGIC = Buffer.from('RIBS');
 const VERSION = 1;
@@ -181,26 +155,13 @@ export interface SecretFile {
   data: Buffer;
 }
 
-/** Lock `files` with the recovery key into one buffer. */
-export function lockSecrets(files: SecretFile[], key: Buffer): Buffer {
-  const salt = crypto.randomBytes(16);
-  const iv = crypto.randomBytes(12);
-  const aesKey = Buffer.from(crypto.hkdfSync('sha256', key, salt, INFO, 32));
-  const cipher = crypto.createCipheriv('aes-256-gcm', aesKey, iv);
-  const header = Buffer.concat([MAGIC, Buffer.from([VERSION]), salt, iv]);
-  cipher.setAAD(header);
-  const plain = Buffer.from(JSON.stringify({ files: files.map((f) => ({ path: f.path, data: f.data.toString('base64') })) }));
-  const body = Buffer.concat([cipher.update(plain), cipher.final()]);
-  return Buffer.concat([header, cipher.getAuthTag(), body]);
-}
-
 export class WrongRecoveryKeyError extends Error {
   constructor() {
     super("That recovery key doesn't open this backup's secrets.");
   }
 }
 
-/** Open what `lockSecrets` locked. Throws `WrongRecoveryKeyError` for any other key. */
+/** Open an older backup's `secrets.enc`. Throws `WrongRecoveryKeyError` for any other key. */
 export function unlockSecrets(locked: Buffer, key: Buffer): SecretFile[] {
   const headerLength = MAGIC.length + 1 + 16 + 12;
   if (locked.length < headerLength + 16 || !locked.subarray(0, MAGIC.length).equals(MAGIC)) {

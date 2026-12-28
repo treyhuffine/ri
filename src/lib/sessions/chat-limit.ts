@@ -24,7 +24,7 @@ import { isImportMirror } from '@/lib/import/mirror';
 import { isProgressNote } from '@/lib/executions/progress-note';
 import type { ChatLimitState } from './chat-limit-state';
 import {
-  LIMIT_CONTINUE_MESSAGE,
+  CONTINUE_MESSAGE,
   MAX_LIMIT_STOPS,
   limitAutoContinueDefault,
   limitResumeAt,
@@ -70,7 +70,7 @@ function armContinue(chatSessionId: string, state: ChatLimitState, sendAt: strin
   q.addQueuedMessage({
     id: uuidv7(),
     chatSessionId,
-    content: LIMIT_CONTINUE_MESSAGE,
+    content: CONTINUE_MESSAGE,
     attachments: [],
     draft: null,
     appContext: null,
@@ -203,6 +203,20 @@ export function setLimitAutoContinue(chatSessionId: string, on: boolean, at?: st
       else q.updateQueuedMessage(chatSessionId, message.id, { limitEventId: null, sendAt: null });
     }
   }
+  publishQueue(chatSessionId);
+}
+
+/**
+ * Take Ri's Continue away and leave what the person queued as it is: they
+ * cleared or paused the goal it would have gone on with. The limit line's checkbox
+ * reads off, since nothing goes by itself any more.
+ */
+export function dropLimitContinue(chatSessionId: string): void {
+  const state = q.getChatLimitState(chatSessionId);
+  const ours = q.listLimitBoundMessages(chatSessionId).filter((message) => message.automatic);
+  if (ours.length === 0) return;
+  for (const message of ours) q.removeQueuedMessage(chatSessionId, message.id);
+  if (state) q.setChatLimitState(chatSessionId, { ...state, autoContinue: false });
   publishQueue(chatSessionId);
 }
 

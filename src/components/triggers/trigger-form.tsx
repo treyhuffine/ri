@@ -80,7 +80,7 @@ function valuesFrom(trigger: TriggerView): Values {
     description: trigger.description ?? '',
     prompt: trigger.prompt,
     workspaceId: trigger.workspaceId,
-    runsOn: { provider: trigger.provider, model: trigger.model, effort: trigger.effort, serviceTier: trigger.serviceTier ?? null },
+    runsOn: { provider: trigger.provider, model: trigger.model, effort: trigger.effort, serviceTier: trigger.serviceTier ?? null, ultracode: trigger.ultracode ?? false },
     schedule: {
       ...SCHEDULE_DEFAULTS,
       cronExpression: trigger.cronExpression ?? '0 9 * * *',
@@ -174,6 +174,7 @@ function patchFor(trigger: TriggerView, base: Values, next: Values): UpdateTrigg
       if (b.effort !== a.effort) patch.effort = b.effort;
     }
     if ((b.serviceTier ?? null) !== (a.serviceTier ?? null)) patch.serviceTier = b.serviceTier ?? null;
+    if ((b.ultracode ?? false) !== (a.ultracode ?? false)) patch.ultracode = b.ultracode ?? false;
   }
 
   if (!sameSchedule(next.schedule, base.schedule)) {
@@ -232,6 +233,8 @@ export function TriggerForm({ trigger, onCreated, onCancel, onNavigateAway }: Tr
     model: userState?.defaultModel ?? null,
     effort: null,
     serviceTier: null,
+    // Off whatever the default says: a schedule would spend it on every fire.
+    ultracode: false,
   };
 
   const scheduleChanged = !sameSchedule(values.schedule, base.schedule);
@@ -263,6 +266,7 @@ export function TriggerForm({ trigger, onCreated, onCancel, onNavigateAway }: Tr
       model: runsOn.model,
       ...(runsOn.effort ? { effort: runsOn.effort } : {}),
       ...(runsOn.serviceTier ? { serviceTier: runsOn.serviceTier } : {}),
+      ultracode: runsOn.ultracode ?? false,
       ...schedule,
       intervalSeconds: schedule.intervalSeconds ?? null,
       runAt: schedule.runAt ?? null,
@@ -355,6 +359,7 @@ export function TriggerForm({ trigger, onCreated, onCancel, onNavigateAway }: Tr
                   model: change.model !== undefined ? change.model : runsOn.model,
                   effort: change.effort !== undefined ? change.effort : runsOn.effort,
                   serviceTier: change.serviceTier !== undefined ? change.serviceTier : runsOn.serviceTier ?? null,
+                  ultracode: change.ultracode ?? runsOn.ultracode,
                 } })}
                 disabled={pending}
               />

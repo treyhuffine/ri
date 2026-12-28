@@ -16,6 +16,7 @@ import { PERMISSION_MODES } from '@/lib/permissions/modes';
 import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import type { OnboardingRecord } from '@/lib/onboarding/progress';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
+import type { ChatGoal } from '@/lib/goals/goal';
 import type { ChatLimitState } from '@/lib/sessions/chat-limit-state';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExplicitHarnessSelection } from '@/lib/harness/options';
@@ -148,6 +149,8 @@ export const userState = sqliteTable('user_state', {
   defaultVariant: text(),
   defaultEffort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
   defaultServiceTier: text(),
+  // Claude Code's Ultracode, on top of whatever effort is set. NULL is off.
+  defaultUltracode: integer({ mode: 'boolean' }),
   // Personal shortcuts, independent of visibility and model defaults.
   modelFavorites: text({ mode: 'json' }).$type<Array<{ harness: (typeof HARNESS_VALUES)[number]; modelId: string }>>(),
   // Monthly spend ceiling in USD for scheduled + manual runs combined.
@@ -237,6 +240,7 @@ export const harnessSettings = sqliteTable('harness_settings', {
   defaultVariant: text(),
   defaultEffort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
   defaultServiceTier: text(),
+  defaultUltracode: integer({ mode: 'boolean' }),
   catalogRefreshedAt: text(),
 });
 
@@ -1118,6 +1122,7 @@ export const WORKER_COMMAND_KINDS = [
   'recycle',
   'interrupt',
   'stop_task',
+  'clear_goal',
   'generate_title',
   'set_title',
   'stop',
@@ -2125,6 +2130,8 @@ export type WorkResultReviewSelection = {
   effort: ExplicitHarnessSelection['effort'];
   /** Absent on legacy saved assignments, which retain native defaults. */
   serviceTier?: ExplicitHarnessSelection['serviceTier'];
+  /** Absent on assignments saved before it was its own setting. */
+  ultracode?: ExplicitHarnessSelection['ultracode'];
   explicit?: {
     harness?: ExplicitHarnessSelection['providerId'];
     model?: string | null;
@@ -2443,6 +2450,9 @@ export const chatSessions = sqliteTable(
     // until set, cleared when a new message reaches the chat. It never
     // changes whether the chat is read.
     turnStatus: text({ mode: 'json' }).$type<ChatTurnStatus>(),
+    // What the agent keeps working toward, set with `/goal` (docs/goals.md),
+    // as its harness last reported it. Null when there is none.
+    goal: text({ mode: 'json' }).$type<ChatGoal>(),
     // The plan event (chat_events.id) that was the agent's checklist when its
     // work last finished. Progress shows nothing for it, and for a list that
     // lasts the session leaves its steps behind (lib/executions/plan.ts, visiblePlan).
@@ -2507,11 +2517,19 @@ export const chatSessions = sqliteTable(
     // native session protocol. Changing either recycles the cached session.
     //
     // Effort enum values are literal provider tokens, not display strings.
+    // `persistent` is a chat's alone: no default, schedule or review has it
+    // (docs/persistent-mode.md).
     model: text(),
     modelVariant: text(),
-    effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
+    effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] }),
+    // The level the chat had when `/goal` turned Persistent on, to go back to
+    // when that work ends (docs/goals.md). Null when the person chose the level.
+    effortBeforeGoal: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent'] }),
     // Provider-native speed id. NULL preserves a legacy chat's native setting.
     serviceTier: text(),
+    // Claude Code's Ultracode, a switch on top of whatever effort is set
+    // (src/lib/harness/ultracode.ts). NULL is off, as is every other harness.
+    ultracode: integer({ mode: 'boolean' }),
     // Which personal apps' tools this chat's model sees (docs/personal-apps.md "Loading app
     // tools"): the person's switch per app, and the apps loaded so far while automatic. NULL is
     // every app automatic and none loaded.
@@ -3073,7 +3091,7 @@ export interface AgentCoordinationPayload {
   checkIn?: { runId: string; at: string };
   /** Word from a pull request watch (docs/pull-request-watch.md). It goes to the agent right away or not at all. */
   pullWatch?: { watchId: string };
-  launch?: { workspaceId: string; executionId?: string; provider?: HarnessId; model?: string; modelVariant?: string | null; effort?: typeof chatSessions.$inferSelect.effort; serviceTier?: string | null; permissionMode?: (typeof PERMISSION_MODES)[number]; taskId?: string; deviceId?: string; label?: string };
+  launch?: { workspaceId: string; executionId?: string; provider?: HarnessId; model?: string; modelVariant?: string | null; effort?: typeof chatSessions.$inferSelect.effort; serviceTier?: string | null; ultracode?: boolean; permissionMode?: (typeof PERMISSION_MODES)[number]; taskId?: string; deviceId?: string; label?: string };
 }
 
 /** Questions and assignments whose outcomes are owed. */
@@ -3357,6 +3375,8 @@ export const triggers = sqliteTable(
     model: text(),
     effort: text({ enum: ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'] }),
     serviceTier: text(),
+    // Claude Code's Ultracode on every fire. NULL is off.
+    ultracode: integer({ mode: 'boolean' }),
     // Optional hard cap on wall-clock runtime per fire. NULL = no
     // timeout (the default for new triggers); positive int = seconds.
     // The honest signal for "is this run stuck" lives in the observe-

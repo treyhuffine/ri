@@ -197,7 +197,7 @@ function TaskPageContent({ params }: { params: Promise<{ id: string }> }) {
             </div>
           ) : (
             <>
-              <div className="flex-1 overflow-y-auto min-w-0">
+              <div className="flex-1 scrolls-down min-w-0">
                 <div className="max-w-3xl mx-auto px-6">
                   {header}
                   <SegmentedPanel value="editor" className="contents">

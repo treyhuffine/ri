@@ -69,6 +69,7 @@ import {
 	FileText,
 	Globe,
 	HelpCircle,
+	Hourglass,
 	ListTodo,
 	Loader2,
 	LogIn,
@@ -96,6 +97,8 @@ import { isSubagentEvent } from '@/lib/executions/subagent';
 import { BrowserHandedBack, BrowserRequestCard } from '@/components/chat-ui/approvals/browser-request-card';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
 import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT } from '@/lib/browser/request-events';
+import { GoalNote } from '@/components/chat-ui/goal/goal-note';
+import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
 import { DiffLines, FileChip } from '@/components/chat-ui/artifacts/file-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
@@ -255,6 +258,12 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
           {metadata?.deliveryId && !metadata.pullWatch?.note && sessionId && <IncomingDeliveryStatus sessionId={sessionId} deliveryId={metadata.deliveryId} />}
           {voiceSent && <VoiceSentBadge />}
           {event.sentLaterAt && <SentLaterLine sendAt={event.sentLaterAt} sentAt={event.createdAt} afterLimit={event.sentAfterLimit === true} />}
+          {event.sentAfterRestart && (
+            <div className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
+              <RefreshCw size={10} aria-hidden />
+              <span>Ri restarted and sent this to carry on</span>
+            </div>
+          )}
           {event.fromSchedule && !origin && (
             <div className="self-end mt-0.5 flex items-center gap-1 text-[10.5px] text-muted-foreground/70">
               <Repeat size={10} aria-hidden />
@@ -418,34 +427,38 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       const nestedIsSubagent = isSubagentTool(event.toolName);
       return (
         <div className="group/row w-full text-[11px]">
+          {/* What an agent calls its work can be any length, so on a narrow
+              screen the detail or file name goes first, then the label is
+              cut. What trails (a PR, a result) always shows. */}
           <div className="flex items-center gap-1.5 min-w-0">
             <Button
               onClick={() => setExpanded((v) => !v)}
               variant="ghost"
               size="xs"
-              className="flex flex-shrink-0 items-center gap-1.5"
+              className="flex min-w-0 shrink items-center gap-1.5"
             >
               <RowDisclosure expanded={expanded}>
                 <ToolGlyphIcon glyph={d.glyph} />
               </RowDisclosure>
-              <span className={cn(d.mono ? 'font-mono text-foreground/90' : 'font-medium text-foreground/90')}>
+              <span className={cn('truncate leading-normal', d.mono ? 'font-mono text-foreground/90' : 'font-medium text-foreground/90')}>
                 {d.verb}
               </span>
             </Button>
             {entityEdit ? (
               <EntityEditChip entityType={entityEdit.entityType} entityId={entityEdit.entityId} />
             ) : filePath ? (
-              <FileChip path={filePath} diff={editDiff} sessionId={event.sessionId} />
+              <FileChip path={filePath} diff={editDiff} sessionId={event.sessionId} className="gives-way" />
             ) : (
               <>
                 {d.target && (
-                  <StatusBadge code className="flex-shrink-0 truncate max-w-[40%]">
-                    {d.target}
+                  <StatusBadge code className="max-w-[40%]">
+                    <span className="truncate">{d.target}</span>
                   </StatusBadge>
                 )}
                 {d.detail && d.detail !== d.target && (
-                  <InlineAction code  onClick={() => setExpanded((v) => !v)} className="flex-1 truncate text-left">
-                    {d.detail}
+                  <InlineAction code  onClick={() => setExpanded((v) => !v)} className="@container flex-1 text-left">
+                    {/* Too narrow to read, it would be a stray letter. */}
+                    <span className="block truncate @max-[3rem]:hidden">{d.detail}</span>
                   </InlineAction>
                 )}
               </>
@@ -640,6 +653,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       if (event.content === MCP_FORM_RESPONSE_EVENT) return <ConnectedFormOutcome raw={event.raw} />;
       if (event.content === BROWSER_REQUEST_EVENT) return <BrowserRequestCard event={event} sessionId={sessionId} />;
       if (event.content === BROWSER_HANDED_BACK_EVENT) return <BrowserHandedBack raw={event.raw} />;
+      if (event.content === GOAL_NOTE_EVENT) return <GoalNote raw={event.raw} />;
       return (
         <div className="flex items-center gap-2 my-1 text-[10px] text-muted-foreground/70">
           <div className="flex-1 h-px bg-border/60" />
@@ -733,8 +747,8 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
         <Callout padding="sm" density="compact" tone={"info"} >
           <div className="flex items-center gap-1.5 text-[11px]">
             <ShieldCheck size={11} className="text-blue-500" />
-            <span className="text-foreground/90">Permission requested</span>
-            <span className="text-muted-foreground/60 font-mono">{tool}</span>
+            <span className="shrink-0 text-foreground/90">Permission requested</span>
+            <span className="max-w-[40%] shrink-0 truncate text-muted-foreground/60 font-mono">{tool}</span>
             {summary && <span className="text-muted-foreground/70 truncate">{summary}</span>}
           </div>
           {event.content && (
@@ -751,7 +765,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       return (
         <StatusBadge tone={allowed ? 'success' : 'danger'}>
           {allowed ? <ShieldCheck /> : <ShieldAlert />}
-          <span>{allowed ? 'Allowed' : 'Denied'}</span>
+          <span className="shrink-0">{allowed ? 'Allowed' : 'Denied'}</span>
           {event.content && event.content !== (allowed ? 'allowed' : 'denied') && (
             <span className="font-normal opacity-80">: {event.content}</span>
           )}
@@ -785,15 +799,15 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       return (
         <ChoiceRow density="compact"  aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="group/row w-full text-left"
+          className="group/row w-full flex-col items-stretch text-left"
         >
-          <div className="flex items-center gap-1.5 text-[11px]">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px]">
             <RowDisclosure expanded={expanded}>
               <HelpCircle size={11} className="text-foreground/80" />
             </RowDisclosure>
-            <span className="text-foreground/90">Your answer</span>
+            <span className="shrink-0 text-foreground/90">Your answer</span>
             {!expanded && text && (
-              <span className="text-muted-foreground/70 truncate">: {truncate(text, 80)}</span>
+              <span className="text-muted-foreground/70 truncate">{truncate(text, 80)}</span>
             )}
           </div>
           {expanded && text && (
@@ -1278,6 +1292,7 @@ const TOOL_GLYPH_ICONS: Record<ToolGlyph, typeof Wrench> = {
   todo: ListTodo,
   question: HelpCircle,
   terminal: SquareTerminal,
+  wait: Hourglass,
   tool: Wrench,
 };
 

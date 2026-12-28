@@ -1,4 +1,5 @@
 import * as q from '@/lib/db/queries';
+import { worksForHours } from '@/lib/goals/goal';
 import type { AgentRequestRecord, AgentDeliveryRecord, ChatSessionRecord } from '@/db/types';
 import type { ActionContext } from '@/lib/actions/types';
 import { ActionError } from '@/lib/actions/types';
@@ -7,6 +8,7 @@ import { SESSION_CREDENTIAL_ENV, SESSION_CREDENTIAL_HEADER, sessionCredential } 
 import { assertPersonalCapability, isTeamAuthority } from '@/lib/home/authority';
 import { processState } from '@/lib/process-state';
 import { perfScope } from '@/lib/perf/recorder';
+import { isRunning } from '@/lib/executor/live-state';
 import { inputIsPreparing } from './input-reservations';
 import { retryableCoordinationDispatch } from './retry';
 import { addressOf } from './address';
@@ -311,8 +313,13 @@ async function activateChat(sessionId: string): Promise<void> {
     const producer = await verifiedCoordinationRun(target).catch(() => null);
     const assigned = producer ? q.agentRequestForRun(producer) : null;
     if (!producer && owned.some(request => request.runId)) return;
+    // In Persistent or toward a goal the chat may work for hours, so what it
+    // asked another for comes back while it works too (docs/persistent-mode.md).
+    const returned = worksForHours(target) && !assigned;
     // A check-in's note waits for the turn to end: it gets a reply of its own.
-    const steering = pending.filter(delivery => !inputIsPreparing(delivery.id) && delivery.kind === 'message' && !delivery.payload.checkIn && (!assigned || delivery.payload.relatedRequestId === assigned.id));
+    const steering = pending.filter(delivery => !inputIsPreparing(delivery.id)
+      && (delivery.kind === 'message' || returned && delivery.kind !== 'request' && !q.deliveryNeedsAssignmentContinuation(delivery))
+      && !delivery.payload.checkIn && (!assigned || delivery.payload.relatedRequestId === assigned.id));
     if (!steering.length) return;
     if (!await concurrentInput(target)) return;
     await activateOrdinary(target, alone(steering));
@@ -425,7 +432,8 @@ export function recoverAgentCoordination(): void {
       }
       const run = q.getRun(request.runId);
       const placement = request.targetSessionId ? q.chatPlacement(request.targetSessionId) : null;
-      if (run?.status === 'running' && placement?.isHome !== false) {
+      // A chat an update ended may be back at work on it already.
+      if (run?.status === 'running' && placement?.isHome !== false && !isRunning(request.targetSessionId!)) {
         q.finishAgentRequest(request.id, 'failed', 'Ri restarted while this work was running. Its execution is interrupted and was not repeated. Inspect the responding chat before continuing.');
       }
     }

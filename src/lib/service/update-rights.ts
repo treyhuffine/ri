@@ -16,7 +16,7 @@ import type { UpdateAction } from './update-settings';
 export interface UpdateRights {
   /** Everything: the channel, the origin, rollback and uninstalling. */
   manage: boolean;
-  /** The automatic updates switch, Update now and Not now. */
+  /** The automatic updates switch, Update now and Update when idle. */
   use: boolean;
 }
 
@@ -32,23 +32,30 @@ export function updateRights(request: Pick<Request, 'headers'>): UpdateRights {
 }
 
 /**
- * What service status a caller sees. The local recovery window can show redacted
+ * What service status a caller sees. The computer's own recovery window can show redacted
  * Next.js startup diagnostics, so anyone else gets the state without local error
  * excerpts, including errors the updater kept after a release failed to boot. A
  * team's members get the update state and nothing about the computer hosting it.
  */
 export function visibleServiceStatus(status: ServiceStatus | null, rights: UpdateRights) {
   if (!status || rights.manage) return status;
-  const genericError = 'Service needs attention. Check this device’s local recovery window.';
-  const redacted = { ...status, ...(status.error ? { error: genericError } : {}), ...(status.update?.error ? { update: { ...status.update, error: genericError } } : {}) };
-  if (!isTeamAuthority()) return redacted;
-  if (!redacted.update) return { phase: status.phase, version: status.version } as ServiceStatus;
-  const update = { ...redacted.update, origin: { source: redacted.update.origin?.source } };
-  for (const local of ['checkpoint', 'rollback', 'local'] as const) delete update[local];
-  return { phase: status.phase, version: status.version, update } as ServiceStatus;
+  const update = status.update && visibleUpdate(status.update, rights);
+  if (isTeamAuthority()) return { phase: status.phase, version: status.version, ...(update ? { update } : {}) } as ServiceStatus;
+  return { ...status, ...(status.error ? { error: GENERIC_ERROR } : {}), ...(update ? { update } : {}) };
+}
+const GENERIC_ERROR = 'Something went wrong. Open Ri on the computer it runs on to see what.';
+
+/** The update alone, as `visibleServiceStatus` shows it: what an answer to one returns. */
+export function visibleUpdate<T extends NonNullable<ServiceStatus['update']>>(update: T, rights: UpdateRights): T {
+  if (rights.manage) return update;
+  const visible = { ...update, ...(update.error ? { error: GENERIC_ERROR } : {}) };
+  if (!isTeamAuthority()) return visible;
+  for (const local of ['checkpoint', 'rollback', 'local'] as const) delete visible[local];
+  return { ...visible, origin: { source: update.origin?.source } };
 }
 
-const PERSON_ACTIONS: readonly UpdateAction['action'][] = ['apply', 'apply-now', 'later'];
-export function mayRunUpdateAction(rights: UpdateRights, action: UpdateAction['action']) {
-  return rights.manage || (rights.use && PERSON_ACTIONS.includes(action));
+const PERSON_ACTIONS: readonly UpdateAction['action'][] = ['apply', 'apply-now', 'when-idle', 'later'];
+/** The maintenance window is a setting of the computer's, so changing it takes its own key. */
+export function mayRunUpdateAction(rights: UpdateRights, { action, window }: Pick<UpdateAction, 'action' | 'window'>) {
+  return rights.manage || (rights.use && PERSON_ACTIONS.includes(action) && window === undefined);
 }

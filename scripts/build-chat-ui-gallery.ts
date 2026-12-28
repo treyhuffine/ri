@@ -3,18 +3,39 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { build } from 'esbuild';
+import { build, type Plugin } from 'esbuild';
 import tailwind from '@tailwindcss/postcss';
 import { prepareResource } from '../src/lib/mcp-apps/resource';
 import { GALLERY_GUEST_HTML } from '@/components/chat-ui/gallery/guest';
 import { CHAT_UI_EXAMPLES } from '@/components/chat-ui/gallery/catalog';
 
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+/** Swaps the modules that reach a Home, a folder or Next for the gallery's own. */
+export const isolatedGallery: Plugin = { name: 'isolated-gallery', setup(builder) {
+  builder.onResolve({ filter: /^@\/lib\/trpc\/client$/ }, () => ({ path: path.join(repo, 'src/components/chat-ui/gallery/fixture-client.ts') }));
+  builder.onResolve({ filter: /^@\/lib\/folders\/source$/ }, () => ({ path: path.join(repo, 'src/components/chat-ui/gallery/folder-source.ts') }));
+  builder.onResolve({ filter: /^@\/lib\/realtime\/page-stream$/ }, () => ({ path: path.join(repo, 'src/components/chat-ui/gallery/page-stream.ts') }));
+  // Only the selected example is compiled into each standalone document.
+  // The gallery has no reason to initialize unrelated component modules.
+  builder.onResolve({ filter: /^@\/components\// }, args => {
+    const base = path.join(repo, 'src', args.path.slice(2));
+    const file = [base, `${base}.tsx`, `${base}.ts`, path.join(base, 'index.tsx')].find(file => existsSync(file));
+    return file ? { path: file, sideEffects: false } : undefined;
+  });
+  builder.onResolve({ filter: /^next\/(navigation|link)$/ }, args => ({ path: args.path, namespace: 'gallery-framework' }));
+  builder.onLoad({ filter: /.*/, namespace: 'gallery-framework' }, args => ({ contents: args.path === 'next/link'
+    ? 'import {createElement} from "react";export default function Link({prefetch,replace,scroll,...props}){return createElement("a",props)}'
+    : 'export const useRouter=()=>({push(){},replace(){},refresh(){}});export const useSearchParams=()=>new URLSearchParams();export const usePathname=()=>"/gallery";', loader: 'js', resolveDir: repo }));
+} };
+
+/** The connected app the gallery shows, as its service would send it. */
+export const galleryResource = () => prepareResource({ contents: [{ uri: 'ui://gallery/estimate.html', mimeType: 'text/html;profile=mcp-app', text: GALLERY_GUEST_HTML }] }, 'ui://gallery/estimate.html', false);
+
 /** Generated at install/build/dev startup. The regular application never installs a mock client. */
 export async function buildChatUiGallery() {
-  const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const outputDir = path.join(repo, 'public/chat-ui-gallery');
-  const fixtureClient = path.join(repo, 'src/components/chat-ui/gallery/fixture-client.ts');
-  const resource = prepareResource({ contents: [{ uri: 'ui://gallery/estimate.html', mimeType: 'text/html;profile=mcp-app', text: GALLERY_GUEST_HTML }] }, 'ui://gallery/estimate.html', false);
+  const resource = galleryResource();
   const require = createRequire(import.meta.url);
   const postcss = createRequire(require.resolve('@tailwindcss/postcss'))('postcss');
   const sourceCss = (await fs.readFile(path.join(repo, 'src/app/globals.css'), 'utf8')).replace(/@import ['"]tailwindcss['"];/, '@import "tailwindcss" source(none);\n@source "../components";');
@@ -26,22 +47,7 @@ export async function buildChatUiGallery() {
       absWorkingDir: repo, entryPoints: ['src/components/chat-ui/gallery/preview.tsx'], bundle: true, write: false, minify: true,
       platform: 'browser', format: 'iife', jsx: 'automatic', tsconfig: 'tsconfig.json',
       define: { 'process.env': '{"NODE_ENV":"production"}', __GALLERY_MCP_RESOURCE__: JSON.stringify(resource), __GALLERY_EXAMPLE__: JSON.stringify(example.id) },
-      plugins: [{ name: 'isolated-gallery', setup(builder) {
-        builder.onResolve({ filter: /^@\/lib\/trpc\/client$/ }, () => ({ path: fixtureClient }));
-        builder.onResolve({ filter: /^@\/lib\/folders\/source$/ }, () => ({ path: path.join(repo, 'src/components/chat-ui/gallery/folder-source.ts') }));
-        builder.onResolve({ filter: /^@\/lib\/realtime\/page-stream$/ }, () => ({ path: path.join(repo, 'src/components/chat-ui/gallery/page-stream.ts') }));
-        // Only the selected example is compiled into each standalone document.
-        // The gallery has no reason to initialize unrelated component modules.
-        builder.onResolve({ filter: /^@\/components\// }, args => {
-          const base = path.join(repo, 'src', args.path.slice(2));
-          const file = [base, `${base}.tsx`, `${base}.ts`, path.join(base, 'index.tsx')].find(file => existsSync(file));
-          return file ? { path: file, sideEffects: false } : undefined;
-        });
-        builder.onResolve({ filter: /^next\/(navigation|link)$/ }, args => ({ path: args.path, namespace: 'gallery-framework' }));
-        builder.onLoad({ filter: /.*/, namespace: 'gallery-framework' }, args => ({ contents: args.path === 'next/link'
-          ? 'import {createElement} from "react";export default function Link({prefetch,replace,scroll,...props}){return createElement("a",props)}'
-          : 'export const useRouter=()=>({push(){},replace(){},refresh(){}});export const useSearchParams=()=>new URLSearchParams();export const usePathname=()=>"/gallery";', loader: 'js', resolveDir: repo }));
-      } }],
+      plugins: [isolatedGallery],
     });
     const script = bundle.outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
     const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; frame-src 'self' about: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'";

@@ -291,7 +291,7 @@ function WorkspaceBlock({ workspace }: { workspace: WorkspaceWithCounts }) {
     if (creating) return;
     if (!personalControls && !defaultSelection?.model) { openLauncher(workspace.id); return; }
     setCreating(true);
-    const { sessionId, done } = startExecution(qc, { workspaceId: workspace.id, deviceId, ...(defaultSelection ? { harness: defaultSelection.harness, model: defaultSelection.model, modelVariant: defaultSelection.variant, effort: defaultSelection.effort } : {}) });
+    const { sessionId, done } = startExecution(qc, { workspaceId: workspace.id, deviceId, ...(defaultSelection ? { harness: defaultSelection.harness, model: defaultSelection.model, modelVariant: defaultSelection.variant, effort: defaultSelection.effort, ultracode: defaultSelection.ultracode } : {}) });
     openExecution(sessionId);
     void done.finally(() => setCreating(false));
   };

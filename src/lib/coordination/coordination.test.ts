@@ -126,16 +126,17 @@ describe('durable symmetric delivery', () => {
     expect(q.terminalAgentDelivery(second.requestId!)?.payload.content).toBe('Second outcome.');
   });
   it('preserves provider speed and every launch option through delegation and immutable retries', async () => {
-    const input = { workspace_id: agent.id, request_id: 'all-options', prompt: 'Review the implementation.', provider: 'claude', model: 'sonnet', effort: 'high', service_tier: 'fast', permission_mode: 'plan', task_id: 'task-1', device_id: 'device-1', label: 'Review' };
+    const input = { workspace_id: agent.id, request_id: 'all-options', prompt: 'Review the implementation.', provider: 'claude', model: 'sonnet', effort: 'high', service_tier: 'fast', ultracode: true, permission_mode: 'plan', task_id: 'task-1', device_id: 'device-1', label: 'Review' };
     const result = await act(main, 'delegate_work', input);
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error(result.error.message);
     await drainAgentCoordination();
     const id = (result.result as { request_id: string }).request_id;
-    expect(q.getAgentRequest(id)?.options).toMatchObject({ model: 'sonnet', effort: 'high', serviceTier: 'fast', permissionMode: 'plan', taskId: 'task-1', deviceId: 'device-1', label: 'Review' });
-    expect(fake.launch).toHaveBeenCalledWith(expect.objectContaining({ harness: 'claude', model: 'sonnet', effort: 'high', serviceTier: 'fast', permissionMode: 'plan', taskId: 'task-1', deviceId: 'device-1', label: 'Review' }));
+    expect(q.getAgentRequest(id)?.options).toMatchObject({ model: 'sonnet', effort: 'high', serviceTier: 'fast', ultracode: true, permissionMode: 'plan', taskId: 'task-1', deviceId: 'device-1', label: 'Review' });
+    expect(fake.launch).toHaveBeenCalledWith(expect.objectContaining({ harness: 'claude', model: 'sonnet', effort: 'high', serviceTier: 'fast', ultracode: true, permissionMode: 'plan', taskId: 'task-1', deviceId: 'device-1', label: 'Review' }));
     expect(await act(main, 'delegate_work', input)).toMatchObject({ ok: true, result: { request_id: id } });
     expect(await act(main, 'delegate_work', { ...input, service_tier: 'default' })).toMatchObject({ ok: false, error: { code: 'conflict' } });
+    expect(await act(main, 'delegate_work', { ...input, ultracode: false })).toMatchObject({ ok: false, error: { code: 'conflict' } });
     expect(await act(main, 'delegate_work', { ...input, permission_mode: 'auto_all' })).toMatchObject({ ok: false, error: { code: 'conflict' } });
     expect(new Set(fake.launch.mock.calls.map(([call]) => call.sessionId)).size).toBe(1);
   });
@@ -146,6 +147,21 @@ describe('durable symmetric delivery', () => {
     const related = await send(main, { response: 'none', related_request_id: initial.requestId, content: 'Also preserve the API.' });
     expect(related.status).toBe('accepted');
     expect(q.getAgentRequest(initial.requestId!)?.runId).toBe(accepted[0].runId);
+  });
+  it('brings an answer into a Persistent turn, and holds it for the next turn otherwise', async () => {
+    for (const effort of ['persistent', 'high'] as const) {
+      q.updateChatSession(main.id, { effort });
+      accepted = [];
+      const request = await send();
+      // The chat that asked is still in the turn that asked.
+      fake.busy.add(main.id);
+      await complete(agentMain.id, 'Reviewed and fixed.');
+      const answer = q.terminalAgentDelivery(request.requestId!)!;
+      expect(answer.kind).toBe('answer');
+      expect(answer.status).toBe(effort === 'persistent' ? 'accepted' : 'delivered');
+      expect(accepted.filter(row => row.sessionId === main.id)).toHaveLength(effort === 'persistent' ? 1 : 0);
+      fake.busy.delete(main.id); fake.producers.delete(main.id);
+    }
   });
   it('queues steering when the harness cannot accept concurrent input', async () => {
     const initial = await send(); fake.concurrentSend = false;

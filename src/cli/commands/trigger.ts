@@ -73,7 +73,8 @@ function registerTriggerCommand(program: Command) {
     )
     // ── Per-run overrides ──
     .option('--model <model>', 'Per-run model override. Must belong to the provider.')
-    .option('--effort <level>', 'low | medium | high | xhigh | max | ultra')
+    .option('--effort <level>', 'low | medium | high | xhigh | max | ultra (which levels a model has varies)')
+    .option('--ultracode', "Claude Code's Ultracode, on top of the effort: it plans and runs workflows of subagents by itself.")
     .option('--timeout <seconds>', 'Run timeout (seconds).', Number)
     .option(
       '--active-hours <start-end>',
@@ -116,6 +117,7 @@ function registerTriggerCommand(program: Command) {
         timezone: opts.timezone,
         model: opts.model ?? null,
         effort: opts.effort ?? null,
+        ...(opts.ultracode ? { ultracode: true } : {}),
         timeoutSeconds: opts.timeout,
         activeHoursStart: startHours,
         activeHoursEnd: endHours,
@@ -179,7 +181,7 @@ function registerTriggerCommand(program: Command) {
 
   trigger
     .command('edit <idOrName>')
-    .description('Patch a trigger (prompt, cadence, provider, model, effort).')
+    .description('Patch a trigger (prompt, cadence, provider, model, effort, Ultracode).')
     .option('--prompt <text>', 'New prompt text')
     .option('--cron <expr>', 'New cron expression')
     .option('--every <seconds>', 'New interval in seconds', Number)
@@ -187,10 +189,11 @@ function registerTriggerCommand(program: Command) {
     .option('--enabled <bool>', 'true | false', (v: string) => v === 'true')
     .option(
       '--provider <id>',
-      'Switch who runs it. Resets model and effort to the provider defaults unless --model / --effort are also passed.',
+      'Switch who runs it. Resets model, effort and Ultracode to the provider defaults unless they are also passed.',
     )
     .option('--model <model>', 'New model. Pass "default" to clear back to the provider default.')
     .option('--effort <level>', 'low | medium | high | xhigh | max | ultra, or "default" to clear.')
+    .option('--ultracode <bool>', "true | false. Claude Code's Ultracode, on top of the effort.", (v: string) => v === 'true')
     .action(async (idOrName, opts) => {
       const target = await resolveTriggerByIdOrName(idOrName);
       const patch: Record<string, unknown> = { id: target.id };
@@ -202,6 +205,7 @@ function registerTriggerCommand(program: Command) {
       if (opts.provider) patch.provider = opts.provider;
       if (opts.model) patch.model = opts.model === 'default' ? null : opts.model;
       if (opts.effort) patch.effort = opts.effort === 'default' ? null : opts.effort;
+      if (opts.ultracode !== undefined) patch.ultracode = opts.ultracode;
       const envelope = await dispatchAction('update_trigger', patch);
       unwrapAndPrint(envelope);
     });

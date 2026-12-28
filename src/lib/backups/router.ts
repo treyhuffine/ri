@@ -8,7 +8,7 @@ import { BACKUP_NAME } from './list';
 import { PlaceError, addCloudPlace, addFolderPlace, confirmPlaces, removePlace, setPlaceKeep } from './manage';
 import type { PlaceSuggestion } from './places';
 import { BackupCliError, askBackupCli, backupOverview, startBackupProcess } from './schedule';
-import { MAX_KEEP, defaultPlace, readBackupSettings, readRunning, updateBackupSettings } from './state';
+import { MAX_KEEP, defaultPlace, readRunning, updateBackupSettings } from './state';
 
 const PLACES_TIMEOUT_MS = 20_000;
 const ADD_TIMEOUT_MS = 20_000;
@@ -99,7 +99,6 @@ export const backupsRouter = router({
       updateBackupSettings({ keep: input.keep });
       return backupOverview();
     }),
-  recoveryKey: homeOwnerProcedure.query(() => ({ key: readBackupSettings().recoveryKey })),
   backUpNow: homeOwnerProcedure.mutation(() => start(['run'])),
   check: homeOwnerProcedure
     .input(z.object({ placeId, name: z.string().regex(BACKUP_NAME) }).strict())

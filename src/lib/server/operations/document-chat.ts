@@ -24,9 +24,10 @@ interface ChatOverride {
   variant?: string;
   effort?: EffortLevel;
   serviceTier?: string;
+  ultracode?: boolean;
 }
 
-function parseOverride(src: { providerId?: unknown; model?: unknown; variant?: unknown; effort?: unknown; serviceTier?: unknown }): ChatOverride {
+function parseOverride(src: { providerId?: unknown; model?: unknown; variant?: unknown; effort?: unknown; serviceTier?: unknown; ultracode?: unknown }): ChatOverride {
   const out: ChatOverride = {};
   if (isKnownHarnessId(src.providerId)) out.providerId = src.providerId;
   if (typeof src.model === 'string' && src.model.trim()) out.model = src.model.trim();
@@ -35,6 +36,7 @@ function parseOverride(src: { providerId?: unknown; model?: unknown; variant?: u
     out.effort = src.effort as EffortLevel;
   }
   if (typeof src.serviceTier === 'string') out.serviceTier = src.serviceTier;
+  if (typeof src.ultracode === 'boolean') out.ultracode = src.ultracode;
   return out;
 }
 
@@ -140,6 +142,7 @@ async function createFocusedSession(
     modelVariant: selection.variant,
     effort: selection.effort,
     serviceTier: selection.serviceTier,
+    ultracode: selection.ultracode,
     // Label stays null until the first send — the messages route's label
     // derivation only fires on unlabeled sessions.
     label: null,
@@ -184,7 +187,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _req: Operati
     providerId?: unknown;
     model?: unknown;
     variant?: unknown;
-    effort?: unknown; serviceTier?: unknown;
+    effort?: unknown; serviceTier?: unknown; ultracode?: unknown;
   };
   const ref = parseEntity(src);
   if (!ref) {

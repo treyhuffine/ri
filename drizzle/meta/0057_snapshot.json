@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a864638f-21fd-458e-913c-21d3ff3817c1",
+  "id": "3088a824-cb6a-4ca9-8fd1-8c990d60de0c",
   "prevId": "4be5bd4a-2642-4a5a-8987-ff5a24c7ad6f",
   "tables": {
     "agent_coordination_deliveries": {
@@ -1658,6 +1658,13 @@
         "service_tier": {
           "name": "service_tier",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ultracode": {
+          "name": "ultracode",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -4599,6 +4606,13 @@
         "default_service_tier": {
           "name": "default_service_tier",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "default_ultracode": {
+          "name": "default_ultracode",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -10239,6 +10253,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "ultracode": {
+          "name": "ultracode",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "timeout_seconds": {
           "name": "timeout_seconds",
           "type": "integer",
@@ -10536,6 +10557,13 @@
         "default_service_tier": {
           "name": "default_service_tier",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "default_ultracode": {
+          "name": "default_ultracode",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -12156,13 +12184,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "own_sign_ins": {
-          "name": "own_sign_ins",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "status": {

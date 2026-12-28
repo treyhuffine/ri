@@ -72,7 +72,7 @@ export function sendNowHint(working: boolean, stopsTurn: boolean, sendAt?: strin
  */
 export const PAUSED_AFTER_MS = 1500;
 
-function usePaused(working: boolean): boolean {
+export function usePaused(working: boolean): boolean {
   const [paused, setPaused] = useState(false);
   useEffect(() => {
     // Cleared at once when the chat works again, so the next idle moment starts the wait afresh.
@@ -380,7 +380,7 @@ export function MessageQueueStrip({
                 Paused. Send one now, and the rest follow.
               </p>
             )}
-            <div className="@container/queue min-h-0 flex-1 overflow-y-auto pt-1">
+            <div className="@container/queue min-h-0 flex-1 scrolls-down pt-1">
               <ol className="divide-y divide-border">
                 {items.map((item) => item.kind === 'message' ? messageRow(item.message) : scheduleRow(item.schedule))}
               </ol>

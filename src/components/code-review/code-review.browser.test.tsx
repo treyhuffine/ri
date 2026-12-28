@@ -927,18 +927,21 @@ type Seen = { text: string; share: number; y: number };
  * above and below, since that height can fall between two lines and either is
  * right. Given what you saw `before`, says how far the nearest of it is from
  * where it was. `press` clicks a button in the same moment, so nothing can
- * move between looking and switching.
+ * move between looking and switching. Which view is on comes from the button
+ * that leaves it, since a slow computer may not have `drawn` the file yet.
  */
 const look = (page: Page, { before, press }: { before?: Seen[]; press?: string } = {}) => page.evaluate(({ before, press }) => {
   const box = document.querySelector('[data-changes-scroll]')!, top = box.getBoundingClientRect().top;
   const sections = [...box.querySelectorAll('section')];
   const section = sections.filter(x => x.getBoundingClientRect().top <= top + 8).at(-1) ?? sections[0];
-  const editors = [...section.querySelectorAll('.cm-mergeView .cm-editor')], split = editors.length === 2;
+  const editors = [...section.querySelectorAll('.cm-mergeView .cm-editor')];
+  const split = !!document.querySelector('button[aria-label="Show unified diff"]');
+  const drawn = split ? editors.length === 2 : !!section.querySelector('[data-line]');
   const lines = (root: Element) => [...root.querySelectorAll<HTMLElement>(split ? '.cm-line' : '[data-line]')].map(el => {
     const { top, height } = el.getBoundingClientRect();
     return { text: split ? el.textContent! : el.querySelector('code')!.textContent!.slice(1), top, height };
   });
-  const sides = split ? [lines(editors[1]), lines(editors[0])] : [lines(section)];
+  const sides = !drawn ? [] : split ? [lines(editors[1]), lines(editors[0])] : [lines(section)];
   const reading = section.querySelector('header')!.getBoundingClientRect().bottom + 10;
   const seen = [reading - 1, reading + 1].flatMap(y => {
     const line = sides.map(side => side.find(l => l.top <= y && l.top + l.height > y)).find(Boolean);
@@ -947,7 +950,7 @@ const look = (page: Page, { before, press }: { before?: Seen[]; press?: string }
   const off = Math.min(Infinity, ...(before ?? []).flatMap(was => sides.flat().filter(l => l.text === was.text)
     .map(l => Math.abs(l.top + was.share * l.height - was.y))));
   if (press) document.querySelector<HTMLElement>(`button[aria-label="${press}"]`)!.click();
-  return { file: section.getAttribute('aria-label')!, split, seen, off };
+  return { file: section.getAttribute('aria-label')!, split, drawn, seen, off };
 }, { before, press });
 
 /** Switch views, and wait until what you were reading is back where it was and stays there. */
@@ -1066,7 +1069,7 @@ it('keeps your place wherever you switch views in a messy diff', async () => {
       for (let same = 0; same < 2;) {
         await page.waitForTimeout(120);
         const now = await look(page);
-        same = JSON.stringify(now) === JSON.stringify(last) ? same + 1 : 0;
+        same = now.drawn && JSON.stringify(now) === JSON.stringify(last) ? same + 1 : 0;
         last = now;
       }
       return last;

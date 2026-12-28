@@ -35,15 +35,14 @@ it('does not fail before queue admission and then enqueue a scheduled send anywa
   q.createPlacement({ executionId: created.execution.id, deviceId: worker, startReason: 'created', worktreePath: home.root });
   const trigger = q.createTrigger({ name: 'Timed review', workspaceId: workspace.id, owningExecutionId: created.execution.id, targetKind: 'workspace', harness: 'claude', prompt: 'Sweep', kind: 'cron', cronExpression: '0 * * * *', timeoutSeconds: 1 });
   fake = installFakeHarness('claude');
-  const models = await import('@/lib/harness/model-discovery');
-  const original = models.getHarnessModelCatalog;
+  const devices = await import('@/lib/executor/devices');
+  const original = devices.harnessCapabilitiesOn;
   let release!: () => void;
   let entered!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const reached = new Promise<void>((resolve) => { entered = resolve; });
   let blocked = false;
-  vi.spyOn(models, 'getHarnessModelCatalog').mockImplementation(async (...args) => {
-    // Launch selection now reads the catalog before the run is created.
+  vi.spyOn(devices, 'harnessCapabilitiesOn').mockImplementation(async (...args) => {
     // Delay the actual preparation under its run's clock instead.
     if (!blocked && q.findActiveRunForExecution(created.execution.id)?.status === 'running') {
       blocked = true;

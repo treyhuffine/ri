@@ -38,7 +38,7 @@ const MODULES: Record<string, string> = {
   'hooks/use-devices': `export const useRunsOnSeveralDevices=()=>location.search.includes('devices');`,
   'hooks/use-reference-folders': `export const useReferenceFolders=()=>({data:[]});export const useLoadReferenceTree=()=>async()=>[];`,
   'hooks/use-harness-models': `
-    const models={claude:[{id:'opus',label:location.search.includes('longModel')?'A model with a very long display name':'Opus',supportedEfforts:['low','medium','high','max']}],codex:Array.from({length:32},(_,i)=>({id:i===0?'gpt-test':'gpt-'+i,label:i===0?'Test model':'Model '+String(i+1).padStart(2,'0'),supportedEfforts:['low','medium','high','xhigh']}))};
+    const models={claude:[{id:'opus',label:location.search.includes('longModel')?'A model with a very long display name':'Opus',supportedEfforts:['low','medium','high','max'],supportsUltracode:true}],codex:Array.from({length:32},(_,i)=>({id:i===0?'gpt-test':'gpt-'+i,label:i===0?'Test model':'Model '+String(i+1).padStart(2,'0'),supportedEfforts:['low','medium','high','xhigh']}))};
     export const useRefreshHarnessModels=()=>({isPending:false,mutate(){}}); export const harnessModelsQueryOptions=(harness,options={})=>({queryKey:["fixture-models",harness,options.catalog],enabled:options.enabled,queryFn:async()=>{const result=useHarnessModels(harness,options);return {...result.data,models:result.models,enabledModelIds:result.data?.enabledModelIds??result.models.map(row=>row.id)}}}); export const useHarnessModels=h=>({models:models[h]??[],data:{defaultModel:h==='claude'?'opus':'gpt-test'},isLoading:false,isError:false});`,
   'hooks/use-harness-connection': `
     const connected=h=>h==='claude'||h==='codex';
@@ -47,7 +47,7 @@ const MODULES: Record<string, string> = {
     export const useRecheckHarnessConnection=()=>({isPending:false,mutate:()=>{}});`,
   'hooks/use-harnesses': `export const useSaveHarnessModels=()=>({mutateAsync:async()=>{}});`,
   'hooks/use-user-state': `export const useUserState=()=>({data:{defaultHarness:'claude',defaultModel:'opus'}});`,
-  'hooks/use-default-selection': `export const useDefaultSelection=()=>({harness:'claude',model:'opus',variant:null,effort:null});export const useSetDefaultSelection=()=>({mutate:()=>{},isPending:false});`,
+  'hooks/use-default-selection': `export const useDefaultSelection=()=>({harness:'claude',model:'opus',variant:null,...(location.search.includes('ultracodeDefault')?{effort:'max',ultracode:true}:{effort:null,ultracode:false})});export const useSetDefaultSelection=()=>({mutate:()=>{},isPending:false});`,
   'hooks/use-notes': `export const useCreateNote=()=>({mutate:()=>{}});`,
   'hooks/use-tasks': `export const useCreateTask=()=>({mutate:()=>{}});`,
   'hooks/use-start-skill': `export const useStartSkill=()=>({start:()=>{},isPending:false});`,
@@ -345,6 +345,18 @@ it('opens a chat without sending the draft from Open', async () => {
     expect(await page.evaluate(() => (window as unknown as { started: { message: unknown | null } }).started.message)).toBeNull();
     await page.evaluate(() => (window as unknown as { openLauncher: (seed: { workspaceId: null }) => void }).openLauncher({ workspaceId: null }));
     await expect.poll(() => editor(page).innerText()).toBe('Save this draft');
+  } finally { await context.close(); }
+}, 60_000);
+
+it.each([['', { effort: 'medium', ultracode: false }], ['?ultracodeDefault', { effort: 'max', ultracode: true }]] as const)('starts on the whole default model until something is picked here (%s)', async (query, expected) => {
+  const { context, page } = await phone(390, 664, query);
+  try {
+    await page.getByRole('button', { name: /New chat/ }).tap();
+    await page.getByRole('button', { name: /Pick an agent/ }).tap();
+    await page.getByRole('option', { name: 'Household', exact: true }).tap();
+    await page.getByRole('button', { name: 'Open', exact: true }).tap();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { opened?: string }).opened)).toBe('chat-1');
+    expect(await page.evaluate(() => (window as unknown as { started: unknown }).started)).toMatchObject({ harness: 'claude', model: 'opus', ...expected });
   } finally { await context.close(); }
 }, 60_000);
 

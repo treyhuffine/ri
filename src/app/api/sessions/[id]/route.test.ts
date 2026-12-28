@@ -145,7 +145,8 @@ describe('PATCH /api/sessions/[id] selection changes', () => {
     const response = await PATCH(request({ effort: 'xhigh' }), params());
 
     expect(response.status).toBe(200);
-    expect(updateChatSession).toHaveBeenCalledWith(SESSION_ID, { effort: 'xhigh' });
+    // Their own choice, so a goal that ends has no level to put back.
+    expect(updateChatSession).toHaveBeenCalledWith(SESSION_ID, { effort: 'xhigh', effortBeforeGoal: null });
     // The home's default is a choice of its own ("Make default"), never a
     // side effect of changing one chat (docs/default-selection.md).
     expect(updateUserState).not.toHaveBeenCalled();

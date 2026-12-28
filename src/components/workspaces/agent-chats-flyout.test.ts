@@ -67,6 +67,7 @@ beforeAll(async () => {
     export const useSession=()=>({data:undefined});
     // The chats flyout carries the chat preview, which reads these.
     export const useSessionEvents=()=>({data:[]});
+    export const useLoadOlderEvents=()=>({loadOlder:async()=>0,isLoadingOlder:false,hasOlder:false});
     export const useWorkspaces=()=>({data:[]});
     export const useWorkspaceSessions=()=>({data:null});
     export const useUpdateWorkspace=()=>({mutate:useFixture().update});

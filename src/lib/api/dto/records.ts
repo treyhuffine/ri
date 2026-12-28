@@ -11,6 +11,8 @@ export type ChatEventRecord = Serialize<Event> & {
   sentLaterAt?: string;
   /** Lifted by `toChatEventDTO`: that message was the Continue for a usage limit's reset. */
   sentAfterLimit?: true;
+  /** Lifted by `toChatEventDTO`: Ri sent it to take a goal up again after a restart (docs/goals.md). */
+  sentAfterRestart?: true;
   /** Lifted by `toChatEventDTO`: a schedule sent it. */
   fromSchedule?: { name: string; triggerId: string };
 };
