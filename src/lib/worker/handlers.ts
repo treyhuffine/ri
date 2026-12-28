@@ -284,7 +284,7 @@ export function executionRequests(options: { journal: CommandJournal; homeId: st
     }
     if (kind === 'turn_snapshots') {
       const { executionId, generation, op } = payload as TurnSnapshotsRequest;
-      if (op.op === 'plan' || op.op === 'apply' || op.op === 'rewind') {
+      if (op.op === 'plan' || op.op === 'apply') {
         const newest = journal.highestGeneration(executionId);
         if (journal.released(executionId, generation) || (newest !== null && generation < newest)) {
           return { status: 409, body: { error: 'moved', message: 'This execution no longer runs on this device.' } };

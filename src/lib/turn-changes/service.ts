@@ -3,10 +3,7 @@
  * (docs/turn-changes-and-restore.md). The home knows which turns there were
  * and in what order, and which device has the pictures. That device compares
  * them, decides what can go back, and does it. This asks it, and keeps what
- * it says.
- *
- * Files and the conversation are two operations on two systems, and stay two
- * here: each has its own outcome, kept and shown even when the other failed.
+ * it says. Files only: the conversation stays, and the harness is told.
  */
 
 import { uuidv7 } from 'uuidv7';
@@ -14,7 +11,6 @@ import type { RestoreOperationRecord, TurnChangesRecord } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
 import * as q from '@/lib/db/queries';
 import { executionRequestKey } from '@/lib/home/execution-request';
-import type { ConversationOutcome, NativeBoundary, RewindSupport } from '@/lib/harness/conversation-rewind';
 import { processState } from '@/lib/process-state';
 import { publishTurnChanges } from '@/lib/realtime/bus';
 import { editableFoldersOn } from '@/lib/reference-folders/resolve';
@@ -24,6 +20,7 @@ import type { RestoreBlocker, RestorePlan, RestoreRequest, RestoreResult, Restor
 import { canonicalPath, overlaps } from '@/lib/turn-snapshots/roots';
 import { RESERVATION_WAIT_MS } from '@/lib/turn-snapshots/reservations';
 import { TURN_SNAPSHOTS_CAPABILITY, type SnapshotState, type TurnRoot, type UncoveredReason, type UncoveredSummary } from '@/lib/turn-snapshots/types';
+import { terminalOwnerId } from '@/lib/terminal/owner';
 import { requestWorker, WorkerRequestError, WorkerUnavailableError } from '@/lib/workers/hub';
 import { executionResourcePolicy } from '@/lib/workspaces/access';
 import * as store from './queries';
@@ -122,7 +119,7 @@ function restoreView(row: RestoreOperationRecord, undone: ReadonlySet<string | n
   const state = row.result?.state ?? null;
   return {
     id: row.id, at: row.heardAt, turnId: row.turnId, undoes: row.undoes, state, problem: row.result?.problem ?? null,
-    fileCount: row.result?.fileCount ?? 0, files: row.result?.files ?? [], conversation: row.conversation,
+    fileCount: row.result?.fileCount ?? 0, files: row.result?.files ?? [],
     canUndo: (state === 'done' || state === 'kept') && !undone.has(row.id) && !!row.result?.step?.roots.some((root) => root.after),
   };
 }
@@ -216,14 +213,13 @@ const turnStep = (row: TurnChangesRecord): RestoreStep => ({
 });
 
 /** The chosen turn and all the chat did after it, or the one restore being undone. */
-function stepsFor(place: Place, aim: Aim): { steps: RestoreStep[]; boundary: NativeBoundary } {
+function stepsFor(place: Place, aim: Aim): RestoreStep[] {
   const elsewhere = (row: Pick<TurnChangesRecord, 'deviceId' | 'generation'>) => row.deviceId !== place.deviceId || row.generation !== place.generation;
-  const nowhere: NativeBoundary = { nativeSessionId: null, nativeTurnId: null, nativeMessageId: null };
   if ('undoes' in aim) {
     const row = store.getRestore(place.sessionId, aim.undoes);
     if (!row?.result?.step) throw new ActionError('not_found', "That restore can't be undone.");
     if (elsewhere(row)) throw new ActionError('unsupported', 'This chat has moved to another device since that restore.');
-    return { steps: [row.result.step], boundary: nowhere };
+    return [row.result.step];
   }
   const from = store.getTurnChanges(place.sessionId, aim.turnId);
   if (!from) throw new ActionError('not_found', "This turn's changes aren't kept any more.");
@@ -235,15 +231,10 @@ function stepsFor(place: Place, aim: Aim): { steps: RestoreStep[]; boundary: Nat
   const restores = store.restoresSince(place.sessionId, from.heardAt, MAX_STEPS + 1);
   if (turns.length + restores.length > MAX_STEPS) throw new ActionError('unsupported', 'Too much has happened in this chat since that turn.');
   if ([...turns, ...restores].some(elsewhere)) throw new ActionError('unsupported', 'This chat has moved to another device since that turn.');
-  const steps = [
+  return [
     ...turns.map((row) => ({ at: row.heardAt, step: turnStep(row) })),
     ...restores.flatMap((row) => (row.result?.step ? [{ at: row.heardAt, step: row.result.step }] : [])),
   ].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0)).map(({ step }) => step);
-  const { report } = from;
-  return {
-    steps,
-    boundary: { nativeSessionId: report.nativeSessionId, nativeTurnId: report.nativeTurnIds[0] ?? null, nativeMessageId: report.turns[0]?.nativeMessageId ?? null },
-  };
 }
 
 /** What only the home knows is at work in these folders: other chats' Git operations and setup scripts, and moves. */
@@ -267,35 +258,37 @@ const writtenIn = (plan: RestorePlan) => plan.roots.filter((root) => root.fileCo
 const requestFor = (place: Place, id: string, steps: RestoreStep[]): RestoreRequest =>
   ({ id, chatSessionId: place.sessionId, steps, linked: editableFoldersOn(q.getChatSession(place.sessionId)?.workspaceId ?? null, place.deviceId) });
 
-const named = (blocker: RestoreBlocker): BlockerView => {
+/** Terminals belong to an execution, to a chat without one, or to an agent (`src/lib/terminal/owner.ts`). */
+function terminalIn(place: Place, ownerId: string): BlockerView['terminalIn'] {
+  if (ownerId === terminalOwnerId({ id: place.sessionId, executionId: place.executionId })) return 'this_chat';
+  const agent = /^workspace:(.+)$/.exec(ownerId)?.[1];
+  const name = agent ? q.getWorkspace(agent)?.name : q.getExecution(ownerId)?.label ?? q.getChatSession(ownerId)?.label;
+  return name ? agent ? { agent: name } : { chat: name } : null;
+}
+
+const named = (place: Place, blocker: RestoreBlocker): BlockerView => {
+  if (blocker.kind === 'terminal') return { ...blocker, terminalIn: terminalIn(place, blocker.ownerId) };
   if (blocker.kind !== 'chat') return blocker;
   const chat = q.getChatSessionWithExecution(blocker.chatSessionId);
   return { ...blocker, chatName: chat?.execution?.label ?? chat?.label ?? null };
 };
 
-function previewOf(place: Place, requestId: string, plan: RestorePlan, extra: RestoreBlocker[], conversation: RewindSupport): RestorePreview {
+function previewOf(place: Place, requestId: string, plan: RestorePlan, extra: RestoreBlocker[]): RestorePreview {
   const { blockers, ...rest } = plan;
   const all = [...extra, ...blockers];
   return {
     requestId, plan: { ...rest, status: extra.length > 0 && plan.status !== 'nothing' ? 'blocked' : plan.status },
-    blockers: all.map(named), conversation,
-    harness: q.getChatSession(place.sessionId)!.harness as RestorePreview['harness'],
+    blockers: all.map((blocker) => named(place, blocker)),
     queued: q.listQueuedMessages(place.sessionId).length,
   };
 }
 
-const CANT_REWIND: RewindSupport = { supported: false, reason: 'harness' };
-
 export async function previewRestore(sessionId: string, aim: Aim): Promise<RestorePreview> {
   allow(sessionId, 'editFiles');
   const place = placeOf(sessionId);
-  const { steps, boundary } = stepsFor(place, aim);
-  const request = requestFor(place, uuidv7(), steps);
-  const [plan, conversation] = await Promise.all([
-    ask(place, { op: 'plan', request }),
-    'undoes' in aim ? CANT_REWIND : ask(place, { op: 'can_rewind', chatSessionId: sessionId, boundary }).catch(() => CANT_REWIND),
-  ]);
-  return previewOf(place, request.id, plan, homeBlockers(place, writtenIn(plan)), conversation);
+  const request = requestFor(place, uuidv7(), stepsFor(place, aim));
+  const plan = await ask(place, { op: 'plan', request });
+  return previewOf(place, request.id, plan, homeBlockers(place, writtenIn(plan)));
 }
 
 // ─── Doing it ─────────────────────────────────────────────────
@@ -307,12 +300,10 @@ export interface RestoreInput {
   /** What the preview showed. Anything else is refused and previewed again. */
   planHash: string;
   acceptPartial: boolean;
-  files: boolean;
-  conversation: boolean;
 }
 export type RestoreOutcome =
-  /** Each part's own outcome. `files` is null when only the conversation was asked for. */
-  | { ok: true; files: RestoreView | null; conversation: ConversationOutcome | null }
+  /** However it ended, which `restore.state` says. */
+  | { ok: true; restore: RestoreView }
   /** Nothing was changed. */
   | { ok: false; refused: 'stale' | 'blocked' | 'nothing' | 'needs_choice'; preview: RestorePreview };
 
@@ -348,15 +339,12 @@ async function restoreOnce(input: RestoreInput): Promise<RestoreOutcome> {
   const { sessionId, requestId, aim } = input;
   const place = placeOf(sessionId);
   const earlier = store.getRestore(sessionId, requestId);
-  if (input.files && earlier?.result && earlier.result.state !== 'applying') return { ok: true, files: view(sessionId, requestId), conversation: earlier.conversation };
-  const { steps, boundary } = stepsFor(place, aim);
-  const wantsConversation = input.conversation && 'turnId' in aim;
-  if (!input.files) return { ok: true, files: null, conversation: wantsConversation ? await rewindAlone(place, aim.turnId, boundary) : null };
-
+  if (earlier?.result && earlier.result.state !== 'applying') return { ok: true, restore: view(sessionId, requestId) };
+  const steps = stepsFor(place, aim);
   const request = requestFor(place, requestId, steps);
   let extra = homeBlockers(place, everywhere(steps));
   const refuse = (refused: Extract<RestoreOutcome, { ok: false }>['refused'], plan: RestorePlan): RestoreOutcome =>
-    ({ ok: false, refused, preview: previewOf(place, requestId, plan, extra, CANT_REWIND) });
+    ({ ok: false, refused, preview: previewOf(place, requestId, plan, extra) });
   if (extra.length > 0) {
     const plan = await ask(place, { op: 'plan', request });
     extra = homeBlockers(place, writtenIn(plan));
@@ -392,15 +380,7 @@ async function restoreOnce(input: RestoreInput): Promise<RestoreOutcome> {
       return refuse(answer.refused, answer.plan);
     }
     finish(sessionId, requestId, answer.result);
-    const restored = answer.result.state === 'done';
-    // Only on files that did go back. Otherwise the conversation would be
-    // about files that aren't there.
-    const conversation = wantsConversation && restored ? await rewind(place, boundary) : null;
-    if (conversation) {
-      store.updateRestore(requestId, { conversation });
-      publishTurnChanges(sessionId);
-    }
-    return { ok: true, files: view(sessionId, requestId), conversation };
+    return { ok: true, restore: view(sessionId, requestId) };
   } finally {
     release();
   }
@@ -433,10 +413,7 @@ async function apply(place: Place, op: Extract<SnapshotOp, { op: 'apply' }>): Pr
   return Promise.race([answer, lost]).finally(() => { over = true; });
 }
 
-function view(sessionId: string, id: string): RestoreView | null {
-  const row = store.getRestore(sessionId, id);
-  return row ? restoreView(row, new Set()) : null;
-}
+const view = (sessionId: string, id: string): RestoreView => restoreView(store.getRestore(sessionId, id)!, new Set());
 
 /** Keep how it went, and put it in the chat. */
 function finish(sessionId: string, id: string, result: RestoreResult): void {
@@ -488,34 +465,10 @@ export async function settleRestore(sessionId: string, id: string, choice: 'put_
   if (!result) throw new ActionError('not_found', 'Its device no longer has a record of that restore.');
   finish(sessionId, id, result);
   if (choice === 'put_back' && result.state === 'needs_attention') throw new ActionError('conflict', "Some files still can't go back. Close whatever is using them and try again.");
-  return view(sessionId, id)!;
+  return view(sessionId, id);
 }
 
-// ─── The conversation ─────────────────────────────────────────
-
-async function rewind(place: Place, boundary: NativeBoundary): Promise<ConversationOutcome> {
-  try {
-    const outcome = await ask(place, { op: 'rewind', chatSessionId: place.sessionId, boundary });
-    if (outcome.status === 'rewound' && q.getChatSession(place.sessionId)?.externalSessionId !== outcome.nativeSessionId) {
-      q.updateChatSession(place.sessionId, { externalSessionId: outcome.nativeSessionId });
-    }
-    return outcome;
-  } catch (error) {
-    return { status: 'failed', uncertain: error instanceof UnconfirmedError, message: error instanceof Error ? error.message : 'It failed.' };
-  }
-}
-
-/** Only the conversation. Kept like a restore that had no files, so the chat shows where the harness's memory ends. */
-async function rewindAlone(place: Place, turnId: string, boundary: NativeBoundary): Promise<ConversationOutcome> {
-  const conversation = await rewind(place, boundary);
-  if (conversation.status !== 'rewound') return conversation;
-  const { sessionId, deviceId, executionId, generation } = place;
-  const id = uuidv7();
-  store.createRestore({ id, sessionId, deviceId, executionId, generation, heardAt: new Date().toISOString(), turnId, undoes: null, memberId: executionRequestKey()?.memberId ?? null });
-  store.updateRestore(id, { conversation });
-  finish(sessionId, id, { state: 'done', problem: null, fileCount: 0, files: [], step: null });
-  return conversation;
-}
+// ─── Telling the harness ──────────────────────────────────────
 
 const MAX_NAMED = 20;
 

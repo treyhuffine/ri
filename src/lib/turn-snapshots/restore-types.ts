@@ -55,7 +55,7 @@ export const CONFLICT_REASONS = [
   'not_covered_before',
   /** It left the picture, so Ri can't say what the chat left. */
   'not_covered_after',
-  /** It holds what a file had that can't go back, and nothing else would. */
+  /** It holds what another file had that can't go back, or that wasn't only the chat's, and nothing else may. */
   'only_copy',
   /** Something the pictures don't hold is where it would go. */
   'in_the_way',
@@ -114,7 +114,7 @@ export type PlanRoot = z.infer<typeof planRootSchema>;
 
 export const blockerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('chat'), chatSessionId: z.string(), doing: z.enum(['working', 'waiting', 'background_tasks']) }),
-  z.object({ kind: z.literal('terminal'), command: z.string().max(200) }),
+  z.object({ kind: z.literal('terminal'), command: z.string().max(200), ownerId: z.string() }),
   z.object({ kind: z.literal('restore'), id: z.string(), stuck: z.boolean() }),
   z.object({ kind: z.literal('operation'), what: z.string().max(200) }),
 ]);

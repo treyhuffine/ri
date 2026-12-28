@@ -23,8 +23,8 @@ export function writersOver(paths: readonly string[], except?: string): RestoreB
         : hasBackgroundTasks(chatSessionId) ? 'background_tasks' as const : null;
     if (doing) blockers.push({ kind: 'chat', chatSessionId, doing });
   }
-  for (const terminal of runningCommandsIn((cwd) => paths.some((each) => overlaps(canonicalPath(cwd), each)))) {
-    blockers.push({ kind: 'terminal', command: terminal.slice(0, 200) });
+  for (const { command, ownerId } of runningCommandsIn((cwd) => paths.some((each) => overlaps(canonicalPath(cwd), each)))) {
+    blockers.push({ kind: 'terminal', command: command.slice(0, 200), ownerId });
   }
   const reserved = reservationOver(paths, except);
   if (reserved) blockers.push({ kind: 'restore', id: reserved.id, stuck: reserved.stuck });

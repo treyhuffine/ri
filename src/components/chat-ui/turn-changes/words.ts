@@ -1,6 +1,5 @@
 /** Everything a turn's changes and a restore say, in one place, so it can be read and tested as text. */
 
-import { harnessDefinition } from '@/lib/harness/registry';
 import type { BlockerView, RestorePreview, RestoreView, TurnChangesView, TurnFolderView } from '@/lib/turn-changes/view';
 import type { ConflictReason, PlannedFile, RootProblem } from '@/lib/turn-snapshots/restore-types';
 import type { SnapshotProblem, UncoveredReason } from '@/lib/turn-snapshots/types';
@@ -53,13 +52,13 @@ export function leftOutText(uncovered: TurnFolderView['uncovered']): string | nu
   return `Not included: ${parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`}.`;
 }
 
-/** What to know before trusting a turn's list. */
-export function turnNotes(turn: TurnChangesView): string[] {
+/** What to know before trusting a turn's list. `earlier`: restoring from it goes back to before an earlier one. */
+export function turnNotes(turn: TurnChangesView, earlier = false): string[] {
   return [
     ...(turn.messages.length > 1 ? [`The agent was still working when ${turn.messages.length === 2 ? 'the later message' : 'later messages'} came, so this covers ${count(turn.messages.length, 'message')}. Restoring goes back to before the first.`] : []),
     ...(turn.shared ? ['Another chat was working in the same folder during this turn, so some of these changes may be from that chat.'] : []),
     ...(turn.backgroundTasks > 0 ? [`${count(turn.backgroundTasks, 'background task was', 'background tasks were')} still running when the turn ended. Later changes from ${turn.backgroundTasks === 1 ? 'it' : 'them'} aren't in this list.`] : []),
-    ...(turn.folders.some((folder) => folder.startedLate) ? ["The agent started this turn by itself, so its first moments may be missing and it can't be restored to before. Restore to before an earlier turn instead."] : []),
+    ...(turn.folders.some((folder) => folder.startedLate) ? [`The agent started this turn by itself, so its first moments may be missing. ${earlier ? 'Restoring goes back to before the last message.' : "It can't be restored to before."}`] : []),
   ];
 }
 
@@ -70,15 +69,15 @@ export const NOT_COVERED = {
 
 // ─── Before a restore ─────────────────────────────────────────
 
-export const ACTION: Record<PlannedFile['action'], string> = { write: 'Put back', create: 'Bring back', delete: 'Remove' };
+export const ACTION: Record<PlannedFile['action'], string> = { write: 'Replace', create: 'Recreate', delete: 'Remove' };
 
 export const CONFLICT: Record<ConflictReason, string> = {
   changed_since: "Changed since the chat's last turn",
-  changed_between: "Also changed by something else between this chat's turns",
+  changed_between: "Also changed between this chat's turns",
   other_chat: 'Another chat was working here at the same time, so this may be its change',
   not_covered_before: "Ri didn't record it before the turn",
   not_covered_after: "Ri didn't record what the chat left in it",
-  only_copy: "It holds what another file had before, and that one can't go back",
+  only_copy: 'It holds what was in another file, and nothing else may have that now',
   in_the_way: 'Something else is in its place now',
   link_in_path: 'One of its folders is a link now',
   no_permission: "Ri isn't allowed to change it",
@@ -104,7 +103,10 @@ export function blockerText(blocker: BlockerView, sessionId: string): string {
       const who = blocker.chatSessionId === sessionId ? 'This chat' : blocker.chatName ? `The chat "${blocker.chatName}"` : 'Another chat';
       return { working: `${who} is still working.`, waiting: `${who} is waiting for an answer.`, background_tasks: `${who} still has background tasks running.` }[blocker.doing];
     }
-    case 'terminal': return `A terminal is running ${blocker.command}.`;
+    case 'terminal': {
+      const { terminalIn: where } = blocker;
+      return `A terminal ${where === 'this_chat' ? 'in this chat ' : !where ? '' : 'chat' in where ? `in the chat "${where.chat}" ` : `of the agent "${where.agent}" `}is running ${blocker.command}.`;
+    }
     case 'restore': return blocker.stuck ? "An earlier restore in this folder didn't finish. Settle it in its chat first." : 'Another restore is running in this folder.';
     case 'operation': return `Ri is busy here: ${blocker.what}.`;
   }
@@ -150,20 +152,8 @@ export function planNotes(preview: RestorePreview, messages = 1): string[] {
   ];
 }
 
-/** Why only files go back, and how the agent finds out. */
-export function conversationText(preview: RestorePreview, undoing: boolean): string {
-  const { conversation } = preview;
-  const told = 'Your next message tells the agent that files were restored.';
-  if (conversation.supported || undoing) return `The conversation stays as it is. ${told}`;
-  const name = harnessDefinition(preview.harness).name;
-  const why = {
-    harness: `because Ri can't take a conversation back in ${name}`,
-    not_running: `because ${name} isn't running in this chat now`,
-    no_boundary: `because ${name} has no marker for this turn`,
-    other_conversation: `because this turn was in an earlier ${name} conversation`,
-  }[conversation.reason];
-  return `The conversation stays as it is, ${why}. ${told}`;
-}
+/** Said with every restore. */
+export const CONVERSATION_STAYS = 'The conversation stays. Ri will remind the agent to read the files again.';
 
 // ─── After it ─────────────────────────────────────────────────
 
@@ -172,19 +162,17 @@ export function restoreLine(restore: RestoreView, turnStartedAt: string | null):
   const files = filesText(restore.fileCount);
   if (restore.state === null || restore.state === 'applying') return 'Restoring files…';
   if (restore.state === 'put_back') return restore.undoes ? "The undo didn't finish. No files changed." : "The restore didn't finish. Every file is as it was.";
-  if (restore.fileCount === 0) return restore.conversation?.status === 'rewound' ? 'Took the conversation back. Files stayed as they are.' : 'No files needed restoring.';
+  if (restore.fileCount === 0) return 'No files were restored.';
   if (restore.state === 'needs_attention') return restore.undoes ? "The undo didn't finish" : "The restore didn't finish";
   const partly = restore.state === 'kept' ? 'Partly restored' : restore.undoes ? 'Undid a restore of' : 'Restored';
   return restore.undoes || !turnStartedAt ? `${partly} ${files}` : `${partly} ${files} to before ${momentText(turnStartedAt)}`;
 }
 
-/** How the conversation fared, when that was asked for too. */
-export function conversationLine(restore: Pick<RestoreView, 'conversation' | 'fileCount'>): string | null {
-  const { conversation, fileCount } = restore;
-  if (!conversation) return null;
-  if (conversation.status === 'rewound') return fileCount > 0 ? 'The conversation went back too.' : null;
-  if (conversation.status === 'unsupported') return "The conversation stayed as it is, because it can't be taken back.";
-  return conversation.uncertain ? `Ri couldn't confirm whether the conversation went back. ${conversation.message}` : `The conversation stayed as it is. ${conversation.message}`;
+/** Files of a finished restore that something changed again right away, so they aren't what the line says. */
+export function changedAgainLine({ state, files }: Pick<RestoreView, 'state' | 'files'>): string | null {
+  const again = state === 'done' ? files.filter((file) => file.state === 'changed_by_someone') : [];
+  if (again.length === 0) return null;
+  return `Something changed ${listed(again.slice(0, 3).map((file) => file.path), again.length)} again right after, so ${again.length === 1 ? "it isn't" : "they aren't"} as ${again.length === 1 ? 'it was' : 'they were'} then.`;
 }
 
 export const FILE_STATE: Record<RestoreView['files'][number]['state'], string> = {

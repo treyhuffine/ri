@@ -129,6 +129,7 @@ function extraExcludes(unit: SnapshotUnit): string[] {
 
 export interface Uncovered {
   has(file: string): boolean;
+  reason(file: string): UncoveredReason | null;
   entries: ReadonlyMap<string, UncoveredReason>;
 }
 
@@ -136,18 +137,14 @@ export interface Uncovered {
 function uncoveredSet(entries: ReadonlyMap<string, UncoveredReason>): Uncovered {
   // One case for every name: on a disk that ignores case, `Build/x` was
   // covered by `build/`. Elsewhere this only ever makes Ri more careful.
-  const folded = new Set([...entries.keys()].map((file) => file.toLowerCase()));
-  return {
-    entries,
-    has(file) {
-      const name = file.toLowerCase();
-      if (folded.has(name) || folded.has(`${name}/`)) return true;
-      for (let slash = name.lastIndexOf('/'); slash > 0; slash = name.lastIndexOf('/', slash - 1)) {
-        if (folded.has(name.slice(0, slash + 1))) return true;
-      }
-      return false;
-    },
+  const folded = new Map([...entries].map(([file, reason]) => [file.toLowerCase(), reason]));
+  const reason = (file: string) => {
+    const name = file.toLowerCase();
+    let found = folded.get(name) ?? folded.get(`${name}/`);
+    for (let slash = name.lastIndexOf('/'); !found && slash > 0; slash = name.lastIndexOf('/', slash - 1)) found = folded.get(name.slice(0, slash + 1));
+    return found ?? null;
   };
+  return { entries, reason, has: (file) => reason(file) !== null };
 }
 
 const withoutPrefix = (prefix: string, file: string) => (prefix && file.startsWith(`${prefix}/`) ? file.slice(prefix.length + 1) : file);
@@ -300,6 +297,13 @@ export async function captureUnit(unit: SnapshotUnit, options: CaptureOptions): 
     }
   }));
 }
+
+/** Give a picture that's already kept another name, so it lasts as long as either. */
+export const keepAlso = (store: string, id: string, ref: string) => withLock(`store:${store}`, 'shared', async () => {
+  if (!REF.test(ref)) throw new Error('Not a snapshot ref.');
+  await storeGitOk(['update-ref', ref, id], { gitDir: storeDir(store) });
+});
+
 /** What Git says about an index it can't read, or one naming objects that aren't there. */
 const BROKEN_INDEX = /invalid object|error building trees|cache entry has null|index file (corrupt|smaller)|bad (index file )?(signature|version|sha1)|unable to read (tree|sha1|[0-9a-f]{40})/i;
 
@@ -335,7 +339,7 @@ async function capture(unit: SnapshotUnit, options: CaptureOptions): Promise<Tak
   const uncovered = new Map<string, UncoveredReason>();
   const unreadable = new Set<string>();
   const closed = new Set<string>();
-  const [forced] = await Promise.all([trackedDespiteIgnore(unit, call, excludes, here), forgetSecrets(unit, call, here)]);
+  const forced = await followIgnores(unit, call, excludes, here);
   let pending: string[] = [];
   let retries = 0;
   for (let pass = 0; ; pass++) {
@@ -375,9 +379,13 @@ async function capture(unit: SnapshotUnit, options: CaptureOptions): Promise<Tak
   }
   for (const file of pending) uncovered.set(file, 'changing');
   for (const folder of closed) uncovered.set(folder, 'unreadable');
-  for (const file of zeroList(await storeGitOk(['ls-files', '-z', '-o', '-i', '--directory', ...excludes, ...here], call))) {
-    if (!uncovered.has(file)) uncovered.set(file, 'ignored');
-  }
+  const ignored = zeroList(await storeGitOk(['ls-files', '-z', '-o', '-i', '--directory', ...excludes, ...here], call)).sort();
+  ignored.forEach((file, i) => {
+    // A folder Git ignores comes alone. One with nothing but ignored files in
+    // it, like a `.DS_Store`, comes with them, and isn't left out itself.
+    if (uncovered.has(file) || (file.endsWith('/') && ignored[i + 1]?.startsWith(file))) return;
+    uncovered.set(file, 'ignored');
+  });
 
   const files = (await storeGitOk(['write-tree'], call)).toString('utf8').trim();
   const manifest: Manifest = { format: FORMAT, kind: unit.kind, prefix: unit.prefix, git: position, modes: config.includes('core.filemode=true') };
@@ -397,27 +405,24 @@ async function capture(unit: SnapshotUnit, options: CaptureOptions): Promise<Tak
   return { status: 'taken', id, when: options.when, at: new Date().toISOString(), git: position, uncovered: summarizeUncovered(uncovered, unit.prefix) };
 }
 
-/** Files the person's repository tracks although an ignore rule matches them, that the store hasn't seen. */
-async function trackedDespiteIgnore(unit: SnapshotUnit, call: StoreCall, excludes: string[], here: string[]): Promise<string[]> {
-  if (unit.kind !== 'git') return [];
-  const theirs = zeroList((await readUserGit(unit.top, ['ls-files', '-z', '-c', '-i', ...excludes, ...here], call.signal)) ?? Buffer.alloc(0));
-  if (theirs.length === 0) return [];
-  const known = new Set(zeroList(await storeGitOk(['ls-files', '-z', '-c', '-i', ...excludes, ...here], call)));
-  return theirs.filter((file) => !known.has(file));
-}
-
 /**
- * Stop following files that look like secrets and that the person's
- * repository no longer tracks, like a committed `.env` they took out of it.
- * The index would go on following them, whatever is ignored since.
+ * Bring the index in line with what's ignored now, since it would go on
+ * following any file it has. One that's ignored since the last picture, or
+ * that looks like a secret, is let go of, unless the person's repository
+ * tracks it. Answers with the ones it does track and the store hasn't seen.
  */
-async function forgetSecrets(unit: SnapshotUnit, call: StoreCall, here: string[]): Promise<void> {
-  if (unit.kind !== 'git') return;
-  const known = zeroList(await storeGitOk(['ls-files', '-z', '-c', '-i', ...ALWAYS_LOCAL.flatMap((name) => ['-x', name]), ...here], call)).filter(looksSecret);
-  if (known.length === 0) return;
-  const tracked = await trackedBy(unit, known, call.signal);
-  const gone = known.filter((file) => !tracked.has(file));
+async function followIgnores(unit: SnapshotUnit, call: StoreCall, excludes: string[], here: string[]): Promise<string[]> {
+  const matching = ['ls-files', '-z', '-c', '-i', ...excludes, ...ALWAYS_LOCAL.flatMap((name) => ['-x', name]), ...here];
+  const [theirs, ours] = await Promise.all([
+    unit.kind === 'git' ? readUserGit(unit.top, matching, call.signal) : Buffer.alloc(0),
+    storeGitOk(matching, call),
+  ]);
+  // Without an answer from their repository, what it tracks is unknown and nothing changes.
+  if (!theirs) return [];
+  const [tracked, known] = [theirs, ours].map((list) => new Set(zeroList(list))) as [Set<string>, Set<string>];
+  const gone = [...known].filter((file) => !tracked.has(file));
   if (gone.length > 0) await storeGitOk(['update-index', '-z', '--force-remove', '--stdin'], { ...call, input: `${gone.join('\0')}\0` });
+  return [...tracked].filter((file) => !known.has(file));
 }
 
 /** Sort what Git listed into what to store, what to drop and what stays out, with the reason. */
@@ -544,6 +549,14 @@ export async function rawChanges(store: string, beforeId: string, afterId: strin
   return changes;
 }
 
+/** Which files Git takes for moved ones between two pictures, edited on the way or not. */
+export async function movesIn(store: string, beforeId: string, afterId: string): Promise<Array<{ from: string; to: string }>> {
+  const out = await storeGit(['diff-tree', '-r', '-z', '-M', '--diff-filter=R', '--name-status', `${beforeId}:files`, `${afterId}:files`], { gitDir: storeDir(store) });
+  if (out.code !== 0) throw new SnapshotGoneError();
+  const tokens = zeroList(out.stdout);
+  return Array.from({ length: Math.floor(tokens.length / 3) }, (_, i) => ({ from: tokens[i * 3 + 1]!, to: tokens[i * 3 + 2]! }));
+}
+
 /** The state of these paths in one snapshot. A path that isn't there isn't in the answer. */
 export async function filesIn(store: string, id: string, files: readonly string[]): Promise<Map<string, FileState>> {
   const found = new Map<string, FileState>();
@@ -655,8 +668,8 @@ export function blobId(bytes: Buffer): string {
   return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 }
 
-/** What is on disk at a path now. `other` is something a snapshot never holds, such as a folder. */
-export async function fileOnDisk(file: string): Promise<FileState | null | 'other'> {
+/** What is on disk at a path now. `other` is something a snapshot never holds, such as a folder, or a file over `maxBytes`. */
+export async function fileOnDisk(file: string, maxBytes = Number.POSITIVE_INFINITY): Promise<FileState | null | 'other'> {
   let stat: fs.Stats;
   try {
     stat = await fs.promises.lstat(/* turbopackIgnore: true */ file);
@@ -666,7 +679,7 @@ export async function fileOnDisk(file: string): Promise<FileState | null | 'othe
     throw error;
   }
   if (stat.isSymbolicLink()) return { id: blobId(await fs.promises.readlink(/* turbopackIgnore: true */ file, { encoding: 'buffer' })), mode: '120000' };
-  if (!stat.isFile()) return 'other';
+  if (!stat.isFile() || stat.size > maxBytes) return 'other';
   const bytes = await fs.promises.readFile(/* turbopackIgnore: true */ file);
   return { id: blobId(bytes), mode: process.platform !== 'win32' && stat.mode & 0o100 ? '100755' : '100644' };
 }
@@ -677,7 +690,10 @@ export async function fileOnDisk(file: string): Promise<FileState | null | 'othe
 export async function describeChanges(store: string, beforeId: string, afterId: string): Promise<{ files: ChangedFile[]; uncounted: boolean }> {
   const [before, after] = await Promise.all([openSnapshot(store, beforeId), openSnapshot(store, afterId)]);
   if (beforeId === afterId) return { files: [], uncounted: false };
-  const raw = await rawChanges(store, beforeId, afterId);
+  // Ignored during the turn, or taken out of Git and looking like a secret:
+  // it's only out of the picture, which the turn says for all of them at once.
+  const outOfSight = (file: string) => ['ignored', 'secret'].includes(after.uncovered.reason(file) ?? '');
+  const raw = (await rawChanges(store, beforeId, afterId)).filter((change) => change.after || !outOfSight(change.path));
   const prefix = after.manifest.prefix;
   const uncounted = raw.length > COUNTED_FILES;
   const files: ChangedFile[] = [];
@@ -688,7 +704,7 @@ export async function describeChanges(store: string, beforeId: string, afterId: 
   } else if (raw.length > 0) {
     const out = await storeGit(['diff-tree', '-r', '-z', '-M', '--raw', '--numstat', '--no-abbrev', '--no-ext-diff', '--no-textconv', `${beforeId}:files`, `${afterId}:files`], { gitDir: storeDir(store) });
     if (out.code !== 0) throw new SnapshotGoneError();
-    files.push(...parseCounted(out.stdout));
+    files.push(...parseCounted(out.stdout).filter((file) => file.status !== 'deleted' || !outOfSight(file.path)));
   }
   return {
     uncounted,

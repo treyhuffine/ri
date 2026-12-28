@@ -23,6 +23,9 @@ const put = (name: string, content: string) => fs.writeFileSync(path.join(folder
 const folders = (...more: string[]): SessionFolders => ({ harness: 'claude', roots: [{ path: folder, label: null }, ...more.map((each) => ({ path: each, label: path.basename(each) }))] });
 const turn = (turnId: string) => ({ turnId, sourceEventId: `event-${turnId}`, runId: null });
 const last = (chat: string) => reports.get(chat)!.at(-1)!;
+/** Every window's last report, in the order they opened. */
+const all = (chat: string) => [...new Map(reports.get(chat)!.map((report) => [report.id, report])).values()];
+const until = async (check: () => boolean) => { while (!check()) await new Promise((resolve) => setTimeout(resolve, 5)); };
 const names = (window: TurnWindowReport) => window.roots[0]!.changes!.first.map((file) => `${file.status} ${file.path}`);
 
 beforeEach(() => {
@@ -99,6 +102,23 @@ describe('a turn', () => {
     expect(last('chat')).toMatchObject({ state: 'closed', nativeTurnIds: ['native-turn'] });
     expect(last('chat').turns.map((each) => each.turnId)).toEqual(['t1', 't2']);
     expect(names(last('chat'))).toEqual(['added one.txt', 'added three.txt', 'added two.txt']);
+  });
+
+  it('leaves nothing between a turn and one the harness starts as it ends', async () => {
+    await beforeTurn('chat', turn('t1'), folders());
+    turnAccepted('chat', 't1', null);
+    put('one.txt', '1');
+    turnEnded('chat', 't1', 'completed');
+    streamTurnStarted('chat', 'next', true, folders());
+    // Before either picture can be done.
+    put('two.txt', '2');
+    await until(() => last('chat').openedBy === 'harness');
+    put('three.txt', '3');
+    streamTurnEnded('chat');
+    await whenSettled('chat');
+    const [first, second] = all('chat');
+    expect(second!.roots[0]!.before).toEqual({ ...first!.roots[0]!.after, when: 'after_start' });
+    expect([...names(first!), ...names(second!)].sort()).toEqual(['added one.txt', 'added three.txt', 'added two.txt']);
   });
 
   it('makes a message that arrives during the closing picture wait for it', async () => {

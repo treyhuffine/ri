@@ -17,11 +17,13 @@ import type { ChangedFile } from '@/lib/turn-snapshots/types';
 import { cn } from '@/lib/utils';
 import { useTurnChangesContext } from './context';
 import { DiffAnswerBody } from './file-diff';
+import { restorePoint } from './picture-turn';
 import { filesText, leftOutText, MISSING, NOT_COVERED, turnNotes } from './words';
 
 const CHIPS = 8;
 const ROWS = 100;
 const RESTORE = 'Restore to before this turn';
+const RESTORE_EARLIER = 'Restore to before the last message';
 
 const problemOf = (folder: TurnFolderView) => (folder.changes ? null : folder.missing ? MISSING[folder.missing] : "Ri couldn't compare the folder.");
 const keyOf = (folder: TurnFolderView, file: Pick<ChangedFile, 'path'>) => `${folder.unit}\n${file.path}`;
@@ -70,8 +72,8 @@ export function TurnChanges({ turn, reported }: { turn: TurnChangesView; reporte
     if (!next.delete(key)) next.add(key);
     return next;
   });
-  const restore = () => openRestore({ turnId: turn.id });
-  const canRestore = !!list?.canRestore && !turn.folders.some((folder) => folder.startedLate);
+  const target = list?.canRestore ? restorePoint(list, turn) : null;
+  const restoreLabel = target === turn ? RESTORE : RESTORE_EARLIER;
 
   return (
     <div data-turn-changes={turn.id} className="flex min-w-0 flex-col gap-1.5 pt-0.5 text-[10.5px] text-muted-foreground/70">
@@ -94,8 +96,8 @@ export function TurnChanges({ turn, reported }: { turn: TurnChangesView; reporte
           </>
         )}
         {problems.length > 0 && !open && <span>Some folders not recorded</span>}
-        {canRestore && !open && (
-          <IconButton type="button" size="xs" label={RESTORE} onClick={restore}><Undo2 size={12} /></IconButton>
+        {target && !open && (
+          <IconButton type="button" size="xs" label={restoreLabel} onClick={() => openRestore({ turnId: target.id })}><Undo2 size={12} /></IconButton>
         )}
       </div>
       {open && (
@@ -107,9 +109,9 @@ export function TurnChanges({ turn, reported }: { turn: TurnChangesView; reporte
             {problems.map(({ folder, problem }) => (
               <p key={folder.unit}>{folder.label ?? "The chat's own folder"} wasn&apos;t recorded. {problem}</p>
             ))}
-            {turnNotes(turn).map((note) => <p key={note}>{note}</p>)}
+            {turnNotes(turn, !!target && target !== turn).map((note) => <p key={note}>{note}</p>)}
             <p>Everything that changed in {turn.folders.length > 1 ? 'these folders' : 'this folder'} during the turn, whoever changed it.</p>
-            {canRestore && <Button type="button" size="xs" variant="secondary" onClick={restore} className="mt-1"><Undo2 size={12} />{RESTORE}</Button>}
+            {target && <Button type="button" size="xs" variant="secondary" onClick={() => openRestore({ turnId: target.id })} className="mt-1"><Undo2 size={12} />{restoreLabel}</Button>}
           </div>
         </div>
       )}

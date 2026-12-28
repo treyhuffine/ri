@@ -14,7 +14,7 @@ import path from 'node:path';
 import { processState } from '@/lib/process-state';
 import { markStuck, release, reserve } from './reservations';
 import { _forgetUnsaved, allJournals, forgetJournal, readJournal, saveIfPossible, saveJournal, saveTheRest, type Entry, type Journal, type JournalRoot } from './restore-journal';
-import { buildPlan, dropPictures, foldersOf, requestPaths, sameState, type WorkingRoot } from './restore-plan';
+import { buildPlan, changedPaths, dropPictures, foldersOf, sameState, type WorkingRoot } from './restore-plan';
 import { SHOWN_FILES, type RestoreAnswer, type RestorePlan, type RestoreRequest, type RestoreResult, type RestoreStep } from './restore-types';
 import { KEEP_MS } from './retention';
 import { canonicalPath } from './roots';
@@ -35,7 +35,7 @@ function once<T>(id: string, work: () => Promise<T>): Promise<T> {
 // ─── Asking ───────────────────────────────────────────────────
 
 export async function planRestore(request: RestoreRequest): Promise<RestorePlan> {
-  await settleTurnsOver(requestPaths(request));
+  await settleTurnsOver(changedPaths(request));
   return (await look(request)).plan;
 }
 
@@ -59,7 +59,7 @@ export function applyRestore(request: RestoreRequest, planHash: string, acceptPa
     const earlier = readJournal(request.id);
     // Asked again after an answer was lost: the first one stands.
     if (earlier) return { ok: true, result: resultOf(earlier) };
-    await settleTurnsOver(requestPaths(request));
+    await settleTurnsOver(changedPaths(request));
     const { plan: seen, paths } = await look(request);
     // Looking for writers and reserving are one tick, so no turn starts in between.
     const blockers = writersOver(paths, request.id);
@@ -266,8 +266,8 @@ async function swap(id: string, root: JournalRoot, files: Swap[], target: string
   for (const file of leaving) {
     await checkFolders(root, file.path);
     await checkUnchanged(root, file);
-    started.add(file.index);
     await fs.promises.unlink(/* turbopackIgnore: true */ onDisk(root, file.path));
+    started.add(file.index);
   }
   await removeEmptied(root, leaving.map((file) => file.path), target);
   for (const file of files) if (file.want) await arrive(id, root, file, file.want, started, blobs);
@@ -296,7 +296,6 @@ async function arrive(id: string, root: JournalRoot, file: Swap, want: FileState
   const place = onDisk(root, file.path);
   const beside = temporary(id, root, file.path, file.index);
   await checkUnchanged(root, file);
-  started.add(file.index);
   await checkFolders(root, file.path, true);
   try {
     if (want.mode === '120000') await fs.promises.symlink(/* turbopackIgnore: true */ bytes, /* turbopackIgnore: true */ beside);
@@ -317,6 +316,7 @@ async function arrive(id: string, root: JournalRoot, file: Swap, want: FileState
     await checkUnchanged(root, file);
     if (!file.expect) for (const folder of await emptyFolders(place) ?? []) await fs.promises.rmdir(/* turbopackIgnore: true */ folder);
     await fs.promises.rename(/* turbopackIgnore: true */ beside, /* turbopackIgnore: true */ place);
+    started.add(file.index);
   } catch (error) {
     await fs.promises.rm(/* turbopackIgnore: true */ beside, { force: true }).catch(() => {});
     throw error;
@@ -342,7 +342,7 @@ function resultOf(journal: Journal): RestoreResult {
   return {
     state: journal.state === 'putting_back' ? 'applying' : journal.state,
     problem: journal.problem,
-    fileCount: journal.roots.reduce((n, root) => n + root.entries.length, 0),
+    fileCount: journal.roots.reduce((n, root) => n + root.entries.length - (root.stayed?.length ?? 0), 0),
     files: journal.files,
     step: journal.state === 'done' || journal.state === 'kept' ? { id: journal.id, kind: 'restore', roots } : null,
   };

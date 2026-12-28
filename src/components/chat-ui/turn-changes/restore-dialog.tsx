@@ -7,19 +7,16 @@ import { toast } from 'sonner';
 import { ChangeRow, DiffNote } from '@/components/chat-ui/artifacts/change-row';
 import { Button } from '@/components/system/button';
 import { Callout } from '@/components/system/callout';
-import { ChoiceGroup, ChoiceRow } from '@/components/system/choice-row';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/system/dialog';
 import { invalidateTurnChanges, useRestore, useRestoreFile, useRestorePreview, type RestoreAim, type RestoreAnswer } from '@/hooks/use-turn-changes';
 import { apiErrorText } from '@/lib/api/client';
-import { harnessDefinition } from '@/lib/harness/registry';
 import type { RestorePreview, RestoreView, TurnChangesList } from '@/lib/turn-changes/view';
 import { InlineAction } from '@/components/system/inline-action';
 import { DiffAnswerBody } from './file-diff';
 import { pictureTurn } from './picture-turn';
 import { RestoreTrouble } from './restore-trouble';
-import { ACTION, blockersTitle, blockerText, CONFLICT, conversationLine, conversationText, count, filesText, FOLDER_PROBLEM, momentText, planNotes, planTotals, restoreLine } from './words';
+import { ACTION, blockersTitle, blockerText, changedAgainLine, CONFLICT, CONVERSATION_STAYS, count, filesText, FOLDER_PROBLEM, momentText, planNotes, planTotals, restoreLine } from './words';
 
-type What = 'files' | 'both' | 'conversation';
 interface Props {
   sessionId: string;
   aim: RestoreAim;
@@ -50,7 +47,6 @@ export function RestoreDialog({ sessionId, aim, visit, list, open, onOpenChange,
   const query = useRestorePreview(sessionId, aim, visit);
   const [notice, setNotice] = useState<string | null>(null);
   const [fresh, setFresh] = useState<RestorePreview | null>(null);
-  const [what, setWhat] = useState<What>('files');
   const [trouble, setTrouble] = useState<RestoreView | null>(null);
   // Closing this doesn't stop a restore, so how it went is said elsewhere then.
   const showing = useRef(open);
@@ -71,25 +67,24 @@ export function RestoreDialog({ sessionId, aim, visit, list, open, onOpenChange,
       if (!answer.ok) {
         if (!showing.current) toast.warning('Nothing was restored', { description: `${REFUSED[answer.refused]}.` });
         setNotice(`${REFUSED[answer.refused]}, so nothing was restored. This is how it looks now.`);
-        // The rewind isn't checked again there, and what was true of it a moment ago still is.
-        setFresh((prev) => ({ ...answer.preview, conversation: (prev ?? query.data ?? answer.preview).conversation }));
+        setFresh(answer.preview);
         return;
       }
-      const { files, conversation } = answer;
-      if (files && files.state !== 'done') {
-        if (!showing.current) toast.warning(restoreLine(files, null), files.state === 'needs_attention' ? { description: 'Some files are restored and some aren\'t. Choose what to do in the chat.' } : {});
-        setTrouble(files);
+      const { restore: ended } = answer;
+      if (ended.state !== 'done') {
+        if (!showing.current) toast.warning(restoreLine(ended, null), ended.state === 'needs_attention' ? { description: 'Some files are restored and some aren\'t. Choose what to do in the chat.' } : {});
+        setTrouble(ended);
         return;
       }
       onOpenChange(false);
-      const said = conversationLine({ conversation, fileCount: files?.fileCount ?? 0 });
-      const done = files ? `Restored ${filesText(files.fileCount)}` : conversation?.status === 'rewound' ? 'Took the conversation back' : 'The conversation stayed as it is';
-      const show = conversation && conversation.status !== 'rewound' ? toast.warning : toast.success;
-      show(done, { ...(said ? { description: said } : {}), ...(files?.canUndo ? { action: { label: 'Undo', onClick: () => onUndo(files.id) } } : {}) });
+      const again = changedAgainLine(ended);
+      (again ? toast.warning : toast.success)(`Restored ${filesText(ended.fileCount)}`, {
+        ...(again ? { description: again } : {}), ...(ended.canUndo ? { action: { label: 'Undo', onClick: () => onUndo(ended.id) } } : {}),
+      });
     },
   });
 
-  const title = undoing ? 'Undo the restore' : 'Restore to before this turn';
+  const title = undoing ? 'Undo the restore' : 'Restore files';
   const again = () => {
     setNotice(null);
     setFresh(null);
@@ -98,11 +93,7 @@ export function RestoreDialog({ sessionId, aim, visit, list, open, onOpenChange,
   };
   const apply = (shown: RestorePreview) => {
     setNotice(null);
-    const wants = shown.conversation.supported ? what : 'files';
-    restore.mutate({
-      sessionId, requestId: shown.requestId, aim, planHash: shown.plan.hash, acceptPartial: shown.plan.status === 'partial',
-      files: wants !== 'conversation', conversation: wants !== 'files',
-    });
+    restore.mutate({ sessionId, requestId: shown.requestId, aim, planHash: shown.plan.hash, acceptPartial: shown.plan.status === 'partial' });
   };
 
   return (
@@ -121,7 +112,7 @@ export function RestoreDialog({ sessionId, aim, visit, list, open, onOpenChange,
                 <>
                   {notice && <Callout tone="warning" padding="sm" role="status">{notice}</Callout>}
                   {restore.error && <Callout tone="error" padding="sm" role="alert">{apiErrorText(restore.error)}</Callout>}
-                  <Plan sessionId={sessionId} preview={preview} turnId={turn?.id ?? null} messages={undoing ? 0 : Math.max(1, turn?.messages.length ?? 1)} undoing={undoing} what={what} onWhat={setWhat} />
+                  <Plan sessionId={sessionId} preview={preview} turnId={turn?.id ?? null} messages={undoing ? 0 : Math.max(1, turn?.messages.length ?? 1)} />
                 </>
               )}
         </DialogBody>
@@ -132,10 +123,10 @@ export function RestoreDialog({ sessionId, aim, visit, list, open, onOpenChange,
             <Button type="button" variant="secondary" disabled={query.isFetching || restore.isPending} onClick={again}>Check again</Button>
           )}
           <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>{trouble || preview?.plan.status === 'nothing' ? 'Close' : 'Cancel'}</Button>
-          {preview && !trouble && canApply(preview, what) && (
+          {preview && !trouble && filesCanGo(preview) && (
             <Button type="button" variant="primary" disabled={restore.isPending || query.isFetching} onClick={() => apply(preview)}>
               {restore.isPending && <Loader2 size={12} className="animate-spin" />}
-              {restore.isPending ? 'Restoring…' : buttonText(preview, what)}
+              {restore.isPending ? 'Restoring…' : buttonText(preview)}
             </Button>
           )}
         </DialogFooter>
@@ -160,19 +151,15 @@ function describe({ preview, undoing, startedAt, later }: { preview: RestorePrev
 }
 
 const filesCanGo = ({ plan }: RestorePreview) => plan.status === 'ready' || plan.status === 'partial';
-const canApply = (preview: RestorePreview, what: What) =>
-  preview.conversation.supported && what === 'conversation' ? preview.blockers.length === 0 : filesCanGo(preview);
 
-function buttonText(preview: RestorePreview, what: What): string {
+function buttonText(preview: RestorePreview): string {
   const { files } = planTotals(preview);
-  if (preview.conversation.supported && what === 'conversation') return 'Take the conversation back';
-  const restore = preview.plan.status === 'partial' ? `Restore the other ${files === 1 ? 'file' : filesText(files)}` : `Restore ${filesText(files)}`;
-  return preview.conversation.supported && what === 'both' ? `${restore} and the conversation` : restore;
+  return preview.plan.status === 'partial' ? `Restore the other ${files === 1 ? 'file' : filesText(files)}` : `Restore ${filesText(files)}`;
 }
 
-function Plan({ sessionId, preview, turnId, messages, undoing, what, onWhat }: { sessionId: string; preview: RestorePreview; turnId: string | null; messages: number; undoing: boolean; what: What; onWhat: (what: What) => void }) {
+function Plan({ sessionId, preview, turnId, messages }: { sessionId: string; preview: RestorePreview; turnId: string | null; messages: number }) {
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
-  const { plan, blockers, conversation } = preview;
+  const { plan, blockers } = preview;
   const totals = planTotals(preview);
   const toggle = (key: string) => setShown((prev) => {
     const next = new Set(prev);
@@ -242,13 +229,7 @@ function Plan({ sessionId, preview, turnId, messages, undoing, what, onWhat }: {
         </section>
       )}
       {notes.length > 0 && <ul className="space-y-1 text-muted-foreground">{notes.map((note) => <li key={note}>{note}</li>)}</ul>}
-      {conversation.supported ? (
-        <ChoiceGroup aria-label="What to take back" value={what} onValueChange={(value) => onWhat(value as What)}>
-          <ChoiceRow selection="radio" value="files" title="Files only" description={conversationText(preview, undoing)} />
-          <ChoiceRow selection="radio" value="both" title="Files, then the conversation" description={`Two steps. If ${harnessDefinition(preview.harness).name} can't take the conversation back, the files still go back.`} />
-          <ChoiceRow selection="radio" value="conversation" title="The conversation only" description={`${harnessDefinition(preview.harness).name} forgets this turn and everything after it. Files stay as they are.${conversation.stopsBackgroundTasks ? ' Its background tasks may stop.' : ''}`} />
-        </ChoiceGroup>
-      ) : filesCanGo(preview) && <p className="text-muted-foreground">{conversationText(preview, undoing)}</p>}
+      {filesCanGo(preview) && <p className="text-muted-foreground">{CONVERSATION_STAYS}</p>}
     </>
   );
 }

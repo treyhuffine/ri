@@ -247,6 +247,57 @@ describe('what it refuses', () => {
     expect([text('draft.md'), text('chapter.md'), text('src/b.ts')]).toEqual(['another draft\n', 'my draft\n', 'b\n']);
   });
 
+  it('never removes what a person added to a file the chat then moved, edited on the way or not', async () => {
+    repo();
+    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n');
+    const steps = [await turn(() => { put('draft.md', `${lines}\n`); put('plan.md', `plan\n${lines}\n`); put('own.md', 'own\n'); })];
+    fs.appendFileSync(at('draft.md'), 'my notes\n');
+    fs.appendFileSync(at('plan.md'), 'my notes\n');
+    steps.push(await turn('mv draft.md final.md; mv plan.md later.md; echo polished >> later.md; mv own.md moved.md'));
+    const plan = await planRestore(ask(...steps));
+    expect(files(plan)).toEqual({ 'moved.md': 'delete' });
+    expect(conflicts(plan)).toEqual({ 'final.md': 'only_copy', 'later.md': 'only_copy' });
+    await restore(ask(...steps), true);
+    expect([text('final.md'), text('later.md')].every((each) => each.includes('my notes'))).toBe(true);
+    // Going back past the move alone puts them where they were, notes and all.
+    expect((await restore(ask(steps[1]!))).state).toBe('done');
+    expect(text('draft.md')).toBe(`${lines}\nmy notes\n`);
+    expect(fs.existsSync(at('final.md'))).toBe(false);
+  });
+
+  it('keeps an edited move whose first place is taken, and one out of a folder it may not write to any more', async () => {
+    repo();
+    const linked = path.join(base, 'linked');
+    fs.mkdirSync(linked);
+    fs.writeFileSync(path.join(linked, 'notes.md'), 'from the linked folder\n');
+    put('guide.md', Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n'));
+    const step = await turn('mv guide.md handbook.md; echo more >> handbook.md; mv ../linked/notes.md notes.md; echo n > new.md', [folder, linked]);
+    put('guide.md', 'another guide\n');
+    const plan = await planRestore({ ...ask(step), linked: [] });
+    expect(plan.roots.map((root) => root.problem)).toEqual([null, 'not_linked']);
+    expect(files(plan)).toEqual({ 'new.md': 'delete' });
+    expect(conflicts(plan)).toEqual({ 'guide.md': 'changed_since', 'handbook.md': 'only_copy', 'notes.md': 'only_copy' });
+  });
+
+  it('leaves a file alone once Git ignores it, and says nothing about one that never changed', async () => {
+    repo();
+    put('same.json', 'as it was\n');
+    const steps = [await turn(() => { put('local.json', 'made by the chat\n'); put('new.md', 'n\n'); })];
+    fs.appendFileSync(at('.gitignore'), 'local.json\nsame.json\n');
+    put('local.json', 'private\n');
+    steps.push(await turn('echo again >> new.md'));
+    const plan = await planRestore(ask(...steps));
+    expect(files(plan)).toEqual({ 'new.md': 'delete' });
+    expect(conflicts(plan)).toEqual({ 'local.json': 'changed_since' });
+    // Only the ignore file itself changed since. The two it names are just out of the picture.
+    expect(plan.roots[0]!.kept).toEqual({ count: 1, examples: ['.gitignore'] });
+    await restore(ask(...steps), true);
+    expect([text('local.json'), text('same.json')]).toEqual(['private\n', 'as it was\n']);
+    // Ignored by the turn itself, and untouched by it, isn't something that can't go back.
+    put('mine.json', 'mine\n');
+    expect(await planRestore(ask(await turn('echo mine.json >> .gitignore')))).toMatchObject({ status: 'ready' });
+  });
+
   it('writes nothing in a folder the chat may not change any more', async () => {
     repo();
     const linked = path.join(base, 'linked');
@@ -443,6 +494,23 @@ describe('what it refuses', () => {
     expect(conflicts(plan)).toEqual({ 'data/rows': 'not_covered_before' });
     await restore(ask(step), true);
     expect(text('data/rows')).toBe('years of it\n');
+  });
+
+  it('puts back the last file of a folder that only has ignored ones left, and takes away one added beside them', async () => {
+    repo();
+    put('.gitignore', 'ignored/\n.env\n*.log\n');
+    put('old/only.txt', 'one\n');
+    put('old/run.log', 'mine\n');
+    put('fresh/run.log', 'mine\n');
+    const before = everything();
+    const request = ask(await turn('rm old/only.txt; echo new > fresh/new.txt'));
+    const plan = await planRestore(request);
+    expect(plan.status).toBe('ready');
+    expect(files(plan)).toEqual({ 'old/only.txt': 'create', 'fresh/new.txt': 'delete' });
+    const { step } = await restore(request);
+    expect(everything()).toEqual(before);
+    await restore(ask(step!));
+    expect([fs.existsSync(at('old/only.txt')), text('fresh/new.txt')]).toEqual([false, 'new\n']);
   });
 
   it('says what is gone that it never had a copy of', async () => {

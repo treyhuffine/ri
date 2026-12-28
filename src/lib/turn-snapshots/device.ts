@@ -8,8 +8,6 @@
 import { z } from 'zod/v4';
 import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
-import { rewindConversation, rewindSupport, type ConversationOutcome, type RewindSupport } from '@/lib/harness/conversation-rewind';
-import { runnerState } from '@/lib/runner/live-state';
 import { SnapshotGoneError } from './errors';
 import { FolderReservedError } from './reservations';
 import { activeRestores, applyRestore, planRestore, recoverRestores, restoreStatus, settleRestore } from './restore';
@@ -21,9 +19,6 @@ import { recoverWindows } from './windows';
 
 const store = z.string().regex(/^[0-9a-f]{16}$/);
 const file = z.string().min(1).max(4096);
-const chat = z.string().min(1).max(200);
-const native = z.string().max(200).nullable();
-const boundary = z.object({ nativeSessionId: native, nativeTurnId: native, nativeMessageId: native });
 
 export const snapshotOpSchema = z.discriminatedUnion('op', [
   /** Every file that differs between two pictures. */
@@ -36,9 +31,6 @@ export const snapshotOpSchema = z.discriminatedUnion('op', [
   z.object({ op: z.literal('apply'), request: restoreRequestSchema, planHash: z.string().length(64), acceptPartial: z.boolean() }),
   z.object({ op: z.literal('status'), id: z.uuidv7() }),
   z.object({ op: z.literal('settle'), id: z.uuidv7(), choice: z.enum(['put_back', 'keep']) }),
-  /** Whether the chat's harness, as it runs now, can take its conversation back too. */
-  z.object({ op: z.literal('can_rewind'), chatSessionId: chat, boundary }),
-  z.object({ op: z.literal('rewind'), chatSessionId: chat, boundary }),
 ]);
 export type SnapshotOp = z.infer<typeof snapshotOpSchema>;
 
@@ -53,8 +45,6 @@ export interface SnapshotAnswers {
   apply: RestoreAnswer;
   status: RestoreResult | null;
   settle: RestoreResult | null;
-  can_rewind: RewindSupport;
-  rewind: ConversationOutcome;
 }
 export type SnapshotAnswer<K extends keyof SnapshotAnswers = keyof SnapshotAnswers> =
   | { ok: true; value: SnapshotAnswers[K] }
@@ -73,8 +63,6 @@ async function run(op: SnapshotOp): Promise<SnapshotAnswers[keyof SnapshotAnswer
     case 'apply': return applyRestore(op.request, op.planHash, op.acceptPartial);
     case 'status': return restoreStatus(op.id);
     case 'settle': return settleRestore(op.id, op.choice);
-    case 'can_rewind': return rewindSupport(runnerState.harnessSessions.get(op.chatSessionId), op.boundary);
-    case 'rewind': return rewindConversation(runnerState.harnessSessions.get(op.chatSessionId), op.boundary);
   }
 }
 

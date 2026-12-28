@@ -19,7 +19,7 @@ import { problemOf, SnapshotError } from './errors';
 import { reservationOver, whenNotReserved } from './reservations';
 import { deleteRefs, dropWindow } from './retention';
 import { canonicalPath, overlaps, resolveUnits, type DeclaredRoot, type SnapshotUnit } from './roots';
-import { captureUnit, snapshotsDir, storeDir, summarizeChange } from './store';
+import { captureUnit, keepAlso, snapshotsDir, storeDir, summarizeChange } from './store';
 import { turnWindowSchema, type SnapshotProblem, type SnapshotState, type TurnWindowReport } from './types';
 
 /** The folders a live session may change, and what runs in them. */
@@ -50,6 +50,7 @@ interface Window {
 
 /** A turn that has ended, until what it changed is known. */
 interface Closing {
+  report: TurnWindowReport;
   /** Its last pictures are taken or given up on, so the next turn can start. Only comparing is left. */
   pictured: Promise<void>;
   isPictured: boolean;
@@ -195,13 +196,29 @@ async function take(unit: SnapshotUnit, windowId: string, when: 'before_turn' | 
   }
 }
 
+/**
+ * A turn the harness starts as the last one ends, like the next one of a Codex
+ * goal, goes on from that one's closing picture. Then nothing it does first
+ * falls between the two, where a restore would take it for somebody else's.
+ */
+async function goOn(last: Closing | undefined, unit: SnapshotUnit, windowId: string, budgetMs: number): Promise<SnapshotState | null> {
+  if (!last) return null;
+  await within(last.pictured, budgetMs);
+  const after = last.report.roots.find((root) => root.unit === unit.unit)?.after;
+  if (after?.status !== 'taken') return null;
+  await keepAlso(unit.store, after.id, `refs/ri/turns/${windowId}/${unit.unit}/before`);
+  return { ...after, when: 'after_start' };
+}
+
 async function takeBaseline(window: Window, folders: SessionFolders, when: 'before_turn' | 'after_start', deadline: number): Promise<void> {
+  const last = when === 'after_start' ? state.closing.get(window.chatSessionId) : undefined;
+  const left = () => Math.max(1, deadline - Date.now());
   // A drive that has stopped answering holds up even asking what a folder is.
   const none = (reason: SnapshotProblem) => ({ units: [], refused: folders.roots.map((root) => ({ ...root, reason })) });
   const found = await within(resolveUnits(folders.roots).catch((error) => none(problemOf(error))), deadline - Date.now());
   const { units, refused } = found ?? none('timed_out');
   window.units = units;
-  const taken = await Promise.all(units.map((unit) => take(unit, window.report.id, when, Math.max(1, deadline - Date.now()))));
+  const taken = await Promise.all(units.map(async (unit) => await goOn(last, unit, window.report.id, left()).catch(() => null) ?? take(unit, window.report.id, when, left())));
   const place = (label: string | null, folder: string) => ({ label: label?.slice(0, 200) ?? null, path: folder });
   window.report.roots = [
     ...units.map((unit, i) => ({ ...place(unit.label, unit.path), unit: unit.unit, store: unit.store, kind: unit.kind, before: taken[i]!, after: null, changes: null })),
@@ -336,7 +353,7 @@ function close(window: Window, end: NonNullable<TurnWindowReport['end']>): void 
     if (state.closing.get(chatSessionId) === closing) state.closing.delete(chatSessionId);
   });
   const closing: Closing = {
-    pictured, done, isPictured: false,
+    report: window.report, pictured, done, isPictured: false,
     giveUp: () => {
       closing.isPictured = true;
       refuse(new SnapshotError('timed_out'));

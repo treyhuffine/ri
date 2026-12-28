@@ -98,7 +98,7 @@ async function say(message: string): Promise<{ eventId: string; turnId: string }
 }
 const list = () => api.list({ sessionId: chat, limit: 50 });
 const go = (preview: RestorePreview, aim: { turnId: string } | { undoes: string }, extra = {}) =>
-  api.restore({ sessionId: chat, requestId: preview.requestId, aim, planHash: preview.plan.hash, acceptPartial: false, files: true, conversation: false, ...extra });
+  api.restore({ sessionId: chat, requestId: preview.requestId, aim, planHash: preview.plan.hash, acceptPartial: false, ...extra });
 
 describe('what a turn changed', () => {
   it('is what the folder shows, placed after the last thing the chat said, and read line by line on request', async () => {
@@ -168,10 +168,10 @@ describe('restoring to before a turn', () => {
     const head = git('rev-parse', 'HEAD');
 
     const preview = await api.preview({ sessionId: chat, aim: { turnId } });
-    expect(preview).toMatchObject({ plan: { status: 'ready' }, blockers: [], queued: 0, harness: 'claude', conversation: { supported: false, reason: 'harness' } });
+    expect(preview).toMatchObject({ plan: { status: 'ready' }, blockers: [], queued: 0 });
     expect(preview.plan.roots[0]!.files.map((file) => `${file.action} ${file.path}`)).toEqual(['write a.txt', 'delete made.txt']);
     const outcome = await go(preview, { turnId });
-    expect(outcome).toMatchObject({ ok: true, files: { state: 'done', fileCount: 2, canUndo: true, turnId }, conversation: null });
+    expect(outcome).toMatchObject({ ok: true, restore: { state: 'done', fileCount: 2, canUndo: true, turnId } });
     expect([text('a.txt'), text('kept.txt'), text('since.txt'), fs.existsSync(at('made.txt'))]).toEqual(['one\ntwo\n', 'first\n', 'by me\n', false]);
     expect(git('rev-parse', 'HEAD')).toBe(head);
     const row = q.getChatEventById(preview.requestId)!;
@@ -186,13 +186,13 @@ describe('restoring to before a turn', () => {
     expect(received.at(-1)).not.toContain('files back');
 
     const undo = await api.preview({ sessionId: chat, aim: { undoes: preview.requestId } });
-    expect(await go(undo, { undoes: preview.requestId })).toMatchObject({ ok: true, files: { state: 'done', undoes: preview.requestId } });
+    expect(await go(undo, { undoes: preview.requestId })).toMatchObject({ ok: true, restore: { state: 'done', undoes: preview.requestId } });
     expect([text('a.txt'), text('made.txt')]).toEqual(['changed\n', 'x\nagain\n']);
     expect((await list()).restores.find((each) => each.id === preview.requestId)).toMatchObject({ canUndo: false });
     // Going back before the same turn again goes through the restore and its undo.
     const again = await api.preview({ sessionId: chat, aim: { turnId } });
     expect(again.plan.status).toBe('ready');
-    expect(await go(again, { turnId })).toMatchObject({ ok: true, files: { state: 'done' } });
+    expect(await go(again, { turnId })).toMatchObject({ ok: true, restore: { state: 'done' } });
     expect(text('a.txt')).toBe('one\ntwo\n');
   }, 60_000);
 
@@ -207,9 +207,9 @@ describe('restoring to before a turn', () => {
     if (refused.ok) return;
     expect(await go(refused.preview, { turnId })).toMatchObject({ ok: false, refused: 'needs_choice' });
     const first = await go(refused.preview, { turnId }, { acceptPartial: true });
-    expect(first).toMatchObject({ ok: true, files: { state: 'done', fileCount: 1 } });
+    expect(first).toMatchObject({ ok: true, restore: { state: 'done', fileCount: 1 } });
     fs.writeFileSync(at('a.txt'), 'later\n');
-    expect(await go(refused.preview, { turnId }, { acceptPartial: true })).toMatchObject({ ok: true, files: { id: preview.requestId } });
+    expect(await go(refused.preview, { turnId }, { acceptPartial: true })).toMatchObject({ ok: true, restore: { id: preview.requestId } });
     expect(text('a.txt')).toBe('later\n');
     expect(text('made.txt')).toBe('edited after the preview\n');
   }, 60_000);
@@ -240,6 +240,17 @@ describe('restoring to before a turn', () => {
     const theirs = admitChange(other, 'committing');
     expect((await api.preview({ sessionId: chat, aim: { turnId } })).blockers).toEqual([{ kind: 'operation', what: 'Other: committing' }]);
     theirs();
+    // Commands in terminals, each said to be where it is.
+    const ptys = globalThis as { __ptyRegistry?: unknown };
+    const saved = ptys.__ptyRegistry;
+    const terminal = (ownerId: string, process: string) => ({ exited: false, ownerId, cwd: folder, shell: '/bin/zsh', listeners: new Set(), proc: { process } });
+    const agent = q.getExecution(executionId)!.workspaceId!;
+    ptys.__ptyRegistry = { terminals: new Map([executionId, other, `workspace:${agent}`, 'gone'].map((owner) => [owner, terminal(owner, 'npm')])).set('idle', terminal(executionId, 'zsh')) };
+    try {
+      expect((await api.preview({ sessionId: chat, aim: { turnId } })).blockers.map((blocker) => blocker.terminalIn)).toEqual(['this_chat', { chat: 'Other' }, { agent: 'Project' }, null]);
+    } finally {
+      ptys.__ptyRegistry = saved;
+    }
     expect(await go(pulling, { turnId })).toMatchObject({ ok: true });
   }, 60_000);
 
@@ -325,7 +336,7 @@ describe('restoring to before a turn', () => {
     const restoring = go(preview, { turnId });
     await until(() => reservationOver([folder]), 'the restore to begin');
     await say('true');
-    expect(await restoring).toMatchObject({ ok: true, files: { state: 'done' } });
+    expect(await restoring).toMatchObject({ ok: true, restore: { state: 'done' } });
     expect(fake.latest().received.at(-1)).toContain('put 1 file back');
   }, 60_000);
 
@@ -334,7 +345,7 @@ describe('restoring to before a turn', () => {
     const preview = await api.preview({ sessionId: chat, aim: { turnId } });
     const both = await Promise.all([go(preview, { turnId }), go(preview, { turnId })]);
     expect(both).toEqual([both[0], both[0]]);
-    expect(both[0]).toMatchObject({ ok: true, files: { state: 'done', fileCount: 1 } });
+    expect(both[0]).toMatchObject({ ok: true, restore: { state: 'done', fileCount: 1 } });
     expect((await list()).restores).toHaveLength(1);
   });
 
@@ -392,8 +403,8 @@ describe('restoring to before a turn', () => {
       let preview = await api.preview({ sessionId: other.session.id, aim });
       await until(async () => (preview = await api.preview({ sessionId: other.session.id, aim })).blockers.length === 0, 'the chat to be quiet');
       expect(preview.plan.roots[0]!.conflicts).toEqual([]);
-      expect(await api.restore({ sessionId: other.session.id, requestId: preview.requestId, aim, planHash: preview.plan.hash, acceptPartial: false, files: true, conversation: false }))
-        .toMatchObject({ ok: true, files: { state: 'done', fileCount: 4 } });
+      expect(await api.restore({ sessionId: other.session.id, requestId: preview.requestId, aim, planHash: preview.plan.hash, acceptPartial: false }))
+        .toMatchObject({ ok: true, restore: { state: 'done', fileCount: 4 } });
       expect(text('a.txt')).toBe('one\ntwo\n');
       expect(fs.readdirSync(folder).filter((name) => name.startsWith('made'))).toEqual([]);
       await close(other.session.id);
@@ -443,7 +454,7 @@ describe('restoring to before a turn', () => {
     await expect(api.preview({ sessionId: chat, aim: { turnId: woken!.id } })).rejects.toMatchObject({ code: 'PRECONDITION_FAILED', message: expect.stringContaining('started this turn by itself') });
 
     const preview = await api.preview({ sessionId: chat, aim: { turnId } });
-    expect(await go(preview, { turnId })).toMatchObject({ ok: true, files: { state: 'done', fileCount: 2 } });
+    expect(await go(preview, { turnId })).toMatchObject({ ok: true, restore: { state: 'done', fileCount: 2 } });
     expect(fs.readdirSync(folder).sort()).toEqual(['.git', 'a.txt', 'mine.txt']);
   });
 
@@ -460,7 +471,7 @@ describe('restoring to before a turn', () => {
       }
       return real(from, to);
     });
-    expect(await go(preview, { turnId }, { conversation: true })).toMatchObject({ ok: true, files: { state: 'needs_attention', canUndo: false }, conversation: null });
+    expect(await go(preview, { turnId })).toMatchObject({ ok: true, restore: { state: 'needs_attention', canUndo: false } });
     const { dispatch } = await import('@/lib/executor/adapter');
     await expect(dispatch(chat, 'true', { actor: { source: 'human' } })).rejects.toThrow("didn't finish");
     const { writeFolder } = await import('@/lib/workspaces/execution-writes');
@@ -495,55 +506,4 @@ describe('restoring to before a turn', () => {
     }
     expect((await list()).restores).toHaveLength(1);
   }, 60_000);
-});
-
-describe('the conversation', () => {
-  const controls = (session: object, revert: (at: { kind: string; id: string }) => unknown, kinds = ['before_message']) =>
-    Object.assign(session, { controls: { capabilities: { revert: kinds, revertMayStopBackgroundTasks: true }, revert } });
-
-  it('goes back with the files only when the harness says it can, and reads its history back', async () => {
-    const { turnId } = await say('echo changed > a.txt');
-    const asked: unknown[] = [];
-    controls(fake.latest(), async (boundary) => {
-      asked.push(boundary);
-      return { status: 'ok', value: { snapshot: { sessionId: fake.latest().sessionId, entries: [{ id: 'earlier' }] }, filesRestored: false } };
-    });
-    const sent = fake.latest().received.length;
-    const preview = await api.preview({ sessionId: chat, aim: { turnId } });
-    expect(preview.conversation).toEqual({ supported: true, stopsBackgroundTasks: true });
-    expect(await go(preview, { turnId }, { conversation: true })).toMatchObject({ ok: true, files: { state: 'done' }, conversation: { status: 'rewound' } });
-    const { getTurnChanges } = await import('./queries');
-    expect(asked).toEqual([{ kind: 'before_message', id: getTurnChanges(chat, turnId)!.report.turns[0]!.nativeMessageId }]);
-    // A control operation, never a message.
-    expect(fake.latest().received).toHaveLength(sent);
-  });
-
-  it('says which half happened when the harness fails after the files went back', async () => {
-    const { turnId } = await say('echo changed > a.txt');
-    controls(fake.latest(), async () => ({ status: 'failed', code: 'native_error', reason: 'history is locked', mayHaveApplied: true }));
-    const preview = await api.preview({ sessionId: chat, aim: { turnId } });
-    expect(await go(preview, { turnId }, { conversation: true })).toMatchObject({
-      ok: true, files: { state: 'done' }, conversation: { status: 'failed', uncertain: true, message: 'history is locked' },
-    });
-    expect(text('a.txt')).toBe('one\ntwo\n');
-    expect((await list()).restores[0]).toMatchObject({ state: 'done', conversation: { status: 'failed' } });
-  });
-
-  it('isn\'t touched when the files couldn\'t go back, and can go back alone', async () => {
-    const { turnId } = await say('echo changed > a.txt');
-    const revert = vi.fn(async () => ({ status: 'ok', value: { snapshot: { sessionId: fake.latest().sessionId, entries: [] }, filesRestored: false } }));
-    controls(fake.latest(), revert);
-    const preview = await api.preview({ sessionId: chat, aim: { turnId } });
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const rename = fs.promises.rename.bind(fs.promises);
-    const failing = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => { if (String(to) === at('a.txt')) throw new Error('no'); return rename(from, to); });
-    expect(await go(preview, { turnId }, { conversation: true })).toMatchObject({ ok: true, files: { state: 'put_back' }, conversation: null });
-    expect(revert).not.toHaveBeenCalled();
-    failing.mockRestore();
-    expect(await go(preview, { turnId }, { files: false, conversation: true })).toMatchObject({ ok: true, conversation: { status: 'rewound' } });
-    expect(text('a.txt')).toBe('changed\n');
-    // The chat keeps where that happened, and the harness is told nothing about files.
-    expect((await list()).restores[0]).toMatchObject({ state: 'done', fileCount: 0, canUndo: false, conversation: { status: 'rewound' } });
-    expect((await import('./service')).restoreNote(chat)).toBeNull();
-  });
 });

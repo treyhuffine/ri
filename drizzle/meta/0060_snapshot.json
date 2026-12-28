@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "cf2a42cd-70d1-4fbc-bc48-a87727c01fe8",
+  "id": "89108ebc-4208-473e-90ea-1779e50edac7",
   "prevId": "fbed149d-8b86-476a-aa00-d0e10eac8ab9",
   "tables": {
     "agent_coordination_deliveries": {
@@ -7460,13 +7460,6 @@
         },
         "result": {
           "name": "result",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "conversation": {
-          "name": "conversation",
           "type": "text",
           "primaryKey": false,
           "notNull": false,

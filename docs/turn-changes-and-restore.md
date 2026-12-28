@@ -26,7 +26,7 @@ Runs on the device that runs the chat, in `src/lib/turn-snapshots/`, called by t
 
 - **Before.** After every admission check and session start, right before the message is handed to the harness. The send waits for it, up to a budget (`BASELINE_BUDGET_MS`, 10 seconds, with a further short wait for the previous turn's closing picture). Past the budget the message goes anyway, the window says `timed_out`, and restore is never offered for it. The capture carries on, so the next one is quick.
 - **After.** When the last message and harness-opened turn in the window have ended, whether finished, stopped, failed or closed. The next message to the chat waits for this picture.
-- **Turns a harness starts itself** (Claude, when a background task ends). Ri hears about them only once they have begun, so the first picture is taken just after the start and labeled `after_start`. Its changes are shown with that label, and restore to before it is not offered.
+- **Turns a harness starts itself** (Claude, when a background task ends). Ri hears about them only once they have begun, so the first picture is taken just after the start and labeled `after_start`. Its changes are shown with that label, and there is no restoring to before it. Its button goes back to before the latest earlier turn that has a picture from before instead (`restorePoint`), which is normally the message that led to it and may have changed nothing itself. When the last turn is still being closed as this one starts, this one goes on from that closing picture, so nothing falls between the two (`goOn` in `windows.ts`).
 - **A goal on Codex** (`docs/goals.md`) is several turns, each started by Codex after the first. Each has its own window and its own line, so a restart in the middle loses one turn's end and not the whole goal's. Restoring to before the message that set the goal goes back past all of them. On Claude Code, and on Codex in Persistent mode, a goal is one turn and one window.
 - **Background tasks still running at the end** are recorded on the window. What they write later belongs to no window.
 - **Crash.** A small file on the device names each open window. At the next start the window is closed with its end `interrupted`. The folder's state at that later time is never used as the end.
@@ -39,7 +39,7 @@ Folders: the chat's working folder and its linked folders that agents may change
 | In a covered folder | Treatment |
 | --- | --- |
 | Text and binary files, symlinks, the executable bit | Captured as raw bytes, with no line-ending or filter conversion. A symlink is stored as a link and never followed |
-| Files Git ignores | Not captured. Their paths are recorded, so a file that stops being ignored is never mistaken for a new one |
+| Files Git ignores | Not captured. Their paths are recorded, so a file that stops being ignored is never mistaken for a new one. One that starts being ignored is let go of at the next picture, and that isn't shown as a change |
 | Tracked files that match an ignore rule | Captured |
 | Files that look like secrets (`.env`, keys) and are not tracked by Git | Not captured, paths recorded. One that was tracked and no longer is stops being captured at the next picture |
 | Files over 25 MB | Not captured, paths recorded |
@@ -102,7 +102,7 @@ The plan compares three pictures for each path: before the turn, after the chat'
 4. A file is only ever deleted when the picture before the turn proves it was absent. One that was ignored, too large or otherwise not captured then is a conflict.
 5. An earlier restore counts for exactly the files its journal lists. Undoing it, or restoring past it, never reaches a file that changed at the same time for another reason.
 6. Files that were left out of the pictures and are gone now (`.env`, an ignored database) are listed as lost, because a restore can't bring them back and a person should know before they rely on it.
-7. A partial restore never removes the only copy of something. When a file can't go back and its earlier content is now in another file (the chat renamed it, then somebody made a new one in its place), that other file stays too (`only_copy`).
+7. A partial restore never takes the last copy of something it can't put back (`only_copy`). Two kinds of content are held: what a file had when that file can't go back, in a folder that can't be written to as well, and what a file has held since it may have been somebody else's work too, like notes a person added between two turns. A file about to be removed or replaced stays when it has such content and no file that stays has it, or when Git takes it for that file moved by one of the turns, edited on the way or not. The moves are only looked up when something is held, so an ordinary restore doesn't pay for it.
 8. The plan carries every file, up to 5,000 (`MAX_RESTORE_FILES`), and every one can be opened in the preview. Past that the restore is refused.
 9. Only folders the restore would write to matter. A linked folder the chat changed nothing in is left out of the plan. One that is no longer linked, or that agents may no longer change, is not written to (`not_linked`).
 
@@ -114,7 +114,7 @@ With conflicts the whole-folder restore is refused. The person can read each con
 
 ### Who else might be writing
 
-All of these must be quiet on every folder the restore would write to, before it starts, or it is refused by name: chats working or waiting on an answer, this chat's background tasks, commands running in chat terminals, setup scripts, and Ri's own file, Git and move operations. Folders the plan doesn't write to don't count, so a busy linked folder never stops a restore somewhere else. The folders written to are then reserved on their device. While reserved, a message waits (up to a minute, then it says why), and Ri's file edits and Git operations are refused.
+All of these must be quiet on every folder the restore would write to, before it starts, or it is refused by name: chats working or waiting on an answer, this chat's background tasks, commands running in terminals (named with the chat or agent they belong to), setup scripts, and Ri's own file, Git and move operations. Folders the plan doesn't write to don't count, so a busy linked folder never stops a restore somewhere else. The folders written to are then reserved on their device. While reserved, a message waits (up to a minute, then it says why), and Ri's file edits and Git operations are refused.
 
 Not blockers, on purpose: a preview server the person started, a terminal waiting at its prompt, and typing into one during the restore. They are treated like any other program on the computer, and so is a second Ri using the same folder.
 
@@ -136,18 +136,18 @@ A finished restore can be undone the same way, with the same checks, from the re
 
 ## The conversation
 
-Files and conversation are two operations, shown and recorded separately. Ri asks the live session what it supports through agentex (`src/lib/harness/conversation-rewind.ts`) and never goes by the harness's name. It never edits a harness's files and never sends a message to imitate a rewind.
+A restore is **files only**, and every preview says that the conversation stays. The harness is told with the person's next message how many files were put back and in which folders, and to read files again before relying on what it remembers. A message sent while a restore is running waits for it, so it carries that note too. A message that sets a goal on Claude Code reaches it as the goal's words alone, so the note goes with the next one.
 
-Today every restore is **files only** and says the conversation stays. agentex can take turns back on Codex and OpenCode 2 since 0.0.63 (`sessionControls(session).revert`), not on Claude Code, Cursor or Antigravity. This was written before that release against a different interface, so it finds no support anywhere yet. The agent is told with the person's next message which files were put back. A message sent while a restore is running waits for it, so it carries that note too. A message that sets a goal on Claude Code reaches it as the goal's words alone, so the note goes with the next one. Once this reads that interface, the combined choice appears where the running session supports it. Order then: files first, then the conversation, then the harness's own history is read back. A failure in the second step leaves the files restored and says so.
+Taking the conversation back as well isn't built. agentex can do it on Codex and OpenCode 2 since 0.0.63 (`sessionControls(session).revert`), not on Claude Code, Cursor or Antigravity. It needs the turn's `TurnResult.conversationTurnId`, which Ri doesn't keep yet, and its own checks that nothing was said since the preview. It would be a second step after the files, with an outcome of its own, confirmed by reading the harness's history back, and never a message that imitates it.
 
 ## Support
 
-| Harness | Turn changes | Restore files | Rewind conversation | How it was checked |
-| --- | --- | --- | --- | --- |
-| Claude Code 2.1 | Yes | Yes | No | The real program in the real app, against a scripted model |
-| Codex 0.177 | Yes | Yes | No | The same |
-| OpenCode 2.4 | Yes | Yes | No | The same |
-| Cursor, Antigravity | Yes | Yes | No | The shared turn path only. Not run against the real programs |
+| Harness | Turn changes | Restore files | How it was checked |
+| --- | --- | --- | --- |
+| Claude Code 2.1 | Yes | Yes | The real program in the real app, against a scripted model |
+| Codex 0.177 | Yes | Yes | The same |
+| OpenCode 2.4 | Yes | Yes | The same |
+| Cursor, Antigravity | Yes | Yes | The shared turn path only. Not run against the real programs |
 
 Pictures are taken around the turn by Ri's runner, which is the same code for every harness.
 

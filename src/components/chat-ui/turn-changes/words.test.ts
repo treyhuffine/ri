@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { BlockerView, RestorePreview, RestoreView, TurnChangesList, TurnChangesView } from '@/lib/turn-changes/view';
 import { CONFLICT_REASONS, ROOT_PROBLEMS } from '@/lib/turn-snapshots/restore-types';
 import { SNAPSHOT_PROBLEMS, UNCOVERED_REASONS } from '@/lib/turn-snapshots/types';
-import { pictureTurn } from './picture-turn';
-import { blockersTitle, blockerText, CONFLICT, conversationLine, conversationText, FILE_STATE, FOLDER_PROBLEM, leftOutText, MISSING, momentText, planNotes, restoreLine, turnNotes } from './words';
+import { pictureTurn, restorePoint } from './picture-turn';
+import { blockersTitle, blockerText, changedAgainLine, CONFLICT, FILE_STATE, FOLDER_PROBLEM, leftOutText, MISSING, momentText, planNotes, restoreLine, turnNotes } from './words';
 
-const restore = (more: Partial<RestoreView>): RestoreView => ({ id: 'r', at: '2026-10-19T12:00:00Z', turnId: 't', undoes: null, state: 'done', problem: null, fileCount: 2, files: [], canUndo: true, conversation: null, ...more });
+const restore = (more: Partial<RestoreView>): RestoreView => ({ id: 'r', at: '2026-10-19T12:00:00Z', turnId: 't', undoes: null, state: 'done', problem: null, fileCount: 2, files: [], canUndo: true, ...more });
 const preview = (more: Partial<RestorePreview> = {}, root: Partial<RestorePreview['plan']['roots'][number]> = {}): RestorePreview => ({
-  requestId: 'q', harness: 'codex', blockers: [], conversation: { supported: false, reason: 'harness' }, queued: 0,
+  requestId: 'q', blockers: [], queued: 0,
   plan: { hash: 'h', status: 'ready', unknownTurns: 0, roots: [{ unit: 'u', store: 's', path: '/p', label: null, kind: 'git', problem: null, fileCount: 1, files: [], conflictCount: 0, conflicts: [], kept: { count: 0, examples: [] }, lost: { count: 0, examples: [] }, commitsStay: false, branch: null, ...root }] },
   ...more,
 });
@@ -25,8 +25,9 @@ describe('what a turn says', () => {
       'The agent was still working when the later message came, so this covers 2 messages. Restoring goes back to before the first.',
       expect.stringContaining('some of these changes may be from that chat'),
       expect.stringMatching(/^2 background tasks were still running/),
-      expect.stringContaining('first moments may be missing'),
+      expect.stringMatching(/first moments may be missing\. It can't be restored to before\.$/),
     ]);
+    expect(turnNotes(turn, true).at(-1)).toMatch(/Restoring goes back to before the last message\.$/);
   });
 });
 
@@ -45,12 +46,6 @@ describe('what a restore says before it runs', () => {
     expect(planNotes(preview({}, { branch: 'week-view', commitsStay: true }), 0)).toEqual(['The branch week-view stays checked out.', 'Commits stay. Restored files show up as uncommitted changes.']);
   });
 
-  it('gives the reason the conversation stays, by the harness it runs on', () => {
-    expect(conversationText(preview(), false)).toBe("The conversation stays as it is, because Ri can't take a conversation back in Codex. Your next message tells the agent that files were restored.");
-    expect(conversationText(preview(), true)).not.toContain('Codex');
-    expect(conversationText(preview({ conversation: { supported: true, stopsBackgroundTasks: false } }), false)).not.toContain('because');
-  });
-
   it('names what is in the way, and whether to stop it or wait', () => {
     const own: BlockerView = { kind: 'chat', chatSessionId: 'me', doing: 'working' };
     const other: BlockerView = { kind: 'chat', chatSessionId: 'you', doing: 'background_tasks', chatName: 'Fix the importer' };
@@ -59,6 +54,10 @@ describe('what a restore says before it runs', () => {
     expect(blockerText(other, 'me')).toBe('The chat "Fix the importer" still has background tasks running.');
     expect(blockersTitle([own, git])).toBe('Stop these first, or wait');
     expect(blockersTitle([git])).toBe('Wait for this to finish');
+    const terminal = (terminalIn: BlockerView['terminalIn']): BlockerView => ({ kind: 'terminal', command: 'npm', ownerId: 'o', terminalIn });
+    expect(['this_chat' as const, { chat: 'Fix the importer' }, { agent: 'Calendar' }, null].map((where) => blockerText(terminal(where), 'me'))).toEqual([
+      'A terminal in this chat is running npm.', 'A terminal in the chat "Fix the importer" is running npm.', 'A terminal of the agent "Calendar" is running npm.', 'A terminal is running npm.',
+    ]);
   });
 });
 
@@ -70,14 +69,16 @@ describe('what a restore says after it', () => {
     expect(restoreLine(restore({ state: 'put_back' }), at)).toBe("The restore didn't finish. Every file is as it was.");
     expect(restoreLine(restore({ state: 'kept' }), at)).toMatch(/^Partly restored/);
     expect(restoreLine(restore({ state: null }), at)).toBe('Restoring files…');
-    expect(restoreLine(restore({ fileCount: 0, conversation: { status: 'rewound', nativeSessionId: 'n' } }), at)).toBe('Took the conversation back. Files stayed as they are.');
+    expect(restoreLine(restore({ state: 'kept', fileCount: 0 }), at)).toBe('No files were restored.');
   });
 
-  it("keeps the conversation's own outcome apart from the files'", () => {
-    expect(conversationLine(restore({}))).toBeNull();
-    expect(conversationLine(restore({ conversation: { status: 'rewound', nativeSessionId: 'n' } }))).toBe('The conversation went back too.');
-    expect(conversationLine(restore({ conversation: { status: 'failed', uncertain: true, message: 'It timed out.' } }))).toMatch(/^Ri couldn't confirm/);
-    expect(conversationLine(restore({ conversation: { status: 'failed', uncertain: false, message: 'It refused.' } }))).toBe('The conversation stayed as it is. It refused.');
+  it('says which files are no longer as they were restored', () => {
+    const again = (path: string) => ({ path, label: null, state: 'changed_by_someone' as const });
+    expect(changedAgainLine(restore({}))).toBeNull();
+    expect(changedAgainLine(restore({ files: [again('a.ts')] }))).toBe("Something changed a.ts again right after, so it isn't as it was then.");
+    expect(changedAgainLine(restore({ files: ['a', 'b', 'c', 'd'].map(again) }))).toContain('changed a, b, c and 1 more again');
+    // One that didn't finish lists its files itself.
+    expect(changedAgainLine(restore({ state: 'needs_attention', files: [again('a.ts')] }))).toBeNull();
   });
 });
 
@@ -97,4 +98,12 @@ it('finds the turn whose pictures an undo of an undo came from', () => {
   expect(pictureTurn(list, { undoes: 'c' })?.id).toBe('t');
   expect(pictureTurn(list, { undoes: 'gone' })).toBeNull();
   expect(pictureTurn({ ...list, restores: [restore({ id: 'x', turnId: null, undoes: 'x' })] }, { undoes: 'x' })).toBeNull();
+});
+
+it('restores a turn the agent started by itself to before the message that led to it', () => {
+  const turn = (id: string, startedLate: boolean) => ({ id, folders: [{ startedLate }] }) as TurnChangesView;
+  const turns = [turn('woken again', true), turn('woken', true), turn('asked', false), turn('earlier', false)];
+  const list = { turns, restores: [] } as unknown as TurnChangesList;
+  expect(turns.map((each) => restorePoint(list, each)?.id)).toEqual(['asked', 'asked', 'asked', 'earlier']);
+  expect(restorePoint({ ...list, turns: turns.slice(0, 2) }, turns[0]!)).toBeNull();
 });

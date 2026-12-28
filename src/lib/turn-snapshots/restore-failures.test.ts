@@ -133,6 +133,21 @@ describe('when something goes wrong', () => {
     expect(everything()).toEqual({ ...now, 'src/a.ts': everything()['src/a.ts'] });
   });
 
+  it('settles by itself when a file changed right before it would have been replaced', async () => {
+    const { request, hash, now } = await ready();
+    const open = fs.promises.open.bind(fs.promises);
+    vi.spyOn(fs.promises, 'open').mockImplementation(async (...args) => {
+      if (args[1] === 'wx' && String(args[0]).startsWith(`${at('src')}/`)) put('src/a.ts', 'typed just now\n');
+      return open(...args);
+    });
+    const answer = await applyRestore(request, hash, false);
+    vi.mocked(fs.promises.open).mockRestore();
+    expect(answer).toMatchObject({ ok: true, result: { state: 'put_back' } });
+    expect(text('src/a.ts')).toBe('typed just now\n');
+    expect(everything()).toEqual({ ...now, 'src/a.ts': everything()['src/a.ts'] });
+    expect(reservationOver([folder])).toBeNull();
+  });
+
   it('asks a person when it can\'t put a file back, holds the folder until they answer, and can try again', async () => {
     const { request, hash, now } = await ready();
     // Every write from here fails, so nothing can go back either.
@@ -163,6 +178,9 @@ describe('when something goes wrong', () => {
     vi.mocked(fs.promises.symlink).mockRestore();
     const kept = await settleRestore(request.id, 'keep');
     expect(kept!.state).toBe('kept');
+    // The two it removed, out of the six it was to change.
+    expect(Object.keys(files(await planRestore(ask(kept!.step!))))).toHaveLength(kept!.fileCount);
+    expect(kept!.fileCount).toBeLessThan(6);
     expect(() => assertNotReserved([folder])).not.toThrow();
     expect((await restore(ask(kept!.step!))).state).toBe('done');
     expect(everything()).toEqual(now);

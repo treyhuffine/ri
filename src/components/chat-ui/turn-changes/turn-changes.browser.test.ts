@@ -52,12 +52,12 @@ beforeAll(async () => {
 afterAll(async () => { await fixture?.close(); });
 
 const RESTORE = 'Restore to before this turn';
-async function open(state: string, width = 900): Promise<Page> {
+async function open(state: string, { width = 900, turn = 'one' } = {}): Promise<Page> {
   const page = await fixture.browser.newPage({ viewport: { width, height: 760 } });
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(`${fixture.url}/?state=${state}`);
-  await page.locator('[data-turn-changes="one"]').waitFor({ timeout: 10_000 }).catch((error) => { throw new Error(`${errors.join('\n')}\n${error}`); });
+  await page.locator(`[data-turn-changes="${turn}"]`).waitFor({ timeout: 10_000 }).catch((error) => { throw new Error(`${errors.join('\n')}\n${error}`); });
   return page;
 }
 const dialog = (page: Page) => page.getByRole('dialog');
@@ -103,12 +103,12 @@ describe('a restore', () => {
     await page.locator('[data-turn-changes="one"]').getByRole('button', { name: RESTORE }).click();
     const box = dialog(page);
     await box.getByText(/4 files go back to how they were before .* including changes from 1 later turn/).waitFor();
-    for (const said of ['Put back', 'Remove', 'Bring back', "Ri can't take a conversation back in Claude Code"]) expect(await box.innerText()).toContain(said);
+    for (const said of ['Replace', 'Remove', 'Recreate', 'The conversation stays. Ri will remind the agent to read the files again.']) expect(await box.innerText()).toContain(said);
     // Looking changes nothing.
     expect(await asked(page, 'turnChanges.restore')).toEqual([]);
     await box.getByRole('button', { name: 'Restore 4 files' }).click();
     await box.waitFor({ state: 'detached' });
-    expect(await asked(page, 'turnChanges.restore')).toEqual([expect.objectContaining({ aim: { turnId: 'one' }, requestId: 'gallery-request', planHash: '0'.repeat(64), acceptPartial: false, files: true, conversation: false })]);
+    expect(await asked(page, 'turnChanges.restore')).toEqual([expect.objectContaining({ aim: { turnId: 'one' }, requestId: 'gallery-request', planHash: '0'.repeat(64), acceptPartial: false })]);
 
     const line = page.locator('[data-restore="gallery-restore-1"]');
     await line.getByText(/^Restored 4 files to before/).waitFor();
@@ -149,7 +149,7 @@ describe('a restore', () => {
     const page = await open('busy');
     await page.locator('[data-turn-changes="one"]').getByRole('button', { name: RESTORE }).click();
     await dialog(page).getByText('Stop these first, or wait').waitFor();
-    expect(await dialog(page).innerText()).toContain('A terminal is running pnpm test --watch.');
+    expect(await dialog(page).innerText()).toContain('A terminal in this chat is running pnpm test --watch.');
     expect(await dialog(page).getByRole('button', { name: /^Restore/ }).count()).toBe(0);
     await dialog(page).getByRole('button', { name: 'Check again' }).click();
     await dialog(page).getByRole('button', { name: 'Restore 4 files' }).waitFor();
@@ -198,15 +198,17 @@ describe('a restore', () => {
     await page.close();
   });
 
-  it('offers the conversation only where the harness can, as its own choice', async () => {
-    const page = await open('conversation');
-    await page.locator('[data-turn-changes="one"]').getByRole('button', { name: RESTORE }).click();
-    await dialog(page).getByRole('radio', { name: 'Files only' }).waitFor();
-    expect(await dialog(page).getByRole('radio', { name: 'Files only' }).isChecked()).toBe(true);
-    await dialog(page).getByRole('radio', { name: 'The conversation only' }).click();
-    await dialog(page).getByRole('button', { name: 'Take the conversation back' }).click();
-    await page.locator('[data-restore]').getByText('Took the conversation back. Files stayed as they are.').waitFor();
-    expect(await asked(page, 'turnChanges.restore')).toEqual([expect.objectContaining({ files: false, conversation: true })]);
+  it('goes back to before the message, from a turn the agent started by itself', async () => {
+    const page = await open('by-itself', { turn: 'two' });
+    // The turn of the message itself changed nothing, so it has no line of its own.
+    expect(await page.locator('[data-turn-changes="one"]').count()).toBe(0);
+    const turn = page.locator('[data-turn-changes="two"]');
+    expect(await turn.getByRole('button', { name: RESTORE }).count()).toBe(0);
+    await turn.getByRole('button', { name: /files changed/ }).click();
+    expect(await turn.innerText()).toContain('Restoring goes back to before the last message.');
+    await turn.getByRole('button', { name: 'Restore to before the last message' }).click();
+    await dialog(page).getByText(/go back to how they were before .* including changes from 1 later turn/).waitFor();
+    expect(await asked(page, 'turnChanges.preview')).toEqual([{ sessionId: 'chat-a', aim: { turnId: 'one' } }]);
     await page.close();
   });
 
@@ -222,7 +224,7 @@ describe('a restore', () => {
   });
 
   it('fits a phone', async () => {
-    const page = await open('conflicts', 360);
+    const page = await open('conflicts', { width: 360 });
     await page.locator('[data-turn-changes="one"]').getByRole('button', { name: /files changed/ }).click();
     await page.locator('[data-turn-changes="one"]').getByRole('button', { name: RESTORE }).click();
     await dialog(page).getByRole('button', { name: 'Restore the other 3 files' }).waitFor();

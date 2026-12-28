@@ -115,9 +115,9 @@ it('shows and restores what a turn on the laptop changed there, and says when th
 
   const aim = { turnId: row.id };
   const preview = await service.previewRestore(chat.id, aim);
-  expect(preview).toMatchObject({ plan: { status: 'ready' }, blockers: [], conversation: { supported: false } });
-  const input = { sessionId: chat.id, requestId: preview.requestId, aim, planHash: preview.plan.hash, acceptPartial: false, files: true, conversation: false };
-  expect(await service.restore(input)).toMatchObject({ ok: true, files: { state: 'done', fileCount: 2 } });
+  expect(preview).toMatchObject({ plan: { status: 'ready' }, blockers: [] });
+  const input = { sessionId: chat.id, requestId: preview.requestId, aim, planHash: preview.plan.hash, acceptPartial: false };
+  expect(await service.restore(input)).toMatchObject({ ok: true, restore: { state: 'done', fileCount: 2 } });
   expect(fs.readFileSync(path.join(worktree, 'README.md'), 'utf8')).toBe('# demo\n');
   expect(fs.existsSync(path.join(worktree, 'made.txt'))).toBe(false);
   expect(fs.existsSync(path.join(home.root, '.work', 'turn-snapshots', 'home', 'stores'))).toBe(false);
@@ -126,7 +126,7 @@ it('shows and restores what a turn on the laptop changed there, and says when th
   service._watch.everyMs = 200;
   lost.on = true;
   const undo = await service.previewRestore(chat.id, { undoes: preview.requestId });
-  expect(await service.restore({ ...input, requestId: undo.requestId, aim: { undoes: preview.requestId }, planHash: undo.plan.hash })).toMatchObject({ ok: true, files: { state: 'done', fileCount: 2 } });
+  expect(await service.restore({ ...input, requestId: undo.requestId, aim: { undoes: preview.requestId }, planHash: undo.plan.hash })).toMatchObject({ ok: true, restore: { state: 'done', fileCount: 2 } });
   expect(lost.count).toBe(1);
   lost.on = false;
   expect(fs.readFileSync(path.join(worktree, 'README.md'), 'utf8')).toBe('changed\n');

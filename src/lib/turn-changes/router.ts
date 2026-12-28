@@ -34,8 +34,6 @@ export const turnChangesRouter = router({
   preview: person.input(z.object({ sessionId: id, aim })).mutation(({ input }) => previewRestore(input.sessionId, input.aim)),
   previewFile: p.input(z.object({ sessionId: id, turnId: id, unit, now: snapshotId.nullable(), to: snapshotId.nullable() }))
     .query(({ input: { sessionId, turnId, unit, ...contents } }) => restoreFile(sessionId, unit, turnId, contents)),
-  restore: person.input(z.object({
-    sessionId: id, requestId: z.uuidv7(), aim, planHash: z.string().length(64), acceptPartial: z.boolean(), files: z.boolean(), conversation: z.boolean(),
-  }).refine((input) => input.files || input.conversation)).mutation(({ input }) => restore(input)),
+  restore: person.input(z.object({ sessionId: id, requestId: z.uuidv7(), aim, planHash: z.string().length(64), acceptPartial: z.boolean() })).mutation(({ input }) => restore(input)),
   settle: person.input(z.object({ sessionId: id, id, choice: z.enum(['put_back', 'keep']) })).mutation(({ input }) => settleRestore(input.sessionId, input.id, input.choice)),
 });

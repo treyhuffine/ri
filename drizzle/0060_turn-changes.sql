@@ -11,7 +11,6 @@ CREATE TABLE `restore_operations` (
 	`undoes` text,
 	`member_id` text,
 	`result` text,
-	`conversation` text,
 	`told_at` text,
 	FOREIGN KEY (`session_id`) REFERENCES `chat_sessions`(`id`) ON UPDATE no action ON DELETE cascade
 );

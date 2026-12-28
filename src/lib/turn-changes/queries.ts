@@ -69,7 +69,7 @@ export function createRestore(input: CreateRestoreOperationInput): void {
   getDb().insert(restores).values(input).onConflictDoNothing().run();
 }
 
-export function updateRestore(id: string, patch: Partial<Pick<RestoreOperationRecord, 'result' | 'conversation' | 'toldAt'>>): void {
+export function updateRestore(id: string, patch: Partial<Pick<RestoreOperationRecord, 'result' | 'toldAt'>>): void {
   getDb().update(restores).set(patch).where(eq(restores.id, id)).run();
 }
 

@@ -3,7 +3,7 @@ import type { FileDiff } from '@/lib/turn-snapshots/store';
 import type { ChangedFile } from '@/lib/turn-snapshots/types';
 import type { PlanConflict, PlannedFile } from '@/lib/turn-snapshots/restore-types';
 import { FILES_RESTORED_EVENT, type BlockerView, type RestorePreview, type RestoreView, type TurnChangesList, type TurnChangesView } from '@/lib/turn-changes/view';
-import { CHAT_ID, event, NOW } from './fixtures';
+import { event, NOW } from './fixtures';
 
 const UNIT = 'a'.repeat(16);
 const NOTES = 'b'.repeat(16);
@@ -39,6 +39,15 @@ const other = (path: string, status: ChangedFile['status']): FileDiff => ({ bina
 /** The events of the example chat: two finished turns with their invisible ends. */
 export function turnChangesEvents(state: string): ChatEventRecord[] {
   const at = (id: string, minutes: number, source: ChatEventRecord['source'], more: Partial<ChatEventRecord>) => event(source, { id, createdAt: minutesAgo(minutes), updatedAt: minutesAgo(minutes), ...more });
+  if (state === 'by-itself') {
+    return [
+      at('one-ask', 20, 'user', { role: 'user', content: 'Late events land on the next day in the week view. Plan the fix, then get it done.' }),
+      at('one-reply', 17, 'agent', { content: 'Events are grouped by the UTC day. I\'ll group them by your local day, then update the docs.' }),
+      at('one-end', 17, 'result', { content: 'end_turn' }),
+      at('two-reply', 9, 'agent', { content: 'Done. Events show on the day they start where you are, and the calendar page says so.' }),
+      at('two-end', 9, 'result', { content: 'end_turn' }),
+    ];
+  }
   return [
     at('one-ask', 20, 'user', { role: 'user', content: 'Late events land on the next day in the week view. Can you fix it?' }),
     at('one-edit', 18, 'tool_call', { toolName: 'Edit', toolInput: { file_path: 'src/calendar/week-view.tsx', old_string: 'event.start.slice(0, 10)', new_string: 'localDay(event.start)' }, externalToolCallId: 'one' }),
@@ -61,7 +70,8 @@ export class TurnChangesHome {
     const second = state === 'incomplete' ? turn('two', 12, [folder([], { missing: 'timed_out' })])
       : state === 'linked' ? turn('two', 12, [folder(SECOND, { uncovered: { ignored: 3, secret: 1, nested_repository: 1 } }), folder([changed('week-notes.md', 'modified', 8, 1)], { unit: NOTES, label: 'team-notes', uncovered: {} })], { shared: true, backgroundTasks: 1 })
         : turn('two', 12, [folder(SECOND)]);
-    this.turns = [second, turn('one', 20, [folder(FIRST)])];
+    this.turns = state === 'by-itself' ? [turn('two', 16, [folder(SECOND, { startedLate: true })], { byItself: true, messages: [] }), turn('one', 20, [folder([])])]
+      : [second, turn('one', 20, [folder(FIRST)])];
     if (state === 'restored') this.record({ turnId: 'two' }, 'done', 2);
     if (state === 'needs-you') this.record({ turnId: 'one' }, 'needs_attention', 4);
   }
@@ -70,10 +80,10 @@ export class TurnChangesHome {
     return { turns: this.turns, restores: [...this.restores].reverse(), more: false, canRestore: true };
   }
 
-  private record(aim: { turnId: string } | { undoes: string }, state: NonNullable<RestoreView['state']>, fileCount: number, conversation: RestoreView['conversation'] = null): RestoreView {
+  private record(aim: { turnId: string } | { undoes: string }, state: NonNullable<RestoreView['state']>, fileCount: number): RestoreView {
     const undoes = 'undoes' in aim ? aim.undoes : null;
     const row: RestoreView = {
-      id: `gallery-restore-${this.restores.length + 1}`, at: NOW, turnId: 'turnId' in aim ? aim.turnId : null, undoes, state, fileCount, conversation, canUndo: state === 'done' && fileCount > 0,
+      id: `gallery-restore-${this.restores.length + 1}`, at: NOW, turnId: 'turnId' in aim ? aim.turnId : null, undoes, state, fileCount, canUndo: state === 'done' && fileCount > 0,
       problem: state === 'needs_attention' ? 'The disk filled up partway through.' : null,
       files: state === 'needs_attention' ? [
         { path: 'src/calendar/week-view.tsx', label: null, state: 'restored' }, { path: 'src/calendar/utc-day.ts', label: null, state: 'restored' },
@@ -95,11 +105,10 @@ export class TurnChangesHome {
     const conflicts: PlanConflict[] = partial ? [{ path: 'docs/calendar.md', reason: 'changed_since', now: { id: content(42), mode: '100644' }, to: { id: content(41), mode: '100644' } }] : [];
     const going = files.filter((file) => !conflicts.some((conflict) => conflict.path === file.path));
     const blockers: BlockerView[] = this.state === 'busy' && !this.stopped ? [
-      { kind: 'chat', chatSessionId: 'other', doing: 'working', chatName: 'Try the new date picker' }, { kind: 'terminal', command: 'pnpm test --watch' },
+      { kind: 'chat', chatSessionId: 'other', doing: 'working', chatName: 'Try the new date picker' }, { kind: 'terminal', command: 'pnpm test --watch', ownerId: 'here', terminalIn: 'this_chat' },
     ] : [];
     return {
-      requestId: 'gallery-request', harness: 'claude', blockers, queued: 0,
-      conversation: this.state === 'conversation' ? { supported: true, stopsBackgroundTasks: false } : { supported: false, reason: 'harness' },
+      requestId: 'gallery-request', blockers, queued: 0,
       plan: {
         hash: String(this.refusals).padStart(64, '0'), status: blockers.length > 0 ? 'blocked' : partial ? 'partial' : 'ready', unknownTurns: 0,
         roots: [{ unit: UNIT, store: UNIT, path: '/example/app', label: null, kind: 'git', problem: null, fileCount: going.length, files: going, conflictCount: conflicts.length, conflicts, kept: { count: partial ? 2 : 0, examples: [] }, lost: { count: 0, examples: [] }, commitsStay: partial, branch: null }],
@@ -125,11 +134,9 @@ export class TurnChangesHome {
           this.refusals++;
           return { ok: false, refused: 'stale', preview: this.preview(aim) };
         }
-        const conversation = input.conversation ? { status: 'rewound' as const, nativeSessionId: CHAT_ID } : null;
-        const count = input.files ? this.preview(aim).plan.roots[0]!.fileCount : 0;
-        const row = this.record(aim, 'done', count, conversation);
+        const row = this.record(aim, 'done', this.preview(aim).plan.roots[0]!.fileCount);
         changed(`Example restore finished. No file on this computer changed`);
-        return { ok: true, files: input.files ? row : null, conversation };
+        return { ok: true, restore: row };
       }
       case 'turnChanges.settle': {
         this.restores = this.restores.map((each) => (each.id === input.id ? { ...each, state: input.choice === 'keep' ? 'kept' : 'put_back', problem: null, files: [], canUndo: input.choice === 'keep' } : each));

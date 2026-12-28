@@ -1,7 +1,5 @@
 /** What screens get: a chat's turns and restores, without anything only a device can use. Safe for the browser. */
 
-import type { ConversationOutcome, RewindSupport } from '@/lib/harness/conversation-rewind';
-import type { HarnessId } from '@/lib/harness/registry';
 import type { RestoreBlocker, RestorePlan, RestoreResult } from '@/lib/turn-snapshots/restore-types';
 import type { ChangedFile, SnapshotProblem, UncoveredReason } from '@/lib/turn-snapshots/types';
 
@@ -49,7 +47,6 @@ export interface RestoreView {
   files: RestoreResult['files'];
   /** Whether it can be undone: it changed files, and nothing undid it yet. */
   canUndo: boolean;
-  conversation: ConversationOutcome | null;
 }
 
 export interface TurnChangesList {
@@ -62,16 +59,17 @@ export interface TurnChangesList {
   canRestore: boolean;
 }
 
-/** A chat, or anything else, that has to stop first. Named for the person where the home knows a name. */
-export type BlockerView = RestoreBlocker & { chatName?: string | null };
+/** What has to stop first, with the names the home knows so the person can find it. */
+export type BlockerView = RestoreBlocker & {
+  chatName?: string | null;
+  /** Where a terminal is, when it isn't in this chat. Null when nobody can say. */
+  terminalIn?: 'this_chat' | { chat: string } | { agent: string } | null;
+};
 
 export interface RestorePreview {
   requestId: string;
   plan: Omit<RestorePlan, 'blockers'>;
   blockers: BlockerView[];
-  /** What the chat runs on, for saying what it can't do. */
-  harness: HarnessId;
-  conversation: RewindSupport;
   /** Messages waiting to be sent to this chat, which will go ahead after. */
   queued: number;
 }

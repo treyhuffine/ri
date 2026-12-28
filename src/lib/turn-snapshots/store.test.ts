@@ -164,19 +164,14 @@ describe('taking a picture of a Git folder', () => {
     expect(await changed(unit, before, await take(unit))).toEqual({ 'ignored/tracked.txt': 'modified', '.env': 'modified' });
   });
 
-  it('never calls a file new when it was only ignored, or gone when it became ignored', async () => {
+  it('never calls a file new when it was only ignored', async () => {
     repo();
     put('debug.log', 'was here before the turn');
     put('ignored/old.txt', 'also here');
-    put('late.tmp', 'tracked by the store');
     const unit = await unitOf();
     const before = await take(unit);
-    put('.gitignore', 'late.tmp\n');
-    const after = await take(unit);
-    expect(await changed(unit, before, after)).toEqual({ '.gitignore': 'modified', 'debug.log': 'added:not_covered_before', 'ignored/old.txt': 'added:not_covered_before' });
-    // Still followed after it's ignored, because it was covered before.
-    fs.rmSync(at('late.tmp'));
-    expect(await changed(unit, after, await take(unit))).toEqual({ 'late.tmp': 'deleted' });
+    put('.gitignore', '\n');
+    expect(await changed(unit, before, await take(unit))).toEqual({ '.gitignore': 'modified', 'debug.log': 'added:not_covered_before', 'ignored/old.txt': 'added:not_covered_before' });
   });
 
   it('stops recording a secret once the repository stops tracking it', async () => {
@@ -193,7 +188,7 @@ describe('taking a picture of a Git folder', () => {
     put('.env', 'TOKEN=private\n');
     put('app/.env.local', 'TOKEN=private\n');
     const after = await take(unit);
-    expect(await changed(unit, before, after)).toEqual({ '.gitignore': 'modified', '.env': 'deleted:not_covered_after', 'app/.env.local': 'deleted:not_covered_after' });
+    expect(await changed(unit, before, after)).toEqual({ '.gitignore': 'modified' });
     expect([...(await filesIn(unit.store, after.id, ['.env', 'app/.env.local', 'app/server.key'])).keys()]).toEqual(['app/server.key']);
     expect((await openSnapshot(unit.store, after.id)).uncovered.entries.get('app/.env.local')).toBe('secret');
     put('.env', 'TOKEN=newer\n');
@@ -299,6 +294,40 @@ describe('taking a picture of a Git folder', () => {
     fs.writeFileSync(path.join(other, 'kept.txt'), 'side\n');
     expect(await changed(there, b, await take(there))).toEqual({ 'kept.txt': 'modified' });
     expect((await take(here)).id).toBe(a.id);
+  });
+
+  it('stops recording a file once it is ignored, and doesn\'t call that a change', async () => {
+    repo();
+    put('local.json', 'mine\n');
+    put('build/out.js', 'built\n');
+    put('tracked.log', 'in Git\n');
+    git(folder, 'add', '-f', 'tracked.log');
+    const unit = await unitOf();
+    const before = await take(unit);
+    fs.appendFileSync(at('.gitignore'), 'local.json\nbuild/\n');
+    const after = await take(unit);
+    expect(await changed(unit, before, after)).toEqual({ '.gitignore': 'modified' });
+    const { uncovered } = await openSnapshot(unit.store, after.id);
+    expect([uncovered.reason('local.json'), uncovered.reason('build/out.js'), uncovered.reason('tracked.log')]).toEqual(['ignored', 'ignored', null]);
+    put('local.json', 'private\n');
+    put('tracked.log', 'edited\n');
+    const later = await take(unit);
+    expect(await changed(unit, after, later)).toEqual({ 'tracked.log': 'modified' });
+    expect(await filesIn(unit.store, later.id, ['local.json', 'build/out.js'])).toEqual(new Map());
+  });
+
+  it('covers a folder whose only other files are ignored, like one with a .log left in it', async () => {
+    repo();
+    put('old/only.txt', 'one\n');
+    put('old/run.log', 'mine\n');
+    put('fresh/deep/run.log', 'mine\n');
+    const unit = await unitOf();
+    const before = await take(unit);
+    fs.rmSync(at('old/only.txt'));
+    put('fresh/deep/new.txt', 'new\n');
+    const after = await take(unit);
+    expect(await changed(unit, before, after)).toEqual({ 'old/only.txt': 'deleted', 'fresh/deep/new.txt': 'added' });
+    expect(Object.fromEntries((await openSnapshot(unit.store, after.id)).uncovered.entries)).toEqual({ 'old/run.log': 'ignored', 'fresh/deep/run.log': 'ignored' });
   });
 
   it('works in a repository with no commit yet, and keeps following when the person cleans up their own', async () => {

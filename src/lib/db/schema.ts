@@ -3769,8 +3769,6 @@ export const restoreOperations = sqliteTable('restore_operations', {
   memberId: text(),
   /** Null until the device has said how it went. */
   result: text({ mode: 'json' }).$type<import('@/lib/turn-snapshots/restore-types').RestoreResult>(),
-  /** What became of the conversation, when that was asked for too. */
-  conversation: text({ mode: 'json' }).$type<import('@/lib/harness/conversation-rewind').ConversationOutcome>(),
   /** When the harness was told that files changed under it. */
   toldAt: text(),
 }, (t) => [index('idx_restore_operations_session').on(t.sessionId, t.heardAt)]);

@@ -16,7 +16,7 @@ import { readJournal, type Entry } from './restore-journal';
 import { MAX_RESTORE_FILES, SHOWN_FILES, type ConflictReason, type PlanConflict, type PlanRoot, type RestoreBlocker, type RestorePlan, type RestoreRequest, type RestoreStep, type RootProblem } from './restore-types';
 import { deleteRefs } from './retention';
 import { canonicalPath, isWithin, overlaps, resolveUnits, type SnapshotUnit } from './roots';
-import { captureUnit, filesIn, filesUnder, ignoresCase, openSnapshot, rawChanges, type FileState, type OpenedSnapshot } from './store';
+import { captureUnit, fileOnDisk, filesIn, filesUnder, ignoresCase, movesIn, openSnapshot, rawChanges, SNAPSHOT_LIMITS, type FileState, type OpenedSnapshot } from './store';
 import type { GitPosition } from './types';
 
 /** One folder's part of the plan, with everything the restore needs and nothing cut short. */
@@ -30,6 +30,9 @@ export interface WorkingRoot {
   current: { id: string; git: GitPosition | null; modes: boolean } | null;
   entries: Entry[];
   conflicts: PlanConflict[];
+  steps: LoadedStep[];
+  /** Content that isn't surely this chat's, or that can't go back here. A file elsewhere that has it may be the only one. */
+  held: Set<string>;
   kept: string[];
   lost: string[];
   commitsStay: boolean;
@@ -44,14 +47,19 @@ export function sameState(a: FileState | null, b: FileState | null, modes: boole
   return a.id === b.id && (a.mode === b.mode || (!modes && a.mode !== '120000' && b.mode !== '120000'));
 }
 
-/** The folders a request touches, canonical, whether or not they're there. */
-export function requestPaths(request: RestoreRequest): string[] {
-  return [...new Set(request.steps.flatMap((step) => step.roots.map((root) => canonicalPath(root.path))))];
+/** The folders something changed in, or may have, canonical, whether or not they're there. */
+export function changedPaths(request: RestoreRequest): string[] {
+  return [...new Set(request.steps.flatMap((step) => step.roots.filter((root) => !root.before || root.before !== root.after).map((root) => canonicalPath(root.path))))];
 }
 
 type StepRoot = RestoreStep['roots'][number];
 interface LoadedStep {
   before: OpenedSnapshot;
+  /** A turn's two pictures. A restore has none of its own work alone. */
+  pictures: { store: string; before: string; after: string } | null;
+  moves?: Array<{ from: string; to: string }>;
+  /** Files that weren't only this chat's by the time this step touched them. */
+  mixed: Set<string>;
   /** By path from `top`. */
   changes: Map<string, { before: FileState | null; after: FileState | null; reason?: ConflictReason }>;
 }
@@ -65,12 +73,12 @@ async function load(step: RestoreStep, root: StepRoot): Promise<LoadedStep> {
     if (!journal) throw new SnapshotGoneError();
     const stayed = new Set(journal.stayed);
     const changes = new Map(journal.entries.filter((entry) => !stayed.has(entry.path)).map((entry) => [entry.path, { before: entry.from, after: entry.to }]));
-    return { before, changes };
+    return { before, pictures: null, mixed: new Set(), changes };
   }
   const [after, changes] = await Promise.all([openSnapshot(root.store, root.after!), rawChanges(root.store, root.before!, root.after!)]);
   const theirs = await changedByOthers(step, root, folderAbove(root.path, before.manifest.prefix));
   return {
-    before,
+    before, pictures: { store: root.store, before: root.before!, after: root.after! }, mixed: new Set(),
     changes: new Map(changes.map(({ path: file, ...change }) => {
       const reason = before.uncovered.has(file) ? 'not_covered_before' as const : after.uncovered.has(file) ? 'not_covered_after' as const
         : theirs === 'unknown' || theirs.has(file) ? 'other_chat' as const : undefined;
@@ -142,7 +150,7 @@ async function planRoot(request: RestoreRequest, unitKey: string, { picture }: P
   const steps = request.steps.map((step) => ({ step, root: step.roots.find((root) => root.unit === unitKey) }));
   const found = steps.find((each) => each.root)!.root!;
   const place = { unit: found.unit, store: found.store, path: found.path, label: found.label, kind: found.kind };
-  const root: WorkingRoot = { place, problem: null, unit: null, target: null, current: null, entries: [], conflicts: [], kept: [], lost: [], commitsStay: false, branch: null };
+  const root: WorkingRoot = { place, problem: null, unit: null, target: null, current: null, entries: [], conflicts: [], steps: [], held: new Set(), kept: [], lost: [], commitsStay: false, branch: null };
   const unknown = new Set<string>();
   const stop = (problem: RootProblem) => ({ root: { ...root, problem }, unknown });
 
@@ -169,6 +177,11 @@ async function planRoot(request: RestoreRequest, unitKey: string, { picture }: P
     root.lost = await lostSince(folderAbove(found.path, before.manifest.prefix), before);
     return { root, unknown };
   }
+  root.steps = loaded.map((each) => each.step);
+  const oneFile = sameFile(found.path);
+  const { files, mixed } = follow(root.steps, oneFile, before.manifest.modes);
+  // Until this folder turns out to be one that can be written to, nothing here goes back.
+  root.held = new Set([...mixed, ...files.flatMap(({ to }) => (to ? [to.id] : []))]);
   if (found.label !== null && !request.linked.some((each) => isWithin(found.path, canonicalPath(each)))) return stop('not_linked');
 
   const { units: [unit], refused } = await resolveUnits([{ path: found.path, label: found.label }]);
@@ -196,7 +209,8 @@ async function planRoot(request: RestoreRequest, unitKey: string, { picture }: P
     root.branch = then?.branch !== git?.branch ? git?.branch ?? null : null;
   }
 
-  const { entries, conflicts } = await followFiles(unit, loaded.map((each) => each.step), now);
+  root.held = mixed;
+  const { entries, conflicts } = await compareFiles(unit, files, now);
   if (entries.length > MAX_RESTORE_FILES) return stop('too_many_files');
   const placed = await checkPlaces(unit, entries);
   root.conflicts = [...conflicts, ...placed.conflicts].sort((a, b) => (a.path < b.path ? -1 : 1));
@@ -204,9 +218,10 @@ async function planRoot(request: RestoreRequest, unitKey: string, { picture }: P
     ? new Set(zeroList((await readUserGit(unit.top, ['diff', '--cached', '--name-only', '--no-renames', '--no-ext-diff', '-z'])) ?? Buffer.alloc(0)))
     : new Set<string>();
   root.entries = placed.entries.map((entry) => ({ ...entry, staged: staged.has(entry.path) }));
-  const oneFile = sameFile(unit);
   const ours = new Set([...root.entries, ...root.conflicts].map((each) => oneFile(each.path)));
-  root.kept = (await rawChanges(unit.store, root.target!, now.id)).map((change) => change.path).filter((file) => !ours.has(oneFile(file)));
+  // One that Git ignores now isn't a change, only out of the picture.
+  root.kept = (await rawChanges(unit.store, root.target!, now.id)).filter((change) => change.after || !now.uncovered.has(change.path))
+    .map((change) => change.path).filter((file) => !ours.has(oneFile(file)));
   root.lost = await lostSince(unit.top, before, now);
   return { root, unknown };
 }
@@ -221,38 +236,65 @@ async function lostSince(top: string, before: OpenedSnapshot, now?: OpenedSnapsh
 }
 
 /** What two names of one file have in common. On a disk that ignores case, `A.ts` and `a.ts` are one file, whichever a picture calls it. */
-const sameFile = (unit: SnapshotUnit): ((file: string) => string) => (ignoresCase(unit.path) ? (file) => file.toLowerCase() : (file) => file);
+const sameFile = (folder: string): ((file: string) => string) => (ignoresCase(folder) ? (file) => file.toLowerCase() : (file) => file);
+
+interface Followed {
+  /** More than one only where a disk ignores case. The first is its name in the first change. */
+  names: string[];
+  /** What it held before the first of the chat's changes. */
+  to: FileState | null;
+  /** What the last one left in it. */
+  left: FileState | null;
+  reason: ConflictReason | null;
+}
 
 /**
- * Follow each file through the chat's own changes. `to` is what it held
- * before the first of them, `left` what the last one left in it.
+ * Follow each file through the chat's own changes. `mixed` is everything a
+ * file held from the point where it may have been somebody else's work too.
  */
-async function followFiles(unit: SnapshotUnit, steps: LoadedStep[], now: OpenedSnapshot): Promise<{ entries: Entry[]; conflicts: PlanConflict[] }> {
-  const names = Map.groupBy(new Set(steps.flatMap((step) => [...step.changes.keys()])), sameFile(unit));
-  const nowFiles = await filesIn(unit.store, now.id, [...names.values()].flat());
-  const { modes } = now.manifest;
-  const entries: Entry[] = [];
-  const conflicts: PlanConflict[] = [];
-  for (const group of names.values()) {
-    let to: FileState | null = null;
-    let left: FileState | null = null;
+function follow(steps: LoadedStep[], oneFile: (file: string) => string, modes: boolean): { files: Followed[]; mixed: Set<string> } {
+  const files: Followed[] = [];
+  const mixed = new Set<string>();
+  for (const group of Map.groupBy(new Set(steps.flatMap((step) => [...step.changes.keys()])), oneFile).values()) {
+    const file: Followed = { names: group, to: null, left: null, reason: null };
     let first: string | null = null;
-    let reason: ConflictReason | null = null;
     for (const step of steps) {
       const changes = group.flatMap((name) => { const change = step.changes.get(name); return change ? [{ name, ...change }] : []; });
       if (changes.length === 0) continue;
       const was = changes.find((change) => change.before);
-      reason ??= changes.find((change) => change.reason)?.reason ?? null;
-      if (first === null) to = was?.before ?? null;
-      else if (!sameState(was?.before ?? null, left, modes)) reason ??= 'changed_between';
-      left = changes.find((change) => change.after)?.after ?? null;
+      file.reason ??= changes.find((change) => change.reason)?.reason ?? null;
+      if (first === null) file.to = was?.before ?? null;
+      else if (!sameState(was?.before ?? null, file.left, modes)) file.reason ??= 'changed_between';
+      file.left = changes.find((change) => change.after)?.after ?? null;
       first ??= (was ?? changes[0]!).name;
+      if (!file.reason) continue;
+      group.forEach((name) => step.mixed.add(name));
+      for (const state of [was?.before, file.left]) if (state) mixed.add(state.id);
     }
+    file.names = [first!, ...group.filter((name) => name !== first)];
+    files.push(file);
+  }
+  return { files, mixed };
+}
+
+/** What each file the chat changed holds now, and so whether it goes back. */
+async function compareFiles(unit: SnapshotUnit, files: Followed[], now: OpenedSnapshot): Promise<{ entries: Entry[]; conflicts: PlanConflict[] }> {
+  const nowFiles = await filesIn(unit.store, now.id, files.flatMap(({ names }) => names));
+  const { modes } = now.manifest;
+  const entries: Entry[] = [];
+  const conflicts: PlanConflict[] = [];
+  for (const { names, to, left, reason: known } of files) {
+    let reason = known;
     // Its name on disk, or the one it had.
-    const file = group.find((name) => nowFiles.has(name)) ?? first!;
+    const file = names.find((name) => nowFiles.has(name)) ?? names[0]!;
     const current = nowFiles.get(file) ?? null;
-    if (group.some((name) => now.uncovered.has(name))) reason ??= 'changed_since';
-    else if (sameState(current, to, modes)) continue; // Already as it was.
+    const hidden = names.some((name) => now.uncovered.has(name))
+      && await fileOnDisk(onDisk(unit, file), SNAPSHOT_LIMITS.fileBytes).catch(() => 'other' as const);
+    if (hidden) {
+      // Ignored since, above all. It's still there to be read, and may never have changed.
+      if (hidden !== 'other' && sameState(hidden, to, modes)) continue;
+      reason ??= 'changed_since';
+    } else if (sameState(current, to, modes)) continue; // Already as it was.
     else if (!sameState(current, left, modes)) reason ??= 'changed_since';
     if (reason) conflicts.push({ path: file, reason, now: current, to });
     else entries.push({ path: file, from: current, to, staged: false });
@@ -359,16 +401,20 @@ async function positionProblem(unit: SnapshotUnit, steps: StepRoot[], now: GitPo
 }
 
 /**
- * A file that can't go back may have its earlier content in another one now:
- * the chat moved it, and somebody made a new one in its place. Removing or
- * replacing that other one would leave the content nowhere, so it stays.
+ * A restore never takes the last copy of something it can't put back. The
+ * chat may have moved a file that somebody made a new one in place of, or that
+ * a person had added to. Whatever has that content now stays.
  */
-function keepOnlyCopies(roots: readonly WorkingRoot[]): void {
+async function keepOnlyCopies(roots: readonly WorkingRoot[]): Promise<void> {
   for (;;) {
-    const held = new Set(roots.flatMap((root) => root.conflicts.flatMap(({ to }) => (to && to.id !== EMPTY ? [to.id] : []))));
+    const held = new Set(roots.flatMap((root) => [...root.held, ...root.conflicts.flatMap(({ to }) => (to ? [to.id] : []))]));
+    held.delete(EMPTY);
+    // Those stay, so what they have isn't at stake.
+    for (const root of roots) for (const { now } of root.conflicts) if (now) held.delete(now.id);
     let found = false;
     for (const root of roots) {
-      const staying = root.entries.filter(({ from, to }) => from && held.has(from.id) && from.id !== to?.id);
+      const moved = await movedFrom(root);
+      const staying = root.entries.filter(({ path: file, from, to }) => from && from.id !== to?.id && (held.has(from.id) || moved.has(file)));
       if (staying.length === 0) continue;
       found = true;
       root.entries = root.entries.filter((entry) => !staying.includes(entry));
@@ -376,6 +422,23 @@ function keepOnlyCopies(roots: readonly WorkingRoot[]): void {
     }
     if (!found) return;
   }
+}
+
+/** Where the chat's turns moved the files that can't go back, or weren't only its own. Edited on the way, their content alone wouldn't say. */
+async function movedFrom(root: WorkingRoot): Promise<Set<string>> {
+  const moved = new Set<string>();
+  const staying = new Set(root.conflicts.flatMap(({ path: file, to }) => (to ? [file] : [])));
+  if (root.entries.length === 0 || (staying.size === 0 && root.steps.every((step) => step.mixed.size === 0))) return moved;
+  for (const step of root.steps) {
+    step.mixed.forEach((file) => staying.add(file));
+    step.moves ??= step.pictures ? await movesIn(step.pictures.store, step.pictures.before, step.pictures.after) : [];
+    for (const { from, to } of step.moves) {
+      if (!staying.has(from)) continue;
+      staying.add(to);
+      moved.add(to);
+    }
+  }
+  return moved;
 }
 
 /** Everything the person's yes covers. A plan made again must match it exactly. */
@@ -410,7 +473,7 @@ export async function buildPlan(request: RestoreRequest, blockersOver: (paths: s
     planned.unknown.forEach((id) => unknown.add(id));
     roots.push(planned.root);
   }
-  keepOnlyCopies(roots);
+  await keepOnlyCopies(roots);
   const count = roots.reduce((n, root) => n + root.entries.length, 0);
   const paths = roots.filter((root) => root.entries.length > 0).map((root) => root.unit!.path);
   const blockers = blockersOver(paths);
