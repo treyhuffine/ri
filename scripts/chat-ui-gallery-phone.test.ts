@@ -61,6 +61,8 @@ it('every chat interface fits a 320px phone, however long its text', async () =>
       await page.goto('about:blank');
       await page.goto(`${fixture.url}/#example=${next.example}&state=${next.state}`);
       await page.locator('[data-gallery-example]').waitFor();
+      // Its picture comes a moment later, and has a width of its own.
+      if (next.example === 'html') await page.locator('iframe[title^="Thumbnail:"]').waitFor();
       await page.waitForTimeout(100);
       const drawn = await sticksOut(page, '#root');
       await grow(page);

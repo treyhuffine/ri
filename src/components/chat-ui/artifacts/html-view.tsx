@@ -118,7 +118,7 @@ function HtmlThumbnail({ content, path, theme }: { content: string; path: string
       tabIndex={-1}
       aria-hidden="true"
       loading="lazy"
-      className="pointer-events-none absolute left-0 top-0 h-[640px] w-[960px] origin-top-left scale-25 border-0 bg-background"
+      className="pointer-events-none absolute left-0 top-0 size-[400%] origin-top-left scale-25 border-0 bg-background"
     />
   );
 }
