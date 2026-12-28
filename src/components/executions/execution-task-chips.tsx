@@ -65,7 +65,7 @@ export function ExecutionTaskChips({
           <span>{active.length} tasks</span>
         </StatusShelfPill>
         <Sheet open={open} onOpenChange={setOpen}>
-          <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="space-y-2">
+          <SheetContent side="bottom" showCloseButton={false} padding="md" className="space-y-2">
             <SheetTitle className="sr-only">Linked tasks</SheetTitle>
             <div aria-hidden className="mx-auto mb-2 h-1 w-9 rounded-full bg-muted-foreground/30" />
             <div className="border-b border-border pb-2 text-[15px] font-semibold text-foreground">

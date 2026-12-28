@@ -20,6 +20,7 @@ export interface StartExecutionArgs {
   modelVariant?: string | null;
   effort?: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean;
   /**
    * Sent as the first message once the row exists. Kept inside this call so
    * the caller doesn't have to stay mounted to chain it — the launcher closes
@@ -76,6 +77,7 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
         modelVariant: args.modelVariant ?? null,
         effort: args.effort ?? null,
         serviceTier: args.serviceTier ?? null,
+        ultracode: args.ultracode,
         taskId: args.taskId ?? null,
         deviceId: args.deviceId ?? null,
       });

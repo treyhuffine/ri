@@ -3,10 +3,9 @@
  *
  * Everything lives in `.config/backups/`, which belongs to this computer:
  * backups never carry it (`CONFIG_MACHINE_LOCAL` in `src/lib/home/backup.ts`),
- * so the recovery key is never inside what it locks, and a Home moved to
- * another computer chooses its own place there.
+ * so a Home moved to another computer chooses its own place there.
  *
- *   settings.json  the places, how many each keeps, the recovery key
+ *   settings.json  the places, how many each keeps
  *   status.json    the last run, each place's last result and backups, checks
  *   running.json   the backup or check running now, by process id
  *
@@ -21,7 +20,7 @@ import { atomicWriteFile, withFileLock } from '@/lib/config/atomic-file';
 import { getAppRoot, getConfigDir } from '@/lib/config/paths';
 import { THIS_COMPUTER_ID } from './constants';
 import type { ListedBackup } from './list';
-import { newRecoveryKey, parseRecoveryKey, recoveryKeyId } from './pack';
+import { parseRecoveryKey } from './pack';
 
 export { THIS_COMPUTER_ID };
 export const DEFAULT_KEEP = 7;
@@ -57,8 +56,8 @@ export interface BackupSettings {
   placeChosen: boolean;
   /** How many of this Home's backups a place keeps, unless it says otherwise. */
   keep: number;
-  /** Locks the Home's secrets inside each backup (`pack.ts`). */
-  recoveryKey: string;
+  /** Opens this Home's backups from when Ri locked their sign-ins (`pack.ts`). Homes made since have none. */
+  recoveryKey?: string;
   /**
    * This Home's own folder inside every place, like `My Ri (3f9a1c)`, so
    * Homes sharing a place (an iCloud folder, a bucket) never touch each
@@ -201,19 +200,20 @@ export function keepFor(place: BackupPlace, settings: Pick<BackupSettings, 'keep
 type StoredSettings = Partial<BackupSettings> & { place?: unknown };
 
 function normalizeSettings(raw: StoredSettings | null): BackupSettings | null {
-  if (!raw || typeof raw.recoveryKey !== 'string' || !parseRecoveryKey(raw.recoveryKey)) return null;
+  if (!raw || typeof raw !== 'object') return null;
   const keep = normalizeKeep(raw.keep) ?? DEFAULT_KEEP;
   const places = Array.isArray(raw.places) ? raw.places.map(normalizePlace).filter((p): p is BackupPlace => !!p) : [];
   // A single `place` from before places were a list.
   if (!Array.isArray(raw.places) && typeof raw.place === 'string' && path.isAbsolute(raw.place)) {
     places.push({ id: newPlaceId(), kind: 'folder', path: raw.place, label: path.basename(raw.place), offComputer: true });
   }
+  const recoveryKey = typeof raw.recoveryKey === 'string' && parseRecoveryKey(raw.recoveryKey) ? raw.recoveryKey : undefined;
   const homeFolder = typeof raw.homeFolder === 'string' && isFolderName(raw.homeFolder) ? raw.homeFolder : undefined;
   return {
     places: places.length > 0 ? places : [thisComputerPlace()],
     placeChosen: raw.placeChosen === true,
     keep,
-    recoveryKey: raw.recoveryKey,
+    ...(recoveryKey ? { recoveryKey } : {}),
     ...(homeFolder ? { homeFolder } : {}),
   };
 }
@@ -227,20 +227,20 @@ export function newPlaceId(): string {
   return crypto.randomBytes(4).toString('hex');
 }
 
-/** The settings, made with a new recovery key the first time anything asks. */
+/** The settings, made the first time anything asks. */
 export function readBackupSettings(): BackupSettings {
   const existing = normalizeSettings(readJson<StoredSettings>(settingsPath()));
   if (existing) return existing;
   return withFileLock(settingsPath(), () => {
     const again = normalizeSettings(readJson<StoredSettings>(settingsPath()));
     if (again) return again;
-    const fresh: BackupSettings = { places: [thisComputerPlace()], placeChosen: false, keep: DEFAULT_KEEP, recoveryKey: newRecoveryKey() };
+    const fresh: BackupSettings = { places: [thisComputerPlace()], placeChosen: false, keep: DEFAULT_KEEP };
     atomicWriteFile(settingsPath(), JSON.stringify(fresh, null, 2) + '\n');
     return fresh;
   });
 }
 
-/** Change some settings. The recovery key never changes here: backups already locked with it would stop opening. */
+/** Change some settings. An older recovery key never changes here: backups locked with it would stop opening. */
 export function updateBackupSettings(change: Partial<Omit<BackupSettings, 'recoveryKey'>> | ((current: BackupSettings) => Partial<Omit<BackupSettings, 'recoveryKey'>>)): BackupSettings {
   readBackupSettings();
   return withFileLock(settingsPath(), () => {
@@ -250,14 +250,6 @@ export function updateBackupSettings(change: Partial<Omit<BackupSettings, 'recov
     atomicWriteFile(settingsPath(), JSON.stringify(next, null, 2) + '\n');
     return next;
   });
-}
-
-export function recoveryKeyBytes(settings: BackupSettings): Buffer {
-  return parseRecoveryKey(settings.recoveryKey)!;
-}
-
-export function currentKeyId(settings: BackupSettings): string {
-  return recoveryKeyId(recoveryKeyBytes(settings));
 }
 
 export function readBackupStatus(now: Date = new Date()): BackupStatus {

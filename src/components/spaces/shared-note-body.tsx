@@ -79,7 +79,7 @@ export function SharedNoteBody({ note }: { note: NoteRecord }) {
           </h3>
           <p className="mt-0.5 text-xs text-muted-foreground">How this note is organized in My Ri. {teamName} never sees it.</p>
         </div>
-        <div className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2 text-xs">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 text-xs">
           <span className="font-medium text-muted-foreground">Area</span>
           <AreaSelect value={note.areaId ?? null} onChange={(areaId) => updateNote.mutate({ id: note.id, areaId })} />
         </div>

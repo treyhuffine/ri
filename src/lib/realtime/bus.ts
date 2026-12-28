@@ -41,6 +41,8 @@ export type GlobalSessionStreamMessage =
 /** Payload variants carried by the in-process realtime bus. */
 export type SessionStreamMessage =
   | { kind: 'title_changed' }
+  /** Something the chat's own row says changed: its goal, or its level (docs/goals.md). */
+  | { kind: 'session_changed' }
   | { kind: 'chat_event'; event: ChatEventRecord }
   | { kind: 'runtime'; running: boolean }
   | { kind: 'background_tasks'; active: boolean; taskIds: string[] }
@@ -156,6 +158,11 @@ export function publishChatEvent(event: ChatEventRecord): void {
 export function publishRuntime(sessionId: string, running: boolean): void {
   publish(sessionChannel(sessionId), { kind: 'runtime', running });
   publishGlobal({ kind: 'session_updated', sessionId, reason: 'runtime' });
+}
+
+/** A chat's goal or level changed, so a screen showing it reads the chat again. */
+export function publishSessionChanged(sessionId: string): void {
+  publish(sessionChannel(sessionId), { kind: 'session_changed' });
 }
 
 /** A chat's work finished and closed its checklist (sessions/plan-close.ts). */

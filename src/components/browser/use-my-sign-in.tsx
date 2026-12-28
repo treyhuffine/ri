@@ -28,5 +28,6 @@ export function useMySignIn(eventId: string | null, size?: ButtonSize): React.Re
     },
   }));
   if (!eventId || !data?.site) return null;
-  return <Button variant="primary" size={size} className="min-w-0" disabled={lend.isPending || lend.isSuccess} onClick={() => lend.mutate({ eventId, site: data.site! })}><span className="truncate">Use my {data.site} sign-in</span></Button>;
+  // A long site wraps rather than being cut: the end of its name is what says whose it is.
+  return <Button variant="primary" size={size} wrap disabled={lend.isPending || lend.isSuccess} onClick={() => lend.mutate({ eventId, site: data.site! })}><span className="min-w-0">Use my {data.site} sign-in</span></Button>;
 }

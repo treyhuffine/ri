@@ -38,7 +38,7 @@ first paint. Desktop local pages use the same theme tokens and font fallback.
 
 | Component | Drawing and role |
 | --- | --- |
-| `Button` | primary, secondary, ghost, destructive or link. Named tone, size, pressed, floating, clipping and reveal states |
+| `Button` | primary, secondary, ghost, destructive or link. Named tone, size, pressed, floating, clipping, wrapping and reveal states |
 | `IconButton` | Button drawing with a required accessible label and optional tooltip/shortcut |
 | `ChipButton` | Compact filter, toggle or disclosure, with selected state and semantic tone |
 | `ButtonGroup` | plain, toolbar or joined, horizontal or vertical |
@@ -81,8 +81,9 @@ ring either: the card or menu that holds it shows focus.
 The installed Button is the family's single native/Slot implementation.
 `ActionPrimitive` shares refs, native events and disabled behavior without
 forcing Button drawing onto rich content. Disabled Slot links cannot activate.
-`clip` contains a preview, `focus="inside"` keeps focus visible inside it, and
-`reveal` owns hover/focus/open/no-hover visibility. Named nav, tag and fold
+`clip` contains a preview, `wrap` grows a long label to a second line where
+cutting it would hide what matters, `focus="inside"` keeps focus visible inside
+it, and `reveal` owns hover/focus/open/no-hover visibility. Named nav, tag and fold
 reveal groups preserve their actual interaction boundaries.
 
 ### Space and give-way order
@@ -162,7 +163,7 @@ Add/Close actions stay outside the tablist.
 | `ChoiceRow` | 8px descriptive option, title/description associations, leading/trailing content, rich children, selection, density and touch minimum |
 | `ChoiceGroup`, `ChoiceIndicator` | Installed radio/form keyboard and a decorative selection mark |
 | `Callout` | 14px semantic content frame with info/warning/error/success tone |
-| `StatusBadge` | Capsule fact with neutral or semantic tone and optional code type. `size="count"` for counts, `asChild` to draw a list item |
+| `StatusBadge` | Capsule fact with neutral or semantic tone and optional code type. One line, except in a chat or a body, where it wraps (`docs/sideways-scrolling.md`). `size="count"` for counts, `asChild` to draw a list item |
 | `Meta`, `MetaItem` | Wrapping facts, dot separators and semantic ink |
 
 Content type is 13px. Description and metadata are 12px, badges 11px. Choice
@@ -240,6 +241,11 @@ a `className` with `rounded-full` and side padding (`px-`, `pl-`, `pr-`, `ps-`,
 `ToastSurface`, so they share one size, one set of tones and one corner
 shape. Dots and padded circles (`p-1`) stay as they are. A count on an icon's
 corner keeps its own round drawing with an inline disable that says so.
+
+`ui-system/screen-edges` rejects a `className` that is `fixed` with a `bottom-`
+or `inset-y-` and has `env(safe-area-inset-bottom)` in neither that nor its
+bottom padding, since an iPhone's home indicator would cover it. Sheets, dialogs
+and toasts make room for it themselves (`docs/safe-areas.md`).
 
 | Category | Retained native role |
 | --- | --- |

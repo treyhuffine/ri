@@ -896,7 +896,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         attributes: () => ({
           class: cn(
             'outline-none text-[13px] text-foreground leading-snug',
-            'min-h-[20px] max-h-[200px] overflow-y-auto',
+            'min-h-[20px] max-h-[200px] scrolls-down',
             'px-3 pt-2.5 pb-2 break-words',
           ),
           role: 'textbox',

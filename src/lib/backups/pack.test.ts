@@ -7,13 +7,12 @@ import {
   codecFor,
   compressFile,
   decompressFile,
-  lockSecrets,
-  newRecoveryKey,
   parseRecoveryKey,
   recoveryKeyId,
   unlockSecrets,
   WrongRecoveryKeyError,
 } from './pack';
+import { lockSecrets, newRecoveryKey } from '@/test/fixtures/locked-backup';
 
 let tmp: string;
 beforeEach(() => {
@@ -21,7 +20,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
-describe('recovery key', () => {
+describe("an older backup's recovery key", () => {
   it('is 13 groups of 4 base32 characters, and reads back however it was typed', () => {
     const key = newRecoveryKey();
     expect(key).toMatch(/^([A-Z2-7]{4}-){12}[A-Z2-7]{4}$/);
@@ -48,20 +47,19 @@ describe('recovery key', () => {
   });
 });
 
-describe('secrets', () => {
+describe("an older backup's secrets", () => {
   const files = [
     { path: '.config/config.json', data: Buffer.from('{"localToken":"ri_live_secret"}') },
     { path: '.config/integrations/key', data: crypto.randomBytes(64) },
   ];
 
-  it('locks so the secret text is gone, and unlocks with the same key', () => {
+  it('open with the key that locked them', () => {
     const key = parseRecoveryKey(newRecoveryKey())!;
     const locked = lockSecrets(files, key);
-    expect(locked.includes(Buffer.from('ri_live_secret'))).toBe(false);
     expect(unlockSecrets(locked, key)).toEqual(files);
   });
 
-  it('refuses another key, and anything changed', () => {
+  it('refuse another key, and anything changed', () => {
     const key = parseRecoveryKey(newRecoveryKey())!;
     const locked = lockSecrets(files, key);
     expect(() => unlockSecrets(locked, parseRecoveryKey(newRecoveryKey())!)).toThrow(WrongRecoveryKeyError);

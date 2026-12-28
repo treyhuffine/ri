@@ -7,7 +7,7 @@ import { ProviderIcon } from '@/components/settings/harness-connection-ui';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import { useUserState } from '@/hooks/use-user-state';
 import { effortOptionsForModel, findProvider, type ProviderId } from '@/lib/harness/options';
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import { useApplyHarness } from './onboarding-harness';
 import { Card } from './onboarding-ui';
 
@@ -24,7 +24,7 @@ export function DefaultModelLine({ found }: { found: boolean }) {
   const { data: userState } = useUserState();
   const harness = (userState?.defaultHarness ?? null) as ProviderId | null;
   const model = userState?.defaultModel ?? null;
-  const effort = (userState?.defaultEffort ?? null) as EffortLevel | null;
+  const effort = (userState?.defaultEffort ?? null) as DefaultEffortLevel | null;
   const { models } = useHarnessModels(harness);
   const apply = useApplyHarness();
   const [open, setOpen] = useState(false);
@@ -58,7 +58,7 @@ export function DefaultModelLine({ found }: { found: boolean }) {
       {open && (
         <Card>
           <DefaultSelectionEditor
-            current={{ harness, model, variant: userState?.defaultVariant ?? null, effort, serviceTier: userState?.defaultServiceTier ?? null }}
+            current={{ harness, model, variant: userState?.defaultVariant ?? null, effort, serviceTier: userState?.defaultServiceTier ?? null, ultracode: userState?.defaultUltracode ?? false }}
             onSave={apply}
             onClose={() => setOpen(false)}
             note="New chats and executions start on it. You can change it later in Settings."

@@ -44,6 +44,7 @@ export interface ChatOverride {
   variant?: string;
   effort?: EffortLevel;
   serviceTier?: string;
+  ultracode?: boolean;
 }
 
 export function parseChatOverride(src: unknown): ChatOverride {
@@ -51,7 +52,7 @@ export function parseChatOverride(src: unknown): ChatOverride {
     providerId?: unknown;
     model?: unknown;
     variant?: unknown;
-    effort?: unknown; serviceTier?: unknown;
+    effort?: unknown; serviceTier?: unknown; ultracode?: unknown;
   };
   const out: ChatOverride = {};
   if (isKnownHarnessId(body.providerId)) out.providerId = body.providerId;
@@ -61,6 +62,7 @@ export function parseChatOverride(src: unknown): ChatOverride {
     out.effort = body.effort as EffortLevel;
   }
   if (typeof body.serviceTier === 'string') out.serviceTier = body.serviceTier;
+  if (typeof body.ultracode === 'boolean') out.ultracode = body.ultracode;
   return out;
 }
 
@@ -99,6 +101,7 @@ async function createMainChat(
     modelVariant: selection.variant,
     effort: selection.effort,
     serviceTier: selection.serviceTier,
+    ultracode: selection.ultracode,
     // Label stays null while the chat is live. Main chats get a
     // retrospective summary when they are retired (`retireMainChat`), and
     // the messages route never derives a first-message title for

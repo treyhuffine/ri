@@ -167,6 +167,10 @@ function parseEvent(chatSessionId: string, event: StreamEvent): CreateChatEventI
     case 'turn_start':
     case 'turn_end':
       return null;
+    // The runner reports the goal by itself (docs/goals.md), and Codex repeats
+    // this as its counters move.
+    case 'goal_status':
+      return null;
     // Agentex 0.0.43 telemetry. Account rate limits go to the runner's
     // per-harness store (`harness/rate-limits.ts`), and context occupancy is
     // not shown yet. Neither belongs in the transcript, where each would be an
@@ -328,7 +332,10 @@ function parseEvent(chatSessionId: string, event: StreamEvent): CreateChatEventI
  * They reach us exclusively through the transcript reconciler and
  * carry no transcript-worthy content (titles are UI metadata, the
  * last-prompt mirror is already covered by the `user` event, etc.).
- * Drop them outright.
+ * Drop them outright. Claude adds kinds with its releases
+ * (`data-flow-records`, `api-request-blob`, …), so the rest are told by
+ * shape: no subtype, no text, and no id to recognize them by when the file
+ * is read again (`isClaudeBookkeeping`).
  *
  * Anything we don't recognize keeps the `unknown` source but gains a
  * descriptive content string so the transcript no longer shows a bare
@@ -341,6 +348,10 @@ const CLAUDE_DISK_ONLY_NOISE: ReadonlySet<string> = new Set([
   'progress',
 ]);
 
+/** A record Claude keeps in its transcript file for itself. It stays in that file. */
+function isClaudeBookkeeping(event: StreamEvent, claudeSubtype: string | null, rawContent: string | null): boolean {
+  return event.providerType === 'claude' && !event.eventId && claudeSubtype === null && rawContent === null;
+}
 
 function mapUnknownEvent(
   chatSessionId: string,
@@ -370,6 +381,7 @@ function mapUnknownEvent(
   if (subtype !== null && CLAUDE_DISK_ONLY_NOISE.has(subtype)) {
     return null;
   }
+  if (isClaudeBookkeeping(event, claudeSubtype, rawContent)) return null;
 
   // Codex reports a failing turn through its JSON-RPC `error` notification.
   // While it retries (`willRetry`, "Reconnecting... n/5") that is noise, so

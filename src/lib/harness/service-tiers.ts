@@ -1,5 +1,6 @@
 import type { ModelOption } from './options';
 import type { ServiceTier } from '@/db/types';
+import { HARNESS_REGISTRY, isKnownHarnessId } from './registry';
 
 export interface ServiceTierOption {
   id: ServiceTier;
@@ -25,17 +26,40 @@ export function serviceTierOptions(model: ModelOption | null | undefined): Servi
   }));
 }
 
-/** Model changes may keep a valid explicit speed, but never enable a paid tier. */
-export function serviceTierForModel(model: ModelOption | null | undefined, preferred?: string | null): ServiceTier | null {
+/** The harnesses with speeds to choose from. */
+export function harnessHasSpeeds(harness: string | null | undefined): boolean {
+  return isKnownHarnessId(harness) && HARNESS_REGISTRY[harness].maximumCapabilities.serviceTiers;
+}
+
+/**
+ * Model changes may keep a valid explicit speed, but never enable a paid tier.
+ * A model with no speeds listed is one nothing is known about (an exact id, or
+ * a read that failed), so it keeps what was asked for, like Ultracode.
+ */
+export function serviceTierForModel(
+  harness: string | null | undefined,
+  model: ModelOption | null | undefined,
+  preferred?: string | null,
+): ServiceTier | null {
+  if (!harnessHasSpeeds(harness)) return null;
+  if (!model?.serviceTiers) return preferred ?? null;
   const options = serviceTierOptions(model);
   const canonical = preferred === 'fast' && options.some(option => option.id === 'priority') ? 'priority' : preferred;
   if (canonical && options.some(option => option.id === canonical && !option.disabled)) return canonical;
   return options.some(option => option.id === 'default' && !option.disabled) ? 'default' : null;
 }
 
-/** Reject explicit unsupported selections at every server and runner boundary. */
-export function assertServiceTier(model: ModelOption | null | undefined, requested?: string | null): void {
-  if (requested == null) return;
+/**
+ * Refuse a faster speed the model is known not to have, when one is picked.
+ * Normal is what every model runs at, so it's never refused.
+ */
+export function assertServiceTier(
+  harness: string | null | undefined,
+  model: ModelOption | null | undefined,
+  requested?: string | null,
+): void {
+  if (requested == null || requested === 'default') return;
+  if (harnessHasSpeeds(harness) && !model?.serviceTiers) return;
   const id = requested === 'fast' && model?.serviceTiers?.some(tier => tier.id === 'priority') ? 'priority' : requested;
   const tier = model?.serviceTiers?.find(option => option.id === id);
   if (!tier || tier.availability === 'unavailable') {

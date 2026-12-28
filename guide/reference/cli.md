@@ -434,18 +434,6 @@ ri backup check [options] [name]
 | `--place <place>` | which folder place, by number, name or folder (the first folder when not given) |
 | `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
 
-### ri backup recovery-key
-
-Show the key that opens your backups' Connectors and sign-ins when you restore.
-
-```sh
-ri backup recovery-key [options]
-```
-
-| Option | What it does |
-| --- | --- |
-| `--root <dir>` | the Home, when this computer runs several (a team's folder, from `ri status`) |
-
 ## ri export
 
 Force a full sync of the live markdown mirror.
@@ -562,7 +550,8 @@ ri trigger create [options]
 | `--session <chat-id>` | Chat each fire sends to (target=session). Run from inside a chat, omit it to target that chat. |
 | `--provider <id>` | Who runs it: codex \| claude \| cursor \| opencode \| antigravity. Defaults to your default provider. |
 | `--model <model>` | Per-run model override. Must belong to the provider. |
-| `--effort <level>` | low \| medium \| high \| xhigh \| max \| ultra |
+| `--effort <level>` | low \| medium \| high \| xhigh \| max \| ultra (which levels a model has varies) |
+| `--ultracode` | Claude Code's Ultracode, on top of the effort: it plans and runs workflows of subagents by itself. |
 | `--timeout <seconds>` | Run timeout (seconds). |
 | `--active-hours <start-end>` | Active-hours window, e.g. 09:00-17:00. Only fires inside the window. |
 | `--concurrency <policy>` | skip_if_running \| coalesce_if_active \| allow_concurrent. Defaults to skip_if_running for target=session, coalesce_if_active otherwise. |
@@ -618,7 +607,7 @@ ri trigger resume [options] <idOrName>
 
 ### ri trigger edit
 
-Patch a trigger (prompt, cadence, provider, model, effort).
+Patch a trigger (prompt, cadence, provider, model, effort, Ultracode).
 
 ```sh
 ri trigger edit [options] <idOrName>
@@ -631,9 +620,10 @@ ri trigger edit [options] <idOrName>
 | `--every <seconds>` | New interval in seconds |
 | `--timezone <tz>` | New timezone |
 | `--enabled <bool>` | true \| false |
-| `--provider <id>` | Switch who runs it. Resets model and effort to the provider defaults unless --model / --effort are also passed. |
+| `--provider <id>` | Switch who runs it. Resets model, effort and Ultracode to the provider defaults unless they are also passed. |
 | `--model <model>` | New model. Pass "default" to clear back to the provider default. |
 | `--effort <level>` | low \| medium \| high \| xhigh \| max \| ultra, or "default" to clear. |
+| `--ultracode <bool>` | true \| false. Claude Code's Ultracode, on top of the effort. |
 
 ### ri trigger delete
 
@@ -864,7 +854,7 @@ ri home import [options] <dir>
 
 | Option | What it does |
 | --- | --- |
-| `--recovery-key <key>` | a backup's recovery key, which restores its Connectors and sign-ins too |
+| `--recovery-key <key>` | only for an older backup whose sign-ins are locked: the key that opens them |
 | `--root <dir>` | the empty folder to import into, when it isn't this computer's default Home |
 
 ### ri home retire
@@ -1277,7 +1267,7 @@ ri update apply [options]
 
 ### ri update when-idle
 
-Remember approval and wait for work to finish.
+Update at the next quiet moment, once running work has finished.
 
 ```sh
 ri update when-idle [options]

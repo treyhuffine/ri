@@ -13,6 +13,7 @@ import { processState } from '@/lib/process-state';
 import { vecDefinition } from '@/lib/embeddings/space';
 import { DEFAULT_LOCAL_DIMENSIONS } from '@/lib/embeddings/local/model';
 import { moveChatPadsToWorkstreams } from '@/lib/scratchpad/workstream-pads';
+import { moveUltraToSwitch } from './ultracode-switch';
 
 export type DB = BetterSQLite3Database<typeof schema>;
 
@@ -292,6 +293,7 @@ export function initDatabase(sqlite: Database.Database, migrationsFolder: string
     ensureChatSearchBackfill(sqlite);
     ensureEntityLinksBackfill(sqlite);
     moveChatPadsToWorkstreams(sqlite);
+    moveUltraToSwitch(sqlite);
   }).immediate();
 }
 

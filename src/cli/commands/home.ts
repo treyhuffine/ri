@@ -135,7 +135,7 @@ export function registerHomeCommand(program: Command) {
   home
     .command('import <dir>')
     .description('Import an exported home or a backup into this folder, to become its home here once claimed')
-    .option('--recovery-key <key>', "a backup's recovery key, which restores its Connectors and sign-ins too")
+    .option('--recovery-key <key>', "only for an older backup whose sign-ins are locked: the key that opens them")
     .option('--root <dir>', "the empty folder to import into, when it isn't this computer's default Home")
     .action(async (dir: string, opts: { recoveryKey?: string }) => {
       const { importHome, MoveError } = await import('@/lib/home/move');
@@ -143,8 +143,8 @@ export function registerHomeCommand(program: Command) {
         const { manifest, secretsLeftOut } = await importHome(dir, { recoveryKey: opts.recoveryKey });
         console.log(pc.green(`Imported ${count(manifest.files.length, 'file')} into ${getAppRoot()}, verified.`));
         if (secretsLeftOut) {
-          console.log(pc.yellow('  Without the recovery key, Connectors, paired devices and teams were left out. Reconnect them in Settings,'));
-          console.log(pc.yellow('  or start over in an empty folder with --recovery-key to bring them back.'));
+          console.log(pc.yellow("  This older backup's Connectors, paired devices and teams are locked, so they were left out. Reconnect them in Settings,"));
+          console.log(pc.yellow('  or start over in an empty folder with --recovery-key and its key to bring them back.'));
         }
         console.log(
           [

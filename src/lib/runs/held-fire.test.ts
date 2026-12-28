@@ -99,8 +99,8 @@ it('is delivered as the same run once the move settles, and finished by its turn
 
 it('stays held, and its run waiting, when a delivery fails before anything took it', async () => {
   const run = await fire();
-  const models = await import('@/lib/harness/model-discovery');
-  vi.spyOn(models, 'getHarnessModelCatalog').mockRejectedValueOnce(new Error('discovery is down'));
+  const devices = await import('@/lib/executor/devices');
+  vi.spyOn(devices, 'harnessCapabilitiesOn').mockRejectedValueOnce(new Error('the capability check is down'));
   const { deliverHeld } = await import('@/lib/transfer/continue');
   await deliverHeld(q.updateTransfer(transfer.id, { state: 'cancelled' })!);
   expect(q.getRun(run.id)).toMatchObject({ status: 'queued', statusReason: 'held_by_move' });

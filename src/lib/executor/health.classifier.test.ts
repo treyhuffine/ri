@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { _internals, cutOffByRestart, SEND_REFUSED_SUBTYPE } from './health';
+import { _internals, cutOffAt, cutOffUnseen, SEND_REFUSED_SUBTYPE, type CutOffFacts } from './health';
 import type { ChatEventRecord } from '@/db/types';
 import { parseStreamEvent } from '@/lib/runner/parse';
 
@@ -139,7 +139,11 @@ describe('inspectActivity', () => {
 });
 
 
-describe('cutOffByRestart', () => {
+describe('a chat the restart cut off', () => {
+  const cutOffByRestart = (recentDesc: ChatEventRecord[], session: CutOffFacts, at: number) => {
+    const last = cutOffAt(recentDesc, at);
+    return !!last && cutOffUnseen(last, session);
+  };
   const now = Date.parse('2026-10-29T18:00:00Z');
   const at = (minutesAgo: number) => new Date(now - minutesAgo * 60_000).toISOString();
   const read = { lastViewedAt: at(30), unreadMarkerAt: null, lastOutcomeEventAt: at(31) };

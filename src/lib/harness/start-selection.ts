@@ -1,8 +1,9 @@
 import type { EffortLevel } from '@/db/types';
 import { ensureHarnessSettings, getUserState } from '@/lib/db/queries';
-import { resolveHarnessSelection } from '@/lib/harness/model-discovery';
+import { HarnessSelectionError, resolveHarnessSelection } from '@/lib/harness/model-discovery';
 import type { ExplicitHarnessSelection, ProviderId } from '@/lib/harness/options';
 import { DEFAULT_HARNESS } from '@/lib/harness/registry';
+import { splitLegacyUltracode, ultracodeRefusal } from '@/lib/harness/ultracode';
 
 /** What a start names. Anything left out comes from a default. */
 export interface StartOverride {
@@ -11,10 +12,11 @@ export interface StartOverride {
   variant?: string | null;
   effort?: EffortLevel | null;
   serviceTier?: string | null;
+  ultracode?: boolean | null;
 }
 
 /**
- * The harness, model, variant and effort a new chat or execution starts on
+ * The harness, model, variant, effort and Ultracode a new chat or execution starts on
  * (docs/default-selection.md). What the start names wins, and the rest comes
  * from one of two defaults:
  *
@@ -36,17 +38,22 @@ export async function resolveStartSelection(
   const harness = ensureHarnessSettings(providerId);
   const global = !override.providerId && home?.defaultHarness === providerId && home.defaultModel ? home : null;
   const fallback = global
-    ? { model: global.defaultModel, variant: global.defaultVariant ?? null, effort: global.defaultEffort ?? null, serviceTier: global.defaultServiceTier ?? null }
-    : { model: harness.defaultModel, variant: harness.defaultVariant, effort: harness.defaultEffort, serviceTier: harness.defaultServiceTier };
+    ? { model: global.defaultModel, variant: global.defaultVariant ?? null, effort: global.defaultEffort ?? null, serviceTier: global.defaultServiceTier ?? null, ultracode: global.defaultUltracode }
+    : { model: harness.defaultModel, variant: harness.defaultVariant, effort: harness.defaultEffort, serviceTier: harness.defaultServiceTier, ultracode: harness.defaultUltracode };
   const model = override.model ?? fallback.model;
-  return resolveHarnessSelection(providerId, {
+  const named = splitLegacyUltracode(providerId, override);
+  const selection = await resolveHarnessSelection(providerId, {
     model,
     // A variant belongs to its model, so a default's variant only rides along with that model.
     variant: override.variant ?? (model === fallback.model ? fallback.variant : null),
-    effort: override.effort ?? fallback.effort,
+    effort: named.effort ?? fallback.effort,
+    ultracode: named.ultracode ?? fallback.ultracode,
     serviceTier: override.serviceTier ?? (model === fallback.model ? fallback.serviceTier : null),
   }, {
     cwd: options.cwd,
     repairInvalidModel: options.repairInvalidModel ?? override.model == null,
   });
+  // A default's Ultracode is dropped on a model that can't use it. One the start asked for isn't.
+  if (named.ultracode && !selection.ultracode) throw new HarnessSelectionError(ultracodeRefusal(providerId, selection.model));
+  return selection;
 }

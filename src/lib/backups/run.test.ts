@@ -8,8 +8,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Database from 'better-sqlite3';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as cloneSupport from '@/lib/service/clone';
 import { readBackupManifest, restoreHomeBackup } from '@/lib/home/backup';
+import { lockBackup, newRecoveryKey } from '@/test/fixtures/locked-backup';
 import { BACKUP_SUMMARY, checkBackup, homeFolderName, listBackups, pruneBackups, refreshListings, runBackup, runCheck } from './run';
 import { backupOverview } from './schedule';
 import {
@@ -17,6 +19,7 @@ import {
   defaultPlace,
   readBackupSettings,
   readBackupStatus,
+  recordBackupRun,
   releaseRunning,
   updateBackupSettings,
   type BackupPlace,
@@ -81,8 +84,48 @@ afterEach(() => {
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
+describe('room to make a backup', () => {
+  const GiB = 1024 ** 3;
+  const statfs = fs.statfsSync;
+  const free = (bytes: number) => {
+    vi.spyOn(fs, 'statfsSync').mockImplementation(((dir: string) => ({ ...statfs(dir), bsize: 1, bavail: bytes })) as typeof fs.statfsSync);
+  };
+  /** The database's size as a full Home's, without writing one. */
+  const bigDatabase = (bytes: number) => {
+    const stat = fs.statSync;
+    vi.spyOn(fs, 'statSync').mockImplementation(((file: string, options?: fs.StatSyncOptions) => {
+      const found = stat(file, options);
+      if (found && String(file) === path.join(root, 'data.db')) found.size = bytes;
+      return found;
+    }) as typeof fs.statSync);
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('is about the size of the last backup where the disk clones, however big the Home is', async () => {
+    seedHome().close();
+    vi.spyOn(cloneSupport, 'clonesInto').mockReturnValue(true);
+    bigDatabase(38 * GiB);
+    updateBackupSettings({ places: [folder(place)], placeChosen: true });
+    recordBackupRun({ startedAt: '2026-12-09T03:30:00Z', finishedAt: '2026-12-09T03:34:00Z', ok: true, by: 'schedule', bytes: 6 * GiB });
+
+    free(8 * GiB);
+    expect((await runBackup({ by: 'person' }))?.error).toContain('it needs about 8.5 GB');
+    free(9 * GiB);
+    expect((await runBackup({ by: 'person' }))?.error).toBeUndefined();
+  });
+
+  it('is the whole Home again where it can\'t', async () => {
+    seedHome().close();
+    vi.spyOn(cloneSupport, 'clonesInto').mockReturnValue(false);
+    bigDatabase(38 * GiB);
+    updateBackupSettings({ places: [folder(place)], placeChosen: true });
+    free(40 * GiB);
+    expect((await runBackup({ by: 'person' }))?.error).toContain('it needs about 58.0 GB');
+  });
+});
+
 describe('runBackup', () => {
-  it('packs the Home: database compressed, secrets locked, nothing in the clear', async () => {
+  it('packs the Home: the database compressed, and everything else as it is, sign-ins included', async () => {
     const db = seedHome();
     updateBackupSettings({ places: [folder(place)], placeChosen: true });
     const record = await runBackup({ by: 'person' });
@@ -94,16 +137,20 @@ describe('runBackup', () => {
     expect(await homeFolderName()).toBe(HOME_FOLDER);
 
     const files = fs.readdirSync(backup.dir).sort();
-    expect(files).toEqual(expect.arrayContaining(['data.db.zst', 'secrets.enc', 'manifest.json', BACKUP_SUMMARY, 'attachments', 'MEMORY.md']));
+    expect(files).toEqual(expect.arrayContaining(['data.db.zst', '.config', 'manifest.json', BACKUP_SUMMARY, 'attachments', 'MEMORY.md']));
     expect(files).not.toContain('data.db');
-    expect(files).not.toContain('.config');
-    for (const f of fs.readdirSync(backup.dir, { recursive: true }).map(String)) {
-      const p = path.join(backup.dir, f);
-      if (fs.statSync(p).isFile()) expect(fs.readFileSync(p).includes(Buffer.from('ri_live_secret'))).toBe(false);
+    // The sign-ins are readable by this account only, like the rest.
+    const config = path.join(backup.dir, '.config', 'config.json');
+    expect(fs.readFileSync(config, 'utf8')).toContain('ri_live_secret');
+    if (process.platform !== 'win32') {
+      expect(fs.statSync(config).mode & 0o077).toBe(0);
+      expect(fs.statSync(backup.dir).mode & 0o077).toBe(0);
     }
     const manifest = readBackupManifest(backup.dir);
     expect(manifest.format).toBe(2);
-    expect(manifest.packed?.secrets?.keyId).toBe(backup.keyId);
+    expect(manifest.packed?.secrets).toBeUndefined();
+    // No key is made for a Home that never needed one.
+    expect(readBackupSettings().recoveryKey).toBeUndefined();
     // The backup settings themselves never travel.
     expect(manifest.skipped.find((s) => s.entry === '.config/backups')?.reason).toMatch(/this machine/);
     expect(readBackupStatus()).toMatchObject({ lastSuccess: { ok: true }, failingSince: null });
@@ -127,8 +174,8 @@ describe('runBackup', () => {
     }
     // A cloud copy restores like any other.
     const fromCloud = path.join(tmp, 'restored-from-b2');
-    await expect(restoreHomeBackup({ backupDir: path.join(bucket('b2', 'my-ri-backups'), name), root: fromCloud, recoveryKey: readBackupSettings().recoveryKey }))
-      .resolves.toMatchObject({ secretsLeftOut: false });
+    await expect(restoreHomeBackup({ backupDir: path.join(bucket('b2', 'my-ri-backups'), name), root: fromCloud })).resolves.toMatchObject({ secretsLeftOut: false });
+    expect(fs.readFileSync(path.join(fromCloud, '.config/config.json'), 'utf8')).toContain('ri_live_secret');
 
     const overview = backupOverview();
     expect(overview.places.map((p) => [p.label, p.lastSuccess?.name, p.backups.map((b) => b.name)])).toEqual([
@@ -164,36 +211,70 @@ describe('runBackup', () => {
     expect(readBackupStatus()).toMatchObject({ failingSince: null });
   });
 
-  it('checks clean, and restores everything with the key or all but the secrets without it', async () => {
+  it('checks clean, and restores everything with nothing to type', async () => {
     seedHome().close();
     updateBackupSettings({ places: [folder(place)], placeChosen: true });
     const record = await runBackup({ by: 'person' });
     const dir = backupIn(place, record!.name!);
     expect(await checkBackup(dir)).toMatchObject({ ok: true, problems: [], notes: [] });
 
-    const withKey = path.join(tmp, 'restored');
-    await expect(restoreHomeBackup({ backupDir: dir, root: withKey, recoveryKey: readBackupSettings().recoveryKey }))
-      .resolves.toMatchObject({ secretsLeftOut: false });
-    expect(fs.readFileSync(path.join(withKey, '.config/config.json'), 'utf8')).toContain('ri_live_secret');
-    const restored = new Database(path.join(withKey, 'data.db'), { readonly: true });
+    const target = path.join(tmp, 'restored');
+    await expect(restoreHomeBackup({ backupDir: dir, root: target })).resolves.toMatchObject({ secretsLeftOut: false });
+    expect(fs.readFileSync(path.join(target, '.config/config.json'), 'utf8')).toContain('ri_live_secret');
+    const restored = new Database(path.join(target, 'data.db'), { readonly: true });
     expect((restored.prepare('SELECT count(*) AS n FROM tasks').get() as { n: number }).n).toBe(50);
     restored.close();
-
-    const withoutKey = path.join(tmp, 'restored-no-key');
-    await expect(restoreHomeBackup({ backupDir: dir, root: withoutKey })).resolves.toMatchObject({ secretsLeftOut: true });
-    expect(fs.existsSync(path.join(withoutKey, '.config'))).toBe(false);
-    expect(fs.existsSync(path.join(withoutKey, 'data.db'))).toBe(true);
   });
 
-  it('refuses another key before writing anything', async () => {
-    seedHome().close();
-    updateBackupSettings({ places: [folder(place)], placeChosen: true });
-    const record = await runBackup({ by: 'person' });
-    const target = path.join(tmp, 'restored');
-    const other = 'ABCD-EFGH-IJKL-MNOP-QRST-UVWX-YZ23-4567-ABCD-EFGH-IJKL-MNOP-QRST';
-    await expect(restoreHomeBackup({ backupDir: backupIn(place, record!.name!), root: target, recoveryKey: other })).rejects.toThrow(/belongs to different backups/);
-    await expect(restoreHomeBackup({ backupDir: backupIn(place, record!.name!), root: target, recoveryKey: 'nope' })).rejects.toThrow(/isn't a recovery key/);
-    expect(fs.existsSync(target)).toBe(false);
+  describe('a backup from when Ri locked the sign-ins inside', () => {
+    /** One of those, with this Home still holding its key. */
+    async function older(): Promise<{ dir: string; key: string }> {
+      seedHome().close();
+      updateBackupSettings({ places: [folder(place)], placeChosen: true });
+      const record = await runBackup({ by: 'person' });
+      const dir = backupIn(place, record!.name!);
+      const key = newRecoveryKey();
+      lockBackup(dir, key);
+      const file = path.join(root, '.config/backups/settings.json');
+      fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), recoveryKey: key }));
+      return { dir, key };
+    }
+
+    it('restores whole with its key, or all but the sign-ins without it', async () => {
+      const { dir, key } = await older();
+      const withKey = path.join(tmp, 'restored');
+      await expect(restoreHomeBackup({ backupDir: dir, root: withKey, recoveryKey: key })).resolves.toMatchObject({ secretsLeftOut: false });
+      expect(fs.readFileSync(path.join(withKey, '.config/config.json'), 'utf8')).toContain('ri_live_secret');
+
+      const withoutKey = path.join(tmp, 'restored-no-key');
+      await expect(restoreHomeBackup({ backupDir: dir, root: withoutKey })).resolves.toMatchObject({ secretsLeftOut: true });
+      expect(fs.existsSync(path.join(withoutKey, '.config'))).toBe(false);
+      expect(fs.existsSync(path.join(withoutKey, 'data.db'))).toBe(true);
+    });
+
+    it('checks with the key this Home still has, and says so when it has none', async () => {
+      const { dir, key } = await older();
+      expect(await checkBackup(dir)).toMatchObject({ ok: true, problems: [], notes: [] });
+      // Changing where backups go keeps the key, or these would stop opening.
+      expect(updateBackupSettings({ keep: 3 }).recoveryKey).toBe(key);
+      // New backups are full copies all the same.
+      const next = await runBackup({ by: 'person', now: new Date(Date.now() + 1000) });
+      expect(readBackupManifest(backupIn(place, next!.name!)).packed?.secrets).toBeUndefined();
+
+      const settings = path.join(root, '.config/backups/settings.json');
+      fs.writeFileSync(settings, JSON.stringify({ ...JSON.parse(fs.readFileSync(settings, 'utf8')), recoveryKey: undefined }));
+      expect(await checkBackup(dir)).toMatchObject({ ok: true, notes: [expect.stringContaining("weren't checked")] });
+      // Losing the key never loses where backups go.
+      expect(readBackupSettings()).toMatchObject({ keep: 3, places: [{ id: 'f1' }] });
+    });
+
+    it('refuses another key before writing anything', async () => {
+      const { dir } = await older();
+      const target = path.join(tmp, 'restored');
+      await expect(restoreHomeBackup({ backupDir: dir, root: target, recoveryKey: newRecoveryKey() })).rejects.toThrow(/belongs to different backups/);
+      await expect(restoreHomeBackup({ backupDir: dir, root: target, recoveryKey: 'nope' })).rejects.toThrow(/isn't a recovery key/);
+      expect(fs.existsSync(target)).toBe(false);
+    });
   });
 
   it('finds a damaged database inside a backup', async () => {
@@ -356,7 +437,7 @@ describe('pruning', () => {
     // A stray backup of another Home in this Home's folder, and the person's own folder beside it.
     const other = path.join(mine(place), 'ri-20000101-000000');
     fs.mkdirSync(other);
-    fs.writeFileSync(path.join(other, BACKUP_SUMMARY), JSON.stringify({ homeId: 'someone-else', root: '/elsewhere', createdAt: '', totalBytes: 0, keyId: null }));
+    fs.writeFileSync(path.join(other, BACKUP_SUMMARY), JSON.stringify({ homeId: 'someone-else', root: '/elsewhere', createdAt: '', totalBytes: 0 }));
     fs.writeFileSync(path.join(other, 'manifest.json'), '{}');
     fs.mkdirSync(path.join(place, 'photos'));
     expect(pruneBackups(mine(place), 1)).toEqual({ kept: [expect.objectContaining({ name: names[2] })], removed: [names[1]] });

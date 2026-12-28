@@ -249,7 +249,7 @@ it('an explicitly old-generation result never charges the current run', async ()
 it('home startup does not fail a turn still running on a connected device', async () => {
   const run = makeRun();
   q.queueWorkerCommand({ deviceId, kind: 'send', payload: { runId: run.id, turnId: 'survived-home-restart' }, actor: { source: 'human' }, executionId, chatSessionId: chatId, generation: 1 });
-  // startScheduler calls this unconditionally when the home boots.
+  // startHomeExecutionRuntime calls this unconditionally when the home boots.
   q.reapStaleRunningRuns();
   // The already-running laptop finishes normally after the home returns.
   const response = await post('/api/workers/me/events', { events: [{ position: 1, eventId: 'after-home-restart', generation: 1, chatSessionId: chatId, occurredAt: new Date().toISOString(), kind: 'signal', signal: { type: 'turn_result', turnId: 'survived-home-restart', runId: run.id, ok: true, error: null } }] });

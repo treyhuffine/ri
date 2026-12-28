@@ -29,13 +29,12 @@ const sheetVariants = cva('ri-sheet', {
 });
 type SheetFrameProps = ComponentProps<typeof SheetContentPrimitive> &
   VariantProps<typeof sheetVariants> &
-  Omit<OverlayDrawing, 'kind'> & { animated?: boolean; safeArea?: boolean };
+  Omit<OverlayDrawing, 'kind'> & { animated?: boolean };
 export function SheetFrame({
   side,
   padding = 'none',
   className,
   animated = false,
-  safeArea = false,
   ...props
 }: SheetFrameProps) {
   return (
@@ -46,7 +45,6 @@ export function SheetFrame({
       className={cn(
         overlayVariants({ kind: 'sheet', padding }),
         side && sheetVariants({ side }),
-        safeArea && 'ri-sheet--safe-area',
         className,
       )}
       {...props}

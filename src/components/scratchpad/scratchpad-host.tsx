@@ -278,7 +278,7 @@ export function ScratchpadSheet() {
         // The pad's editor takes the caret itself once its text has loaded.
         onOpenAutoFocus={(e) => e.preventDefault()}>
         <SheetTitle className="sr-only">Scratchpad</SheetTitle>
-        <div className="flex min-h-0 flex-1 flex-col" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
+        <div className="flex min-h-0 flex-1 flex-col">
           <ScratchpadPad onClose={() => setScratchpadSheetOpen(false)} closeShortcut={HOTKEYS.scratchpadClose.label} />
         </div>
       </SheetContent>

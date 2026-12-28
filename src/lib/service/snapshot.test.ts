@@ -93,14 +93,7 @@ it.skipIf(process.platform !== 'darwin')('uses instant copies when this snapshot
 it('backs up and restores the database when the filesystem cannot clone', async () => {
   // Cloning depends on the volume, not the operating system. Even a Mac may
   // need the supported SQLite backup path, as hosted runners sometimes do.
-  vi.spyOn(cloneSupport, 'clonesOnMac').mockReturnValue(false);
-  const copyFile = fs.copyFileSync;
-  vi.spyOn(fs, 'copyFileSync').mockImplementation((source, target, flags) => {
-    if (flags === fs.constants.COPYFILE_FICLONE_FORCE) {
-      throw Object.assign(new Error('This volume cannot clone'), { code: 'ENOTSUP' });
-    }
-    return copyFile(source, target, flags);
-  });
+  vi.spyOn(cloneSupport, 'cloneFile').mockReturnValue(false);
   write('saved by backup');
   const directory = await createSnapshot({ from: FROM, to: TO });
   expect(readSnapshot(directory).cloned).toBe(false);

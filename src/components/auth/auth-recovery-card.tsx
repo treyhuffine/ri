@@ -81,7 +81,7 @@ export function AuthRecoveryCard() {
       role="dialog"
       data-corner-card
       aria-label="Sessions paused for login"
-      className="fixed bottom-4 right-4 z-50 w-[340px] max-w-[calc(100vw-2rem)]"
+      className="fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] right-4 z-50 w-[340px] max-w-[calc(100vw-2rem)]"
     >
       <CardHeader
         count={sessions.length}

@@ -1,7 +1,7 @@
 import { getRequestKey } from '@/lib/auth/request-key';
 import { sessionAuthority, executionOperationFailure } from '@/lib/workspaces/access';
 import { getChatSessionWithExecution, chatPlacement } from '@/lib/db/queries';
-import { chatSkillCommands } from '@/lib/skills/commands';
+import { builtInCommands, chatSkillCommands } from '@/lib/skills/commands';
 import { sessionSkillPlan } from '@/lib/skills/exclusions';
 import * as executor from '@/lib/executor/adapter';
 import { reply, type OperationContext } from '@/lib/server/operation';
@@ -18,7 +18,9 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
       return reply({ error: 'session not found' }, { status: 404 });
     }
 
-    if (authority || chatPlacement(id)?.isHome === false) return reply({ commands: [], diagnostics: [], inventorySource: 'none' });
+    if (authority) return reply({ commands: [], diagnostics: [], inventorySource: 'none' });
+    // Skills on another device can't be listed from here. Ri's own commands work there.
+    if (chatPlacement(id)?.isHome === false) return reply({ commands: builtInCommands(session.harness), diagnostics: [], inventorySource: 'none' });
     const cwd = executor.resolveCwd(session);
     if (!cwd) return reply({ commands: [], diagnostics: [], inventorySource: 'none' });
     return reply(await chatSkillCommands({

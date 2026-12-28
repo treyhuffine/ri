@@ -30,7 +30,7 @@ All of Ri's MCP endpoints are built on one wrapper, `src/lib/mcp/http-server.ts`
 - Tool schemas are zod 3 raw shapes, published as the same JSON Schema SDK 1.x published (`zodToJsonSchema`), so clients that cached a tool list see no change. A parameterless tool keeps the bare `{type: "object", properties: {}}` schema.
 - Request headers reach every tool handler, so the signed chat credential still identifies the calling chat.
 - A tool call that carries a `progressToken` gets progress every 20 seconds while it runs (`withProgressKeepalive`), since Claude Code drops a request after 60 seconds without it. Progress stops when the client cancels.
-- Each Claude Code chat now keeps a `subscriptions/listen` stream open to the endpoints it uses. The SDK closes the per-request server before streaming, sends a keepalive every 15 seconds and allows 1024 streams per handler.
+- Ri offers no change notices (`listChanged: false`), because it never sends one: a new server is built for each request, so a client sees new tools the next time it lists them. The SDK offers them by default, and until December 2026 every connected app and Claude Code chat kept a `subscriptions/listen` stream open to each endpoint, waiting for nothing.
 - Only `…/mcp` answers. The old SSE transport (`…/sse` and `…/message`, which `mcp-handler` served) is gone. Every harness Ri configures uses `…/mcp`.
 - An unknown tool now answers with a protocol error (`-32602`, "Tool … not found") rather than a tool result with `isError`, as the 2026 SDK does for both eras. A tool that fails still returns `isError`.
 

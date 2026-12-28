@@ -89,7 +89,7 @@ export function FileChip({ path, diff, label, sessionId, className }: FileChipPr
         if (preview) open(preview, e.currentTarget);
         else dispatchOpenFile(path, e.currentTarget);
       }}
-      className={cn("inline-flex max-w-full items-center gap-1.5", "", "", className)}
+      className={cn("inline-flex min-w-0 max-w-full items-center gap-1.5", className)}
     >
       <FileIcon name={name} size={13} />
       <span className="truncate font-medium">{name}</span>

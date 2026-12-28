@@ -13,7 +13,7 @@ You can also ask your agent: "Set up my Ri backups to go to Backblaze." It can f
 
 Each night Ri uploads the backup to your storage along with every other place, and keeps the newest 7 there, or the number you choose for that place, removing older ones itself. If an upload fails, the other places still get the backup, and Ri tells you which one missed it and why.
 
-Your recovery key keeps your Connectors and devices locked inside every backup, so the storage service never sees them. To encrypt the rest too, see the last section.
+A backup is a full copy of your Home, sign-ins included. Keep the bucket private. If you don't want the storage service to be able to read your backups, encrypt them first. The last section shows how.
 
 ## 1. Install rclone
 
@@ -60,7 +60,7 @@ Run `rclone config`. Choose `n` for a new remote, name it `backups`, and pick yo
 
 Paste the keys when it asks, and keep the suggested answers for everything else. Then check it works. `rclone lsd backups:` lists your buckets, or the folders on the other computer.
 
-Keep the keys with your recovery key. To restore on a new computer, you set up rclone there the same way. Repeat steps 2 to 4 for each storage service you want backups in.
+Keep a copy of the keys somewhere other than this computer, like a password manager. To restore on a new computer, you set up rclone there the same way. Repeat steps 2 to 4 for each storage service you want backups in.
 
 ## 4. Add it as a place
 
@@ -82,10 +82,10 @@ The backup sits inside your Home's own folder in the bucket, like `backups:my-ri
 
 ## Encrypt everything before it leaves
 
-Your Connectors and devices are always locked. To encrypt your tasks, notes and files too, put an rclone crypt remote in front of the storage:
+To make your backups unreadable to the storage service, put an rclone crypt remote in front of the storage:
 
 1. Run `rclone config` again. Make a new remote named `secret`, of type Encrypt/Decrypt a remote, with `backups:my-ri-backups` as the remote to encrypt.
-2. Choose a password, and keep it with your recovery key. Without it, these backups can't be opened.
+2. Choose a password, and keep it in a password manager. Without it, these backups can't be opened.
 3. Add `secret:` as a place, instead of `backups:my-ri-backups`.
 
 To restore, copy from `secret:` the same way, and rclone decrypts it as it copies.

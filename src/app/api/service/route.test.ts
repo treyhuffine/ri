@@ -14,8 +14,8 @@ it('does not expose local startup excerpts or retained update errors to paired d
   const body = await response.json();
   expect(response.headers.get('cache-control')).toBe('no-store');
   expect(body).toMatchObject({ phase: 'failed', canManage: false, update: { phase: 'recovery-required' } });
-  expect(body.error).toContain('local recovery window');
-  expect(body.update.error).toContain('local recovery window');
+  expect(body.error).toContain('Open Ri on the computer it runs on');
+  expect(body.update.error).toContain('Open Ri on the computer it runs on');
   expect(JSON.stringify(body)).not.toContain('private-');
   expect(status.error).toContain('private-local-diagnostic');
 });

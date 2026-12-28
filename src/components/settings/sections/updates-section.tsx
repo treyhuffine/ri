@@ -9,13 +9,14 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectValue } from '@/components/system/select';
 import { Switch } from '@/components/ui/switch';
 import { apiErrorText } from '@/lib/api/client';
-import { documentSaves } from '@/lib/client/document-saves';
 import type { UpdateRecord } from '@/lib/service/update';
-import { describeRollback, maintenanceWindowText, releaseLabel, updateProgress, updateStatusText } from '@/lib/service/update-presentation';
+import { countsRunningWork, describeRollback, endsWorkText, gettingReady, maintenanceWindowText, releaseLabel, updateProgress, updateStatusText } from '@/lib/service/update-presentation';
 import { MaintenanceWindowSchema, type ReleasePreferences, type UpdateAction, type UpdatePreferences } from '@/lib/service/update-settings';
 import { trpcClient } from '@/lib/trpc/client';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { SERVICE_STATUS_KEY, serviceStatusQuery } from '@/hooks/use-service-status';
+import { closeSettings } from '@/components/settings/settings-store';
+import { useDashboard } from '@/contexts/dashboard-context';
+import { executionView } from '@/lib/client/active-view';
+import { useRunningWork, useServiceStatus, useUpdateChange } from '@/hooks/use-service-status';
 import { useId, useState } from 'react';
 import { toast } from 'sonner';
 
@@ -42,7 +43,7 @@ function ActivationSettings({ update, disabled, onAction }: {
   const schedule = () => {
     const result = MaintenanceWindowSchema.safeParse({ hour: Number(hour), durationHours: Number(duration), timeZone });
     if (scheduled && !result.success) { toast.error(result.error.issues[0]?.message ?? 'Check the maintenance window'); return; }
-    void onAction({ action: 'when-idle', ...(scheduled && result.success ? { window: result.data } : {}) });
+    void onAction({ action: 'when-idle', window: scheduled && result.success ? result.data : null });
   };
 
   return <div className="ri-updates-section-frame space-y-4 rounded-lg border p-4">
@@ -86,15 +87,31 @@ function ActivationSettings({ update, disabled, onAction }: {
       />
     </div>}
     {update.approved && !update.now && update.window && <p className="text-muted-foreground">Scheduled {maintenanceWindowText(update.window)}.</p>}
-    <div className="flex flex-wrap gap-2">
+    {(scheduled || update.window) && <div className="flex flex-wrap gap-2">
       <Button
         disabled={disabled}
         onClick={schedule}
         variant="primary"
         size="md"
-      >{scheduled ? 'Schedule update' : 'Update when idle'}</Button>
-    </div>
+      >{scheduled ? 'Schedule update' : 'Remove the window'}</Button>
+    </div>}
   </div>;
+}
+
+/** The chats an update waits for, or would end, each a click away. */
+function HoldingChats({ chats }: { chats: { id: string; label: string; agent: string | null }[] }) {
+  const { setActiveView } = useDashboard();
+  if (!chats.length) return null;
+  return <ul aria-label="Chats this update waits for" className="space-y-1">
+    {chats.map(chat => <li key={chat.id} className="flex min-w-0 items-baseline gap-1.5">
+      <Button
+        variant="link"
+        className="min-w-0"
+        onClick={() => { closeSettings(); setActiveView(executionView(chat.id)); }}
+      ><span className="truncate">{chat.label}</span></Button>
+      {chat.agent && <span className="shrink-0 text-xs text-muted-foreground">{chat.agent}</span>}
+    </li>)}
+  </ul>;
 }
 
 function WhatIsWaiting({ update, canUse, disabled, onAction }: {
@@ -103,36 +120,30 @@ function WhatIsWaiting({ update, canUse, disabled, onAction }: {
   disabled: boolean;
   onAction: (action: UpdateAction) => Promise<void>;
 }) {
+  const [confirming, setConfirming] = useState(false);
+  const running = useRunningWork(update.reason, true);
+  const { work, chats } = running;
+  // What it asked about finished by itself. The next chat to start mustn't bring the question back.
+  if (confirming && !work.length) setConfirming(false);
   const waiting = update.phase === 'waiting';
-  // Numbers mean running work, which Update now offers to stop.
-  const running = waiting && /^\d+ /.test(update.reason ?? '');
+  // Update now was heard, and there's nothing yet to answer about it.
+  const asked = !!update.now && gettingReady(update);
+  const act = (action: 'apply' | 'apply-now' | 'when-idle' | 'later') => { setConfirming(false); void onAction({ action }); };
   return <div className="space-y-2">
+    {(confirming || (waiting && countsRunningWork(update.reason))) && <HoldingChats chats={chats} />}
     {update.waitingLong && <p role="status" className="text-muted-foreground">This update has been waiting for over a day.</p>}
-    {canUse && <div className="flex flex-wrap gap-2">
-      {!running && <Button
-        disabled={disabled}
-        onClick={() => void onAction({ action: 'apply' })}
-        variant="primary"
-        size="md"
-      >Update now</Button>}
-      {running && <Button
-        disabled={disabled}
-        onClick={() => void onAction({ action: 'apply-now' })}
-        variant="secondary"
-        size="sm"
-      >Update now and end them</Button>}
-      {waiting && update.automatic && !update.heldUntil && <Button
-        disabled={disabled}
-        onClick={() => void onAction({ action: 'later' })}
-        variant="ghost"
-        size="sm"
-      >Not now</Button>}
-      {waiting && !update.automatic && <Button
-        disabled={disabled}
-        onClick={() => void onAction({ action: 'later' })}
-        variant="ghost"
-        size="sm"
-      >Don&apos;t update yet</Button>}
+    {canUse && confirming && <div className="space-y-2">
+      <p>{endsWorkText(running)}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={disabled} onClick={() => setConfirming(false)} variant="secondary" size="md">Cancel</Button>
+        <Button disabled={disabled} onClick={() => act('apply-now')} variant="destructive" size="md">End them and update</Button>
+      </div>
+    </div>}
+    {canUse && !confirming && <div className="flex flex-wrap gap-2">
+      {!asked && <Button disabled={disabled} onClick={() => { if (work.length) setConfirming(true); else act('apply'); }} variant="primary" size="md">Update now</Button>}
+      {/* One that waits already does this, whether Ri or a person started it. */}
+      {!waiting && <Button disabled={disabled} onClick={() => act('when-idle')} variant="secondary" size="md">Update when idle</Button>}
+      {waiting && !update.automatic && <Button disabled={disabled} onClick={() => act('later')} variant="ghost" size="md">Don&apos;t update yet</Button>}
     </div>}
   </div>;
 }
@@ -176,28 +187,12 @@ function GoBack({ disabled, onConfirm }: { disabled: boolean; onConfirm: () => P
 
 export function UpdatesSection() {
   const id = useId();
-  const client = useQueryClient();
-  const [working, setWorking] = useState(false);
-  const status = useQuery(serviceStatusQuery(2000));
+  const status = useServiceStatus(2000);
+  const change = useUpdateChange();
   const data = status.data;
   const update = data && 'update' in data ? data.update : undefined;
-  const action = async (input: UpdateAction) => {
-    setWorking(true);
-    try {
-      if (input.action === 'apply' || input.action === 'apply-now' || input.action === 'when-idle') await documentSaves.flushAll();
-      await trpcClient.service.updatePost.mutate({body: input});
-      await client.invalidateQueries({ queryKey: SERVICE_STATUS_KEY });
-    } catch (error) { toast.error(apiErrorText(error)); }
-    finally { setWorking(false); }
-  };
-  const savePreferences = async (preferences: UpdatePreferences) => {
-    setWorking(true);
-    try {
-      await trpcClient.service.updatePolicyPatch.mutate({body: preferences});
-      await client.invalidateQueries({ queryKey: SERVICE_STATUS_KEY });
-    } catch (error) { toast.error(apiErrorText(error)); }
-    finally { setWorking(false); }
-  };
+  const action = async (input: UpdateAction) => { await change.answer(input); };
+  const savePreferences = (preferences: UpdatePreferences) => change.prefer(preferences);
   if (!data) return <p className="text-sm text-muted-foreground">{status.error ? 'The service is reconnecting. Your drafts remain on this device.' : 'Checking the local service…'}</p>;
   if (data.platform === 'win32') return <div className="space-y-5 text-sm">
     <div><p>{'version' in data ? `Ri ${data.version}` : 'Ri Windows preview'}</p><p className="text-muted-foreground">This Windows preview runs while Ri is open. Close Ri before installing a newer installer. Your tasks and notes stay on this computer.</p></div>
@@ -205,7 +200,9 @@ export function UpdatesSection() {
     {data.canManage && <RuntimeSetup />}
   </div>;
   if (data.phase === 'unmanaged') return <p className="text-sm text-muted-foreground">This Ri runs from a source checkout, started by hand. To keep it running and update it safely, run <code>pnpm cli:dev update --from .</code> and then <code>ri start</code>.</p>;
-  const disabled = working || !!update?.busy || !!status.error;
+  const disabled = change.working || !!update?.busy || !!status.error;
+  // A release is checked before anything starts, so an answer still counts then.
+  const unanswerable = change.working || !!status.error || (!!update?.busy && !['ready', 'waiting'].includes(update.phase));
   const progress = update ? updateProgress(update) : null;
   const fromCheckout = update?.origin.source === 'checkout';
   const inProgress = update && ['ready', 'waiting'].includes(update.phase);
@@ -225,7 +222,7 @@ export function UpdatesSection() {
       </div>}
       {update.error && <p role="alert" className="text-destructive">{update.error}</p>}
     </div>}
-    {update && (inProgress || canFetch) && <WhatIsWaiting update={update} canUse={data.canUseUpdates} disabled={disabled} onAction={action} />}
+    {update && (inProgress || canFetch) && <WhatIsWaiting update={update} canUse={data.canUseUpdates} disabled={unanswerable} onAction={action} />}
     {fromCheckout && <p className="text-muted-foreground">This computer builds Ri from {update?.origin.checkout ?? 'a checkout'} when someone runs <code>ri update</code>. Automatic updates apply to published releases.</p>}
     {update && !fromCheckout && !update.configured && <p className="text-muted-foreground">This build has no release publisher configured, so it can&apos;t update itself. Install a published release to enable updates.</p>}
     {update?.configured && !fromCheckout && update.policy && <div className="ri-updates-section-frame flex items-center justify-between gap-4 rounded-lg border p-4">

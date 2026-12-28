@@ -30,6 +30,7 @@ function settings(harness: 'claude' | 'codex' | 'cursor' | 'opencode', patch: Re
     defaultVariant: null,
     defaultEffort: null,
     defaultServiceTier: null,
+    defaultUltracode: null,
     isActive: false,
     catalogRefreshedAt: null,
     createdAt: '2026-07-13T00:00:00.000Z',
@@ -59,6 +60,7 @@ beforeEach(() => {
       defaultVariant: selection.variant,
       defaultEffort: selection.effort,
       defaultServiceTier: selection.serviceTier,
+      defaultUltracode: selection.ultracode,
     })
   ));
 });
@@ -96,6 +98,7 @@ describe('PUT /api/harness/models/enabled', () => {
       variant: 'fast',
       effort: null,
       serviceTier: null,
+      ultracode: false,
     });
   });
 
@@ -132,7 +135,29 @@ describe('PUT /api/harness/models/enabled', () => {
       variant: null,
       effort: 'high',
       serviceTier: null,
+      ultracode: false,
     });
+  });
+
+  it('saves Claude’s Ultracode, keeps it when the request says nothing, and refuses it where it can’t run', async () => {
+    mocks.getHarnessModelCatalog.mockResolvedValue([
+      { id: 'opus', label: 'Opus', supportsUltracode: true, supportedEfforts: ['high', 'xhigh'] }, { id: 'haiku', label: 'Haiku', supportsUltracode: false, supportedEfforts: ['high'] },
+    ]);
+    const put = (body: Record<string, unknown>) => PUT(request({ harness: 'claude', enabledModelIds: ['opus', 'haiku'], defaultModel: 'opus', ...body }));
+    const saved = () => mocks.setHarnessDefaultSelection.mock.calls.at(-1)?.[1];
+    expect((await put({ defaultEffort: 'high', defaultUltracode: true })).status).toBe(200);
+    expect(saved()).toMatchObject({ effort: 'high', ultracode: true });
+    expect((await put({ defaultEffort: 'ultra' })).status).toBe(200);
+    expect(saved()).toMatchObject({ effort: 'xhigh', ultracode: true });
+
+    // Adding a model to the visible list sends the default back without this field.
+    mocks.ensureHarnessSettings.mockReturnValue(settings('claude' as 'cursor', { enabledModels: ['opus', 'haiku'], defaultModel: 'opus', defaultEffort: 'high', defaultUltracode: true }));
+    expect((await put({ defaultEffort: 'high' })).status).toBe(200);
+    expect(saved()).toMatchObject({ effort: 'high', ultracode: true });
+
+    mocks.setHarnessDefaultSelection.mockClear();
+    expect((await put({ defaultModel: 'haiku', defaultEffort: 'high', defaultUltracode: true })).status).toBe(400);
+    expect(mocks.setHarnessDefaultSelection).not.toHaveBeenCalled();
   });
 
   it('rejects unknown model IDs instead of silently falling back', async () => {

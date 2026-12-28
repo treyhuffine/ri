@@ -91,7 +91,7 @@ export function EntityAgentView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {/* Top region: identity, exact fields, brief. */}
-      <div className="flex-[0_1_auto] min-h-0 max-h-[55dvh] overflow-y-auto border-b border-border/60">
+      <div className="flex-[0_1_auto] min-h-0 max-h-[55dvh] scrolls-down border-b border-border/60">
         <div className="mx-auto w-full max-w-3xl px-4 pb-4 pt-3 md:px-8">
           {!entity ? (
             <div className="flex h-24 items-center justify-center text-sm text-muted-foreground">Loading…</div>

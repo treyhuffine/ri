@@ -17,6 +17,8 @@ export interface HarnessCapabilities {
   modelVariants: boolean;
   reasoningEffort: boolean;
   serviceTiers: boolean;
+  /** Claude Code's Ultracode switch, on top of effort (`./ultracode`). */
+  ultracode: boolean;
   permissionRequests: boolean;
   questionRequests: boolean;
   planMode: boolean;
@@ -70,6 +72,12 @@ export interface HarnessDefinition {
    * workspace in agentex's checks. OpenCode wasn't installed to check.
    */
   globalSkills: { dir: string; links: boolean };
+  /**
+   * How this harness works toward a goal (docs/goals.md), or null where Ri
+   * doesn't offer `/goal`. Claude Code holds one turn open until a second model
+   * says the goal is met. Codex ends its turn and starts the next one itself.
+   */
+  goals: 'one_turn' | 'more_turns' | null;
   maximumCapabilities: HarnessCapabilities;
 }
 
@@ -83,6 +91,7 @@ const base = {
   modelVariants: false,
   reasoningEffort: false,
   serviceTiers: false,
+  ultracode: false,
   permissionRequests: false,
   questionRequests: false,
   planMode: false,
@@ -114,6 +123,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
     resumeCommandTemplate: 'codex resume {id}',
     runtimeProbe: false,
     globalSkills: { dir: '.agents/skills', links: true },
+    goals: 'more_turns',
     maximumCapabilities: {
       ...base,
       durableCatchUp: true,
@@ -144,11 +154,13 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
     resumeCommandTemplate: 'claude --resume {id}',
     runtimeProbe: false,
     globalSkills: { dir: '.claude/skills', links: true },
+    goals: 'one_turn',
     maximumCapabilities: {
       ...base,
       durableCatchUp: true,
       reasoningEffort: true,
       serviceTiers: true,
+      ultracode: true,
       permissionRequests: true,
       questionRequests: true,
       planMode: true,
@@ -176,6 +188,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
     resumeCommandTemplate: 'agent --resume {id}',
     runtimeProbe: true,
     globalSkills: { dir: '.agents/skills', links: true },
+    goals: null,
     maximumCapabilities: {
       ...base,
       modelDiscovery: true,
@@ -197,6 +210,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
     resumeCommandTemplate: null,
     runtimeProbe: true,
     globalSkills: { dir: '.agents/skills', links: true },
+    goals: null,
     maximumCapabilities: {
       ...base,
       durableCatchUp: true,
@@ -244,6 +258,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
     resumeCommandTemplate: 'agy --conversation {id}',
     runtimeProbe: true,
     globalSkills: { dir: '.gemini/config/skills', links: false },
+    goals: null,
     maximumCapabilities: {
       ...base,
       modelDiscovery: true,
@@ -328,7 +343,7 @@ export function resumeCommandForHarness(
 const CAPABILITY_LABELS: Record<keyof HarnessCapabilities, string> = {
   sessions: 'chat sessions', resume: 'resuming a saved chat', durableCatchUp: 'recovering durable chat history',
   modelDiscovery: 'discovering models', upstreamProviderSetup: 'configuring upstream providers', upstreamProviderDisconnect: 'disconnecting upstream providers',
-  modelVariants: 'model variants', reasoningEffort: 'reasoning effort', serviceTiers: 'provider speed controls', permissionRequests: 'approval prompts', questionRequests: 'interactive questions',
+  modelVariants: 'model variants', reasoningEffort: 'reasoning effort', serviceTiers: 'provider speed controls', ultracode: 'Ultracode', permissionRequests: 'approval prompts', questionRequests: 'interactive questions',
   planMode: 'planning mode', modes: 'session modes', mcp: 'session tools', strictMcpIsolation: 'restricting tools to the supplied MCP configuration',
   concurrentSend: 'sending another message during a turn', cancelQueuedMessage: 'cancelling a message already queued inside the harness', stopTask: 'stopping an individual background task',
   sessionModelChange: 'changing models in a live chat', sessionVariantChange: 'changing variants in a live chat', sessionEffortChange: 'changing effort in a live chat', sessionModeChange: 'changing modes in a live chat',

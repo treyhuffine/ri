@@ -139,7 +139,7 @@ export function MobileGitPill({
       </StatusShelfPill>
 
       <Sheet open={open} onOpenChange={setOpen}>
-        <SheetContent side="bottom" showCloseButton={false} padding="md" safeArea className="space-y-4">
+        <SheetContent side="bottom" showCloseButton={false} padding="md" className="space-y-4">
           <SheetTitle className="sr-only">Git and pull request</SheetTitle>
           <div aria-hidden className="mx-auto h-1 w-9 rounded-full bg-muted-foreground/30" />
 

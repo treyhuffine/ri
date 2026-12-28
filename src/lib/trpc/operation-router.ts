@@ -135,6 +135,7 @@ import * as operation114 from "@/lib/server/operations/service/update";
 import * as operation115 from "@/lib/server/operations/service/update/policy";
 import * as operationServiceTouch from "@/lib/server/operations/service/touch";
 import * as operationServiceComputer from "@/lib/server/operations/service/computer";
+import * as operationServiceHolding from "@/lib/server/operations/service/holding";
 import * as operationServiceRollback from "@/lib/server/operations/service/update/rollback";
 import * as operation116 from "@/lib/server/operations/sessions/[id]";
 import * as operation117 from "@/lib/server/operations/sessions/[id]/archive";
@@ -506,6 +507,7 @@ export const internalRouters = {
     updatePost: sp.input(operation114.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation114.POST(input, operationContext(ctx.request, input, "/service/update")))),
     updatePolicyPatch: sp.input(operation115.PATCHInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation115.PATCH(input, operationContext(ctx.request, input, "/service/update/policy")))),
     computerGet: p.input(operationServiceComputer.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operationServiceComputer.GET(input, operationContext(ctx.request, input, "/service/computer")))),
+    holdingGet: p.input(operationServiceHolding.GETInput).query(async () => unwrapOperation(await operationServiceHolding.GET())),
     touchPost: sp.input(operationServiceTouch.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operationServiceTouch.POST(input, operationContext(ctx.request, input, "/service/touch")))),
     updateRollbackGet: p.input(operationServiceRollback.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operationServiceRollback.GET(input, operationContext(ctx.request, input, "/service/update/rollback")))),
   }),

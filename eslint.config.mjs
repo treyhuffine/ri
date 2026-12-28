@@ -64,12 +64,12 @@ const eslintConfig = defineConfig([
   {
     files: ["src/**/*.tsx"],
     plugins: { "ui-system": uiSystem },
-    rules: { "no-restricted-syntax": ["error", ...uiSystemSelectors], "ui-system/native-controls": "error", "ui-system/drawing-classes": "error", "ui-system/hand-drawn-pills": "error" },
+    rules: { "no-restricted-syntax": ["error", ...uiSystemSelectors], "ui-system/native-controls": "error", "ui-system/drawing-classes": "error", "ui-system/hand-drawn-pills": "error", "ui-system/screen-edges": "error" },
   },
   {
     // Installed primitives own their drawing. Source labels still use sentence case.
     files: ["src/components/ui/**/*.tsx"],
-    rules: { "no-restricted-syntax": ["error", ...titleSelectors, capitalLabelSelector] },
+    rules: { "no-restricted-syntax": ["error", ...titleSelectors, capitalLabelSelector], "ui-system/screen-edges": "off" },
   },
   {
     // Shared operations all receive input and request metadata. A leading

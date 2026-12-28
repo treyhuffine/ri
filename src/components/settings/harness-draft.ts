@@ -1,12 +1,13 @@
-import type { EffortLevel } from '@/db/types';
+import type { DefaultEffortLevel } from '@/db/types';
 import { effortForModel, resolveLegacyAntigravityModel, type ModelOption, type ProviderId } from '@/lib/harness/options';
 
 export interface HarnessPaneDraft {
   enabled: string[];
   defaultModel: string | null;
   defaultVariant: string | null;
-  defaultEffort: EffortLevel | null;
+  defaultEffort: DefaultEffortLevel | null;
   defaultServiceTier: string | null;
+  defaultUltracode: boolean;
 }
 
 /**
@@ -20,15 +21,17 @@ export function harnessServerSnapshot(
     enabledModelIds?: string[];
     defaultModel?: string | null;
     defaultVariant?: string | null;
-    defaultEffort?: EffortLevel | null;
+    defaultEffort?: DefaultEffortLevel | null;
     defaultServiceTier?: string | null;
+    defaultUltracode?: boolean | null;
   } | undefined,
   fallback: {
     enabledModels: string[];
     defaultModel: string | null;
     defaultVariant: string | null;
-    defaultEffort: EffortLevel | null;
+    defaultEffort: DefaultEffortLevel | null;
     defaultServiceTier: string | null;
+    defaultUltracode?: boolean | null;
   },
 ): HarnessPaneDraft {
   if (!catalogData) {
@@ -38,6 +41,7 @@ export function harnessServerSnapshot(
       defaultVariant: fallback.defaultVariant,
       defaultEffort: fallback.defaultEffort,
       defaultServiceTier: fallback.defaultServiceTier,
+      defaultUltracode: fallback.defaultUltracode ?? false,
     };
   }
   return {
@@ -46,6 +50,7 @@ export function harnessServerSnapshot(
     defaultVariant: catalogData.defaultVariant !== undefined ? catalogData.defaultVariant : fallback.defaultVariant,
     defaultEffort: catalogData.defaultEffort !== undefined ? catalogData.defaultEffort : fallback.defaultEffort,
     defaultServiceTier: catalogData.defaultServiceTier !== undefined ? catalogData.defaultServiceTier : fallback.defaultServiceTier,
+    defaultUltracode: (catalogData.defaultUltracode !== undefined ? catalogData.defaultUltracode : fallback.defaultUltracode) ?? false,
   };
 }
 
@@ -73,6 +78,7 @@ export function reconcileHarnessPaneDraft(
       defaultVariant: server.defaultVariant,
       defaultEffort: server.defaultEffort,
       defaultServiceTier: server.defaultServiceTier,
+      defaultUltracode: server.defaultUltracode,
     };
   }
   if (harness !== 'antigravity' || catalog.length === 0) return draft;

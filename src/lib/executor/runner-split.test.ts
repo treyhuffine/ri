@@ -503,6 +503,27 @@ describe('who may answer a prompt (P2.6)', () => {
     await turn;
   });
 
+  it('lets a reviewer read its assignment and report without asking, and nothing more', async () => {
+    const session = await chat({ permissionMode: 'ask' });
+    const { dispatch } = await import('./adapter');
+    const pending = await import('./pending-input');
+    const { runnerState } = await import('@/lib/runner/live-state');
+    const answers: UserInputResponse[] = [];
+    const calls = ['mcp__results__get_result', 'mcp__results__report_result_review', 'Edit', 'mcp__results__report_result'];
+    fake!.onTurn(async (turn) => {
+      runnerState.sessionInfo.get(session.id)!.readOnlyReview = { runId: 'review', message: 'inspect' };
+      for (const toolName of calls) answers.push(await turn.ask({ toolName, input: { result_id: 'one' } }));
+    });
+    const turn = dispatch(session.id, 'inspect');
+    // Only the last one waits for the person.
+    await until(() => pending.listForSession(session.id).length === 1, 'permission');
+    expect(answers.map((answer) => answer.allow)).toEqual([true, true, false]);
+    expect(answers[0]).toEqual({ allow: true, updatedInput: { result_id: 'one' } });
+    expect(pending.listForSession(session.id)[0]).toMatchObject({ toolName: 'mcp__results__report_result' });
+    await answerRoute(session.id, pending.listForSession(session.id)[0]!.requestId, { allow: false });
+    await turn;
+  });
+
   it('only a person approves a permission, and an agent may deny one', async () => {
     const session = await chat({ permissionMode: 'ask' });
     const agent = await coordinator();
