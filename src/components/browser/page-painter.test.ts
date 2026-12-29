@@ -28,16 +28,21 @@ describe('which parts of the page changed', () => {
     expect(changedTiles(page, dot(page, 69, 39))).toEqual([5]);
   });
 
-  it('copies a caret without the smudge around it, and the whole tile for a change too faint to find', () => {
+  it('copies a caret without the smudge around it, and the whole tile for a change of shade', () => {
     const page = blank();
     const tile = { left: 32, top: 0, width: 32, height: 32 };
     const shade = (from: Pixels, by: number) => ({ ...from, data: from.data.map((value, i) => i % 4 === 3 ? value : value - by) });
-    const smudged = shade(page, 8);
-    const caret = Array.from({ length: 16 }, (_, y) => y + 8).reduce((at, y) => dot(at, 40, y), smudged);
-    expect(visibleChange(page, caret, tile)).toEqual({ left: 39, top: 7, width: 3, height: 18 });
+    const smudged = { ...page, data: page.data.map((value, i) => (i % 4 === 3 ? value : value - (Math.floor(i / 4) % 2 ? 8 : 0))) };
+    const gray = shade(page, 4), darker = shade(page, 8);
+    const caretOn = (page: Pixels) => Array.from({ length: 16 }, (_, y) => y + 8).reduce((at, y) => dot(at, 40, y), page);
+    const caret = caretOn(smudged);
+    expect(visibleChange(gray, caret, tile)).toEqual({ left: 39, top: 7, width: 3, height: 18 });
     // Never past the edge of its own tile.
     expect(visibleChange(page, dot(page, 32, 31), tile)).toEqual({ left: 32, top: 30, width: 2, height: 2 });
-    expect(visibleChange(page, smudged, tile)).toEqual(tile);
+    expect(visibleChange(page, darker, tile)).toEqual(tile);
+    // A button that's pressed: its shade changes a little and something on it a lot.
+    expect(visibleChange(page, caretOn(darker), tile)).toEqual(tile);
+    expect(visibleChange(darker, caretOn(page), tile)).toEqual(tile);
   });
 });
 

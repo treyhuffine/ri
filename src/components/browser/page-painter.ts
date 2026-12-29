@@ -48,23 +48,31 @@ interface Box { left: number; top: number; width: number; height: number }
 
 /** How far apart a pixel's channels add up to before anyone would see it. */
 const VISIBLE = 90;
+/** What compression changes around a caret by itself: a little, as often lighter as darker. A new shade goes one way, over most of a tile. */
+const FAINT = 8;
+const ONE_WAY = 0.25;
 
 /**
  * The part of a tile anyone would see change. JPEG smudges the whole block
  * around a caret, and copying that over a sharp picture blurs the words beside
- * it. A change too faint to find this way, like a hover, is the whole tile.
+ * it. A change too faint to find this way, like a hover, is the whole tile, and
+ * so is one that also changes the shade around it, like a button that's pressed.
  */
 export function visibleChange(before: Pixels, after: Pixels, { left, top, width, height }: Box): Box {
-  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, lighter = 0, darker = 0;
   for (let y = top; y < top + height; y++) {
     for (let x = left; x < left + width; x++) {
       const i = (y * after.width + x) * 4;
-      const by = Math.abs(before.data[i] - after.data[i]) + Math.abs(before.data[i + 1] - after.data[i + 1]) + Math.abs(before.data[i + 2] - after.data[i + 2]);
-      if (by <= VISIBLE) continue;
+      const red = after.data[i] - before.data[i], green = after.data[i + 1] - before.data[i + 1], blue = after.data[i + 2] - before.data[i + 2];
+      if (Math.abs(red) + Math.abs(green) + Math.abs(blue) <= VISIBLE) {
+        const by = red + green + blue;
+        if (by > FAINT) lighter++; else if (by < -FAINT) darker++;
+        continue;
+      }
       x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
     }
   }
-  if (x1 < 0) return { left, top, width, height };
+  if (x1 < 0 || Math.abs(lighter - darker) > ONE_WAY * width * height) return { left, top, width, height };
   // One more pixel all round, for the soft edge of what changed.
   x0 = Math.max(left, x0 - 1); y0 = Math.max(top, y0 - 1); x1 = Math.min(left + width - 1, x1 + 1); y1 = Math.min(top + height - 1, y1 + 1);
   return { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
