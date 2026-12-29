@@ -289,7 +289,15 @@ export function useSessionStream(sessionId: string | null): void {
       delivery: handleDelivery,
       transfer: handleTransfer,
       queue: handleQueue,
-      turn_changes: () => invalidateTurnChanges(queryClient, sessionId),
+      // What's in the folder moved on with it: a restore above all, which no
+      // tool call announces.
+      turn_changes: () => {
+        invalidateTurnChanges(queryClient, sessionId);
+        const scope = worktreeScopeFromCache(queryClient, sessionId);
+        void queryClient.invalidateQueries({ queryKey: [...scope, 'tree'] });
+        void queryClient.invalidateQueries({ queryKey: [...scope, 'status'] });
+        scheduleDiffRefresh();
+      },
       runtime: handleRuntime,
       background_tasks: handleBackgroundTasks,
       pending_input: handlePendingInput,
