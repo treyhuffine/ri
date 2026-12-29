@@ -1,6 +1,6 @@
 import { browserHandedBack, browserRequest, backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, ModelFavorite, WorkResultDecisionRecord } from '@/db/types';
-import { TurnChangesHome, turnChangesEvents } from './turn-changes-home';
+import { forkEvents, TurnChangesHome, turnChangesEvents } from './turn-changes-home';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
 import { ApiError } from '@/lib/api/client';
@@ -59,8 +59,8 @@ export class GalleryRuntime {
       this.events = [browserRequest()];
       if (state === 'handed-back') this.events.push(browserHandedBack());
     }
-    if (example === 'turn-changes') {
-      this.events = turnChangesEvents(state);
+    if (example === 'turn-changes' || example === 'forks') {
+      this.events = example === 'forks' ? forkEvents(state) : turnChangesEvents(state);
       this.turnChanges = new TurnChangesHome(state, this.events);
     }
     if (state === 'accepted') this.recordDecision('accepted');
@@ -74,6 +74,8 @@ export class GalleryRuntime {
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   private queueSnapshot() { return { messages: [...this.queue.messages], limit: this.queue.limit }; }
   snapshot = () => this.revision;
+  /** For an action the example can only describe. */
+  describe = (label: string) => this.changed(label);
   private changed(label: string) {
     this.logs = [...this.logs.slice(-4), label];
     this.revision++;

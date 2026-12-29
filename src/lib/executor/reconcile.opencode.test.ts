@@ -98,6 +98,19 @@ describe('OpenCode durable history reconciliation', () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it('adds none of what a fork\'s conversation was copied with, which the chat shows from the original', async () => {
+    mocks.getChatSessionWithExecution.mockReturnValue({ ...session('open-fork'), startedAt: '2026-01-01T12:00:00.000Z', forkedFrom: { sessionId: 'original' } });
+    const at = (eventId: string, timestamp: string) => ({ eventId, event: { type: 'assistant', text: eventId, timestamp }, checkpoint: { kind: 'opencode', value: eventId } });
+    mocks.attachHistory.mockResolvedValue({
+      async *catchUp() { yield at('copied', '2026-01-01T11:59:00.000Z'); yield at('own', '2026-01-01T12:01:00.000Z'); },
+      close: vi.fn(),
+    });
+    expect(await reconcileSession('open-fork')).toEqual({ drift: true, replayed: 1 });
+    expect(mocks.persistStreamEvent.mock.calls.map((call) => call[1].eventId)).toEqual(['own']);
+    // It moves past the copied ones for good.
+    expect(mocks.updateChatSession).toHaveBeenLastCalledWith('open-fork', { externalHistoryCheckpoint: { kind: 'opencode', value: 'own' } });
+  });
+
   it('falls back once to bounded full resync when the checkpoint disappeared', async () => {
     const stale = { kind: 'opencode', value: { messageId: 'gone', partId: 'gone' } };
     const recovered = { kind: 'opencode', value: { messageId: 'm2', partId: 'p2' } };
