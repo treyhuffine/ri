@@ -12,7 +12,7 @@
  *   that one too. Taking over stops the call running in that tab at its next
  *   safe point (`turn.signal`), never in the middle of an action.
  * - Someone who takes over a tab keeps it, and whatever they open from it,
- *   until they hand it back, send the agent a message, or stop for
+ *   until they hand it back, write to a chat that works there, or stop for
  *   `HOLD_IDLE_MS`. Agents can neither see nor change it meanwhile, and go on
  *   in their other tabs. A chat that was refused, or that asked for them, is
  *   told when the tab is free.
@@ -78,7 +78,8 @@ export interface TabControl {
 }
 
 export type HandBack = 'done' | 'idle';
-type HandBackListener = (chat: string, how: HandBack, request: BrowserRequest | null) => void;
+/** `tab`: the one the chat was refused, or had asked about. */
+type HandBackListener = (chat: string, how: HandBack, request: BrowserRequest | null, tab: TabRef) => void;
 
 export interface AgentTurn {
   /** Aborted when the person takes over. Check it between steps, and race waits against it. */
@@ -101,13 +102,13 @@ export interface AgentTurn {
 interface Hold {
   slots: Set<Slot>;
   lastInputAt: number;
-  /** Chats refused meanwhile, by the name to show. */
-  waiting: Map<string, string>;
+  /** Chats refused meanwhile: the name to show, when they were told, and where. */
+  waiting: Map<string, { name: string; at: number; slot: Slot }>;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-/** Calls that run one at a time, in the order they came. */
-interface Line { tail: Promise<unknown> }
+/** Calls that run one at a time, in the order they came. `closed`: the browser was, so the ones still waiting don't go on. */
+interface Line { tail: Promise<unknown>; closed?: boolean }
 
 interface Slot extends Line {
   tab: TabRef;
@@ -135,8 +136,8 @@ const listeners = processState('browser.control-listeners', () => new Map<string
 const CLOSED = 'closed';
 /** Loaded only when a chat has to be told, so the CLI and tests don't carry the chat runtime. */
 const handBack = processState<{ tell: HandBackListener }>('browser.hand-back', () => ({
-  tell: (chat, how, request) => {
-    void import('./hand-back').then(({ browserIsBack }) => browserIsBack(chat, how, request))
+  tell: (chat, how, request, tab) => {
+    void import('./hand-back').then(({ browserIsBack }) => browserIsBack(chat, how, request, tab))
       .catch(error => console.error(`[browser] telling ${chat} the browser is free failed:`, error));
   },
 }));
@@ -205,7 +206,8 @@ const requestsOf = (slot: Slot) => (slot.hold ? [...slot.hold.slots].flatMap(({ 
 /** `done`: what's been seen to. What else was asked for is still to do, so it's shown next. */
 function release(held: Hold, how: HandBack, { done = [], except = null }: { done?: BrowserRequest[]; except?: string | null } = {}): void {
   if (held.timer) clearTimeout(held.timer);
-  const told = new Set([...held.waiting.keys(), ...done.map(({ chat }) => chat)]);
+  const told = new Map([...held.waiting].map(([chat, { slot }]) => [chat, slot]));
+  for (const slot of held.slots) for (const { chat } of slot.requests.filter(open => done.includes(open))) told.set(chat, slot);
   if (except) told.delete(except);
   for (const slot of held.slots) {
     slot.hold = null;
@@ -213,20 +215,36 @@ function release(held: Hold, how: HandBack, { done = [], except = null }: { done
     slot.requests = slot.requests.filter(open => !done.includes(open));
   }
   for (const slot of held.slots) changed(slot);
-  for (const chat of told) handBack.tell(chat, how, done.find(request => request.chat === chat) ?? null);
+  for (const [chat, { tab }] of told) handBack.tell(chat, how, done.find(request => request.chat === chat) ?? null, tab);
 }
 
-/** Writing to an agent after last touching the tab hands it over, the way it would across a desk. */
+/**
+ * Writing to an agent after last touching the tab hands it over, the way it
+ * would across a desk.
+ */
 function askedByMessage(slot: Slot, caller: BrowserCaller): boolean {
   if (!caller.chat || (!slot.hold && !personActive(slot, Date.now()))) return false;
   const at = caller.lastMessageAt?.() ?? null;
-  return at !== null && at > Math.max(slot.lastInputAt, slot.hold?.lastInputAt ?? 0);
+  if (at === null || at <= Math.max(slot.lastInputAt, slot.hold?.lastInputAt ?? 0)) return false;
+  return !slot.hold || isAbout(slot.hold, caller.chat, at);
+}
+
+/**
+ * Whether what they wrote to a chat is about what they have. It is when that
+ * chat worked there, asked them for something, or had said it's waiting. To any
+ * other, it's about something else as long as there is such a chat.
+ */
+function isAbout({ slots, waiting }: Hold, chat: string, at: number): boolean {
+  const told = waiting.get(chat);
+  if (told && at > told.at) return true;
+  const chats = [...slots].flatMap(({ agent, requests }) => [...agent?.chat ? [agent.chat] : [], ...requests.map(request => request.chat)]);
+  return chats.length ? chats.includes(chat) : !waiting.size;
 }
 
 function refusal(slot: Slot, caller: BrowserCaller, done?: string, details?: unknown): ActionError {
   const { chat } = caller;
-  if (chat && slot.hold) slot.hold.waiting.set(chat, caller.name);
-  else if (chat) tellSoon(chat);
+  if (chat && slot.hold) slot.hold.waiting.set(chat, { name: caller.name, at: Date.now(), slot });
+  else if (chat) tellSoon(chat, slot);
   changed(slot);
   return new ActionError(
     'conflict',
@@ -239,10 +257,10 @@ function refusal(slot: Slot, caller: BrowserCaller, done?: string, details?: unk
 }
 
 /** They gave it back before the chat even heard that they had it. */
-function tellSoon(chat: string): void {
+function tellSoon(chat: string, slot: Slot): void {
   if (soon.has(chat)) return;
   soon.add(chat);
-  setTimeout(() => { soon.delete(chat); handBack.tell(chat, 'done', null); }, 0);
+  setTimeout(() => { soon.delete(chat); handBack.tell(chat, 'done', null, slot.tab); }, 0);
 }
 
 async function unless<T>(signal: AbortSignal, work: Promise<T>, error: () => ActionError): Promise<T> {
@@ -280,6 +298,7 @@ export function assertAgentMayRead(tab: TabRef, caller: BrowserCaller): void {
 
 // ── An agent's turn ─────────────────────────────────────────────────────────
 
+const browserClosed = (done = '', details?: unknown) => new ActionError('conflict', `The browser was closed. ${done}`.trim(), 'Read a page to open it again.', details);
 const stillBusy = () => new ActionError('conflict', 'The browser is still busy with another step. Try again shortly.');
 
 /** Do it once everything before it in the line is done. */
@@ -291,6 +310,7 @@ async function inLine<T>(line: Line, deadline: number, work: () => Promise<T>): 
   line.tail = Promise.all([previous, mine]);
   try {
     if (!await settledBy(previous, deadline)) throw stillBusy();
+    if (line.closed) throw browserClosed();
     return await work();
   } finally { finish(); }
 }
@@ -344,7 +364,7 @@ async function inTab<T>(slot: Slot, caller: BrowserCaller, deadline: number, wor
         signal: running.signal, over: over.signal,
         // A step left behind can still find out later. By then its chat has been answered, so it isn't waiting.
         stopped: (done, details) => over.signal.aborted || running.signal.reason === CLOSED
-          ? new ActionError('conflict', `The browser was closed. ${done ?? ''}`.trim(), 'Read a page to open it again.', details)
+          ? browserClosed(done, details)
           : refusal(joined.find(({ hold }) => hold) ?? slot, caller, done, details),
         join: async tab => {
           const next = slotFor(tab);
@@ -451,7 +471,7 @@ export const personHolds = (tab: TabRef): boolean => !!slots.get(keyOf(tab))?.ho
 
 /** The kill switch drops whatever was queued or stuck in any of the profile's tabs, so the next call starts clean. */
 export function endAgentTurns(profile: string): void {
-  for (const key of chatLines.keys()) if (key.startsWith(`${profile}/`)) chatLines.delete(key);
+  for (const [key, line] of chatLines) if (key.startsWith(`${profile}/`)) { line.closed = true; chatLines.delete(key); }
   for (const slot of slotsOf(profile)) {
     slot.running?.abort(CLOSED);
     slot.running = null;
@@ -550,7 +570,7 @@ export function forgetTab(tab: TabRef): void {
   slots.delete(keyOf(tab));
   if (slot.timer) clearTimeout(slot.timer);
   const held = slot.hold;
-  if (!held) { for (const request of slot.requests) handBack.tell(request.chat, 'done', request); return; }
+  if (!held) { for (const request of slot.requests) handBack.tell(request.chat, 'done', request, slot.tab); return; }
   if (held.slots.size === 1) return release(held, 'done', { done: slot.requests });
   held.slots.delete(slot);
   // What it was asked for goes on in the one that's left.
@@ -575,7 +595,7 @@ export function tabControl(tab: TabRef): TabControl {
   const now = Date.now();
   const request = requestsOf(slot).at(-1) ?? null;
   if (slot.hold) {
-    const waiting = request?.name ?? [...slot.hold.waiting.values()][0] ?? null;
+    const waiting = request?.name ?? [...slot.hold.waiting.values()][0]?.name ?? null;
     return { state: slot.running ? 'taking' : 'person', name: waiting ?? slot.agent?.name ?? null, reason: request?.reason ?? null, requestId: request?.id ?? null, waiting: waiting !== null };
   }
   if (request && !slot.running) return { state: 'asked', name: request.name, reason: request.reason, requestId: request.id, waiting: true };

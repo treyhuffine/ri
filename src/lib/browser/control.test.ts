@@ -10,6 +10,8 @@ vi.mock('./config', async (original) => ({ ...await original<typeof import('./co
 const planning: BrowserCaller = { chat: 'chat-1', name: 'Planning' };
 const research: BrowserCaller = { chat: 'chat-2', name: 'Research' };
 const told = vi.fn();
+/** Which tab each of those was about. */
+const where: string[] = [];
 let profile = '';
 /** The tab everyone is at, and another beside it. */
 let tab: TabRef;
@@ -34,7 +36,8 @@ beforeEach(() => {
   tab = { profile, id: 'tab-1' };
   beside = { profile, id: 'tab-2' };
   told.mockClear();
-  setBrowserHandBack(told);
+  where.length = 0;
+  setBrowserHandBack((chat, how, request, { id }) => { told(chat, how, request); where.push(id); });
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -219,14 +222,29 @@ describe('asking the person in', () => {
     expect(told).toHaveBeenCalledOnce();
   });
 
-  it('keeps what one chat asked for when they write to another', async () => {
+  it('stays theirs when they write to a chat that has nothing to do with it', async () => {
+    const wrote = { ...research, lastMessageAt: () => Date.now() };
+    const look = () => assertAgentMayRead(tab, wrote);
+    // Halfway through a sign-in one chat asked for.
     askPerson(tab, request);
     personInput(tab);
     await vi.advanceTimersByTimeAsync(10);
-    await step({ ...research, lastMessageAt: () => Date.now() }, async () => {});
-    expect(told).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(AGENT_ACTIVE_MS + 10);
+    expect(look).toThrow('A person is using this tab');
+    await expect(step(wrote, async () => {})).rejects.toThrow('A person is using this tab');
+    expect(tabControl(tab)).toMatchObject({ state: 'person', requestId: 'event-1' });
+    // It heard it has to wait, so writing to it now is about this tab. What the other one asked for is still to do.
+    await vi.advanceTimersByTimeAsync(10);
+    expect(look).not.toThrow();
     expect(tabControl(tab)).toMatchObject({ state: 'asked', requestId: 'event-1' });
+    dismissRequest(request.id);
+
+    // The same for a tab they took over from a chat.
+    await step(planning, async () => {}, beside);
+    takeTab(beside);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(() => assertAgentMayRead(beside, wrote)).toThrow('A person is using this tab');
+    expect(() => assertAgentMayRead(beside, { ...planning, lastMessageAt: () => Date.now() })).not.toThrow();
+    expect(personHolds(beside)).toBe(false);
   });
 
   it('forgets what a chat asked for once it\'s archived', async () => {
@@ -279,6 +297,17 @@ describe('keeping it moving', () => {
     // Nobody took it, so nobody hands it back, and no chat is left waiting for that.
     expect(tabControl(tab).waiting).toBe(false);
     expect(told).not.toHaveBeenCalled();
+  });
+
+  it('doesn\'t open the browser again for a call that was waiting when it was closed', async () => {
+    const stuck = longStep();
+    const pick = vi.fn(async () => ({ tab }));
+    const waiting = expect(withAgentTurn(profile, planning, pick, async () => {})).rejects.toMatchObject({ code: 'conflict', message: 'The browser was closed.' });
+    const ended = expect(stuck.result).rejects.toThrow('The browser was closed.');
+    await settle();
+    endAgentTurns(profile);
+    await Promise.all([ended, waiting]);
+    expect(pick).not.toHaveBeenCalled();
   });
 
   it('leaves a step on a frozen page behind, so everyone else can go on', async () => {
@@ -375,6 +404,7 @@ describe('more than one tab', () => {
     handBackTab(beside, 'event-1');
     expect([personHolds(tab), personHolds(beside)]).toEqual([false, false]);
     expect(told.mock.calls).toEqual([['chat-2', 'done', null], ['chat-1', 'done', request]]);
+    expect(where).toEqual([beside.id, tab.id]);
   });
 
   it('goes on in the tab they came from when a sign-in\'s own window closes', async () => {

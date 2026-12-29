@@ -7,8 +7,8 @@ import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { setBrowserHandBack, tabControl } from '@/lib/browser/control';
 import { getSession, openPages, tabOf } from '@/lib/browser/runtime';
-import { findOnBrowserPage, runBrowserCommand } from '@/lib/browser/viewer-service';
-import { createChatSession, createWorkspace } from '@/lib/db/queries';
+import { findOnBrowserPage, openBrowserRequest, runBrowserCommand } from '@/lib/browser/viewer-service';
+import { createChatSession, createWorkspace, insertChatEvent, listRecentChatEvents } from '@/lib/db/queries';
 import { runAction } from './dispatch';
 
 const chromium = testChromiumPath();
@@ -119,7 +119,7 @@ describe.skipIf(!chromium)('agents beside a person, tab by tab', () => {
     // It's told once they hand back the one they took.
     expect(told).not.toHaveBeenCalled();
     await run(screen, { kind: 'hand-back', request: null });
-    await vi.waitFor(() => expect(told).toHaveBeenCalledWith(agent.chat, 'done', null));
+    await vi.waitFor(() => expect(told).toHaveBeenCalledWith(agent.chat, 'done', null, expect.anything()));
   });
 
   it('still has that window while it thinks, and goes back when it closes by itself', async () => {
@@ -152,6 +152,24 @@ describe.skipIf(!chromium)('agents beside a person, tab by tab', () => {
       const ref = mode === 'snapshot' ? refOf(form.content, 'Approve') : 'm1';
       expect((await agent.get<Acted>('browser_act', { kind: 'click', ref })).pageState.title).toBe('Opener');
     }
+  });
+
+  it('says when the window closed under what it was typing, since it may not all have gone in', async () => {
+    const at = await serve((request, response) => {
+      response.setHeader('content-type', 'text/html');
+      response.end(html(request.url === '/form' ? '<title>Northwind</title><input aria-label="Code" oninput="if (this.value.length > 2) window.close()">' : '<title>Opener</title><button onclick="window.open(\'/form\')">Sign in</button>'));
+    });
+    const agent = chatThat();
+    await agent.opens(at);
+    for (const batch of [false, true]) {
+      const { content } = await agent.get<Read>('browser_read');
+      await agent.get('browser_act', { kind: 'click', ref: refOf(content, 'Sign in') });
+      const step = { kind: 'type', ref: refOf((await agent.get<Read>('browser_read')).content, 'Code'), text: '123456' };
+      const typed = await agent.get<Acted & { closed?: string }>(batch ? 'browser_batch' : 'browser_act', batch ? { steps: [step] } : step);
+      expect(typed.pageState.title).toBe('Opener');
+      expect(typed.closed).toContain('may not have');
+    }
+    expect(await agent.get('browser_act', { kind: 'wait', ms: 1 })).not.toHaveProperty('closed');
   });
 
   it('records nothing the person does in a tab they took', async () => {
@@ -194,7 +212,7 @@ describe.skipIf(!chromium)('agents beside a person, tab by tab', () => {
     const screen = await beside(agent.chat, 'Still');
     expect(screen.state!.control.state).toBe('asked');
     await (await pageOn(screen)).evaluate(() => { setTimeout(() => window.close(), 50); });
-    await vi.waitFor(() => expect(told).toHaveBeenCalledWith(agent.chat, 'done', expect.objectContaining({ reason: 'Approve it on your phone' })));
+    await vi.waitFor(() => expect(told).toHaveBeenCalledWith(agent.chat, 'done', expect.objectContaining({ reason: 'Approve it on your phone' }), expect.anything()));
   });
 
   it('goes back to its own tab when a window closes later, never to another chat\'s', async () => {
@@ -269,6 +287,124 @@ describe.skipIf(!chromium)('agents beside a person, tab by tab', () => {
     const open = openPages(await getSession({ profile })).length;
     expect((await agent.get<Read>('browser_read', { url: `${site.origin}/still` })).title).toBe('Still');
     expect(openPages(await getSession({ profile }))).toHaveLength(open);
+  });
+
+  it('never closes a page the person opened or was the last to use, however many come after', async () => {
+    const session = await getSession({ profile });
+    const [reader, worker] = [chatThat(), chatThat()];
+    const screen = new TestScreen({ profile, chat: reader.chat });
+    screens.push(screen);
+    await screen.until('a tab', view => !!view.tab, 25_000);
+    await run(screen, { kind: 'new-tab', address: `${site.origin}/login` });
+    await screen.until('their own', view => view.tab?.title === 'Sign in');
+    const theirs = await pageOn(screen);
+    await screen.click(100, 44);
+    screen.type('private');
+    await vi.waitFor(async () => expect(await theirs.locator('#email').inputValue()).toBe('private'));
+    later(60_000);
+    expect((await reader.get<Read>('browser_read')).title).toBe('Sign in');
+    // And one a chat opened, that they went on in.
+    await worker.opens('/keys');
+    later(60_000);
+    const other = await beside(worker.chat, 'Keys');
+    const used = await pageOn(other);
+    await other.click(100, 45);
+    other.type('Plan');
+    await vi.waitFor(async () => expect(await used.locator('#box').inputValue()).toBe('Plan'));
+    await Promise.all([screen, other].map(each => each.leave()));
+    later(11 * 60_000);
+    for (let count = 0; count < 12; count++) { await chatThat().get('browser_read', { url: `${site.origin}/still` }); later(11 * 60_000); }
+    expect([theirs, used].map(page => page.isClosed())).toEqual([false, false]);
+    expect(openPages(session).length).toBeLessThan(14);
+  }, 90_000);
+
+  it('leaves a page of theirs where it is, though it chose that tab itself', async () => {
+    const agent = chatThat();
+    await agent.opens('/still');
+    const screen = await beside(agent.chat, 'Still');
+    await run(screen, { kind: 'new-tab', address: `${site.origin}/login` });
+    await screen.until('their own', view => view.tab?.title === 'Sign in');
+    const theirs = await pageOn(screen);
+    await screen.leave();
+    later(60_000);
+    const index = openPages(await getSession({ profile })).indexOf(theirs);
+    await agent.get('browser_tabs', { action: 'select', index });
+    expect((await agent.get<Read>('browser_read')).title).toBe('Sign in');
+    expect((await agent.get<Read>('browser_read', { url: `${site.origin}/keys` })).title).toBe('Keys');
+    expect(await theirs.title()).toBe('Sign in');
+  });
+
+  it('stays in its tab while it works there, though it reads the one they picked at the same time', async () => {
+    const agent = chatThat();
+    await agent.opens('/still');
+    const screen = await beside(agent.chat, 'Still');
+    await run(screen, { kind: 'new-tab', address: `${site.origin}/keys` });
+    await screen.until('the one they picked', view => view.tab?.title === 'Keys');
+    later(15_000);
+    insertChatEvent({ sessionId: agent.chat, role: 'user', source: 'user', content: 'What does this page say?', createdAt: new Date(Date.now()).toISOString() });
+    later(15_000);
+    const working = agent.get<Acted>('browser_act', { kind: 'wait', ms: 1_500 });
+    await wait(700);
+    expect((await agent.get<Read>('browser_read')).title).toBe('Still');
+    expect((await working).pageState.title).toBe('Still');
+  });
+
+  it('keeps a link they open behind the tab they took as private as that one', async () => {
+    const [agent, other] = [chatThat(), chatThat()];
+    await agent.opens('/');
+    const screen = await beside(agent.chat, 'Northwind');
+    await run(screen, { kind: 'take-over' });
+    const link = (await (await pageOn(screen)).locator('a').boundingBox())!;
+    await screen.until('a picture', view => view.frames.length > 0);
+    const mouse = { kind: 'mouse' as const, ...screen.at(Math.round(link.x + 10), Math.round(link.y + 10)), button: 'left' as const, clicks: 1, modifiers: process.platform === 'darwin' ? 4 : 2 };
+    const before = screen.state!.tabs.length;
+    screen.send({ ...mouse, action: 'down' }, { ...mouse, action: 'up' });
+    await screen.until('the tab behind', view => view.state!.tabs.length > before && view.state!.tabs.at(-1)!.title === 'Sign in');
+    const listed = async () => (await other.get<{ tabs: Array<{ title: string; url: string; in_use?: string }> }>('browser_tabs')).tabs.at(-1)!;
+    expect(await listed()).toMatchObject({ title: '', url: '', in_use: 'a person' });
+    await run(screen, { kind: 'hand-back', request: null });
+    expect(await listed()).toMatchObject({ title: 'Sign in' });
+  });
+
+  it('tells a chat which tab it has back, once it went on in another', async () => {
+    const { handBackNote } = await import('@/lib/browser/hand-back');
+    const agent = chatThat();
+    await agent.opens('/keys');
+    const screen = await beside(agent.chat, 'Keys');
+    const theirs = await pageOn(screen);
+    await run(screen, { kind: 'take-over' });
+    await expect(agent.get('browser_read')).rejects.toThrow('A person is using this tab');
+    await agent.opens('/still');
+    await run(screen, { kind: 'select-tab', tabId: tabOf(theirs).id });
+    await run(screen, { kind: 'hand-back', request: null });
+    await vi.waitFor(() => expect(told).toHaveBeenCalledExactlyOnceWith(agent.chat, 'done', null, tabOf(theirs)));
+    const index = openPages(await getSession({ profile })).indexOf(theirs);
+    expect(handBackNote(agent.chat, 'done', null, tabOf(theirs))).toContain(`It's tab ${index} in browser_tabs (${site.origin}/keys)`);
+    // Still on it, or it's gone: a plain read is all it takes.
+    await agent.get('browser_tabs', { action: 'select', index });
+    expect(handBackNote(agent.chat, 'done', null, tabOf(theirs))).not.toContain('browser_tabs');
+    expect(handBackNote(agent.chat, 'done', null, { profile, id: 'gone' })).not.toContain('browser_tabs');
+  });
+
+  it('opens what a chat asked for without moving a screen that\'s beside another chat', async () => {
+    const [agent, other] = [chatThat(), chatThat()];
+    await agent.opens('/login');
+    await agent.get('browser_open', { reason: 'Sign in to Northwind' });
+    const card = listRecentChatEvents(agent.chat)[0];
+    await other.opens('/keys');
+    later(60_000);
+    const [busy, free] = [await beside(other.chat, 'Keys'), new TestScreen({ profile })];
+    screens.push(free);
+    await free.until('a tab', view => !!view.tab, 25_000);
+    const writing = busy.state!.activeTabId;
+    await busy.click(100, 45);
+    // It moves, whatever they did there a moment ago: that's where they press the button.
+    await free.until('the same page', view => view.state!.activeTabId === writing);
+    await openBrowserRequest(card.id);
+    await free.until('what it asked for', view => view.tab?.title === 'Sign in');
+    await wait(500);
+    expect(busy.state!.activeTabId).toBe(writing);
+    await run(free, { kind: 'dismiss-request', request: card.id });
   });
 
   it('leaves the person where they went on reading after they closed its tab', async () => {

@@ -141,6 +141,8 @@ export interface ActResult {
   blocked?: BlockedSignal;
   /** What the page is shown as, once it was asked for. */
   emulating?: ReturnType<typeof looksOf>;
+  /** Set when the tab closed under what was done there, and the page is the one it came from. */
+  closed?: string;
   /** Return value of an `evaluate` action. A truncated JSON preview when large. */
   evalResult?: unknown;
   /** The tab's origin the script ran on. */
@@ -430,6 +432,7 @@ function timingFor(kind: ActKind): SettleTiming {
 }
 
 interface Before {
+  page: Page;
   urlBefore: string;
   startedBefore: number;
   dialogsBefore: number;
@@ -439,6 +442,7 @@ interface Before {
 
 function snapshotBefore(work: ChatWork): Before {
   return {
+    page: work.page,
     urlBefore: work.page.url(),
     startedBefore: work.downloadsStarted,
     dialogsBefore: work.dialogs.length,
@@ -459,7 +463,7 @@ async function observe(
   before: Before,
   ref: string | undefined,
   spillName: string,
-): Promise<Pick<ActResult, 'navigated' | 'pageState' | 'downloads' | 'dialog' | 'newTab' | 'blocked' | 'emulating'>> {
+): Promise<Pick<ActResult, 'navigated' | 'pageState' | 'downloads' | 'dialog' | 'newTab' | 'blocked' | 'emulating' | 'closed'>> {
   const { session } = work;
   await (await pageAfter(work)).waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
 
@@ -497,6 +501,7 @@ async function observe(
     navigated: url !== before.urlBefore || !!newTab,
     pageState,
     downloads: drainNewDownloads(work),
+    ...(before.page.isClosed() ? { closed: 'The tab closed while you did this, as a sign-in\'s window does once it\'s done. Part of it may not have gone through, so check. This is the page it was opened from.' } : {}),
     ...(dialog ? { dialog } : {}),
     ...(newTab ? { newTab } : {}),
     ...(blocked ? { blocked } : {}),
@@ -561,6 +566,7 @@ export interface BatchResult {
   newTab?: ActResult['newTab'];
   blocked?: BlockedSignal;
   emulating?: ReturnType<typeof looksOf>;
+  closed?: string;
 }
 
 /**
@@ -654,5 +660,6 @@ async function batch(work: ChatWork, steps: ActInput[], opts: ActOptions): Promi
     ...(observed.newTab ? { newTab: observed.newTab } : {}),
     ...(observed.blocked ? { blocked: observed.blocked } : {}),
     ...(observed.emulating ? { emulating: observed.emulating } : {}),
+    ...(observed.closed ? { closed: observed.closed } : {}),
   };
 }

@@ -1276,6 +1276,7 @@ async function requestedTab({ profile, tabId, site }: BrowserRequestView, chat: 
   session.shown = { page, at: Date.now(), chat };
   session.view?.changed();
   const room = await rooms.get(profile);
-  for (const viewer of room?.viewers ?? []) look(viewer, page);
+  // One beside another chat isn't where they opened it.
+  for (const viewer of room?.viewers ?? []) if (!viewer.chat || viewer.chat === chat) look(viewer, page);
   return page;
 }

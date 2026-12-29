@@ -261,6 +261,18 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect(third.page.url()).not.toContain('/chat-');
   }, 60_000);
 
+  it('still leaves the person\'s page alone after Ri starts again, though a chat was looking at it', async () => {
+    const planning = makeAgent('Planning');
+    await at(planning, '/draft');
+    expect((await workFor(await start(planning), 'chat-1', 'look')).page.url()).toBe(`${origin}/draft`);
+    await vi.waitFor(() => expect(readTabs('agent').tabs[planning]?.[0]).toMatchObject({ chats: ['chat-1'] }), { timeout: 5_000 });
+    startOver();
+    const session = await start(planning);
+    expect((await workFor(session, 'chat-1', 'look')).page.url()).toBe(`${origin}/draft`);
+    expect((await workFor(session, 'chat-1', 'visit')).page.url()).toBe('about:blank');
+    expect(paths(session)).toContain('/draft');
+  }, 60_000);
+
   it('moves an agent to a browser of its own and back, with the account it had there', async () => {
     const [billing, writing] = [makeAgent('Billing', true), makeAgent('Writing')];
     const choose = async (own: boolean) => { updateWorkspace(billing.slice(3), { ownSignIns: own }); await leaveOtherBrowser(billing); };

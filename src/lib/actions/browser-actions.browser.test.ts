@@ -30,7 +30,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     Date.now = () => realNow() + ahead;
     home = startBrowserHome(chromium!);
     site = await startTestSite();
-    setBrowserHandBack(told);
+    setBrowserHandBack((chat, how, request) => told(chat, how, request));
     const workspace = createWorkspace({ name: 'Planning', cwd: home.root, isGit: false });
     chat = createChatSession({ harness: 'claude', type: 'execution', userId: 'local', workspaceId: workspace.id }).id;
     profile = `ws-${workspace.id}`;

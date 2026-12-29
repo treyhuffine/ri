@@ -25,7 +25,8 @@ export function createRecorder({ frameRate, width: widest, mostBytes }: typeof R
   const context = canvas.getContext('2d', { alpha: false })!;
   const arrow = new Path2D('M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z');
   const chunks: Blob[] = [];
-  const moments: Array<{ at: number; image: HTMLCanvasElement }> = [];
+  /** Small files, since a long recording has many and a phone has little memory for pictures. */
+  const moments: Array<{ at: number; image: Promise<Blob | null> }> = [];
   /** What the page looks like now, and how wide it is in its own pixels. */
   let shown: { image: CanvasImageSource; width: number; height: number; page: number } | null = null;
   let pointer: { from: [number, number]; to: [number, number]; at: number; click: number | null } | null = null;
@@ -146,7 +147,7 @@ export function createRecorder({ frameRate, width: widest, mostBytes }: typeof R
       paint(clicked ? 'clicked' : 'plain');
       image.getContext('2d')!.drawImage(canvas, 0, 0, image.width, image.height);
       paint();
-      moments.push({ at, image });
+      moments.push({ at, image: new Promise(resolve => image.toBlob(blob => { image.width = 0; resolve(blob); }, 'image/jpeg', 0.92)) });
       return at;
     },
     isFull: () => full,
@@ -164,7 +165,12 @@ export function createRecorder({ frameRate, width: widest, mostBytes }: typeof R
         await stopped;
       }
       for (const track of recorder.stream.getTracks()) track.stop();
-      const kept = keep.flatMap(index => moments[index] ?? []);
+      const kept: Array<{ at: number; image: ImageBitmap }> = [];
+      for (const index of keep) {
+        const { at, image } = moments[index] ?? {};
+        const file = await image;
+        if (file) kept.push({ at: at!, image: await createImageBitmap(file) });
+      }
       let picture: Blob | null = null;
       if (kept.length) {
         const GAP = 16, LABEL = 34;

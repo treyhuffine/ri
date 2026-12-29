@@ -449,6 +449,17 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     expect((await view.added(page))[0][1]).toMatchObject({ type: 'snippet', text: expect.stringContaining('220 by 120 pixels.') });
     // And moves again after.
     await expect.poll(picture).not.toBe(before);
+
+    // Changed their mind before it held still, over and over. It goes on moving.
+    const button = page.getByRole('button', { name: 'Pick something for the chat' });
+    for (const ms of [0, 60, 120, 200, 300, 400]) {
+      await button.click();
+      await new Promise(resolve => setTimeout(resolve, ms));
+      await page.keyboard.press('Escape');
+      await new Promise(resolve => setTimeout(resolve, 900));
+      const now = await picture();
+      await expect.poll(picture, { message: `after ${ms} ms` }).not.toBe(now);
+    }
   });
 
   it('records what they do on a page for the chat, as a video, its moments and words', async () => {

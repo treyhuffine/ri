@@ -34,6 +34,7 @@ import {
 import {
   getSession,
   inStep,
+  lend,
   moveTo,
   newTab,
   openPages,
@@ -388,7 +389,7 @@ export const browser_tabs_action = defineAction({
       if (action === 'close' && usedByAnotherChat(tab, chat)) throw new ActionError('conflict', 'Another chat is using that tab.', 'Leave it open. It isn\'t in your way.');
       await withAgentTurn(profile, caller, async () => ({ tab }), async () => {
         const session = await open();
-        if (action === 'select') moveTo(session, chat, page);
+        if (action === 'select') lend(session, chat, page);
         else await closeTab(session, page, chat);
       });
     }

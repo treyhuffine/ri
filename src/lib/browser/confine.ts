@@ -55,14 +55,20 @@ function isPrivateIp(host: string): boolean {
   return false;
 }
 
+/** `printer.local`, and the addresses a private network hands out (100.64 to 100.127). */
+const NEARBY = /\.(local|localdomain|lan|internal|home|home\.arpa)$|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/;
+
 const bare = (hostname: string) => hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
 
 /** Whether a name or address is on this computer or the network it's on. */
 export function isLocalHost(hostname: string): boolean {
   const host = bare(hostname);
   // Chrome resolves every *.localhost name to loopback (Ri's own portless URL is one).
-  return host === 'localhost' || host.endsWith('.localhost') || METADATA_HOSTS.has(host) || isPrivateIp(host);
+  return host === 'localhost' || host.endsWith('.localhost') || METADATA_HOSTS.has(host) || isPrivateIp(host) || NEARBY.test(host);
 }
+
+/** The same, and a lone word like `nas`, which only a network of one's own has a place for. */
+export const isNearby = (hostname: string): boolean => isLocalHost(hostname) || !/[.:]/.test(bare(hostname));
 
 /** Only this computer: `localhost`, a name under it, or a loopback address. */
 function isLoopback(host: string): boolean {
@@ -78,17 +84,17 @@ function isMetadata(host: string): boolean {
 const portOf = (url: URL) => url.port || (url.protocol === 'https:' || url.protocol === 'wss:' ? '443' : '80');
 
 /**
- * Ri as it's served on this computer: `own` holds the addresses it answers at.
- * A name like `ri.localhost` can share its port with other apps here, so there
- * the name decides. Otherwise the port does.
+ * Ri itself: `own` holds the addresses it answers at, which can be a name the
+ * person's other devices use. On this computer it has more names than those,
+ * and there the port decides. A name like `ri.localhost` can share its port
+ * with other apps, so that one only counts as itself.
  */
 function isRi(url: URL, own: readonly string[]): boolean {
   const host = bare(url.hostname);
-  if (!isLoopback(host)) return false;
   return own.some((address) => {
     const ri = new URL(address);
     const name = bare(ri.hostname);
-    return isLoopback(name) && portOf(ri) === portOf(url) && (!name.endsWith('.localhost') || name === host);
+    return portOf(ri) === portOf(url) && (name === host || (isLoopback(name) && isLoopback(host) && !name.endsWith('.localhost')));
   });
 }
 
@@ -106,16 +112,20 @@ export function isRequestAllowed(rawUrl: string, page: string | null, own: reado
     return false;
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:' && u.protocol !== 'ws:' && u.protocol !== 'wss:') return true;
-  if (!isLocalHost(u.hostname)) return true;
   if (isMetadata(bare(u.hostname)) || isRi(u, own)) return false;
-  return !!page && URL.canParse(page) && isLocalHost(new URL(page).hostname);
+  return !isNearby(u.hostname) || (!!page && URL.canParse(page) && isNearby(new URL(page).hostname));
 }
 
 const RI_ITSELF = 'Use Ri\'s actions for its tasks, notes and chats.';
 
-/** Throw if a page that a link or a redirect led to is Ri. */
-export function assertNotRi(url: string, own: readonly string[]): void {
-  if (URL.canParse(url) && isRi(new URL(url), own)) throw new ActionError('unsupported', 'This page is Ri itself, which is the person\'s to use.', `${RI_ITSELF} Open another address to go on.`);
+const noMetadata = (host: string) => new ActionError('unsupported', `Refusing to open a metadata address (${host}).`);
+
+/** Throw if a link or a redirect led to a page that an agent may not open. */
+export function assertMayShow(address: string, own: readonly string[]): void {
+  if (!URL.canParse(address)) return;
+  const url = new URL(address);
+  if (isMetadata(bare(url.hostname))) throw noMetadata(bare(url.hostname));
+  if (isRi(url, own)) throw new ActionError('unsupported', 'This page is Ri itself, which is the person\'s to use.', `${RI_ITSELF} Open another address to go on.`);
 }
 
 /** Throw if an agent may not open this address. */
@@ -129,6 +139,6 @@ export function assertNavigable(rawUrl: string, own: readonly string[]): void {
   if (u.protocol !== 'http:' && u.protocol !== 'https:') {
     throw new ActionError('unsupported', `Only http and https are allowed, not ${u.protocol}`, 'Write a local address in full, like http://localhost:3000.');
   }
-  if (isMetadata(bare(u.hostname))) throw new ActionError('unsupported', `Refusing to open a metadata address (${bare(u.hostname)}).`);
+  if (isMetadata(bare(u.hostname))) throw noMetadata(bare(u.hostname));
   if (isRi(u, own)) throw new ActionError('unsupported', 'That address is Ri itself, which is the person\'s to use.', RI_ITSELF);
 }

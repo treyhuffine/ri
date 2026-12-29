@@ -16,8 +16,10 @@ export interface KeptTab {
   url: string;
   /** The one last in front. */
   front?: boolean;
-  /** The chats that work in it. */
+  /** The chats that are on it. */
   chats?: string[];
+  /** The ones of them that only look at it, since it's someone else's. */
+  borrowed?: string[];
 }
 
 /** By the profile whose tabs they are. */

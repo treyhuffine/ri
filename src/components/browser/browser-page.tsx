@@ -62,6 +62,7 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
   const reread = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** The picture stands still while they pick from it. What it would show now is kept for after. */
   const held = useRef<{ next: BrowserViewFrame | null } | null>(null);
+  const picksNow = useRef(false);
   /** Whatever a recording needs told once there's a new picture. */
   const drawn = useRef(() => {});
   const [page, setPage] = useState<BrowserViewPicture | null>(null);
@@ -118,13 +119,17 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
     }
     if (!canvas.current || !painter.current) return null;
     await painter.current.drawn();
+    // They changed their mind before it stood still.
+    if (!picksNow.current) return null;
     held.current = { next: null };
     return { source: canvas.current, width: canvas.current.width, height: canvas.current.height };
   }, [capture]);
   const isPicking = !!picking;
   useEffect(() => {
     if (!isPicking) return;
+    picksNow.current = true;
     return () => {
+      picksNow.current = false;
       const next = held.current?.next;
       held.current = null;
       if (next) void draw(next);

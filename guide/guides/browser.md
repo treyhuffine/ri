@@ -56,12 +56,14 @@ While nobody else is using the page, just click and type.
 
 While an agent is using it, you're watching. Choose **Take over** and it stops after the step it's on. You get that one tab. Work in other tabs carries on, even if it's the same agent in another chat. **Hand back** lets it go on, and so does sending it a message. If you took over and then stopped for three minutes, the page goes back by itself. You can look at other tabs too. The agent goes back to its own.
 
+An agent can read a page you opened, but it goes on in a tab of its own. So a form you're halfway through stays as you left it.
+
 ## Show an agent what you mean
 
 With Browser open beside a chat, you can point at things instead of describing them. Both ways add to your message, so you can say what you want before you send it.
 
 - **Pick something for the chat** is in the toolbar. Click a part of the page, or drag over an area. The agent gets a picture of it and what it is on the page, so "make this bigger" is enough.
-- **Record for the chat** is in the three-dot menu. Do what you want to show, such as the steps that go wrong, then stop. The agent gets each click as a picture with words, and the video stays in the chat for you.
+- **Record for the chat** is in the three-dot menu. Do what you want to show, such as the steps that go wrong, then stop. The agent gets pictures of your clicks with words, and the video stays in the chat for you.
 
 On your phone, both are in the three-dot menu.
 

@@ -36,6 +36,7 @@ describe('asking the person into the browser', () => {
     return { queries, handBack, events, chat };
   }
   const view = { profile: 'ws-1', workspaceId: '1', reason: 'Sign in to Northwind', site: 'northwind.com', tabId: null, everywhere: true };
+  const tab = { profile: 'ws-1', id: 'tab-1' };
 
   it('keeps the request in the chat, so its card still works after a restart', async () => {
     const { handBack, events, queries, chat } = await load();
@@ -50,11 +51,11 @@ describe('asking the person into the browser', () => {
   it('shows the hand back and wakes the agent with what it asked for', async () => {
     const { handBack, events, queries, chat } = await load();
     const id = handBack.showBrowserRequest(chat, view)!;
-    handBack.browserIsBack(chat, 'done', { id, chat, name: 'Planning', reason: view.reason });
+    handBack.browserIsBack(chat, 'done', { id, chat, name: 'Planning', reason: view.reason }, tab);
     const rows = queries.listRecentChatEvents(chat);
     expect(events.browserHandedBackView(rows[0].raw)).toEqual({ requestId: id, how: 'done' });
     expect(wakeChat).toHaveBeenCalledExactlyOnceWith(chat, expect.stringContaining('after you asked: "Sign in to Northwind"'));
-    handBack.browserIsBack(chat, 'idle', null);
+    handBack.browserIsBack(chat, 'idle', null, tab);
     expect(wakeChat).toHaveBeenLastCalledWith(chat, expect.stringContaining('may not be finished'));
   });
 
