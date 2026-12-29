@@ -13,15 +13,44 @@
   <a href="https://www.ri.app/changelog">Changelog</a>
 </p>
 
+<p align="center">Ri automatically connects to the agents and plans you already use.</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/ri-dark.webp">
+  <img alt="Claude, ChatGPT, Gemini, Cursor and OpenCode connected to Ri. In Ri, one agent has five chats, each running on a different one of them, and two are waiting for an answer." src="docs/images/readme/ri-light.webp">
+</picture>
+
 - Ri runs on your computer, and you own your data.
 - Steer it from your phone.
 - Use the AI plans you already pay for.
 - Use it alone or with your team. Your personal work stays private.
 
+## A software factory on autopilot
+
+Give your agents a goal and go do something else. They write the code, open the pull requests and fix the checks that fail. You come in to approve.
+
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/ri-dark.webp">
-  <img alt="Ri on a laptop and a phone, with made-up data. One agent has two chats waiting for an answer, and two other agents are working." src="docs/images/readme/ri-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/factory-dark.gif">
+  <img alt="A board where agents work through a goal. Ten tasks move from To do to Working to Done, three of them come together as one release, and it goes live after one click on Approve." src="docs/images/readme/factory-light.gif">
 </picture>
+
+Say how far you want them to go. "Fix the checkout bug, open a PR, fix any checks that fail and merge it once it's green" gets you a merged pull request, or a question if the agent gets stuck.
+
+Ri runs the real Claude Code and Codex, so they work the way they do in your terminal. Several can work on the same repo at once, each in its own git worktree. Beside the chat you can read the changes, run the app, open a terminal, and review the pull request with comments that post to GitHub.
+
+## Get more done. Get your time back.
+
+Your agents do the long part. You give them the goal, answer a question when one comes up, and approve the result.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/day-dark.webp">
+  <img alt="A day with three agents. You give them their goals at 9:00, answer one question from your phone at 11:30 and approve the work at 4:00. In between, Claude Code, Codex and Cursor keep working." src="docs/images/readme/day-light.webp">
+</picture>
+
+- **Several agents work at once.** Put one on each job, and none of them waits for another.
+- **Work starts without you.** Schedule what repeats, and it's done when you sit down.
+- **They fix their own mistakes.** When a check fails, the agent fixes it and tries again.
+- **You don't explain things twice.** Every agent works from your tasks, notes and instructions.
 
 ## Things you can ask for
 
@@ -35,7 +64,7 @@
 
 ## Stop checking on your agents
 
-Ri tells you when one needs you. Each chat says where it stands in one line, and when an agent finishes or needs a decision, its chat is marked and your phone gets a notification.
+Ri tells you when one needs you. When an agent finishes or needs a decision, your phone gets a notification that says what it needs. Each chat says where it stands in one line.
 
 There's also an assistant that can see all of their work. Tell it what you need and it hands the job to the right agent, or ask it what's waiting on you. If you've used OpenClaw or Hermes, it will feel familiar. It runs in the background, remembers things and can work on a schedule.
 
@@ -43,23 +72,15 @@ Think of the agents as co-workers, not co-pilots. Each one takes a whole job and
 
 ## Leave your desk
 
-Answer from your phone. Open Ri there and you see the same agents and the same chats, so you can settle a question in line for coffee and the agent carries on.
+Answer from your phone. You see the same agents and the same chats there, so you can settle a question in line for coffee and the agent carries on.
 
-Agents stop when your laptop sleeps, so if you want them working while it's closed, put Ri on a server or a Mac mini that stays on.
-
-## A software factory on autopilot
-
-Give an agent a goal and go do something else. It writes the code, opens the pull request and fixes the checks that fail. Run several at once and get more done. You only show up when one needs you, and the rest of your time is yours.
-
-Say how far you want it to go. "Fix the checkout bug, open a PR, fix any checks that fail and merge it once it's green" gets you a merged pull request, or a question if the agent gets stuck.
-
-Ri runs the real Claude Code and Codex, so they work the way they do in your terminal. Each chat can have its own git worktree, which lets several work on the same repo at once. Beside the chat you can read the changes, run the app, open a terminal, and review the pull request with comments that post to GitHub.
+Put Ri on a server, or on that Mac mini you bought for OpenClaw, and your agents keep working while your laptop is closed.
 
 ## Bring your agents to your team
 
 Share tasks and notes with the people you work with. Pick up a team task and hand it to your own agent. Your team sees what you share back, and your own tasks, notes and chats stay with you.
 
-A team's Ri runs on a computer that stays on, with an address everyone can reach. [How teams work](https://www.ri.app/docs/concepts/teams) covers setting one up.
+[How teams work](https://www.ri.app/docs/concepts/teams)
 
 ## Use the AI plans you already pay for
 
@@ -77,7 +98,7 @@ Tell an agent what you want to keep track of, and it builds you an app for it. T
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/apps-dark.webp">
-  <img alt="An app for keeping up with people, open inside Ri with made-up data. It shows an accountant's page, with a note captured from a chat and the next thing to send her." src="docs/images/readme/apps-light.webp">
+  <img alt="My CRM, an app open inside Ri. It shows an accountant's page, with a note captured from a chat and the next thing to send her." src="docs/images/readme/apps-light.webp">
 </picture>
 
 Four are ready to add: a CRM, a travel planner, a job search tracker and bookmarks. Ri downloads the source to your computer as a git repo, and it's MIT licensed, so you can change anything in it. When a new version comes out, Ri combines it with your changes.
@@ -102,7 +123,7 @@ Open a new terminal and run `ri start`. Then [connect your phone](https://www.ri
 
 You need an account with at least one of the five agents. The desktop app can install Claude Code or Codex and sign you in. Gmail and other connected accounts work with Claude Code, Codex and OpenCode, but not with Cursor or Antigravity yet.
 
-Ri is early and changes every week. Windows is the roughest: agents stop when you close the app, and you install updates by hand. If something breaks, [open an issue](https://github.com/treyhuffine/ri/issues).
+On Windows, agents stop when you close the app, and you install updates by hand. If something breaks, [open an issue](https://github.com/treyhuffine/ri/issues).
 
 ## Why I built it
 
