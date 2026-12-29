@@ -28,7 +28,8 @@ meaning half works. People's version: `guide/guides/search.md`.
   overflow at 2,048 tokens). The native engine has builds for Apple-chip
   Macs, Windows and Linux on x64 and arm64. Intel Macs have none: there,
   search uses keywords unless the person picks another provider, and Settings
-  says why (`localEnginePlatform`). Same platform story as local speech.
+  says why (`localEnginePlatform`). Local speech runs there, on another engine
+  (docs/voice.md).
 - **Exact 8-bit math on every x64 processor (2026-12-09).** Without VNNI (AMD
   before Zen 4, Intel before Ice Lake), onnxruntime's fast 8-bit math
   overflows. On GitHub's AMD EPYC 7763 runners, Linux and Windows alike,

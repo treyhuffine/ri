@@ -15,7 +15,7 @@ IMPORTANT: When writing any copy or text for the website, never us em or long da
 - **AI:** Vercel AI SDK, Anthropic SDK, OpenAI SDK
 - **UI:** Tailwind CSS v4, shadcn/ui (Radix primitives), Vercel AI Elements, Tiptap rich editor
 - **State:** TanStack Query
-- **Voice:** Parakeet STT — Git submodule at `modules/parakeet-stt`, runs as a Docker sidecar (`pnpm dev:stt`)
+- **Voice:** NVIDIA Parakeet models on transcribe.cpp (the `transcribe-cpp` npm package) in a helper process, live over the page's WebSocket: `docs/voice.md`. A Docker sidecar (`modules/parakeet-stt`, `pnpm dev:stt`) is an alternative a person can point Ri at
 
 ## Commands
 

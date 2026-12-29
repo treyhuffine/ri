@@ -10,7 +10,7 @@ export type UnloadBlocker = typeof UNLOAD_BLOCKERS[number];
 export const UNLOAD_BLOCKER_MESSAGES: Record<UnloadBlocker, string> = {
   chat: 'A chat draft isn\'t saved yet, usually because a file is still uploading.',
   document: 'Edits to a task, note or area haven\'t reached Ri yet.',
-  input: 'Voice input is still recording or transcribing.',
+  input: 'A recording isn\'t text yet, here or in a chat you left.',
   capture: 'A capture isn\'t saved on this device yet.',
   request: 'Something you typed is still on its way to Ri.',
 };

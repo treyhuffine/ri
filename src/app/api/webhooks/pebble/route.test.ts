@@ -491,7 +491,7 @@ describe('POST /api/webhooks/pebble', () => {
     await vi.waitFor(() => expect(mocks.transcribe).toHaveBeenCalledWith(
       expect.any(Blob),
       'local/parakeet-tdt-0.6b-v3',
-      expect.any(AbortSignal),
+      { signal: expect.any(AbortSignal) },
     ));
     expect(mocks.after).toHaveBeenCalledOnce();
     releaseTranscription?.('Server transcript');

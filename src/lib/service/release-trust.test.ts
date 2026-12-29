@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
+import { createHash, createPrivateKey, generateKeyPairSync, type KeyObject } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { promote, publish, refresh, signer } from '../../../desktop/publish-release.mjs';
 import { keyId, keygen, rotate, signEnvelope, signKeys } from '../../../desktop/release-keys.mjs';
 import { checkRelease, checkReleaseIndex, checkReleaseVersion, releasePolicyFile, secureFetch, seenKeysVersion } from './release-trust';
 import { writeOrigin } from './origin';
+import { getRuntimeInstallDir } from './paths';
 import { CURRENT_COMPATIBILITY } from '@/lib/releases/compatibility';
 
 // Every key here is made in a temporary folder by the same commands the owner runs.
@@ -34,6 +35,17 @@ const publishTo = (version: string, id: string, channel: 'stable' | 'latest', se
 const promoteTo = (version: string, sequence: number) => run((by, out) => promote({ existing: feed, version, by, out, sequence }));
 const refreshFeed = () => run((by, out) => refresh({ existing: feed, by, out }));
 const policy = (key = rootKey, address = 'https://feed.test/') => fs.writeFileSync(releasePolicyFile(), JSON.stringify({ format: 2, feed: address, rootKey: key }));
+const installIdFile = () => path.join(root, 'installed', 'install-id');
+/** An installed release, enough to read its version. */
+function installed(version: string) {
+  const manifest = { format: 1, version };
+  const id = createHash('sha256').update(JSON.stringify(manifest)).digest('hex');
+  const release = path.join(root, 'installed', 'releases', id);
+  fs.mkdirSync(path.join(release, 'server'), { recursive: true });
+  fs.writeFileSync(path.join(release, 'runtime-manifest.json'), JSON.stringify({ id, ...manifest }));
+  fs.mkdirSync(getRuntimeInstallDir(), { recursive: true });
+  fs.writeFileSync(path.join(getRuntimeInstallDir(), 'active-release'), `${id}\n`);
+}
 const keyIds = () => fs.readdirSync(feed).filter(file => /-(darwin|linux)-/.test(file)).map(file => JSON.parse(fs.readFileSync(path.join(feed, file), 'utf8')).keyid);
 
 beforeEach(() => {
@@ -90,6 +102,40 @@ it('follows the feed at releases.ri.app through its redirect to the GitHub relea
   ];
   // The keys first, then the release they vouch for.
   expect(asked).toEqual([...through('keys.json'), ...through(name('stable'))]);
+});
+
+it('sends its version and install ID with a check, and not past the redirect', async () => {
+  publishTo('0.2.0', 'a', 'stable', 10);
+  policy(rootKey, 'https://releases.ri.app/');
+  installed('0.1.12');
+  vi.stubEnv('CI', '');
+  const sent: { host: string; agent: string | null; id: string | null }[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+    const { host, pathname } = new URL(url);
+    const headers = new Headers(init?.headers);
+    sent.push({ host, agent: headers.get('user-agent'), id: headers.get('x-ri-install') });
+    if (host === 'releases.ri.app') return new Response(null, { status: 307, headers: { location: `https://github.com${pathname}` } });
+    return new Response(fs.readFileSync(path.join(feed, path.basename(pathname))));
+  }));
+  await checkRelease();
+  await checkReleaseVersion('0.2.0');
+  const id = fs.readFileSync(installIdFile(), 'utf8').trim();
+  expect(id).toMatch(/^[0-9a-f-]{36}$/);
+  expect(sent.filter(({ host }) => host === 'releases.ri.app')).toEqual(Array(4).fill({ host: 'releases.ri.app', agent: 'Ri/0.1.12', id }));
+  expect(sent.filter(({ host }) => host === 'github.com')).toEqual(Array(4).fill({ host: 'github.com', agent: null, id: null }));
+  vi.stubEnv('CI', 'true');
+  await checkRelease();
+  expect(sent.at(-2)).toMatchObject({ agent: 'Ri/0.1.12 (ci)' });
+});
+
+it('replaces an install ID it cannot use, and checks without one it cannot read', async () => {
+  publishTo('0.2.0', 'a', 'stable', 10);
+  fs.writeFileSync(installIdFile(), 'half a\nwrite');
+  await checkRelease();
+  expect(fs.readFileSync(installIdFile(), 'utf8')).toMatch(/^[0-9a-f-]{36}\n$/);
+  fs.rmSync(installIdFile());
+  fs.mkdirSync(installIdFile());
+  expect((await checkRelease()).version).toBe('0.2.0');
 });
 
 it('keeps a separate order for each channel, since stable is often behind latest', async () => {

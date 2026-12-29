@@ -50,6 +50,53 @@ export function pruneForeignSearchEngines(server, platform = process.platform, a
   return removed;
 }
 
+/**
+ * Local speech uses the processor on Linux and Windows (src/lib/stt/managed/engine.ts),
+ * so the graphics-card build its packages carry there, 43 MB, stays out of a
+ * release. The engine loads whichever builds it finds. Returns how many files it removed.
+ */
+export function pruneSpeechGraphicsBuild(server) {
+  let modules;
+  try { modules = path.dirname(fs.realpathSync(path.join(server, 'node_modules/transcribe-cpp'))); }
+  catch { return 0; }
+  const builds = path.join(modules, '@transcribe-cpp');
+  if (!fs.existsSync(builds)) return 0;
+  let removed = 0;
+  for (const name of fs.readdirSync(builds)) {
+    for (const file of ['libggml-vulkan.so', 'ggml-vulkan.dll']) {
+      const library = path.join(fs.realpathSync(path.join(builds, name)), file);
+      if (fs.existsSync(library)) { fs.rmSync(library); removed++; }
+    }
+  }
+  return removed;
+}
+
+const CPP_RUNTIME = ['msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll'];
+
+/**
+ * The speech engine on Windows is built with Visual C++, whose runtime a new PC
+ * may not have. Its files go beside the engine, where Windows looks first, from
+ * the Visual Studio that builds the installer (Microsoft's "app-local"
+ * deployment, for the files in its Redist folder).
+ */
+export function copySpeechCppRuntime(server, { platform = process.platform, programFiles = process.env.ProgramFiles ?? 'C:\\Program Files' } = {}) {
+  if (platform !== 'win32') return null;
+  const found = [];
+  const list = (folder) => (fs.existsSync(folder) ? fs.readdirSync(folder).map((name) => path.join(folder, name)) : []);
+  for (const year of list(path.join(programFiles, 'Microsoft Visual Studio'))) {
+    for (const edition of list(year)) for (const version of list(path.join(edition, 'VC/Redist/MSVC'))) {
+      for (const folder of list(path.join(version, 'x64'))) {
+        if (/^Microsoft\.VC\d+\.CRT$/.test(path.basename(folder)) && CPP_RUNTIME.every((name) => fs.existsSync(path.join(folder, name)))) found.push({ version: path.basename(version), folder });
+      }
+    }
+  }
+  const newest = found.sort((a, b) => a.version.localeCompare(b.version, 'en', { numeric: true })).at(-1);
+  if (!newest) throw new Error('No Visual C++ runtime to ship with local speech. Install the Visual Studio C++ build tools.');
+  const engine = path.join(path.dirname(fs.realpathSync(path.join(server, 'node_modules/transcribe-cpp'))), '@transcribe-cpp/win32-x64-cpu-vulkan');
+  for (const name of CPP_RUNTIME) fs.copyFileSync(path.join(newest.folder, name), path.join(engine, name));
+  return newest.version;
+}
+
 /** Names electron-builder's AppImage target never copies. It stages the packed app
  * through builder-util's copyDir, whose walk skips these names outright and makes a
  * folder only when something is copied into it. */
@@ -148,9 +195,10 @@ export function rebaseResourceLinks(root, sourceRoot, server) {
 
 /** Checkout folders that ship beside the server as they are: static files,
  * migrations, the bundled skills, the user guide that `read_docs` and the
- * website read (src/lib/guide/guide.ts finds it at `<server>/guide`), and the
- * built CLI and service. */
-export const SERVER_FOLDERS = ['public', 'drizzle', 'skills', 'guide', 'dist'];
+ * website read (src/lib/guide/guide.ts finds it at `<server>/guide`), the
+ * audio decoder with its license and source (src/lib/stt/managed/decoder.ts),
+ * and the built CLI and service. */
+export const SERVER_FOLDERS = ['public', 'drizzle', 'skills', 'guide', 'assets/audio-decoder', 'dist'];
 export const SHELL_ENTRYPOINTS = ['main.cjs', 'preload.cjs', 'maintenance-preload.cjs', 'companion-preload.cjs', 'local-preload.cjs', 'find-preload.cjs', 'team-navigation.cjs'];
 export const MAC_SIGN_IGNORE = ['Contents/Resources/server(?:/|$)', 'Contents/Resources/node(?:/|$)'];
 export const MAC_MINIMUM_SYSTEM_VERSION = '13.5';

@@ -10,7 +10,7 @@ Quick navigation: [Status](#status-and-landing-boundary), [Implementation review
 
 The native [Windows x64 preview](windows-first-version.md) has a separate
 qualification record. It runs its Home only while the app is open and has no
-login service, update feed or speech helper. Historical platform qualification
+login service or update feed. Historical platform qualification
 claims below describe their dated candidates.
 
 [Alpha desktop builds](alpha-builds.md) is the shared installer workflow for
@@ -102,7 +102,7 @@ Verification for the persistent-window revision: all **460 desktop tests across 
 | Home/worker companion | Implemented and exercised: role selection, pairing, separate execution consent, supervised worker, remote viewer, local controls and reconnect. The automated candidate passed. Signed distribution, trusted remote HTTPS and physical-device qualification remain below. |
 | Cross-machine updates | Build identities, protocol/capability negotiation, worker journal formats, per-device status, local update guards and browser API/draft handling are implemented. Actual signed N/N−1 package and installer transitions remain release qualification. Compatible machines do not require matching version numbers. |
 | Existing-data adoption and provider setup | Existing CLI export/import and refusal/recovery protections remain. A fully guided Home relocation journey and pre-baseline conversion without a checkout still require product implementation and acceptance. This integration can attach a compatible existing root but does not move or merge its data. Providers requiring confidential hosted OAuth exchange still need it. A callback relay alone is not that exchange. |
-| Public distribution and qualification | Configure publisher/feed and required OAuth registrations, produce signed/notarized installers, exercise installer updates, and complete Linux/Intel, login/reboot/sleep, permissions, phone/tunnel and live-provider checks. Speech distribution retains its separate recorded review gate. |
+| Public distribution and qualification | Configure publisher/feed and required OAuth registrations, produce signed/notarized installers, exercise installer updates, and complete Linux/Intel, login/reboot/sleep, permissions, phone/tunnel and live-provider checks.  |
 | Teams | Authorization, conflict handling and team connection/cache separation belong to P6/P7. They do not block personal Home/worker integration. |
 
 The desktop owner retains Electron/service integration and release qualification. Homes owns role, placement and journal semantics, with shared interfaces reviewed together. macOS supervision starts with the user's login, not before login or encrypted-disk unlock. A sleeping or disconnected Home is unavailable to the phone. Keep the Home awake or use an always-on host.
@@ -254,7 +254,7 @@ Implementation began from main `e7a4520` and is now reconciled with `b369b20`. K
 - [x] S7: Complete release configuration, desktop diagnostics/permissions/window behavior, optional voice configuration, and documented operator setup. Actual publisher signing, provider registrations and public hosting require their real external configuration.
 - [x] S8: Reconcile this checklist with the full document, run application/desktop/integration checks and isolated package/service/update smoke tests, and record platform or live-provider checks that require external hardware/accounts.
 
-Managed speech is now implemented as an optional packaged helper with explicit model installation, described below. Remote worker and Teams integration (D13 and the corresponding parts of D1/D9/D14 and U4) is conditional on adopting the experimental design. Standalone implementation must remain useful without that branch.
+Speech recognition on the computer ships in every package (`docs/voice.md`). Remote worker and Teams integration (D13 and the corresponding parts of D1/D9/D14 and U4) is conditional on adopting the experimental design. Standalone implementation must remain useful without that branch.
 
 ### Independent completion checklist
 
@@ -286,7 +286,7 @@ The S15-S19 pass rechecked the separate Homes worktree at clean commit `cbbd90c`
 | S6, F08/F13, U1/U2 | Service-owned coordinator verifies Ed25519 metadata, platform/protocol/config compatibility, monotonic sequence, expiry/withdrawal, artifact size/hash, archive paths and the complete runtime inventory. It drains admitted work, stops Next, excludes DB openers, verifies a full checkpoint, boots migrations without effects, then commits and hands off to the new controller. | Linux and actual power-loss qualification. No released-history squash is accepted as an unattended upgrade. |
 | S6/S7, U3/U4 | Settings and CLI expose check/download/apply/when-idle/later/status. Approval and maintenance windows persist. Shell updates use the platform updater with artifact metadata checked against the signed publisher envelope. Runtime and GUI can update independently. | Publisher key/feed, Apple identity/notarization, signed clean install and actual shell installer round trip. Personal worker compatibility is integrated. Signed mixed-release qualification and Teams remain separate. |
 | S7, F09/F14, D9/D11 | Private persistent executable paths, speech URL and encrypted API keys, common tool discovery, service menu controls, diagnostics, window restoration, renderer crash recovery, camera/microphone descriptions, native save handshakes and opt-in durable native notification routing. | Each real harness from Finder/SSH, real OS permissions/notification presentation, remaining shortcuts, multiple displays and accessibility. |
-| Optional F10/D10 | Existing private Parakeet service or Groq can be configured without a source checkout. Browser recording chooses supported WebM, MP4 or Ogg formats. | Managed installation, format decoding and local benchmarks are implemented in S13. Intel Macs get no local speech helper (its engine has no build for them) and use the other providers. Linux packages ship without it for now too. Native Linux builds, real phone recordings, broader accuracy testing and signed distribution remain qualification gates. |
+| Optional F10/D10 | Existing private Parakeet service or Groq can be configured without a source checkout. Browser recording chooses supported WebM, MP4 or Ogg formats. | Local speech, its models and its measurements are in `docs/voice.md`. It replaced the Python helper S13 built, and runs on every target. |
 | D1/D13 and multi-machine portions of D9/D14/U4 | Personal Home/worker companion roles, enrollment, supervised lifecycle, remote trust separation and update compatibility are integrated in P5.4. | Complete the recorded package/OS and unfamiliar-person acceptance. Teams P6/P7 remain separate. |
 
 ### Release preparation follow-through
@@ -294,7 +294,7 @@ The S15-S19 pass rechecked the separate Homes worktree at clean commit `cbbd90c`
 This pass extends the independent desktop implementation without adopting the experimental Home/worker schemas. Native alerts use the existing notification outbox and an explicit desktop opt-in. Quitting Electron leaves the backend running but stops native alert delivery. OS presentation and its database acknowledgement cannot be atomic, so an interrupted presentation is recorded as uncertain and is not automatically shown twice.
 
 - [x] S15: Native desktop notification setup, existing event routing, bounded durable delivery, safe click navigation, duplicate protection and visible OS failures, with route/controller and packaged integration tests.
-- [x] S16: Complete native speech notices/provenance, verified source and build-material bundling, cross-platform binary inventory and fail-closed release checks.
+- [x] S16: Complete native speech notices/provenance, verified source and build-material bundling, cross-platform binary inventory and fail-closed release checks. (Removed with the Python helper they were for. See `docs/voice.md`.)
 - [x] S17: Add isolated packaged shortcut/editor/download/reconnect checks and bounded endurance/fault tests with explicit cleanup and measured limits.
 - [x] S18: Extend the supported-platform CI matrix and isolated service-supervision lifecycle qualification. Distinguish implemented checks from runs requiring other hosts or release credentials.
 - [x] S19: Integrate, build, verify and document the final artifact and any remaining external release gates, then commit on the desktop branch.
@@ -309,25 +309,11 @@ A database claim is committed before requesting OS presentation. An acknowledged
 
 Native presentation still requires real OS permission and a supported notification service. Electron's macOS notification implementation requires a signed app. The unsigned package acceptance test verifies the actual IPC/API/outbox/click/save flow with only the OS presentation boundary mocked. It does not certify a real signed notification banner or permission prompt. [Electron notification API](https://www.electronjs.org/docs/latest/api/notification), [platform notification requirements](https://www.electronjs.org/docs/latest/tutorial/notifications).
 
-**Platform and lifecycle qualification:** CI declares four native targets: macOS arm64 and x64, Linux arm64 and x64. Each builds on its matching CPU, packages native dependencies, and has lifecycle qualification. The Intel Mac (macOS x64) package ships without the optional local speech helper, since its engine, onnxruntime 1.30, has no build for Intel Macs. CI skips the speech steps there with a notice instead of failing (`speech: false` in the matrix), and Settings on an Intel Mac says local speech isn't available on this Mac and points to an external Parakeet service or Groq (`speechPlatform` in `src/lib/stt/managed/manager.ts`). Every other part of the Intel Mac package is qualified as on the other targets. Both Linux packages also ship without the helper for now, skipped the same way, and Settings there says the build doesn't include it. What's missing is source records for the X11 and DRM libraries the PyAV wheel bundles there (libXau, libdrm, libxcb, libxcb-shape, libxcb-shm, libxcb-xfixes). PyAV's own licence doesn't name them, so they can't count under it the way numpy's bundled libraries count under numpy's. A normal local `service-lifecycle-smoke.ts` run uses temporary roots and direct processes without installing login jobs. Its opt-in OS-supervision mode additionally requires an explicitly disposable GitHub-hosted account. That mode checks launchd/systemd installation, crash restart and uninstall. Its frozen-server check waits the hang limit Ri ships with (3 minutes), since launchd and systemd start the controller with the login job's own environment, which the smoke's shorter limit can't reach. The memory check starts its controller directly for the same reason. A failed run uploads the fixture's `service.log` with its report, and on Linux the test job's journal, where systemd records starts, exits and restart limits. Ri's systemd unit writes the controller's output to `service.log`, as the LaunchAgent does, so `ri logs` reads the same file on both. It has no start limit, so systemd restarts a failed launcher every 30 seconds for as long as it takes, as launchd does. Its earlier limit of five starts in five minutes refused the sixth, an explicit `ri start` included, and then stopped restarting the Home: CI's Linux x64 run hit it when the smoke's own starts and one controller kill landed inside five minutes. It refuses local or self-hosted use. Physical logout, reboot, disk unlock, sleep/wake, power loss and real user permission prompts remain hardware checks. Configuration of a CI target is not evidence that it passed.
+**Platform and lifecycle qualification:** CI declares four native targets: macOS arm64 and x64, Linux arm64 and x64. Each builds on its matching CPU, packages native dependencies, and has lifecycle qualification. Local speech is packaged and run with its real models on all four, and on Windows by the alpha and release builds (`docs/voice.md`). A normal local `service-lifecycle-smoke.ts` run uses temporary roots and direct processes without installing login jobs. Its opt-in OS-supervision mode additionally requires an explicitly disposable GitHub-hosted account. That mode checks launchd/systemd installation, crash restart and uninstall. Its frozen-server check waits the hang limit Ri ships with (3 minutes), since launchd and systemd start the controller with the login job's own environment, which the smoke's shorter limit can't reach. The memory check starts its controller directly for the same reason. A failed run uploads the fixture's `service.log` with its report, and on Linux the test job's journal, where systemd records starts, exits and restart limits. Ri's systemd unit writes the controller's output to `service.log`, as the LaunchAgent does, so `ri logs` reads the same file on both. It has no start limit, so systemd restarts a failed launcher every 30 seconds for as long as it takes, as launchd does. Its earlier limit of five starts in five minutes refused the sixth, an explicit `ri start` included, and then stopped restarting the Home: CI's Linux x64 run hit it when the smoke's own starts and one controller kill landed inside five minutes. It refuses local or self-hosted use. Physical logout, reboot, disk unlock, sleep/wake, power loss and real user permission prompts remain hardware checks. Configuration of a CI target is not evidence that it passed.
 
 The local direct lifecycle rehearsal also exposed and fixed installer ordering: an unrelated login definition must be rejected before requesting a handoff from an existing service. The installer retains a second collision check after draining to catch changes during that interval.
 
 Archive review also exposed a symlink escape hidden by lexical path normalization. Runtime intake now rejects ambiguous parent traversal after a named path component, and inventory containment uses the operating system's native path resolution. Regression fixtures distinguish the actual file opened by the kernel from JavaScript's normalized path. Publisher inspection additionally resolves chained links component by component, bounds expansion and rejects entries beneath symlinks. These checks preserve the portable links in the packaged dependency graph.
-
-**Speech release materials:** `desktop/speech/source-catalog.json` pins 22 verified archives: 20 codec/vendor recipe inputs and the complete vendor/PyAV source and recipe archives, totaling 81,901,939 downloaded bytes. The notice index records 154 exact upstream files and extracted header notices, including Linux-only dependencies. The deterministic source bundle includes these archives, their recipes and patches, Ri's helper/build/verification tools, the dependency lock and checked notices. Hash, size, archive-path and inventory checks fail closed. This is the codec/vendor source-material bundle, not a claim that it contains every Python, NumPy, ONNX Runtime or PyInstaller source tree or satisfies every distribution obligation.
-
-`native_inventory.py` scans actual Mach-O/ELF files, resolves declared dependencies against bundled libraries or the restricted OS-library allowance, probes all seven FFmpeg library configurations, and verifies copied notices. Unknown dependencies fail inspection. Linux may reveal additional native dependencies requiring reviewed source/notices before its build can qualify. Two Linux cases need no source record. The libraries the numpy wheel bundles in `numpy.libs` (OpenBLAS, libgfortran, libquadmath) count under numpy, and only where numpy's own licence names them. The build drops PyInstaller's copies of OS libraries (glibc's libmvec, and libgcc_s, libstdc++ and libz, which the manylinux policy lets a wheel take from the system: the inventory's `LINUX_SYSTEM`), so the helper uses the system's, as the manylinux wheels expect (`--drop-os-libraries`). Changes after inspection invalidate the inventory. The publisher review separately covers source/relinking, combined license compatibility, notices, patent/commercial terms and other Python/runtime dependencies. [Speech release instructions](../desktop/speech/RELEASE.md) explain the exact sequence. No publisher approval is manufactured by these tools.
-
-After building the helper with `pnpm speech:build` (retain `RI_SPEECH_BUILD_PYTHON` if you supplied a custom build environment):
-
-```sh
-pnpm speech:sources fetch
-pnpm speech:sources bundle --output release/ri-speech-sources.tar.gz
-pnpm speech:sources verify-bundle release/ri-speech-sources.tar.gz
-```
-
-The bundle command refuses to replace an existing output. Select a new filename when the reviewed inputs change. CI uploads source and inspection reports, not speech-bearing executable artifacts. Signed release metadata additionally requires the final artifact-bound publisher review described under release configuration.
 
 Additional packaged acceptance commands operate on an already-built package and always use disposable homes:
 
@@ -496,36 +482,20 @@ Fresh packaged installations receive a private first-initialization record bound
 
 **Phone installation:** the app supplies a standalone manifest, regular/maskable icons, and Settings > Devices instructions for Safari and browsers offering installation. The single existing notification worker caches only a public `/offline.html` explanation. It never caches authenticated pages, API responses, attachments or mutations, and does not queue offline writes. Opening Ri on a phone still requires an awake, reachable server. The offline page explains this and offers retry. Native Electron windows do not install the web worker. Real iOS/Android installation, push, pairing storage and recordings remain device checks.
 
-**Managed local speech:** builds made with `--with-speech` contain a frozen Python 3.12.12, ONNX ASR 0.12.0/ONNX Runtime 1.30, and PyAV 18.1 helper. Users do not install Python, FFmpeg or Docker. The helper ships with the immutable runtime and is included in its signing/inventory boundary. The 670,619,803-byte Parakeet v3 INT8 model downloads only after choosing Install local speech in Voice settings or `ri voice managed install`. The pinned revision is `8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce`. Each file has an app-controlled size/hash. Downloads support pause/resume, retry, verification/repair and removal. Removing the model leaves the packaged helper and authored data intact.
+**Local speech:** the speech engine (transcribe.cpp) and the audio decoder ship in every package, in the immutable runtime beside the server, so they are signed and inventoried with it. Nothing is downloaded until a person chooses a model in Voice settings or runs `ri voice managed install`. The engine, its models, limits, packaging and measurements are described in [voice.md](voice.md).
 
-The model cache lives under the selected work directory's `speech/` folder, outside the app. It is regenerable and excluded from migration checkpoints. The enabled/fallback preferences remain in the configuration checkpoint. A cross-process lock prevents competing model managers. The helper starts on demand, binds only to loopback, requires a random credential sent over private stdin, and exits when its parent disappears. It unloads after five idle minutes, limits recordings to ten minutes and admits one local transcription at a time. Decode formats are constrained so uploaded playlists cannot read local files or networks. Installation and transcription participate in the maintenance admission guard. Browser cancellation aborts uploads and discards stale results.
-
-Automatic cloud fallback is off unless explicitly enabled. Explicit local model selection never switches to Groq or browser recognition. Headless commands use the same backend owner and pinned TLS, with no second helper manager:
+The models live under the selected work directory's `speech/` folder, outside the app. They are regenerable and excluded from migration checkpoints. The preferences and spellings stay in the configuration checkpoint. Headless commands use the same backend owner and pinned TLS, with no second engine:
 
 ```sh
 ri voice managed status
-ri voice managed install
+ri voice managed install [english|multilingual]
 ri voice managed pause
 ri voice managed enable
 ri voice managed disable
 ri voice managed allow-cloud
 ri voice managed local-only
-ri voice managed remove
+ri voice managed remove [english|multilingual]
 ```
-
-Build the helper on each matching target, then include it in the desktop or headless artifact:
-
-```sh
-pnpm speech:build
-pnpm desktop:package --with-speech
-pnpm runtime:package --with-speech
-```
-
-CI pins `uv`, and the helper build enforces its Python/package versions and hash-checked dependency lock. It preserves PyInstaller relative links, records component notices, and verifies its native executable. No model is bundled or downloaded by packaging. A build without the flag continues supporting an external Parakeet service and explicitly reports the managed helper unavailable.
-
-The first end-to-end packaged transcription took 16-17 seconds during concurrent validation, including model verification and process startup. Warm helper inference timings below are a separate measurement and do not describe that first-request delay.
-
-On this Apple Silicon development Mac, the relocated frozen helper transcribed the same 6.52-second synthetic sample correctly in WAV, WebM/Opus, MP4/AAC and Ogg/Opus. Warm calls took 151-161 ms. A 91.32-second repeated synthetic sample took 2.78 seconds with about 2.08 GiB resident memory. Model load was about 0.84 seconds. This is functional evidence, not a multilingual accuracy or platform-performance certification. Auth rejection, the 600-second duration limit, cancellation and parent-stdin cleanup also passed. Actual helper signing/notarization, Linux/Intel qualification and exact redistribution obligations for native dependencies remain release gates. The audited PyAV wheel links x264/x265, while its vendor patches FFmpeg’s dependency license classification. Do not describe the complete binary as LGPL-only based on the reported runtime string. Exact upstream license texts and source provenance are in `desktop/speech/licenses/` and `desktop/speech/NOTICES.md`. The source-material preparation and native inventory are now implemented as described below. Exact compatibility, corresponding-source/relinking obligations, patent or commercial terms, and publication remain explicit publisher decisions. CI exports source and inspection evidence, never speech-bearing binaries based on a Boolean approval flag.
 
 The service's private control socket is local to the OS account. HTTP update/configuration actions require the installation's original owner credential, not a paired-device, harness or future team token. No renderer-controlled artifact URL, shell command or signing key is accepted. Diagnostic clipboard output contains status and paths, not logs or credentials. Logs redact known service credentials, bearer headers and OAuth URL parameters, rotate locally, and are never uploaded automatically. Logs may still contain user content from dependencies, so inspect them before sharing.
 
@@ -599,9 +569,7 @@ node desktop/sign-release.mjs \
   --out /path/to/release.json
 ```
 
-If the runtime bundles speech, this command also requires `--speech-sources /path/to/ri-speech-sources.tar.gz --speech-review /private/path/publisher-review.json`. The review must match the final helper inventory and source bundle hashes. Signing the app changes native bytes, so release packaging re-inspects the signed helper before computing its immutable runtime manifest. Review that candidate before signing its release envelope. The source review's planned publication URL must accompany the release. `desktop/speech/publisher-review.example.json` is a pending template, not approval. Neither building a candidate nor passing automated integrity checks grants redistribution rights.
-
-The release signer checks the actual runtime archive and the runtime embedded in the shell artifact against the reviewed resources before signing their hashes. A valid resources folder cannot authorize a substituted archive. Runtime tar and macOS ZIP validation streams file contents, modes and links with entry, byte and time limits. ZIP validation also checks every entry's CRC. Linux AppImage inspection reads the embedded SquashFS through a locally installed, trusted `sqfs2tar` from squashfs-tools-ng. It never executes the candidate AppImage, and refuses to continue when that inspection tool is unavailable. The speech review and migration journal are bound to the captured artifact inventory, including the helper's complete file map. Files changed during inspection are rejected.
+The release signer checks the actual runtime archive and the runtime embedded in the shell artifact against the reviewed resources before signing their hashes. A valid resources folder cannot authorize a substituted archive. Runtime tar and macOS ZIP validation streams file contents, modes and links with entry, byte and time limits. ZIP validation also checks every entry's CRC. Linux AppImage inspection reads the embedded SquashFS through a locally installed, trusted `sqfs2tar` from squashfs-tools-ng. It never executes the candidate AppImage, and refuses to continue when that inspection tool is unavailable. The migration journal is bound to the captured artifact inventory. Files changed during inspection are rejected.
 
 Use the ZIP/AppImage produced by `pnpm desktop:release` and its matching electron-builder metadata. The configured builder preserves symbolic links and produces ZIP64 when needed. A local manual `ditto` probe wrapped its 16-bit entry count for this large app and produced an invalid archive. The verifier rejects that file. Valid bounded macOS AppleDouble provenance sidecars are checked against their corresponding app members, with no resource/data-fork payloads or unknown attributes permitted.
 
@@ -667,14 +635,12 @@ These pre-review checks cover the S9-S14 additions through `1484636`. The subseq
 Additional reproduction commands, after a production desktop build:
 
 ```sh
-pnpm speech:build
-pnpm desktop:package --with-speech
+pnpm desktop:package
 RI_DESKTOP_PACKAGE=release/desktop/mac-arm64/Ri.app pnpm exec tsx desktop/recovery-smoke.ts
 pnpm exec tsx scripts/smoke-phone-web-app.ts
 # Reuse a verified local model/audio fixture without another large download.
 RI_DESKTOP_PACKAGE=release/desktop/mac-arm64/Ri.app \
-RI_SPEECH_MODEL_FIXTURE=/absolute/path/to/verified/model \
-RI_SPEECH_AUDIO_FIXTURE=/absolute/path/to/sample.wav \
+RI_SPEECH_MODEL_FIXTURE=/absolute/path/to/models \
 pnpm exec tsx desktop/voice-smoke.ts
 ```
 
@@ -682,7 +648,7 @@ The pre-review local desktop/headless runtime manifest was `aa8ff6938b790d05fbd3
 
 One pre-review parallel GUI update rehearsal timed out on a private control request while several large fixtures were active. The headless rehearsal and subsequent isolated GUI rehearsal passed. Controller responsiveness under sustained storage pressure remains part of release soak qualification. First-setup recovery and persisted installation switching also passed against that pre-review artifact.
 
-The CI workflow now builds native helpers and runs the appropriate Mac/Linux checks, but that remote workflow has not been executed from this local session. Speech-bearing artifact upload remains gated on the documented distribution review. This is an unsigned local beta implementation, not a claim that the combined D1-D14 release matrix has passed. Conditional Homes/Teams integration and external qualification remain open.
+The CI workflow now builds native helpers and runs the appropriate Mac/Linux checks, but that remote workflow has not been executed from this local session. This is an unsigned local beta implementation, not a claim that the combined D1-D14 release matrix has passed. Conditional Homes/Teams integration and external qualification remain open.
 
 ### Post-implementation review
 

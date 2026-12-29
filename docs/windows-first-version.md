@@ -39,8 +39,7 @@ on the PC. See [OpenAI's Windows guidance](https://learn.chatgpt.com/docs/window
 
 ## Boundaries
 
-No Scheduled Task or auto-start, self-updates or update feed, bundled speech
-helper, signing, ARM build, or Mac menu bar features. The existing macOS/Linux
+No Scheduled Task or auto-start, self-updates or update feed, signing, ARM build, or Mac menu bar features. The existing macOS/Linux
 service behavior stays supported. Windows uses native harnesses and PowerShell,
 without WSL. User data must remain outside the installation folder.
 Hosting a team on Windows is also unavailable, since that requires a separate
@@ -76,7 +75,8 @@ stopped the controller, server, harnesses and terminal. Reopening retained the
 same Home, task and note. A higher-version installer replaced the app and kept
 those records. Uninstall removed the software and kept the Home database.
 Speech and Updates settings also explained the unavailable features and hid
-their install or update actions.
+their install or update actions. (Local speech ships on Windows since 2026-12,
+docs/voice.md.)
 
 Initial installation took 9 minutes, 22 seconds on the hosted runner. The
 upgrade took about 11.5 minutes, including reopening. An older PC can take

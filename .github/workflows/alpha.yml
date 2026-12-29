@@ -1,5 +1,5 @@
 name: Alpha desktop builds
-# One manual, speech-free sharing path. Installer lifecycle checks are opt-in.
+# One manual sharing path. Installer lifecycle checks are opt-in.
 # Runs from main also replace the files on the rolling `alpha` pre-release (docs/alpha-builds.md).
 # signing_check builds nothing: it only checks the Apple signing secrets (docs/publishing.md).
 on:
@@ -91,6 +91,10 @@ jobs:
         run: |
           pnpm ts
           node desktop/native-probe.mjs
+      # Three of the desktop tests draw a page.
+      - name: Install the test browser
+        if: runner.os != 'Windows'
+        run: pnpm exec playwright-core install ${{ runner.os == 'Linux' && '--with-deps' || '' }} chromium
       - name: Check desktop contracts
         if: runner.os != 'Windows'
         run: pnpm desktop:test
@@ -172,6 +176,20 @@ jobs:
       - name: Remove the Developer ID from this runner
         if: always() && runner.os == 'macOS' && !inputs.installer_run
         run: bash desktop/mac-signing.sh cleanup
+      # Both real speech models through the package's own Node, engine and audio decoder.
+      - name: Cache the speech models
+        if: ${{ !inputs.installer_run }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .speech-models
+          key: speech-models-${{ hashFiles('src/lib/stt/managed/model.ts') }}
+          enableCrossOsArchive: true
+      - name: Qualify local speech in the package
+        if: ${{ !inputs.installer_run }}
+        shell: bash
+        env:
+          RI_SPEECH_MODEL_FIXTURE: .speech-models
+        run: pnpm exec tsx desktop/voice-engine-smoke.ts "release/ri-runtime-$(node -p "require('./package.json').version")-${{ matrix.platform }}-${{ matrix.arch }}"
       - name: Record this build for the downloads list
         if: ${{ !inputs.installer_run }}
         shell: bash
@@ -321,6 +339,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           sparse-checkout: |
+            assets/audio-decoder/build.sh
             desktop/alpha-release.mjs
             desktop/release-downloads.mjs
             package.json
@@ -329,11 +348,20 @@ jobs:
         with:
           pattern: ri-alpha-*
           path: ${{ runner.temp }}/alpha
+      # The audio decoder is FFmpeg, whose license asks for its source from the same place. Fetched
+      # first, so a download that fails stops the run before it has changed the release.
+      - name: Get the audio decoder's source
+        run: assets/audio-decoder/build.sh --source "$RUNNER_TEMP/source"
       - name: Replace the passing platforms' installers on the alpha release
         id: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: node desktop/alpha-release.mjs "$RUNNER_TEMP/alpha"
+      - name: Add the audio decoder's source
+        if: steps.publish.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload alpha "$RUNNER_TEMP"/source/* --clobber
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: steps.publish.outputs.published == 'true'
         with:

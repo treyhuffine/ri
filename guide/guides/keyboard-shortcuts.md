@@ -13,7 +13,7 @@ To see the keys for what's on screen, hold ⌘ for a moment (Ctrl on Windows and
 | --- | --- |
 | ⌘K | Search, and every command in Ri. |
 | ⌘⇧K | Quick Capture. |
-| ⌘J | Voice chat. |
+| ⌘J | Show your main chat. |
 | ⌘⇧J | Open the scratchpad, or close it from inside. |
 | ⌘I | Put the cursor in the chat box. |
 | ⌘E | Close the agent or chat you're in and go back to your Home. From your Home, reopen your latest chat. |

@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { writeRuntimeFixture } from './runtime-fixture';
 import { stageRelease } from './store';
-import { installedRuntime, stageRuntime } from './runtime';
+import { installedRuntime, stageRuntime, writeRuntimeLauncher } from './runtime';
 import { beginActivation, readActivation } from './activation';
 import { getRuntimeInstallDir } from './paths';
 
@@ -43,6 +43,13 @@ function launch(env: Record<string, string> = {}) {
   const child = spawn('/bin/sh', [path.join(install, 'launch')], { env: { ...process.env, RI_TEST_LOG: log, RI_TEST_HOME: install, RI_ACTIVATION_DEADLINE_SECONDS: '2', ...env }, stdio: 'ignore' });
   const exit = new Promise<number | null>(resolve => child.once('exit', code => resolve(code)));
   return { child, exit };
+}
+/** The launcher asks `uname` what it's on. */
+function system(name: string) {
+  const bin = path.join(root, 'bin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'uname'), `#!/bin/sh\necho ${name}\n`, { mode: 0o755 });
+  return { PATH: `${bin}:${process.env.PATH}` };
 }
 const runs = () => fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(line => line.split(' ')[0]) : [];
 const select = (id: string) => fs.writeFileSync(path.join(install, 'active-release'), `${id}\n`);
@@ -112,12 +119,69 @@ it('forwards a stop from the OS to the controller and exits with it', async () =
   expect(runs()).toEqual(['waiting', 'trapped']);
 });
 
+// A crash between the two would leave a launcher the OS can't run, and nothing
+// else brings the Home back.
+it('replaces the launcher with one that can already run', () => {
+  first(controller('only', 'exit 0'));
+  const launcher = path.join(install, 'launch');
+  fs.writeFileSync(launcher, '#!/bin/sh\n# Ri stable runtime launcher\n# From an earlier Ri.\n');
+  const chmod = vi.spyOn(fs, 'chmodSync').mockImplementation(() => { throw new Error('The computer lost power'); });
+  try { expect(() => writeRuntimeLauncher()).toThrow('lost power'); }
+  finally { chmod.mockRestore(); }
+  expect(fs.readFileSync(launcher, 'utf8')).not.toContain('From an earlier Ri');
+  expect(fs.statSync(launcher).mode & 0o777).toBe(0o700);
+});
+
 it('runs the CLI of the release the Home points at', async () => {
   const cli = controller('cli', 'exit 0');
   first(cli);
   const child = spawn('/bin/sh', [path.join(install, 'launch'), 'cli', 'status', '--json'], { env: { ...process.env, RI_TEST_LOG: log }, stdio: 'ignore' });
   expect(await new Promise(resolve => child.once('exit', resolve))).toBe(0);
   expect(fs.readFileSync(log, 'utf8').trim()).toBe('cli dist/cli/index.mjs status --json');
+});
+
+// macOS remembers what it let a program open by where the program is.
+it('on a Mac, starts every release from the same place', async () => {
+  const next = controller('next', `echo "at $0" >> "$RI_TEST_LOG"; ${startWork}; exit 0`);
+  const old = controller('old', `echo "at $0" >> "$RI_TEST_LOG"; printf '%s\\n' ${next} > "$RI_TEST_HOME/active-release"; exit 75`);
+  first(old);
+  expect(await launch(system('Darwin')).exit).toBe(0);
+  // Each release's own Node, at the one path.
+  expect(fs.readFileSync(log, 'utf8').trim().split('\n')).toEqual([
+    'old dist/service/main.cjs', `at ${path.join(install, 'Ri')}`, 'next dist/service/main.cjs', `at ${path.join(install, 'Ri')}`,
+  ]);
+  expect(fs.readdirSync(install)).not.toContain('Ri.new');
+  // A file of its own. A hard link to a release's Node would have that
+  // release's name too, and macOS may go by either.
+  expect(fs.statSync(path.join(install, 'Ri')).nlink).toBe(1);
+});
+
+it('on a Mac, copies its Node again when the copy there cannot run', async () => {
+  const id = controller('only', `echo "at $0" >> "$RI_TEST_LOG"; exit 0`);
+  first(id);
+  fs.copyFileSync(path.join(root, 'installed/releases', id, 'node/bin/node'), path.join(install, 'Ri'));
+  fs.chmodSync(path.join(install, 'Ri'), 0o600);
+  expect(await launch(system('Darwin')).exit).toBe(0);
+  expect(fs.readFileSync(log, 'utf8')).toContain(`at ${path.join(install, 'Ri')}\n`);
+});
+
+it('on a Mac, still starts the release when its Node cannot be copied', async () => {
+  const id = controller('only', `echo "at $0" >> "$RI_TEST_LOG"; exit 0`);
+  first(id);
+  // Something in the way that can't be replaced.
+  fs.mkdirSync(path.join(install, 'Ri/in-the-way'), { recursive: true });
+  fs.mkdirSync(path.join(install, 'Ri.new/in-the-way'), { recursive: true });
+  expect(await launch(system('Darwin')).exit).toBe(0);
+  expect(runs()).toEqual(['only', 'at']);
+  expect(fs.readFileSync(log, 'utf8')).toContain(`/releases/${id}/node/bin/node\n`);
+});
+
+it('anywhere else, starts the release where it is', async () => {
+  const id = controller('only', `echo "at $0" >> "$RI_TEST_LOG"; exit 0`);
+  first(id);
+  expect(await launch(system('Linux')).exit).toBe(0);
+  expect(fs.readFileSync(log, 'utf8')).toContain(`/releases/${id}/node/bin/node\n`);
+  expect(fs.readdirSync(install)).not.toContain('Ri');
 });
 
 it('force-stops a new release that ignores its stop, instead of waiting on it forever', async () => {

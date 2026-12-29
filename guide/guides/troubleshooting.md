@@ -45,6 +45,8 @@ You don't lose Ruby's documentation. When you type a Ruby lookup like `ri Array#
 
 **Your phone can't use the microphone or notifications.** Both need your Ri's HTTPS address. See [Your phone and other devices](/docs/getting-started/devices).
 
+**Your Mac asks to let Ri use a drive or folder.** Click **Allow**. Your agents need it to work on an external drive, or in your Desktop, Documents or Downloads folder. It may say "node" instead of "Ri", since that's the program Ri runs on. You can change your answer in System Settings, under Privacy & Security, Files and Folders.
+
 **Your Mac won't open a preview build.** Open Ri once, then go to System Settings, Privacy & Security, and click **Open Anyway**.
 
 **An update failed.** **Settings**, under **Updates**, says what went wrong. Once you've fixed it, `ri update recover` tries again. **Go back to the previous version…** under **Advanced** undoes an update.

@@ -26,6 +26,7 @@
 
 import fs from 'node:fs/promises';
 import { attachmentPath } from './save';
+import { getUserState } from '@/lib/db/queries';
 import { transcribe, pickProvider } from '@/lib/stt/transcribe';
 import type { Attachment } from '@/db/types';
 
@@ -181,7 +182,7 @@ async function extractRaw(attachment: Attachment): Promise<ExtractResult | null>
   if (mime.startsWith('audio/')) {
     let provider: string;
     try {
-      provider = await pickProvider();
+      provider = await pickProvider(getUserState()?.voiceModel);
     } catch {
       // Caller will see null and decide how to surface "no STT
       // available" — most likely a "(no transcript: STT offline)"

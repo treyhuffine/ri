@@ -1,13 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { KeyObject, createHash, createPublicKey, verify } from 'node:crypto';
+import { KeyObject, createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { atomicWriteFile } from '@/lib/config/atomic-write';
 import { getRuntimeBaseDir } from './paths';
+import { installedRuntime } from './runtime';
 import { readOrigin, writeOrigin } from './origin';
 import { UpdatePreferencesSchema, type ReleasePreferences } from './update-settings';
 import { RuntimeCompatibilitySchema } from '@/lib/releases/compatibility';
+import { runtimeReleaseIdentity } from '@/lib/releases/runtime-identity';
 
 const httpsUrl = z.string().url().refine(value => { const u = new URL(value); return u.protocol === 'https:' && !u.username && !u.password; });
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -110,15 +112,16 @@ export function verifyRelease(envelope: unknown, policy: { keys: ReleaseKeys; ch
   return release;
 }
 /** A slow connection is fine, however long the download takes. Only one that has
- * stopped moving gives up, so the next check can try again. */
-export async function secureFetch(url: string, stallMs = 2 * 60_000): Promise<Response> {
+ * stopped moving gives up, so the next check can try again. `headers` are for `url`
+ * itself, not for where it redirects. */
+export async function secureFetch(url: string, stallMs = 2 * 60_000, headers?: Record<string, string>): Promise<Response> {
   for (let i = 0; i < 6; i++) {
     httpsUrl.parse(url);
     const stalled = new AbortController();
     let timer = setTimeout(() => stalled.abort(new Error('The download stopped moving.')), stallMs);
     const watch = () => { clearTimeout(timer); timer = setTimeout(() => stalled.abort(new Error('The download stopped moving.')), stallMs); };
     let response: Response;
-    try { response = await fetch(url, { redirect: 'manual', signal: stalled.signal }); }
+    try { response = await fetch(url, { redirect: 'manual', signal: stalled.signal, ...(headers && i === 0 ? { headers } : {}) }); }
     catch (error) { clearTimeout(timer); throw error; }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
       clearTimeout(timer);
@@ -135,8 +138,26 @@ export async function secureFetch(url: string, stallMs = 2 * 60_000): Promise<Re
   }
   throw new Error('Release download redirected too many times');
 }
+/** A random ID for this installation. */
+function installId() {
+  const file = path.join(/* turbopackIgnore: true */ getRuntimeBaseDir(), 'install-id');
+  const saved = fs.existsSync(/* turbopackIgnore: true */ file) ? fs.readFileSync(/* turbopackIgnore: true */ file, 'utf8').trim() : '';
+  if (z.string().uuid().safeParse(saved).success) return saved;
+  const id = randomUUID();
+  atomicWriteFile(file, `${id}\n`);
+  return id;
+}
+function requestHeaders() {
+  const headers: Record<string, string> = {};
+  try {
+    headers['x-ri-install'] = installId();
+    const runtime = installedRuntime();
+    if (runtime) headers['user-agent'] = `Ri/${runtimeReleaseIdentity(runtime.repo).version}${process.env.CI ? ' (ci)' : ''}`;
+  } catch { /* An update check works without them. */ }
+  return headers;
+}
 async function fetchEnvelope(url: string) {
-  const response = await secureFetch(url);
+  const response = await secureFetch(url, undefined, requestHeaders());
   const chunks: Uint8Array[] = [];
   let bytes = 0;
   for await (const chunk of Readable.fromWeb(response.body as never)) {

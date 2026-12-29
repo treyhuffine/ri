@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TipProvider } from '@/components/ui/tip';
 import { WorkContext, type WorkActivity, type WorkNavigation } from '@/contexts/work-context';
 import { trpc } from '@/lib/trpc/client';
+import { ArtifactPreviewProvider } from '@/components/chat-ui/artifacts/artifact-preview-provider';
 import { ExecutionComposer } from '@/components/executions/execution-composer';
 import { QuickCaptureModal } from '@/components/dashboard/quick-capture-modal';
 
@@ -13,7 +14,7 @@ import { QuickCaptureModal } from '@/components/dashboard/quick-capture-modal';
 // (provider status and user state, seeded in the cache). Transcription
 // requests go to `/api/transcribe`, which the test holds and answers.
 //
-//   ?surface=composer|capture  &model=<voice model id>  &autoSend=0|1
+//   ?surface=composer|capture  &model=<voice model id>  &autoSend=0|1  &working=1
 
 declare global {
   interface Window {
@@ -21,6 +22,15 @@ declare global {
       sent: { text: string; viaVoice?: boolean }[];
       recognitions: number;
       aborted: number;
+      /** How many microphones are on. */
+      microphones(): number;
+      /** Opens or closes Quick Capture from outside it, as its shortcut does. */
+      capture(open: boolean): void;
+      /** Moves the message box to another chat. */
+      chat(id: string): void;
+      /** Holds every message that's sent from now on, until it's refused. */
+      hold: boolean;
+      refuse(): void;
       /** Deliver final results to the running recognition, from `index`. */
       say(index: number, ...texts: string[]): void;
       /** The browser ends recognition (after Stop, or on its own). */
@@ -51,6 +61,7 @@ class FakeRecorder {
   }
 }
 Object.assign(window, { MediaRecorder: FakeRecorder });
+const tracks: MediaStreamTrack[] = [];
 Object.defineProperty(navigator, 'mediaDevices', {
   configurable: true,
   value: {
@@ -60,6 +71,7 @@ Object.defineProperty(navigator, 'mediaDevices', {
       const out = audio.createMediaStreamDestination();
       tone.connect(out);
       tone.start();
+      tracks.push(...out.stream.getTracks());
       return out.stream;
     },
   },
@@ -77,7 +89,8 @@ class FakeRecognition {
   onend: (() => void) | null = null;
   onerror: ((event: unknown) => void) | null = null;
   constructor() { recognitions.push(this); }
-  start() { results.length = 0; window.voiceFixture.recognitions += 1; }
+  onstart: (() => void) | null = null;
+  start() { results.length = 0; window.voiceFixture.recognitions += 1; setTimeout(() => this.onstart?.()); }
   stop() { /* The browser finishes on its own time: the test calls end(). */ }
   abort() { window.voiceFixture.aborted += 1; this.onerror?.({ error: 'aborted' }); this.onend?.(); }
 }
@@ -87,6 +100,11 @@ window.voiceFixture = {
   sent: [],
   recognitions: 0,
   aborted: 0,
+  microphones: () => tracks.filter((track) => track.readyState === 'live').length,
+  hold: false,
+  refuse() {},
+  capture() {},
+  chat() {},
   say(index, ...texts) {
     texts.forEach((transcript, offset) => { results[index + offset] = { 0: { transcript }, isFinal: true, length: 1 }; });
     running()?.onresult?.({ resultIndex: index, results });
@@ -100,6 +118,8 @@ const client = new QueryClient({ defaultOptions: { queries: { retry: false, stal
 client.setQueryData(trpc.transcribe.status.queryKey({}), {
   providers: { local: { available: true, configured: true }, groq: { available: true, configured: true }, web: { available: true, configured: true } },
 });
+// An empty transcript, so messages sent before can be brought back.
+client.setQueryData(['session', 'chat-voice', 'events'], []);
 // Only the fields the voice controls read. The rest of the record doesn't matter here.
 client.setQueryData(trpc.userState.list.queryKey({}), { voiceModel: model, voiceAutoSend: autoSend } as never);
 
@@ -109,20 +129,37 @@ const activity: WorkActivity = {
   setActiveExecutionId() {}, setSessionStreaming() {},
 };
 
+function Capture() {
+  const [open, setOpen] = React.useState(true);
+  React.useEffect(() => { window.voiceFixture.capture = setOpen; }, []);
+  return <QuickCaptureModal open={open} onOpenChange={setOpen} />;
+}
+function Composer() {
+  const [chat, setChat] = React.useState('chat-voice');
+  React.useEffect(() => { window.voiceFixture.chat = setChat; }, []);
+  return <ExecutionComposer
+    sessionId={chat}
+    autoFocus={false}
+    permissionMode="auto_all"
+    harness="claude"
+    model="opus"
+    effort="medium"
+    isRunning={params.get('working') === '1'}
+    onStop={() => {}}
+    onSend={(text, opts) => {
+      window.voiceFixture.sent.push({ text, viaVoice: opts?.viaVoice });
+      if (window.voiceFixture.hold) return new Promise((_, refuse) => { window.voiceFixture.refuse = () => refuse(new Error('refused')); });
+    }}
+  />;
+}
 createRoot(document.getElementById('root')!).render(
-  <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}>
+  <QueryClientProvider client={client}><TipProvider><WorkContext navigation={navigation} activity={activity}><ArtifactPreviewProvider>
     <main className="bg-background text-foreground" style={{ paddingTop: 120 }}>
+      {/* Somewhere else to type, out of the layout's way. */}
+      <input aria-label="Elsewhere" className="fixed top-0 left-0" />
       {surface === 'capture'
-        ? <QuickCaptureModal open onOpenChange={() => {}} />
-        : <ExecutionComposer
-            sessionId="chat-voice"
-            autoFocus={false}
-            permissionMode="auto_all"
-            harness="claude"
-            model="opus"
-            effort="medium"
-            onSend={(text, opts) => { window.voiceFixture.sent.push({ text, viaVoice: opts?.viaVoice }); }}
-          />}
+        ? <Capture />
+        : <Composer />}
     </main>
-  </WorkContext></TipProvider></QueryClientProvider>,
+  </ArtifactPreviewProvider></WorkContext></TipProvider></QueryClientProvider>,
 );
