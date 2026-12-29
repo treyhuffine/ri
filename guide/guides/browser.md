@@ -107,6 +107,12 @@ When an agent, or you, start a web app on your Home's computer, a new tab lists 
 
 The list has every web page a program on that computer serves at a port of its own. Short-lived servers, like the ones tests start, stay out of it, and an app leaves the list when it stops.
 
+### See it the way a phone does
+
+Choose **Phone size** in the three-dot menu. The page becomes as wide as a phone, so you can see how it fits without picking one up. The phone button in the toolbar takes you back.
+
+Only the size changes. A few sites send phones a different page altogether, and those still send you the one for computers.
+
 ## Files, downloads and sound
 
 - **Send a file.** When a page asks for one, Ri asks you to pick it from the device you're on, up to 2 GB.

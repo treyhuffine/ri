@@ -219,6 +219,12 @@ A new tab lists them (`src/lib/local-apps/`). The Home asks the system which por
 - **The desktop app with a Home elsewhere.** Its own pages are on this computer, so an app opens in the Home's browser instead ("Main chat" in the switcher). A `localhost` page that won't open here offers that too, when the Home has something at that port.
 - **Links.** On another device, a click on a `localhost` link anywhere in Ri opens in the person's browser on the Home, if that port is on the list. Otherwise it opens the usual way, since a chat can also run on the device they're at. A team has no browser, so a handoff there still says where such a link opens.
 
+## Phone size
+
+**Phone size** in the menu gives the page a space 390 by 844 (or as tall as there is) in the middle of the panel. Only that space changes. The streamed page is always as big as its space, as it is on a real phone, and the desktop app puts its page wherever the space is, so neither the Home nor the app knows about it. It's set on whole pixels, since half a pixel blurs a page.
+
+It's a width and nothing more: the page isn't told it's on a phone or given a finger, because a site that checks would have to be loaded again. An agent that needs that asks for a phone itself (its `emulate` action), and while an agent has the page it's at the agent's size. It isn't offered for a new tab or where the panel is that narrow already. Each browser keeps it until Ri is loaded again.
+
 ## Files, downloads and sound
 
 A page on the Home can't see the person's device, so these three are carried for it.

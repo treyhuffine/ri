@@ -83,6 +83,16 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await expect.poll(async () => (await placed(page)).engaged).toBe(true);
   });
 
+  it('puts a page as wide as a phone in the middle, and keeps it there as the panel is dragged', async () => {
+    const page = await open({ viewport: { width: 1000, height: 1000 } });
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Phone size' }).click();
+    await expect.poll(async () => (await placed(page)).rect).toMatchObject({ x: 305, width: 390, height: 844 });
+    // Only the panel changes. The page is as wide as it was.
+    await page.locator('main').evaluate(panel => { panel.style.width = '801px'; });
+    await expect.poll(async () => (await placed(page)).rect).toMatchObject({ x: 205, width: 390 });
+  });
+
   it('waits for the connection when Ri\'s page is up before it', async () => {
     const page = await view.open({ before: async page => {
       await page.addInitScript(pretendApp);

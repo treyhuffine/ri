@@ -272,6 +272,39 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await expect.poll(async () => (await remote('ui-moving')).title()).toBe('Chose Research');
   });
 
+  it('shows a page as wide as a phone, and wide again', async () => {
+    const page = await open('ui-phone-size', '/keys', { viewport: { width: 1101, height: 1000 } });
+    const wide = () => remote('ui-phone-size').then(page => page.evaluate(() => [innerWidth, innerHeight]));
+    const more = () => page.getByRole('button', { name: 'More' }).click();
+    const [, tall] = await wide();
+    await more();
+    await page.getByRole('menuitem', { name: 'Phone size' }).click();
+    await expect.poll(wide).toEqual([390, Math.min(844, tall)]);
+    // In the middle, on whole pixels, and a click lands where it looks like it will.
+    expect(await surface(page).boundingBox()).toMatchObject({ x: 355, width: 390 });
+    await expect.poll(() => surface(page).locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width)).toBe(390);
+    await click(page, 100, 60);
+    await page.keyboard.type('plan');
+    await expect.poll(() => box('ui-phone-size')).toBe('plan');
+    // It stays that way for this browser, and a new tab has nothing to show smaller.
+    await page.getByRole('button', { name: 'New tab' }).click();
+    await expect.poll(async () => (await surface(page).boundingBox())!.width).toBeGreaterThan(700);
+    await more();
+    await expect.poll(() => page.getByRole('menuitem', { name: 'Find on page' }).isVisible()).toBe(true);
+    expect(await page.getByRole('menuitem', { name: 'Phone size' }).count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('tab', { name: 'Keys' }).click();
+    await expect.poll(async () => (await surface(page).boundingBox())!.width).toBe(390);
+    await page.getByRole('button', { name: 'Phone size', pressed: true }).click();
+    await expect.poll(async () => (await wide())[0]).toBeGreaterThan(700);
+    expect(await page.getByRole('button', { name: 'Phone size' }).count()).toBe(0);
+    // There's no room for it to be any smaller.
+    await page.setViewportSize({ width: 420, height: 700 });
+    await more();
+    await page.getByRole('menuitem', { name: 'Find on page' }).waitFor();
+    expect(await page.getByRole('menuitem', { name: 'Phone size' }).count()).toBe(0);
+  });
+
   it('puts text on the clipboard and takes it off', async () => {
     const page = await open('ui-copy', '/keys', { permissions: ['clipboard-read', 'clipboard-write'] });
     const mod = process.platform === 'darwin' ? 'Meta' : 'Control';

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AppWindow, ArrowLeft, ArrowRight, Ban, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Import, Keyboard, Loader2, Minus, Plus, RotateCw, SquareDashedMousePointer, TextSearch, Trash2, Video, Volume2, VolumeX, X } from 'lucide-react';
+import { AppWindow, ArrowLeft, ArrowRight, Ban, Check, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Import, Keyboard, Loader2, Minus, Plus, RotateCw, Smartphone, SquareDashedMousePointer, TextSearch, Trash2, Video, Volume2, VolumeX, X } from 'lucide-react';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { ActionPrimitive } from '@/components/ui/button';
 import { Button } from '@/components/system/button';
@@ -44,6 +44,10 @@ import { BrowserChoices, BrowserSwitcher, BrowserTabs, MarkedTabIcon, tabLabel, 
 const WIDE = 440;
 /** A finger needs the controls where the thumb is. */
 const PHONE = 600;
+/** A page as a phone shows it, on a screen with room to spare around it. */
+const PHONE_PAGE = { width: 390, height: 844, around: 40 };
+/** The browsers they look at that way, until Ri is loaded again. */
+const phoneSized = new Set<string>();
 const ZOOMS = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2];
 
 /**
@@ -239,6 +243,11 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
   const newTab = () => { void view.run({ kind: 'new-tab' }).then(opened => { if (opened && !phone) setEditing(true); }); };
   // Another tab in front, or the page gone, and there's nothing to pick from.
   const [pickingOn, setPickingOn] = useState<string | null>(null);
+  // An agent works on the page at its own size, and a new tab is Ri's.
+  const canBePhone = !phone && (frame?.width ?? 0) >= PHONE_PAGE.width + PHONE_PAGE.around && !blank && connection !== 'closed' && state?.control.state !== 'agent' && state?.control.state !== 'taking';
+  const phoneKey = target.profile ?? target.workspaceId ?? '';
+  const [asPhone, setAsPhone] = useState(() => phoneSized.has(phoneKey));
+  const phoneSize = canBePhone ? { on: asPhone, set: (on: boolean) => { phoneSized[on ? 'add' : 'delete'](phoneKey); setAsPhone(on); if (!touch) focusPage(); } } : null;
   const canPick = !!onAddToChat && !!tab && !blank && !!state && state.page !== 'crashed';
   const record = usePageRecording({ url: tab?.url ?? '', title: tab?.title ?? '' }, onAddToChat);
   const isPicking = canPick && !record.recording && pickingOn === tab.id;
@@ -255,7 +264,7 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
     if (site && state?.control.state !== 'agent' && state?.control.state !== 'taking') run({ kind: 'reload' });
   };
   const startRecording = () => { setPickingOn(null); record.start(); if (!touch) focusPage(); };
-  const browser: BrowserControls = { picking: canPick && !record.recording ? isPicking : null, setPicking, record: canPick && !record.recording && !record.saving ? startRecording : null, stopRecording: <StopRecording {...record} touch={phone} onStop={record.stop} />, view, name, run, go, newTab, target, switcher, incognito, marked: incognito || (showing?.kind === 'own' && browsers[0] !== showing), zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing, importInto, find: tab && !blank ? find : null };
+  const browser: BrowserControls = { phoneSize, picking: canPick && !record.recording ? isPicking : null, setPicking, record: canPick && !record.recording && !record.saving ? startRecording : null, stopRecording: <StopRecording {...record} touch={phone} onStop={record.stop} />, view, name, run, go, newTab, target, switcher, incognito, marked: incognito || (showing?.kind === 'own' && browsers[0] !== showing), zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing, importInto, find: tab && !blank ? find : null };
 
   const notice = connection === 'closed' ? null : isPicking ? <PickNotice onCancel={() => setPicking(false)} /> : <BrowserNotice state={state} lost={lost} nudge={nudge} run={run} />;
   // When the page is theirs to use, it could cover the very button they need. While they only watch, the page keeps its size.
@@ -264,12 +273,16 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
     <section ref={frameRef} aria-label={state ? `Browser: ${name}` : 'Browser'} className="ri-browser relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
       onKeyDown={event => { if (matchesHotkey(event.nativeEvent, HOTKEYS.browserFind) && browser.find) { event.preventDefault(); event.stopPropagation(); browser.find(); } }}>
       {!phone && <Toolbar {...browser} wide={(frame?.width ?? 0) >= WIDE} touch={touch} />}
-      <div ref={spaceRef} className="relative flex min-h-0 flex-1">
-        {children({ blank, edit: () => setEditing(true), picking: isPicking ? { hint: !beside, onPick: parts => { setPickingOn(null); onAddToChat(parts); }, onCancel: () => setPicking(false) } : null, recording: record.recording, children: <>
-          {blank && connection !== 'closed' && <StartPage target={target} touch={touch} onGo={go} onApp={goToApp} away={away} name={name} incognito={incognito} shared={!!state?.sharesSignIns} browser={state?.profile ?? null} onImport={importInto} />}
-          <PageCover view={view} incognito={incognito} back={browsers[0] && (() => pick(browsers[0].profile))} />
-          {!beside && !isPicking && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
-        </> })}
+      <div className={cn('flex min-h-0 flex-1', phoneSize?.on && 'bg-muted')}>
+        {/* On whole pixels, or the page is a little blurry. */}
+        <div ref={spaceRef} className={cn('relative flex min-w-0 flex-1', phoneSize?.on && 'flex-none shadow-[0_0_0_1px_var(--border)]')}
+          style={phoneSize?.on ? { width: PHONE_PAGE.width, maxHeight: PHONE_PAGE.height, marginLeft: Math.floor((frame!.width - PHONE_PAGE.width) / 2) } : undefined}>
+          {children({ blank, edit: () => setEditing(true), picking: isPicking ? { hint: !beside, onPick: parts => { setPickingOn(null); onAddToChat(parts); }, onCancel: () => setPicking(false) } : null, recording: record.recording, children: <>
+            {blank && connection !== 'closed' && <StartPage target={target} touch={touch} onGo={go} onApp={goToApp} away={away} name={name} incognito={incognito} shared={!!state?.sharesSignIns} browser={state?.profile ?? null} onImport={importInto} />}
+            <PageCover view={view} incognito={incognito} back={browsers[0] && (() => pick(browsers[0].profile))} />
+            {!beside && !isPicking && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
+          </> })}
+        </div>
       </div>
       {beside && <div className="ri-browser-notice-space ri-browser-notice-space--row shrink-0 px-2 not-empty:border-t not-empty:py-1">{notice}</div>}
       {phone && <PhoneBar {...browser} />}
@@ -310,6 +323,8 @@ interface BrowserControls {
   target: BrowserViewTarget;
   switcher: BrowserChoicesProps;
   incognito: boolean;
+  /** The page as wide as a phone's. Null where it can't be, or already is. */
+  phoneSize: { on: boolean; set: (on: boolean) => void } | null;
   /** It isn't the one they're usually in, so it says so even where there's little room. */
   marked: boolean;
   zoom: number;
@@ -353,6 +368,7 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
         </div>
         {state?.playing && <IconButton label={browser.view.muted ? 'Unmute' : 'Mute'} tipSide="top" onClick={() => browser.view.mute(!browser.view.muted)}>{browser.view.muted ? <VolumeX /> : <Volume2 />}</IconButton>}
         {browser.stopRecording}
+        {browser.phoneSize?.on && <IconButton label="Phone size" tipSide="top" aria-pressed onClick={() => browser.phoneSize?.set(false)}><Smartphone /></IconButton>}
         {browser.picking !== null && <IconButton label={PICK} tipSide="top" aria-pressed={browser.picking} onClick={() => browser.setPicking(!browser.picking)}><SquareDashedMousePointer /></IconButton>}
         <DownloadsButton downloads={state?.downloads ?? []} run={run} open={browser.downloadsOpen} setOpen={browser.setDownloadsOpen} local={browser.local} />
         <DropdownMenu>
@@ -368,7 +384,7 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
   );
 }
 
-function MoreItems({ view, zoom, setZoom, paste, record, stopAllowing, importInto, find, incognito, keys }: BrowserControls & { keys?: boolean }) {
+function MoreItems({ view, zoom, setZoom, phoneSize, paste, record, stopAllowing, importInto, find, incognito, keys }: BrowserControls & { keys?: boolean }) {
   const client = useQueryClient();
   const at = ZOOMS.indexOf(zoom);
   return (
@@ -381,6 +397,7 @@ function MoreItems({ view, zoom, setZoom, paste, record, stopAllowing, importInt
       </div>
       <DropdownMenuSeparator />
       <MenuAction kind="menu" leading={<TextSearch size={14} />} label="Find on page" trailing={keys && <DropdownMenuShortcut>{HOTKEYS.browserFind.label}</DropdownMenuShortcut>} disabled={!find} onSelect={() => find?.()} />
+      {phoneSize && <MenuAction kind="menu" leading={<Smartphone size={14} />} label="Phone size" trailing={phoneSize.on && <Check size={14} className="ml-auto" aria-label="On" />} onSelect={() => phoneSize.set(!phoneSize.on)} />}
       {record && <MenuAction kind="menu" leading={<Video size={14} />} label="Record for the chat" onSelect={record} />}
       {paste && <MenuAction kind="menu" leading={<ClipboardPaste size={14} />} label="Paste into the page" disabled={!view.state} onSelect={paste} />}
       {stopAllowing && <MenuAction kind="menu" leading={<Ban size={14} />} label={`Stop allowing the ${stopAllowing.what}`} onSelect={stopAllowing.run} />}
