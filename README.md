@@ -15,10 +15,12 @@
 
 <p align="center">Ri automatically connects to the agents and plans you already use.</p>
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/ri-dark.webp">
   <img alt="Claude, ChatGPT, Gemini, Cursor and OpenCode connected to Ri. In Ri, one agent has five chats, each running on a different one of them, and two are waiting for an answer." src="docs/images/readme/ri-light.webp">
 </picture>
+</p>
 
 - Ri runs on your computer, and you own your data.
 - Steer it from your phone.
@@ -29,10 +31,12 @@
 
 Give your agents a goal and go do something else. They write the code, open the pull requests and fix the checks that fail. You come in to approve.
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/factory-dark.gif">
   <img alt="A board where agents work through a goal. Ten tasks move from To do to Working to Done, three of them come together as one release, and it goes live after one click on Approve." src="docs/images/readme/factory-light.gif">
 </picture>
+</p>
 
 Say how far you want them to go. "Fix the checkout bug, open a PR, fix any checks that fail and merge it once it's green" gets you a merged pull request, or a question if the agent gets stuck.
 
@@ -42,10 +46,12 @@ Ri runs the real Claude Code and Codex, so they work the way they do in your ter
 
 Your agents do the long part. You give them the goal, answer a question when one comes up, and approve the result.
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/day-dark.webp">
   <img alt="A day with three agents. You give them their goals at 9:00, answer one question from your phone at 11:30 and approve the work at 4:00. In between, Claude Code, Codex and Cursor keep working." src="docs/images/readme/day-light.webp">
 </picture>
+</p>
 
 - **Several agents work at once.** Put one on each job, and none of them waits for another.
 - **Work starts without you.** Schedule what repeats, and it's done when you sit down.
@@ -96,10 +102,12 @@ Your to-do list and notes are in Ri as well. Type a thought, say it or take a ph
 
 Tell an agent what you want to keep track of, and it builds you an app for it. The app runs on your computer and keeps its data there, and your agents can use it too. If it's missing something, say so and Ri changes it.
 
+<p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/apps-dark.webp">
   <img alt="My CRM, an app open inside Ri. It shows an accountant's page, with a note captured from a chat and the next thing to send her." src="docs/images/readme/apps-light.webp">
 </picture>
+</p>
 
 Four are ready to add: a CRM, a travel planner, a job search tracker and bookmarks. Ri downloads the source to your computer as a git repo, and it's MIT licensed, so you can change anything in it. When a new version comes out, Ri combines it with your changes.
 
