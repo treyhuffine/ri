@@ -82,10 +82,10 @@ export async function bringInProjects(qc: QueryClient, picked: string[] | null):
     );
     answered = true;
     finish(qc, projects, { imported: result.importedSessions + result.syncedSessions, missed: result.failures.length });
-  } catch (err) {
+  } catch {
     answered = true;
     // Losing the answer isn't losing the work: the home carries on with it.
-    await outcome(qc, projects, apiErrorText(err));
+    await outcome(qc, projects);
   }
 }
 
@@ -94,7 +94,7 @@ export function resumeImport(qc: QueryClient): void {
   const projects = getSetup().importing;
   if (run || !projects) return;
   set({ status: 'running', projects });
-  void outcome(qc, projects, 'It stopped before all of them were in.');
+  void outcome(qc, projects);
 }
 
 /** Again, with whatever hasn't come in yet. */
@@ -105,11 +105,11 @@ export async function retryImport(qc: QueryClient): Promise<void> {
   await bringInProjects(qc, folders.length > 0 ? folders : getSetup().projects);
 }
 
-/** Wait for the home to be done, and take the result from there. `lost` is what to say when it has none. */
-async function outcome(qc: QueryClient, projects: ImportingProject[], lost: string): Promise<void> {
+/** Wait for the home to be done, and take the result from there. It has none when it restarted halfway. */
+async function outcome(qc: QueryClient, projects: ImportingProject[]): Promise<void> {
   const last = await follow(qc);
-  if (last && last.imported > 0) finish(qc, projects, last);
-  else fail(qc, projects, lost);
+  if (last) finish(qc, projects, last);
+  else fail(qc, projects, 'It stopped before all of them were in.');
 }
 
 /**
@@ -159,13 +159,16 @@ function settle(qc: QueryClient) {
 const refreshAgents = (qc: QueryClient) =>
   Promise.all([invalidateWorkspaceViews(qc), qc.invalidateQueries({ queryKey: ['sessions', 'rail'] })]);
 
+/** How it's going, for code outside a component. */
+export const currentImportRun = (): ImportRun | null => run;
+
 export function useImportRun(): ImportRun | null {
   return useSyncExternalStore(
     (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => run,
+    currentImportRun,
     () => null,
   );
 }

@@ -1,3 +1,10 @@
+# agentex: whether an AI tool is signed in
+
+`@agentex__agent@0.0.64.patch` has two parts. Each goes when Ri moves to an agentex version that has it.
+
+- **Codex:** any one-shot run whose log or answer mentioned signing in came back as `auth_required`, even when Codex had answered. An MCP server of the person's that isn't signed in logs that on every run, so a new Ri said a working Codex wasn't signed in. Only a run that failed is looked at now, without the lines about MCP servers. It's in agentex from 0.0.65. `src/lib/harness/codex-signed-in.test.ts` fails without it.
+- **Every tool:** a sign-in check that couldn't find out says `unknown` instead of `disconnected`, so a slow or broken check never reads as a sign-out. Not in agentex yet.
+
 # macOS signing traversal
 
 `@electron__osx-sign@1.3.3.patch` applies existing signing ignore rules before

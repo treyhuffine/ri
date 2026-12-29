@@ -52,17 +52,19 @@ export function SetupRow({
   const isOpen = open === id && !!body;
   const optional = OPTIONAL.has(id);
   const bodyId = useId();
-  const bodyRef = useRef<HTMLDivElement>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
 
   // Opened near the bottom of the chat, what's inside is brought into view.
+  // A line too tall for the screen starts at its top.
   const wasOpen = useRef(isOpen);
   useEffect(() => {
-    if (isOpen && !wasOpen.current) bodyRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    const row = rowRef.current;
+    if (isOpen && !wasOpen.current) row?.scrollIntoView?.({ block: row.offsetHeight > window.innerHeight / 2 ? 'start' : 'nearest', behavior: 'smooth' });
     wasOpen.current = isOpen;
   }, [isOpen]);
 
   return (
-    <div role="group" aria-label={label} data-setup-row={id} data-setup-mark={typeof mark === 'string' ? mark : 'optional'} className="border-b border-border/70 last:border-b-0">
+    <div ref={rowRef} role="group" aria-label={label} data-setup-row={id} data-setup-mark={typeof mark === 'string' ? mark : 'optional'} className="scroll-mb-20 border-b border-border/70 last:border-b-0">
       <div className="grid min-h-11 grid-cols-[16px_minmax(0,1fr)_auto] items-center gap-x-2.5 py-1.5 @min-[440px]:grid-cols-[16px_78px_minmax(0,1fr)_auto]">
         <Mark mark={mark} />
         <div className={cn('flex min-w-0 @min-[440px]:contents', optional ? 'flex-row items-baseline gap-2' : 'flex-col gap-0.5')}>
@@ -87,7 +89,7 @@ export function SetupRow({
         )}
       </div>
       {isOpen && (
-        <div ref={bodyRef} id={bodyId} className="scroll-mb-20 pt-1 pb-3 @min-[440px]:pl-[26px]">
+        <div id={bodyId} className="pt-1 pb-3 @min-[440px]:pl-[26px]">
           {body()}
         </div>
       )}

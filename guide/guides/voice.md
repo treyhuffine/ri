@@ -7,7 +7,7 @@ Saying a thought is faster than typing it, especially on a phone. Tap the microp
 
 ## The first time
 
-Ri needs a speech model before it can listen. The first time you tap the microphone, it offers two:
+Ri needs a speech model before it can listen. The setup card offers two on [your first run](/docs/getting-started/first-run), and so does the microphone the first time you tap it:
 
 - **English** shows your words while you speak.
 - **25 languages** is for speaking another language, or switching between them. Your words appear when you stop. It knows Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian.

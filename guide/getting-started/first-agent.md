@@ -15,7 +15,7 @@ An agent knows where it works, what it may use and what it's for, so you never e
 
 Then open the agent's **Setup** tab and write its **Purpose**, a sentence or two on what it's for, and any **Instructions** every chat in it should follow, like "run the tests before you say you're done". You write these once and every chat gets them. [Agents](/docs/concepts/agents) covers everything else in Setup.
 
-If you brought in projects from Claude Code, Codex or OpenCode during your [first run](/docs/getting-started/first-run), they're already here as agents.
+The projects you brought in from Claude Code, Codex or OpenCode on your [first run](/docs/getting-started/first-run) are already here as agents.
 
 ## Start a chat
 

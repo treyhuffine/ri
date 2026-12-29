@@ -10,7 +10,7 @@ Ri runs your agents on the AI plans you already pay for: Claude Code, Codex, Cur
 ## Start here
 
 - [Install Ri](/docs/getting-started/install) on a Mac, Windows or Linux computer, or on a server.
-- [Your first run](/docs/getting-started/first-run) covers what Ri asks the first time it opens.
+- [Your first run](/docs/getting-started/first-run) shows the one card that sets Ri up.
 - [Your first agent and chat](/docs/getting-started/first-agent) hands off a real piece of work.
 - [Your phone and other devices](/docs/getting-started/devices) shows how to reach Ri away from the computer it runs on.
 

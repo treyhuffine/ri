@@ -15,13 +15,13 @@ Removing a computer also turns off its desktop alerts. Its notification history 
 2. Give it a name, pick its type (a phone or a computer, for example), and click **Create pairing link**.
 3. Scan the QR code with that device, or copy the link to it. The link is shown once.
 
-From a terminal on the computer that runs Ri, `ri pair` does the same and prints the link and a QR code. At the end of [your first run](/docs/getting-started/first-run), **Use Ri on your phone** does it for a phone without leaving the chat.
+From a terminal on the computer that runs Ri, `ri pair` does the same and prints the link and a QR code. On [your first run](/docs/getting-started/first-run), **Phone** on the setup card does it for a phone, address and all.
 
 The pairing link offers the addresses your Ri knows: your remote address, the address you're using now, and your local network. Use the remote address for a phone, so it works away from home.
 
 ## Reach Ri away from home
 
-To use Ri from outside your network, give it an HTTPS address. In **Settings**, under **Devices**, set the **Remote base URL**: the address another device would open to reach this computer. Anything that forwards to Ri's port works, such as Tailscale, a Cloudflare Tunnel or ngrok, or your own reverse proxy. Ri checks that the address really reaches it.
+To use Ri from outside your network, give it an HTTPS address. In **Settings**, under **Devices**, set the **Remote base URL**: the address another device would open to reach this computer. Beamd gives you one in a click once you sign in, and only devices you pair can open it. Anything else that forwards to Ri's port works too, such as Tailscale, a Cloudflare Tunnel or ngrok, or your own reverse proxy. Ri checks that the address really reaches it.
 
 A phone needs HTTPS for the microphone and for notifications.
 

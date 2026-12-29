@@ -17,7 +17,7 @@ Above the stack, filter by energy (**Light** or **Deep**) and by area, so the de
 
 ## How it's made
 
-Ri makes a new deck the first time you open it each day, and refreshes it each morning before you start. It reads your tasks, deadlines and calendar, and what you've told it in **Deck sources**.
+A new Ri starts its first deck with the first tasks you add. After that, Ri makes a new deck the first time you open it each day, and refreshes it each morning before you start. It reads your tasks, deadlines and calendar, and what you've told it in **Deck sources**.
 
 **Deck sources** is in **Settings**, under **Profile**. Tell your deck, in plain words, how to plan your day and which connected services to use, like your calendar or a task tracker. The deck reads it every time it refreshes.
 

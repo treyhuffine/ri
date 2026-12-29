@@ -174,25 +174,17 @@ export function DevicesSection() {
   );
 }
 
-/**
- * Name a new device and make its pairing link: Settings' Add device, and the
- * phone offer at the end of first-run setup (which names it a phone).
- */
-export function PairDeviceForm({
-  initialName = '',
-  kind: fixedKind,
+/** Name a new device and make its pairing link. */
+function PairDeviceForm({
   onPaired,
   onCancel,
 }: {
-  initialName?: string;
-  /** Pair this kind without asking. Otherwise the form asks, phone first. */
-  kind?: DeviceKind;
   onPaired: (pairing: PairDeviceResponse) => void;
   onCancel: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [name, setName] = useState(initialName);
-  const [kind, setKind] = useState<DeviceKind>(fixedKind ?? 'phone');
+  const [name, setName] = useState('');
+  const [kind, setKind] = useState<DeviceKind>('phone');
   const pairMutation = useMutation({
     mutationFn: (input: { name: string; kind: DeviceKind }) => devicesApi.pair(input),
     onSuccess: (res) => {
@@ -221,7 +213,7 @@ export function PairDeviceForm({
         }}
         label="Name"
       />
-      {!fixedKind && <KindSelect value={kind} onChange={setKind} />}
+      <KindSelect value={kind} onChange={setKind} />
       <div className="flex items-center gap-2 pt-1">
         <Button
           onClick={handlePair}

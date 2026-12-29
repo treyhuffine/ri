@@ -1,6 +1,6 @@
 /**
- * What a phone needs to use this Ri, for the first run's phone offer and the
- * remote address setup it links to. Client-safe: plain data in, no server.
+ * What a phone needs to use this Ri, for the setup card's phone line and
+ * the remote address setup it links to. Client-safe: plain data in, no server.
  */
 import type { DeviceView } from '@/lib/api/devices';
 

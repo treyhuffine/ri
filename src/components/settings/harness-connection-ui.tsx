@@ -19,8 +19,8 @@ import { cn } from '@/lib/utils';
 import { HARNESS_LOGOS, type HarnessLogo } from './harness-logo-data';
 
 /**
- * Shared building blocks for surfacing agent-provider connection state — the
- * subscription/API-key/login detection the onboarding wizard pioneered.
+ * Shared building blocks for surfacing agent-provider connection state: the
+ * subscription, API key and login detection.
  * Reused by the settings selector (ProviderModelSelector) and the composer's
  * provider switcher so there's exactly one connect/check UI.
  */

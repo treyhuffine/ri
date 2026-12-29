@@ -50,8 +50,9 @@ export function SetupDone() {
           <span data-setup-summary className="gives-way min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">
             {setupSummary({ run, voiceReady, downloading, phone: hasPairedPhone(devices ?? []) })}
           </span>
-          {failed && <Button type="button" variant="ghost" size="sm" onClick={() => void retryImport(qc)}>Try again</Button>}
-          <Button type="button" variant="ghost" size="sm" aria-label="Change setup" onClick={() => setSetup({ reopened: true, open: null })}>Change</Button>
+          {failed
+            ? <Button type="button" variant="ghost" size="sm" onClick={() => void retryImport(qc)}>Try again</Button>
+            : <Button type="button" variant="ghost" size="sm" aria-label="Change setup" onClick={() => setSetup({ reopened: true, open: null })}>Change</Button>}
         </div>
       </Card>
       <Turn>
