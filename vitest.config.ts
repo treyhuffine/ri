@@ -11,6 +11,8 @@ export default defineConfig({
     include: ['src/**/*.test.{ts,tsx}', 'scripts/*.test.ts'],
     environment: 'node',
     setupFiles: ['src/test/setup-env.ts'],
+    // Removes the throwaway Homes that file makes.
+    globalSetup: ['src/test/test-homes.ts'],
     // A file's first test loads its module graph cold, the database layer and executor included,
     // which takes several seconds on the slowest CI runner (macos-15-intel) with every worker busy.
     // The 5 second default timed out tests there that assert nothing about time. A test that
