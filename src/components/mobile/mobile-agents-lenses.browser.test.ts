@@ -356,7 +356,9 @@ it("opens Archive chats on an agent's chats from its menu, when it has any", asy
     await panel(page).getByRole('button', { name: 'More for Research' }).tap();
     await page.getByRole('menuitem', { name: 'Setup' }).waitFor();
     expect(await page.getByRole('menuitem', { name: 'Archive chats' }).count()).toBe(0);
-    await page.keyboard.press('Escape');
+    // A tap outside closes the menu.
+    await page.touchscreen.tap(20, 700);
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
     await panel(page).getByRole('button', { name: 'More for Finances' }).tap();
     await page.getByRole('menuitem', { name: 'Archive chats' }).tap();
     await expect.poll(() => page.evaluate(() => (window as unknown as { archiveWindow: unknown }).archiveWindow)).toEqual({ open: true, agentId: 'fin' });
