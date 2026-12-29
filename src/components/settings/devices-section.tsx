@@ -381,7 +381,10 @@ function KeyPanel({ pairing, onDone }: { pairing: KeyPairing; onDone: () => void
   return (
     <Card padding="md" className="space-y-3">
       <PanelHeader title={`Key for ${pairing.device.name}`} onDone={onDone}>
-        <p>Shown once. A script or Shortcut sends it as a bearer token. It works until you remove it here.</p>
+        <p>
+          Shown once. A script or Shortcut sends it as a bearer token. Anyone who has it can use your {APP_NAME}, so give it
+          only to a script you trust. It works until you remove it here.
+        </p>
       </PanelHeader>
       <div className="flex items-center gap-2">
         <CopyField value={pairing.key} label="Key" action="Copy key" />
@@ -501,13 +504,6 @@ function LinkPanel({
         ))}
       </SegmentedRoot>
 
-      {/* The code alone, the same for every address above: for a device that already has Ri's sign-in page open. */}
-      <div className="pt-3 border-t border-primary/20 space-y-1.5">
-        <p className="text-[11px] text-muted-foreground/70">Or paste just the code where {APP_NAME} asks for it.</p>
-        <div className="flex items-center gap-2">
-          <CopyField value={pairing.code} label="Pairing code" action="Copy code" />
-        </div>
-      </div>
       <p role="status" className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
         <Loader2 size={11} className="animate-spin" />
         Waiting for {name} to sign in

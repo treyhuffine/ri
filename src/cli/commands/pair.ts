@@ -189,9 +189,6 @@ export async function pairCommand(opts: PairOptions = {}) {
   );
 
   console.log();
-  console.log(pc.bold('Code') + pc.dim(' (the same one, to paste where Ri asks for it):'));
-  console.log(`  ${pairing.code}`);
-  console.log();
 }
 
 /**

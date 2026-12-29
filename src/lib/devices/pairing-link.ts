@@ -34,7 +34,7 @@ export function pairingFromFragment(hash: string): PairingSecret | null {
   return token ? { token } : null;
 }
 
-/** Read what a person pasted or scanned: a whole link, the code alone, or a key. Null when it's none of them. */
+/** Read what a person pasted or scanned: a link, or a key on its own. Null when it's neither. */
 export function readPairing(raw: string): PairingSecret | null {
   const text = raw.trim();
   if (/^https?:\/\//i.test(text)) {
@@ -44,7 +44,6 @@ export function readPairing(raw: string): PairingSecret | null {
       return null;
     }
   }
-  if (/^rg_[\w-]+$/.test(text)) return { code: text };
   // `<app>_<env>_<random>`
   return /^[a-z]+_[a-z]+_[A-Za-z0-9]+$/.test(text) ? { token: text } : null;
 }

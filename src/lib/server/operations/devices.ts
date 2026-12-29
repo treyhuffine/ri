@@ -23,11 +23,13 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
   return reply(await listDeviceViews({ includeRevoked, callerKeyId }));
 }
 
+// Strict, so a caller asking for something a pairing doesn't have, like the
+// expiry keys once took, is told so instead of getting a key that never ends.
 const pairBody = z.object({
   name: z.string().trim().min(1, 'Name the device.').max(80),
   kind: z.enum(DEVICE_KINDS).optional(),
   description: z.string().max(500).nullish(),
-});
+}).strict();
 
 export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: OperationContext) {
   const parsed = pairBody.safeParse(rpcInput.body);

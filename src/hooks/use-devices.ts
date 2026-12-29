@@ -6,18 +6,17 @@ export type { DeviceView };
 
 /**
  * This home's devices. Settings, Devices and the imports panel share the cache.
- * `refetchInterval` keeps it current while something waits on a device, like
- * a pairing link waiting for its phone. `enabled: false` asks nothing, for a
- * screen showing a team's space, whose devices aren't these.
+ * It stays current by itself: the home says when a device changes. `enabled:
+ * false` asks nothing, for a screen showing a team's space, whose devices
+ * aren't these.
  */
-export function useDevices(options: { refetchInterval?: number | false; enabled?: boolean } = {}) {
+export function useDevices(options: { enabled?: boolean } = {}) {
   const home = useOptionalHomeContext();
   return useQuery({
     enabled: (options.enabled ?? true) && (home?.capabilities.privatePlanning ?? true),
     queryKey: ['devices'],
     queryFn: () => devicesApi.list(),
     staleTime: 30_000,
-    refetchInterval: options.refetchInterval,
   });
 }
 

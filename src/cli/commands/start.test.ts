@@ -244,7 +244,9 @@ describe('ri start keeps the Home running', () => {
     expect(mocks.startServer).not.toHaveBeenCalled();
     expect(readHomeAddress()).toMatchObject({ port: 4224, scheme: 'http' });
     expect(mocks.wizard).toHaveBeenCalledOnce();
-    expect(mocks.log.info).toHaveBeenCalledWith('Pairing link: http://localhost:4224/#token=pairing-token');
+    // This computer's own key, so it's never called a pairing link, and another device gets one of its own.
+    expect(mocks.log.info).toHaveBeenCalledWith('Open Ri on this computer: http://localhost:4224/#token=pairing-token');
+    expect(mocks.log.info).toHaveBeenCalledWith(expect.stringContaining('For a phone or another computer, run `ri pair`.'));
     expect(process.exitCode).toBeFalsy();
   });
 

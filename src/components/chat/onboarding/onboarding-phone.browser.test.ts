@@ -16,7 +16,10 @@ beforeAll(async () => {
     import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
     import {TipProvider} from './src/components/ui/tip';
     import {PhoneOffer} from './src/components/chat/onboarding/onboarding-phone';
+    import {invalidateDevices} from './src/lib/query/invalidate-devices';
     const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+    // What the page's stream does when the home says a device changed.
+    window.deviceUpdated=()=>invalidateDevices(client);
     document.documentElement.classList.toggle('dark',new URLSearchParams(location.search).get('theme')==='dark');
     createRoot(document.getElementById('root')).render(
       <QueryClientProvider client={client}><TipProvider>
@@ -27,7 +30,7 @@ beforeAll(async () => {
 afterAll(async () => { await fixture?.close(); });
 
 const home = { id: 'home', name: 'Mac mini', kind: 'computer', platform: 'darwin', hostname: 'mac', status: 'active', isHome: true, isThisDevice: true, runsAgents: true, lastSeenAt: null, worker: null, keys: [] };
-const phone = { ...home, id: 'phone-1', name: 'My phone', kind: 'phone', isHome: false, isThisDevice: false, runsAgents: false, keys: [{ id: 'key-1', name: 'My phone', prefix: 'ri_', suffix: 'abcd', env: 'live', createdAt: '2026-11-26T00:00:00.000Z', lastUsedAt: null as string | null, expiresAt: null, revokedAt: null, role: 'sign_in', current: false }] };
+const phone = { ...home, id: 'phone-1', name: 'My phone', kind: 'phone', isHome: false, isThisDevice: false, runsAgents: false, keys: [{ id: 'link-1', name: 'My phone', prefix: 'ri_', suffix: 'abcd', env: 'live', createdAt: '2026-11-26T00:00:00.000Z', lastUsedAt: null as string | null, expiresAt: null, revokedAt: null, role: 'sign_in', current: false }] };
 
 /** Open the offer at `width`, with the home answering for `tunnel` and the devices given. */
 async function open(width: number, tunnel: string | null, state: { paired: boolean } = { paired: false }, theme = 'light'): Promise<Page> {
@@ -38,6 +41,7 @@ async function open(width: number, tunnel: string | null, state: { paired: boole
     : [home])));
   await page.route('**/api/trpc/settings.baseUrlGet**', route => route.fulfill(data({ tunnel, lan: 'http://192.168.1.20:4224', local: 'http://localhost:4224', autoTunnel: false, tunnelName: null, effectiveTunnelName: 'ri', defaultTunnelName: 'ri', tunnelNameLocked: false, tunnelNameEnvVar: 'RI_TUNNEL_NAME' })));
   await page.route('**/api/trpc/devices.create**', route => route.fulfill(data({ type: 'link', id: 'link-1', code: 'rg_pairingcode', expiresAt: new Date(Date.now() + 600_000).toISOString(), device: { id: null, name: 'My phone', kind: 'phone' } })));
+  await page.route('**/api/trpc/devices.keysPost**', route => route.fulfill(data({ type: 'link', id: 'link-2', code: 'rg_homescreen', expiresAt: new Date(Date.now() + 600_000).toISOString(), device: { id: 'phone-1', name: 'My phone', kind: 'phone' } })));
   await page.goto(`${fixture.url}/?theme=${theme}`);
   return page;
 }
@@ -71,6 +75,28 @@ describe('Use Ri on your phone', () => {
       } finally { await page.close(); }
     });
   }
+
+  it('says when the phone is in, and makes the second link its home screen app needs', async () => {
+    const state = { paired: false };
+    const page = await open(390, 'https://ri.example.com', state);
+    try {
+      await page.getByRole('button', { name: 'Use Ri on your phone' }).click();
+      await page.getByRole('button', { name: 'Create pairing link' }).click();
+      await page.getByText('Waiting for My phone to sign in').waitFor();
+      state.paired = true;
+      await page.evaluate(() => (window as unknown as { deviceUpdated(): void }).deviceUpdated());
+      await page.getByText('My phone is paired').waitFor();
+      expect(await page.getByText(/add Ri to the home screen/).isVisible()).toBe(true);
+      await fits(page, 390);
+
+      await page.getByRole('button', { name: 'Make another link' }).click();
+      await page.getByText('Pairing link for My phone').waitFor();
+      expect(await page.getByRole('textbox', { name: 'Pairing link' }).first().inputValue()).toBe('https://ri.example.com/pair#pair=rg_homescreen');
+      await fits(page, 390);
+      await page.getByRole('button', { name: 'Done' }).click();
+      await page.getByText('Your phone is paired.').waitFor();
+    } finally { await page.close(); }
+  });
 
   it('explains Set up phone access without an https address, and fits a narrow phone', async () => {
     const page = await open(360, 'http://mac.tail-scale.ts.net:4224');

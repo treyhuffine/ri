@@ -112,7 +112,7 @@ export function buildProgram(): Command {
     .option('--foreground', 'run in this terminal instead of the background, for debugging')
     .option('-p, --port <number>', 'port for a new Home (default: 4224, or 42241 with --dev)')
     .option('--no-open', 'do not launch the browser')
-    .option('--pair', 'open the pairing URL even if already paired')
+    .option('--pair', 'show the link that opens Ri in a browser on this computer')
     .option('--dev', 'run the server in dev mode (next dev) instead of production')
     .option('--voice', 'start the voice sidecar (overrides saved preference)')
     .option('--no-voice', 'skip the voice sidecar (overrides saved preference)')

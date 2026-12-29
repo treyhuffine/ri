@@ -17,6 +17,10 @@ Removing a computer also turns off its desktop alerts. Its notification history 
 
 A pairing link works once, within 30 minutes. After that it opens nothing, so a link left in a message or a screenshot can't let anyone else in. The device shows up in your list once it has signed in. If the link was already used or ran out, make a new one.
 
+Opening a link in a browser that's already signed in just opens Ri and leaves the link unused, so you can still use it on the device it's for.
+
+Links made before Ri had one-time links are different: each one holds its device's key, so it keeps working until you remove that device.
+
 Each browser or app on a device signs in with its own link. To add another one, click **Make another link** once the device is paired, or open the device's details later and choose **New pairing link**.
 
 From a terminal on the computer that runs Ri, `ri pair` does the same and prints the link and a QR code. At the end of [your first run](/docs/getting-started/first-run), **Use Ri on your phone** does it for a phone without leaving the chat.
@@ -42,13 +46,13 @@ Ri then opens like an app, with **Chat**, **Agents**, **Deck** and **More** alon
 
 ## Use Ri on another computer
 
-Install the [desktop app](/docs/getting-started/install) on the other computer and choose **Connect to Ri**. Paste a pairing link made for a computer, from **Settings**, under **Devices**, on your Ri. It must be the HTTPS address. From a terminal, `ri connect` with the link does the same. If the link is refused, update Ri on that computer first, since older versions can't read it.
+Install the [desktop app](/docs/getting-started/install) on the other computer and choose **Connect to Ri**. Paste a pairing link made for a computer, from **Settings**, under **Devices**, on your Ri. It must be the HTTPS address. From a terminal, `ri connect` with the link does the same, then opens Ri in that computer's browser, already signed in. A link made for a phone or a tablet is refused, and still works on the device it was made for. If a computer's link is refused, update Ri on that computer first, since older versions can't read it.
 
 Connecting doesn't create a second Ri. Your tasks, notes and chats stay on the computer that runs your Ri.
 
 ## Give a script its own key
 
-A script or an iPhone Shortcut can't open a link, so it gets a key instead. Add a device and pick **Script or Shortcut** as its type, or run `ri pair --type service`. Copy the key when it's shown, since Ri shows it once. It works until you remove it. [Capture and the Stream](/docs/concepts/capture-and-stream) shows what a script can send.
+A script or an iPhone Shortcut can't open a link, so it gets a key instead. Add a device and pick **Script or Shortcut** as its type, or run `ri pair --type service`. Copy the key when it's shown, since Ri shows it once. Anyone who has it can use your Ri, so give it only to a script you trust. It works until you remove it. [Capture and the Stream](/docs/concepts/capture-and-stream) shows what a script can send.
 
 ## Run agents on more than one computer
 

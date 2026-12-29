@@ -34,7 +34,7 @@ it('says why a link was refused, then signs in with a new one and stays on the p
       ? route.fulfill({ status: 201, json: { token: 'ri_live_browser', device: { id: 'b', name: 'Browser', kind: 'other' } } })
       : route.fulfill({ status: 410, json: { error: 'expired', message: 'That pairing link has expired. Make a new one.' } }));
     await page.goto(fixture.url);
-    const box = page.getByRole('textbox', { name: 'Pairing link or code' });
+    const box = page.getByRole('textbox', { name: 'Pairing link' });
     await box.fill('https://ri.example/pair#pair=rg_old');
     await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByText('That pairing link has expired. Make a new one.').waitFor();

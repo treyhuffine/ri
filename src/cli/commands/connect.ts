@@ -20,8 +20,12 @@ import {
   rememberedDeviceId,
   removeConnection,
   writeConnection,
+  type ConnectionConfig,
 } from '@/lib/connection/config';
 import { changeHomeAddress, ConnectError, keyFromPairingLink, parsePairingLink, saveConnection, verifyPairingLink } from '@/lib/connection/connect';
+import { homeFetch } from '@/lib/connection/home-client';
+import type { Pairing } from '@/lib/devices/pairing';
+import { pairingLink } from '@/lib/devices/pairing-link';
 import { thisDeviceFacts } from '@/lib/home/device-name';
 import { describeHomeUse, setAsideUnusedHome } from '@/lib/home/set-aside';
 import { readLiveServerRuntime } from '@/lib/server-runtime/record';
@@ -119,8 +123,9 @@ export async function runConnect(linkArg: string | undefined, opts: ConnectOptio
     ...thisDeviceFacts(),
     deviceId: rememberedDeviceId(home.id),
   });
+  let deviceId: string | null = null;
   if (registered.ok) {
-    const deviceId = (registered.result as { device: { id: string } }).device.id;
+    deviceId = (registered.result as { device: { id: string } }).device.id;
     writeConnection({ ...connection, deviceId });
     rememberDeviceId(home.id, deviceId);
   }
@@ -130,8 +135,27 @@ export async function runConnect(linkArg: string | undefined, opts: ConnectOptio
       `Your data stays in ${home.name}. Its device, ${home.host.name}, needs to be awake and reachable for this device and your phone to use it.`,
     ),
   );
-  if (opts.open ?? true) await openBrowser(connection.homeUrl);
+  if (opts.open ?? true) {
+    // An older home's link holds a key and makes no one-time links: it opens as it always did.
+    const signIn = 'code' in link && deviceId ? await browserLink(connection, deviceId) : null;
+    await openBrowser(signIn ?? connection.homeUrl);
+  }
   return true;
+}
+
+/**
+ * A link of its own for this computer's browser, which signs in apart from
+ * the CLI. The one just used is spent, so without this the browser would ask
+ * for another. Null when the home doesn't give one: the browser asks then.
+ */
+async function browserLink(connection: ConnectionConfig, deviceId: string): Promise<string | null> {
+  try {
+    const res = await homeFetch(connection, `/api/devices/${encodeURIComponent(deviceId)}/keys`, { method: 'POST', body: '{}' });
+    const pairing = (await res.json()) as Partial<Extract<Pairing, { type: 'link' }>>;
+    return res.ok && pairing.type === 'link' && pairing.code ? pairingLink(connection.homeUrl, pairing.code) : null;
+  } catch {
+    return null;
+  }
 }
 
 export function registerConnectCommands(program: Command) {

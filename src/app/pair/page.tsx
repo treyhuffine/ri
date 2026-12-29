@@ -11,7 +11,7 @@ import { QrScannerModal } from '@/components/auth/qr-scanner-modal';
 import { APP_NAME, APP_SHORT_ID } from '@/constants/app';
 import { ApiClient, apiErrorStatus, apiErrorText, getAuthToken, setAuthToken, syncSessionCookie } from '@/lib/api/client';
 import { redeemPairingCode } from '@/lib/auth/pair-browser';
-import { pairingFromFragment, readPairing, type PairingSecret } from '@/lib/devices/pairing-link';
+import { pairingFromFragment, pairingLink, readPairing, type PairingSecret } from '@/lib/devices/pairing-link';
 import { AlertCircle, Check, ChevronRight, KeyRound, Loader2, MonitorSmartphone, QrCode, Terminal } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -23,14 +23,37 @@ function openRi() {
   window.location.replace('/');
 }
 
+/** Throws unless Ri accepts this key. A refusal is the answer here, so it doesn't sign the browser out. */
+async function checkKey(token: string) {
+  const client = createAppTRPCClient({ transport: new ApiClient({ getToken: () => token, onUnauthorized: () => {} }) });
+  await client.userState.list.query({});
+}
+
+const isRefusal = (error: unknown) => [400, 401, 403, 410].includes(apiErrorStatus(error) ?? 0);
+
+/** Whether this browser is signed in already. Throws when Ri can't be asked. */
+async function signedInAlready(): Promise<boolean> {
+  const token = getAuthToken();
+  if (!token) return false;
+  try {
+    await checkKey(token);
+    return true;
+  } catch (error) {
+    if (isRefusal(error)) return false;
+    throw error;
+  }
+}
+
 /**
  * Where a browser signs in. A pairing link opens it with the link's code,
  * which it exchanges for this browser's key at once. Without one, a person
- * scans a link's QR code, or pastes the link or its code. A key itself is
- * still taken, after checking that Ri accepts it.
+ * scans a link's QR code or pastes the link. A key itself is still taken,
+ * after checking that Ri accepts it.
  *
- * A code works once. So a link that can't be used opens Ri anyway when this
- * browser is already signed in: it's usually the same link opened again.
+ * A link works once, for the device it was made for. So opening one in a
+ * browser that's already signed in only opens Ri, and the link stays unused:
+ * that's someone trying the link on the computer that made it, or opening
+ * one this browser already used.
  */
 export default function PairPage() {
   const phone = useViewportTier() === 'phone';
@@ -51,13 +74,16 @@ export default function PairPage() {
   const signIn = useCallback(async (secret: PairingSecret, opened = false) => {
     setStatus({ kind: 'validating' });
     try {
+      if (opened && (await signedInAlready())) {
+        openRi();
+        return;
+      }
       let token: string;
       if ('code' in secret) {
         token = await redeemPairingCode(secret.code);
       } else {
         token = secret.token;
-        const client = createAppTRPCClient({ transport: new ApiClient({ getToken: () => token, onUnauthorized: () => {} }) });
-        await client.userState.list.query({});
+        await checkKey(token);
       }
       setAuthToken(token);
       // The cookie signs in what the browser loads on its own (<img>,
@@ -66,11 +92,7 @@ export default function PairPage() {
       setStatus({ kind: 'ok' });
       openRi();
     } catch (error) {
-      const refused = [400, 401, 403, 410].includes(apiErrorStatus(error) ?? 0);
-      if (refused && opened && getAuthToken()) {
-        openRi();
-        return;
-      }
+      const refused = isRefusal(error);
       setStatus({
         kind: 'error',
         source: refused ? 'value' : 'connection',
@@ -84,13 +106,13 @@ export default function PairPage() {
   }, []);
 
   // A pairing link opened here, now or in a tab already on this page. The code
-  // leaves the address at once, and stays in the box in case Ri wasn't reached.
+  // leaves the address at once. The link stays in the box in case Ri wasn't reached.
   useEffect(() => {
     const open = () => {
       const secret = pairingFromFragment(window.location.hash);
       if (!secret || !('code' in secret)) return;
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
-      setValue(secret.code);
+      setValue(pairingLink(window.location.origin, secret.code));
       void signIn(secret, true);
     };
     open();
@@ -102,7 +124,7 @@ export default function PairPage() {
     if (!value.trim()) return;
     const secret = readPairing(value);
     if (!secret) {
-      setStatus({ kind: 'error', source: 'value', message: "That isn't a pairing link or code." });
+      setStatus({ kind: 'error', source: 'value', message: "That isn't a pairing link." });
       return;
     }
     void signIn(secret);
@@ -120,7 +142,7 @@ export default function PairPage() {
         });
         return;
       }
-      setValue('code' in secret ? secret.code : secret.token);
+      setValue(raw);
       void signIn(secret);
     },
     [signIn],
@@ -150,11 +172,11 @@ export default function PairPage() {
           <div className="space-y-6">
             <div className="space-y-3">
               <Field
-                id="pairing-code"
+                id="pairing-link"
                 label={
                   <>
                     <KeyRound />
-                    Pairing link or code
+                    Pairing link
                   </>
                 }
                 error={
@@ -191,7 +213,7 @@ export default function PairPage() {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') submit();
                 }}
-                placeholder="Paste the link or its code"
+                placeholder="Paste the link"
                 disabled={validating}
                 className="w-full"
                 purpose="code"

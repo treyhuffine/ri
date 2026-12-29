@@ -154,6 +154,28 @@ describe('a pairing link', () => {
     expect(JSON.stringify(row)).not.toContain(link.code);
   });
 
+  it('stays usable when the key could not be made, and leaves no half-made device', async () => {
+    const q = await import('@/lib/db/queries');
+    const { getRawDb } = await import('@/lib/db');
+    const link = linkOf(await make({ name: 'My phone', kind: 'phone' }));
+    // Fails after the device is made and before the link is marked used.
+    getRawDb().exec("CREATE TEMP TRIGGER no_key BEFORE INSERT ON api_keys BEGIN SELECT RAISE(ABORT, 'disk full'); END");
+    expect(() => q.redeemPairGrant(link.code)).toThrow('disk full');
+    expect(q.listDevices().some((d) => d.name === 'My phone')).toBe(false);
+    getRawDb().exec('DROP TRIGGER no_key');
+    expect((await redeem(link.code)).status).toBe(201);
+    expect(q.listDevices().filter((d) => d.name === 'My phone')).toHaveLength(1);
+  });
+
+  it('refuses a request for an expiry it would not keep', async () => {
+    const q = await import('@/lib/db/queries');
+    for (const kind of ['phone', 'service']) {
+      const res = await ask('/api/devices', () => import('@/app/api/devices/route'), { body: { name: 'Short lived', kind, expiresAt: '2027-01-01T00:00:00.000Z' }, key: owner });
+      expect(res.status).toBe(400);
+    }
+    expect(q.listDevices().some((d) => d.name === 'Short lived')).toBe(false);
+  });
+
   it('is made only by someone signed in', async () => {
     expect((await ask('/api/devices', () => import('@/app/api/devices/route'), { body: { name: 'Mine' } })).status).toBe(401);
   });

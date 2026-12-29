@@ -223,13 +223,13 @@ describe('what pairing a device shows', () => {
     vi.mocked(devicesApi.addKey).mockReset();
   });
 
-  it('shows a link and its code while it waits, then says the device is paired and takes both away', async () => {
+  it('shows a link while it waits, then says the device is paired and takes it away', async () => {
     await show(link());
     expect(document.body.textContent).toContain('Pairing link for My phone');
     expect(document.body.textContent).toContain('It works once, until');
     expect(document.body.textContent).toContain('Waiting for My phone to sign in');
-    expect(values()).toContain('https://ri.example/pair#pair=rg_code');
-    expect(values()).toContain('rg_code');
+    // The whole link, and nothing to copy that only some places would take.
+    expect(values()).toEqual(['https://ri.example/pair#pair=rg_code']);
 
     // The key the link made has the link's id.
     mocks.devices = [device('phone', 'My phone', { kind: 'phone', worker: null, keys: [key('link-1', 'My phone', 'sign_in')] })];
@@ -260,6 +260,7 @@ describe('what pairing a device shows', () => {
   it("shows a script's key, with no link to open", async () => {
     await show({ type: 'key', key: 'ri_live_script', device: { id: 'script', name: 'Voice memo', kind: 'service' } });
     expect(document.body.textContent).toContain('Key for Voice memo');
+    expect(document.body.textContent).toContain('Anyone who has it can use your Ri');
     expect(values()).toEqual(['ri_live_script']);
   });
 });

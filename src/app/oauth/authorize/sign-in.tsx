@@ -53,7 +53,7 @@ export function SignInToContinue({ client }: { client: string | null }) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     const secret = readPairing(pasted);
-    if (!secret) { setProblem('That isn’t a pairing link or code.'); return; }
+    if (!secret) { setProblem('That isn’t a pairing link.'); return; }
     setState('busy');
     const refuse = (why: string) => { setProblem(why); setState('idle'); };
     let token: string;
@@ -102,8 +102,8 @@ export function SignInToContinue({ client }: { client: string | null }) {
         }}
         autoComplete="off"
         spellCheck={false}
-        placeholder="Paste the link or its code"
-        aria-label="Pairing link or code"
+        placeholder="Paste the link"
+        aria-label="Pairing link"
         error={problem ?? undefined}
         className="w-full"
         purpose="code"

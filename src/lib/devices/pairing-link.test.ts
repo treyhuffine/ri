@@ -10,13 +10,12 @@ it('writes a link that opens the pair page, at any base address', () => {
 
 it('reads back what a person can paste or scan', () => {
   expect(readPairing(` ${pairingLink('https://ri.example', code)}\n`)).toEqual({ code });
-  expect(readPairing(code)).toEqual({ code });
   // A key itself: a link from an older Ri, and a key on its own.
   expect(readPairing('https://ri.example/#token=ri_live_abc123')).toEqual({ token: 'ri_live_abc123' });
   expect(readPairing('ri_live_abc123')).toEqual({ token: 'ri_live_abc123' });
 });
 
-it.each(['', 'hello', 'https://ri.example/', 'https://ri.example/pair#pair=', 'https://', 'WIFI:S:Home;T:WPA;P:secret;;'])('reads nothing from %j', (text) => {
+it.each(['', 'hello', code, 'https://ri.example/', 'https://ri.example/pair#pair=', 'https://', 'WIFI:S:Home;T:WPA;P:secret;;'])('reads nothing from %j', (text) => {
   expect(readPairing(text)).toBeNull();
 });
 

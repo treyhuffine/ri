@@ -57,7 +57,7 @@ ri start [options]
 | `--foreground` | run in this terminal instead of the background, for debugging |
 | `-p, --port <number>` | port for a new Home (default: 4224, or 42241 with --dev) |
 | `--no-open` | do not launch the browser |
-| `--pair` | open the pairing URL even if already paired |
+| `--pair` | show the link that opens Ri in a browser on this computer |
 | `--dev` | run the server in dev mode (next dev) instead of production |
 | `--voice` | start the voice sidecar (overrides saved preference) |
 | `--no-voice` | skip the voice sidecar (overrides saved preference) |

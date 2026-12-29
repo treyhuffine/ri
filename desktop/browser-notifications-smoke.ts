@@ -14,6 +14,7 @@ import type { NotificationChannelRecord, NotificationDeliveryRecord } from '../s
 import type { NotificationHistoryResponse, NotificationHistoryStatus } from '../src/lib/notifications/history';
 import { SESSION_COOKIE_NAME } from '../src/lib/auth/session';
 import { AUTH_TOKEN_STORAGE_KEY } from '../src/lib/api/client';
+import { pairingLink } from '../src/lib/devices/pairing-link';
 import { acceptance, api, bounded, eventually } from './acceptance-fixture';
 
 const browserExecutable = process.env.RI_BROWSER_EXECUTABLE_PATH;
@@ -154,7 +155,7 @@ void acceptance('browser-notifications-smoke', async fixture => {
       await browserPage.getByRole('heading', { name: 'Device pairing', exact: true }).waitFor();
       const input = browserPage.getByRole('textbox');
       await eventually(async () => input.evaluate(element => document.activeElement === element), 'pairing form hydrated');
-      await input.fill(pairing.code);
+      await input.fill(pairingLink(origin, pairing.code));
       await Promise.all([
         browserPage.waitForResponse(response => response.url() === `${origin}/api/session` && response.request().method() === 'POST' && response.status() === 200),
         browserPage.getByRole('button', { name: 'Connect', exact: true }).click(),

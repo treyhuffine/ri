@@ -115,13 +115,22 @@ export async function keyFromPairingLink(link: ParsedPairingLink): Promise<strin
 }
 
 /**
- * Check the home answers as a Ri home and accepts this link, without using
- * it. Saves nothing, so callers can check before changing anything on this
- * device.
+ * Check the home answers as a Ri home and accepts this link, and that the
+ * link wasn't made for another device, without using it. Saves nothing, so
+ * callers can check before changing anything on this device.
  */
 export async function verifyPairingLink(link: ParsedPairingLink, opts: { allowInsecureHttp?: boolean } = {}): Promise<HomeSummary> {
   assertSecureAddress(link.homeUrl, opts);
-  if ('code' in link) return (await previewPairingLink(link)).home;
+  if ('code' in link) {
+    const { home, device } = await previewPairingLink(link);
+    if (device.id === home.host.id) {
+      throw new ConnectError(`That link is for ${home.host.name}, the computer running your Ri. Make one for this computer in Devices settings in your Ri.`);
+    }
+    if (device.kind === 'phone' || device.kind === 'tablet') {
+      throw new ConnectError(`That link is for a ${device.kind}, ${device.name}. It still works there. Make one for this computer in Devices settings in your Ri.`);
+    }
+    return home;
+  }
   const probe = { homeUrl: link.homeUrl, credential: link.token, homeName: 'your Ri', homeHostName: null };
   let res: Response;
   try {

@@ -269,7 +269,7 @@ for (const theme of ["light", "dark"]) {
           `${fixture.url}/?theme=${theme}&surface=pair${connection ? "&connection" : ""}`,
         );
         const token = page.getByRole("textbox", {
-          name: "Pairing link or code",
+          name: "Pairing link",
           exact: true,
         });
         await token.fill("ri_live_example");
@@ -296,7 +296,7 @@ for (const theme of ["light", "dark"]) {
         .toContain("doesn't look like");
       expect(
         await page
-          .getByRole("textbox", { name: "Pairing link or code", exact: true })
+          .getByRole("textbox", { name: "Pairing link", exact: true })
           .getAttribute("aria-invalid"),
       ).toBe(null);
     } finally {
