@@ -13,6 +13,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { expect, it } from 'vitest';
+import { lock, makeChromium } from '@/lib/browser/import/fixtures';
 
 const enabled = process.env.RI_BROWSER_ELECTRON === '1';
 
@@ -42,6 +43,10 @@ it.skipIf(!enabled)('keeps each profile to itself, forgets Incognito, and clears
   try {
     await build({ entryPoints: [path.resolve('desktop/browser-panes.ts')], outfile: path.join(root, 'panes.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], tsconfig: 'tsconfig.json' });
     fs.writeFileSync(path.join(root, 'main.cjs'), DRIVER);
+    const locked = (domain: string, name: string) => ({ domain, name, value: '', locked: lock('Pat', { secret: 'peanuts', rounds: 1, host: domain }) });
+    makeChromium(path.join(root, 'computer', '.config', 'google-chrome', 'Default', 'Cookies'), [
+      { ...locked('127.0.0.1', 'who'), secure: false }, locked('shop.example', '__Host-seat'), locked('.northwind.example', 'sid'),
+    ]).close();
     const env: NodeJS.ProcessEnv = { ...process.env, ROOT: root, SITE: at(site), HOME_ORIGIN: at(home) };
     delete env.ELECTRON_RUN_AS_NODE;
     const { stdout } = await promisify(execFile)(createRequire(import.meta.url)('electron') as string, [path.join(root, 'main.cjs')], { env, timeout: 80_000 });
@@ -64,6 +69,10 @@ it.skipIf(!enabled)('keeps each profile to itself, forgets Incognito, and clears
         "CHECK keeps the next one",
         "CHECK clears one that was deleted while Ri was closed",
         "CHECK with its sign-ins",
+        "CHECK finds the other browser here",
+        "CHECK brings in what it has, each for its own site",
+        "CHECK and is signed in",
+        "CHECK says why when it can't",
         "CHECK still has their own",
         "CHECK starts over with another Home",
       ]
@@ -94,7 +103,7 @@ app.whenReady().then(async () => {
   const window = new BrowserWindow({ width: 1000, height: 700, show: false });
   window.showInactive();
   await window.loadURL('data:text/html,<title>Ri</title>');
-  const make = () => createBrowserPanes({ window: () => window, directory, downloads: () => ROOT, find() {}, moved() {}, returned() {}, tell: (event, profile) => { if (event.type === 'state') states.set(profile, event.state); } });
+  const make = () => createBrowserPanes({ window: () => window, directory, downloads: () => ROOT, find() {}, moved() {}, returned() {}, importing: { computer: { platform: 'linux', home: path.join(ROOT, 'computer'), env: {} } }, tell: (event, profile) => { if (event.type === 'state') states.set(profile, event.state); } });
   const connect = id => panes.connect({ id, origin: HOME_ORIGIN, here: true, request: (endpoint, init) => fetch(HOME_ORIGIN + endpoint, init) });
   let panes = make();
   connect('home');
@@ -158,6 +167,13 @@ app.whenReady().then(async () => {
   await fetch(HOME_ORIGIN + '/again?profile=' + CLIENT);
   await look(CLIENT);
   await until('with its sign-ins', async () => await visit('', CLIENT) === 'nobody');
+
+  const [chrome, ...rest] = await panes.handle({ type: 'import-sources' });
+  await until('finds the other browser here', () => chrome.browser === 'Chrome' && !chrome.blocked && !rest.length);
+  const bringIn = (more, profile) => panes.handle({ type: 'import', source: chrome.id, ...more }, profile);
+  await until('brings in what it has, each for its own site', async () => (await bringIn({}, CLIENT)).imported === 3);
+  await until('and is signed in', async () => await visit('', CLIENT) === 'Pat');
+  await until('says why when it can\\'t', async () => (await bringIn({ site: 'elsewhere.example' }, CLIENT)).error === 'You aren\\'t signed in to elsewhere.example in Chrome.' && (await bringIn({}, 'incognito')).error.startsWith('Incognito starts signed out'));
 
   await look();
   await until('still has their own', async () => await visit('') === 'Robin');

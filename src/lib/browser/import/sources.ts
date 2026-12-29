@@ -182,12 +182,14 @@ function keptAway(file: string): boolean {
 export function findSources(computer: Computer = thisComputer()): FoundSource[] {
   return KNOWN.flatMap(known => {
     const profiles = placesOf(known, computer).flatMap(PROFILES[known.engine]);
-    return profiles.map(({ file, folder, name }): FoundSource & { at: number } => ({
+    return profiles.map(({ file, folder, name }): FoundSource => ({
       id: `${known.id}:${file}`, kind: known.id, browser: known.name, profile: profiles.length > 1 ? name : null, engine: known.engine, file, folder,
-      asks: known.engine === 'chromium' && computer.platform === 'darwin', keychain: known.keychain, keyring: known.keyring, at: changedAt(file),
+      asks: known.engine === 'chromium' && computer.platform === 'darwin', keychain: known.keychain, keyring: known.keyring,
       blocked: known.engine === 'chromium' && computer.platform === 'win32' ? 'locked' : known.engine === 'safari' && keptAway(file) ? 'disk-access' : null,
     }));
-  }).sort((a, b) => Number(!!a.blocked) - Number(!!b.blocked) || b.at - a.at).map(({ at: _at, ...found }) => found);
+  }).map(found => ({ found, at: changedAt(found.file) }))
+    .sort((a, b) => Number(!!a.found.blocked) - Number(!!b.found.blocked) || b.at - a.at)
+    .map(({ found }) => found);
 }
 
 /** The same, with only what's shown. */

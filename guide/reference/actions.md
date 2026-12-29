@@ -186,14 +186,14 @@ ri agent browser_close [--param value]
 
 ## browser_import_cookies
 
-macOS only, trusted local callers only. Copy a domain's cookies from your everyday Chrome or Brave into a profile's browser, so everyone who uses that browser is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the browser to copy into) to this chat's own, or "agent" from a terminal.
+Trusted local callers only. Copy one site's sign-in from another browser on this computer into a profile's browser, so everyone who uses that browser is signed in without a manual login. What was there for the site is replaced. domain is any address of the site, such as github.com. source defaults to chrome. On a Mac, browsers made from Chromium make macOS ask the user for permission first, and Safari needs Full Disk Access. On Windows only Firefox and Zen can be read. chrome_profile is which profile of that browser, by its folder or its name (its default one if left out). profile (the browser to copy into) defaults to this chat's own, or "agent" from a terminal. The user can do the same for every site at once with Import sign-ins in the Browser.
 
 Changes data.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `domain` | string | yes |   |
-| `source` | "chrome" or "brave" | no |   |
+| `source` | "chrome" or "safari" or "firefox" or "edge" or "brave" or "arc" or "zen" or "vivaldi" or "opera" or "chromium" | no |   |
 | `chrome_profile` | string | no |   |
 | `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
 

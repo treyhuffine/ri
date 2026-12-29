@@ -185,7 +185,7 @@ Later, opt-in adapters behind the same two verbs.
 - A single optional cloud backend for headless scale or stealth scraping, Steel preferred for being open source and self-hostable, never carrying the user's real cookies.
 - An extension relay into the user's real all-sites browser, interactive-only, loud consent.
 - A delegate-the-whole-goal operator for the genuinely long transactional tail.
-- The per-site "ask before acting" seatbelt, and on macOS an optional cookie import so even the one-time login can be skipped for sites already signed into.
+- The per-site "ask before acting" seatbelt. (Importing sign-ins from another browser is built: `docs/shared-home-browser.md`, "Bringing sign-ins in".)
 
 ## 10. Open questions
 

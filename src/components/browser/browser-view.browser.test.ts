@@ -3,9 +3,12 @@
  * network's delay on it, and a real browser on the other side. What it shows
  * and what reaches the page are checked in that other browser, not in the state.
  */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { by } from '@/test/fixtures/browser-home';
 import { devices, type Page } from 'playwright-core';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BROWSER_SETUP_MS } from '@/test/fixtures/browser-timeouts';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { startBrowserViewPage, type BrowserViewPage } from '@/test/fixtures/browser-view-page';
@@ -14,12 +17,21 @@ import { askPerson, setBrowserHandBack, tabControl, withAgentTurn } from '@/lib/
 import { performAct } from '@/lib/browser/act';
 import { getSession, moveTo, newTab, tabOf, workFor } from '@/lib/browser/runtime';
 import { captureSnapshot } from '@/lib/browser/snapshot';
+import { lock, makeChromium } from '@/lib/browser/import/fixtures';
+import type { Computer } from '@/lib/browser/import/sources';
 import { closeBrowser, isBrowserOpen } from '@/lib/browser/session';
 import { INCOGNITO } from '@/lib/browser/agent-profile';
 import { getDefaultProfile } from '@/lib/browser/config';
 import { createProfile, deleteProfile } from '@/lib/browser/manage-profiles';
 import { createWorkspace } from '@/lib/db/queries';
 import { listNamedBrowserProfiles } from '@/lib/db/browser-profile-queries';
+
+// The browsers it can import from are made up. Whoever runs this has their own.
+const computer = vi.hoisted((): Computer => ({ platform: 'linux', home: '/nowhere', env: {} }));
+vi.mock('@/lib/browser/import/sources', async original => {
+  const real = await original<typeof import('@/lib/browser/import/sources')>();
+  return { ...real, thisComputer: () => computer, findSources: () => real.findSources(computer), listImportSources: () => real.listImportSources(computer) };
+});
 
 const chromium = testChromiumPath();
 const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['iPhone 14'];
@@ -365,6 +377,55 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await page.getByRole('button', { name: 'Browser: Billing', exact: true }).waitFor();
   });
 
+  it('brings in sign-ins from another browser, all of them or only the site they\'re on', async () => {
+    computer.home = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-import-view-'));
+    const chrome = path.join(computer.home, '.config', 'google-chrome', 'Default', 'Cookies');
+    const has = (who: string) => { fs.rmSync(chrome, { force: true }); makeChromium(chrome, ['127.0.0.1', '.northwind.example'].map(domain => ({ domain, name: 'who', value: '', secure: false, httpOnly: false, locked: lock(who, { secret: 'peanuts', rounds: 1, host: domain }) }))).close(); };
+    const { profile } = createProfile('Fresh');
+    const cookies = async () => (await (await remote(profile)).context().cookies()).filter(({ name }) => name === 'who').map(({ domain, value }) => `${domain} ${value}`).sort();
+    try {
+      has('Robin');
+      const page = await view.open({ profile });
+      pages.push(page);
+      const dialog = page.getByRole('dialog', { name: 'Import sign-ins' });
+      // Offered where there's nothing yet, which is when they'd want it.
+      await page.getByRole('button', { name: 'Import sign-ins from another browser' }).click();
+      await dialog.getByRole('radio', { name: 'Chrome' }).waitFor();
+      expect(await dialog.getByRole('radio').count()).toBe(1);
+      await dialog.getByRole('button', { name: 'Import' }).click();
+      await page.getByText('Your sign-ins from Chrome are here.').waitFor();
+      await dialog.waitFor({ state: 'detached' });
+      expect(await cookies()).toEqual(['.northwind.example Robin', '127.0.0.1 Robin']);
+
+      // Someone else in Chrome since. Only this site changes, and the page is asked for again as them.
+      has('Sam');
+      await go(page, profile, '/login');
+      await (await remote(profile)).evaluate(() => { document.cookie = 'who=Kim'; });
+      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByRole('menuitem', { name: 'Import sign-ins…' }).click();
+      await dialog.getByRole('radio', { name: 'Only 127.0.0.1' }).click();
+      const again = (await remote(profile)).waitForEvent('load');
+      await dialog.getByRole('button', { name: 'Import' }).click();
+      await page.getByText('You\'re signed in to 127.0.0.1 the way you are in Chrome.').waitFor();
+      await again;
+      expect(await cookies()).toEqual(['.northwind.example Robin', '127.0.0.1 Sam']);
+
+      // Said where they can try again.
+      fs.writeFileSync(chrome, 'broken '.repeat(400));
+      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByRole('menuitem', { name: 'Import sign-ins…' }).click();
+      await dialog.getByRole('button', { name: 'Import' }).click();
+      await dialog.getByText('Ri couldn\'t read what Chrome has.').waitFor();
+      view.complaints.splice(0);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await dialog.waitFor({ state: 'detached' });
+    } finally {
+      await deleteProfile(profile);
+      fs.rmSync(computer.home, { recursive: true, force: true });
+      computer.home = '/nowhere';
+    }
+  });
+
   it('changes profile from the tabs on a phone', async () => {
     const page = await view.open(IPHONE);
     pages.push(page);
@@ -390,6 +451,7 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await page.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Find on page' }).waitFor();
     expect(await page.getByRole('menuitem', { name: 'Clear browsing history' }).count()).toBe(0);
+    expect(await page.getByRole('menuitem', { name: 'Import sign-ins…' }).count()).toBe(0);
     await page.keyboard.press('Escape');
     await page.getByRole('button', { name: 'Close Sign in' }).click();
     await page.getByText('Nothing from it was kept.').waitFor();

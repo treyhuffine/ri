@@ -15,6 +15,7 @@ In the desktop app the switcher lists "Your browser", the profiles they made and
 | --- | --- |
 | Whose browser is whose | `src/lib/browser/profiles.ts`, `agent-profile.ts` |
 | Making, naming and deleting profiles | `manage-profiles.ts`, `src/lib/db/browser-profile-queries.ts`, `src/hooks/use-browser-profiles.ts` |
+| Sign-ins from another browser | `import/`, `src/hooks/use-import-sign-ins.ts`, `src/components/browser/import-dialog.tsx` |
 | What's open, and whose tabs are whose | `runtime.ts`, `tab-owners.ts` |
 | Who has the page | `control.ts` |
 | Asking the person in, and telling the agent it's back | `hand-back.ts`, `request-events.ts`, `src/lib/sessions/wake.ts` |
@@ -82,6 +83,28 @@ So a profile is a name the person gave a separate browser (`browser_profiles`, o
 **In the desktop app** each profile has its own pages and shares sign-ins with the same profile on the Home, when both are on one computer. The switcher's names are the ones on this computer. When a chat was asked to use one, its page is on the Home, so "Chats in Work" shows up beside "Work" while it has a tab there.
 
 T3 Code has the same idea since September 2026. It shows a profile's name only when it isn't the default, which is where the rule above comes from. It gives a profile to a tab, so one window can mix them. Ours belongs to the whole view: with agents' browsers in the same switcher, one place to say whose browser this is reads better than a label on each tab.
+
+## Bringing sign-ins in
+
+The first thing a new browser asks of someone is to sign in to everything again, two-step codes included. They already are, in the browser they use every day. So a start page nobody has used yet offers to import, and it's in the three-dot menu and beside each profile in Settings afterwards.
+
+**It reads the other browser on the computer it's asked on.** The desktop app imports into the person's own pages from the laptop it runs on, and the Home into its browsers from the Home's computer. Both use `import/sources.ts` (what's there) and `import/read.ts` (what it has), which touch neither the server nor the database. Listing browsers reads no sign-ins and asks for nothing. `import/give.ts` puts them in.
+
+**The other browser can stay open.** Its database is copied with what it hasn't written into it yet, read, and the copy is removed. A copy made in the middle of a write is made again.
+
+| Browser | What it takes |
+| --- | --- |
+| Chrome, Edge, Brave, Arc, Vivaldi, Opera, Chromium on a Mac | A key from the keychain. macOS asks for the person's password, and says "security" wants it, since Ri reads it with `/usr/bin/security`. The window says so before it happens. |
+| The same on Linux | A key from the keyring (`secret-tool`, then `kwallet-query`), or the fixed one browsers use without a keyring. |
+| The same on Windows | Nothing works. Since 2024 they lock their sign-ins to themselves. They're listed as such, so nobody goes looking for a browser they know they have. |
+| Firefox, Zen | Nothing. |
+| Safari | Full Disk Access for Ri, given in System Settings. |
+
+**The other browser wins.** For each address something is brought in for, the sign-in that was there goes first, or the site would be told about two people at once. Other sites stay as they were. The window says so. It takes cookies only. What a site keeps in `localStorage` is in a format browsers don't document and change, and nearly every site can sign someone in again from its cookies. Left behind are cookies tied to one browser (a bot check, analytics), ones from a Firefox container or that a site holds inside another site, ones that have ended, and Ri's own.
+
+**Everything or one site.** Every site is the default, since signing in once for all is the point. "Only this site" is there when they're on a page, for someone who wants their agents on one site and no more. Incognito has no import.
+
+The command (`ri agent browser_import_cookies`) does one site at a time and only for a caller on this computer (`ctx.remote`), never over the network.
 
 ## Who has the page
 
@@ -258,7 +281,7 @@ No name or value of a shared sign-in is written anywhere but the record.
 
 `viewer-service.browser.test.ts` runs the service against a real Chromium and the pages that break one: boxes, pages that never finish, pages that stop answering, crashes. `browser-view.browser.test.ts` runs the real screen in one browser showing another, through the real socket with a network's delay on it, at desktop and phone size. `browser-actions.browser.test.ts` covers agents and the person taking turns. They need a Chromium (`src/test/fixtures/test-chromium.ts`).
 
-The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium. `sign-ins/sign-ins.test.ts` covers who wins. `shared-browser.browser.test.ts` has the person and several agents in one real browser: signed in together, working at once, crashing, going idle, and one of them moving to its own.
+The desktop half is `desktop/browser-pane.electron.test.ts`, which drives real pages in a real Electron window, and `desktop/browser-sign-ins.electron.test.ts`, which signs in on one side and looks on the other, with Electron and Chromium. `sign-ins/sign-ins.test.ts` covers who wins. `import/read.test.ts` makes up a browser of each kind, locked the way the real one locks it, and never opens one that's really there. `shared-browser.browser.test.ts` has the person and several agents in one real browser: signed in together, working at once, crashing, going idle, and one of them moving to its own.
 
 ## What it can't do
 

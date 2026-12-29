@@ -21,7 +21,7 @@ import { agentIsRunning, askPerson, beforeAgentUses, dismissRequest, handBackTab
 import { agentName, readBrowserRequest } from './hand-back';
 import { deviceSize, takeOffLooks, loseSize } from './looks';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
-import { browserFor, browserIdentity, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity, type ListedBrowser } from './profiles';
+import { browserFor, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity, type ListedBrowser } from './profiles';
 import { addressOf, answerDialog, filledIn, frontPage, getSession, hasChatTabs, isClosing, newTab, nextPage, openerOf, openPages, stopBrowser, tabOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { passwordBoxOf, signedInto } from './site-password';

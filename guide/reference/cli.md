@@ -719,7 +719,7 @@ ri browser profiles [options]
 
 ### ri browser import
 
-macOS: import cookies for a site from your Chrome/Brave so the agent is signed in.
+Copy a site's sign-in from another browser on this computer, so your agents are signed in.
 
 ```sh
 ri browser import [options] <domain>
@@ -727,8 +727,8 @@ ri browser import [options] <domain>
 
 | Option | What it does |
 | --- | --- |
-| `--source <source>` | source browser: chrome or brave (default: "chrome") |
-| `--chrome-profile <name>` | source browser profile to read from (default: "Default") |
+| `--source <source>` | chrome, safari, firefox, edge, brave, arc, zen, vivaldi, opera or chromium (default: "chrome") |
+| `--chrome-profile <name>` | which profile of that browser (default: its default one) |
 | `--profile <name>` | target agent profile to import into (default: the configured default) |
 
 ### ri browser status

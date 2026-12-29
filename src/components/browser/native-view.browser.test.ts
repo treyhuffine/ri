@@ -312,6 +312,56 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.getByRole('button', { name: 'Browser: Your browser' }).waitFor();
   });
 
+  it('imports from the browsers on this computer, and says what macOS will ask', async () => {
+    const page = await view.open({ before: async page => {
+      await page.addInitScript(pretendApp);
+      await page.addInitScript(() => {
+        const browser = window.riDesktop!.browser!;
+        const { act } = browser;
+        let tries = 0;
+        browser.imports = true;
+        browser.act = async (action, profile) => {
+          const answer = await act(action, profile);
+          if (action.type === 'import-sources') return [{ id: 'c1', browser: 'Chrome', profile: 'Robin', blocked: null, asks: true }, { id: 'c2', browser: 'Chrome', profile: 'Client work', blocked: null, asks: true }, { id: 's', browser: 'Safari', profile: null, blocked: 'disk-access', asks: false }];
+          if (action.type === 'import') return tries++ ? { imported: 12 } : { error: 'Try again, and choose Allow when macOS asks.' };
+          return answer;
+        };
+      });
+    } });
+    pages.push(page);
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Import sign-ins…' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Import sign-ins' });
+    await dialog.getByRole('radio', { name: 'Chrome, Robin' }).waitFor();
+    expect(await dialog.getByRole('radio', { name: 'Chrome, Robin' }).isChecked()).toBe(true);
+    await dialog.getByText('“security” wants to use Chrome Safe Storage').waitFor();
+    // The page is behind it meanwhile.
+    await expect.poll(async () => (await placed(page)).covered).toBe(true);
+
+    await dialog.getByRole('radio', { name: 'Safari' }).click();
+    await dialog.getByText('Full Disk Access').first().waitFor();
+    expect(await dialog.getByRole('button', { name: 'Import' }).count()).toBe(0);
+    await dialog.getByRole('button', { name: 'Open System Settings' }).click();
+    await expect.poll(() => log(page, 'disk-access')).toHaveLength(1);
+
+    await dialog.getByRole('radio', { name: 'Chrome, Client work' }).click();
+    await dialog.getByRole('radio', { name: 'Only northwind.example' }).click();
+    await dialog.getByRole('button', { name: 'Import' }).click();
+    await dialog.getByText('Try again, and choose Allow when macOS asks.').waitFor();
+    await dialog.getByRole('button', { name: 'Import' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    expect(await log(page, 'import')).toEqual(Array(2).fill({ type: 'import', source: 'c2', site: 'northwind.example' }));
+    await expect.poll(async () => (await log(page, 'run')).at(-1)).toEqual({ type: 'run', command: { kind: 'reload' } });
+  });
+
+  it('doesn\'t offer it in an app that\'s too old to', async () => {
+    const page = await open();
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Find on page' }).waitFor();
+    expect(await page.getByRole('menuitem', { name: 'Import sign-ins…' }).count()).toBe(0);
+  });
+
   it('leaves an agent\'s browser on the Home', async () => {
     const page = await view.open({ agent: 'elsewhere', before: async page => { await page.addInitScript(pretendApp); } });
     pages.push(page);
