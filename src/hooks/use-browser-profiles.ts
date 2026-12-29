@@ -9,13 +9,13 @@ import { trpc, trpcClient } from '@/lib/trpc/client';
 import { profileHere } from './use-native-browser';
 import { WORKSPACES_KEY } from './use-workspaces';
 
-const options = () => trpc.browserView.browsers.queryOptions();
+export const browsersOptions = () => trpc.browserView.browsers.queryOptions();
 /**
  * Everyone's browsers, by the names the person knows: their own, the profiles
  * they made, Incognito, then their agents'. Asked for again by each view that
  * opens, since an agent's setup or another device may have changed it.
  */
-export const useBrowsers = ({ enabled = true } = {}) => useQuery({ ...options(), enabled, staleTime: 0 });
+export const useBrowsers = ({ enabled = true } = {}) => useQuery({ ...browsersOptions(), enabled, staleTime: 0 });
 
 /** Whether a view is on a profile that was deleted since, here or on another device. */
 export function useIsDeleted(profile: string | null | undefined): boolean {
@@ -28,20 +28,20 @@ export function useIsDeleted(profile: string | null | undefined): boolean {
 /** One that closed may have been deleted, on another device or by an older window. */
 export function useCheckDeleted(closed: boolean): void {
   const client = useQueryClient();
-  useEffect(() => { if (closed) void client.invalidateQueries({ queryKey: options().queryKey }); }, [client, closed]);
+  useEffect(() => { if (closed) void client.invalidateQueries({ queryKey: browsersOptions().queryKey }); }, [client, closed]);
 }
 
 const failed = (error: unknown) => { toast.error(apiErrorText(error)); };
 
 export function useBrowserProfiles() {
   const client = useQueryClient();
-  const refresh = () => client.invalidateQueries({ queryKey: options().queryKey });
+  const refresh = () => client.invalidateQueries({ queryKey: browsersOptions().queryKey });
   const create = useMutation({
     mutationFn: (name: string) => trpcClient.browserView.createProfile.mutate({ name }),
     meta: { carriesInput: true },
     onSuccess: made => {
       // There before the list is asked for again, so a view that goes to it right away finds it.
-      client.setQueryData(options().queryKey, known => known?.flatMap(browser => (browser.kind === 'incognito' ? [{ ...made, kind: 'profile' as const, chats: false }, browser] : [browser])));
+      client.setQueryData(browsersOptions().queryKey, known => known?.flatMap(browser => (browser.kind === 'incognito' ? [{ ...made, kind: 'profile' as const, chats: false }, browser] : [browser])));
       void refresh();
     },
   });

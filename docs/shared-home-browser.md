@@ -29,6 +29,7 @@ In the desktop app the switcher lists "Your browser", the profiles they made and
 | Pointing and recording for a chat | `page-items.ts`, `page-recorder.ts`, `recording.ts`, `src/components/browser/browser-picker.tsx`, `page-recording.tsx` |
 | The small preview beside a chat | `peek.ts`, `src/components/browser/browser-peek.tsx` |
 | An agent's phone size and dark mode, finding words, a site's own password box | `looks.ts`, `page-find.ts`, `site-password.ts` |
+| The apps running on the Home's computer | `src/lib/local-apps/`, `src/hooks/use-local-apps.ts`, `src/components/browser/use-local-links.ts` |
 | Where an agent may go | `confine.ts`, `own-addresses.ts` |
 | The screen | `src/components/browser/`, `src/hooks/use-browser-view.ts`, `src/hooks/use-native-browser.ts` |
 | The card in a chat | `src/components/chat-ui/approvals/browser-request-card.tsx` |
@@ -205,6 +206,18 @@ Some sites, like a staging site or a router, ask who you are before they send a 
 ## Where they've been
 
 `ri-history.json` beside each profile holds its last 500 pages, never an address with a name and password in it. Tabs aren't there: Chromium reopens its own with their Back history (`--restore-last-session`), and the desktop app keeps its own. **Clear browsing history** forgets the pages and leaves sign-ins and open tabs. The desktop app forgets its own list first, so it can't hand the Home back what was just cleared. The desktop app adds to the person's list and reads it, so it's one list on every device.
+
+## Apps on the Home's computer
+
+`localhost:3000` is wherever you're standing, so a server an agent starts on the Home is out of reach from a phone or a laptop. The browser on the Home is already standing there, so nothing is tunneled: what runs there opens in it.
+
+A new tab lists them (`src/lib/local-apps/`). The Home asks the system which ports this account's programs listen on (`lsof` on a Mac, `/proc` on Linux, `netstat` on Windows), then asks each for its front page. One rule decides what's listed: a program chose the port and answers with a page. Ports the system hands out (49152 and up, or the Linux setting) are what tests and tools talking to each other use, so those stay out, unless it's a chat's preview, whose port Ri got that way itself. Ri isn't listed.
+
+- **Names.** The page's title, else its folder's name, else the program's. The program's folder also says which chat it's for, or which agent.
+- **Cost.** It looks only while a new tab is on screen, every four seconds, and a look takes under a tenth of a second. A page is asked for again after a minute, since a page a dev server builds on request isn't free. A slow one never holds up the list: it's there the next time.
+- **A stuck drive.** `lsof` can hang for as long as a drive that stopped answering is attached. It's told not to look at drives, and after one gets stuck Ri leaves it for ten minutes.
+- **The desktop app with a Home elsewhere.** Its own pages are on this computer, so an app opens in the Home's browser instead ("Main chat" in the switcher). A `localhost` page that won't open here offers that too, when the Home has something at that port.
+- **Links.** On another device, a click on a `localhost` link anywhere in Ri opens in the person's browser on the Home, if that port is on the list. Otherwise it opens the usual way, since a chat can also run on the device they're at. A team has no browser, so a handoff there still says where such a link opens.
 
 ## Files, downloads and sound
 

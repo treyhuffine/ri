@@ -1,5 +1,6 @@
 import type { Attachment, WorkResultAiReviewRecord, WorkResultLink, WorkResultRecord, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatEventRecord } from '@/lib/api/dto/records';
+import { isLocalAddress } from '@/lib/local-apps/local-address';
 
 /** Only HTTP links belong in result content. Preview references resolve separately. */
 export function resultLinkUrl(value: string): string | null {
@@ -65,16 +66,6 @@ export function refreshResultOperationEvent<T extends Pick<ChatEventRecord, 'id'
   return rows.map((row, position) => position === index ? event : row);
 }
 
-/** A link that opens only on the computer running the app: localhost, a loopback address, or a *.localhost name. */
-export function isLocalAddress(value: string): boolean {
-  try {
-    const host = new URL(value).hostname.replace(/^\[|\]$/g, '').toLowerCase();
-    return host === 'localhost' || host.endsWith('.localhost') || host === '0.0.0.0' || host === '::1' || /^127\./.test(host);
-  } catch {
-    return false;
-  }
-}
-
 /** Pictures and PDFs show as a row of thumbnails, anything else as a download chip. */
 export function splitHandoffFiles(files: readonly Attachment[]): { pictures: Attachment[]; others: Attachment[] } {
   const shown = (file: Attachment) => file.mimeType.startsWith('image/') || file.mimeType === 'application/pdf';
@@ -92,14 +83,15 @@ export function callFeedbackText(call: string): string {
 }
 
 /**
- * The links that open the work here. A local address opens only on the
- * computer running it, so elsewhere it's left out, and `localOnly` says there
- * was one so the card can say where it opens.
+ * The links that open the work here. A local address opens on the computer
+ * running it. On another device a link that opens anywhere is the one to show,
+ * and without one the local address opens in the Browser (`use-local-links.ts`).
+ * A team has no Browser, so there `localOnly` lets the card say where it opens.
  */
-export function handoffOpenLinks(links: readonly WorkResultLink[], onHost: boolean): { open: WorkResultLink[]; localOnly: boolean } {
-  const local = (link: WorkResultLink) => link.kind === 'url' && isLocalAddress(link.url);
-  const open = onHost ? [...links] : links.filter((link) => !local(link));
-  return { open, localOnly: !onHost && links.some(local) };
+export function handoffOpenLinks(links: readonly WorkResultLink[], onHost: boolean, hasBrowser: boolean): { open: WorkResultLink[]; localOnly: boolean } {
+  const anywhere = links.filter((link) => link.kind !== 'url' || !isLocalAddress(link.url));
+  if (onHost || (!anywhere.length && hasBrowser)) return { open: [...links], localOnly: false };
+  return { open: anywhere, localOnly: anywhere.length < links.length };
 }
 
 export function sameUrl(a: string, b: string): boolean {

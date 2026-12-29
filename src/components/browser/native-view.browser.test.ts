@@ -7,6 +7,8 @@ import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { DesktopBrowserAction, DesktopBrowserEvent, DesktopBrowserState } from '@/lib/client/desktop-browser';
 import { createProfile, deleteProfile } from '@/lib/browser/manage-profiles';
+import { setLocalApps } from '@/lib/local-apps/list';
+import { startTestSite } from '@/test/fixtures/browser-site';
 import { BROWSER_SETUP_MS } from '@/test/fixtures/browser-timeouts';
 import { startBrowserViewPage, type BrowserViewPage } from '@/test/fixtures/browser-view-page';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
@@ -93,6 +95,33 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.getByRole('tab', { name: 'Plans' }).waitFor();
     expect((await placed(page)).covered).toBe(false);
   });
+
+  it('opens what runs on a Home elsewhere in the browser there, since localhost is this computer', async () => {
+    const site = await startTestSite();
+    const port = Number(new URL(site.origin).port);
+    setLocalApps({ computer: 'Studio Mac', apps: [{ url: `${site.origin}/`, port, name: 'Shop', runBy: null }] });
+    try {
+      for (const way of ['start', 'failed'] as const) {
+        const page = await open({ away: true });
+        if (way === 'start') {
+          await set(page, { tabs: [{ id: 'one', url: '', title: '', icon: null, blank: true }] });
+          await page.getByRole('region', { name: 'Running on Studio Mac' }).getByRole('button', { name: /^Shop/ }).click();
+        } else {
+          await set(page, { tabs: [{ id: 'one', url: `http://localhost:${port + 1}/`, title: '', icon: null, blank: false }], failure: { title: 'It refused to connect', detail: 'Nothing answered.' } });
+          await page.getByText('It refused to connect').waitFor();
+          await page.waitForTimeout(500);
+          expect(await page.getByRole('button', { name: 'Open it on Studio Mac' }).count()).toBe(0);
+          await set(page, { tabs: [{ id: 'one', url: `http://localhost:${port}/login`, title: '', icon: null, blank: false }] });
+          await page.getByRole('button', { name: 'Open it on Studio Mac' }).click();
+        }
+        await page.getByRole('img', { name: `The page: ${way === 'start' ? 'Northwind' : 'Sign in'}` }).waitFor({ timeout: 25_000 });
+        await page.getByRole('button', { name: 'Browser: Main chat' }).waitFor();
+        // Not here, where there's nothing at that address.
+        expect(await log(page, 'run')).toEqual([]);
+        await page.context().close();
+      }
+    } finally { setLocalApps({ computer: 'Studio Mac', apps: [] }); await view.closeBrowsers(); await site.close(); }
+  }, 90_000);
 
   it('swaps the page for a picture while a menu is over it', async () => {
     const page = await open();

@@ -1,8 +1,8 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Ban, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Import, Keyboard, Loader2, Minus, Plus, RotateCw, SquareDashedMousePointer, TextSearch, Trash2, Video, Volume2, VolumeX, X } from 'lucide-react';
+import { AppWindow, ArrowLeft, ArrowRight, Ban, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Import, Keyboard, Loader2, Minus, Plus, RotateCw, SquareDashedMousePointer, TextSearch, Trash2, Video, Volume2, VolumeX, X } from 'lucide-react';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { ActionPrimitive } from '@/components/ui/button';
 import { Button } from '@/components/system/button';
@@ -16,12 +16,16 @@ import { useBrowserView, type BrowserHandle } from '@/hooks/use-browser-view';
 import { useBrowsers, useCheckDeleted, useIsDeleted } from '@/hooks/use-browser-profiles';
 import { HERE, hasNativeBrowser, hasNativeProfiles, hereOn, profileHere, useNativeBrowser } from '@/hooks/use-native-browser';
 import { canImportInto, useImportSources } from '@/hooks/use-import-sign-ins';
+import { useClientLocation } from '@/hooks/use-client-location';
+import { useLocalApps } from '@/hooks/use-local-apps';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { AGENT_PREFIX, INCOGNITO } from '@/lib/browser/agent-profile';
 import type { ListedBrowser } from '@/lib/browser/profiles';
 import type { AppDraftPart } from '@/lib/client/app-chat-intent';
+import { isLocalAddress } from '@/lib/local-apps/local-address';
 import type { BrowserViewCommand, BrowserViewPointer, BrowserViewSize, BrowserViewTarget } from '@/lib/browser/viewer-contract';
 import { trpc } from '@/lib/trpc/client';
+import { cn } from '@/lib/utils';
 import { BrowserAddress, shortUrl } from './browser-address';
 import { DownloadList, DownloadsButton, useDownloadNews, type LocalFile } from './browser-downloads';
 import { BrowserFind } from './browser-find';
@@ -33,7 +37,7 @@ import { StopRecording, usePageRecording, type PageRecording } from './page-reco
 import { openSettings } from '@/components/settings/settings-store';
 import { ImportDialog } from './import-dialog';
 import { ProfileNameDialog } from './profile-name-dialog';
-import { usePickedBrowser } from './show-browser';
+import { askForAddress, useAskedAddress, usePickedBrowser } from './show-browser';
 import { BrowserChoices, BrowserSwitcher, BrowserTabs, MarkedTabIcon, tabLabel, tabName, type BrowserChoice, type BrowserChoicesProps } from './browser-tabs';
 
 /** Room for the browser's name beside the tabs. */
@@ -84,6 +88,7 @@ function Browser({ target, chat, pick, onAddToChat }: BrowserProps) {
   return native && here !== undefined ? <NativeBrowser profile={here} pick={pick} onAddToChat={onAddToChat} /> : <StreamedBrowser target={target} chat={chat} pick={pick} onAddToChat={onAddToChat} />;
 }
 const never = () => () => {};
+const portOf = (url: string) => { const { port, protocol } = new URL(url); return Number(port) || (protocol === 'https:' ? 443 : 80); };
 
 /** Browsing on the Home, seen as pictures of its pages. */
 function StreamedBrowser({ target, chat, pick, onAddToChat }: BrowserProps) {
@@ -147,13 +152,26 @@ function NativeBrowser({ profile, pick, onAddToChat }: { profile: string | null 
         editor.current = edit;
         return (
           <NativePage view={view} picking={picking} recording={recording} hidden={blank || !!failure || view.state?.page === 'crashed' || !view.state}>
-            {failure && <Cover title={failure.title} detail={failure.detail} action={<Button size="md" onClick={() => void view.run({ kind: 'reload' })}>Try again</Button>} />}
+            {failure && <Cover title={failure.title} detail={failure.detail} action={<div className="flex flex-wrap justify-center gap-2">
+              <Button size="md" onClick={() => void view.run({ kind: 'reload' })}>Try again</Button>
+              <OpenOnHome url={view.state?.tabs.find(tab => tab.id === view.state?.activeTabId)?.url ?? ''} pick={pick} />
+            </div>} />}
             {children}
           </NativePage>
         );
       }}
     </BrowserFrame>
   );
+}
+
+/** `localhost` is this computer, and what they're after may be running on the Home's. */
+function OpenOnHome({ url, pick }: { url: string; pick: (profile: string) => void }) {
+  const away = useClientLocation().kind === 'remote' && isLocalAddress(url);
+  const { data } = useLocalApps({ enabled: away });
+  const { data: browsers } = useBrowsers({ enabled: away });
+  const theirs = browsers?.find(({ kind }) => kind === 'default');
+  if (!away || !data || !theirs || !data.apps.some(app => app.port === portOf(url))) return null;
+  return <Button variant="primary" size="md" onClick={() => { askForAddress(theirs.profile, url); pick(theirs.profile); }}>Open it on {data.computer}</Button>;
 }
 
 interface FrameProps extends Omit<BrowserProps, 'chat'> {
@@ -209,6 +227,15 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
     run({ kind: 'go', address });
     if (!touch) focusPage();
   };
+  useAskedAddress(connection === 'live' ? target.profile ?? null : null, address => run(blank ? { kind: 'go', address } : { kind: 'new-tab', address }));
+  // An app on the Home's computer opens there. The desktop app's own pages are on this one, which may be another.
+  const away = useClientLocation().kind === 'remote';
+  const home = onHome?.find(({ kind }) => kind === 'default')?.profile;
+  const goToApp = (address: string) => {
+    if (!away || !home || !here || profileHere(here) === undefined) return go(address);
+    askForAddress(home, address);
+    pick(home);
+  };
   const newTab = () => { void view.run({ kind: 'new-tab' }).then(opened => { if (opened && !phone) setEditing(true); }); };
   // Another tab in front, or the page gone, and there's nothing to pick from.
   const [pickingOn, setPickingOn] = useState<string | null>(null);
@@ -239,7 +266,7 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
       {!phone && <Toolbar {...browser} wide={(frame?.width ?? 0) >= WIDE} touch={touch} />}
       <div ref={spaceRef} className="relative flex min-h-0 flex-1">
         {children({ blank, edit: () => setEditing(true), picking: isPicking ? { hint: !beside, onPick: parts => { setPickingOn(null); onAddToChat(parts); }, onCancel: () => setPicking(false) } : null, recording: record.recording, children: <>
-          {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={name} incognito={incognito} shared={!!state?.sharesSignIns} browser={state?.profile ?? null} onImport={importInto} />}
+          {blank && connection !== 'closed' && <StartPage target={target} touch={touch} onGo={go} onApp={goToApp} away={away} name={name} incognito={incognito} shared={!!state?.sharesSignIns} browser={state?.profile ?? null} onImport={importInto} />}
           <PageCover view={view} incognito={incognito} back={browsers[0] && (() => pick(browsers[0].profile))} />
           {!beside && !isPicking && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
         </> })}
@@ -437,36 +464,58 @@ function PhoneBar(browser: BrowserControls) {
 
 // ── In place of a page ──────────────────────────────────────────────────────
 
-/** A new tab: where they've been lately, one click away. */
-function StartPage({ target, name, incognito, shared, browser, onImport, onGo }: { target: BrowserViewTarget; name: string; incognito: boolean; shared: boolean; browser: string | null; onImport: (() => void) | null; onGo: (address: string) => void }) {
-  const { data } = useQuery(trpc.browserView.history.queryOptions({ ...target, limit: 60 }, { staleTime: 0 }));
-  const seen = new Set<string>();
+/** A new tab: what's running on the Home's computer and where they've been lately, one click away. */
+function StartPage({ target, touch, name, incognito, shared, browser, away, onImport, onGo, onApp }: { target: BrowserViewTarget; touch: boolean; name: string; incognito: boolean; shared: boolean; browser: string | null; /** They're at another computer than the Home's. */ away: boolean; onImport: (() => void) | null; onGo: (address: string) => void; onApp: (address: string) => void }) {
+  const { data, isPending } = useQuery(trpc.browserView.history.queryOptions({ ...target, limit: 60 }, { staleTime: 0 }));
+  const running = useLocalApps();
+  const apps = running.data?.apps ?? [];
+  const seen = new Set<string>(apps.map(app => new URL(app.url).host));
   const sites = (data ?? []).filter(page => {
     const { host } = new URL(page.url);
     return !seen.has(host) && !!seen.add(host);
   }).slice(0, 8);
   // Someone who hasn't been anywhere here is signed in to everything in the browser they use every day.
-  const isNew = !!data && !sites.length;
+  const isNew = !!data && !data.length;
   const { data: others } = useImportSources(browser, { enabled: isNew && !!onImport });
+  // Both at once, or the second pushes the first from under the pointer.
+  const ready = !isPending && !running.isPending;
+  const row = cn('ri-browser-suggestion hover:bg-muted', touch && 'ri-browser-suggestion--touch');
   return (
     <div data-over-page className="absolute inset-0 flex touch-auto flex-col items-center overflow-y-auto bg-background px-6 pt-[14vh] pb-20">
       <div className="w-full max-w-md">
         <h2 className="px-2.5 text-lg font-semibold text-balance">{name}</h2>
-        {sites.length ? (
-          <>
-            <p className="px-2.5 pb-3 text-sm text-muted-foreground">Recently here</p>
-            {sites.map(page => (
-              <ActionPrimitive key={page.url} className="ri-browser-suggestion hover:bg-muted" onClick={() => onGo(page.url)}>
-                <Globe size={14} className="shrink-0 text-muted-foreground" aria-hidden />
-                <span className="min-w-0 truncate">{page.title || shortUrl(page.url)} <span className="text-muted-foreground">{new URL(page.url).host.replace(/^www\./, '')}</span></span>
-              </ActionPrimitive>
-            ))}
-          </>
-        ) : <><p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and all your agents are signed in.' : 'Sites you sign in to here stay signed in.'}</p>
-          {isNew && onImport && others?.some(({ blocked }) => blocked !== 'locked') && <Button size="md" className="mt-4 ml-2.5" onClick={onImport}><Import size={13} />Import sign-ins from another browser</Button>}
-        </>}
+        {ready && !sites.length && <p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and all your agents are signed in.' : 'Sites you sign in to here stay signed in.'}</p>}
+        {isNew && onImport && others?.some(({ blocked }) => blocked !== 'locked') && <Button size="md" className="mt-4 ml-2.5" onClick={onImport}><Import size={13} />Import sign-ins from another browser</Button>}
+        {ready && apps.length > 0 && <StartSection title={away ? `Running on ${running.data!.computer}` : 'Running on this computer'}>
+          {apps.map(app => (
+            <ActionPrimitive key={app.url} className={row} onClick={() => onApp(app.url)}>
+              <AppWindow size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+              <span className="min-w-0 truncate">{app.name}</span>
+              <span className="shrink-0 text-muted-foreground">{shortUrl(app.url)}</span>
+              {app.runBy && <span className="ml-auto max-w-[45%] min-w-0 truncate pl-2 text-muted-foreground">{app.runBy}</span>}
+            </ActionPrimitive>
+          ))}
+        </StartSection>}
+        {ready && sites.length > 0 && <StartSection title="Recently here">
+          {sites.map(page => (
+            <ActionPrimitive key={page.url} className={row} onClick={() => onGo(page.url)}>
+              <Globe size={14} className="shrink-0 text-muted-foreground" aria-hidden />
+              <span className="min-w-0 truncate">{page.title || shortUrl(page.url)} <span className="text-muted-foreground">{new URL(page.url).host.replace(/^www\./, '')}</span></span>
+            </ActionPrimitive>
+          ))}
+        </StartSection>}
       </div>
     </div>
+  );
+}
+
+function StartSection({ title, children }: { title: string; children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <section aria-labelledby={id} className="pt-4">
+      <h3 id={id} className="px-2.5 pb-1 text-sm text-muted-foreground">{title}</h3>
+      {children}
+    </section>
   );
 }
 

@@ -6,7 +6,7 @@
  * The view may not be there yet, or may be mounted again a moment later, so
  * the ask stays for a few seconds instead of being taken by the first to look.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 const EVENT_NAME = 'ri:show-browser';
 const TTL_MS = 15_000;
@@ -24,9 +24,32 @@ export function showBrowser(beside: string | null, profile: string): void {
 
 /** Ask the dashboard to bring up the Browser, from somewhere it can't be shown, such as Settings. */
 export const OPEN_BROWSER = 'ri:open-browser';
-export function openBrowser(profile: string): void {
+export function openBrowser(profile: string, /** A page to open there, in a tab of its own. */ address?: string): void {
+  if (address) askForAddress(profile, address);
   showBrowser(ANYWHERE, profile);
   window.dispatchEvent(new Event(OPEN_BROWSER));
+}
+
+let going: { profile: string; address: string; at: number } | null = null;
+/** Have a page opened in that browser once a view is on it. */
+export function askForAddress(profile: string, address: string): void { going = { profile, address, at: Date.now() }; }
+
+/** Opens the page one was asked to, once it can. `profile` is the browser this view was picked for by name, as an ask does, and null until it can. */
+export function useAskedAddress(profile: string | null, open: (address: string) => void): void {
+  const latest = useRef(open);
+  useEffect(() => { latest.current = open; });
+  useEffect(() => {
+    if (!profile) return;
+    const look = () => {
+      if (going?.profile !== profile) return;
+      const { address, at } = going;
+      going = null;
+      if (Date.now() - at < TTL_MS) latest.current(address);
+    };
+    look();
+    window.addEventListener(EVENT_NAME, look);
+    return () => window.removeEventListener(EVENT_NAME, look);
+  }, [profile]);
 }
 
 function shown(beside: string | null): string | null {

@@ -2,6 +2,7 @@
 
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronDown, ChevronUp, Download, ExternalLink, GitPullRequest, Globe, HelpCircle, Loader2, Monitor, ScanSearch, Signpost, Square, User } from 'lucide-react';
+import { useOptionalHomeContext } from '@/components/home/home-context';
 import { HomeLink } from '@/components/home/home-link';
 import { Button } from '@/components/system/button';
 import { ChoiceRow } from '@/components/system/choice-row';
@@ -21,9 +22,10 @@ import { useSessionCookieReady } from '@/hooks/use-session-cookie-ready';
 import { HTML_PREVIEW_SANDBOX } from '@/lib/sessions/html-preview-document';
 import { useDocumentTheme } from '@/lib/client/theme';
 import { clientIsHost } from '@/lib/api/fs';
+import { isLocalAddress } from '@/lib/local-apps/local-address';
 import type { AiReviewDetail } from '@/lib/api/results';
 import type { Attachment, WorkResultLink, WorkResultRecord, WorkResultWalkthrough } from '@/db/types';
-import { callFeedbackText, handoffOpenLinks, handoffReviewLabel, isLocalAddress, prNumberFromUrl, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl, splitHandoffFiles, stepFeedbackText } from './presentation';
+import { callFeedbackText, handoffOpenLinks, handoffReviewLabel, prNumberFromUrl, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl, splitHandoffFiles, stepFeedbackText } from './presentation';
 import { clearResultRequestKey, resultRequestKey } from './request-key';
 import { ResultPreview } from './result-artifacts';
 import { ReviewerAttention } from './result-ai-review';
@@ -58,14 +60,15 @@ function useBoundPr(result: WorkResultRecord) {
 const CHECK_WORDS = { passing: 'checks passed', failing: 'checks failing', pending: 'checks running' } as const;
 
 /**
- * Where to open the work, then what it refers to. A local address shows only
- * on the computer running it. The chat's PR shows with its live checks, and is
- * added when the agent didn't link it, since Ri already knows it.
+ * Where to open the work, then what it refers to. The chat's PR shows with its
+ * live checks, and is added when the agent didn't link it, since Ri already
+ * knows it.
  */
 function HandoffLinks({ result }: { result: WorkResultRecord }) {
   const onHost = useOnHost();
   const pr = useBoundPr(result);
-  const { open, localOnly } = handoffOpenLinks(result.walkthrough?.tryIt ?? [], onHost);
+  const team = useOptionalHomeContext()?.home.kind === 'team';
+  const { open, localOnly } = handoffOpenLinks(result.walkthrough?.tryIt ?? [], onHost, !team);
   const targets = (result.walkthrough?.changes ?? []).map(change => ({
     kind: 'url' as const, label: change.number ? change.repo + ' #' + change.number : 'Local · ' + change.branch,
     url: changeUrl(change), change,

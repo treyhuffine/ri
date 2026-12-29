@@ -67,6 +67,7 @@ beforeAll(async () => {
         `,
         '@/hooks/use-session-stream': `export const useSessionStream = () => {};`,
         '@/lib/api/fs': `export const clientIsHost = () => false;`,
+        '@/components/home/home-context': `export const useOptionalHomeContext = () => null;`,
         '@/components/home/home-link': `export const HomeLink = (props) => <a {...props} />;`,
         '@/components/chat-ui/member-attribution': `export const useSavedWorkAuthor = () => () => 'agent';`,
         '@/components/chat-ui/artifacts/message-file-chip': `export const MessageFileChip = () => null;`,

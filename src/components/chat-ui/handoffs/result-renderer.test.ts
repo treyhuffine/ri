@@ -4,10 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkResultDetail } from '@/db/types';
 import type { HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
 
-const state = vi.hoisted(() => ({ enabled: true, aiEnabled: false, detail: null as WorkResultDetail | null, pr: null as Record<string, unknown> | null }));
+const state = vi.hoisted(() => ({ team: false, enabled: true, aiEnabled: false, detail: null as WorkResultDetail | null, pr: null as Record<string, unknown> | null }));
 const mutation = { isPending: false, error: null, data: undefined, mutate: vi.fn(), mutateAsync: vi.fn() };
 
 vi.mock('@/components/team/use-team', () => ({ useTeamMembers: () => ({ byId: new Map() }) }));
+vi.mock('@/components/home/home-context', async original => ({ ...await original<object>(), useOptionalHomeContext: () => (state.team ? { home: { kind: 'team' } } : null) }));
 vi.mock('@/hooks/use-results', () => ({
   useResult: () => ({ data: state.detail, isLoading: false, error: null }),
   useResultCapabilities: () => ({ data: { handoffsEnabled: state.enabled, aiReviewEnabled: state.aiEnabled } }),
@@ -37,6 +38,7 @@ function render(props: { exact?: boolean; placement?: HandoffPlacement } = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  state.team = false;
   state.enabled = true;
   state.aiEnabled = false;
   state.pr = null;
@@ -64,7 +66,7 @@ describe('a handoff in the chat', () => {
     // The final message above is the summary, so the card has no headline and no body of its own.
     expect(html).not.toContain('Tasks repeat weekly');
     expect(html).not.toContain('Set Repeat to Weekly and the next date shows.');
-    // A local address opens only on the computer running it, so here only the remote link shows.
+    // Away from the computer running it, the link that opens anywhere is the one to show.
     expect(html).not.toContain('href="http://localhost:3000/tasks"');
     expect(html).toContain('href="https://repeat.beamd.run/"');
     expect(html).toContain('Open on any device');
@@ -106,8 +108,10 @@ describe('a handoff in the chat', () => {
     expect(html.indexOf('Set Repeat to Weekly and the next date shows.')).toBeLessThan(html.indexOf('Agent checks (1)'));
   });
 
-  it('says where a local-only link opens when it is the only one', () => {
+  it('offers a local link away from the computer running it, and in a team says where it opens', () => {
     state.detail!.result.walkthrough!.tryIt = [{ kind: 'url', label: 'Open locally', url: 'http://localhost:3000/tasks' }];
+    expect(render({ placement: IN_CHAT })).toContain('href="http://localhost:3000/tasks"');
+    state.team = true;
     const html = render({ placement: IN_CHAT });
     expect(html).toContain('Opens on the computer running it');
     expect(html).not.toContain('href="http://localhost:3000/tasks"');

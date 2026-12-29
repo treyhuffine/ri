@@ -27,7 +27,9 @@ import { AreasSheet } from '@/components/dashboard/areas-sheet';
 import { SettingsModal } from '@/components/settings/settings-modal';
 import { closeSettings } from '@/components/settings/settings-store';
 import { ANYWHERE, OPEN_BROWSER, showBrowser } from '@/components/browser/show-browser';
+import { useLocalLinks } from '@/components/browser/use-local-links';
 import { useOutsideLinks } from '@/components/browser/use-outside-links';
+import { useClientLocation } from '@/hooks/use-client-location';
 import { HERE, hereOn } from '@/hooks/use-native-browser';
 import { FeedbackDialog } from '@/components/feedback/feedback-trigger';
 import { LaunchModal } from '@/components/workspaces/launcher/launch-modal';
@@ -218,6 +220,7 @@ export function DashboardShell() {
     // Whatever was on screen last may have no tools to show it in.
     if (!settled && target !== 'home') setTimeout(() => { if (takeWorkbenchView(target)) openTool.current(true, 'browser'); }, 3_000);
   });
+  useLocalLinks(useClientLocation().kind === 'remote' && !team && !!tier);
   useEffect(() => {
     const show = () => { closeSettings(); openTool.current(true, 'browser'); };
     window.addEventListener(OPEN_BROWSER, show);

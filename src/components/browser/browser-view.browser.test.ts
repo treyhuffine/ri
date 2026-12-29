@@ -10,6 +10,7 @@ import { by } from '@/test/fixtures/browser-home';
 import { devices, type Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { BROWSER_SETUP_MS } from '@/test/fixtures/browser-timeouts';
+import { setLocalApps } from '@/lib/local-apps/list';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { startBrowserViewPage, type BrowserViewPage } from '@/test/fixtures/browser-view-page';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
@@ -313,6 +314,24 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await page.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Clear browsing history' }).click();
     await page.getByText('Recently here').waitFor({ state: 'detached' });
+  });
+
+  it('lists the apps running on the Home on a new tab, and opens one', async () => {
+    const app = { url: `${site.origin}/`, port: Number(new URL(site.origin).port), name: 'Shop', runBy: 'Fix the checkout' };
+    setLocalApps({ computer: 'Studio Mac', apps: [app] });
+    try {
+      const page = await view.open({ profile: 'ui-apps' });
+      pages.push(page);
+      await page.getByRole('region', { name: 'Running on this computer' }).getByRole('button', { name: /^Shop.*Fix the checkout$/ }).click();
+      await expect.poll(async () => (await remote('ui-apps')).url()).toBe(`${site.origin}/`);
+      // It's in one list, not both, and leaves when it stops.
+      await page.getByRole('button', { name: 'New tab', exact: true }).click();
+      await page.getByRole('region', { name: 'Running on this computer' }).waitFor();
+      expect(await page.getByText('Recently here').count()).toBe(0);
+      setLocalApps({ computer: 'Studio Mac', apps: [] });
+      await page.getByRole('region', { name: 'Recently here' }).getByRole('button', { name: /^Northwind/ }).waitFor();
+      expect(await page.getByText('Shop').count()).toBe(0);
+    } finally { setLocalApps({ computer: 'Studio Mac', apps: [] }); }
   });
 
   it('has a profile for another set of accounts, and goes back when it\'s deleted', async () => {
@@ -950,5 +969,23 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await expect.poll(async () => Math.round((await pitch()).hertz / 10) * 10, { timeout: 10_000 }).toBe(440);
     await click(page, 100, 44);
     await page.getByRole('button', { name: 'Mute' }).waitFor({ state: 'detached' });
+  });
+
+  // Last, since it leaves a page in the person's own browser, where the others expect none.
+  it('opens a link to an app on the Home from another device', async () => {
+    setLocalApps({ computer: 'Studio Mac', apps: [{ url: `${site.origin}/`, port: Number(new URL(site.origin).port), name: 'Shop', runBy: null }] });
+    try {
+      const phone = await view.open({ away: true, link: `${site.origin}/login` });
+      pages.push(phone);
+      await phone.getByRole('region', { name: 'Running on Studio Mac' }).waitFor();
+      await phone.getByRole('link').click();
+      await phone.getByRole('tab', { name: 'Sign in' }).waitFor();
+      expect(phone.context().pages()).toHaveLength(1);
+      // One that isn't running there may be on the device they're at.
+      setLocalApps({ computer: 'Studio Mac', apps: [] });
+      await phone.waitForTimeout(2_100);
+      const [other] = await Promise.all([phone.context().waitForEvent('page'), phone.getByRole('link').click()]);
+      await other.waitForURL(`${site.origin}/login`);
+    } finally { setLocalApps({ computer: 'Studio Mac', apps: [] }); }
   });
 });

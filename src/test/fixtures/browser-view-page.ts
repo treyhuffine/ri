@@ -19,6 +19,7 @@ import { forgetSession, frontPage, getSession } from '@/lib/browser/runtime';
 import { closeBrowser, isBrowserOpen } from '@/lib/browser/session';
 import { browserViewRouter } from '@/lib/browser/viewer-router';
 import type { AppDraftPart } from '@/lib/client/app-chat-intent';
+import { setLocalApps } from '@/lib/local-apps/list';
 import { router, viewerProcedure } from '@/lib/trpc/init';
 import { createWebSocketContext } from '@/lib/trpc/ws-auth';
 import { createWebSocketServer } from '@/lib/trpc/ws-server';
@@ -35,6 +36,7 @@ const APP = `
   import {ArtifactPreviewProvider} from './src/components/chat-ui/artifacts/artifact-preview-provider';
   import {BrowserView} from './src/components/browser/browser-view';
   import {BrowserPeek} from './src/components/browser/browser-peek';
+  import {useLocalLinks} from './src/components/browser/use-local-links';
   import {AppWindow, FileText, Globe, SquareTerminal} from 'lucide-react';
   import {FloatingToolsBox, ToolsMini, ToolsRow} from './src/components/executions/workbench/tools-box';
   const params = new URLSearchParams(location.search);
@@ -46,17 +48,18 @@ const APP = `
       below={<BrowserPeek chat={id} onOpen={() => { window.opened = (window.opened ?? 0) + 1; }} />} />
   </div>;
   const View = () => <BrowserView profile={params.get('profile') ?? undefined} workspaceId={params.get('agent') ?? undefined} onAddToChat={params.has('beside') ? parts => { (window.added ??= []).push(parts); } : undefined} />;
+  const Said = ({href}) => { useLocalLinks(params.has('away')); return <p className="absolute bottom-2 left-2 z-50">It's running at <a href={href} target="_blank" rel="noopener">{href}</a></p>; };
   const root = createRoot(document.getElementById('root'));
   window.leave = () => root.unmount();
   root.render(<React.StrictMode><QueryClientProvider client={getQueryClient()}><TipProvider><ArtifactPreviewProvider>
-    <main style={{height:'100dvh'}}>{params.has('chat') ? <Chat id={params.get('chat')} /> : <View />}</main><Toaster />
+    <main style={{height:'100dvh'}}>{params.has('chat') ? <Chat id={params.get('chat')} /> : <View />}{params.has('link') && <Said href={params.get('link')} />}</main><Toaster />
   </ArtifactPreviewProvider></TipProvider></QueryClientProvider></React.StrictMode>);
 `;
 
 export interface BrowserViewPage {
   home: TestHome;
   /** Open the view, on a computer or on a phone. */
-  open: (options?: { /** On another device than the Home, by its address. */ away?: boolean; profile?: string; agent?: string; dark?: boolean; beside?: boolean; /** The chat itself, with its tools floating over it. */ chat?: string; path?: string; before?: (page: Page) => Promise<void> } & BrowserContextOptions) => Promise<Page>;
+  open: (options?: { /** On another device than the Home, by its address. */ away?: boolean; profile?: string; agent?: string; dark?: boolean; beside?: boolean; /** The chat itself, with its tools floating over it. */ chat?: string; /** A link in something an agent said. */ link?: string; path?: string; before?: (page: Page) => Promise<void> } & BrowserContextOptions) => Promise<Page>;
   /** The page the view is showing, in the browser it's really in. */
   remote: (profile: string) => Promise<Page>;
   /** What was put in the chat it's beside. */
@@ -110,6 +113,7 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
   const identity = await import('@/lib/home/identity');
   identity.resetHomeIdentityCache();
   identity.ensureHomeIdentity();
+  setLocalApps({ computer: 'Studio Mac', apps: [] });
   const token = (await import('@/lib/auth/bootstrap')).ensureLocalToken().plaintext;
   writeAuthConfig({ browserEnabled: true, browserHeadlessDefault: true, browserIdleCloseMs: 0, browserChromiumPath: executablePath });
 
@@ -154,7 +158,7 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
   return {
     home, complaints, uploads, drop: network.drop, slow: network.slow,
     added: page => page.evaluate(() => (window as unknown as { added?: AppDraftPart[][] }).added ?? []),
-    async open({ away, profile, agent, dark, beside, chat, before, ...context } = {}) {
+    async open({ away, profile, agent, dark, beside, chat, link, before, ...context } = {}) {
       // Browsers take any name under localhost for this computer, and as safe as HTTPS.
       const at = away ? address.replace('127.0.0.1', 'away.localhost') : address;
       const page = testTimeouts(await (await browser.newContext({ viewport: { width: 960, height: 700 }, ...context })).newPage(), 12_000);
@@ -162,7 +166,7 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
       page.on('console', message => { if (message.type() === 'error') complaints.push(message.text()); });
       page.on('pageerror', error => complaints.push(String(error)));
       await before?.(page);
-      await page.goto(`${at}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }), ...(beside && { beside: '1' }), ...(chat && { chat }) })}`);
+      await page.goto(`${at}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }), ...(beside && { beside: '1' }), ...(chat && { chat }), ...(link && { link }), ...(away && { away: '1' }) })}`);
       return page;
     },
     async remote(profile) { return frontPage(await getSession({ profile })); },

@@ -90,7 +90,7 @@ On your phone, both are in the three-dot menu.
 
 ## Getting around
 
-Type a web address or a search in the address bar. As you type, it offers pages you've been to. A new tab lists the sites you've visited lately.
+Type a web address or a search in the address bar. As you type, it offers pages you've been to. A new tab lists the apps running on your Home's computer and the sites you've visited lately.
 
 | Keys | What it does |
 | --- | --- |
@@ -100,6 +100,12 @@ Type a web address or a search in the address bar. As you type, it offers pages 
 | ⌘F | Find words on the page. |
 
 These work while you're typing on the page. So do copy, cut and paste, between the page and your own device. The three-dot menu makes the page larger or smaller, finds words on it and clears your browsing history. Clearing it keeps your sign-ins and open tabs.
+
+## Open an app you're building
+
+When an agent, or you, start a web app on your Home's computer, a new tab lists it by name, with the chat or agent it belongs to. Click it to see it. There's no port to remember and nothing to set up, and it works the same from your laptop or your phone. A link like `localhost:3000` in a chat opens there too, even when you're away from that computer.
+
+The list has every web page a program on that computer serves at a port of its own. Short-lived servers, like the ones tests start, stay out of it, and an app leaves the list when it stops.
 
 ## Files, downloads and sound
 
