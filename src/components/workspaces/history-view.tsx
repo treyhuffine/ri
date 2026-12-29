@@ -1,21 +1,21 @@
 'use client';
 
 import { Button } from '@/components/system/button';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useHistorySessions, useRailSessions } from '@/hooks/use-workspaces';
 import { openLauncher } from './launcher/launcher-store';
 import { useDashboard } from '@/contexts/dashboard-context';
 import { coverAttachmentUrl } from '@/lib/attachments/view';
+import { scrollParent } from '@/lib/client/scroll-parent';
 import { cn } from '@/lib/utils';
-import { sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
 import { normalizeTimestamp } from '@/lib/utils/timestamps';
 import type { RailSession } from '@/lib/api/sessions';
 import { HistoryRow } from './history-row';
 import { InactiveFold } from './inactive-fold';
+import { NearScreen } from './near-screen';
 import { useInactivity } from '@/hooks/use-inactivity';
 import { Tip } from '@/components/ui/tip';
-import { useWorkspaceSelection } from './workspace-selection-context';
 import { entryNewest, entrySessions, groupRecentSessions, type RecentEntry } from '@/lib/sessions/started-by';
 import { useOpenStartedGroups } from '@/lib/client/started-folds';
 import { RecentGroup } from './started-group';
@@ -34,47 +34,52 @@ const PILL_SCROLL_PRESETS = {
  * Controls:
  *   - Workspace pill row for multi-select scoping. Pills derive from
  *     the sessions actually present in the history feed (not the
- *     workspaces table) so an empty workspace never gets a chip.
+ *     workspaces table) so an empty workspace never gets a chip. The
+ *     server scopes the feed, so an agent's older chats are there
+ *     without loading everyone else's first.
  *
  * Inactive work folds away like every other list: what was touched within
  * the inactive threshold shows, whatever its status (archived included), and
  * the rest sits behind "N inactive" · Show at the foot, in its own date
  * groups. The chat open right now always shows.
  *
+ * Only the rows near the screen are drawn (`NearScreen`).
+ *
+ * The feed loads 200 chats at a time and the end of the list brings in the
+ * next ones as it comes on screen (`OlderChats`), all the way back to the
+ * first. Behind a folded Show nothing older loads.
+ *
  * Full-text search over transcripts lives in the chat search modal (the
  * rail's Search button, `ChatSearchModal`), not here — it searches every chat's
  * content, not just this feed's labels.
- *
- * Selecting chats to archive from here (the list header's Select chats to
- * archive) stays here. Then the list is every active execution, from the
- * rail's live record rather than the feed: archived work has nothing to
- * archive, so it's left out, and the feed's cap of 200 can't hide old work,
- * the work you'd most want to clear. An execution's chats are one row, as
- * archiving takes them all. The fold's Select all ticks every inactive chat.
  */
 export function HistoryView() {
-  const { data, isLoading } = useHistorySessions();
+  const [selectedWs, setSelectedWs] = useState<ReadonlySet<string>>(new Set());
+  const scope = useMemo(() => [...selectedWs], [selectedWs]);
+  const everyone = useHistorySessions();
+  const scoped = useHistorySessions({ enabled: scope.length > 0, workspaceIds: scope });
+  const feed = scope.length > 0 ? scoped : everyone;
+  // Also while the feed's first page is on its way or failed, when what shows
+  // is at most the chats already loaded for everyone.
+  const more = feed.hasNextPage || !feed.data;
   // The history feed refreshes once a minute, while the rail's record of an
   // active execution is live (the session stream, read and unread, pins). Use
   // it wherever there is one, so Recent shows the same status and order as
   // the agent tree. Archived work only lives in the feed.
   const { data: rail } = useRailSessions();
-  const selecting = useWorkspaceSelection()?.selecting ?? false;
-  const sessions = useMemo(() => {
-    if (selecting) return rail?.sessions ?? [];
+  const live = useMemo(() => {
     // History already has a row for each tab. Overlay only that tab's
     // receipt so a group here doesn't count the same reply twice.
-    const live = new Map<string, Partial<RailSession>>();
+    const rows = new Map<string, Partial<RailSession>>();
     for (const { otherTabs, ...row } of rail?.sessions ?? []) {
-      live.set(row.id, row);
-      for (const tab of otherTabs ?? []) live.set(tab.id, tab);
+      rows.set(row.id, row);
+      for (const tab of otherTabs ?? []) rows.set(tab.id, tab);
     }
-    return (data?.sessions ?? []).map(s => live.has(s.id) ? { ...s, ...live.get(s.id) } : s);
-  }, [selecting, data?.sessions, rail?.sessions]);
-  const loading = selecting ? !rail : isLoading && !data;
+    return rows;
+  }, [rail?.sessions]);
+  const loading = everyone.isLoading && !everyone.data;
   const { openAgent, activeSessionId } = useDashboard();
   const { isInactive } = useInactivity();
-  const [selectedWs, setSelectedWs] = useState<ReadonlySet<string>>(new Set());
   // Session row menus open the agent's setup: its view, on the Setup tab.
   const openSetup = (id: string) => openAgent(id, 'setup');
 
@@ -84,7 +89,7 @@ export function HistoryView() {
   // expects to find it in the by-workspace tree.
   const workspacePills = useMemo(() => {
     const seen = new Map<string, { id: string; name: string; emoji: string | null; image: string | null }>();
-    for (const s of sessions) {
+    for (const s of everyone.data ?? []) {
       if (!s.workspaceId || seen.has(s.workspaceId)) continue;
       seen.set(s.workspaceId, {
         id: s.workspaceId,
@@ -94,15 +99,13 @@ export function HistoryView() {
       });
     }
     return Array.from(seen.values());
-  }, [sessions]);
+  }, [everyone.data]);
 
-  const filtered = useMemo(() => {
-    const wsScope = selectedWs.size > 0 ? selectedWs : null;
-    if (!wsScope) return sessions;
-    return sessions.filter(
-      (s) => s.workspaceId && wsScope.has(s.workspaceId),
-    );
-  }, [sessions, selectedWs]);
+  // Until the picked agents' own feed arrives, theirs among the loaded chats.
+  const sessions = useMemo(() => {
+    const rows = feed.data ?? (everyone.data ?? []).filter((s) => s.workspaceId && selectedWs.has(s.workspaceId));
+    return rows.map((s) => live.has(s.id) ? { ...s, ...live.get(s.id) } : s);
+  }, [feed.data, everyone.data, selectedWs, live]);
 
   // Re-sort before bucketing. The server orders by `last_activity_at`, but
   // this is the one rail surface that used to render the server list
@@ -111,12 +114,9 @@ export function HistoryView() {
   // status pills and the workspace tree.
   //
   // Every started chat sits under the chat that started it
-  // (docs/started-chats.md), so an entry is a row or a group. While ticking
-  // chats to archive the list is flat: each chat is its own checkbox.
-  const { grouped, older, olderIds } = useMemo(() => {
-    const entries: RecentEntry<RailSession>[] = selecting
-      ? sortSessionsHotnessDesc(filtered).map((session) => ({ kind: 'row', key: session.id, session }))
-      : groupRecentSessions(filtered, selectedWs.size > 0 ? selectedWs : null);
+  // (docs/started-chats.md), so an entry is a row or a group.
+  const { grouped, older, olderCount } = useMemo(() => {
+    const entries = groupRecentSessions(sessions, selectedWs.size > 0 ? selectedWs : null);
     const recent: RecentEntry<RailSession>[] = [];
     const folded: RecentEntry<RailSession>[] = [];
     for (const entry of entries) {
@@ -128,9 +128,9 @@ export function HistoryView() {
     return {
       grouped: groupEntriesByDateBucket(recent),
       older: groupEntriesByDateBucket(folded),
-      olderIds: folded.flatMap((entry) => entrySessions(entry).map((s) => s.id)),
+      olderCount: folded.reduce((n, entry) => n + entrySessions(entry).length, 0),
     };
-  }, [filtered, isInactive, activeSessionId, selecting, selectedWs]);
+  }, [sessions, isInactive, activeSessionId, selectedWs]);
 
   const togglePill = (id: string) => {
     const next = new Set(selectedWs);
@@ -174,19 +174,21 @@ export function HistoryView() {
           <HistoryRowSkeleton />
           <HistoryRowSkeleton />
         </div>
-      ) : filtered.length === 0 ? (
+      ) : sessions.length === 0 && !more ? (
         <div className="px-3 py-4 text-center text-[10px] text-muted-foreground/70 leading-relaxed">
-          {sessions.length > 0 ? 'Nothing matches your filter.' : selecting ? 'No chats to archive.' : 'No chats yet.'}
+          {selectedWs.size > 0 ? 'Nothing matches your filter.' : 'No chats yet.'}
         </div>
       ) : (
         <div className="flex flex-col pt-1">
-          <DateGroups groups={grouped} onOpenWorkspaceSettings={openSetup} />
-          <InactiveFold sectionId="recent" count={olderIds.length} className="pl-3" selectIds={olderIds}>
-            {/* Dimmed so the list reads as its recent work first. Not while
-                ticking them, when a dimmed tick would read as half there. */}
-            <div className={cn(!selecting && 'opacity-60 transition-opacity hover:opacity-100')}>
-              <DateGroups groups={older} onOpenWorkspaceSettings={openSetup} />
+          <DateGroups groups={grouped} more={more && olderCount === 0} onOpenWorkspaceSettings={openSetup} />
+          {/* Nothing loaded is inactive yet, so what's next may be recent too. */}
+          {more && olderCount === 0 && <OlderChats feed={feed} />}
+          <InactiveFold sectionId="recent" count={olderCount} more={more} keepsHide className="pl-3">
+            {/* Dimmed so the list reads as its recent work first. */}
+            <div className="opacity-60 transition-opacity hover:opacity-100">
+              <DateGroups groups={older} more={more} inactive onOpenWorkspaceSettings={openSetup} />
             </div>
+            {more && <OlderChats feed={feed} />}
           </InactiveFold>
         </div>
       )}
@@ -194,11 +196,61 @@ export function HistoryView() {
   );
 }
 
+/**
+ * The end of the loaded chats, while there are older ones: brings in the next
+ * page as it nears the screen, and again for as long as it's still there. Also
+ * stands in for a first page that's still loading, or says it failed.
+ */
+function OlderChats({ feed }: { feed: ReturnType<typeof useHistorySessions> }) {
+  const node = useRef<HTMLDivElement>(null);
+  const { fetchNextPage, refetch, isFetching, isLoadingError } = feed;
+  const failed = isLoadingError || feed.isFetchNextPageError;
+  useEffect(() => {
+    // Loading the next page would cut off a refetch of the ones here, so wait for it.
+    if (isFetching || failed || !node.current) return;
+    const watch = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) void fetchNextPage();
+    }, { root: scrollParent(node.current), rootMargin: '800px 0px' });
+    watch.observe(node.current);
+    return () => watch.disconnect();
+  }, [isFetching, failed, fetchNextPage]);
+
+  if (failed) {
+    return (
+      <div className="flex items-center justify-between gap-2 px-3 py-2 text-[11px] text-muted-foreground">
+        <span>{isLoadingError ? "Couldn't load these chats." : "Couldn't load older chats."}</span>
+        <Button variant="secondary" size="sm" onClick={() => void (isLoadingError ? refetch() : fetchNextPage())}>Try again</Button>
+      </div>
+    );
+  }
+  return (
+    <div ref={node} className="flex flex-col gap-1 px-1 pt-1" role="status" aria-label="Loading older chats">
+      <HistoryRowSkeleton />
+      <HistoryRowSkeleton />
+    </div>
+  );
+}
+
+/** Entries drawn, or left out, together as the list scrolls (`NearScreen`). */
+const STRETCH = 20;
+/** A row's height, near enough to hold its place until it's drawn. */
+const ROW_HEIGHT = 40;
+
+function stretches<T>(entries: readonly T[]): T[][] {
+  return Array.from({ length: Math.ceil(entries.length / STRETCH) }, (_, i) => entries.slice(i * STRETCH, (i + 1) * STRETCH));
+}
+
 function DateGroups({
   groups,
+  more,
+  inactive = false,
   onOpenWorkspaceSettings,
 }: {
   groups: EntryDateGroup[];
+  /** Older chats aren't loaded yet, so the last group may be missing some. */
+  more: boolean;
+  /** These are the ones behind the inactive fold. */
+  inactive?: boolean;
   onOpenWorkspaceSettings: (id: string) => void;
 }) {
   const [openGroups, toggleGroup] = useOpenStartedGroups();
@@ -209,34 +261,40 @@ function DateGroups({
           <h3 className="px-3 pt-2 pb-1 text-[11px] leading-[1.4] font-medium text-muted-foreground/70">
             {group.label}
             <span className="ml-1.5 text-muted-foreground/50 font-normal lowercase tracking-normal">
-              {group.entries.length}
+              {group.entries.length}{more && group === groups[groups.length - 1] && '+'}
             </span>
           </h3>
           <div className="flex flex-col px-1">
-            {group.entries.map((entry) => entry.kind === 'row' ? (
-              <HistoryRow
-                key={entry.key}
-                session={entry.session}
-                onOpenWorkspaceSettings={onOpenWorkspaceSettings}
-                onOpenLauncher={openLauncher}
-              />
-            ) : (
-              <RecentGroup
-                key={entry.key}
-                parent={entry.parent}
-                startedBy={entry.startedBy}
-                childSessions={entry.children}
-                newest={entryNewest(entry)}
-                // The group reveals the chat on screen until explicitly folded.
-                open={openGroups.has(entry.key)}
-                onToggle={() => toggleGroup(entry.key)}
-                renderRow={(session, groupAddress) => <HistoryRow
-                  session={session}
-                  groupAddress={groupAddress}
-                  onOpenWorkspaceSettings={onOpenWorkspaceSettings}
-                  onOpenLauncher={openLauncher}
-                />}
-              />
+            {stretches(group.entries).map((entries, i) => (
+              <NearScreen key={i} estimate={entries.length * ROW_HEIGHT}>
+                {() => entries.map((entry) => entry.kind === 'row' ? (
+                  <HistoryRow
+                    key={entry.key}
+                    session={entry.session}
+                    inactive={inactive}
+                    onOpenWorkspaceSettings={onOpenWorkspaceSettings}
+                    onOpenLauncher={openLauncher}
+                  />
+                ) : (
+                  <RecentGroup
+                    key={entry.key}
+                    parent={entry.parent}
+                    startedBy={entry.startedBy}
+                    childSessions={entry.children}
+                    newest={entryNewest(entry)}
+                    // The group reveals the chat on screen until explicitly folded.
+                    open={openGroups.has(entry.key)}
+                    onToggle={() => toggleGroup(entry.key)}
+                    renderRow={(session, groupAddress) => <HistoryRow
+                      session={session}
+                      inactive={inactive}
+                      groupAddress={groupAddress}
+                      onOpenWorkspaceSettings={onOpenWorkspaceSettings}
+                      onOpenLauncher={openLauncher}
+                    />}
+                  />
+                ))}
+              </NearScreen>
             ))}
           </div>
         </section>

@@ -17,7 +17,6 @@ import { RailIconButton } from './rail-icon-button';
 import { RailStripActions, StripDivider, type RailPlace } from './rail-nav';
 import { RailListBody, RailListHeader, RailListRoot } from './rail-list';
 import { SessionHoverProvider } from './session-hover-context';
-import { WorkspaceSelectionProvider } from './workspace-selection-context';
 
 /**
  * The collapsed rail, 44px wide: the wide rail's buttons as icons in the same
@@ -105,14 +104,12 @@ function FlyoutList() {
   const { data: agents } = useWorkspaces({ status: 'active' });
   const list = useRevealAgent(tab === 'workspace' && agents ? (activeAgentIdOf(activeView) ?? openChatAgentId) : null);
   return (
-    <WorkspaceSelectionProvider>
-      <RailListRoot tab={tab} onSelect={setTab}>
-        <RailListHeader tab={tab} />
-        <div ref={list} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-4">
-          <RailListBody tab={tab} />
-        </div>
-      </RailListRoot>
-    </WorkspaceSelectionProvider>
+    <RailListRoot tab={tab} onSelect={setTab}>
+      <RailListHeader tab={tab} />
+      <div ref={list} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-4">
+        <RailListBody tab={tab} />
+      </div>
+    </RailListRoot>
   );
 }
 

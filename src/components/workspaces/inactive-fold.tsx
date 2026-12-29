@@ -1,7 +1,6 @@
 'use client';
 import { MenuAction } from '@/components/system/menu-action';
 
-import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
 import type { ReactNode } from 'react';
 import { Check, Timer } from 'lucide-react';
@@ -15,7 +14,6 @@ import {
 } from '@/lib/sessions/inactive';
 import { cn } from '@/lib/utils';
 import { FoldRow } from './fold-row';
-import { useWorkspaceSelection } from './workspace-selection-context';
 
 /**
  * The foot of a list section: "N inactive hidden" with Show, folded by
@@ -30,93 +28,50 @@ import { useWorkspaceSelection } from './workspace-selection-context';
  * `children` are the inactive rows, already rendered by the section in its
  * own row component. They show dimmed, so the section still reads as its
  * active work first.
- *
- * With `selectIds` (the folded rows' ids), while the rail selects chats to
- * archive, the timer gives way to Select all (`SelectAllChats`). Opening or
- * closing a fold while selecting lasts only for that selection, so selecting
- * never changes what the list remembers.
  */
 export function InactiveFold({
   sectionId,
   count,
+  more = false,
+  keepsHide = false,
   children,
   className,
   rowClassName,
   touch = false,
-  selectIds,
 }: {
   /** Stable id for this section's show/hide memory, e.g. `agent:<id>` or `status:unread`. */
   sectionId: string;
   count: number;
+  /** The list has older rows it hasn't loaded, so `count` is only what it has so far. */
+  more?: boolean;
+  /**
+   * Opened, the toggle stays at the bottom of the rail, so Hide is in reach
+   * from anywhere in a list too long to scroll to the end of.
+   */
+  keepsHide?: boolean;
   children: ReactNode;
   className?: string;
   /** On the toggle itself, e.g. a height that matches the rows it folds. */
   rowClassName?: string;
   /** Phone sizing: a taller row and the timer always visible, since nothing hovers. */
   touch?: boolean;
-  /** The folded rows' ids, for Select all while selecting chats to archive. */
-  selectIds?: readonly string[];
 }) {
-  const [remembered, remember] = useFoldShown(`inactive:${sectionId}`);
-  const selection = useWorkspaceSelection();
+  const [shown, setShown] = useFoldShown(`inactive:${sectionId}`);
   if (count === 0) return null;
-  const selecting = !!selection?.selecting;
-  const shown = selecting ? (selection.foldOpen(sectionId) ?? remembered) : remembered;
-  const setShown = (next: boolean) => (selecting ? selection.setFoldsOpen([sectionId], next) : remember(next));
   return (
     <div>
       {shown && <div className={cn('mb-0.5', touch ? 'space-y-1' : 'space-y-0.5')}>{children}</div>}
       <FoldRow
-        label={`${count} inactive`}
+        label={`${count}${more ? '+' : ''} inactive`}
         shown={shown}
         onToggle={() => setShown(!shown)}
         touch={touch}
-        className={className}
+        // The strip the list's header is, at the other end. Down over the rail's bottom padding.
+        className={cn(className, keepsHide && shown && 'sticky -bottom-4 z-10 border-t border-border/40 bg-background py-0.5')}
         rowClassName={rowClassName}
-        accessory={
-          selecting && selectIds?.length ? (
-            <SelectAllChats ids={selectIds} folds={[sectionId]} touch={touch} />
-          ) : (
-            <InactiveAfterPopover touch={touch} reveal={!touch} />
-          )
-        }
+        accessory={<InactiveAfterPopover touch={touch} reveal={!touch} />}
       />
     </div>
-  );
-}
-
-/**
- * Select all for a set of inactive chats, while the rail selects chats to
- * archive: it ticks them and opens the `folds` they sit in, so you see what's
- * ticked and can untick some. With all of them ticked it reads Deselect all.
- */
-export function SelectAllChats({
-  ids,
-  folds,
-  touch = false,
-}: {
-  ids: readonly string[];
-  folds: readonly string[];
-  touch?: boolean;
-}) {
-  const selection = useWorkspaceSelection();
-  if (!selection) return null;
-  const allSelected = ids.every((id) => selection.isSelected(id));
-  return (
-    <Button
-      type="button"
-      onClick={() => {
-        selection.setMany(ids, !allSelected);
-        if (!allSelected) selection.setFoldsOpen(folds, true);
-      }}
-      onPointerDown={(e) => e.stopPropagation()}
-      aria-label={`${allSelected ? 'Deselect' : 'Select'} all ${ids.length} inactive chat${ids.length === 1 ? '' : 's'}`}
-      variant="ghost"
-      size={touch ? "touch" : "xs"}
-      className="flex-shrink-0"
-    >
-      {allSelected ? 'Deselect all' : 'Select all'}
-    </Button>
   );
 }
 

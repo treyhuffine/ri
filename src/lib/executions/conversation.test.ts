@@ -68,6 +68,13 @@ describe('conversationText', () => {
   it('collapses whitespace left before a newline', () => {
     expect(conversationText({ content: 'one [[file:a.txt]]\ntwo' })).toBe('one\ntwo');
   });
+
+  it('keeps the blank lines between paragraphs, which markdown needs to tell them apart', () => {
+    expect(conversationText({ content: 'Fixed it.  \n\n**What changed**\n\n- One\n- Two\n\nTests pass.' })).toBe(
+      'Fixed it.\n\n**What changed**\n\n- One\n- Two\n\nTests pass.',
+    );
+    expect(conversationText({ content: 'Before\n\n[[file:a.png]]\n\nAfter' })).toBe('Before\n\nAfter');
+  });
 });
 
 describe('pickConversationMessages', () => {

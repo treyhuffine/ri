@@ -15,7 +15,6 @@ import { StartedDisclosure } from './started-group-heading';
 import { useOpenStartedParent } from './started-mark';
 import { useOpenStartedGroups } from '@/lib/client/started-folds';
 import { useWorkActivity } from '@/contexts/work-context';
-import { useWorkspaceSelection } from './workspace-selection-context';
 
 /**
  * The line under a chat that started others: how many, and what they're
@@ -159,10 +158,8 @@ export function GroupedSessionList({ sessions, workspaceId, renderRow, touch }: 
   renderRow: (session: RailSession, groupAddress?: string) => ReactNode;
   touch?: boolean;
 }) {
-  const selecting = useWorkspaceSelection()?.selecting ?? false;
   const [openGroups, toggleGroup] = useOpenStartedGroups();
   const entries = useMemo(() => groupRecentSessions(sessions, new Set([workspaceId])), [sessions, workspaceId]);
-  if (selecting) return sessions.map((s) => <div key={s.id}>{renderRow(s)}</div>);
   return entries.map((entry) => entry.kind === 'row' ? <div key={entry.key}>{renderRow(entry.session)}</div> : <RecentGroup
     key={entry.key}
     parent={entry.parent}
