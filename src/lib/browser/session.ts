@@ -340,7 +340,18 @@ async function launch(opts: OpenOptions): Promise<string> {
   child.unref();
   if (child.pid) writePidfile(opts.profile, child.pid);
 
-  return waitForPortFile(profileDir, () => !exited);
+  const endpoint = await waitForPortFile(profileDir, () => !exited);
+  if (!opts.startWindowless) await firstTab(opts.profile);
+  return endpoint;
+}
+
+/**
+ * It answers while it's still reading last time's tabs from the disk. Whoever
+ * connects then finds none, and an empty one opened for them stays beside the
+ * real ones.
+ */
+async function firstTab(profile: string | undefined): Promise<void> {
+  for (const until = Date.now() + REOPEN_MS; Date.now() < until && !(await tabsByUse(profile)).length;) await new Promise((r) => setTimeout(r, 50));
 }
 
 /**
