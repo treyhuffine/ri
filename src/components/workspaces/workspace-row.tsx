@@ -25,8 +25,6 @@ import { useFoldShown } from '@/lib/client/rail-fold';
 import { Tip } from '@/components/ui/tip';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { AgentChatsFlyout } from './agent-chats-flyout';
-import { AgentSelectionSection } from './agent-selection-section';
-import { useWorkspaceSelection } from './workspace-selection-context';
 
 interface WorkspaceRowProps {
   workspace: WorkspaceWithCounts;
@@ -72,7 +70,6 @@ export function WorkspaceRow({
   const updateWs = useUpdateWorkspace();
   const expanded = !workspace.collapsed;
   const header = useRef<HTMLDivElement>(null);
-  const selecting = useWorkspaceSelection()?.selecting ?? false;
   // Child rows are sourced from the shared rail query below, not a per-workspace
   // `/sessions` fetch. `listRailSessions` is `listWorkspaceExecutions` scoped
   // wider (same joins, same primary-chat dedup, same order), and the rail is
@@ -163,7 +160,6 @@ export function WorkspaceRow({
         sectionId={`agent:${workspace.id}`}
         count={inactiveChildren.length}
         className="pl-8"
-        selectIds={inactiveChildren.map((s) => s.id)}
       >
         <GroupedSessionList sessions={inactiveChildren} workspaceId={workspace.id} renderRow={(s, groupAddress) => (
           <SessionRow
@@ -178,14 +174,6 @@ export function WorkspaceRow({
       </InactiveFold>
     </div>
   );
-
-  if (selecting) {
-    return (
-      <AgentSelectionSection workspace={workspace} sessions={childSessions}>
-        {chats}
-      </AgentSelectionSection>
-    );
-  }
 
   return (
     <div ref={setNodeRef} data-agent-id={workspace.id} style={style} className={cn(isDragging && 'opacity-60')}>

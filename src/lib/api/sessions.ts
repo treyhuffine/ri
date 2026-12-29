@@ -390,9 +390,13 @@ export const sessionsApi = {
     return trpcClient.sessions.railGet.query({}, rpcOptions({ signal: opts.signal }));
   },
 
-  /** Newest execution chats first. `workspaceId` scopes the feed to one agent. */
-  history(filters: { workspaceId?: string } = {}) {
-    return trpcClient.sessions.historyList.query({query: rpcQuery({ workspaceId: filters.workspaceId })});
+  /** One page of execution chats, newest first. `workspaceIds` scopes the feed
+   *  to those agents, and `before` is the last page's `nextCursor`. */
+  history(filters: { workspaceIds?: readonly string[]; before?: string | null } = {}) {
+    return trpcClient.sessions.historyList.query({query: rpcQuery({
+      workspaceId: filters.workspaceIds?.join(',') || undefined,
+      before: filters.before ?? undefined,
+    })});
   },
 
   /**

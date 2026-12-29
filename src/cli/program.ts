@@ -112,7 +112,7 @@ export function buildProgram(): Command {
     .option('--foreground', 'run in this terminal instead of the background, for debugging')
     .option('-p, --port <number>', 'port for a new Home (default: 4224, or 42241 with --dev)')
     .option('--no-open', 'do not launch the browser')
-    .option('--pair', 'open the pairing URL even if already paired')
+    .option('--pair', 'show the link that opens Ri in a browser on this computer')
     .option('--dev', 'run the server in dev mode (next dev) instead of production')
     .option('--voice', 'start the voice sidecar (overrides saved preference)')
     .option('--no-voice', 'skip the voice sidecar (overrides saved preference)')
@@ -146,11 +146,11 @@ export function buildProgram(): Command {
 
   program
     .command('pair')
-    .description('Mint a new device key and print its pairing URL + QR')
+    .description('Make a pairing link for a new device and print it with its QR code. The link works once, within 30 minutes')
     .option('-n, --name <name>', 'label for the new device (shown in web UI)')
     .option(
       '-t, --type <type>',
-      'device type: desktop | laptop | phone | tablet | cli | other',
+      'computer | phone | tablet | service | other. A service is a script or Shortcut: it gets a key instead of a link',
     )
     .option('--lan', 'use the LAN IP instead of the remote URL')
     .option('--local', 'use localhost instead of the remote URL')

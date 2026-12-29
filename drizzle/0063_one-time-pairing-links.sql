@@ -1,0 +1,1 @@
+ALTER TABLE `device_grants` ADD `device_kind` text;

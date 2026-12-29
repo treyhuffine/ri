@@ -3163,7 +3163,11 @@ const register_device_action = defineAction({
     }
     if (!ctx.caller?.apiKeyId) throw new ActionError('unsupported', 'Registering a device needs a key to register it under.');
     const { registerDeviceForApiKey } = await import('@/lib/db/queries');
-    return registerDeviceForApiKey({ apiKeyId: ctx.caller.apiKeyId, ...input });
+    const registered = registerDeviceForApiKey({ apiKeyId: ctx.caller.apiKeyId, ...input });
+    // A computer paired again joins its earlier self, so the list showing both reads them again.
+    const { publishDeviceUpdated } = await import('@/lib/realtime/bus');
+    publishDeviceUpdated(registered.device.id);
+    return registered;
   },
 });
 

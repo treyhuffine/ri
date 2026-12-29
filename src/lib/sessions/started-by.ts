@@ -81,8 +81,8 @@ export type RecentEntry<S extends GroupableSession> =
  * A started chat whose starter is another chat in this list goes under that
  * chat's row. One a main chat started goes under a row for that main chat,
  * which Recent otherwise doesn't list, so the work it set going still shows
- * where it happened. A started chat whose starter isn't here (archived out
- * of the window, or narrowed away by the agent filter) stays its own row,
+ * where it happened. A started chat whose starter isn't here (further back
+ * than what's loaded, or narrowed away by the agent filter) stays its own row,
  * with the mark that says where it came from.
  *
  * A group sorts by its newest member, so a working started chat keeps its
