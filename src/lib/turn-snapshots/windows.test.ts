@@ -112,7 +112,7 @@ describe('a turn', () => {
     streamTurnStarted('chat', 'next', true, folders());
     // Before either picture can be done.
     put('two.txt', '2');
-    await until(() => last('chat').openedBy === 'harness');
+    await until(() => all('chat').some((window) => window.openedBy === 'harness'));
     put('three.txt', '3');
     streamTurnEnded('chat');
     await whenSettled('chat');
