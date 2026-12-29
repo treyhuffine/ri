@@ -9676,7 +9676,7 @@ function flattenSessionExecution<T extends ChatSessionRecord>(
 // somehow has neither a title nor a message from being walked on every read.
 // The outer lookup is by id, so only that one row's text and files are read.
 export const FIRST_MESSAGE_SQL = `
-  SELECT content, attachments, sender_session_id AS senderSessionId, json_extract(raw, '$.agentCoordination') AS coordination
+  SELECT content, attachments, sender_session_id AS senderSessionId, raw
   FROM chat_events WHERE id = (
     SELECT id FROM (
       SELECT id, source FROM chat_events WHERE session_id = ? ORDER BY created_at LIMIT 30
@@ -9692,11 +9692,11 @@ export const FIRST_MESSAGE_SQL = `
 export function getStandInTitle(chat: Pick<ChatSessionRecord, 'id' | 'label' | 'type'>): string | null {
   if (chat.label !== null || chat.type === 'coordinator') return null;
   const first = getRawDb().prepare(FIRST_MESSAGE_SQL).get(chat.id) as
-    { content: string | null; attachments: string | null; senderSessionId: string | null; coordination: string | null } | undefined;
+    { content: string | null; attachments: string | null; senderSessionId: string | null; raw: string | null } | undefined;
   if (!first) return null;
   const files = first.attachments ? (JSON.parse(first.attachments) as StoredAttachment[]) : [];
   return standInTitle(
-    { ...first, raw: first.coordination ? { agentCoordination: JSON.parse(first.coordination) } : null },
+    { ...first, raw: first.raw ? JSON.parse(first.raw) : null },
     files.map((file) => ({ fileName: file.file_name, originalName: file.original_name })),
   );
 }
