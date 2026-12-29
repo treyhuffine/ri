@@ -250,7 +250,7 @@ ri agent browser_read <url> [--param value]
 
 ## browser_record
 
-Record a video of what this chat does in the browser, with the pointer shown, for the person to watch: something you built working from start to end, or the steps that make something go wrong. action=start, then do what it should show with browser_act, then action=stop. stop returns the video as a Ri attachment. Include that record in your handoff's attachments, or write `[[file:<fileName>]]` with its fileName in a note or task. Open the page first and keep it short: only the steps worth watching. It ends by itself after five minutes or when the person takes the tab, and follows this chat to another tab. You can't watch it yourself, so check your work with browser_read.
+Record a video of what this chat does in the browser, with the pointer shown, for the person to watch: something you built working from start to end, or the steps that make something go wrong. action=start, then do what it should show with browser_act, then action=stop. stop returns the video as a Ri attachment. Include that record in your handoff's attachments, or write `[[file:<fileName>]]` with its fileName in a note or task. Open the page first and keep it short: only the steps worth watching. It ends by itself after five minutes or when the person starts using the tab, and follows this chat to another tab. You can't watch it yourself, so check your work with browser_read.
 
 Changes data.
 

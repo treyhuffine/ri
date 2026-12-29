@@ -21,7 +21,7 @@ import { agentName, readBrowserRequest } from './hand-back';
 import { deviceSize, takeOffLooks, loseSize } from './looks';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
 import { browserFor, browserIdentity, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity } from './profiles';
-import { addressOf, answerDialog, frontPage, getSession, isClosing, newTab, nextPage, openerOf, openPages, tabOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
+import { addressOf, answerDialog, filledIn, frontPage, getSession, isClosing, newTab, nextPage, openerOf, openPages, tabOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { passwordBoxOf, signedInto } from './site-password';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
@@ -779,7 +779,8 @@ export function sendBrowserInput(viewerId: string, keyId: string, tabId: string,
     if (state === 'agent' || state === 'taking') return { accepted: true };
     if (state === 'person') personInput(front.tab);
   } else {
-    if (!personInput(front.tab, events.some(fillsIn))) return { accepted: false };
+    if (!personInput(front.tab)) return { accepted: false };
+    if (events.some(fillsIn)) filledIn(session, front.page);
     setDriver(viewer, front);
   }
   for (const event of events) deliver(session, front, event, viewer.mac);
@@ -914,7 +915,7 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
   }
   // Checked before anything moves, so a mistyped address changes nothing.
   const address = 'address' in command && command.address ? browserAddress(command.address) : null;
-  if (!personInput(tab, command.kind === 'choose-files' || command.kind === 'drop-files')) return { accepted: false };
+  if (!personInput(tab)) return { accepted: false };
   const front = frontOf(viewer);
   if (command.kind === 'hold-drop') await holdDrop(session, front, command.batch, command);
   drive(viewer);
@@ -1028,7 +1029,7 @@ async function giveFiles(room: Room, id: string, batch: string | null): Promise<
   const files = await uploadedFiles(batch);
   try {
     if (!chooser) throw new ActionError('not_found', 'The page isn\'t asking for a file any more. Try its button again.');
-    if (files.length) await chooser.asked.setFiles(files, { timeout: 10_000 });
+    if (files.length) { await chooser.asked.setFiles(files, { timeout: 10_000 }); filledIn(session, page!); }
   } catch (error) {
     await discardUpload(batch).catch(() => {});
     throw error instanceof ActionError ? error : new ActionError('conflict', 'The page didn\'t take the file. Try its button again.');
@@ -1049,7 +1050,7 @@ async function holdDrop(session: BrowserSession, front: Front | null, batch: str
   const cdp = await within(session.agent.context.newCDPSession(front.page), 5_000);
   const element = await find({ cdp }, findUnder(at.x, at.y)).catch(() => null);
   const place = element && await callOn<{ x: number; y: number }>({ cdp }, element, PLACE_IN, at.x, at.y).catch(() => null);
-  if (place) session.drop = { batch, cdp, element, ...place };
+  if (place) session.drop = { batch, page: front.page, cdp, element, ...place };
   else { void cdp.detach().catch(() => {}); throw dropAgain(); }
 }
 
@@ -1067,6 +1068,7 @@ async function dropFiles(session: BrowserSession, batch: string): Promise<void> 
     }
     const data = { items: [], files, dragOperationsMask: 1 };
     for (const type of ['dragEnter', 'dragOver', 'drop'] as const) await within(drop.cdp.send('Input.dispatchDragEvent', { type, ...at, data }), 5_000);
+    filledIn(session, drop.page);
   } finally { void drop?.cdp.detach().catch(() => {}); }
 }
 
@@ -1225,7 +1227,8 @@ export async function chooseBrowserOption(viewerId: string, keyId: string, listI
   const viewer = viewerOf(viewerId, keyId);
   const front = frontOf(viewer);
   if (front?.list?.id !== listId || viewer.room.session.boxes.has(front.page)) return { accepted: true };
-  if (!personInput(front.tab, true)) return { accepted: false };
+  if (!personInput(front.tab)) return { accepted: false };
+  filledIn(viewer.room.session, front.page);
   front.clickedAt = Date.now();
   // Not waited for: the page may answer the change with a box of its own.
   void front.cdp.send('Runtime.callFunctionOn', { objectId: front.list.element, functionDeclaration: CHOOSE_FROM_LIST, arguments: [{ value: index }], userGesture: true }).catch(() => {});

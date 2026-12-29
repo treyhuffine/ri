@@ -14,7 +14,7 @@ import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { performAct } from './act';
 import { takeTab, tabControl, withAgentTurn, type BrowserCaller } from './control';
 import { listBrowserIdentities } from './profiles';
-import { frontPage, getSession, isOpen, leaveOtherBrowser, listTabs, moveTo, newTab, openPages, stopBrowser, tabOf, touchSession, usedByOthers, workFor, type BrowserSession } from './runtime';
+import { filledIn, frontPage, getSession, isOpen, leaveOtherBrowser, listTabs, moveTo, newTab, openPages, stopBrowser, tabOf, touchSession, usedByOthers, workFor, type BrowserSession } from './runtime';
 import { getRunningEndpoint, giveCookies, isBrowserOpen } from './session';
 import { captureSnapshot } from './snapshot';
 import { readTabs } from './tab-owners';
@@ -274,6 +274,23 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect(paths(session)).toContain('/draft');
   }, 60_000);
 
+  it('still leaves what the person filled in alone after Ri starts again, in a tab the chat opened itself', async () => {
+    const planning = makeAgent('Planning');
+    const session = await start(planning);
+    const { page } = await workFor(session, by('chat-1'), 'visit');
+    await page.goto(`${origin}/draft`);
+    filledIn(session, page);
+    await vi.waitFor(() => expect(readTabs('agent').tabs[planning]?.[0]).toMatchObject({ chats: ['chat-1'], filled: true }), { timeout: 5_000 });
+    startOver();
+    const again = await start(planning);
+    expect((await workFor(again, by('chat-1'), 'visit')).page.url()).toBe('about:blank');
+    expect(paths(again)).toContain('/draft');
+    // It isn't there any more once the browser itself started again.
+    await stopBrowser('agent', { whole: true });
+    await start(planning);
+    await vi.waitFor(() => expect(readTabs('agent').tabs[planning]?.map(({ url, filled }) => [url, filled])).toContainEqual([`${origin}/draft`, undefined]), { timeout: 5_000 });
+  }, 60_000);
+
   it('moves an agent to a browser of its own and back, with the account it had there', async () => {
     const [billing, writing] = [makeAgent('Billing', true), makeAgent('Writing')];
     const choose = async (own: boolean) => { updateWorkspace(billing.slice(3), { ownSignIns: own }); await leaveOtherBrowser(billing); };
@@ -495,4 +512,5 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
 function startOver(): void {
   processState('browser.open', () => new Map()).clear();
   processState('browser.sessions', () => new Map()).clear();
+  processState('browser.control', () => new Map()).clear();
 }

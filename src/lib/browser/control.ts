@@ -493,10 +493,12 @@ export function personUsedSince(tab: TabRef, at: number): boolean {
   return !!slot && (!!slot.hold || slot.lastInputAt > at);
 }
 
-/** Whether something they filled in is still there, such as half a form. One they have to themselves isn't an agent's to ask about. */
-export function personFilledIn(tab: TabRef): boolean {
-  const slot = slots.get(keyOf(tab));
-  return !!slot?.filledAt && !slot.hold;
+/** Whether something they filled in is still there, such as half a form. */
+export const personFilledIn = (tab: TabRef): boolean => !!slots.get(keyOf(tab))?.filledAt;
+
+/** They put something in the page. */
+export function personFills(tab: TabRef): void {
+  slotFor(tab).filledAt = Date.now();
 }
 
 /** The tab shows another page, since `at`. What was filled in on the one before went with it. */
@@ -522,8 +524,8 @@ export function endAgentTurns(profile: string): void {
 
 // ── The person ──────────────────────────────────────────────────────────────
 
-/** A click or key from the person. `filled`: it put something in the page. False while an agent is using the tab: they're watching. */
-export function personInput(tab: TabRef, filled = false): boolean {
+/** A click or key from the person. False while an agent is using the tab: they're watching. */
+export function personInput(tab: TabRef): boolean {
   const slot = slotFor(tab);
   if (!isBrowserEnabled() || slot.running) return false;
   const now = Date.now();
@@ -535,7 +537,6 @@ export function personInput(tab: TabRef, filled = false): boolean {
     else if (first && agentActive(slot, now)) return false;
   }
   slot.lastInputAt = now;
-  if (filled) slot.filledAt = now;
   if (slot.hold) slot.hold.lastInputAt = now;
   if (first || took) changed(slot);
   return true;

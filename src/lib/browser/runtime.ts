@@ -26,7 +26,7 @@ import type { SnapshotBaseline } from './snapshot';
 import type { BrowserViewChooser } from './viewer-contract';
 import { processState } from '@/lib/process-state';
 import { assertMayShow } from './confine';
-import { agentRunsIn, assertAgentMayRead, endAgentTurns, forgetTab, pageIsNew, personFilledIn, personHolds, personIsAt, personWasLast, tabControl, tabIsNow, takeAlong, usedByAnotherChat, type AgentTurn, type BrowserCaller, type TabRef } from './control';
+import { agentRunsIn, assertAgentMayRead, endAgentTurns, forgetTab, pageIsNew, personFilledIn, personFills, personHolds, personIsAt, personWasLast, tabControl, tabIsNow, takeAlong, usedByAnotherChat, type AgentTurn, type BrowserCaller, type TabRef } from './control';
 import { ownAddresses } from './own-addresses';
 import { watchDownloads, type BrowserDownloads, type DownloadOwner, type DownloadWatch } from './downloads';
 import { looksOf, putOnLooks, setLooks } from './looks';
@@ -171,7 +171,7 @@ export interface BrowserSession {
   /** Files pages asked the person for. A phone can leave Ri while they're picked, and the page still waits. */
   choosers: Map<Page, { asked: FileChooser; shown: BrowserViewChooser }>;
   /** Where they let go of files that are still on their way, on a connection to that page of its own. */
-  drop?: { batch: string; cdp: CDPSession; element: string; x: number; y: number };
+  drop?: { batch: string; page: Page; cdp: CDPSession; element: string; x: number; y: number };
   /** The live view showing these tabs, if one is open. */
   view?: SessionView;
   /** Runs out when nobody has used it for a while. */
@@ -606,6 +606,8 @@ function own(session: BrowserSession, page: Page, tabId: string | null, was: Par
   const tab = { profile: session.id, id: tabId ?? `unnamed-${randomUUID()}` };
   tabRefs.set(page, tab);
   if (was.id) tabIsNow({ profile: session.id, id: was.id }, tab.id);
+  // Only Ri started again, and the page is as it was.
+  if (was.filled && was.id === tabId) personFills(tab);
   session.browser.owners.set(page, session);
   session.tabs.add(page);
   for (const chat of was.chats ?? []) {
@@ -796,7 +798,7 @@ async function tabsOf(session: BrowserSession): Promise<KeptTab[]> {
   return pages.map((page, index) => {
     const works = [...session.works.values()].filter((work) => work.page === page);
     const chats = works.map(({ chat }) => chat), borrowed = works.filter(isBorrowed).map(({ chat }) => chat);
-    return { id: ids[index], url: addressOf(session, page), ...(page === session.front ? { front: true } : {}), ...(chats.length ? { chats } : {}), ...(borrowed.length ? { borrowed } : {}) };
+    return { id: ids[index], url: addressOf(session, page), ...(page === session.front ? { front: true } : {}), ...(chats.length ? { chats } : {}), ...(borrowed.length ? { borrowed } : {}), ...(ids[index] && personFilledIn(tabOf(page)) ? { filled: true } : {}) };
   });
 }
 
@@ -891,8 +893,15 @@ export async function workFor(session: BrowserSession, caller: BrowserCaller, ca
 /** Whether it only looks at the page it's on. An empty tab is anyone's. */
 const isBorrowed = ({ session, page, own }: ChatWork) => !own.has(page) && !isBlankPage(addressOf(session, page));
 
-/** Whether another page never loads over the one it's on. */
-export const staysUp = (work: ChatWork) => isBorrowed(work) || personFilledIn(tabOf(work.page));
+/** Whether another page never loads over the one it's on. When the person has it, the call waits for them instead. */
+export const staysUp = (work: ChatWork) => isBorrowed(work) || (personFilledIn(tabOf(work.page)) && !personHolds(tabOf(work.page)));
+
+/** The person put something in this page. Kept with the tab, since Ri can start again while the page stays as it is. */
+export function filledIn({ browser }: BrowserSession, page: Page): void {
+  const noted = personFilledIn(tabOf(page));
+  personFills(tabOf(page));
+  if (!noted) keepTabs(browser);
+}
 
 const isSomeones = (session: BrowserSession, page: Page) => [...session.works.values()].some((work) => work.page === page);
 

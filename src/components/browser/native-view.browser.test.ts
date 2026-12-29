@@ -218,8 +218,8 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await expect.poll(async () => (await log(page, 'follow-pointer')).at(-1)).toEqual({ type: 'follow-pointer', on: true });
     await expect.poll(async () => (await log(page, 'picture')).filter(action => 'width' in action).length).toBeGreaterThan(3);
     await page.evaluate(() => window.shell.tell({ type: 'pointer', x: 20, y: 20, click: true }));
-    // The page stays where it is, live.
-    expect((await placed(page)).covered).toBe(false);
+    // The page stays where it is, live, once the menu over it is gone.
+    await expect.poll(async () => (await placed(page)).covered).toBe(false);
     await page.waitForTimeout(700);
     await stop.click();
     await expect.poll(() => view.added(page), { timeout: 10_000 }).toHaveLength(1);

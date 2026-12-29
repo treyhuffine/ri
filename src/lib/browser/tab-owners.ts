@@ -20,6 +20,8 @@ export interface KeptTab {
   chats?: string[];
   /** The ones of them that only look at it, since it's someone else's. */
   borrowed?: string[];
+  /** The person filled something in on the page that's there. */
+  filled?: boolean;
 }
 
 /** By the profile whose tabs they are. */
