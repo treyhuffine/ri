@@ -1,6 +1,6 @@
 import { DOMParser } from 'linkedom';
 import { describe, expect, it } from 'vitest';
-import { artifactSequence, previewCopySource, previewDownload, sameArtifact } from './artifact-previews';
+import { artifactSequence, previewCopySource, previewDownload, previewNote, sameArtifact, type ArtifactPreview } from './artifact-previews';
 
 // Two chats on one page, a slideout, and loose cards: Previous and Next stay
 // in the clicked card's own group, in document order.
@@ -98,4 +98,25 @@ it('copies original local paths and uses file links for uploads and web images',
   expect(previewCopySource({ kind: 'pdf', src: 'https://example.com/a.pdf?path=report', name: 'A.pdf', source: 'A.pdf' })).toEqual({ label: 'Copy link', value: 'https://example.com/a.pdf?path=report' });
   expect(previewCopySource({ kind: 'image', src: 'https://example.com/a.png', name: 'a.png', alt: '' })).toEqual({ label: 'Copy link', value: 'https://example.com/a.png' });
   expect(previewCopySource({ kind: 'image', src: 'data:image/png;base64,AAAA', name: 'a.png', alt: '' })).toBeNull();
+});
+
+describe('what a handoff opens', () => {
+  const saved: ArtifactPreview = { kind: 'saved-html', resultId: 'r', fileName: 'a.html', name: 'Calendar.html' };
+  const app: ArtifactPreview = { kind: 'app', resultId: 'r', targetId: 't', path: '/tasks', name: 'Preview' };
+  it('downloads the saved HTML as written, and has no file for a live app', () => {
+    expect(previewDownload(saved)).toEqual({ href: '/api/attachments/a.html?download=1&name=Calendar.html', name: 'Calendar.html' });
+    expect(previewDownload(app)).toBeNull();
+  });
+  it('says what each is where a file would show its path', () => {
+    expect([saved, app].map(previewCopySource)).toEqual([null, null]);
+    expect(previewNote(saved)).toBe('The copy saved with the handoff');
+    expect(previewNote(app)).toContain('The app as it is now');
+  });
+  it('finds the same file or page again after the chat remounts', () => {
+    expect(sameArtifact(saved, { ...saved })).toBe(true);
+    expect(sameArtifact(saved, { ...saved, resultId: 'other' })).toBe(false);
+    expect(sameArtifact(app, { ...app, name: 'Renamed' })).toBe(true);
+    expect(sameArtifact(app, { ...app, path: '/notes' })).toBe(false);
+    expect(sameArtifact(saved, app)).toBe(false);
+  });
 });

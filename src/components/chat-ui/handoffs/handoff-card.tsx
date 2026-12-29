@@ -1,12 +1,14 @@
 'use client';
 
-import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowRight, Check, ChevronDown, ChevronUp, Download, ExternalLink, GitPullRequest, Globe, HelpCircle, Loader2, Monitor, ScanSearch, Signpost, Square, User } from 'lucide-react';
 import { HomeLink } from '@/components/home/home-link';
 import { Button } from '@/components/system/button';
 import { ChoiceRow } from '@/components/system/choice-row';
 import { StatusBadge } from '@/components/system/status-badge';
 import { Tip } from '@/components/ui/tip';
+import { ArtifactButton } from '@/components/chat-ui/artifacts/artifact-button';
+import type { ArtifactPreview } from '@/components/chat-ui/artifacts/artifact-preview-provider';
 import { MessageFileChip } from '@/components/chat-ui/artifacts/message-file-chip';
 import { MessageFileStrip } from '@/components/chat-ui/artifacts/message-file-strip';
 import { PREVIEW_HOST_ATTRIBUTE } from '@/components/chat-ui/artifacts/artifact-preview-store';
@@ -17,9 +19,6 @@ import { useSessionPr } from '@/hooks/use-execution-actions';
 import { useCancelResultReview, useRequestResultReview } from '@/hooks/use-results';
 import { attachmentUrl } from '@/lib/attachments/view';
 import { currentSpaceId } from '@/lib/spaces/document';
-import { useSessionCookieReady } from '@/hooks/use-session-cookie-ready';
-import { HTML_PREVIEW_SANDBOX } from '@/lib/sessions/html-preview-document';
-import { useDocumentTheme } from '@/lib/client/theme';
 import { clientIsHost } from '@/lib/api/fs';
 import type { AiReviewDetail } from '@/lib/api/results';
 import type { Attachment, WorkResultLink, WorkResultRecord, WorkResultWalkthrough } from '@/db/types';
@@ -117,30 +116,23 @@ function HandoffLink({ resultId, link, open, checks }: { resultId: string; link:
   );
 }
 
+/** The copy of an HTML file saved with the handoff. It opens where the chat's pictures and PDFs do, never inside the card. */
 function SavedHtml({ resultId, file }: { resultId: string; file: Attachment }) {
-  const theme = useDocumentTheme();
-  const ready = useSessionCookieReady();
-  const [open, setOpen] = useState(false);
-  const url = attachmentUrl(file.fileName);
+  const { fileName, originalName: name } = file;
+  const preview = useMemo<ArtifactPreview>(() => ({ kind: 'saved-html', resultId, fileName, name }), [resultId, fileName, name]);
   return (
-    <div className={open ? 'w-full min-w-0' : 'max-w-full'}>
-      <div className="inline-flex max-w-full items-center gap-1">
-        <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Globe /><span className="min-w-0 wrap-anywhere">{open ? 'Close' : 'Open'} {file.originalName}</span>
+    <div className="inline-flex max-w-full items-center gap-1">
+      <ArtifactButton preview={preview} icon={<Globe />} stop>Open {name}</ArtifactButton>
+      <Tip label="Download HTML">
+        <Button asChild variant="ghost" size="xs">
+          <a aria-label={'Download ' + name} href={attachmentUrl(fileName) + '?download=1&name=' + encodeURIComponent(name)} download={name}><Download /></a>
         </Button>
-        <Tip label="Download HTML">
-          <Button asChild variant="ghost" size="xs">
-            <a aria-label={'Download ' + file.originalName} href={url + '?download=1&name=' + encodeURIComponent(file.originalName)} download={file.originalName}><Download /></a>
-          </Button>
-        </Tip>
-      </div>
-      {open && ready && <iframe title={file.originalName} sandbox={HTML_PREVIEW_SANDBOX} referrerPolicy="no-referrer"
-        src={url + '?handoff=' + encodeURIComponent(resultId) + '&theme=' + theme} className="mt-2 h-[65dvh] w-full rounded-lg border" />}
+      </Tip>
     </div>
   );
 }
 
-/** Pictures and PDFs open in the viewer. Standalone HTML opens from the saved copy. */
+/** Everything opens in the shared viewer. Standalone HTML opens from the saved copy. */
 export function HandoffFiles({ result }: { result: WorkResultRecord }) {
   // The team relay intentionally disables scripts in forwarded attachments.
   const localStore = !currentSpaceId();

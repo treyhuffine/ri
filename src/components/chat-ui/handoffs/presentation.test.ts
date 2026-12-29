@@ -59,6 +59,10 @@ describe('handoff card helpers', () => {
     expect(pictures.map((f) => f.fileName)).toEqual(['a.png', 'b.pdf']);
     expect(others.map((f) => f.fileName)).toEqual(['c.txt']);
   });
+  it('names an open app by its button, without the verb', async () => {
+    const { appPreviewName } = await import('./presentation');
+    expect(['Open preview', 'Open the calendar', 'Try the calendar', 'Open', ' '].map(appPreviewName)).toEqual(['Preview', 'Calendar', 'Try the calendar', 'App preview', 'App preview']);
+  });
   it('starts a reply that names the step', async () => {
     const { stepFeedbackText } = await import('./presentation');
     expect(stepFeedbackText(1, 'Mark it done')).toBe('Step 2 didn\'t work ("Mark it done"). What I saw: ');

@@ -6,6 +6,7 @@ import { FileX, RefreshCw, Loader2 } from 'lucide-react';
 import { useSessionCookieReady } from '@/hooks/use-session-cookie-ready';
 import { useFolderFile } from '@/hooks/use-folder';
 import { htmlPreviewUrl, type FolderSource } from '@/lib/folders/source';
+import { savedHtmlPreviewUrl } from '@/lib/attachments/view';
 import { HTML_PREVIEW_SANDBOX, htmlPreviewKey } from '@/lib/sessions/html-preview-document';
 import { FileSkeleton } from '@/components/executions/skeletons';
 import { useQuery } from '@tanstack/react-query';
@@ -27,11 +28,21 @@ export function HtmlView({ source, path, thumbnail = false }: { source: FolderSo
 
 function HtmlPreview({ source, path }: { source: FolderSource; path: string }) {
   const theme = useDocumentTheme();
+  return <HtmlFrame src={htmlPreviewUrl(source, path, theme)} name={path.split('/').at(-1) || path} />;
+}
+
+/** The copy of an HTML file saved with a handoff, in the same renderer. */
+export function SavedHtmlView({ resultId, fileName, name }: { resultId: string; fileName: string; name: string }) {
+  const theme = useDocumentTheme();
+  return <HtmlFrame src={savedHtmlPreviewUrl(resultId, fileName, theme)} name={name} />;
+}
+
+/** The served document at `src`, filling its space, with Reload. */
+function HtmlFrame({ src, name }: { src: string; name: string }) {
   const hydrated = useSyncExternalStore(subscribeToHydration, browserSnapshot, serverSnapshot);
   const cookieReady = useSessionCookieReady();
   const [generation, setGeneration] = useState(0);
   const [loadedFrame, setLoadedFrame] = useState<string | null>(null);
-  const src = htmlPreviewUrl(source, path, theme);
   // Reload mounts a new frame on the same URL, and the browser revalidates
   // it: an unchanged file answers 304, a rewritten one comes in fresh.
   const frame = `${generation}:${src}`;
@@ -68,7 +79,7 @@ function HtmlPreview({ source, path }: { source: FolderSource; path: string }) {
       <iframe
         key={frame}
         ref={frameRef}
-        title={`HTML preview: ${path.split('/').at(-1)}`}
+        title={`HTML preview: ${name}`}
         sandbox={HTML_PREVIEW_SANDBOX}
         referrerPolicy="no-referrer"
         src={src}
