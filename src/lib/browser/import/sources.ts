@@ -30,8 +30,8 @@ interface Known {
   folders: { mac?: string[]; linux?: string[]; windows?: string[] };
   /** What a Mac's keychain has its key under. */
   keychain?: { service: string; account: string };
-  /** What a Linux keyring has its key under. */
-  keyring?: string;
+  /** What a Linux keyring has its key under. Some keep Chromium's name for it. */
+  keyring?: string[];
 }
 
 const support = (...at: string[]) => path.join('Library', 'Application Support', ...at);
@@ -40,7 +40,7 @@ const local = (...at: string[]) => path.join('%LOCALAPPDATA%', ...at);
 const roaming = (...at: string[]) => path.join('%APPDATA%', ...at);
 const flatpak = (app: string, ...at: string[]) => path.join('.var', 'app', app, ...at);
 
-const chromium = (id: SourceKind, name: string, folders: Known['folders'], keyring: string = id, keychain = name): Known => ({
+const chromium = (id: SourceKind, name: string, folders: Known['folders'], keyring: string[] = [id], keychain = name): Known => ({
   id, name, engine: 'chromium', folders, keyring, keychain: { service: `${keychain} Safe Storage`, account: keychain },
 });
 
@@ -63,7 +63,7 @@ const KNOWN: Known[] = [
   chromium('edge', 'Edge', {
     mac: [support('Microsoft Edge')], windows: [local('Microsoft', 'Edge', 'User Data')],
     linux: [config('microsoft-edge'), flatpak('com.microsoft.Edge', 'config', 'microsoft-edge')],
-  }, 'msedge', 'Microsoft Edge'),
+  }, ['msedge', 'chromium'], 'Microsoft Edge'),
   chromium('brave', 'Brave', {
     mac: [support('BraveSoftware', 'Brave-Browser')], windows: [local('BraveSoftware', 'Brave-Browser', 'User Data')],
     linux: [config('BraveSoftware', 'Brave-Browser'), flatpak('com.brave.Browser', 'config', 'BraveSoftware', 'Brave-Browser')],
@@ -74,8 +74,8 @@ const KNOWN: Known[] = [
     folders: { mac: [support('zen')], windows: [roaming('zen')], linux: [config('zen'), '.zen', flatpak('app.zen_browser.zen', '.zen'), flatpak('app.zen_browser.zen', 'zen')] },
   },
   // Vivaldi's key on Linux is kept under Chrome's name.
-  chromium('vivaldi', 'Vivaldi', { mac: [support('Vivaldi')], windows: [local('Vivaldi', 'User Data')], linux: [config('vivaldi')] }, 'chrome'),
-  chromium('opera', 'Opera', { mac: [support('com.operasoftware.Opera')], windows: [roaming('Opera Software', 'Opera Stable')], linux: [config('opera')] }),
+  chromium('vivaldi', 'Vivaldi', { mac: [support('Vivaldi')], windows: [local('Vivaldi', 'User Data')], linux: [config('vivaldi')] }, ['chrome']),
+  chromium('opera', 'Opera', { mac: [support('com.operasoftware.Opera')], windows: [roaming('Opera Software', 'Opera Stable')], linux: [config('opera')] }, ['opera', 'chromium']),
   chromium('chromium', 'Chromium', { mac: [support('Chromium')], windows: [local('Chromium', 'User Data')], linux: [config('chromium'), path.join('snap', 'chromium', 'common', 'chromium')] }),
 ];
 
@@ -105,7 +105,7 @@ export interface FoundSource extends ImportSource {
   /** What the profile's folder is called, such as `Profile 1`. */
   folder: string;
   keychain?: Known['keychain'];
-  keyring?: string;
+  keyring?: Known['keyring'];
 }
 
 const isFile = (file: string) => { try { return fs.statSync(/* turbopackIgnore: true */ file).isFile(); } catch { return false; } };
@@ -127,14 +127,21 @@ function placesOf(known: Known, { platform, home, env }: Computer): string[] {
 interface FoundProfile { file: string; folder: string; name: string }
 
 function chromiumProfiles(root: string): FoundProfile[] {
-  let names: Record<string, { name?: string; user_name?: string }> = {};
-  try { names = (JSON.parse(read(path.join(/* turbopackIgnore: true */ root, 'Local State'))) as { profile?: { info_cache?: typeof names } }).profile?.info_cache ?? {}; } catch { /* it's never been opened */ }
+  let known: Record<string, { name?: string; user_name?: string }> = {};
+  try { known = (JSON.parse(read(path.join(/* turbopackIgnore: true */ root, 'Local State'))) as { profile?: { info_cache?: typeof known } }).profile?.info_cache ?? {}; } catch { /* it's never been opened */ }
+  const called = Object.values(known).map(({ name }) => name?.trim());
+  const nameOf = (folder: string) => {
+    const name = known[folder]?.name?.trim();
+    // Chrome suggests the person's own name for every profile, so two can be called the same.
+    const account = known[folder]?.user_name?.trim();
+    return name && account && called.filter(each => each === name).length > 1 ? `${name} (${account})` : name || folder || 'Default';
+  };
   // Opera keeps its only profile at the top.
   return ['', ...folders(root)].flatMap(folder => {
     // Chrome moved it into Network, and leaves the old one behind.
     const file = [path.join(/* turbopackIgnore: true */ root, folder, 'Network', 'Cookies'), path.join(/* turbopackIgnore: true */ root, folder, 'Cookies')].find(isFile);
     if (!file || folder === 'System Profile' || folder === 'Guest Profile') return [];
-    return [{ file, folder: folder || 'Default', name: names[folder]?.name?.trim() || folder || 'Default' }];
+    return [{ file, folder: folder || 'Default', name: nameOf(folder) }];
   });
 }
 

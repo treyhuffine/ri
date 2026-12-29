@@ -26,21 +26,21 @@ export function ImportDialog({ browser, open, onOpenChange, site = null, onDone 
   onOpenChange: (open: boolean) => void;
   /** The site they're on, which may be all they want it for. */
   site?: string | null;
-  /** `site`: the only one that was brought in. */
-  onDone?: (site: string | null) => void;
+  onDone?: () => void;
 }) {
   const bringIn = useImportSignIns(browser);
   const start = (source: ImportSource, only: string | null) => bringIn.mutate({ source, site: only ?? undefined }, {
     onSuccess: () => {
       toast.success(only ? `You're signed in to ${only} the way you are in ${source.browser}.` : `Your sign-ins from ${source.browser} are here.`);
       onOpenChange(false);
-      onDone?.(only);
+      onDone?.();
     },
   });
+  const close = () => { bringIn.reset(); onOpenChange(false); };
   return (
-    <Dialog open={open} onOpenChange={next => { if (!next) bringIn.reset(); onOpenChange(next); }}>
+    <Dialog open={open} onOpenChange={next => (next ? onOpenChange(true) : close())}>
       <DialogContent size="sm">
-        {open && browser && <Choices browser={browser} site={site} busy={bringIn.isPending} error={bringIn.error ? apiErrorText(bringIn.error) : null} onStart={start} onCancel={() => onOpenChange(false)} />}
+        {open && browser && <Choices browser={browser} site={site} busy={bringIn.isPending} error={bringIn.error ? apiErrorText(bringIn.error) : null} onStart={start} onCancel={close} />}
       </DialogContent>
     </Dialog>
   );
@@ -79,7 +79,7 @@ function Choices({ browser, site, busy, error, onStart, onCancel }: { browser: s
                 </ChoiceGroup>
               )}
               {needsAccess
-                ? <p className="text-sm text-pretty text-muted-foreground">macOS only lets an app read Safari&apos;s sign-ins if you give it Full Disk Access. {isHere ? 'In System Settings' : 'On that Mac, in System Settings'}, choose Privacy &amp; Security, then Full Disk Access, and turn on Ri. Then open Ri again and come back here.</p>
+                ? <p className="text-sm text-pretty text-muted-foreground">macOS only lets an app read Safari&apos;s sign-ins if you give it Full Disk Access. {isHere ? 'In System Settings' : 'On that Mac, in System Settings'}, choose Privacy &amp; Security, then Full Disk Access, and turn on Ri. Then {profileHere(browser) !== undefined ? 'open Ri again' : 'restart Ri'} and come back here.</p>
                 : readable && <p className="text-xs text-pretty text-muted-foreground">
                   {source?.asks && <>{isHere ? 'macOS' : 'That Mac'} will say that &ldquo;security&rdquo; wants to use {source.browser} Safe Storage. That&apos;s Ri. Enter {isHere ? 'your Mac\'s' : 'its'} password{isHere ? '' : ' there'} and choose Allow. </>}
                   Sites you&apos;re already signed in to here change to that account. A few may still ask you to sign in.

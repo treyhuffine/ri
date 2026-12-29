@@ -7,10 +7,9 @@ import type { DispatchEnvelope } from '@/lib/actions/dispatch';
 
 /** The running Home owns the active tab as well as the control lease. A local
  * browser action must join that authority rather than attach a second client
- * whose default tab selection differs. Trusted cookie import remains local
- * and uses the same cross-process control guard. */
+ * whose default tab selection differs. */
 export async function dispatchBrowserAtHome(name: string, input: unknown, sessionCredential?: string): Promise<DispatchEnvelope | null> {
-  if (!name.startsWith('browser_') || name === 'browser_import_cookies') return null;
+  if (!name.startsWith('browser_')) return null;
   const token = readAuthConfig()?.localToken;
   if (!token) return null;
   const base = getLoopbackBaseUrl();

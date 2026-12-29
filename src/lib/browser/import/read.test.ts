@@ -25,7 +25,7 @@ describe('finding the other browsers', () => {
     const [work, own] = ['Profile 1', 'Default'].map(folder => support('Google', 'Chrome', folder, 'Network', 'Cookies'));
     for (const file of [work, own]) makeChromium(file, []).close();
     makeFirefox(support('Firefox', 'Profiles', 'abcd1234.default-release', 'cookies.sqlite'), []);
-    fs.writeFileSync(support('Google', 'Chrome', 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Robin' }, 'Profile 1': { name: 'Client work' } } } }));
+    fs.writeFileSync(support('Google', 'Chrome', 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Robin', user_name: 'robin@home.example' }, 'Profile 1': { name: 'Client work' } } } }));
     const at = (file: string, minutes: number) => fs.utimesSync(file, new Date(), new Date(Date.now() - minutes * 60_000));
     at(work, 3); at(own, 9); at(support('Firefox', 'Profiles', 'abcd1234.default-release', 'cookies.sqlite'), 5);
     expect(listImportSources(computer).map(({ browser, profile, blocked, asks }) => [browser, profile, blocked, asks])).toEqual([
@@ -33,6 +33,12 @@ describe('finding the other browsers', () => {
     ]);
     // What's only used to read them stays here.
     expect(Object.keys(listImportSources(computer)[0]).sort()).toEqual(['asks', 'blocked', 'browser', 'id', 'profile']);
+  });
+
+  it('tells two profiles of one name apart by their accounts', () => {
+    for (const folder of ['Default', 'Profile 1', 'Profile 2']) makeChromium(support('Google', 'Chrome', folder, 'Cookies'), []).close();
+    fs.writeFileSync(support('Google', 'Chrome', 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Robin', user_name: 'robin@home.example' }, 'Profile 1': { name: 'Robin', user_name: 'robin@work.example' }, 'Profile 2': { name: 'Robin' } } } }));
+    expect(findSources(computer).map(({ profile }) => profile).sort()).toEqual(['Robin', 'Robin (robin@home.example)', 'Robin (robin@work.example)']);
   });
 
   it('knows Firefox\'s profiles by their names, wherever they are', () => {
@@ -111,7 +117,9 @@ describe('Chrome and the browsers made from it', () => {
     makeChromium(at, [made('.a.example', 'open', 'peanuts', 'v10'), made('.b.example', 'empty', '', 'v10'), made('.c.example', 'ring', secret, 'v11')]).close();
     const ask = vi.fn<Ask>(async command => { if (command === 'secret-tool') return secret; throw new Error('not installed'); });
     expect(await values(read(0, { ask }))).toEqual(['.a.example sid=open', '.b.example sid=empty', '.c.example sid=ring']);
-    expect(ask).toHaveBeenCalledExactlyOnceWith('secret-tool', ['lookup', 'application', 'msedge']);
+    // Whichever name this one's keyring has it under.
+    const underChromium: Ask = async (_command, args) => (args.at(-1) === 'chromium' ? secret : '');
+    expect(await values(read(0, { ask: underChromium, site: 'c.example' }))).toEqual(['.c.example sid=ring']);
     // Without a keyring, what it doesn't need one for still comes along.
     expect(await values(read(0))).toEqual(['.a.example sid=open', '.b.example sid=empty']);
     await expect(read(0, { site: 'c.example' })).rejects.toThrow('Unlock the keyring');

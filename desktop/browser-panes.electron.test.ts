@@ -14,12 +14,18 @@ import { promisify } from 'node:util';
 import { build } from 'esbuild';
 import { expect, it } from 'vitest';
 import { lock, makeChromium } from '@/lib/browser/import/fixtures';
+import { cookieKey, cookieValue, type JarCookie } from '@/lib/browser/sign-ins/model';
+import type { SignInRequest } from '@/lib/browser/sign-ins/replica';
 
 const enabled = process.env.RI_BROWSER_ELECTRON === '1';
+/** One whose Home knows an older sign-in, and takes its time to say so. */
+const KNOWN = 'p-01a2f000-0000-7000-8000-000000000003';
 
 it.skipIf(!enabled)('keeps each profile to itself, forgets Incognito, and clears one that was deleted', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-browser-panes-'));
   const deleted = new Set<string>();
+  const sid: JarCookie = { name: 'sid', value: 'Robin', domain: '.northwind.example', path: '/', expires: Math.floor(Date.now() / 1000) + 86_400, httpOnly: true, secure: true, sameSite: null, partition: null };
+  const told: SignInRequest['changes'] = [];
   const following = new Map<string, http.ServerResponse>();
   const site = http.createServer((request, response) => {
     const url = new URL(request.url!, 'http://site.test');
@@ -34,6 +40,15 @@ it.skipIf(!enabled)('keeps each profile to itself, forgets Incognito, and clears
     if (url.pathname === '/delete') { deleted.add(profile); following.get(profile)?.end(); return void response.end(); }
     if (url.pathname === '/again') { deleted.delete(profile); return void response.end(); }
     if (deleted.has(profile)) return void response.writeHead(410).end('{}');
+    if (url.pathname === '/told') return void response.end(JSON.stringify(told));
+    if (request.method === 'POST' && profile === KNOWN) {
+      let body = '';
+      return void request.on('data', chunk => { body += chunk; }).on('end', () => {
+        const { from, changes } = JSON.parse(body) as SignInRequest;
+        told.push(...changes);
+        setTimeout(() => response.setHeader('content-type', 'application/json').end(JSON.stringify({ store: 'known', rev: 1, more: false, changes: from === 0 ? [{ key: cookieKey(sid), value: cookieValue(sid) }] : [] })), from === 0 ? 800 : 0);
+      });
+    }
     if (request.method === 'POST') return void response.setHeader('content-type', 'application/json').end(JSON.stringify({ store: 'store', rev: 0, from: 0, changes: [] }));
     following.set(profile, response);
     response.writeHead(200, { 'content-type': 'text/event-stream' }).write('data: {"store":"store","rev":0}\n\n');
@@ -73,6 +88,7 @@ it.skipIf(!enabled)('keeps each profile to itself, forgets Incognito, and clears
         "CHECK brings in what it has, each for its own site",
         "CHECK and is signed in",
         "CHECK says why when it can't",
+        "CHECK waits to be in step with Ri first, so the older one doesn't win",
         "CHECK still has their own",
         "CHECK starts over with another Home",
       ]
@@ -93,7 +109,7 @@ process.on('uncaughtException', error => { console.error('Uncaught', error); app
 process.on('unhandledRejection', error => { console.error('Unhandled', error); app.exit(1); });
 const { createBrowserPanes } = require('./panes.cjs');
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
-const WORK = 'p-01a2f000-0000-7000-8000-000000000001', CLIENT = 'p-01a2f000-0000-7000-8000-000000000002';
+const KNOWN = '${KNOWN}', WORK = 'p-01a2f000-0000-7000-8000-000000000001', CLIENT = 'p-01a2f000-0000-7000-8000-000000000002';
 const states = new Map(), directory = path.join(ROOT, 'browser');
 async function until(what, test, ms = 10_000) {
   for (const end = Date.now() + ms; Date.now() < end;) { if (await test()) return console.log('CHECK ' + what); await pause(25); }
@@ -174,6 +190,12 @@ app.whenReady().then(async () => {
   await until('brings in what it has, each for its own site', async () => (await bringIn({}, CLIENT)).imported === 3);
   await until('and is signed in', async () => await visit('', CLIENT) === 'Pat');
   await until('says why when it can\\'t', async () => (await bringIn({ site: 'elsewhere.example' }, CLIENT)).error === 'You aren\\'t signed in to elsewhere.example in Chrome.' && (await bringIn({}, 'incognito')).error.startsWith('Incognito starts signed out'));
+
+  await bringIn({ site: 'northwind.example' }, KNOWN);
+  await until('waits to be in step with Ri first, so the older one doesn\\'t win', async () => {
+    const said = await (await fetch(HOME_ORIGIN + '/told')).json();
+    return said.length === 1 && JSON.parse(said[0].value)[0] === 'Pat' && said[0].age !== null && !said[0].fresh;
+  });
 
   await look();
   await until('still has their own', async () => await visit('') === 'Robin');

@@ -100,11 +100,13 @@ The first thing a new browser asks of someone is to sign in to everything again,
 | Firefox, Zen | Nothing. |
 | Safari | Full Disk Access for Ri, given in System Settings. |
 
-**The other browser wins.** For each address something is brought in for, the sign-in that was there goes first, or the site would be told about two people at once. Other sites stay as they were. The window says so. It takes cookies only. What a site keeps in `localStorage` is in a format browsers don't document and change, and nearly every site can sign someone in again from its cookies. Left behind are cookies tied to one browser (a bot check, analytics), ones from a Firefox container or that a site holds inside another site, ones that have ended, and Ri's own.
+**The other browser wins, where it's signed in.** A site that's brought in replaces what was here for the whole of it, subdomains included, or it would be told about two people at once. The window says so. Everyone has been to sites in their old browser without signing in, though, and those would sign them out here. A site gives everyone part of what it gives someone who signs in, so when the other browser only has part of the likely sign-ins that are here (`isLess` in `give.ts`), the site stays as it is. Asked for just that one site, it says so instead. When both have the same names nobody can tell from outside, and the browser they've used for years is the better guess. It takes cookies only. What a site keeps in `localStorage` is in a format browsers don't document and change, and nearly every site can sign someone in again from its cookies. Left behind are cookies tied to one browser (a bot check, analytics), ones from a Firefox container or that a site holds inside another site, ones that have ended, and Ri's own.
 
 **Everything or one site.** Every site is the default, since signing in once for all is the point. "Only this site" is there when they're on a page, for someone who wants their agents on one site and no more. Incognito has no import.
 
-The command (`ri agent browser_import_cookies`) does one site at a time and only for a caller on this computer (`ctx.remote`), never over the network.
+**In step first.** Until a browser has caught up with the shared record, a cookie in it counts as one from before, and the record's older one would win. So the desktop app waits for its first look, and the Home joins the browser even when it's open already.
+
+The command (`ri agent browser_import_cookies`) does one site at a time. Like every browser command it goes through the running Home, which refuses it from another device (`ctx.caller.location`), since the sign-ins would come from the Home's computer.
 
 ## Who has the page
 

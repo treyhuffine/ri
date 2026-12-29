@@ -223,9 +223,9 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
   // Incognito starts signed out, and that's what it's for.
   const importInto = !incognito && state && canImportInto(state.profile) ? () => setImporting(true) : null;
   const site = tab && !blank && /^https?:/.test(tab.url) ? new URL(tab.url).hostname.replace(/^www\./, '') : null;
-  const imported = (only: string | null) => {
+  const imported = () => {
     // Going there again is what signs them in, and an agent on the page would lose its place.
-    if (only && state?.control.state !== 'agent' && state?.control.state !== 'taking') run({ kind: 'reload' });
+    if (site && state?.control.state !== 'agent' && state?.control.state !== 'taking') run({ kind: 'reload' });
   };
   const startRecording = () => { setPickingOn(null); record.start(); if (!touch) focusPage(); };
   const browser: BrowserControls = { picking: canPick && !record.recording ? isPicking : null, setPicking, record: canPick && !record.recording && !record.saving ? startRecording : null, stopRecording: <StopRecording {...record} touch={phone} onStop={record.stop} />, view, name, run, go, newTab, target, switcher, incognito, marked: incognito || (showing?.kind === 'own' && browsers[0] !== showing), zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing, importInto, find: tab && !blank ? find : null };

@@ -140,9 +140,10 @@ async function chromiumKeys({ browser, keychain, keyring }: FoundSource, { compu
   const open = keyFrom('', 1);
   const keys: Keys = { v10: [keyFrom('peanuts', 1), open], v11: [open] };
   if (kinds.has('v11') && keyring && keychain) {
-    const secret = await run('secret-tool', ['lookup', 'application', keyring]).catch(() => '')
-      || await run('kwallet-query', ['-r', keychain.service, '-f', `${keychain.account} Keys`, 'kdewallet']).catch(() => '');
-    if (secret) keys.v11!.unshift(keyFrom(secret, 1));
+    const secrets = await Promise.all(keyring.map(name => run('secret-tool', ['lookup', 'application', name]).catch(() => '')));
+    if (!secrets.some(Boolean)) secrets.push(await run('kwallet-query', ['-r', keychain.service, '-f', `${keychain.account} Keys`, 'kdewallet']).catch(() => ''));
+    const known = secrets.filter(Boolean);
+    if (known.length) keys.v11!.unshift(...known.map(secret => keyFrom(secret, 1)));
     else if (!kinds.has('v10')) throw new ImportProblem(`Ri couldn't get the key ${browser} keeps in this computer's keyring. Unlock the keyring, or install secret-tool (libsecret-tools), then try again.`);
   }
   return keys;

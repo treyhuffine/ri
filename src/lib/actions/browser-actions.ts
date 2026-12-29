@@ -510,7 +510,7 @@ export const browser_profiles_action = defineAction({
 export const browser_import_cookies_action = defineAction({
   name: 'browser_import_cookies',
   description:
-    'Trusted local callers only. Copy one site\'s sign-in from another browser on this computer into a profile\'s browser, so everyone who uses that browser is signed in without a manual login. What was there for the site is replaced. domain is any address of the site, such as github.com. source defaults to chrome. On a Mac, browsers made from Chromium make macOS ask the user for permission first, and Safari needs Full Disk Access. On Windows only Firefox and Zen can be read. chrome_profile is which profile of that browser, by its folder or its name (its default one if left out). profile (the browser to copy into) defaults to this chat\'s own, or "agent" from a terminal. The user can do the same for every site at once with Import sign-ins in the Browser.',
+    'Only when the user asks for it, and only from the computer Ri runs on. Copy one site\'s sign-in from another browser on this computer into a profile\'s browser, so everyone who uses that browser is signed in without a manual login. What was there for the site is replaced, unless the other browser isn\'t signed in to it. domain is any address of the site, such as github.com. source defaults to chrome. On a Mac, browsers made from Chromium make macOS ask the user for permission first, and Safari needs Full Disk Access. On Windows only Firefox and Zen can be read. chrome_profile is which profile of that browser, by its folder or its name (its default one if left out). profile (the browser to copy into) defaults to this chat\'s own, or "agent" from a terminal. The user can do the same for every site at once with Import sign-ins in the Browser.',
   mutating: true,
   params: {
     domain: z.string().min(1),
@@ -520,8 +520,9 @@ export const browser_import_cookies_action = defineAction({
   },
   handler: async (ctx, input) => {
     requireBrowser();
-    if (ctx.remote ?? true) {
-      throw new ActionError('unsupported', 'Cookie import is restricted to trusted local callers.');
+    // A command here goes through the running Home, which has the browser. A key of this computer can read these files without Ri.
+    if (ctx.remote !== false && ctx.caller?.location !== 'home') {
+      throw new ActionError('unsupported', 'Sign-ins can only be copied by a command on the computer Ri runs on.');
     }
     const profile = profileFor(ctx, input.profile);
     const result = await importCookies({

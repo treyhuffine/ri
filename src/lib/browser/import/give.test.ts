@@ -1,0 +1,54 @@
+/** What importing does to the sign-ins that are here already. */
+import { expect, it } from 'vitest';
+import { cookieKey, type JarCookie } from '../sign-ins/model';
+import { fromRaw } from '../sign-ins/jar';
+import { giveSignIns } from './give';
+
+/** `domain name=value`, one a site's scripts can read with a `~` in front. */
+function made(text: string): JarCookie {
+  const [, open, domain, name, value] = /^(~?)(\S+) ([^=]+)=(.*)$/.exec(text)!;
+  return { name, value, domain, path: '/', expires: null, httpOnly: !open, secure: true, sameSite: null, partition: null };
+}
+
+/** A browser that has these, and what it has once the other one's are in. */
+async function after(here: string[], theirs: string[], site?: string): Promise<{ given: number; now: string[] }> {
+  const jar = new Map(here.map(made).map(cookie => [cookieKey(cookie), cookie]));
+  const given = await giveSignIns({
+    read: async () => [...jar.values()].map(cookie => ({ ...cookie, expires: cookie.expires ?? -1, session: cookie.expires === null, sameSite: undefined, partitionKey: undefined })),
+    write: async cookies => {
+      if (cookies.length > 1 && cookies.some(cookie => (cookie as { value: string }).value === 'refused')) throw new Error('Invalid cookie fields');
+      for (const cookie of cookies.map(raw => fromRaw({ expires: -1, session: false, ...raw } as never))) {
+        if (cookie.value === 'refused') throw new Error('Invalid cookie fields');
+        if (cookie.expires === 1) jar.delete(cookieKey(cookie)); else jar.set(cookieKey(cookie), cookie);
+      }
+    },
+  }, theirs.map(made), { browser: 'Chrome', site });
+  return { given, now: [...jar.values()].map(({ domain, name, value }) => `${domain} ${name}=${value}`).sort() };
+}
+
+it('replaces who was signed in, all over the site and nowhere else', async () => {
+  expect(await after(
+    ['.northwind.example sid=Robin', 'app.northwind.example seat=4', '.other.example sid=Robin'],
+    ['.northwind.example sid=Sam', 'mail.northwind.example box=1'],
+  )).toEqual({ given: 2, now: ['.northwind.example sid=Sam', '.other.example sid=Robin', 'mail.northwind.example box=1'] });
+});
+
+it('signs in where they had only looked around here', async () => {
+  expect((await after(['.northwind.example visit=a'], ['.northwind.example visit=b', '.northwind.example sid=Robin'])).now).toEqual(['.northwind.example sid=Robin', '.northwind.example visit=b']);
+});
+
+it('never signs them out where the other browser only looked around', async () => {
+  const here = ['.northwind.example sid=Robin', '.northwind.example visit=a', '~.pages.example sb-x-auth-token=Robin', '~.pages.example theme=dark'];
+  const { given, now } = await after(here, ['.northwind.example visit=b', '~.pages.example theme=light', '.new.example sid=Robin']);
+  expect(given).toBe(1);
+  expect(now).toEqual(['.new.example sid=Robin', ...here.map(text => text.replace('~', ''))].sort());
+});
+
+it('says so when that\'s the one site they asked for', async () => {
+  await expect(after(['.northwind.example sid=Robin', '.northwind.example visit=a'], ['.northwind.example visit=b'], 'northwind.example'))
+    .rejects.toThrow('You aren\'t signed in to northwind.example in Chrome, or only until you close it. Your sign-in here stays as it is.');
+});
+
+it('counts what the browser took, when it refuses one of many', async () => {
+  expect(await after([], ['.a.example sid=1', '.a.example odd=refused', '.b.example sid=2'])).toEqual({ given: 2, now: ['.a.example sid=1', '.b.example sid=2'] });
+});

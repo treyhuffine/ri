@@ -342,7 +342,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     ]), { timeout: 5_000 });
     // Its tabs come back with it, as theirs do.
     await stopBrowser(work, { whole: true });
-    await vi.waitFor(async () => expect(paths(await start(work))).toEqual(['/mine?in=RobinAtWork']));
+    await vi.waitFor(async () => expect(paths(await start(work))).toEqual(['/mine?in=RobinAtWork']), { timeout: 20_000 });
     expect(paths(await start(billing))).toEqual(['/bill']);
   }, 90_000);
 

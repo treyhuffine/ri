@@ -169,8 +169,12 @@ export async function shareSignIns(open: OpenBrowser, started = false): Promise<
   after(SHARED_MS);
 }
 
-/** Something was put in this browser from outside it, which the desktop app should have too. */
-export const signInsChanged = (profile: string): void => { sharing.get(profile)?.soon(); };
+/** Something was put in this browser from outside it. It's kept before anyone is told, since a command that asked ends right after. */
+export async function signInsChanged(profile: string): Promise<void> {
+  const now = sharing.get(profile);
+  if (!now) return;
+  await within(now.replica.sync().then(() => signInStore(profile).flush()).catch(() => {}), CLOSING_MS);
+}
 
 const lastUrl = processState('browser.sign-in-pages', () => new WeakMap<Page, string>());
 

@@ -410,6 +410,15 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
       await again;
       expect(await cookies()).toEqual(['.northwind.example Robin', '127.0.0.1 Sam']);
 
+      // Every site, from a page of one of them. It's asked for again too.
+      has('Pat');
+      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByRole('menuitem', { name: 'Import sign-ins…' }).click();
+      const oncemore = (await remote(profile)).waitForEvent('load');
+      await dialog.getByRole('button', { name: 'Import' }).click();
+      await oncemore;
+      expect(await cookies()).toEqual(['.northwind.example Pat', '127.0.0.1 Pat']);
+
       // Said where they can try again.
       fs.writeFileSync(chrome, 'broken '.repeat(400));
       await page.getByRole('button', { name: 'More' }).click();
@@ -419,6 +428,12 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
       view.complaints.splice(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await dialog.waitFor({ state: 'detached' });
+      // And not the next time they look.
+      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByRole('menuitem', { name: 'Import sign-ins…' }).click();
+      await dialog.getByRole('button', { name: 'Import' }).waitFor();
+      expect(await dialog.getByText('Ri couldn\'t read what Chrome has.').count()).toBe(0);
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
     } finally {
       await deleteProfile(profile);
       fs.rmSync(computer.home, { recursive: true, force: true });

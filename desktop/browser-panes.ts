@@ -100,7 +100,7 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
     if (!signIns) return { error: 'Incognito starts signed out, so there\'s nothing to import into.' };
     const found = findSources(options.importing?.computer).find(({ id }) => id === source);
     if (!found) return { error: 'That browser isn\'t on this computer any more.' };
-    try { return { imported: await signIns.give(await readSignIns(found, { ...options.importing, site })) }; }
+    try { return { imported: await signIns.give(await readSignIns(found, { ...options.importing, site }), { browser: found.browser, site }) }; }
     catch (error) {
       if (error instanceof ImportProblem) return { error: error.message };
       throw error;
