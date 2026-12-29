@@ -11,7 +11,9 @@
 import { WebContentsView, type Session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createSignInJar, HIDDEN_PAGE, type HiddenPage, type Send, type SignInJar } from '../src/lib/browser/sign-ins/jar';
+import { giveSignIns } from '../src/lib/browser/import/give';
+import { createSignInJar, HIDDEN_PAGE, type CookieAccess, type HiddenPage, type Send, type SignInJar } from '../src/lib/browser/sign-ins/jar';
+import type { JarCookie } from '../src/lib/browser/sign-ins/model';
 import { createReplica, newReplica, type Replica, type ReplicaState, type SignInAnswer, type SignInRequest } from '../src/lib/browser/sign-ins/replica';
 
 export const signInsEndpoint = (profile: string | null) => `/api/browser/sign-ins${profile ? `?profile=${profile}` : ''}`;
@@ -119,12 +121,12 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
     }
 
     const homeHost = new URL(home.origin).hostname;
+    const cookies: CookieAccess = {
+      read: async () => (await (await page()).send('Network.getAllCookies')).cookies,
+      write: async some => (await page()).send('Network.setCookies', { cookies: some }),
+    };
     const jar: SignInJar = createSignInJar({
-      page,
-      cookies: {
-        read: async () => (await (await page()).send('Network.getAllCookies')).cookies,
-        write: async cookies => (await page()).send('Network.setCookies', { cookies }),
-      },
+      page, cookies,
       skip: host => !home.here || host === homeHost,
     });
     const exchange = async (request: SignInRequest): Promise<SignInAnswer> => {
@@ -227,6 +229,13 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
         jar.touch(url);
         changed();
       },
+      /** From another browser on this computer. A Home here has them too by the time they look. */
+      async give(some: JarCookie[]): Promise<number> {
+        const given = await giveSignIns(cookies, some);
+        await home.session.cookies.flushStore();
+        changed();
+        return given;
+      },
       /** The Home is about to clear them, and one that got there after would come back. */
       async forgetVisits(): Promise<void> { visits.clear(); await Promise.race([telling, new Promise(resolve => setTimeout(resolve, LEAVING_MS))]); },
       /**
@@ -263,6 +272,10 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
     },
     visited(url: string, title: string, from: string | null): void { current?.visited(url, title, from); },
     async forgetVisits(): Promise<void> { await current?.forgetVisits(); },
+    async give(cookies: JarCookie[]): Promise<number> {
+      if (!current) throw new Error('The browser opens once Ri is connected.');
+      return current.give(cookies);
+    },
     /** Tell the Home what happened just now, while the pages are still there. A Home that can't be reached hears it next time. */
     async settle(): Promise<void> {
       if (current) await Promise.race([current.settle(), new Promise(resolve => setTimeout(resolve, LEAVING_MS))]);

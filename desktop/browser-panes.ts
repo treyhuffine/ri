@@ -3,11 +3,13 @@
  * "Profiles"). Each has its own pages, tabs and sign-ins, and is only made
  * once it's looked at. Their own is always there, since links open in it.
  */
-import { session, type BrowserWindow } from 'electron';
+import { session, shell, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { INCOGNITO, isNamedProfile } from '../src/lib/browser/agent-profile';
-import type { DesktopBrowserEvent } from '../src/lib/client/desktop-browser';
+import { ImportProblem, readSignIns, type ReadOptions } from '../src/lib/browser/import/read';
+import { findSources, listImportSources } from '../src/lib/browser/import/sources';
+import { desktopBrowserActionSchema, type DesktopBrowserEvent } from '../src/lib/client/desktop-browser';
 import type { BrowserKey } from './browser-keys';
 import { createBrowserPane, folderOf, partitionOf, type BrowserPane } from './browser-pane';
 import { createBrowserSignIns, GONE, signInsEndpoint, type BrowserSignIns } from './browser-sign-ins';
@@ -31,6 +33,8 @@ export interface BrowserPanesOptions {
   find: () => void;
   moved: () => void;
   returned: (url: string) => void;
+  /** The computer whose browsers can be brought in from. This one, except in a test. */
+  importing?: Pick<ReadOptions, 'computer' | 'ask'>;
 }
 
 interface Own { pane: BrowserPane; signIns: BrowserSignIns | null }
@@ -91,6 +95,18 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
     if (own) options.tell({ type: 'deleted' }, profile);
   }
 
+  async function bringIn(profile: string | null, source: string, site?: string): Promise<unknown> {
+    const { signIns } = of(profile);
+    if (!signIns) return { error: 'Incognito starts signed out, so there\'s nothing to import into.' };
+    const found = findSources(options.importing?.computer).find(({ id }) => id === source);
+    if (!found) return { error: 'That browser isn\'t on this computer any more.' };
+    try { return { imported: await signIns.give(await readSignIns(found, { ...options.importing, site })) }; }
+    catch (error) {
+      if (error instanceof ImportProblem) return { error: error.message };
+      throw error;
+    }
+  }
+
   /** Any that was deleted while this app wasn't there to hear. */
   async function forgetDeleted(on: BrowserHome): Promise<void> {
     const prefix = `${folderOf(on.id)}-`;
@@ -119,7 +135,11 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
     /** What Ri's page asked for, already known to come from Ri's page. */
     async handle(raw: unknown, profile: unknown = null): Promise<unknown> {
       if (profile !== null && profile !== INCOGNITO && !(typeof profile === 'string' && isNamedProfile(profile))) throw new Error('There is no such profile.');
-      return of(profile).pane.handle(raw);
+      const action = desktopBrowserActionSchema.parse(raw);
+      if (action.type === 'import-sources') return listImportSources(options.importing?.computer);
+      if (action.type === 'import') return bringIn(profile, action.source, action.site);
+      if (action.type === 'disk-access') { await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'); return true; }
+      return of(profile).pane.handle(action);
     },
     openLink: (url: string) => theirs.pane.openLink(url),
     linkWaits: () => all().some(({ pane }) => pane.linkWaits()),

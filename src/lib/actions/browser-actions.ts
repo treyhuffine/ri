@@ -72,7 +72,8 @@ import { performAct, performBatch, type ActInput, type ActOptions } from '@/lib/
 import { assertNavigable } from '@/lib/browser/confine';
 import { ownAddresses } from '@/lib/browser/own-addresses';
 import { PAGE_APPEARANCES, PAGE_DEVICES, looksOf } from '@/lib/browser/looks';
-import { importCookies } from '@/lib/browser/cookie-import';
+import { importCookies } from '@/lib/browser/import/home';
+import { SOURCE_KINDS } from '@/lib/browser/import/sources';
 import { appendAudit, readAuditTail, storeScript } from '@/lib/browser/audit';
 
 const readMode = z.enum(['snapshot', 'text', 'screenshot', 'pdf']);
@@ -509,11 +510,11 @@ export const browser_profiles_action = defineAction({
 export const browser_import_cookies_action = defineAction({
   name: 'browser_import_cookies',
   description:
-    'macOS only, trusted local callers only. Copy a domain\'s cookies from your everyday Chrome or Brave into a profile\'s browser, so everyone who uses that browser is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the browser to copy into) to this chat\'s own, or "agent" from a terminal.',
+    'Trusted local callers only. Copy one site\'s sign-in from another browser on this computer into a profile\'s browser, so everyone who uses that browser is signed in without a manual login. What was there for the site is replaced. domain is any address of the site, such as github.com. source defaults to chrome. On a Mac, browsers made from Chromium make macOS ask the user for permission first, and Safari needs Full Disk Access. On Windows only Firefox and Zen can be read. chrome_profile is which profile of that browser, by its folder or its name (its default one if left out). profile (the browser to copy into) defaults to this chat\'s own, or "agent" from a terminal. The user can do the same for every site at once with Import sign-ins in the Browser.',
   mutating: true,
   params: {
     domain: z.string().min(1),
-    source: z.enum(['chrome', 'brave']).optional(),
+    source: z.enum(SOURCE_KINDS).optional(),
     chrome_profile: z.string().optional(),
     profile: profileParam,
   },
@@ -526,7 +527,7 @@ export const browser_import_cookies_action = defineAction({
     const result = await importCookies({
       domain: input.domain,
       source: input.source,
-      chromeProfile: input.chrome_profile,
+      from: input.chrome_profile,
       profile,
     });
     appendAudit({

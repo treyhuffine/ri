@@ -21,6 +21,7 @@ if (process.isMainFrame) {
     // The person's own browser, whose pages the main process owns. Its cookies and passwords never cross this bridge.
     browser: {
       profiles: true,
+      imports: true,
       act: (action: DesktopBrowserAction, profile: string | null = null): Promise<unknown> => ipcRenderer.invoke('desktop:browser', action, profile),
       onEvent: (callback: (event: DesktopBrowserEvent & { profile: string | null }) => void) => {
         const listener = (_event: Electron.IpcRendererEvent, event: DesktopBrowserEvent & { profile: string | null }) => callback(event);

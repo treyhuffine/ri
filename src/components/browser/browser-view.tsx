@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Ban, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Keyboard, Loader2, Minus, Plus, RotateCw, SquareDashedMousePointer, TextSearch, Trash2, Video, Volume2, VolumeX, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Ban, ClipboardPaste, Download, EllipsisVertical, Ellipsis, Globe, Import, Keyboard, Loader2, Minus, Plus, RotateCw, SquareDashedMousePointer, TextSearch, Trash2, Video, Volume2, VolumeX, X } from 'lucide-react';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { ActionPrimitive } from '@/components/ui/button';
 import { Button } from '@/components/system/button';
@@ -15,6 +15,7 @@ import { HOTKEYS, matchesHotkey } from '@/constants/commands';
 import { useBrowserView, type BrowserHandle } from '@/hooks/use-browser-view';
 import { useBrowsers, useCheckDeleted, useIsDeleted } from '@/hooks/use-browser-profiles';
 import { HERE, hasNativeBrowser, hasNativeProfiles, hereOn, profileHere, useNativeBrowser } from '@/hooks/use-native-browser';
+import { canImportInto, useImportSources } from '@/hooks/use-import-sign-ins';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { AGENT_PREFIX, INCOGNITO } from '@/lib/browser/agent-profile';
 import type { ListedBrowser } from '@/lib/browser/profiles';
@@ -30,6 +31,7 @@ import { PickNotice } from './browser-picker';
 import { NativePage } from './native-page';
 import { StopRecording, usePageRecording, type PageRecording } from './page-recording';
 import { openSettings } from '@/components/settings/settings-store';
+import { ImportDialog } from './import-dialog';
 import { ProfileNameDialog } from './profile-name-dialog';
 import { usePickedBrowser } from './show-browser';
 import { BrowserChoices, BrowserSwitcher, BrowserTabs, MarkedTabIcon, tabLabel, tabName, type BrowserChoice, type BrowserChoicesProps } from './browser-tabs';
@@ -217,8 +219,16 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
     setPickingOn(on ? tab?.id ?? null : null);
     if (!on && !touch) focusPage();
   };
+  const [importing, setImporting] = useState(false);
+  // Incognito starts signed out, and that's what it's for.
+  const importInto = !incognito && state && canImportInto(state.profile) ? () => setImporting(true) : null;
+  const site = tab && !blank && /^https?:/.test(tab.url) ? new URL(tab.url).hostname.replace(/^www\./, '') : null;
+  const imported = (only: string | null) => {
+    // Going there again is what signs them in, and an agent on the page would lose its place.
+    if (only && state?.control.state !== 'agent' && state?.control.state !== 'taking') run({ kind: 'reload' });
+  };
   const startRecording = () => { setPickingOn(null); record.start(); if (!touch) focusPage(); };
-  const browser: BrowserControls = { picking: canPick && !record.recording ? isPicking : null, setPicking, record: canPick && !record.recording && !record.saving ? startRecording : null, stopRecording: <StopRecording {...record} touch={phone} onStop={record.stop} />, view, name, run, go, newTab, target, switcher, incognito, marked: incognito || (showing?.kind === 'own' && browsers[0] !== showing), zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing, find: tab && !blank ? find : null };
+  const browser: BrowserControls = { picking: canPick && !record.recording ? isPicking : null, setPicking, record: canPick && !record.recording && !record.saving ? startRecording : null, stopRecording: <StopRecording {...record} touch={phone} onStop={record.stop} />, view, name, run, go, newTab, target, switcher, incognito, marked: incognito || (showing?.kind === 'own' && browsers[0] !== showing), zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing, importInto, find: tab && !blank ? find : null };
 
   const notice = connection === 'closed' ? null : isPicking ? <PickNotice onCancel={() => setPicking(false)} /> : <BrowserNotice state={state} lost={lost} nudge={nudge} run={run} />;
   // When the page is theirs to use, it could cover the very button they need. While they only watch, the page keeps its size.
@@ -229,13 +239,14 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
       {!phone && <Toolbar {...browser} wide={(frame?.width ?? 0) >= WIDE} touch={touch} />}
       <div ref={spaceRef} className="relative flex min-h-0 flex-1">
         {children({ blank, edit: () => setEditing(true), picking: isPicking ? { hint: !beside, onPick: parts => { setPickingOn(null); onAddToChat(parts); }, onCancel: () => setPicking(false) } : null, recording: record.recording, children: <>
-          {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={name} incognito={incognito} shared={!!state?.sharesSignIns} />}
+          {blank && connection !== 'closed' && <StartPage target={target} onGo={go} name={name} incognito={incognito} shared={!!state?.sharesSignIns} browser={state?.profile ?? null} onImport={importInto} />}
           <PageCover view={view} incognito={incognito} back={browsers[0] && (() => pick(browsers[0].profile))} />
           {!beside && !isPicking && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
         </> })}
       </div>
       {beside && <div className="ri-browser-notice-space ri-browser-notice-space--row shrink-0 px-2 not-empty:border-t not-empty:py-1">{notice}</div>}
       {phone && <PhoneBar {...browser} />}
+      <ImportDialog browser={state?.profile ?? null} open={importing} onOpenChange={setImporting} site={site} onDone={imported} />
       <ProfileNameDialog open={naming} onOpenChange={setNaming} onDone={id => pick(hasNativeProfiles() ? hereOn(id) : id)} />
     </section>
   );
@@ -285,6 +296,8 @@ interface BrowserControls {
   paste?: () => void;
   local?: LocalFile;
   stopAllowing?: { what: string; run: () => void };
+  /** Bring in the sign-ins of another browser. Null where there's no point, or no way. */
+  importInto: (() => void) | null;
   find: (() => void) | null;
 }
 
@@ -328,7 +341,7 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
   );
 }
 
-function MoreItems({ view, zoom, setZoom, paste, record, stopAllowing, find, incognito, keys }: BrowserControls & { keys?: boolean }) {
+function MoreItems({ view, zoom, setZoom, paste, record, stopAllowing, importInto, find, incognito, keys }: BrowserControls & { keys?: boolean }) {
   const client = useQueryClient();
   const at = ZOOMS.indexOf(zoom);
   return (
@@ -344,6 +357,7 @@ function MoreItems({ view, zoom, setZoom, paste, record, stopAllowing, find, inc
       {record && <MenuAction kind="menu" leading={<Video size={14} />} label="Record for the chat" onSelect={record} />}
       {paste && <MenuAction kind="menu" leading={<ClipboardPaste size={14} />} label="Paste into the page" disabled={!view.state} onSelect={paste} />}
       {stopAllowing && <MenuAction kind="menu" leading={<Ban size={14} />} label={`Stop allowing the ${stopAllowing.what}`} onSelect={stopAllowing.run} />}
+      {importInto && <MenuAction kind="menu" leading={<Import size={14} />} label="Import sign-ins…" onSelect={importInto} />}
       {!incognito && <MenuAction kind="menu" leading={<Trash2 size={14} />} label="Clear browsing history" disabled={!view.state}
         onSelect={() => void view.run({ kind: 'clear-history' }).then(cleared => {
           if (!cleared) return;
@@ -424,13 +438,16 @@ function PhoneBar(browser: BrowserControls) {
 // ── In place of a page ──────────────────────────────────────────────────────
 
 /** A new tab: where they've been lately, one click away. */
-function StartPage({ target, name, incognito, shared, onGo }: { target: BrowserViewTarget; name: string; incognito: boolean; shared: boolean; onGo: (address: string) => void }) {
+function StartPage({ target, name, incognito, shared, browser, onImport, onGo }: { target: BrowserViewTarget; name: string; incognito: boolean; shared: boolean; browser: string | null; onImport: (() => void) | null; onGo: (address: string) => void }) {
   const { data } = useQuery(trpc.browserView.history.queryOptions({ ...target, limit: 60 }, { staleTime: 0 }));
   const seen = new Set<string>();
   const sites = (data ?? []).filter(page => {
     const { host } = new URL(page.url);
     return !seen.has(host) && !!seen.add(host);
   }).slice(0, 8);
+  // Someone who hasn't been anywhere here is signed in to everything in the browser they use every day.
+  const isNew = !!data && !sites.length;
+  const { data: others } = useImportSources(browser, { enabled: isNew && !!onImport });
   return (
     <div data-over-page className="absolute inset-0 flex touch-auto flex-col items-center overflow-y-auto bg-background px-6 pt-[14vh] pb-20">
       <div className="w-full max-w-md">
@@ -445,7 +462,9 @@ function StartPage({ target, name, incognito, shared, onGo }: { target: BrowserV
               </ActionPrimitive>
             ))}
           </>
-        ) : <p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and all your agents are signed in.' : 'Sites you sign in to here stay signed in.'}</p>}
+        ) : <><p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and all your agents are signed in.' : 'Sites you sign in to here stay signed in.'}</p>
+          {isNew && onImport && others?.some(({ blocked }) => blocked !== 'locked') && <Button size="md" className="mt-4 ml-2.5" onClick={onImport}><Import size={13} />Import sign-ins from another browser</Button>}
+        </>}
       </div>
     </div>
   );

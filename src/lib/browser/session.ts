@@ -23,7 +23,7 @@ import { resolveChromium } from './chromium';
 import { INCOGNITO } from './agent-profile';
 import { getConfiguredChromiumPath, getHeadlessDefault } from './config';
 import { findProfileBrowserPids, isProfileBrowserPid } from './profile-processes';
-import { HIDDEN_PAGE } from './sign-ins/jar';
+import { HIDDEN_PAGE, type CookieAccess } from './sign-ins/jar';
 import { SOUND_ARGS } from './sound';
 import { holdWaitingTabs, openDevtools } from './waiting-tabs';
 import { untraced } from '@/lib/utils/untraced';
@@ -416,13 +416,18 @@ export async function openOrConnect(opts: OpenOptions = {}): Promise<AgentBrowse
 }
 
 /**
- * Put cookies in a browser, opening it first if it isn't. No tab of it is used:
- * whose they are is known only where Ri runs, and a command can be asking.
+ * Read and write a browser's cookies, opening it first if it isn't. No tab of it
+ * is used: whose they are is known only where Ri runs, and a command can be asking.
  */
-export async function giveCookies(profile: string, cookies: object[]): Promise<void> {
+export async function withCookies<T>(profile: string, work: (cookies: CookieAccess) => Promise<T>): Promise<T> {
   const endpoint = (await getRunningEndpoint(profile)) ?? (await launch({ profile, headless: getHeadlessDefault() }));
   const browser = await openDevtools(endpoint);
-  try { await browser.send('Storage.setCookies', { cookies }); } finally { browser.close(); }
+  try {
+    return await work({
+      read: async () => ((await browser.send('Storage.getCookies')) as { cookies: Awaited<ReturnType<CookieAccess['read']>> }).cookies,
+      write: cookies => browser.send('Storage.setCookies', { cookies }),
+    });
+  } finally { browser.close(); }
 }
 
 /**

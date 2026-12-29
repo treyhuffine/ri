@@ -2,10 +2,13 @@ import { TRPCError } from '@trpc/server';
 import { ActionError } from '@/lib/actions/types';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { router, viewerProcedure } from '@/lib/trpc/init';
+import { importSignIns } from './import/home';
+import { listImportSources } from './import/sources';
 import { createProfile, deleteProfile, renameProfile } from './manage-profiles';
 import { peekAtChat } from './peek';
+import { browserFor } from './profiles';
 import {
-  browserPeekSchema, browserProfileCreateSchema, browserProfileDeleteSchema, browserProfileRenameSchema, browserViewerAckSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema, browserViewerDescribeSchema, browserViewerFindSchema,
+  browserImportSchema, browserPeekSchema, browserProfileCreateSchema, browserProfileDeleteSchema, browserProfileRenameSchema, browserViewerAckSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema, browserViewerDescribeSchema, browserViewerFindSchema,
   browserViewerInputSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema, browserViewTargetSchema,
 } from './viewer-contract';
 import {
@@ -61,6 +64,8 @@ export const browserViewRouter = router({
   createProfile: personal.input(browserProfileCreateSchema).mutation(({ input }) => run(() => createProfile(input.name))),
   renameProfile: personal.input(browserProfileRenameSchema).mutation(({ input }) => run(() => renameProfile(input.id, input.name))),
   deleteProfile: personal.input(browserProfileDeleteSchema).mutation(({ input }) => run(() => deleteProfile(input.id))),
+  importSources: personal.query(() => run(() => listImportSources())),
+  importSignIns: personal.input(browserImportSchema).mutation(({ input: { source, site, ...target } }) => run(() => importSignIns({ profile: browserFor(target).profile, source, site }))),
   history: personal.input(browserViewHistorySchema).query(({ input }) => run(() => browserViewHistory(input, input.query, input.limit))),
   clearHistory: personal.input(browserViewTargetSchema).mutation(({ input }) => run(() => clearBrowserViewHistory(input))),
   openRequest: personal.input(browserViewRequestSchema).mutation(({ input, ctx }) => run(() => openBrowserRequest(input.eventId, ctx.key!.apiKeyId))),

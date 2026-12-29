@@ -245,4 +245,9 @@ export const MAX_PROFILE_NAME = 40;
 const profileName = z.string().trim().min(1).max(MAX_PROFILE_NAME);
 export const browserProfileCreateSchema = z.object({ name: profileName }).strict();
 export const browserProfileRenameSchema = z.object({ id, name: profileName }).strict();
+export const browserImportSchema = browserViewTargetSchema.extend({
+  source: z.string().min(1).max(4096),
+  /** Only this site, by an address of it. */
+  site: z.string().min(1).max(253).optional(),
+}).strict();
 export const browserProfileDeleteSchema = z.object({ id }).strict();

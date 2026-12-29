@@ -64,6 +64,11 @@ export const desktopBrowserActionSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('forget-site') }).strict(),
   z.object({ type: z.literal('answer'), ask: id, allow: z.boolean(), username: z.string().max(1024).optional(), password: z.string().max(4096).optional() }).strict(),
   z.object({ type: z.literal('download'), id, show: z.boolean() }).strict(),
+  /** The other browsers on this computer, and bringing in the sign-ins of one. */
+  z.object({ type: z.literal('import-sources') }).strict(),
+  z.object({ type: z.literal('import'), source: z.string().min(1).max(4096), site: z.string().min(1).max(253).optional() }).strict(),
+  /** Where macOS lets an app read Safari's. */
+  z.object({ type: z.literal('disk-access') }).strict(),
 ]);
 export type DesktopBrowserAction = z.infer<typeof desktopBrowserActionSchema>;
 
@@ -81,6 +86,8 @@ export type DesktopBrowserEvent =
 export interface DesktopBrowserBridge {
   /** It has each of their profiles, rather than only their own. */
   profiles?: true;
+  /** It can bring in sign-ins from another browser on this computer. */
+  imports?: true;
   /** `profile`: which of theirs. Null is their own. */
   act(action: DesktopBrowserAction, profile?: string | null): Promise<unknown>;
   onEvent(callback: (event: DesktopBrowserEvent & { profile?: string | null }) => void): () => void;

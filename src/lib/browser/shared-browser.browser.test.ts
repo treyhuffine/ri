@@ -18,7 +18,7 @@ import { listBrowserHistory } from './history';
 import { createProfile, deleteProfile, renameProfile } from './manage-profiles';
 import { browserFor, listBrowserIdentities, profileInReach } from './profiles';
 import { filledIn, frontPage, getSession, isOpen, leaveOtherBrowser, listTabs, moveTo, newTab, openPages, openSessionOf, stopBrowser, tabOf, tendIncognito, touchSession, usedByOthers, workFor, type BrowserSession } from './runtime';
-import { forgetClosedIncognito, getRunningEndpoint, giveCookies, isBrowserOpen, openOrConnect } from './session';
+import { forgetClosedIncognito, getRunningEndpoint, isBrowserOpen, openOrConnect, withCookies } from './session';
 import { captureSnapshot } from './snapshot';
 import { readTabs } from './tab-owners';
 import { runBrowserCommand } from './viewer-service';
@@ -527,13 +527,13 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     const before = await at(planning, '/plan');
     expect(await before.title()).toBe('nobody');
     const tabs = before.context().pages().length;
-    await giveCookies('agent', [{ name: 'who', value: 'Robin', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false }]);
+    await withCookies('agent', cookies => cookies.write([{ name: 'who', value: 'Robin', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false }]));
     const page = await at(planning, '/plan');
     expect(await page.title()).toBe('Robin');
     expect(page.context().pages()).toHaveLength(tabs);
     // The browser needn't be open.
     await stopBrowser('agent', { whole: true });
-    await giveCookies('agent', [{ name: 'who', value: 'Sam', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false, expires: Math.floor(Date.now() / 1000) + 3600 }]);
+    await withCookies('agent', cookies => cookies.write([{ name: 'who', value: 'Sam', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false, expires: Math.floor(Date.now() / 1000) + 3600 }]));
     expect(await (await at(planning, '/plan')).title()).toBe('Sam');
     expect(paths(await start(planning))).toEqual(['/plan']);
   }, 60_000);

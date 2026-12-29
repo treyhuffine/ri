@@ -1,13 +1,17 @@
 'use client';
 
 import { useState } from 'react';
-import { Pencil, Plus, Trash2, UserRound } from 'lucide-react';
+import { Import, Pencil, Plus, Trash2, UserRound } from 'lucide-react';
+import { ImportDialog } from '@/components/browser/import-dialog';
 import { ProfileNameDialog } from '@/components/browser/profile-name-dialog';
 import { Button } from '@/components/system/button';
 import { Card } from '@/components/system/card';
 import { useConfirm } from '@/components/system/confirm-dialog';
 import { IconButton } from '@/components/system/icon-button';
+import { useClientLocation } from '@/hooks/use-client-location';
 import { useBrowserProfiles, useBrowsers } from '@/hooks/use-browser-profiles';
+import { canImportInto } from '@/hooks/use-import-sign-ins';
+import { HERE, hasNativeProfiles, hereOn } from '@/hooks/use-native-browser';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 
 const list = new Intl.ListFormat('en', { style: 'long', type: 'conjunction' });
@@ -19,6 +23,10 @@ export function BrowserProfiles() {
   const { remove } = useBrowserProfiles();
   const confirm = useConfirm();
   const [naming, setNaming] = useState<{ id: string; name: string } | 'new' | null>(null);
+  const [importing, setImporting] = useState<string | null>(null);
+  // The app's own has the same sign-ins when Ri runs on this computer, and there it can ask as Ri.
+  const isOwn = useClientLocation().kind === 'host' && hasNativeProfiles();
+  const into = (profile: string, isDefault: boolean) => (!isOwn ? profile : isDefault ? HERE : hereOn(profile));
   const on = (id: string) => agents.filter(agent => agent.browserProfileId === id).map(agent => agent.name);
 
   const askToDelete = async (id: string, name: string) => {
@@ -50,6 +58,7 @@ export function BrowserProfiles() {
                 <p className="truncate text-[13px] text-foreground">{name}</p>
                 <p className="truncate text-[11px] text-muted-foreground/60">{kind === 'default' ? 'You and your agents, unless you choose another' : using.length ? `Used by ${list.format(using)}` : 'No agent uses it yet'}</p>
               </div>
+              {canImportInto(into(profile, kind === 'default')) && <IconButton label={`Import sign-ins into ${name}`} tooltip="Import sign-ins" onClick={() => setImporting(into(profile, kind === 'default'))}><Import /></IconButton>}
               {kind === 'profile' && <>
                 <IconButton label={`Rename ${name}`} tooltip="Rename" onClick={() => setNaming({ id: profile, name })}><Pencil /></IconButton>
                 <IconButton label={`Delete ${name}`} tooltip="Delete" disabled={remove.isPending} onClick={() => void askToDelete(profile, name)}><Trash2 /></IconButton>
@@ -58,6 +67,7 @@ export function BrowserProfiles() {
           );
         })}
       </ul>
+      <ImportDialog browser={importing} open={importing !== null} onOpenChange={open => { if (!open) setImporting(null); }} />
       <ProfileNameDialog open={naming !== null} onOpenChange={open => { if (!open) setNaming(null); }} profile={naming === 'new' || naming === null ? undefined : naming} />
     </Card>
   );

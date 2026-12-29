@@ -1,0 +1,184 @@
+/** Every browser and everything in it is made up here, and nothing asks this computer's keychain. */
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { lock, makeChromium, makeFirefox, makeSafari } from './fixtures';
+import { KEYCHAIN_PROGRAM, readSignIns, type Ask, type ReadOptions } from './read';
+import { findSources, listImportSources, type Computer } from './sources';
+
+let home: string;
+let computer: Computer;
+beforeEach(() => { home = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-import-test-')); computer = { platform: 'darwin', home, env: {} }; });
+afterEach(() => { fs.rmSync(home, { recursive: true, force: true }); });
+
+const support = (...at: string[]) => path.join(home, 'Library', 'Application Support', ...at);
+const never: Ask = async () => { throw new Error('Nothing should ask'); };
+const secret = 'made up';
+const locked = (domain: string, name: string, value: string) => ({ domain, name, value, locked: lock(value, { secret, rounds: 1003, host: domain }) });
+const read = (index = 0, options: ReadOptions = {}) => readSignIns(findSources(computer)[index], { computer, ask: never, ...options });
+const values = async (from: Promise<Array<{ domain: string; name: string; value: string }>>) => (await from).map(({ domain, name, value }) => `${domain} ${name}=${value}`).sort();
+
+describe('finding the other browsers', () => {
+  it('lists the ones here, the one they used last first, and a profile\'s name only when there are several', () => {
+    expect(listImportSources(computer)).toEqual([]);
+    const [work, own] = ['Profile 1', 'Default'].map(folder => support('Google', 'Chrome', folder, 'Network', 'Cookies'));
+    for (const file of [work, own]) makeChromium(file, []).close();
+    makeFirefox(support('Firefox', 'Profiles', 'abcd1234.default-release', 'cookies.sqlite'), []);
+    fs.writeFileSync(support('Google', 'Chrome', 'Local State'), JSON.stringify({ profile: { info_cache: { Default: { name: 'Robin' }, 'Profile 1': { name: 'Client work' } } } }));
+    const at = (file: string, minutes: number) => fs.utimesSync(file, new Date(), new Date(Date.now() - minutes * 60_000));
+    at(work, 3); at(own, 9); at(support('Firefox', 'Profiles', 'abcd1234.default-release', 'cookies.sqlite'), 5);
+    expect(listImportSources(computer).map(({ browser, profile, blocked, asks }) => [browser, profile, blocked, asks])).toEqual([
+      ['Chrome', 'Client work', null, true], ['Firefox', null, null, false], ['Chrome', 'Robin', null, true],
+    ]);
+    // What's only used to read them stays here.
+    expect(Object.keys(listImportSources(computer)[0]).sort()).toEqual(['asks', 'blocked', 'browser', 'id', 'profile']);
+  });
+
+  it('knows Firefox\'s profiles by their names, wherever they are', () => {
+    const elsewhere = path.join(home, 'Elsewhere');
+    makeFirefox(support('Firefox', 'Profiles', 'x.work', 'cookies.sqlite'), []);
+    makeFirefox(path.join(elsewhere, 'cookies.sqlite'), []);
+    fs.writeFileSync(support('Firefox', 'profiles.ini'), `[Install4F96]\nDefault=Profiles/x.work\n\n[Profile0]\nName=Work\nIsRelative=1\nPath=Profiles/x.work\n\n[Profile1]\nName=On a drive\nIsRelative=0\nPath=${elsewhere}\n\n[Profile2]\nName=Never opened\nIsRelative=1\nPath=Profiles/none\n`);
+    expect(findSources(computer).map(({ profile }) => profile).sort()).toEqual(['On a drive', 'Work']);
+  });
+
+  it('says what stands in the way of the ones it can\'t read', () => {
+    computer = { platform: 'win32', home, env: { LOCALAPPDATA: path.join(home, 'Local'), APPDATA: path.join(home, 'Roaming') } };
+    makeChromium(path.join(home, 'Local', 'Google', 'Chrome', 'User Data', 'Default', 'Network', 'Cookies'), []).close();
+    makeFirefox(path.join(home, 'Roaming', 'Mozilla', 'Firefox', 'Profiles', 'x.default', 'cookies.sqlite'), []);
+    expect(listImportSources(computer).map(({ browser, blocked }) => [browser, blocked])).toEqual([['Firefox', null], ['Chrome', 'locked']]);
+  });
+
+  it('looks where Linux keeps them, in a package of its own too', () => {
+    computer = { platform: 'linux', home, env: { XDG_CONFIG_HOME: path.join(home, 'settings') } };
+    makeChromium(path.join(home, 'settings', 'google-chrome', 'Default', 'Cookies'), []).close();
+    makeChromium(path.join(home, '.var', 'app', 'com.brave.Browser', 'config', 'BraveSoftware', 'Brave-Browser', 'Default', 'Cookies'), []).close();
+    makeFirefox(path.join(home, 'snap', 'firefox', 'common', '.mozilla', 'firefox', 'x.default', 'cookies.sqlite'), []);
+    expect(findSources(computer).map(({ browser }) => browser).sort()).toEqual(['Brave', 'Chrome', 'Firefox']);
+  });
+});
+
+describe('Chrome and the browsers made from it', () => {
+  const file = () => support('Google', 'Chrome', 'Default', 'Network', 'Cookies');
+
+  it('unlocks what it has on a Mac, with the key macOS gives, while it stays open', async () => {
+    const db = makeChromium(file(), [
+      locked('.northwind.example', 'sid', 'Robin'), locked('app.northwind.example', 'seat', '4'),
+      { domain: 'localhost', name: 'dev', value: 'plain', secure: false },
+      { ...locked('.northwind.example', 'gone', 'x'), expires: 1_700_000_000 },
+      // Nothing about who they are: a bot check, a counter, and what a site has inside another.
+      locked('.northwind.example', 'cf_clearance', 'x'), locked('.northwind.example', '_ga', 'x'), { ...locked('.widget.example', 'w', 'x'), inside: 'https://northwind.example' },
+      // Locked with a key nobody has any more.
+      { domain: '.old.example', name: 'sid', value: '', locked: lock('x', { secret: 'another', rounds: 1003, host: '.old.example' }) },
+    ], { unsaved: true });
+    const ask = vi.fn<Ask>(async () => secret);
+    const cookies = await read(0, { ask });
+    expect(await values(Promise.resolve(cookies))).toEqual(['.northwind.example sid=Robin', 'app.northwind.example seat=4', 'localhost dev=plain']);
+    expect(cookies[0]).toMatchObject({ path: '/', httpOnly: true, secure: true, sameSite: 'Lax', partition: null, expires: expect.closeTo(Date.now() / 1000 + 86_400, -2) });
+    expect(ask).toHaveBeenCalledExactlyOnceWith(KEYCHAIN_PROGRAM, ['find-generic-password', '-w', '-s', 'Chrome Safe Storage', '-a', 'Chrome']);
+    db.close();
+  });
+
+  it('reads an older one, where nothing says which site a value is for', async () => {
+    makeChromium(support('Google', 'Chrome', 'Default', 'Cookies'), [{ domain: '.a.example', name: 'sid', value: '', locked: lock('Robin', { secret, rounds: 1003, host: '.a.example', bound: false }) }], { version: 23 }).close();
+    expect(await values(read(0, { ask: async () => secret }))).toEqual(['.a.example sid=Robin']);
+  });
+
+  it('takes one site by any address of it, and all of that site', async () => {
+    makeChromium(file(), [
+      locked('.northwind.example', 'sid', '1'), locked('accounts.northwind.example', 'login', '2'), locked('.other.example', 'sid', '3'), locked('.example-northwind.example', 'sid', '4'),
+    ]).close();
+    const ask = async () => secret;
+    const all = ['.northwind.example sid=1', 'accounts.northwind.example login=2'];
+    for (const site of ['northwind.example', 'www.northwind.example', 'mail.northwind.example']) expect(await values(read(0, { ask, site }))).toEqual(all);
+    await expect(read(0, { ask: never, site: 'www.elsewhere.example' })).rejects.toThrow('You aren\'t signed in to elsewhere.example in Chrome.');
+  });
+
+  it('says what to do when macOS doesn\'t hand the key over', async () => {
+    makeChromium(file(), [locked('.a.example', 'sid', 'x')]).close();
+    const fails = (code: number): Ask => async () => { throw Object.assign(new Error('security failed'), { code }); };
+    await expect(read(0, { ask: fails(128) })).rejects.toThrow('Try again, and choose Allow when macOS asks.');
+    await expect(read(0, { ask: fails(44) })).rejects.toThrow('Open Chrome once, then try again.');
+    await expect(read(0, { ask: fails(36) })).rejects.toThrow('This Mac\'s keychain is locked.');
+    await expect(read(0, { ask: async () => 'the wrong one' })).rejects.toThrow('Ri couldn\'t unlock what Chrome has.');
+  });
+
+  it('uses the key everyone has on Linux, and the keyring\'s when there is one', async () => {
+    computer = { platform: 'linux', home, env: {} };
+    const at = path.join(home, '.config', 'microsoft-edge', 'Default', 'Cookies');
+    const made = (domain: string, value: string, key: string, kind: string) => ({ domain, name: 'sid', value: '', locked: lock(value, { secret: key, rounds: 1, kind, host: domain }) });
+    makeChromium(at, [made('.a.example', 'open', 'peanuts', 'v10'), made('.b.example', 'empty', '', 'v10'), made('.c.example', 'ring', secret, 'v11')]).close();
+    const ask = vi.fn<Ask>(async command => { if (command === 'secret-tool') return secret; throw new Error('not installed'); });
+    expect(await values(read(0, { ask }))).toEqual(['.a.example sid=open', '.b.example sid=empty', '.c.example sid=ring']);
+    expect(ask).toHaveBeenCalledExactlyOnceWith('secret-tool', ['lookup', 'application', 'msedge']);
+    // Without a keyring, what it doesn't need one for still comes along.
+    expect(await values(read(0))).toEqual(['.a.example sid=open', '.b.example sid=empty']);
+    await expect(read(0, { site: 'c.example' })).rejects.toThrow('Unlock the keyring');
+  });
+
+  it('says so when there\'s nothing, or nothing it can read', async () => {
+    makeChromium(file(), []).close();
+    await expect(read()).rejects.toThrow('You aren\'t signed in to anything in Chrome.');
+    const [source] = findSources(computer);
+    fs.writeFileSync(file(), 'not a database, and long enough to look at'.repeat(40));
+    await expect(readSignIns(source, { computer, ask: never })).rejects.toThrow('Ri couldn\'t read what Chrome has.');
+    fs.rmSync(file());
+    await expect(readSignIns(source, { computer, ask: never })).rejects.toThrow('Chrome isn\'t on this computer any more.');
+    await expect(readSignIns({ ...source, blocked: 'locked' }, { computer, ask: never })).rejects.toThrow('Windows doesn\'t let other apps read what Chrome has.');
+  });
+
+  it('leaves no copy behind', async () => {
+    makeChromium(file(), [locked('.a.example', 'sid', 'x')]).close();
+    const temporary = fs.mkdtempSync(path.join(home, 'tmp-'));
+    vi.spyOn(os, 'tmpdir').mockReturnValue(temporary);
+    try {
+      await read(0, { ask: async () => { expect(fs.readdirSync(temporary)).toEqual([]); return secret; } });
+      await expect(read(0, { ask: async () => 'wrong' })).rejects.toThrow();
+      expect(fs.readdirSync(temporary)).toEqual([]);
+    } finally { vi.restoreAllMocks(); }
+  });
+});
+
+describe('Firefox and Safari', () => {
+  const firefox = () => support('Firefox', 'Profiles', 'x.default', 'cookies.sqlite');
+
+  it('reads Firefox, except what it keeps apart', async () => {
+    makeFirefox(firefox(), [
+      { domain: '.northwind.example', name: 'sid', value: 'Robin', sameSite: 0 }, { domain: 'insecure.example', name: 'sid', value: 'a', sameSite: 0, secure: false }, { domain: 'quiet.example', name: 'sid', value: 'b', sameSite: 256 },
+      { domain: '.northwind.example', name: 'sid', value: 'In a container', inside: '^userContextId=2' }, { domain: '.widget.example', name: 'w', value: 'x', inside: '^partitionKey=%28https%2Cnorthwind.example%29' },
+    ]);
+    const cookies = await read();
+    expect(cookies.map(({ domain, value, sameSite }) => [domain, value, sameSite])).toEqual([['.northwind.example', 'Robin', 'None'], ['insecure.example', 'a', null], ['quiet.example', 'b', null]]);
+    expect(cookies[0].expires).toBeCloseTo(Date.now() / 1000 + 86_400, -2);
+  });
+
+  it('reads an older Firefox, which counted in seconds and guessed what a site never said', async () => {
+    makeFirefox(firefox(), [{ domain: '.a.example', name: 'said', value: 'x', sameSite: 1, raw: 1 }, { domain: '.a.example', name: 'never', value: 'x', sameSite: 1, raw: 0 }], 12);
+    const cookies = await read();
+    expect(cookies.map(({ name, sameSite }) => [name, sameSite])).toEqual([['said', 'Lax'], ['never', null]]);
+    expect(cookies[0].expires).toBeCloseTo(Date.now() / 1000 + 86_400, -2);
+  });
+
+  it('reads Safari\'s own file, and refuses one it doesn\'t understand', async () => {
+    const file = path.join(home, 'Library', 'Containers', 'com.apple.Safari', 'Data', 'Library', 'Cookies', 'Cookies.binarycookies');
+    makeSafari(file, [{ domain: '.northwind.example', name: 'sid', value: 'Robin' }, { domain: 'app.northwind.example', name: 'ends', value: 'with it', path: '/app', expires: 0, secure: false, httpOnly: false }]);
+    const [first, second] = await read();
+    expect(first).toMatchObject({ domain: '.northwind.example', name: 'sid', value: 'Robin', path: '/', secure: true, httpOnly: true, sameSite: null });
+    expect(first.expires).toBeCloseTo(Date.now() / 1000 + 86_400, -2);
+    expect(second).toMatchObject({ domain: 'app.northwind.example', path: '/app', expires: null, secure: false, httpOnly: false });
+    const whole = fs.readFileSync(file);
+    for (const broken of [whole.subarray(0, 60), Buffer.from('something else'), Buffer.concat([whole.subarray(0, 20), Buffer.alloc(8, 0xff), whole.subarray(28)])]) {
+      fs.writeFileSync(file, broken);
+      await expect(read()).rejects.toThrow('Ri couldn\'t read what Safari has.');
+    }
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('sees that Safari is kept away from it', async () => {
+    const file = path.join(home, 'Library', 'Containers', 'com.apple.Safari', 'Data', 'Library', 'Cookies', 'Cookies.binarycookies');
+    makeSafari(file, []);
+    fs.chmodSync(file, 0);
+    expect(listImportSources(computer)[0]).toMatchObject({ browser: 'Safari', blocked: 'disk-access' });
+    await expect(read()).rejects.toThrow('This computer doesn\'t let Ri read what Safari has.');
+  });
+});

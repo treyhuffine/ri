@@ -8,7 +8,7 @@ import { processState } from '@/lib/process-state';
 import { isInApp } from '../profiles';
 import type { OpenBrowser } from '../runtime';
 import { createSignInJar, HIDDEN_PAGE, type HiddenPage, type SignInJar } from './jar';
-import { hostOfKey, readCookie, SIGNS_OUT } from './model';
+import { hostOfKey, inSite, readCookie, SIGNS_OUT, siteOf } from './model';
 import { createReplica, newReplica, type Replica } from './replica';
 import { exchangeSignIns, forgetSignInStore, signInStore, watchSignIns, type SignInStore } from './store';
 
@@ -84,22 +84,6 @@ const within = async (work: Promise<unknown>, ms: number): Promise<void> => {
   await Promise.race([work, new Promise(resolve => { timer = setTimeout(resolve, ms); })]);
   clearTimeout(timer);
 };
-const inSite = (host: string, site: string) => host === site || host.endsWith(`.${site}`);
-
-/**
- * The whole of a site, from one address of it. A browser never keeps a cookie
- * for all of `.com` or `.co.uk`, so the widest one there is marks where the
- * site begins.
- */
-function siteOf(store: Pick<SignInStore, 'entries'>, host: string): string {
-  const parts = host.toLowerCase().replace(/^www\./, '').replace(/:\d+$/, '').split('.');
-  const wide = new Set([...store.entries].flatMap(([key, { value }]) => { const domain = value === null ? '' : readCookie(key, value)?.domain ?? ''; return domain.startsWith('.') ? [domain.slice(1)] : []; }));
-  for (let from = parts.length - 2; from > 0; from--) {
-    const parent = parts.slice(from).join('.');
-    if (wide.has(parent)) return parent;
-  }
-  return parts.join('.');
-}
 
 /**
  * Tabs a browser reopened on a site where they signed in or out elsewhere
@@ -111,12 +95,13 @@ async function holdTabs({ agent }: OpenBrowser, store: SignInStore): Promise<() 
   const known = store.replica?.rev ?? 0;
   const moved = new Set([...store.entries].flatMap(([key, { rev }]) => (rev > known ? [hostOfKey(key)] : [])));
   if (!moved.size) return async () => {};
+  const domains = [...store.entries].flatMap(([key, { value }]) => (value === null ? [] : readCookie(key, value)?.domain ?? []));
   const pages = agent.context.pages().filter(page => page.url() !== HIDDEN_PAGE);
   const held = await Promise.all(pages.map(async page => {
     const cdp = await agent.context.newCDPSession(page);
     const { currentIndex, entries } = await cdp.send('Page.getNavigationHistory');
     const url = entries[currentIndex]?.url ?? '';
-    const site = /^https?:/.test(url) && siteOf(store, new URL(url).hostname);
+    const site = /^https?:/.test(url) && siteOf(domains, new URL(url).hostname);
     // Never waited for: a page that's slow to let go would hold the whole browser up.
     if (!site || ![...moved].some(host => inSite(host, site))) return void cdp.detach().catch(() => {});
     await cdp.send('Page.stopLoading');
@@ -183,6 +168,9 @@ export async function shareSignIns(open: OpenBrowser, started = false): Promise<
   await release?.();
   after(SHARED_MS);
 }
+
+/** Something was put in this browser from outside it, which the desktop app should have too. */
+export const signInsChanged = (profile: string): void => { sharing.get(profile)?.soon(); };
 
 const lastUrl = processState('browser.sign-in-pages', () => new WeakMap<Page, string>());
 
