@@ -13,6 +13,7 @@ import { PLUGIN_CREATE_ANCHORS } from '@/components/settings/sections/plugins/na
 
 
 import { openChatSearch } from '@/components/workspaces/chat-search-store';
+import { openArchiveChats } from '@/components/workspaces/archive-chats-store';
 import { openLauncher } from '@/components/workspaces/launcher/launcher-store';
 import { openSchedulesWindow } from '@/lib/client/schedules-window';
 import {
@@ -186,6 +187,10 @@ export function SearchOverlay() {
       case 'search-chats':
         setOpen(false);
         openChatSearch();
+        break;
+      case 'archive-chats':
+        setOpen(false);
+        openArchiveChats();
         break;
       case 'new-chat':
         setOpen(false);

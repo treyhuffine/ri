@@ -41,7 +41,7 @@ beforeAll(async () => {
     const record=(kind,value)=>window.actions.push({kind,value});
     const isInactive=s=>s.id==='inactive';
     export function FixtureProvider({children}) {
-      const [state,setState]=useState({collapsed:true,selecting:false,empty:false,many:false});
+      const [state,setState]=useState({collapsed:true,empty:false,many:false});
       const [activeView,navigate]=useState({kind:'home'});
       window.fixture={patch:patch=>setState(prev=>({...prev,...patch})),navigate};
       const value={state,activeView,setActiveView:view=>{record('navigate',view);history.pushState({},'',location.pathname+'?session='+view.id);dispatchEvent(new PopStateEvent('popstate'));navigate(view)},
@@ -72,9 +72,6 @@ beforeAll(async () => {
     export const useWorkspaceSessions=()=>({data:null});
     export const useUpdateWorkspace=()=>({mutate:useFixture().update});
     export const useAgentViewMode=()=>({opensView:true});
-    export const useWorkspaceSelection=()=>({selecting:useFixture().state.selecting,isSelected:()=>false,toggle:()=>{},setMany:()=>{},foldOpen:()=>undefined,setFoldsOpen:()=>{}});
-    export const useRowSelection=(id,{enabled=true}={})=>{const {selecting}=useFixture().state;return {selectable:enabled&&selecting,selected:false,toggle:()=>{}};};
-    export const SelectionCheck=()=>null;
     export const useAreas=()=>({data:[]});
     export const useInactivity=()=>({stored:null,isInactive,partition:ss=>({active:ss.filter(s=>!isInactive(s)),inactive:ss.filter(isInactive)})});
     export const useSetInactiveAfterDays=()=>({mutate:days=>record('inactive-after',days)});
@@ -131,7 +128,7 @@ beforeAll(async () => {
     }) {
       api.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'navigation' }));
       api.onLoad({ filter: /.*/, namespace: 'navigation' }, () => ({ loader: 'tsx', resolveDir: process.cwd(), contents: `import {useSyncExternalStore} from 'react';const subscribe=fn=>{addEventListener('popstate',fn);return()=>removeEventListener('popstate',fn)};export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(useSyncExternalStore(subscribe,()=>location.search));` }));
-      api.onResolve({ filter: /^(?:fixture-hooks|@\/contexts\/dashboard-context|@\/hooks\/use-(?:workspaces|inactivity|areas|archive-execution|execution)|@\/lib\/client\/agent-view-mode|\.\/workspace-selection-context)$/ },
+      api.onResolve({ filter: /^(?:fixture-hooks|@\/contexts\/dashboard-context|@\/hooks\/use-(?:workspaces|inactivity|areas|archive-execution|execution)|@\/lib\/client\/agent-view-mode)$/ },
         () => ({ path: 'fixture-hooks', namespace: 'fixture' }));
       api.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: fixture, loader: 'tsx', resolveDir: process.cwd() }));
     } }],
@@ -240,13 +237,8 @@ it.each(['agents', 'classic'])('%s: chooses a collapsed chat without unfolding, 
     await page.keyboard.press('Escape');
     await flyout(page).waitFor({ state: 'hidden' });
     expect(await nameButton(page).evaluate(el => el === document.activeElement)).toBe(true);
-    // Selecting shows the chats under the agent, with nothing opening beside it.
-    await page.evaluate(() => (window as unknown as FixtureWindow).fixture.patch({ selecting: true }));
-    await page.locator('#agent-row [role="checkbox"]').hover();
-    await page.waitForTimeout(250);
-    expect(await flyout(page).count()).toBe(0);
     // Expanding and empty agents never expose duplicate rows.
-    for (const patch of [{ selecting: false, collapsed: false }, { collapsed: true, empty: true }]) {
+    for (const patch of [{ collapsed: false }, { collapsed: true, empty: true }]) {
       await page.evaluate(p => (window as unknown as FixtureWindow).fixture.patch(p), patch);
       await header.hover();
       await page.waitForTimeout(250);

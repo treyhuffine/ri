@@ -32,14 +32,12 @@ export async function register() {
     const { authorityKind } = await import('@/lib/home/authority');
     if (authorityKind() === 'team') {
       console.log(`[team] ready at ${baseUrl}`);
-    } else if (info.created) {
-      console.log('\n[auth] First-time pairing');
-      console.log(`[auth] Pairing URL: ${info.pairingUrl}`);
-      console.log('[auth] Run `pnpm auth:pair` to reprint this URL.\n');
     } else {
-      console.log(`[auth] ready at ${baseUrl} — run \`pnpm auth:pair\` for the pairing URL`);
-      // Also print once on startup for convenience.
-      console.log(`[auth] pairing URL: ${buildPairingUrl(info.plaintext, baseUrl)}`);
+      // This computer's own key, which never runs out: a phone or another
+      // computer gets a link that works once (docs/homes-build.md).
+      const { APP_SHORT_ID } = await import('@/constants/app');
+      console.log(`[auth] ready at ${baseUrl}. To pair another device, run \`${APP_SHORT_ID} pair\``);
+      console.log(`[auth] Open Ri on this computer: ${buildPairingUrl(info.plaintext, baseUrl)}`);
     }
   } catch (err) {
     console.error('[auth] failed to initialize local token:', err);
