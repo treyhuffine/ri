@@ -1,6 +1,7 @@
 /**
  * The scratchpad is one document a person edits from any device
- * (docs/scratchpad.md, "Every device"). Each save says which text it started
+ * (docs/scratchpad.md, "Every device"), and a note or task body can be open
+ * in several windows (docs/multi-window.md). Both merge here. Each save says which text it started
  * from (`base`). When the stored text has moved on since, another device
  * wrote in between, and the two are merged here instead of the later save
  * replacing the earlier one.
@@ -10,7 +11,8 @@
  * one device and an edit elsewhere on the other both land where they were
  * made, and a line one side removed stays removed. Where both changed the
  * same stretch, the stored text's version comes first, then what this side
- * wrote that it doesn't already have. Nothing typed is lost. Blank lines are
+ * wrote that it doesn't already have. Lines one side only added around a
+ * stretch the other rewrote are no conflict: both are kept in place. Nothing typed is lost. Blank lines are
  * kept, since the editor writes an empty paragraph as one.
  */
 
@@ -87,6 +89,15 @@ function same(x: string[], y: string[]) {
   return x.length === y.length && x.every((line, i) => line === y[i]);
 }
 
+/** `rewritten` with the lines `added` put before or after `base`, or null when it did more than that. */
+function addedAround(base: string[], added: string[], rewritten: string[]): string[] | null {
+  if (added.length <= base.length || !rewritten.some(line => line.trim())) return null;
+  const n = base.length;
+  if (same(added.slice(0, n), base)) return [...rewritten, ...added.slice(n)];
+  if (same(added.slice(-n), base)) return [...added.slice(0, -n), ...rewritten];
+  return null;
+}
+
 const LIST_ITEM = /^\s*([-*+]|\d+[.)])\s/;
 
 /** One stretch between lines both sides kept. */
@@ -94,6 +105,11 @@ function settle(base: string[], local: string[], remote: string[]): string[] {
   if (same(local, base)) return remote;
   if (same(remote, base)) return local;
   if (same(local, remote)) return local;
+  // One side only added lines around these and the other rewrote them, so both fit.
+  if (base.some(line => line.trim())) {
+    const around = addedAround(base, remote, local) ?? addedAround(base, local, remote);
+    if (around) return around;
+  }
   // Only new empty lines here (Enter at the end of a line): they come after the other side's.
   if (!local.some(line => line.trim())) return [...remote, ...local];
   const theirs = new Set(remote.map(line => line.trim()).filter(Boolean));

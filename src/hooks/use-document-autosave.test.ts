@@ -65,7 +65,10 @@ it('does not silently replay a stale draft after an acknowledged write and denie
   // with the draft base must not be interpreted as permission to overwrite it.
   cleanupAllowed = true;
   await mount();
+  // It could still be another window's save on its way.
   await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(notices.warning).not.toHaveBeenCalled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
   expect(writer).not.toHaveBeenCalled();
   expect(notices.warning).toHaveBeenCalledOnce();
   const options = notices.warning.mock.calls[0][1];
@@ -141,4 +144,14 @@ it('keeps a pending draft with its original member when a cookie-only document i
   document.documentElement.dataset.riViewer = 'original-member';
   await act(async () => documentSaves.flushAll());
   expect(writer).toHaveBeenCalledExactlyOnceWith({ id: 'review-note', body: 'Original member draft' });
+});
+
+it('says nothing about a draft another window finishes saving', async () => {
+  const otherWindow = new DocumentSaveQueue(() => storage);
+  otherWindow.schedule('notes:review-note', { body: 'typed in the other window' }, { body: 'original' }, async () => {});
+  await mount();
+  await otherWindow.flushAll();
+  await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+  expect(notices.warning).not.toHaveBeenCalled();
+  expect(writer).not.toHaveBeenCalled();
 });

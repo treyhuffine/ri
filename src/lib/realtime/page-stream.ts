@@ -231,6 +231,7 @@ export class PageStream {
     source.addEventListener('ready', toGlobals('ready'));
     source.addEventListener('session_updated', toGlobals('session_updated'));
     source.addEventListener('device_updated', toGlobals('device_updated'));
+    source.addEventListener('entity_updated', toGlobals('entity_updated'));
     source.addEventListener('rate_limits_updated', toGlobals('rate_limits_updated'));
     source.addEventListener('harness_models_updated', toGlobals('harness_models_updated'));
     source.addEventListener('model_favorites_updated', toGlobals('model_favorites_updated'));

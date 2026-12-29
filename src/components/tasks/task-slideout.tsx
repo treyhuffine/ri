@@ -7,7 +7,7 @@ import { Button } from '@/components/system/button';
 import { ToastSurface } from '@/components/system/toast';
 import { EntityDetailHeader, EntityActionsMenu } from '@/components/entities/entity-detail-header';
 
-import { useDocumentAutosave, usePendingDocument } from '@/hooks/use-document-autosave';
+import { useDocumentAutosave, useLiveText, usePendingDocument } from '@/hooks/use-document-autosave';
 
 import { useEffect, useCallback, useRef, useState } from 'react';
 import { EntitySheet } from '@/components/entities/entity-sheet';
@@ -72,6 +72,7 @@ export function TaskSlideout({ taskId, onClose, onCloseAll, hasHistory }: TaskSl
   const { openTask } = useDashboard();
   const router = useRouter();
   const updateTask = useUpdateTask();
+  const liveText = useLiveText('tasks', taskId);
   const autosave = useDocumentAutosave('tasks', taskId, savedTask, updateTask.mutateAsync);
   const deleteTask = useDeleteTask();
   const lifecycle = useTaskLifecycle();
@@ -356,6 +357,7 @@ export function TaskSlideout({ taskId, onClose, onCloseAll, hasHistory }: TaskSl
                         autosave={autosave}
                         bodyEditor={{
                           content: task.body ?? '',
+                          live: liveText,
                           onChange: handleBodyChange,
                           onAttachment: handleAttachment,
                           editable: !aiBusy,

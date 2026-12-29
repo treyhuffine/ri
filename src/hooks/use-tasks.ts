@@ -1,5 +1,6 @@
 import { useLifecycleGuard } from '@/components/tasks/lifecycle-guard';
 import type { DeadlineTask, TaskFilter, TaskRecord } from '@/db/types';
+import { bodyConflict } from '@/lib/api/body-conflict';
 import { apiErrorCode, apiErrorDetails, apiErrorText } from '@/lib/api/client';
 import type { TaskListDTO } from '@/lib/api/dto/entity-list';
 import { tasksApi } from '@/lib/api/tasks';
@@ -105,13 +106,15 @@ export function useUpdateTask() {
   return useMutation({
     mutationKey: trpc.tasks.update.mutationKey(),
     meta: { carriesInput: true },
-    mutationFn: ({ id, expectedSourceMemberId, ...input }: RouterInputs['tasks']['update']['patch'] & { id: string; expectedSourceMemberId?: string }) =>
-      tasksApi.update(id, input, { expectedSourceMemberId }),
-    onMutate: async ({ id, expectedSourceMemberId: _author, ...input }) => ({
+    mutationFn: ({ id, expectedSourceMemberId, expectedBodyRevision, ...input }: RouterInputs['tasks']['update']['patch'] & { id: string; expectedSourceMemberId?: string; expectedBodyRevision?: number }) =>
+      tasksApi.update(id, input, { expectedSourceMemberId, expectedBodyRevision }),
+    onMutate: async ({ id, expectedSourceMemberId: _author, expectedBodyRevision: _revision, ...input }) => ({
       snapshot: await optimisticPatch(qc, 'tasks', id, input),
     }),
-    onError: (_err, _vars, ctx) => {
+    onError: (err, _vars, ctx) => {
       rollbackOptimistic(qc, ctx?.snapshot);
+      // Another window saved first. The save merges with it and goes again (live-bodies.ts).
+      if (bodyConflict(err)) return;
       toast.error('Could not save changes', { id: 'save-changes-failed' });
     },
     onSettled: () => settleEntity(qc, 'tasks'),

@@ -1,7 +1,9 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
-import { documentSaves, draftDisposition } from '@/lib/client/document-saves';
+import { documentSaves, draftDisposition, draftSettlesIn } from '@/lib/client/document-saves';
+import { liveBodies } from '@/lib/client/live-bodies';
+import type { LiveText } from '@/components/editor/rich-editor';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { documentCredential } from '@/lib/home/document-binding';
 import { homeDocumentKey, assertDocumentCredential } from '@/lib/home/document-scope';
@@ -15,9 +17,18 @@ function useDocumentKey(kind: string, id: string | null | undefined, author?: { 
   return id ? homeDocumentKey(kind, id, scope) : null;
 }
 
-/** Keep current-session edits visible through rollback, blur and refetch. The
- * shared query cache still represents the server, and older retained drafts
- * remain untouched until the person explicitly restores them. */
+type LiveKind = 'notes' | 'tasks';
+interface StoredEntity { body?: string | null; bodyRevision?: number; sourceTeamId?: string | null }
+
+/** Its name in `liveBodies`. A document kept in a team has its own saver (`shared-body-editor.tsx`). */
+function liveKey(kind: 'notes' | 'tasks' | 'areas', id: string | null | undefined, entity: StoredEntity | null | undefined) {
+  return kind !== 'areas' && id && typeof entity?.bodyRevision === 'number' && !entity.sourceTeamId ? `${kind}:${id}` : null;
+}
+
+/** The document as this window should show it: the newest text it has seen
+ * from the Home, whichever window or agent wrote it, under edits typed here
+ * that aren't saved yet. Older retained drafts remain untouched until the
+ * person explicitly restores them. */
 export function usePendingDocument<Entity extends object>(
   kind: 'notes' | 'tasks' | 'areas', id: string | null | undefined,
   entity: Entity | null | undefined,
@@ -26,7 +37,44 @@ export function usePendingDocument<Entity extends object>(
   const subscribe = useCallback((listener: () => void) => key ? documentSaves.subscribe(key, listener) : () => {}, [key]);
   const snapshot = useCallback(() => key ? documentSaves.pendingPatch(key) : undefined, [key]);
   const patch = useSyncExternalStore(subscribe, snapshot, () => undefined);
-  return useMemo(() => entity && patch ? { ...entity, ...patch } : entity, [entity, patch]);
+
+  const record = entity as StoredEntity | null | undefined;
+  const live = liveKey(kind, id, record);
+  const { body, bodyRevision } = record ?? {};
+  // Before any effect of the editor below, which says what it opened with.
+  useLayoutEffect(() => {
+    if (live) liveBodies.observe(live, { body: body ?? '', revision: bodyRevision! });
+  }, [live, body, bodyRevision]);
+  const subscribeBody = useCallback((listener: () => void) => live ? liveBodies.subscribe(live, listener) : () => {}, [live]);
+  const storedBody = useCallback(() => live ? liveBodies.stored(live) : undefined, [live]);
+  const stored = useSyncExternalStore(subscribeBody, storedBody, () => undefined);
+
+  return useMemo(() => {
+    if (!entity) return entity;
+    // Answers can cross on the way: a copy read before the last save never replaces what was saved.
+    const newer = stored && stored.revision > (bodyRevision ?? -1) ? { body: stored.body, bodyRevision: stored.revision } : null;
+    return newer || patch ? { ...entity, ...newer, ...patch } : entity;
+  }, [entity, patch, stored, bodyRevision]);
+}
+
+/** Hands the document's editor new text as it arrives, and records what the editor holds. */
+export function useLiveText(kind: LiveKind, id: string | null | undefined): LiveText {
+  const key = useDocumentKey(kind, id);
+  return useMemo(() => {
+    const name = `${kind}:${id}`;
+    const unsaved = () => (key ? documentSaves.pendingPatch(key) : undefined) as { body?: string | null } | undefined;
+    return {
+      text: () => {
+        const patch = unsaved();
+        return patch && 'body' in patch ? patch.body ?? '' : liveBodies.stored(name)?.body;
+      },
+      took: (text, canonical) => {
+        // Typing from another view of this document in this window. It isn't stored yet.
+        if ('body' in (unsaved() ?? {})) return;
+        liveBodies.took(name, text, canonical);
+      },
+    };
+  }, [kind, id, key]);
 }
 
 export function useDocumentAutosave<Input extends { id: string }>(
@@ -48,7 +96,11 @@ export function useDocumentAutosave<Input extends { id: string }>(
       documentSaves.schedule(key, patch, (current.current ?? {}) as Record<string, unknown>, async delta => {
         assertDocumentCredential(credential, documentCredential(getAuthToken()));
         const legacy = restoredLegacy.current?.destination === key ? restoredLegacy.current : null;
-        const result = await writer({ id, ...delta } as Input);
+        const { body } = delta as { body?: string | null };
+        const result = kind === 'areas' || body === undefined
+          ? await writer({ id, ...delta } as Input)
+          : await liveBodies.save(`${kind}:${id}`, body ?? '', (text, expectedBodyRevision) =>
+              writer({ id, ...delta, body: text || body, ...(expectedBodyRevision === undefined ? {} : { expectedBodyRevision }) } as unknown as Input) as Promise<unknown>);
         if (legacy) {
           // Only the acknowledged restore retires its old copy. A concurrent
           // legacy editor may have replaced it while this request was in flight.
@@ -65,38 +117,53 @@ export function useDocumentAutosave<Input extends { id: string }>(
     }
   }, [id, key, writer, credential]);
 
+  const loaded = !!entity;
+  const saveNow = useRef(save);
+  useEffect(() => { saveNow.current = save; }, [save]);
   useEffect(() => {
-    if (!key || !entity || recovered.current === key) return;
-    recovered.current = key;
-    if (documentSaves.has(key)) return;
-    try {
-      const legacyKey = `${kind}:${id}`;
-      // Keep old personal drafts recoverable by an explicit restore. A team
-      // never reads an unscoped draft, whose original audience is unknown.
-      const scopedDraft = documentSaves.draft(key);
-      const draft = scopedDraft ?? (personal ? documentSaves.draft(legacyKey) : null);
-      const retainedKey = scopedDraft ? key : legacyKey;
-      if (!draft) return;
-      const action = draftDisposition(draft, entity as Record<string, unknown>);
-      if (action === 'saved') documentSaves.discard(retainedKey);
-      // Matching the old base does not prove the draft is still current. The
-      // server may have been edited back to that value, or an acknowledged
-      // draft may have survived a denied storage cleanup. Recover explicitly.
-      else toast.warning(action === 'conflict'
-        ? 'A retained draft differs from the saved document.'
-        : 'A retained draft is available for this document.', {
-        duration: Infinity,
-        action: { label: 'Restore draft', onClick: () => {
-          if (retainedKey !== key) restoredLegacy.current = { key: retainedKey, destination: key, snapshot: JSON.stringify(draft) };
-          save(draft.patch as Omit<Input, 'id'>);
-        } },
-        cancel: { label: 'Discard draft', onClick: () => {
-          try { documentSaves.discard(retainedKey); }
-          catch { toast.error('Could not discard the retained draft. It was left in storage.'); }
-        } },
-      });
-    } catch { toast.error('Could not read the retained draft. It was left in storage.'); }
-  }, [key, entity, save, personal, kind, id]);
+    if (!key || !loaded || recovered.current === key) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const offer = () => {
+      if (documentSaves.has(key)) { recovered.current = key; return; }
+      try {
+        const legacyKey = `${kind}:${id}`;
+        // Keep old personal drafts recoverable by an explicit restore. A team
+        // never reads an unscoped draft, whose original audience is unknown.
+        const scopedDraft = documentSaves.draft(key);
+        const draft = scopedDraft ?? (personal ? documentSaves.draft(legacyKey) : null);
+        const retainedKey = scopedDraft ? key : legacyKey;
+        // Another window may be typing in this very document. Its save clears
+        // the draft in a moment, and only one nobody finishes is worth offering.
+        const wait = draft ? draftSettlesIn(draft) : 0;
+        if (wait > 0) { timer = setTimeout(offer, wait); return; }
+        recovered.current = key;
+        if (!draft) return;
+        const action = draftDisposition(draft, (current.current ?? {}) as Record<string, unknown>);
+        if (action === 'saved') documentSaves.discard(retainedKey);
+        // Matching the old base does not prove the draft is still current. The
+        // server may have been edited back to that value, or an acknowledged
+        // draft may have survived a denied storage cleanup. Recover explicitly.
+        else toast.warning(action === 'conflict'
+          ? 'A retained draft differs from the saved document.'
+          : 'A retained draft is available for this document.', {
+          duration: Infinity,
+          action: { label: 'Restore draft', onClick: () => {
+            if (retainedKey !== key) restoredLegacy.current = { key: retainedKey, destination: key, snapshot: JSON.stringify(draft) };
+            saveNow.current(draft.patch as Omit<Input, 'id'>);
+          } },
+          cancel: { label: 'Discard draft', onClick: () => {
+            try { documentSaves.discard(retainedKey); }
+            catch { toast.error('Could not discard the retained draft. It was left in storage.'); }
+          } },
+        });
+      } catch {
+        recovered.current = key;
+        toast.error('Could not read the retained draft. It was left in storage.');
+      }
+    };
+    offer();
+    return () => clearTimeout(timer);
+  }, [key, loaded, personal, kind, id]);
 
   useEffect(() => () => { if (key) void documentSaves.flush(key).catch(() => {}); }, [key]);
   return save;

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { DocumentSaveQueue, draftDisposition } from './document-saves';
+import { DocumentSaveQueue, draftDisposition, draftSettlesIn } from './document-saves';
 afterEach(() => vi.useRealTimers());
 function queue() {
   const data = new Map<string, string>();
@@ -92,7 +92,7 @@ it('retains unacknowledged patches for an explicit API-upgrade refresh, refusing
   saves.schedule('notes:upgrade', { body: 'newest text' }, { body: 'before' }, async () => { throw new Error('api_protocol'); });
   await expect(saves.flushAll()).rejects.toThrow();
   saves.retainAll();
-  expect(saves.draft('notes:upgrade')).toEqual({ patch: { body: 'newest text' }, base: { body: 'before' } });
+  expect(saves.draft('notes:upgrade')).toMatchObject({ patch: { body: 'newest text' }, base: { body: 'before' } });
   const noStorage = new DocumentSaveQueue(() => { throw new Error('quota'); });
   expect(() => noStorage.schedule('notes:1', { body: 'unsaved' }, { body: '' }, async () => {})).toThrow('quota');
   expect(() => noStorage.retainAll()).toThrow('quota');
@@ -181,4 +181,17 @@ it('retains an author-refused draft without retrying or holding the leave guard 
   expect(writer).toHaveBeenCalledTimes(1);
   expect(saves.draft('team:old-author:task')?.patch).toEqual({ title: 'Kept text' });
   expect(saves.has()).toBe(false);
+});
+
+it('gives another window time to finish a save before calling its draft left behind', () => {
+  vi.useFakeTimers();
+  const saves = queue();
+  saves.schedule('notes:1', { body: 'typing' }, { body: '' }, async () => { throw new Error('offline'); });
+  const draft = saves.draft('notes:1')!;
+  expect(draftSettlesIn(draft)).toBeGreaterThan(0);
+  vi.setSystemTime(Date.now() + 10_000);
+  expect(draftSettlesIn(draft)).toBe(0);
+  // From before drafts carried a time, and from a clock set back since.
+  expect(draftSettlesIn({ patch: {}, base: {} })).toBe(0);
+  expect(draftSettlesIn({ patch: {}, base: {}, at: Date.now() + 3_600_000 })).toBeLessThanOrEqual(5_000);
 });

@@ -1,4 +1,5 @@
 import type { NoteFilter } from '@/db/types';
+import { bodyConflict } from '@/lib/api/body-conflict';
 import { notesApi } from '@/lib/api/notes';
 import { documentSaves } from '@/lib/client/document-saves';
 import { entityKeys } from '@/lib/query/entity-keys';
@@ -41,13 +42,15 @@ export function useUpdateNote() {
   return useMutation({
     mutationKey: trpc.notes.update.mutationKey(),
     meta: { carriesInput: true },
-    mutationFn: ({ id, ...input }: RouterInputs['notes']['update']['patch'] & { id: string }) =>
-      notesApi.update(id, input),
-    onMutate: async ({ id, ...input }) => ({
+    mutationFn: ({ id, expectedBodyRevision, ...input }: RouterInputs['notes']['update']['patch'] & { id: string; expectedBodyRevision?: number }) =>
+      notesApi.update(id, input, { expectedBodyRevision }),
+    onMutate: async ({ id, expectedBodyRevision: _revision, ...input }) => ({
       snapshot: await optimisticPatch(qc, 'notes', id, input),
     }),
-    onError: (_err, _vars, ctx) => {
+    onError: (err, _vars, ctx) => {
       rollbackOptimistic(qc, ctx?.snapshot);
+      // Another window saved first. The save merges with it and goes again (live-bodies.ts).
+      if (bodyConflict(err)) return;
       toast.error('Could not save changes', { id: 'save-changes-failed' });
     },
     onSettled: () => settleEntity(qc, 'notes'),

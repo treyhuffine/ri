@@ -35,13 +35,57 @@ import { useOptionalHomeContext } from '@/components/home/home-context'
 import { pastedEntityLinks } from './pasted-entity-links'
 import { useCallback, useEffect, useRef } from 'react'
 import { useAutosizeTextarea } from '@/hooks/use-autosize-textarea'
-import type { Editor } from '@tiptap/core'
+import type { Editor, JSONContent } from '@tiptap/core'
 import type { Attachment } from '@/db/types'
 import { insertUploadedFiles, type AttachmentStore } from './upload-files'
 
 const lowlight = createLowlight(common)
 
+/**
+ * Show a new version of the text by changing only the part that differs. The
+ * caret, the scroll position and open menus stay where they are, and undo
+ * still takes back only what was typed here, never what arrived.
+ */
+function showDocument(editor: Editor, content: JSONContent): void {
+  const next = editor.schema.nodeFromJSON(content)
+  const { doc, tr } = editor.state
+  const start = doc.content.findDiffStart(next.content)
+  const ends = doc.content.findDiffEnd(next.content)
+  if (start === null || !ends) return
+  // Repeated text can match from both sides. Keep the two ends past the start.
+  const overlap = Math.max(0, start - Math.min(ends.a, ends.b))
+  tr.replace(start, ends.a + overlap, next.slice(start, ends.b + overlap))
+  if (!tr.doc.eq(next)) {
+    editor.commands.setContent(content, { emitUpdate: false })
+    return
+  }
+  editor.view.dispatch(tr.setMeta('preventUpdate', true).setMeta('addToHistory', false))
+}
+
+/** How this editor would write the same markdown, for comparing text it wrote with text it didn't. */
+function canonicalFor(editor: Editor): (markdown: string) => string {
+  const { markdown: manager, schema } = editor
+  return (markdown) => {
+    const parsed = manager?.parse(markdown)
+    return parsed && manager ? manager.serialize(schema.nodeFromJSON(parsed).toJSON()) : markdown
+  }
+}
+
+/** Text that other windows change too (docs/multi-window.md). */
+export interface LiveText {
+  /** What the editor should show at this moment. */
+  text(): string | undefined
+  /** The editor now holds `text`. `canonical` writes any markdown the way this editor would. */
+  took(text: string, canonical: (markdown: string) => string): void
+}
+
 export interface RichEditorProps {
+  /**
+   * Take in new text as soon as it arrives, even while focused. Its owner
+   * offers none while typing is unsaved, so nothing moves mid-sentence, and
+   * hears back exactly when the editor holds it.
+   */
+  live?: LiveText
   /** Shared editors acknowledge a revision only with the synchronous text replacement. */
   applyExternalContent?: (content: string, apply: () => void) => void
   /** Initial content as markdown string */
@@ -90,8 +134,11 @@ export function RichEditor({
   foldedHeadings,
   onFoldedHeadingsChange,
   applyExternalContent,
+  live,
   onEditor,
 }: RichEditorProps) {
+  const liveRef = useRef(live)
+  liveRef.current = live
   const externalContentRef = useRef(applyExternalContent)
   externalContentRef.current = applyExternalContent
   const onChangeRef = useRef(onChange)
@@ -309,39 +356,43 @@ export function RichEditor({
   // Sync external content changes (e.g. AI tool updates) into the editor.
   // Skip while the editor is focused — the user is typing, and the prop is
   // almost always a stale echo from a debounced save round-trip. Overwriting
-  // here is what produced the "words delete and reappear" jerkiness.
+  // here is what produced the "words delete and reappear" jerkiness. A `live`
+  // editor is never handed a stale echo, so it takes new text either way.
   // Deferred via queueMicrotask because TipTap's setContent calls flushSync,
   // which can't run inside a React useEffect (commit phase).
   useEffect(() => {
     if (!editor || content === prevContentRef.current) return
-    if (editor.isFocused) return
-    // Capture values for the deferred callback
-    const markdownToSet = content
+    if (editor.isFocused && !liveRef.current) return
     let cancelled = false
     queueMicrotask(() => {
       // Focus or local text may have changed since React scheduled this sync.
-      if (cancelled || editor.isDestroyed || editor.isFocused) return
+      if (cancelled || editor.isDestroyed || (editor.isFocused && !liveRef.current)) return
+      const markdownToSet = liveRef.current?.text() ?? content
+      if (markdownToSet === prevContentRef.current) return
       const jsonContent = editor.markdown?.parse(markdownToSet)
       if (!jsonContent) return
       isSyncingRef.current = true
       try {
         const apply = () => {
-          const { from } = editor.state.selection
-          editor.commands.setContent(jsonContent, { emitUpdate: false })
-          const maxPos = editor.state.doc.content.size
-          editor.commands.setTextSelection(Math.min(from, maxPos))
+          showDocument(editor, jsonContent)
           prevContentRef.current = markdownToSet
           applyFoldedHeadingIds(editor, foldedRef.current)
         }
         if (externalContentRef.current) externalContentRef.current(markdownToSet, apply)
         else if (editor.getMarkdown() !== markdownToSet) apply()
         else prevContentRef.current = markdownToSet
+        liveRef.current?.took(markdownToSet, canonicalFor(editor))
       } finally {
         isSyncingRef.current = false
       }
     })
     return () => { cancelled = true }
   }, [editor, content])
+
+  // The text it opened with is text it holds.
+  useEffect(() => {
+    if (editor) liveRef.current?.took(prevContentRef.current, canonicalFor(editor))
+  }, [editor])
 
   // Apply initial folds once after the editor mounts. Keyed only on `editor`
   // (not on foldedHeadings) so the parent's saved-state echo doesn't keep
@@ -417,6 +468,7 @@ export function RichEditor({
 
 export interface NoteEditorProps {
   applyExternalContent?: RichEditorProps['applyExternalContent']
+  live?: RichEditorProps['live']
   title?: string
   body?: string
   onTitleChange?: (title: string) => void
@@ -452,6 +504,7 @@ export function NoteEditor({
   foldedHeadings,
   onFoldedHeadingsChange,
   applyExternalContent,
+  live,
 }: NoteEditorProps) {
   const { ref: attachTitle, element: titleRef, resize: resizeTitle } = useAutosizeTextarea()
 
@@ -481,9 +534,10 @@ export function NoteEditor({
     [onTitleChange, resizeTitle]
   )
 
-  // Sync title when it changes externally (e.g. AI tool update)
+  // Sync title when it changes externally (e.g. AI tool update). A title
+  // clicked into in a window someone has since left still follows along.
   useEffect(() => {
-    if (titleRef.current && document.activeElement !== titleRef.current) {
+    if (titleRef.current && (document.activeElement !== titleRef.current || !document.hasFocus())) {
       if (titleRef.current.value !== (title ?? '')) {
         titleRef.current.value = title ?? ''
         resizeTitle()
@@ -520,6 +574,7 @@ export function NoteEditor({
         <RichEditor
           content={body}
           applyExternalContent={applyExternalContent}
+          live={live}
           onChange={onBodyChange}
           editable={!disabled}
           autoFocus={autoFocusTitle ? false : 'start'}

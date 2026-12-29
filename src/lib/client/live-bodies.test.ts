@@ -1,0 +1,137 @@
+import { describe, expect, it, vi } from 'vitest';
+import { ApiError } from '@/lib/api/client';
+import { LiveBodies } from './live-bodies';
+
+const same = (text: string) => text;
+const KEY = 'notes:n1';
+const refused = (body: string, bodyRevision: number) =>
+  new ApiError(409, { code: 'body_conflict', details: { id: 'n1', body, bodyRevision } }, '/api/trpc/notes.update');
+
+/** The Home's side of a save: one text, one revision, and a refusal when the revision moved on. */
+function home(body: string, revision = 1) {
+  const state = { body, revision };
+  return {
+    state,
+    edit(next: string) { state.body = next; state.revision += 1; },
+    write: vi.fn(async (next: string, expected: number | undefined) => {
+      if (expected !== undefined && expected !== state.revision) {
+        throw refused(state.body, state.revision);
+      }
+      if (next !== state.body) { state.body = next; state.revision += 1; }
+      return { body: state.body, bodyRevision: state.revision };
+    }),
+  };
+}
+
+function window_(server: ReturnType<typeof home>) {
+  const bodies = new LiveBodies();
+  bodies.observe(KEY, { body: server.state.body, revision: server.state.revision });
+  bodies.took(KEY, server.state.body, same);
+  return bodies;
+}
+
+describe('LiveBodies', () => {
+  it('keeps both edits when an older window saves over a newer one', async () => {
+    const server = home('Plan\n\nFirst\n\nLast');
+    const a = window_(server);
+    const b = window_(server);
+
+    await a.save(KEY, 'Plan\n\nFirst, from A\n\nLast', server.write);
+    // B heard nothing yet. This is the save that used to erase A's line.
+    await b.save(KEY, 'Plan\n\nFirst\n\nLast, from B', server.write);
+
+    expect(server.state.body).toBe('Plan\n\nFirst, from A\n\nLast, from B');
+    // Both windows end up with it: A once it hears, B from its own save.
+    expect(b.stored(KEY)?.body).toBe(server.state.body);
+  });
+
+  it('keeps both versions of a line edited in both windows', async () => {
+    const server = home('Ship it Monday');
+    const a = window_(server);
+    const b = window_(server);
+    await a.save(KEY, 'Ship it Tuesday', server.write);
+    await b.save(KEY, 'Ship it Friday', server.write);
+    expect(server.state.body).toBe('Ship it Tuesday\n\nShip it Friday');
+  });
+
+  it('keeps what arrived when typing continues before the editor has taken it in', async () => {
+    const server = home('One\n\nTwo');
+    const a = window_(server);
+    server.edit('One, by an agent\n\nTwo');
+    a.observe(KEY, { body: server.state.body, revision: server.state.revision });
+    // The editor still held the old text when this was typed.
+    await a.save(KEY, 'One\n\nTwo, typed', server.write);
+    expect(server.state.body).toBe('One, by an agent\n\nTwo, typed');
+  });
+
+  it('lets a line be deleted once the editor held the newest text', async () => {
+    const server = home('One\n\nTwo');
+    const a = window_(server);
+    server.edit('One\n\nTwo\n\nThree');
+    a.observe(KEY, { body: server.state.body, revision: server.state.revision });
+    a.took(KEY, server.state.body, same);
+    await a.save(KEY, 'One\n\nTwo', server.write);
+    expect(server.state.body).toBe('One\n\nTwo');
+  });
+
+  it('merges further typing after a save that took in another edit the editor has not shown yet', async () => {
+    const server = home('One\n\nTwo');
+    const a = window_(server);
+    server.edit('Zero\n\nOne\n\nTwo');
+    await a.save(KEY, 'One\n\nTwo!', server.write);
+    expect(server.state.body).toBe('Zero\n\nOne\n\nTwo!');
+    // Still typing on its own text, which has no Zero line. That isn't a deletion.
+    await a.save(KEY, 'One\n\nTwo!!', server.write);
+    expect(server.state.body).toBe('Zero\n\nOne\n\nTwo!!');
+  });
+
+  it("doesn't mistake the editor's own way of writing markdown for an edit", async () => {
+    const canonical = (text: string) => text.replace(/^\* /gm, '- ');
+    const server = home('* one\n* two');
+    const bodies = new LiveBodies();
+    bodies.observe(KEY, { body: '* one\n* two', revision: 1 });
+    bodies.took(KEY, '* one\n* two', canonical);
+    server.edit('* one\n* two\n* three');
+    await bodies.save(KEY, '- one, typed\n- two', server.write);
+    expect(server.state.body).toBe('- one, typed\n- two\n- three');
+  });
+
+  it('ignores a copy read before the newest one', () => {
+    const bodies = new LiveBodies();
+    const changed = vi.fn();
+    bodies.subscribe(KEY, changed);
+    bodies.observe(KEY, { body: 'new', revision: 5 });
+    bodies.observe(KEY, { body: 'old', revision: 4 });
+    expect(bodies.stored(KEY)).toEqual({ body: 'new', revision: 5 });
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes other failures on without trying again', async () => {
+    const server = home('text');
+    const a = window_(server);
+    const write = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+    await expect(a.save(KEY, 'typed', write)).rejects.toThrow('Failed to fetch');
+    expect(write).toHaveBeenCalledTimes(1);
+    // Nothing was accepted, so the next try still compares with what the editor started from.
+    server.edit('text\n\nmore');
+    await a.save(KEY, 'typed', server.write);
+    expect(server.state.body).toBe('typed\n\nmore');
+  });
+
+  it('gives up after repeated refusals instead of going round forever', async () => {
+    const server = home('text');
+    const a = window_(server);
+    const write = vi.fn(async () => {
+      server.edit(`${server.state.body}.`);
+      throw refused(server.state.body, server.state.revision);
+    });
+    await expect(a.save(KEY, 'typed', write)).rejects.toMatchObject({ status: 409 });
+    expect(write.mock.calls.length).toBeLessThan(10);
+  });
+
+  it('saves without a check for a document no editor here has open', async () => {
+    const write = vi.fn(async () => ({}));
+    await new LiveBodies().save(KEY, 'typed', write);
+    expect(write).toHaveBeenCalledExactlyOnceWith('typed', undefined);
+  });
+});

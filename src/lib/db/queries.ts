@@ -40,7 +40,7 @@ import { toFtsMatchQuery, normalizeFtsRank } from '@/lib/embeddings/fts-query';
 import { searchTerms } from '@/lib/search/highlight';
 import { calendarDaysUntil, toDateOnly } from '@/lib/dates';
 import { todayLocalDate } from '@/lib/deck/date';
-import { syncEntity, syncDeletion, MutationContext, syncBatch } from '@/lib/export/mirror';
+import { syncEntity, syncDeletion, MutationContext, syncBatch } from '@/lib/entities/changed';
 import { placeAtRank } from '@/lib/tasks/priority-rank';
 import type { AgentMainChatState, TaskRecord, TaskListRecord, CreateTaskInput, UpdateTaskInput, TaskFilter, TaskAttentionSignals, DeadlineTask, NoteRecord, CreateNoteInput, UpdateNoteInput, NoteFilter, NoteKind, AreaRecord, CreateAreaInput, UpdateAreaInput, AreaFilter, StreamRecord, CreateStreamInput, UpdateStreamInput, DeckRecord, CreateDeckInput, UpdateDeckInput, UpdateUserStateInput, UserStateRecord, ScratchpadRecord, ExecutionScratchpadRecord, ApiKeyRecord, CreateApiKeyInput, UpdateApiKeyInput, TeamAiSettingsRecord, TeamChatTurnRecord, HomeRecord, HomeKind, DeviceRecord, CreateDeviceInput, UpdateDeviceInput, DeviceGrantRecord, DeviceGrantKind, DeviceKind, WorkerReportedState, WorkerHarnessReport, MemberRecord, MemberRole, TeamGrantRecord, TeamGrantKind, TeamConnectionRecord, TeamConnectionStatus, SharedTaskSource, SharedNoteSource, SharedSourceState, WorkerCommandRecord, WorkerCommandKind, WorkerCommandState, WorkerCommandActor, ExecutionPlacementRecord, ExecutionTransferRecord, NativeSessionRecord, ReviewCheckoutRecord, WorkspaceSetupRecord, SetupReferenceReport, FolderLinkRecord, Attachment, WorkspaceRecord, CreateWorkspaceInput, UpdateWorkspaceInput, WorkspaceWithCounts, WorkspaceStatus, WorkspaceIntegrationScope, ReferenceFolderRecord, CreateReferenceFolderInput, UpdateReferenceFolderInput, ExecutionRecord, ExecutionReviewRecord, ExecutionReviewContext, ExecutionTaskRecord, CreateExecutionInput, UpdateExecutionInput, ChatSessionWithExecution, ExecutionLocation, PreviewTargetRecord, CreatePreviewTargetInput, UpdatePreviewTargetInput, PreviewUrl, ChatSessionRecord, CreateChatSessionInput, UpdateChatSessionInput, ExternalSessionImportRecord, CreateExternalSessionImportInput, UpdateExternalSessionImportInput, ChatEventRecord, CreateChatEventInput, ChatEventSource, ChatRefRecord, CreateChatRefInput, ChatRefEntityType, TriggerRecord, CreateTriggerInput, UpdateTriggerInput, RunRecord, CreateRunInput, UpdateRunInput, RunStatus, RunTrigger, TriggerWithLastRun, RunArtifactRef, EntityVersionRecord, EntityVersionSnapshot, EntityVersionSource, EntityVersionEntityType, TaskStatus, Energy, Effort, NotificationChannelRecord, CreateNotificationChannelInput, UpdateNotificationChannelInput, WebPushSubscriptionRecord, CreateWebPushSubscriptionInput, NotificationDeliveryRecord, CreateNotificationDeliveryInput, StoredRenderedNotification, SkillUsageRecord, HarnessSettingsRecord, UpsertHarnessSettingsInput, HarnessOperationRecord, StreamStatus, TriagePassRecord, TriagePassTrigger, TriageDecisionRecord, TriageDecisionState, TriageActor, StreamLinkRecord, CreateStreamLinkInput, StreamOutcome, StreamRecordWithOutcomes, TriageDisposition, TriageDraft, StreamAutonomyConfig, StreamAutonomyLevel } from '@/db/types';
 import { DEFAULT_HARNESS, isKnownHarnessId, type HarnessId } from '@/lib/harness/registry';
@@ -70,7 +70,7 @@ import { DEFAULT_FILES_TO_COPY } from '@/lib/workspaces/defaults';
 import { normalizeWorkResultGuidance } from '@/lib/instructions/preferences';
 import { deriveAttachments } from '@/lib/attachments/derive';
 import { AttachmentMetadataRepairError, planNoteAttachmentMetadataRepair } from '@/lib/attachments/repair-metadata';
-import { publishChatEvent, publishSessionLifecycle } from '@/lib/realtime/bus';
+import { publishChatEvent, publishEntityUpdated, publishSessionLifecycle, type LiveEntity } from '@/lib/realtime/bus';
 import { stableCoordinationId } from '@/lib/coordination/ids';
 import { CHAT_MESSAGE_SENT, chatMessagePreview } from '@/lib/sessions/chat-message';
 import { standInTitle } from '@/lib/sessions/chat-title';
@@ -4214,6 +4214,7 @@ export function updateDeck(id: string, input: UpdateDeckInput): DeckRecord | nul
     .returning()
     .get();
 
+  if (deck) publishEntityUpdated('deck', deck.id);
   return deck ?? null;
 }
 
@@ -4257,7 +4258,7 @@ export type SupersedeDeckInput = Omit<
 export function supersedeAndInsertDeck(input: SupersedeDeckInput): DeckRecord {
   const db = getDb();
   const now = new Date().toISOString();
-  return db.transaction((tx) => {
+  const deck = db.transaction((tx) => {
     const prior = tx
       .select()
       .from(decks)
@@ -4283,6 +4284,8 @@ export function supersedeAndInsertDeck(input: SupersedeDeckInput): DeckRecord {
       .returning()
       .get();
   });
+  publishEntityUpdated('deck', deck.id);
+  return deck;
 }
 
 /**
@@ -4293,7 +4296,7 @@ export function supersedeAndInsertDeck(input: SupersedeDeckInput): DeckRecord {
 export function revertDeckTo(deckId: string): DeckRecord | null {
   const db = getDb();
   const now = new Date().toISOString();
-  return db.transaction((tx) => {
+  const deck = db.transaction((tx) => {
     const target = tx.select().from(decks).where(eq(decks.id, deckId)).get();
     if (!target) return null;
 
@@ -4321,6 +4324,8 @@ export function revertDeckTo(deckId: string): DeckRecord | null {
         .get() ?? null
     );
   });
+  if (deck) publishEntityUpdated('deck', deck.id);
+  return deck;
 }
 
 // ─── User State ───────────────────────────────────────────────
@@ -4488,7 +4493,7 @@ export interface ScratchpadSave {
  */
 export function saveScratchpad(body: string, base: string): ScratchpadSave {
   const db = getDb();
-  return db.transaction(() => {
+  const saved = db.transaction(() => {
     const current = db.select().from(scratchpad).where(eq(scratchpad.id, 1)).get();
     const stored = current?.body ?? '';
     const merged = stored !== base;
@@ -4502,6 +4507,8 @@ export function saveScratchpad(body: string, base: string): ScratchpadSave {
       .returning().get();
     return { record, merged };
   }, { behavior: 'immediate' });
+  publishEntityUpdated('scratchpad', String(saved.record.id));
+  return saved;
 }
 
 // ─── Agent Harness Settings ──────────────────────────────────
@@ -12825,7 +12832,7 @@ export interface ExecutionScratchpadSave {
  */
 export function saveExecutionScratchpad(executionId: string, body: string, base: string): ExecutionScratchpadSave {
   const db = getDb();
-  return db.transaction(() => {
+  const saved = db.transaction(() => {
     const current = db.select().from(executionScratchpads).where(eq(executionScratchpads.executionId, executionId)).get();
     const stored = current?.body ?? '';
     const merged = stored !== base;
@@ -12839,6 +12846,8 @@ export function saveExecutionScratchpad(executionId: string, body: string, base:
       .returning().get();
     return { record, merged };
   }, { behavior: 'immediate' });
+  publishEntityUpdated('execution_scratchpad', executionId);
+  return saved;
 }
 
 /**
@@ -14020,6 +14029,32 @@ export function getRecentEntities(limit = 10) {
     .slice(0, limit);
 
   return merged.map(item => ({ ...item, hasBody: Boolean(item.hasBody) }));
+}
+
+/**
+ * Counts commits by other connections to this file, the CLI's process included,
+ * and never this one's own. Cheap enough to ask every second.
+ */
+export function outsideCommitCount(): number {
+  return getRawDb().pragma('data_version', { simple: true }) as number;
+}
+
+/**
+ * When each record people see live was last written. Read whole, but only its
+ * first columns, so long bodies cost nothing. `outside-writes.ts` compares two
+ * of these to name what another process wrote or deleted.
+ */
+export function listLiveEntityStamps(): Array<{ entity: LiveEntity; id: string; updatedAt: string }> {
+  const db = getDb();
+  const named = (entity: LiveEntity, rows: Array<{ id: string | number; updatedAt: string }>) =>
+    rows.map((row) => ({ entity, id: String(row.id), updatedAt: row.updatedAt }));
+  return [
+    ...named('task', db.select({ id: tasks.id, updatedAt: tasks.updatedAt }).from(tasks).all()),
+    ...named('note', db.select({ id: notes.id, updatedAt: notes.updatedAt }).from(notes).all()),
+    ...named('area', db.select({ id: areas.id, updatedAt: areas.updatedAt }).from(areas).all()),
+    ...named('stream', db.select({ id: stream.id, updatedAt: stream.updatedAt }).from(stream).all()),
+    ...named('deck', db.select({ id: decks.id, updatedAt: decks.updatedAt }).from(decks).all()),
+  ];
 }
 
 export function listDecks(limit = 10): DeckRecord[] {

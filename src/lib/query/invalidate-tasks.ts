@@ -12,9 +12,9 @@ import { entityKeys, isEntityProcedureKey } from './entity-keys';
  * when to look. Changes in the middle of a long turn arrive on the board's
  * own poll (`TaskKanban`) or the next edge.
  *
- * A single task (`entityKeys.tasks.detail(id)`, carrying `body`) is left alone: a
- * background refresh never touches a document someone may have open
- * (docs/optimistic-updates.md). Coalesced, so a burst of edges across several
+ * A single task (`entityKeys.tasks.detail(id)`, carrying `body`) is left alone: the
+ * Home names each one that changes (`entity-live.ts`), so only those are read
+ * again. Coalesced, so a burst of edges across several
  * agents is one refetch.
  */
 const COALESCE_MS = 1_000;

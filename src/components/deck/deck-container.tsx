@@ -15,6 +15,7 @@ import { calendarDaysUntil, formatLocalDate } from '@/lib/dates';
 import { isClientReadyTodo } from '@/lib/deck/client-ready';
 import { todayLocalDate } from '@/lib/deck/date';
 import { appendDeckItem, prependDeckItem, toPersistedDeckItems } from '@/lib/deck/quick-add';
+import { pageStream } from '@/lib/realtime/page-stream';
 import { trpcClient } from '@/lib/trpc/client';
 import { rpcQuery } from '@/lib/trpc/request-options';
 import type {
@@ -235,13 +236,20 @@ export function DeckContainer() {
   // preserves the rest of the deck. A failed write is never swallowed: it
   // surfaces a toast with Retry, and the retry re-sends the *current* plan so
   // membership the user added can't silently vanish on reload.
+  // Every save sends the whole deck, so a window must be showing the newest one
+  // before it saves: another window's reorder is loaded as it happens (below).
+  const savesInFlight = useRef(0);
+  const shownStamp = useRef<string | null>(null);
   const persistDeck = useCallback((deckId: string, nextPlan: DeckPlan) => {
     const attempt = (p: DeckPlan) => {
       const body = {
         items: toPersistedDeckItems(p.items),
         alternatives: p.alternatives.map(alt => ({ taskId: alt.taskId, reason: alt.reason })),
       };
-      trpcClient.deck.update.mutate({params: {id: deckId}, body: body}).catch((err) => {
+      savesInFlight.current += 1;
+      trpcClient.deck.update.mutate({params: {id: deckId}, body: body}).then((saved) => {
+        shownStamp.current = `${saved.id}:${saved.updatedAt}`;
+      }).finally(() => { savesInFlight.current -= 1; }).catch((err) => {
         console.error('Failed to persist deck:', err);
         toast.error('Could not save your deck', {
           description: apiErrorText(err),
@@ -321,6 +329,31 @@ export function DeckContainer() {
       .catch(err => console.error('Failed to load deck:', err))
       .finally(() => clearActiveDeckId());
   }, [activeDeckId, tasks, areaMap, parentMap, activeDeckRecord, clearActiveDeckId, loadVersions]);
+
+  // ─── Follow changes made elsewhere ──────────────────────────
+  // Another window reordering, or the morning refresh replacing the deck.
+  // Our own save comes back here too, already shown.
+  useEffect(() => {
+    if (activeDeckRecord) shownStamp.current = `${activeDeckRecord.id}:${activeDeckRecord.updatedAt}`;
+  }, [activeDeckRecord]);
+  useEffect(() => {
+    if (!tasks) return;
+    return pageStream().subscribeGlobal((event, data) => {
+      const change = data as { entity?: string; id?: string } | null;
+      if (event !== 'entity_updated' || change?.entity !== 'deck' || !activeDeckRecord) return;
+      // An older version opened from a chat stays as it is.
+      if (activeDeckRecord.supersededAt && change.id !== activeDeckRecord.id) return;
+      const read = change.id === activeDeckRecord.id
+        ? trpcClient.deck.get.query({ params: { id: activeDeckRecord.id } })
+        : trpcClient.deck.current.query({});
+      read.then((record) => {
+        if (!record || savesInFlight.current > 0 || shownStamp.current === `${record.id}:${record.updatedAt}`) return;
+        setPlan(hydrateDeckRecord(record, tasks, areaMap, parentMap));
+        setActiveDeckRecord(record);
+        loadVersions(record.forDate ?? undefined);
+      }).catch((err) => console.error('Failed to refresh deck:', err));
+    });
+  }, [tasks, areaMap, parentMap, activeDeckRecord, loadVersions]);
 
   // ─── Filtered items ─────────────────────────────────────────
 

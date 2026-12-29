@@ -58,3 +58,17 @@ describe('mergeScratchpad', () => {
     expect(merged.endsWith('local 1199')).toBe(true);
   });
 });
+
+describe('lines one side added around a line the other edited', () => {
+  it('keeps the edited line once, with what was added after it', () => {
+    expect(mergeScratchpad('text', 'text, edited', 'text\n\nmore')).toBe('text, edited\n\nmore');
+    expect(mergeScratchpad('text', 'text\n\nmore', 'text, edited')).toBe('text, edited\n\nmore');
+  });
+  it('keeps the edited line once, with what was added before it', () => {
+    expect(mergeScratchpad('text', 'text, edited', 'more\n\ntext')).toBe('more\n\ntext, edited');
+    expect(mergeScratchpad('text', 'more\n\ntext', 'text, edited')).toBe('more\n\ntext, edited');
+  });
+  it('still keeps both when both rewrote it', () => {
+    expect(mergeScratchpad('text', 'mine', 'theirs')).toBe('theirs\n\nmine');
+  });
+});

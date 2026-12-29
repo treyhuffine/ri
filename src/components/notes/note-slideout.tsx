@@ -28,7 +28,7 @@ import { EntityViewToggle } from '@/components/entities/entity-view-toggle';
 import { EntityAgentView } from '@/components/entities/entity-agent-view';
 import { useEntityViewMode, resolveEntityView, type EntityViewMode } from '@/lib/client/entity-view-mode';
 import { cn } from '@/lib/utils';
-import { useDocumentAutosave, usePendingDocument } from '@/hooks/use-document-autosave';
+import { useDocumentAutosave, useLiveText, usePendingDocument } from '@/hooks/use-document-autosave';
 import type { Attachment } from '@/db/types';
 import { useOptionalHomeContext, useHomeStorageScope } from '@/components/home/home-context';
 import { homeStorageIdentity } from '@/lib/home/document-scope';
@@ -66,6 +66,7 @@ export function NoteSlideout({ noteId, onClose, onCloseAll, hasHistory }: NoteSl
   const { data: savedNote } = useNote(noteId ?? '');
   const note = usePendingDocument('notes', noteId, savedNote);
   const updateNote = useUpdateNote();
+  const liveText = useLiveText('notes', noteId);
   const autosave = useDocumentAutosave('notes', noteId, savedNote, updateNote.mutateAsync);
   const deleteNote = useDeleteNote();
   const router = useRouter();
@@ -368,6 +369,7 @@ export function NoteSlideout({ noteId, onClose, onCloseAll, hasHistory }: NoteSl
                             onTitleChange={handleTitleChange}
                             onBodyChange={team ? sharedBody.edit : handleBodyChange}
                             applyExternalContent={team ? sharedBody.applyExternalContent : undefined}
+                            live={team ? undefined : liveText}
                             onAttachment={team ? sharedBody.onAttachment : handleAttachment}
                             foldedHeadings={team ? undefined : (note.foldedHeadings ?? [])}
                             onFoldedHeadingsChange={team ? undefined : handleFoldedHeadingsChange}

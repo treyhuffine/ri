@@ -4,7 +4,9 @@ import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { invalidateDevices } from '@/lib/query/invalidate-devices';
 import { invalidateRailSoon } from '@/lib/query/invalidate-rail';
+import { entityUpdated, everythingMayHaveChanged } from '@/lib/query/entity-live';
 import { invalidateTaskListsSoon } from '@/lib/query/invalidate-tasks';
+import type { LiveEntity } from '@/lib/realtime/bus';
 import { invalidateChatRows } from '@/lib/query/session-keys';
 import { pageStream } from '@/lib/realtime/page-stream';
 import { trpc } from '@/lib/trpc/client';
@@ -51,6 +53,13 @@ export function useGlobalSessionStream(): void {
       if (event === 'ready' || (event === 'session_updated' && (reason === 'runtime' || reason === 'outcome'))) {
         invalidateTaskListsSoon(queryClient);
       }
+      // A task, note or scratchpad written anywhere: another window, an agent,
+      // the CLI. These aren't replayed either, so a reconnect reads them all.
+      if (event === 'entity_updated') {
+        const { entity, id } = data as { entity: LiveEntity; id: string };
+        entityUpdated(queryClient, entity, id);
+      }
+      if (event === 'ready') everythingMayHaveChanged(queryClient);
       // A device connected, dropped, or reported sleep (P3.2). Device events
       // aren't replayed, so a reconnect reads them again: a computer that went
       // offline while this page was cut off must not keep a green dot, or

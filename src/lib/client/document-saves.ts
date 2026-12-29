@@ -1,7 +1,12 @@
 import { apiErrorStatus } from '@/lib/api/error-status';
 
 type Patch = Record<string, unknown>;
-export interface DocumentDraft { patch: Patch; base: Patch }
+export interface DocumentDraft {
+  patch: Patch;
+  base: Patch;
+  /** When it was last typed in. Windows share these, so a fresh one may still be on its way from another. */
+  at?: number;
+}
 /** Editors with their own write protocol still participate in the viewer's
  * save handshake. In particular, a shared body's conflict must veto leaving. */
 interface RegisteredDocumentSave {
@@ -9,7 +14,7 @@ interface RegisteredDocumentSave {
   hasUnsaved(): boolean;
   retainDraft(): void;
 }
-interface PendingSave extends DocumentDraft {
+interface PendingSave extends Omit<DocumentDraft, 'at'> {
   writer: (patch: Patch) => Promise<unknown>;
   timer?: ReturnType<typeof setTimeout>;
   running?: Promise<void>;
@@ -83,7 +88,7 @@ export class DocumentSaveQueue {
   }
 
   private persist(key: string, state: PendingSave) {
-    this.storage().setItem(prefix + key, JSON.stringify({ patch: { ...state.inFlight, ...state.patch }, base: state.base }));
+    this.storage().setItem(prefix + key, JSON.stringify({ patch: { ...state.inFlight, ...state.patch }, base: state.base, at: Date.now() } satisfies DocumentDraft));
   }
 
   async flush(key: string): Promise<void> {
@@ -154,6 +159,14 @@ export class DocumentSaveQueue {
 }
 
 export const documentSaves = new DocumentSaveQueue(() => window.localStorage);
+
+/** How long a draft counts as another window's save in progress. Well past a save, and short enough to offer a lost one while the document is still open. */
+const IN_PROGRESS_MS = 5_000;
+
+/** Milliseconds until a draft can be called left behind rather than still being saved, or 0. */
+export function draftSettlesIn(draft: DocumentDraft, now = Date.now()): number {
+  return draft.at === undefined ? 0 : Math.max(0, Math.min(IN_PROGRESS_MS, draft.at + IN_PROGRESS_MS - now));
+}
 
 export function draftDisposition(draft: DocumentDraft, current: Patch): 'saved' | 'retry' | 'conflict' {
   const equal = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
