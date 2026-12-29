@@ -4,6 +4,8 @@ Thanks for wanting to help. This page gets Ri running from source, shows how the
 
 Found a bug, or something that didn't make sense? [Open an issue](https://github.com/treyhuffine/ri/issues). For a bigger change, open one before you start, so you don't build something that's already underway.
 
+Ri is [MIT licensed](LICENSE), and what you contribute is too.
+
 ## Run it from source
 
 You need:
@@ -11,7 +13,7 @@ You need:
 - The version of Node in [`.nvmrc`](.nvmrc) (`nvm install && nvm use`)
 - [pnpm](https://pnpm.io). npm and yarn won't work here.
 - On a Mac, the Xcode Command Line Tools (`xcode-select --install`)
-- Claude Code, Codex, Cursor, OpenCode or Antigravity, installed and signed in, if you want to run agents. No API key is needed.
+- Claude Code, Codex, Cursor, OpenCode, or Antigravity, installed and signed in, if you want to run agents. No API key is needed.
 
 ```bash
 pnpm install
@@ -20,7 +22,7 @@ pnpm dev
 
 `pnpm dev` prints a pairing link. Open it once to sign your browser in, and Ri is at [localhost:42241](http://localhost:42241).
 
-You're on the dev home, `~/ri-dev`, which is separate from any Ri you use yourself. To fill it with a made-up person's tasks, notes and chats, stop the server and run `pnpm dev:reseed`.
+You're on the dev home, `~/ri-dev`, which is separate from any Ri you use yourself. To fill it with a made-up person's tasks, notes, and chats, stop the server and run `pnpm dev:reseed`.
 
 If a native module is missing ("Could not locate the bindings file"), run `pnpm rebuild better-sqlite3`.
 
@@ -48,16 +50,16 @@ Each Ri keeps its data in one folder, called its home.
 | `~/ri-test` | `pnpm smoke`, which wipes it every time |
 | Any folder | `RI_ROOT=<folder>` in front of a command |
 
-The database, attachments and a Markdown copy of tasks, notes, areas and the stream sit at the top of the folder. `.config` holds keys and settings for that computer. `.work` holds files Ri can make again. [docs/environments.md](docs/environments.md) has the full picture.
+The database, attachments, and a Markdown copy of tasks, notes, areas, and the stream sit at the top of the folder. `.config` holds keys and settings for that computer. `.work` holds files Ri can make again. [docs/environments.md](docs/environments.md) has the full picture.
 
 ## How it fits together
 
-Ri is a Next.js app with a SQLite database, a command line and a desktop shell around it. A few ideas explain most of the code:
+Ri is a Next.js app with a SQLite database, a command line, and a desktop shell around it. A few ideas explain most of the code:
 
-- **People and agents change data the same way.** Both go through the functions in `src/lib/db/queries.ts`, which also keep search, the Markdown copy and attachments up to date. Never write to the database around them.
+- **People and agents change data the same way.** Both go through the functions in `src/lib/db/queries.ts`, which also keep search, the Markdown copy, and attachments up to date. Never write to the database around them.
 - **What an agent can do is defined once.** Each action in `src/lib/actions/registry.ts` becomes both a command (`ri agent <action>`) and a tool on the MCP server at `/api/home/[transport]`.
 - **There's a second, simpler MCP server** at `/api/[transport]`. It has two tools, `query` and `update`, that take plain language. Don't mix it up with the first one.
-- **Chats run on the person's own AI tools.** [Agentex](https://github.com/treyhuffine/agentex) starts Claude Code, Codex and the others, and `src/lib/harness/registry.ts` is where each one is described.
+- **Chats run on the person's own AI tools.** [Agentex](https://github.com/treyhuffine/agentex) starts Claude Code, Codex, and the others, and `src/lib/harness/registry.ts` is where each one is described.
 - **A skill teaches agents how to use Ri.** It's a template in `skills/tasks-notes/SKILL.md`. Its installed name comes from `src/constants/app.ts`.
 - **Every device has its own key.** `ri pair` makes one, and `src/proxy.ts` checks it on API requests.
 
@@ -86,9 +88,9 @@ scripts/               dev data, smoke tests and maintenance
 
 ### What it's built with
 
-- Next.js 16, React 19 and TypeScript
+- Next.js 16, React 19, and TypeScript
 - SQLite (`better-sqlite3`) with Drizzle ORM, and `sqlite-vec` for search by meaning
-- Tailwind CSS v4, shadcn/ui, Vercel AI Elements and Tiptap
+- Tailwind CSS v4, shadcn/ui, Vercel AI Elements, and Tiptap
 - TanStack Query and tRPC
 - Electron for the desktop app
 - Speech and search models that run on the computer ([docs/voice.md](docs/voice.md), [docs/search.md](docs/search.md))
