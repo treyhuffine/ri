@@ -390,9 +390,13 @@ export const sessionsApi = {
     return trpcClient.sessions.railGet.query({}, rpcOptions({ signal: opts.signal }));
   },
 
-  /** Newest execution chats first. `workspaceId` scopes the feed to one agent. */
-  history(filters: { workspaceId?: string } = {}) {
-    return trpcClient.sessions.historyList.query({query: rpcQuery({ workspaceId: filters.workspaceId })});
+  /** One page of execution chats, newest first. `workspaceIds` scopes the feed
+   *  to those agents, and `before` is the last page's `nextCursor`. */
+  history(filters: { workspaceIds?: readonly string[]; before?: string | null } = {}) {
+    return trpcClient.sessions.historyList.query({query: rpcQuery({
+      workspaceId: filters.workspaceIds?.join(',') || undefined,
+      before: filters.before ?? undefined,
+    })});
   },
 
   /**
@@ -430,12 +434,13 @@ export const sessionsApi = {
   /**
    * Start a fresh chat against the SAME execution (new conversation on the
    * existing worktree), optionally switching provider. The current chat
-   * stays open — parallel chats are the normal mode. Returns the new chat
-   * to navigate to.
+   * stays open — parallel chats are the normal mode. `fork` goes on from an
+   * earlier message instead of from nothing. Returns the new chat to
+   * navigate to.
    */
   newChat(
     id: string,
-    opts?: { providerId?: HarnessId; model?: string; variant?: string; effort?: EffortLevel; serviceTier?: string; ultracode?: boolean; forApp?: boolean },
+    opts?: { providerId?: HarnessId; model?: string; variant?: string; effort?: EffortLevel; serviceTier?: string; ultracode?: boolean; forApp?: boolean; fork?: { eventId: string; edit: boolean } },
   ) {
     return trpcClient.sessions.newChatPost.mutate({params: {id: id}, body: opts ?? {}});
   },

@@ -223,6 +223,27 @@ describe('native-first chat naming', () => {
     expect(q.getChatSession(session.id)).toMatchObject({ label: manual, labelSource: 'manual', labelRevision: 1 });
   });
 
+  it('keeps the title on its way while one is made, and not for a chat that gets none', async () => {
+    const { q, session } = await contentChat();
+    const { isTitleOnItsWay, titleOnItsWay, titleSettled } = await import('./title-progress');
+    let resolve!: (value: { status: string; summary: string }) => void;
+    executeMock.mockReturnValue(new Promise((r) => { resolve = r; }));
+    const { deriveAndSetSessionLabel } = await import('./derive-label');
+    const pending = deriveAndSetSessionLabel(session.id, 'request', 'claude');
+    expect(isTitleOnItsWay(session.id)).toBe(true);
+    expect(q.getChatSessionWithExecution(session.id)?.titleOnItsWay).toBe(true);
+    resolve({ status: 'completed', summary: 'Ri title' });
+    await pending;
+    expect(q.getChatSessionWithExecution(session.id)).toMatchObject({ label: 'Ri title', titleOnItsWay: false });
+    titleSettled(session.id, { tell: false });
+
+    // A name the person cleared is theirs, so the wait its message began ends.
+    q.updateChatSession(session.id, { label: null });
+    titleOnItsWay(session);
+    await deriveAndSetSessionLabel(session.id, 'request', 'claude');
+    expect(isTitleOnItsWay(session.id)).toBe(false);
+  });
+
   it('retrospective requests generate fresh titles and preserve manual names', async () => {
     const { q, session } = await seedCoordinatorChat();
     q.insertChatEvent({ sessionId: session.id, role: 'user', source: 'user', content: 'plan the launch', createdAt: at(1) });

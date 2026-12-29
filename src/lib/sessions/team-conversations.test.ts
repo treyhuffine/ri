@@ -1,6 +1,9 @@
 import { installFakeHarness, type FakeHarness } from '@/test/fixtures/fake-harness';
 import { closeAllSessions, _resetExecutorState } from '@/lib/runner/local-runner';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
+import { getDb } from '@/lib/db';
+import { chatSessions } from '@/lib/db/schema';
 import * as q from '@/lib/db/queries';
 import { createTeamExecutionFixture } from '@/test/fixtures/team-execution';
 import { preloadTeamRoutes, serveTeam, teamTrpc } from '@/test/fixtures/team-home';
@@ -38,6 +41,21 @@ it('creates ordinary sibling conversations with the original execution destinati
   q.saveTeamAiSettings({ enabled: false }, fixture.owner.member.id);
   expect((await member.sessions.historyGet.query({ params: params() })).sessions).toHaveLength(2);
   await expect(member.sessions.newChatPost.mutate({ params: params(), body: {} })).rejects.toThrow(/Team AI is off/);
+});
+
+it('lets a member fork a shared chat, and hides the earlier messages of one they can\'t open', async () => {
+  q.updateChatSession(session.id, { externalSessionId: 'shared-thread' });
+  q.insertChatEvent({ sessionId: session.id, role: 'user', source: 'user', content: 'Plan the launch' });
+  const reply = q.insertChatEvent({ sessionId: session.id, role: 'assistant', source: 'agent', content: 'Here is the plan', externalTurnId: 'turn-1' })!;
+  const { session: forked } = await member.sessions.newChatPost.mutate({ params: params(), body: { fork: { eventId: reply.id } } });
+  expect(forked).toMatchObject({ executionId: session.executionId, createdByMemberId: fixture.member.member.id, surfaceKind: q.TEAM_CHAT_SURFACE, forkedFrom: { sessionId: session.id } });
+  expect((await member.forks.history.query({ sessionId: forked.id })).events.map(event => event.content)).toEqual(['Plan the launch', 'Here is the plan']);
+
+  const hidden = q.createChatSession({ type: 'execution', workspaceId: fixture.workspace.id, executionId: session.executionId, userId: 'local', harness: 'codex', label: 'Unshared tab', externalSessionId: 'private-thread' });
+  const secret = q.insertChatEvent({ sessionId: hidden.id, role: 'assistant', source: 'agent', content: 'Private', externalTurnId: 'turn-1' })!;
+  await expect(member.sessions.newChatPost.mutate({ params: params(), body: { fork: { eventId: secret.id } } })).rejects.toThrow();
+  q.updateChatSession(forked.id, { forkedFrom: { ...forked.forkedFrom!, history: { sessionId: hidden.id, throughEventId: secret.id } } });
+  await expect(member.forks.history.query({ sessionId: forked.id })).rejects.toThrow();
 });
 
 it('keeps sibling unread markers private to the member who set them', async () => {
@@ -92,6 +110,38 @@ it('shares bounded content references and catalog reads without exposing an unco
   q.revokeApiKey(fixture.member.key.id, 'Signed out');
   await expect(member.sessions.historyGet.query({ params: params() })).rejects.toThrow(/401/);
   expect((await serveTeam(`http://team.test/api/sessions/${session.id}/entities`, { headers: headers() })).status).toBe(401);
+});
+
+it("pages a member's history by the chats they can read, and never names one they can't", async () => {
+  const at = (minutesAgo: number) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  const host = q.createWorkspace({ name: 'Unconfigured host', cwd: '/private/host', isGit: false });
+  const add = (label: string, minutesAgo: number, shared: boolean) => {
+    const { session: chat, execution } = q.createExecutionWithChat({
+      workspaceId: shared ? fixture.workspace.id : host.id, harness: 'codex', label,
+      ...(shared && { surfaceKind: q.TEAM_CHAT_SURFACE, createdByMemberId: fixture.owner.member.id }),
+    });
+    if (shared) q.createPlacement({ executionId: execution.id, deviceId: q.getHome()!.hostDeviceId, startReason: 'created', worktreePath: fixture.workspace.cwd });
+    getDb().update(chatSessions).set({ startedAt: at(minutesAgo), lastActivityAt: at(minutesAgo) }).where(eq(chatSessions.id, chat.id)).run();
+    return chat.id;
+  };
+  getDb().update(chatSessions).set({ startedAt: at(0), lastActivityAt: at(0) }).where(eq(chatSessions.id, session.id)).run();
+  const { hidden, shared } = getDb().transaction(() => ({
+    // More hidden chats than two pages hold, all newer than everything shared but the first.
+    hidden: Array.from({ length: 410 }, (_, i) => add(`Hidden ${i}`, 10 + i, false)),
+    // A hidden one sits between every two shared ones, so one is next to each page's end.
+    shared: Array.from({ length: 210 }, (_, i) => { add(`Between ${i}`, 1000 + i * 2, false); return add(`Shared ${i}`, 1001 + i * 2, true); }),
+  }));
+
+  const first = await member.sessions.historyList.query({});
+  expect(first.sessions.map((chat) => chat.id)).toEqual([session.id, ...shared.slice(0, 199)]);
+  // The cursor is the last chat they were given.
+  expect(first.nextCursor).toBe(`${first.sessions.at(-1)!.lastActivityAt},${first.sessions.at(-1)!.id}`);
+  const second = await member.sessions.historyList.query({ query: { before: first.nextCursor! } });
+  expect(second.sessions.map((chat) => chat.id)).toEqual(shared.slice(199));
+  expect(second.nextCursor).toBeNull();
+  // An agent they can't read is an empty history with no more to it.
+  expect(await member.sessions.historyList.query({ query: { workspaceId: host.id } })).toEqual({ sessions: [], nextCursor: null });
+  expect(JSON.stringify([first, second])).not.toContain(hidden[409]);
 });
 
 it('keeps read markers and execution pins independent for each member across detail, rail and history', async () => {

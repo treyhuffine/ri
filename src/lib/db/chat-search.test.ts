@@ -281,10 +281,10 @@ describe('chat/session search', () => {
     expect(newest).not.toContain(quietChat);
     // Scoped, the quiet agent's chat is there, with the agent's identity
     // joined on for the row's avatar and name.
-    const scoped = q.listHistorySessions({ limit: 3, workspaceId: quiet });
+    const scoped = q.listHistorySessions({ limit: 3, workspaceIds: [quiet] });
     expect(scoped.map((r) => r.id)).toEqual([quietChat]);
     expect(scoped[0]!.workspaceName).toBe('Quiet');
-    expect(q.listHistorySessions({ workspaceId: busy }).map((r) => r.id).sort()).toEqual(busyChats.sort());
+    expect(q.listHistorySessions({ workspaceIds: [busy] }).map((r) => r.id).sort()).toEqual(busyChats.sort());
 
     const { NextRequest } = await import('next/server');
     const { GET } = await import('@/app/api/sessions/history/route');
@@ -294,6 +294,50 @@ describe('chat/session search', () => {
       .toEqual([quietChat]);
     const allResponse = await GET(new NextRequest('http://localhost/api/sessions/history'));
     expect((await allResponse.json() as { sessions: unknown[] }).sessions).toHaveLength(4);
+    const bothResponse = await GET(new NextRequest(`http://localhost/api/sessions/history?workspaceId=${quiet},${busy}`));
+    expect((await bothResponse.json() as { sessions: unknown[] }).sessions).toHaveLength(4);
+  });
+
+  it('pages back through every chat once, in order, however many share an instant', async () => {
+    const q = await import('@/lib/db/queries');
+    const agent = await seedAgent('Long history');
+    const other = await seedAgent('Other');
+    const ids: string[] = [];
+    for (let i = 0; i < 450; i++) ids.push(await seedSession({ workspaceId: agent, events: [] }));
+    await seedSession({ workspaceId: other, events: [] });
+    const { getRawDb } = await import('@/lib/db');
+    const db = getRawDb();
+    const touch = db.prepare('UPDATE chat_sessions SET last_activity_at = ? WHERE id = ?');
+    // Every 50 share an instant, so both page ends land inside a tie.
+    ids.forEach((id, i) => touch.run(new Date(Date.UTC(2026, 8, 30) - Math.floor((i + 30) / 50) * 86_400_000).toISOString(), id));
+    // One with no activity of its own goes by when it started, in SQLite's own format.
+    db.prepare("UPDATE chat_sessions SET last_activity_at = NULL, started_at = '2026-01-01 00:00:00' WHERE id = ?").run(ids[0]);
+
+    const { NextRequest } = await import('next/server');
+    const { GET } = await import('@/app/api/sessions/history/route');
+    type Page = { sessions: Array<{ id: string }>; nextCursor: string | null };
+    const read = async (before: string | null): Promise<Page> => {
+      const url = new URL(`http://localhost/api/sessions/history?workspaceId=${agent}`);
+      if (before) url.searchParams.set('before', before);
+      const response = await GET(new NextRequest(url));
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const pages: Page[] = [await read(null)];
+    while (pages.at(-1)!.nextCursor) pages.push(await read(pages.at(-1)!.nextCursor));
+    expect(pages.map((page) => page.sessions.length)).toEqual([200, 200, 50]);
+    const seen = pages.flatMap((page) => page.sessions.map((s) => s.id));
+    expect(new Set(seen).size).toBe(450);
+    expect(seen).toEqual(q.listHistorySessions({ limit: 1000, workspaceIds: [agent] }).map((s) => s.id));
+    expect(seen.at(-1)).toBe(ids[0]);
+
+    // A chat that wakes up between two pages takes nothing else with it.
+    touch.run('2026-10-05T00:00:00.000Z', ids[449]);
+    const after = await read(pages[0].nextCursor);
+    expect(after.sessions.map((s) => s.id)).toEqual(pages[1].sessions.map((s) => s.id));
+
+    const bad = await GET(new NextRequest('http://localhost/api/sessions/history?before=nonsense'));
+    expect(bad.status).toBe(400);
   });
 
   it('collapses multiple matching events into one result per session', async () => {

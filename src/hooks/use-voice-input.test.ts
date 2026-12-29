@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useVoiceInput, type UseVoiceInputReturn } from './use-voice-input';
 
-const toast = vi.hoisted(() => ({ error: vi.fn() }));
+const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 
 const home = vi.hoisted(() => ({ personal: true }));
@@ -16,7 +16,7 @@ vi.mock('@/lib/api/client', () => ({ api: client, apiErrorText: (error: unknown)
 /** The Home, for a recording that goes to it as it's made. */
 const live = vi.hoisted(() => ({ on: null as null | { onData: (event: unknown) => void; onError: (error: unknown) => void }, model: '', sounds: 0, finished: 0, dropped: 0, prepared: [] as string[] }));
 vi.mock('@/lib/trpc/client', () => ({
-  trpc: { transcribe: { status: { queryKey: () => ['test-transcription-providers'] } } }, trpcClient: { transcribe: { status: { query: client.get } } },
+  trpc: { transcribe: { status: { queryKey: () => ['test-transcription-providers'] } }, userState: { list: { queryKey: () => ['test-user-state'] } } }, trpcClient: { transcribe: { status: { query: client.get } } },
   voiceTRPCClient: { voice: {
     listen: { subscribe: (input: { model: string }, on: typeof live.on) => { live.on = on; live.model = input.model; return { unsubscribe: () => { live.dropped++; } }; } },
     audio: { mutate: async () => { live.sounds++; } }, finish: { mutate: async () => { live.finished++; } },
@@ -108,14 +108,18 @@ function Harness({ model = local, chat }: { model?: string; chat?: string }) {
   return null;
 }
 
+/** Lets answers from the home, and what React Query makes of them, arrive. */
+const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0); });
 async function mount(model = local, chat?: string) {
   root ??= createRoot(document.createElement('div'));
   await act(async () => { root!.render(createElement(QueryClientProvider, { client: queries }, createElement(Harness, { model, chat }))); });
+  await settle();
 }
 /** A chat with Quick Capture over it, say: two boxes at once. */
 async function mountTwo(model: string) {
   root ??= createRoot(document.createElement('div'));
   await act(async () => { root!.render(createElement(QueryClientProvider, { client: queries }, createElement(Harness, { model, chat: 'one' }), createElement(Harness, { model, chat: 'two' }))); });
+  await settle();
 }
 async function start() { await act(async () => { voice.startRecording(); }); }
 async function finish() {
@@ -124,10 +128,11 @@ async function finish() {
 
 beforeEach(() => {
   home.personal = true;
-  user.state = undefined;
+  user.state = {};
   Object.assign(live, { on: null, model: '', sounds: 0, finished: 0, dropped: 0, prepared: [] });
   Object.assign(mic, { available: true, stopped: 0, cancelled: 0, refuse: null, allowed: null, ending: null, whole: true, atOnce: false });
   toast.error.mockReset();
+  toast.success.mockReset();
   Object.assign(drafts, { full: false, saved: [] });
   Recognition.asking = false;
   given.clear();
@@ -167,6 +172,66 @@ describe('voice privacy and asynchronous lifecycle', () => {
     await start();
     expect(microphone).not.toHaveBeenCalled();
     expect(window.SpeechRecognition).not.toHaveBeenCalled();
+  });
+
+  it('tells a model that’s only missing from voice that can’t work here', async () => {
+    const providers = (local: object) => client.get.mockResolvedValue({ providers: { local: { available: false, configured: true, ...local }, groq: { available: false, configured: false } } });
+    providers({ setup: {} });
+    await mount();
+    expect(voice).toMatchObject({ captureMode: null, needsModel: true });
+    await start();
+    expect(microphone).not.toHaveBeenCalled();
+    // No engine for this computer, or the person's own service is down: a download isn't what's missing.
+    providers({ reason: 'Your own speech service isn’t answering.' });
+    void queries.invalidateQueries({ queryKey: ['test-transcription-providers'] });
+    await settle();
+    expect(voice).toMatchObject({ captureMode: null, needsModel: false, unsupportedReason: 'Your own speech service isn’t answering.' });
+    // Groq has no model to download either.
+    providers({ setup: {} });
+    await mount(groq);
+    expect(voice).toMatchObject({ captureMode: null, needsModel: false });
+  });
+
+  it('says voice is ready when the microphone works, and not before', async () => {
+    const english = 'local/parakeet-unified-en-0.6b';
+    const providers = (local: object) => ({ providers: { local: { available: false, configured: true, setup: { phase: 'not-installed' }, ...local }, groq: { available: false, configured: false } } });
+    const ask = () => { void queries.invalidateQueries({ queryKey: ['test-transcription-providers'] }); return settle(); };
+    client.get.mockResolvedValue(providers({}));
+    await mount(english);
+    expect(voice.needsModel).toBe(true);
+    // An answer that's lost on the way changes nothing.
+    client.get.mockRejectedValueOnce(new Error('offline'));
+    await ask();
+    expect(voice).toMatchObject({ captureMode: null, needsModel: true });
+    // An older one that comes late doesn't count.
+    const late = deferred<unknown>();
+    client.get.mockReturnValueOnce(late.promise);
+    await act(async () => { void queries.invalidateQueries({ queryKey: ['test-transcription-providers'] }); });
+    expect(toast.success).not.toHaveBeenCalled();
+    client.get.mockResolvedValue(providers({ available: true, managedModels: [english] }));
+    await ask();
+    await act(async () => { late.resolve(providers({})); });
+    expect(voice).toMatchObject({ captureMode: 'live', needsModel: false });
+    expect(toast.success).toHaveBeenCalledTimes(1);
+  });
+
+  it('knows at once when they choose a model that’s here', async () => {
+    const english = 'local/parakeet-unified-en-0.6b';
+    client.get.mockResolvedValue({ providers: { local: { available: true, configured: true, setup: { phase: 'installed' }, managedModels: [english] }, groq: { available: false, configured: false } } });
+    await mount();
+    expect(voice).toMatchObject({ captureMode: null, needsModel: true });
+    await mount(english);
+    expect(voice).toMatchObject({ captureMode: 'live', needsModel: false });
+    expect(client.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('says what’s wrong with the page before offering a download that wouldn’t help', async () => {
+    client.get.mockResolvedValue({ providers: { local: { available: false, configured: true, setup: {} }, groq: { available: false, configured: false } } });
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: undefined });
+    mic.available = false;
+    await mount();
+    expect(voice).toMatchObject({ captureMode: null, needsModel: false });
+    expect(voice.unsupportedReason).toMatch(/HTTPS|audio recording/);
   });
 
   it('captures the selected provider when recording starts', async () => {
@@ -291,24 +356,36 @@ describe('voice privacy and asynchronous lifecycle', () => {
     expect(hasActiveInput()).toBe(false);
   });
 
-  it('records nothing until it knows how a model that was just chosen listens', async () => {
-    managed(local);
-    await mount();
-    expect(voice.captureMode).toBe('live');
+  it('records nothing until it knows what there is, and then only for the model that’s chosen', async () => {
     const answer = deferred<unknown>();
     client.get.mockReturnValue(answer.promise);
-    vi.setSystemTime(Date.now() + 61_000);
-    await mount(groq);
-    expect(voice).toMatchObject({ captureMode: null, isSupported: false });
+    await mount();
+    expect(voice).toMatchObject({ captureMode: null, isSupported: false, unsupportedReason: null });
     await start();
     expect(voice.isRecording).toBe(false);
-    expect(live.on).toBeNull();
     expect(microphone).not.toHaveBeenCalled();
-    await act(async () => { answer.resolve({ providers: { local: { available: true, configured: true, managedModels: [local] }, groq: { available: true, configured: true } } }); });
+    answer.resolve({ providers: { local: { available: true, configured: true, managedModels: [local] }, groq: { available: true, configured: true } } });
+    await settle();
+    expect(voice.captureMode).toBe('live');
+    // The model in Ri never hears what's said after they chose Groq.
+    await mount(groq);
     expect(voice.captureMode).toBe('media-recorder');
     await start(); await finish();
     expect((client.upload.mock.calls[0][1] as FormData).get('voiceModel')).toBe(groq);
     expect(live.on).toBeNull();
+  });
+
+  it('records nothing until it knows what the person chose', async () => {
+    const english = 'local/parakeet-unified-en-0.6b';
+    managed(english, local);
+    user.state = undefined;
+    await mount('none');
+    expect(voice).toMatchObject({ captureMode: null, needsModel: false, unsupportedReason: null });
+    await start();
+    expect(voice.isRecording).toBe(false);
+    user.state = { voiceModel: english };
+    await mount('none'); await start();
+    expect(live.model).toBe(english);
   });
 
   it('aborts transcription on unmount', async () => {
@@ -341,7 +418,8 @@ describe('voice privacy and asynchronous lifecycle', () => {
     await mount();
     expect(voice.captureMode).toBeNull();
     expect(voice.providerStatus?.web.available).toBe(true);
-    await act(async () => { window.dispatchEvent(new window.Event('ri:voice-providers-changed')); });
+    void queries.invalidateQueries({ queryKey: ['test-transcription-providers'] });
+    await settle();
     expect(voice.captureMode).toBe('media-recorder');
   });
 });

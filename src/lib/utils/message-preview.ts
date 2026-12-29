@@ -26,7 +26,8 @@ export function messagePreview(content: string | null | undefined, max = 140): s
     if (text.length >= max) break;
     text += /[.!?:;,…]$/.test(text) ? ` ${line}` : ` · ${line}`;
   }
-  return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text;
+  // Half an emoji at the cut would draw as a broken character.
+  return text.length > max ? `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : text;
 }
 
 function plainLine(line: string): string {

@@ -8,7 +8,7 @@ import type { ChatSessionRecord, ChatSessionWithExecution } from '@/lib/api/dto/
 import { sessionsApi, type ExecutionChatHistoryEntry, type HistoryResponse, type RailResponse } from '@/lib/api/sessions';
 import { workspacesApi, type StackSuggestion } from '@/lib/api/workspaces';
 import type { DirtyWorktreeBody, UncommittedFile } from '@/lib/workspaces/uncommitted-files';
-import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { AgentMentionItem } from '@/components/chat/editor/mention-menu/types';
 import { resolveAgentPicture } from '@/components/agents/agent-icon';
@@ -16,6 +16,8 @@ import { useAreas } from '@/hooks/use-areas';
 import { invalidateReferenceCatalogs } from '@/hooks/use-reference-folders';
 import { toast } from 'sonner';
 import { optimisticPatch } from '@/lib/query/optimistic-entity';
+import { mapHistoryRows, type HistoryFeed } from '@/lib/query/history-feed';
+import { keepStandInTitles } from '@/lib/query/stand-in-title';
 import type { WorkResultDetailResponse } from '@/lib/api/results';
 import { useExecutionRuntimeScope } from '@/components/home/execution-runtime-context';
 import { isSessionUnread, latestActivityAt } from '@/lib/utils/session-sort';
@@ -641,8 +643,8 @@ function patchSessionPinnedInCaches(
   qc.setQueryData<RailResponse>(RAIL_KEY, (prev) =>
     prev ? { ...prev, sessions: prev.sessions.map(bump) } : prev,
   );
-  qc.setQueryData<HistoryResponse>(HISTORY_KEY, (prev) =>
-    prev ? { ...prev, sessions: prev.sessions.map(bump) } : prev,
+  qc.setQueriesData<HistoryFeed<HistoryResponse>>({ queryKey: HISTORY_KEY }, (prev) =>
+    prev && mapHistoryRows(prev, (rows: HistorySession[]) => rows.map(bump)),
   );
   qc.setQueriesData<ChatSessionWithExecution[]>(
     { predicate: (q) => q.queryKey[0] === 'workspaces' && q.queryKey[2] === 'sessions' },
@@ -694,9 +696,9 @@ export function useUnpinSession() {
 export function useRailSessions() {
   return useQuery({
     queryKey: RAIL_KEY,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client }) => {
       const rail = await sessionsApi.rail({ signal });
-      return archiving.size ? { ...rail, sessions: withoutArchiving(rail.sessions) } : rail;
+      return { ...rail, sessions: keepStandInTitles(client, withoutArchiving(rail.sessions)) };
     },
     refetchInterval: 15_000,
   });
@@ -708,28 +710,37 @@ export function cachedRailSession(qc: QueryClient, id: string) {
 }
 
 /**
- * Execution history feed for the "By history" rail tab. Includes active
- * AND archived executions across every workspace, capped server-side at
- * 200. Refresh interval is slower than the rail's because the history
- * surface is less time-critical — the SSE invalidation on session
+ * Every execution chat, archived included, newest first, a page at a time:
+ * the rail's Recent and chat search's recent list. Refetches once a minute as
+ * a safety net; SSE-driven invalidation of the rail and per-session status
  * updates handles the fresh-data needs.
  *
- * `workspaceId` narrows the feed to one agent on the server (chat search's
- * recent list). It's its own entry under `HISTORY_KEY`, so every history
- * invalidation reaches it, while the unscoped feed keeps the exact key the
- * pin patch writes to.
+ * `data` is the chats loaded so far. `fetchNextPage` adds the 200 before
+ * them, and `hasNextPage` says whether there are any. A refetch reads every
+ * loaded page again, in order, so a chat that moved can't fall between two.
+ *
+ * `workspaceIds` narrows the feed to those agents on the server. It's its own
+ * entry under `HISTORY_KEY`, so every history invalidation and patch reaches it.
  */
-export function useHistorySessions(enabled: boolean = true, workspaceId: string | null = null) {
-  return useQuery({
-    queryKey: workspaceId ? [...HISTORY_KEY, workspaceId] : HISTORY_KEY,
-    queryFn: async () => {
-      const feed = await sessionsApi.history({ workspaceId: workspaceId ?? undefined });
-      return archiving.size ? { ...feed, sessions: asArchived(feed.sessions, (s) => archiving.has(s.id)) } : feed;
+export function useHistorySessions({ enabled = true, workspaceIds = [] }: { enabled?: boolean; workspaceIds?: readonly string[] } = {}) {
+  const scope = [...workspaceIds].sort();
+  return useInfiniteQuery({
+    queryKey: [...HISTORY_KEY, ...scope],
+    queryFn: async ({ client, pageParam }) => {
+      const page = await sessionsApi.history({ workspaceIds: scope, before: pageParam });
+      const sessions = keepStandInTitles(client, page.sessions);
+      return { ...page, sessions: archiving.size ? asArchived(sessions, (s) => archiving.has(s.id)) : sessions };
     },
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.nextCursor,
+    select: historyRows,
     enabled,
     refetchInterval: 60_000,
   });
 }
+
+// One function for every render, so the list is only rebuilt when the feed changes.
+const historyRows = (feed: HistoryFeed<HistoryResponse>): HistorySession[] => feed.pages.flatMap((page) => page.sessions);
 
 /** Snapshot of a cache entry we mutated optimistically, for rollback. */
 type CacheSnapshot = [QueryKey, unknown];
@@ -748,15 +759,13 @@ function dropSessionFromCaches(
   const snapshots: CacheSnapshot[] = [];
   const rail = qc.getQueryData<RailResponse>(RAIL_KEY);
 
-  for (const [key, data] of qc.getQueriesData<HistoryResponse>({ queryKey: HISTORY_KEY })) {
+  for (const [key, data] of qc.getQueriesData<HistoryFeed<HistoryResponse>>({ queryKey: HISTORY_KEY })) {
     if (!data) continue;
     const executionId = rail?.sessions.find((s) => s.id === id)?.executionId
-      ?? data.sessions.find((s) => s.id === id)?.executionId;
+      ?? historyRows(data).find((s) => s.id === id)?.executionId;
     snapshots.push([key, data]);
-    qc.setQueryData<HistoryResponse>(key, {
-      ...data,
-      sessions: asArchived(data.sessions, (s) => s.id === id || (!!executionId && s.executionId === executionId)),
-    });
+    qc.setQueryData<HistoryFeed<HistoryResponse>>(key, mapHistoryRows(data, (rows: HistorySession[]) =>
+      asArchived(rows, (s) => s.id === id || (!!executionId && s.executionId === executionId))));
   }
 
   // Per-workspace session lists live at ['workspaces', <id>, 'sessions'].

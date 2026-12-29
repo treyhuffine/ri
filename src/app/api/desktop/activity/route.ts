@@ -33,6 +33,7 @@ export function GET(request: NextRequest) {
       counts[state] = buckets[bucket].length;
       targets[state] = buckets[bucket].slice(0, DESKTOP_ACTIVITY_TARGET_LIMIT).map(({ session, openTabId }) => ({
         sessionId: openTabId, state,
+        // A title only. Its first message stands in for one on Ri's own screens, never in a system menu.
         label: desktopActivityLabel(session.execution?.label ?? session.label),
       }));
     }

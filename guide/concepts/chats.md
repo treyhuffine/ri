@@ -74,7 +74,7 @@ Phones have less room, so a chat keeps the conversation in focus with one top ba
 - **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
 - **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, **Browser**, Notes & tasks, Scratchpad and **Results** in a sheet.
 - **One row for status.** Git changes, **Up next**, active collaboration with other chats and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Questions, permission prompts and send approvals still open right above the box so you never miss one.
-- **More room while typing.** While the keyboard is up, Progress, the status pills and the bottom bar step aside so you can read the conversation you're answering. When you close the keyboard, Progress returns as you left it, expanded or folded. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
+- **More room while typing.** While the keyboard is up, Progress, the status pills and the bottom bar step aside so you can read the conversation you're answering. When you close the keyboard, Progress returns as you left it, expanded or folded. The microphone sets itself up the first time you tap it. If voice can't work here, the crossed-out microphone tells you why. See [Voice](/docs/guides/voice).
 
 ## Knowing where it stands
 
@@ -94,6 +94,8 @@ Older chats step aside after **1 week without activity** by default, including u
 
 Change the time in **Settings**, under **General**, **Inactive chats**, or choose **Never** to keep every chat in its list. Showing older chats does not change that setting. Opening a chat does not reset its activity timer. Sending it a message or new activity brings it back, and running work never goes inactive. You can also expand the **inactive** row in an agent's chat list.
 
+**Recent** in the rail folds the same way. Choose **Show** at its foot to go back through all your chats, archived ones too, as far as the first. Older chats load as you scroll. Pick an agent at the top to see only its history.
+
 A chat is **Working** while its agent is in a turn, and also while subagents it started are still going and it hasn't said it needs you. Its agent picks up when they report back, and you hear from it then. A chat that asked you something shows it needs you, even with work still going, so a question never hides behind Working.
 
 A chat is unread when it has something new for you: a reply, or a subagent it left running reporting back. The chats your [schedules](/docs/concepts/schedules-and-heartbeat) start are the exception. They never count as unread, and their results wait under each schedule's **Recent runs**. Write in one and it's a chat like any other, so its next reply is unread. Commands it leaves running, like a test run or a dev server, don't mark it unread or keep it Working, and neither does anything its subagents start. Its reply once that work is done does. [Notifications](/docs/guides/notifications) says when a chat pings you.
@@ -101,6 +103,8 @@ A chat is unread when it has something new for you: a reply, or a subagent it le
 Open an unread chat and a **New** line marks where you left off, so in a long chat you can start reading there. Your own last message sits above it. The line stays put while you're in the chat, even after you reply, and it's gone the next time you open the chat.
 
 To change a chat's read state, keep it in the rail or rename it, open the three-dot menu at the top of the chat. **Mark as read** or **Mark as unread** comes first, then **Pin to rail** or **Unpin from rail**, then **Rename**.
+
+You don't have to name a chat. Your first message shows in gray where the title goes, cut short with "..." when it's long, so you can tell new chats apart right away. A moment later Ri replaces it with a real title. You can't rename the chat while that title is on its way. After that, choose **Rename** in the menu, or click the title on a computer.
 
 ## Work still going
 
@@ -166,6 +170,24 @@ To send a message now instead of queuing it, press ⌘Enter. The arrow beside th
 A chat [working toward a goal](/docs/guides/harnesses) or in Persistent can go on for hours, so there Enter sends straight away. The arrow still has **Queue** when a message should wait.
 
 If you stop a turn, a turn fails, or the agent can't go on with its goal without you, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
+
+## Go back to an earlier message
+
+Sometimes a chat takes a wrong turn, or you want to try a second idea without losing the first. You can go on from any earlier point in a new tab. The original chat stays exactly as it was.
+
+- **Fork from here** is under each of the agent's replies. The new tab has the conversation up to that reply, and the agent remembers all of it. Write your next message and it goes on from there.
+- **Edit** is under your own messages when you point at one. The message opens for changes right where it is, files included. **Send in new tab** sends your new version in a tab that has everything before that message. **Cancel** or Escape leaves it as it was.
+
+Your files don't change unless you ask. If any changed after that point, Ri says so and offers to put them back: **Restore files first** under a message you're editing, or **Restore files to this point** in a new fork. Ri shows you what would go back first, and you can [undo it](/docs/guides/turn-changes#undo-a-restore). Both tabs share the same folder, so restored files are restored for the original chat too.
+
+A line in the new tab links back to where it came from. You can fork a fork, and nothing uses your plan until you send a message.
+
+Forking works in Claude Code, Codex and OpenCode chats. The buttons don't show in Cursor and Antigravity chats, because those can't go back to an earlier point. You can't fork from:
+
+- The turn the agent is still working on. Wait for it to finish, or stop it.
+- A message you sent with **Send now** while Codex was working. Pick the reply before or after it.
+- A part of the chat that ran on another computer. Move the work back there first, or pick a later message.
+- A conversation the harness no longer has. Claude Code deletes ones you haven't used for 30 days.
 
 ## Send a message later
 
@@ -235,7 +257,18 @@ Type `@` to mention a task, note, agent, app, Connector or file, so the chat get
 
 ## Finishing a chat
 
-When the work is done, archive the chat: **Archive chat** in its menu, or **Archive** on its row. To clear many at once, use **Select chats to archive** in the rail.
+When the work is done, archive the chat: **Archive chat** in its menu, or **Archive** on its row.
+
+To clear many at once, choose **Archive chats** in the rail, next to **Agents** and **Recent**. It lists every chat with its full title and what its agent last said. Point at a chat to read its latest messages beside the list, so you know what's in it before it goes.
+
+- Click a chat to select it. Shift-click selects a range, and the box beside an agent's name selects all of its chats.
+- **Inactive** selects chats you haven't touched in a while. **Nothing needed** selects chats whose agent said it needs nothing from you.
+- Selecting many at once skips chats that are working or waiting on you, pinned chats and the one you have open. Click one of those to include it.
+- Click the count at the bottom to see only what you selected.
+
+To clear old chats as you come across them, open **Recent**, choose **Show**, and point at one that's still open. **Archive** shows on its row.
+
+To archive just one agent's chats, choose **Archive chats** in that agent's menu. That's also how you get there on your phone.
 
 Archiving a chat in a git repo removes its worktree. Work that's committed stays on its branch, pushed or not. If there are files it never committed, Ri asks first, with **Review changes** or **Archive anyway**. If the agent's setup script is still running, archiving stops it.
 

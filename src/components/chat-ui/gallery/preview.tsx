@@ -5,7 +5,7 @@ import { Field } from '@/components/system/field';
 import { ChipButton } from '@/components/system/chip-button';
 import { Button } from '@/components/system/button';
 /** Bundled independently for the opaque gallery iframe. Never imported by the app shell. */
-import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
@@ -35,6 +35,9 @@ import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
 import { PlanBox } from '@/components/chat-ui/activity/plan-box';
 import { useTurnChanges } from '@/hooks/use-turn-changes';
+import { ForkContext, type ForkControls } from '@/components/chat-ui/forks/fork-actions';
+import { FORK_CHAT_ID } from './turn-changes-home';
+import { ForkOrigin } from '@/components/chat-ui/forks/fork-origin';
 import { useSessionEvents } from '@/hooks/use-execution';
 import { ChatTranscript } from '@/components/chat-ui/chat-transcript';
 import { ChatCapabilities } from '@/components/chat-ui/chat-capabilities';
@@ -847,6 +850,7 @@ function Example() {
     {__GALLERY_EXAMPLE__ === 'handoffs' && <Handoffs />}
     {__GALLERY_EXAMPLE__ === 'new-messages' && <NewMessagesExample />}
     {__GALLERY_EXAMPLE__ === 'turn-changes' && <TurnChangesExample />}
+    {__GALLERY_EXAMPLE__ === 'forks' && <ForksExample />}
     {planState(__GALLERY_EXAMPLE__, config.state) && <BackgroundActivityExample />}
     {__GALLERY_EXAMPLE__ === 'activity' && !planState(__GALLERY_EXAMPLE__, config.state) && <div className="space-y-5"><ExecutionEvent event={event('tool_call', { toolName: 'Bash', toolInput: { command: 'pnpm test --filter=calendar' } })} /><ExecutionEvent event={event('tool_result', { content: config.state === 'error' ? 'The calendar test failed. Friday overlaps with the existing review.' : 'All 12 calendar tests passed.', toolIsError: config.state === 'error' })} /><ExecutionEvent event={event(config.state === 'error' ? 'error' : 'agent', { content: config.state === 'error' ? 'The schedule needs one more adjustment.' : 'The review plan is ready.' })} /></div>}
     {__GALLERY_EXAMPLE__ === 'connected-app' && <div className="h-[580px]"><ConnectedCompanion chatId={CHAT_ID}>{() => <div className="p-2"><p className="text-sm text-muted-foreground">The estimate is $960 for eight hours. Try changing the hours in the app.</p><ConnectedView captureId={DRAFT_ID} chatId={CHAT_ID} /></div>}</ConnectedCompanion></div>}
@@ -862,6 +866,29 @@ function TurnChangesExample() {
   const { data: changes } = useTurnChanges(CHAT_ID, true, 2);
   return <div className="flex h-[640px] flex-col rounded-xl border border-border">
     <ChatTranscript session={{ id: CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0} changes={changes} />
+  </div>;
+}
+
+/** A fork of the turn changes example, from before its second message, or its first. */
+function ForksExample() {
+  const { data: all } = useSessionEvents(CHAT_ID);
+  const first = config.state === 'first', started = config.state === 'started', unloaded = config.state === 'unloaded';
+  const events = useMemo(() => {
+    const kept = all && !first && !unloaded ? all.findIndex((each) => each.id === 'two-ask') : 0;
+    return all?.filter((each, index) => index < kept || each.sessionId === FORK_CHAT_ID);
+  }, [all, first, unloaded]);
+  const controls = useMemo<ForkControls>(() => ({
+    chatId: FORK_CHAT_ID,
+    fork: () => runtime.describe('In Ri, a new tab opens that goes on from here'),
+    resend: async () => () => runtime.describe('In Ri, a new tab opens from just before this message, with your changed one sent'),
+    pending: false,
+  }), []);
+  const from = { sessionId: CHAT_ID, beforeEventId: first ? 'one-ask' : 'two-ask', edited: true, history: first ? null : { sessionId: CHAT_ID, throughEventId: 'one-end' }, native: null };
+  return <div className="flex h-[640px] flex-col rounded-xl border border-border">
+    <ForkContext.Provider value={controls}>
+      <ChatTranscript session={{ id: FORK_CHAT_ID, startedAt: NOW }} events={events} isLoading={!events} isRunning={false} hasOlder={false} isLoadingOlder={false} loadOlder={async () => 0}
+        forkOrigin={<ForkOrigin from={from} started={started} problem={unloaded} onRetry={() => runtime.describe('In Ri, the earlier messages are asked for again')} />} />
+    </ForkContext.Provider>
   </div>;
 }
 

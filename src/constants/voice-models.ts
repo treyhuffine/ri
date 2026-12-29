@@ -147,3 +147,6 @@ export function effectiveVoiceModel(chosen: string | null | undefined, downloade
   if (downloaded.includes(DEFAULT_VOICE_MODEL)) return DEFAULT_VOICE_MODEL
   return downloaded[0] ?? DEFAULT_VOICE_MODEL
 }
+
+/** What Parakeet V3 understands, from its model card. */
+export const PARAKEET_V3_LANGUAGES = ['bg', 'cs', 'da', 'de', 'el', 'en', 'es', 'et', 'fi', 'fr', 'hr', 'hu', 'it', 'lt', 'lv', 'mt', 'nl', 'pl', 'pt', 'ro', 'ru', 'sk', 'sl', 'sv', 'uk'] as const

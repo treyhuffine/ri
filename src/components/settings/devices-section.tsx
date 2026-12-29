@@ -8,9 +8,9 @@ import { NativeSelect } from '@/components/system/native-select';
 import { SegmentedRoot, SegmentedList, SegmentedPanel } from '@/components/system/segmented-control';
 
 import { IconButton } from '@/components/system/icon-button';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, KeyRound, Link2, Pencil, Plus, Trash2, Check, Loader2, ChevronDown } from 'lucide-react';
+import { Copy, KeyRound, Link2, Pencil, Plus, Trash2, Check, CheckCircle2, Loader2, ChevronDown } from 'lucide-react';
 import { computerLine, computersThatRunAgents, deviceStatus, lastActiveLabel } from '@/lib/devices/availability';
 import { AvailabilityDot } from '@/components/devices/availability-dot';
 import { FoldDeviceDialog, holdingsPhrase } from '@/components/settings/fold-device-dialog';
@@ -22,7 +22,8 @@ import { useUpdateUserState } from '@/hooks/use-user-state';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 import { invalidateDevices } from '@/lib/query/invalidate-devices';
 import { SetUpAgentsDialog } from '@/components/settings/set-up-agents-dialog';
-import { PAIRING_TOKEN_FRAGMENT_KEY, APP_NAME, APP_SHORT_ID } from '@/constants/app';
+import { APP_NAME, APP_SHORT_ID } from '@/constants/app';
+import { pairingLink } from '@/lib/devices/pairing-link';
 import type { DeviceKind } from '@/db/types';
 import { tokenDisplay } from '@/lib/auth/token-display';
 import { Button } from '@/components/system/button';
@@ -36,7 +37,7 @@ const DEVICE_KINDS: { value: DeviceKind; label: string }[] = [
   { value: 'computer', label: 'Computer' },
   { value: 'phone', label: 'Phone' },
   { value: 'tablet', label: 'Tablet' },
-  { value: 'service', label: 'Service' },
+  { value: 'service', label: 'Script or Shortcut' },
   { value: 'other', label: 'Other' },
 ];
 
@@ -65,8 +66,8 @@ function lastActive(device: DeviceView): string | null {
  * browsers, a computer that only signs in) are windows, so they say when
  * they were last active instead. Each row is one line under its name. The
  * keys a device signs in with and the build it runs fold under Details.
- * Pairing adds a device with its first key, and a device already here can
- * get another pairing link.
+ * A pairing link works once, and its device joins the list when it has
+ * signed in. A device already here can get another.
  */
 export function DevicesSection() {
   const queryClient = useQueryClient();
@@ -137,7 +138,14 @@ export function DevicesSection() {
         />
       )}
 
-      {pairing && !pairing.inCard && <PairingPanel pairing={pairing.res} baseUrls={baseUrls} onDone={() => setPairing(null)} />}
+      {pairing && !pairing.inCard && (
+        <PairingPanel
+          pairing={pairing.res}
+          baseUrls={baseUrls}
+          onReplace={(res) => setPairing({ res, inCard: false })}
+          onDone={() => setPairing(null)}
+        />
+      )}
 
       {isLoading && <SettingsSkeleton rows={2} />}
       {!isLoading && (devices ?? []).length === 0 && (
@@ -160,7 +168,12 @@ export function DevicesSection() {
                   pairingAgain={addKeyMutation.isPending && addKeyMutation.variables === d.id}
                   pairing={
                     pairing?.inCard && pairing.res.device.id === d.id ? (
-                      <PairingPanel pairing={pairing.res} baseUrls={baseUrls} onDone={() => setPairing(null)} />
+                      <PairingPanel
+                        pairing={pairing.res}
+                        baseUrls={baseUrls}
+                        onReplace={(res) => setPairing({ res, inCard: true })}
+                        onDone={() => setPairing(null)}
+                      />
                     ) : null
                   }
                 />
@@ -176,7 +189,8 @@ export function DevicesSection() {
 
 /**
  * Name a new device and make its pairing link: Settings' Add device, and the
- * phone offer at the end of first-run setup (which names it a phone).
+ * phone offer at the end of first-run setup (which names it a phone). A
+ * script or Shortcut can't open a link, so it gets a key.
  */
 export function PairDeviceForm({
   initialName = '',
@@ -230,7 +244,7 @@ export function PairDeviceForm({
           size="md"
         >
           {pairMutation.isPending ? <Loader2 size={12} className="animate-spin" /> : null}
-          Create pairing link
+          {kind === 'service' ? 'Create key' : 'Create pairing link'}
         </Button>
         <Button
           onClick={onCancel}
@@ -302,137 +316,198 @@ function KindSelect({ value, onChange }: { value: DeviceKind; onChange: (kind: D
   );
 }
 
-/** The pairing link for a device's new key, at each address the home knows. Shown once. */
+type LinkPairing = Extract<PairDeviceResponse, { type: 'link' }>;
+type KeyPairing = Extract<PairDeviceResponse, { type: 'key' }>;
+type BaseUrls = { tunnel?: string | null; lan?: string | null } | undefined;
+
+/** What pairing a device gave, shown once: its link, or a script's key. */
 export function PairingPanel({
   pairing,
   baseUrls,
+  onReplace,
   onDone,
 }: {
   pairing: PairDeviceResponse;
-  baseUrls: { tunnel?: string | null; lan?: string | null } | undefined;
+  baseUrls: BaseUrls;
+  /** Another link, after this one was used or ran out. */
+  onReplace: (pairing: PairDeviceResponse) => void;
   onDone: () => void;
 }) {
-  const [copiedLabel, setCopiedLabel] = useState<string | null>(null);
+  return pairing.type === 'key' ? (
+    <KeyPanel pairing={pairing} onDone={onDone} />
+  ) : (
+    <LinkPanel key={pairing.id} pairing={pairing} baseUrls={baseUrls} onReplace={onReplace} onDone={onDone} />
+  );
+}
 
-  const handleCopy = useCallback(async (label: string, url: string) => {
+function PanelHeader({ title, onDone, children }: { title: string; onDone: () => void; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-2">
+      <div className="space-y-1 text-[11px] text-muted-foreground/70">
+        <p className="text-xs font-medium text-foreground">{title}</p>
+        {children}
+      </div>
+      <Button onClick={onDone} variant="ghost" size="xs">
+        Done
+      </Button>
+    </div>
+  );
+}
+
+/** A value to copy, selected whole when it's focused. */
+function CopyField({ value, label, action }: { value: string; label: string; action: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url);
-      setCopiedLabel(label);
-      setTimeout(() => setCopiedLabel(null), 1500);
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
     } catch {
       // ignore
     }
-  }, []);
+  };
+  return (
+    <>
+      <Field readOnly value={value} className="min-w-0 flex-1" onFocus={(e) => e.currentTarget.select()} purpose="code" aria-label={label} />
+      <Button onClick={copy} variant="secondary" size="sm">
+        {copied ? <Check size={12} /> : <Copy size={12} />}
+        {copied ? 'Copied' : action}
+      </Button>
+    </>
+  );
+}
+
+function KeyPanel({ pairing, onDone }: { pairing: KeyPairing; onDone: () => void }) {
+  return (
+    <Card padding="md" className="space-y-3">
+      <PanelHeader title={`Key for ${pairing.device.name}`} onDone={onDone}>
+        <p>
+          Shown once. A script or Shortcut sends it as a bearer token. Anyone who has it can use your {APP_NAME}, so give it
+          only to a script you trust. It works until you remove it here.
+        </p>
+      </PanelHeader>
+      <div className="flex items-center gap-2">
+        <CopyField value={pairing.key} label="Key" action="Copy key" />
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * A pairing link at each address the home knows. It works once, so the panel
+ * says when its device has signed in, or when its time ran out, instead of
+ * leaving a QR code up that no longer does anything.
+ */
+function LinkPanel({
+  pairing,
+  baseUrls,
+  onReplace,
+  onDone,
+}: {
+  pairing: LinkPairing;
+  baseUrls: BaseUrls;
+  onReplace: (pairing: PairDeviceResponse) => void;
+  onDone: () => void;
+}) {
+  const { data: devices } = useDevices();
+  // The key a link makes has the link's id.
+  const paired = devices?.find((d) => d.keys.some((k) => k.id === pairing.id)) ?? null;
+  const expiresAt = Date.parse(pairing.expiresAt);
+  const [expired, setExpired] = useState(() => expiresAt <= Date.now());
+  useEffect(() => {
+    const timer = setTimeout(() => setExpired(true), Math.max(0, expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [expiresAt]);
+
+  const { name, kind } = pairing.device;
+  const deviceId = paired?.id ?? pairing.device.id;
+  const replace = useMutation({
+    mutationFn: () => (deviceId ? devicesApi.addKey(deviceId) : devicesApi.pair({ name, kind })),
+    onSuccess: onReplace,
+  });
 
   // Tabs from the base URLs the server knows, deduped (e.g. a browser already
   // on the LAN address). Remote first when there is one, else this address.
-  const pairingTabs = useMemo(() => {
-    const token = pairing.plaintext;
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const tabs = useMemo(() => {
     const norm = (u: string) => u.replace(/\/+$/, '');
-
     const candidates: Array<{ id: string; label: string; base: string; hint: string }> = [];
     if (baseUrls?.tunnel) {
       candidates.push({ id: 'remote', label: 'Remote', base: baseUrls.tunnel, hint: 'Off-network: anywhere with internet' });
     }
-    if (origin) {
-      candidates.push({ id: 'current', label: 'This address', base: origin, hint: 'The address this browser is using' });
-    }
+    candidates.push({ id: 'current', label: 'This address', base: window.location.origin, hint: 'The address this browser is using' });
     if (baseUrls?.lan) {
       candidates.push({ id: 'lan', label: 'Same network', base: baseUrls.lan, hint: 'Any device on the same Wi-Fi or LAN' });
     }
-
     const seen = new Set<string>();
-    const tabs = candidates
+    return candidates
       .filter((c) => {
         const key = norm(c.base);
         if (seen.has(key)) return false;
         seen.add(key);
         return true;
       })
-      .map((c) => ({ ...c, url: `${norm(c.base)}/#${PAIRING_TOKEN_FRAGMENT_KEY}=${token}` }));
+      .map((c) => ({ ...c, url: pairingLink(c.base, pairing.code) }));
+  }, [pairing.code, baseUrls]);
+  const [tab, setTab] = useState<string | null>(null);
 
-    const defaultValue =
-      tabs.find((t) => t.id === 'remote')?.id ?? tabs.find((t) => t.id === 'current')?.id ?? tabs[0]?.id ?? '';
-    return { tabs, defaultValue };
-  }, [pairing, baseUrls]);
-
-  const [pairingTab, setPairingTab] = useState<string | null>(null);
-  if (pairingTabs.tabs.length === 0) return null;
+  if (paired || expired) {
+    return (
+      <Card padding="md" className="space-y-3">
+        <PanelHeader title={paired ? `${paired.name} is paired` : `The link for ${name} has expired`} onDone={onDone}>
+          <p role="status" className="flex items-start gap-1.5">
+            {paired && <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />}
+            {paired
+              ? 'It signed in, so this link no longer works. Another browser or app on it needs a link of its own.'
+              : 'A link works for 30 minutes. Nothing signed in with this one.'}
+          </p>
+        </PanelHeader>
+        <Button onClick={() => replace.mutate()} disabled={replace.isPending} variant="secondary" size="sm">
+          {replace.isPending ? <Loader2 size={12} className="animate-spin" /> : <Link2 size={12} />}
+          {paired ? 'Make another link' : 'Make a new link'}
+        </Button>
+        {replace.isError && <p className="text-[11px] text-destructive">Couldn&apos;t make a link. Try again.</p>}
+      </Card>
+    );
+  }
 
   return (
     <Card padding="md" className="space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <p className="text-xs font-medium text-foreground">Pairing link for {pairing.device.name}</p>
-          <p className="text-[11px] text-muted-foreground/70">Shown once. Scan or copy it on that device.</p>
-          <p className="text-[11px] text-muted-foreground/70">
-            A phone or computer reaches {APP_NAME} at the address in the link. It works while the computer
-            running {APP_NAME} is awake and that address is reachable. On a computer, paste the link into{' '}
-            <code className="font-mono text-foreground/80">{APP_SHORT_ID} connect</code> to use this{' '}
-            {APP_NAME} there.
-          </p>
-        </div>
-        <Button onClick={onDone} variant="ghost" size="xs">
-          Done
-        </Button>
-      </div>
-      <SegmentedRoot
-        mode="tabs"
-        value={pairingTab ?? pairingTabs.defaultValue}
-        onChange={setPairingTab}
-        className="flex flex-col gap-2"
-      >
-        <SegmentedList
-          ariaLabel="Device connection address"
-          options={pairingTabs.tabs.map((t) => ({ value: t.id, label: t.label }))}
-        />
-        {pairingTabs.tabs.map((t) => (
+      <PanelHeader title={`Pairing link for ${name}`} onDone={onDone}>
+        <p>
+          Scan or copy it on that device. It works once, until{' '}
+          {new Date(expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.
+        </p>
+        <p>
+          The device reaches {APP_NAME} at the address in the link, while the computer running {APP_NAME} is awake.
+          {kind === 'computer' && (
+            <>
+              {' '}
+              On a computer, paste it into the desktop app or{' '}
+              <code className="font-mono text-foreground/80">{APP_SHORT_ID} connect</code>. If it&apos;s refused there, update{' '}
+              {APP_NAME} on that computer first.
+            </>
+          )}
+        </p>
+      </PanelHeader>
+      <SegmentedRoot mode="tabs" value={tab ?? tabs[0]!.id} onChange={setTab} className="flex flex-col gap-2">
+        <SegmentedList ariaLabel="Device connection address" options={tabs.map((t) => ({ value: t.id, label: t.label }))} />
+        {tabs.map((t) => (
           <SegmentedPanel key={t.id} value={t.id} className="mt-3">
             <p className="text-[11px] text-muted-foreground/70 mb-2">{t.hint}</p>
             <div className="flex gap-3 items-start">
               <QrCode value={t.url} size={140} />
               <div className="flex-1 min-w-0 space-y-2">
-                <Field
-                  readOnly
-                  value={t.url}
-                  className="w-full"
-                  onFocus={(e) => e.currentTarget.select()}
-                  purpose="code"
-                  aria-label={'Pairing link'}
-                />
-                <Button onClick={() => handleCopy(t.id, t.url)} variant="secondary" size="sm">
-                  {copiedLabel === t.id ? <Check size={12} /> : <Copy size={12} />}
-                  {copiedLabel === t.id ? 'Copied' : 'Copy URL'}
-                </Button>
+                <CopyField value={t.url} label="Pairing link" action="Copy link" />
               </div>
             </div>
           </SegmentedPanel>
         ))}
       </SegmentedRoot>
 
-      {/* The raw token, the same for every URL above: for a device that
-          already has Ri open, or a paste target that drops the fragment. */}
-      <div className="pt-3 border-t border-primary/20 space-y-1.5">
-        <p className="text-[11px] text-muted-foreground/70">
-          Or paste just the token into any base URL as{' '}
-          <code className="font-mono text-foreground/80">/#{PAIRING_TOKEN_FRAGMENT_KEY}=&lt;token&gt;</code>.
-        </p>
-        <div className="flex items-center gap-2">
-          <Field
-            readOnly
-            value={pairing.plaintext}
-            className="flex-1 min-w-0"
-            onFocus={(e) => e.currentTarget.select()}
-            purpose="code"
-            aria-label={'Pairing token'}
-          />
-          <Button onClick={() => handleCopy('token', pairing.plaintext)} variant="secondary" size="sm">
-            {copiedLabel === 'token' ? <Check size={12} /> : <Copy size={12} />}
-            {copiedLabel === 'token' ? 'Copied' : 'Copy token'}
-          </Button>
-        </div>
-      </div>
+      <p role="status" className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <Loader2 size={11} className="animate-spin" />
+        Waiting for {name} to sign in
+      </p>
     </Card>
   );
 }
@@ -646,8 +721,8 @@ function DeviceRow({
               <IconButton
                 onClick={onPairAgain}
                 disabled={pairingAgain}
-                label={`New pairing link for ${device.name}`}
-                tooltip="New pairing link"
+                label={`New ${device.kind === 'service' ? 'key' : 'pairing link'} for ${device.name}`}
+                tooltip={device.kind === 'service' ? 'New key' : 'New pairing link'}
                 variant="ghost"
                 size="xs"
               >

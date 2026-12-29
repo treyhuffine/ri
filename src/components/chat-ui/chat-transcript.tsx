@@ -15,6 +15,8 @@ import {
 	ConversationScrollButton,
 } from '@/components/ai-elements/conversation';
 import type { ClientEventStatus } from '@/hooks/use-execution';
+import { ForkContext } from '@/components/chat-ui/forks/fork-actions';
+import { forkableMessages } from '@/components/chat-ui/forks/forkable';
 import { useReadUntilShown } from '@/hooks/use-read-until-shown';
 import { CHAT_PAGE_SIZE } from '@/constants/chat';
 import { hot } from '@/lib/_debug/hot-path';
@@ -33,7 +35,7 @@ import { isPlanRow } from '@/lib/executions/plan';
 import { waitingUntil } from '@/lib/executions/waiting';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useStickToBottomContext } from 'use-stick-to-bottom';
 import { ActivityGroup } from '@/components/chat-ui/activity/activity-group';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
@@ -85,10 +87,15 @@ export interface ChatTranscriptProps {
   readerMemberId?: string | null;
   /** What each turn changed in the chat's folders, and its restores (`useTurnChanges`). */
   changes?: TurnChangesList;
+  /**
+   * In a fork, what stands between the messages it starts with, which are
+   * other chats' events at the start of `events`, and its own.
+   */
+  forkOrigin?: ReactNode;
 }
 
 /** The same event grouping, paging, scroll anchoring and renderer for every execution audience. */
-export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, after, eventHeader, eventFooter, newSince = null, readerMemberId = null, changes }: ChatTranscriptProps) {
+export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoading, clientStatus = {}, loadOlder, isLoadingOlder, hasOlder, isRunning, voiceSentIds, scrollClassName, before, after, eventHeader, eventFooter, newSince = null, readerMemberId = null, changes, forkOrigin }: ChatTranscriptProps) {
   hot('render ChatTranscript');
   const { density } = useTranscriptDensity();
 
@@ -175,6 +182,15 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
       changesAfter,
     }),
     [renderEvents, isRunning, density, subagentEventsByCallId, changesAfter],
+  );
+
+  // In a fork, the first thing of its own, which its origin stands above.
+  const isInherited = (event: Pick<ChatEventDTO, 'sessionId'>) => !!forkOrigin && event.sessionId !== session.id;
+  const firstOwn = forkOrigin ? nodes.find((node) => (node.kind === 'event' ? !isInherited(node.event) : node.kind === 'group' && node.events.some((event) => !isInherited(event)))) : undefined;
+  const canFork = !!useContext(ForkContext);
+  const forkable = useMemo(
+    () => (canFork ? forkableMessages(renderEvents, { isRunning, reader: readerMemberId }) : null),
+    [canFork, renderEvents, isRunning, readerMemberId],
   );
 
   // Each handoff card's fold, summary and next step depend on what came after it.
@@ -277,10 +293,11 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
           if (node.kind === 'group') {
             return (
               <Fragment key={node.id}>
+              {node === firstOwn && forkOrigin}
               {newAnchor === node.id && <NewMessagesDivider />}
               <ActivityGroup
                 node={node}
-                sessionId={session.id}
+                sessionId={isInherited(node.events[0]) ? node.events[0].sessionId : session.id}
                 resultByCallId={resultByCallId}
                 subagentEventsByCallId={subagentEventsByCallId}
               />
@@ -297,12 +314,14 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
           const idx = eventIndex.get(event.id) ?? -1;
           return (
             <Fragment key={event.id}>
+            {node === firstOwn && forkOrigin}
             {newAnchor === event.id && <NewMessagesDivider />}
             <div data-event-id={event.id}>
               {eventHeader?.(event)}
               {event.limitFailure ? <LimitLine event={event} /> : <ExecutionEvent
               event={event}
-              sessionId={session.id}
+              sessionId={isInherited(event) ? event.sessionId : session.id}
+              forkKind={forkable?.get(event.id)}
               // Merge result summaries onto call rows only in condensed
               // mode; in full mode the standalone result row owns it.
               resultByCallId={density === 'condensed' ? resultByCallId : undefined}
@@ -317,7 +336,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
               // Approval cards use the same signal: an expired card offers
               // "ask the agent to retry" only until the user moves on.
               isLatestUnresolved={
-                (event.source === 'auth_required' || event.source === 'approval_request') && idx > lastUserIdx
+                (event.source === 'auth_required' || event.source === 'approval_request') && idx > lastUserIdx && !isInherited(event)
               }
               voiceSent={voiceSentIds?.has(event.id) ?? false}
               clientStatus={clientStatus[event.id]}
@@ -330,6 +349,7 @@ export function ChatTranscript({ session, events: rawEvents, launchEvents, isLoa
           );
         })}
 
+        {!firstOwn && !isLoading && forkOrigin}
         {isRunning && <WaitingState until={sleepingUntil}><ThinkingState since={thinkingSince} /></WaitingState>}
         {after}
         <ScrollOnSend sessionId={session.id} ready={!isLoading} trigger={latestUserEventId} />

@@ -14,6 +14,7 @@ import { previewApi } from '@/lib/api/preview';
 import { PreviewPane } from '@/components/executions/preview/preview-pane';
 import type { WorkspaceRecord } from '@/db/types';
 import { Tip } from '@/components/ui/tip';
+import { chatTitle } from '@/lib/sessions/chat-title';
 
 /**
  * The agent's previews (docs/agents-view-spec.md Phase 7). A preview belongs
@@ -97,7 +98,7 @@ export function AgentPreview({
               const status = preview?.serverStatus === 'running' ? ' (running)' : '';
               return (
                 <option key={s.executionId} value={s.executionId!}>
-                  {(s.execution?.label ?? s.label ?? 'Untitled') + status}
+                  {chatTitle(s).text + status}
                 </option>
               );
             })}

@@ -3,15 +3,15 @@
 import { useDashboard } from '@/contexts/dashboard-context';
 import type { StartedFields } from '@/lib/sessions/started-by';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
+import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { GitBranch, Moon, Pin } from 'lucide-react';
 
 import { executionView } from '@/lib/client/active-view';
-import { hasChatStatus, StatusPip, useChatStatus } from './chat-status';
+import { StatusPip, useChatStatus } from './chat-status';
 import { useSessionRowHover } from './session-hover-context';
 import { ROW_ACTIONS_GIVE_WAY, SessionRowActions } from './session-row-actions';
-import { SelectionCheck, useRowSelection } from './workspace-selection-context';
 import { Tip } from '@/components/ui/tip';
 import { useDismissRailFlyout } from './rail-flyout';
 import { ChatAskSize, ChatStatusLine } from './chat-status-line';
@@ -101,12 +101,6 @@ export function SessionRow({
   const { rowRef, onMouseEnter, onMouseLeave, closeNow } = useSessionRowHover(openTabId);
   const dismissFlyout = useDismissRailFlyout();
 
-  // Multi-select for bulk archive lives only on the canonical tree row;
-  // the needs-review duplicate stays plain navigation so a session can't
-  // present two checkboxes. Selection is off outside the rail's list (e.g.
-  // Pinned), which keeps the row inert there.
-  const { selectable, selected, toggle } = useRowSelection(session.id, { enabled: variant === 'tree' });
-
   // Activity, not outcome: this is the row's rank made visible. The unread
   // derivation above deliberately stays on `lastOutcomeEventAt`.
   const timestamp = session.lastActivityAt ?? session.lastOutcomeEventAt ?? session.startedAt;
@@ -119,14 +113,8 @@ export function SessionRow({
 
   // Read receipt fires on navigate-away, not click-in (handled in
   // ExecutionView's cleanup). Clicking the row stays cheap and the
-  // rail's buckets don't reshuffle out from under the user. In selection
-  // mode the same click toggles the checkbox instead of navigating, so
-  // the whole row is the hit target.
-  const handleOpen = (e: { shiftKey: boolean; currentTarget: Element }) => {
-    if (selectable) {
-      toggle(e);
-      return;
-    }
+  // rail's buckets don't reshuffle out from under the user.
+  const handleOpen = () => {
     closeNow();
     dismissFlyout?.();
     setActiveView(executionView(openTabId));
@@ -134,16 +122,12 @@ export function SessionRow({
 
   // Title by the execution (stable across its chats), falling back to the
   // primary chat's label for legacy executions that were never named.
-  // Null on both until the first user message derives one — show a muted
-  // placeholder until then so the row stays orientable.
-  const label = session.execution?.label ?? session.label ?? 'Untitled';
-  const labelIsPlaceholder = !(session.execution?.label ?? session.label);
+  // Until the first message brings one, that message stands in, muted.
+  const { text: label, kind } = chatTitle(session);
+  const labelIsPlaceholder = kind !== 'title';
   const isPinned = !!session.execution?.pinnedAt;
 
-  // Hidden in selection mode: the row's only job then is to toggle, and a
-  // per-row pin or menu would invite a one-off action that competes with
-  // the batch one.
-  const actions = !selectable && (
+  const actions = (
     <SessionRowActions
       sessionId={session.id}
       unreadTabIds={unreadTabIds}
@@ -162,40 +146,30 @@ export function SessionRow({
     <div
       ref={rowRef}
       onClick={handleOpen}
-      // Suppress the hover preview while selecting — the user is scanning
-      // checkboxes, not previewing transcripts, and a popped panel would
-      // just cover the rows they're trying to tick.
-      onMouseEnter={selectable ? undefined : onMouseEnter}
-      onMouseLeave={selectable ? undefined : onMouseLeave}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       role="button"
-      aria-pressed={selectable ? selected : undefined}
-      data-select-row={selectable ? session.id : undefined}
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          handleOpen(e);
+          handleOpen();
         }
       }}
       className={cn(
         'relative w-full group flex gap-2 pr-1.5 rounded-md transition-[color,background-color,opacity] text-left cursor-pointer',
         // Compact: 32px, inset so the dot sits under the agent's icon.
         density === 'compact' ? 'items-center pl-4 h-8' : 'items-start pl-5 py-1',
-        inactive && !isActive && !selected && 'opacity-60 hover:opacity-100',
-        selectable
-          // Shift-click ranges, so it mustn't select the text between.
-          ? selected
-            ? 'select-none bg-primary/10 text-foreground'
-            : 'select-none text-muted-foreground hover:bg-muted/40 hover:text-foreground'
-          : isActive
-            ? variant === 'needs-review'
-              // Needs-review variant defers the background fill to the
-              // canonical tree row below; the accent comes from the
-              // absolute bar below so the rounded corners stay clean
-              // and the row's horizontal padding stays intact.
-              ? 'text-foreground'
-              : 'bg-secondary text-foreground'
-            : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground',
+        inactive && !isActive && 'opacity-60 hover:opacity-100',
+        isActive
+          ? variant === 'needs-review'
+            // Needs-review variant defers the background fill to the
+            // canonical tree row below; the accent comes from the
+            // absolute bar below so the rounded corners stay clean
+            // and the row's horizontal padding stays intact.
+            ? 'text-foreground'
+            : 'bg-secondary text-foreground'
+          : 'text-muted-foreground hover:bg-muted/40 hover:text-foreground',
       )}
     >
       {/* Slim selection accent for the needs-review duplicate. Sits
@@ -214,16 +188,11 @@ export function SessionRow({
       )}
       {/* Pip centers against line 1 (the title), not the whole row —
           it reads with the label, and the metadata line below stays
-          visually subordinate. In selection mode the pip is swapped for
-          a checkbox in the same slot so nothing shifts. */}
+          visually subordinate. */}
       <span className="flex h-4 items-center flex-shrink-0">
-        {selectable ? (
-          <SelectionCheck checked={selected} />
-        ) : (
-          // Idle rows keep the branch glyph, so the row still parses as an
-          // execution at rest.
-          <StatusPip {...status} idle={<GitBranch size={10} className="flex-shrink-0 opacity-50" />} />
-        )}
+        {/* Idle rows keep the branch glyph, so the row still parses as an
+            execution at rest. */}
+        <StatusPip {...status} idle={<GitBranch size={10} className="flex-shrink-0 opacity-50" />} />
       </span>
       {density === 'compact' ? (
         <>
@@ -231,7 +200,7 @@ export function SessionRow({
           <span
             className={cn(
               'flex-1 min-w-0 truncate text-[11px]',
-              labelIsPlaceholder ? 'italic text-muted-foreground/70' : 'font-medium',
+              labelIsPlaceholder ? placeholderTitleClass(kind) : 'font-medium',
               isUnread && !labelIsPlaceholder && 'font-semibold text-foreground',
             )}
           >
@@ -243,7 +212,7 @@ export function SessionRow({
             <span
               className={cn(
                 'flex items-center gap-1.5 text-[9px] leading-none',
-                !selectable && ROW_ACTIONS_GIVE_WAY,
+                ROW_ACTIONS_GIVE_WAY,
               )}
             >
               {isPinned && !hidePinMarker && (
@@ -272,7 +241,7 @@ export function SessionRow({
               <span
                 className={cn(
                   'block min-w-0 flex-1 text-[11px] truncate',
-                  labelIsPlaceholder ? 'italic text-muted-foreground/70' : 'font-medium',
+                  labelIsPlaceholder ? placeholderTitleClass(kind) : 'font-medium',
                   isUnread && !labelIsPlaceholder && 'font-semibold text-foreground',
                 )}
               >
@@ -287,9 +256,6 @@ export function SessionRow({
                 tag (Pinned and Unread), where it runs and, at its end, how
                 much of your time an ask takes. */}
             <div className="flex items-center gap-1.5 mt-0.5 text-[9px] leading-none">
-              {/* The checkbox has the dot's slot. A chat still working or
-                  waiting on you is worth seeing before archiving it. */}
-              {selectable && hasChatStatus(status) && <StatusPip {...status} />}
               {isPinned && !hidePinMarker && (
                 <Pin
                   size={9}

@@ -1981,9 +1981,11 @@ const list_workspace_sessions_action = defineAction({
   },
   cli: { positional: ['workspaceId'] },
   // Executions only: the agent's own main chat lives in the same workspace
-  // but is not a piece of work.
+  // but is not a piece of work. A chat with no title has none here: what
+  // stands in for it on screen is the person's message, not its name.
   handler: (_ctx, { workspaceId, status }) =>
-    listChatSessions({ workspaceId, status: status ?? 'active', type: 'execution' }),
+    listChatSessions({ workspaceId, status: status ?? 'active', type: 'execution' })
+      .map((chat) => ({ ...chat, standInTitle: undefined, titleOnItsWay: undefined, chatStandIn: undefined })),
 });
 
 const search_sessions_action = defineAction({
@@ -3161,7 +3163,11 @@ const register_device_action = defineAction({
     }
     if (!ctx.caller?.apiKeyId) throw new ActionError('unsupported', 'Registering a device needs a key to register it under.');
     const { registerDeviceForApiKey } = await import('@/lib/db/queries');
-    return registerDeviceForApiKey({ apiKeyId: ctx.caller.apiKeyId, ...input });
+    const registered = registerDeviceForApiKey({ apiKeyId: ctx.caller.apiKeyId, ...input });
+    // A computer paired again joins its earlier self, so the list showing both reads them again.
+    const { publishDeviceUpdated } = await import('@/lib/realtime/bus');
+    publishDeviceUpdated(registered.device.id);
+    return registered;
   },
 });
 

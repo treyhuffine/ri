@@ -62,6 +62,7 @@ import { activityReasonForEventSource, isActivity, shouldThrottledBump, type Act
 import type { ReferencePage, ReferenceRow, ReferenceSection } from '@/lib/sessions/contracts';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import type { ChatGoal } from '@/lib/goals/goal';
+import type { ForkedFrom } from '@/lib/forks/types';
 import { generateToken, hashToken, teamAdmissionToken, type GeneratedToken } from '@/lib/auth/tokens';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
 import { assertSupportedPermissionMode, conservativePlanReturn } from '@/lib/executor/permission-map';
@@ -72,6 +73,8 @@ import { AttachmentMetadataRepairError, planNoteAttachmentMetadataRepair } from 
 import { publishChatEvent, publishSessionLifecycle } from '@/lib/realtime/bus';
 import { stableCoordinationId } from '@/lib/coordination/ids';
 import { CHAT_MESSAGE_SENT, chatMessagePreview } from '@/lib/sessions/chat-message';
+import { standInTitle } from '@/lib/sessions/chat-title';
+import { isTitleOnItsWay } from '@/lib/sessions/title-progress';
 import { hydrateRow, dehydrateAttachments, withoutAttachments } from '@/lib/db/hydrate';
 import { normalizeIntegrationScopes } from '@/lib/integrations/scope-pins';
 import { normalizeTaskStatus, canApply, targetState, transitionLabel, availableCommands, considerBlockers, CONSIDER_FORBIDDEN_FIELDS, isTerminal, TaskLifecycleError, type TransitionCommand, type LifecycleCommand, type TaskStatus as LifecycleTaskStatus } from '@/lib/tasks/lifecycle';
@@ -4958,10 +4961,7 @@ export function pairDevice(input: {
   }, { behavior: 'immediate' });
 }
 
-/**
- * Another key for a device already paired: a new pairing link for it, e.g.
- * a phone that lost its sign-in, or another browser on the same computer.
- */
+/** Another key for a device already paired, given to it directly. A pairing link makes its own (`redeemPairGrant`). */
 export function addDeviceKey(deviceId: string, input: { name?: string; expiresAt?: string | null } = {}): { key: ApiKeyRecord; token: GeneratedToken } {
   const db = getDb();
   return db.transaction((tx) => {
@@ -5407,8 +5407,17 @@ export function registerDeviceForApiKey(input: {
 
 // ─── Device grants and workers (docs/homes-build.md, P2.2) ───
 
+/** Longer than the others: a person may have to fetch the other device, or update Ri on it first. */
+export const PAIR_GRANT_TTL_MS = 30 * 60 * 1000;
 export const ENROLL_GRANT_TTL_MS = 10 * 60 * 1000;
 export const ASSOCIATE_GRANT_TTL_MS = 2 * 60 * 1000;
+const GRANT_TTL_MS: Record<DeviceGrantKind, number> = {
+  pair: PAIR_GRANT_TTL_MS,
+  enroll: ENROLL_GRANT_TTL_MS,
+  associate: ASSOCIATE_GRANT_TTL_MS,
+};
+/** What a grant is called where it's refused. */
+const GRANT_NAMES: Record<DeviceGrantKind, string> = { pair: 'pairing link', enroll: 'code', associate: 'code' };
 
 export class GrantError extends Error {
   constructor(
@@ -5425,16 +5434,17 @@ function hostDeviceIdIn(tx: Pick<ReturnType<typeof getDb>, 'select'>): string | 
 }
 
 /**
- * Issue a single-use grant. An `enroll` grant names the device that will
- * run agents, or none to make a new one. It can't name the home's own
- * device, whose runner is in process. An `associate` grant names the
- * device whose browser it links. Returns the secret once: only its hash
- * is kept.
+ * Issue a single-use grant. A `pair` grant names the device it signs in, or
+ * none to make a new one. An `enroll` grant names the device that will run
+ * agents, or none to make a new one. It can't name the home's own device,
+ * whose runner is in process. An `associate` grant names the device whose
+ * browser it links. Returns the secret once: only its hash is kept.
  */
 export function createDeviceGrant(input: {
   kind: DeviceGrantKind;
   deviceId: string | null;
   deviceName?: string | null;
+  deviceKind?: DeviceKind | null;
   createdByApiKeyId: string | null;
 }): { grant: DeviceGrantRecord; secret: string } {
   const db = getDb();
@@ -5447,10 +5457,11 @@ export function createDeviceGrant(input: {
       }
     } else if (input.kind === 'associate') {
       throw new GrantError('invalid', 'An association grant needs a device.');
+    } else if (input.kind === 'pair' && !(input.deviceName?.trim() && input.deviceKind)) {
+      throw new GrantError('invalid', 'Name the device and say what it is.');
     }
     const secret = `rg_${randomBytes(24).toString('base64url')}`;
     const now = new Date();
-    const ttl = input.kind === 'enroll' ? ENROLL_GRANT_TTL_MS : ASSOCIATE_GRANT_TTL_MS;
     const grant = tx
       .insert(deviceGrants)
       .values({
@@ -5459,8 +5470,9 @@ export function createDeviceGrant(input: {
         hash: hashGrantSecret(secret),
         deviceId: input.deviceId,
         deviceName: input.deviceName ?? null,
+        deviceKind: input.deviceKind ?? null,
         createdByApiKeyId: input.createdByApiKeyId,
-        expiresAt: new Date(now.getTime() + ttl).toISOString(),
+        expiresAt: new Date(now.getTime() + GRANT_TTL_MS[input.kind]).toISOString(),
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
       })
@@ -5481,12 +5493,57 @@ function usableGrant(
   kind: DeviceGrantKind,
 ): DeviceGrantRecord {
   const grant = tx.select().from(deviceGrants).where(eq(deviceGrants.hash, hashGrantSecret(secret.trim()))).get();
-  if (!grant || grant.kind !== kind) throw new GrantError('invalid', 'That code is not valid. Make a new one and try again.');
-  if (grant.redeemedAt) throw new GrantError('used', 'That code was already used. Make a new one.');
+  const name = GRANT_NAMES[kind];
+  if (!grant || grant.kind !== kind) throw new GrantError('invalid', `That ${name} is not valid. Make a new one and try again.`);
+  if (grant.redeemedAt) throw new GrantError('used', `That ${name} was already used. Make a new one.`);
   if (new Date(grant.expiresAt).getTime() <= Date.now()) {
-    throw new GrantError('expired', 'That code has expired. Make a new one.');
+    throw new GrantError('expired', `That ${name} has expired. Make a new one.`);
   }
   return grant;
+}
+
+/** The device a pair grant signs in, when it's one already here. Throws when that device was removed. */
+function pairGrantDevice(tx: Pick<ReturnType<typeof getDb>, 'select'>, grant: DeviceGrantRecord): DeviceRecord | null {
+  if (!grant.deviceId) return null;
+  const device = tx.select().from(devices).where(eq(devices.id, grant.deviceId)).get();
+  if (!device || device.status !== 'active') throw new GrantError('invalid', 'That device was removed.');
+  return device;
+}
+
+/** What a pairing link's code would sign in, without using it. Throws `GrantError` when it can't be used. */
+export function previewPairGrant(secret: string): { id: string | null; name: string; kind: DeviceKind } {
+  const db = getDb();
+  const grant = usableGrant(db, secret, 'pair');
+  const device = pairGrantDevice(db, grant);
+  return device
+    ? { id: device.id, name: device.name, kind: device.kind }
+    : { id: null, name: grant.deviceName!, kind: grant.deviceKind! };
+}
+
+/**
+ * Redeem a pairing link's code: in one transaction the home makes the device
+ * if the link named none, gives it a sign-in key of its own, and marks the
+ * link used. The key's token is returned once. The key takes the grant's id,
+ * so the screen that shows the link can tell when it has been opened, and
+ * counts as used now: opening the link is the device's first sign-in.
+ */
+export function redeemPairGrant(secret: string): { device: DeviceRecord; key: ApiKeyRecord; token: GeneratedToken } {
+  const db = getDb();
+  return db.transaction((tx) => {
+    const grant = usableGrant(tx, secret, 'pair');
+    const now = new Date().toISOString();
+    const device = pairGrantDevice(tx, grant) ?? tx
+      .insert(devices)
+      .values({ id: uuidv7(), name: grant.deviceName!, kind: grant.deviceKind!, status: 'active', createdAt: now, updatedAt: now })
+      .returning()
+      .get();
+    const { key, token } = insertApiKey(tx, { id: grant.id, name: device.name, deviceId: device.id, role: 'sign_in', lastUsedAt: now });
+    tx.update(deviceGrants)
+      .set({ redeemedAt: now, redeemedByApiKeyId: key.id, updatedAt: now })
+      .where(eq(deviceGrants.id, grant.id))
+      .run();
+    return { device, key, token };
+  }, { behavior: 'immediate' });
 }
 
 /**
@@ -8613,7 +8670,7 @@ export function moveFolderRecords(): { setups: number; links: number; settled: s
 /** Insert a key on a device, inside a transaction. */
 function insertApiKey(
   tx: Pick<ReturnType<typeof getDb>, 'insert'>,
-  input: CreateApiKeyInput,
+  input: CreateApiKeyInput & { id?: string },
   suppliedToken?: GeneratedToken,
 ): { key: ApiKeyRecord; token: GeneratedToken } {
   const now = new Date().toISOString();
@@ -8625,7 +8682,7 @@ function insertApiKey(
     .insert(apiKeys)
     .values({
       ...input,
-      id: uuidv7(),
+      id: input.id ?? uuidv7(),
       prefix: token.prefix,
       suffix: token.suffix,
       hash: token.hash,
@@ -9663,7 +9720,56 @@ function flattenSessionExecution<T extends ChatSessionRecord>(
     setupScriptStatus: e?.setupScriptStatus ?? null,
     setupScriptError: e?.setupScriptError ?? null,
     location,
+    standInTitle: getStandInTitle(row),
+    titleOnItsWay: awaitingTitle(row),
+    chatStandIn: e ? chatStandIn(row, e) : null,
   } as T & ChatSessionWithExecution;
+}
+
+// Seeks the chat's first events and stops: its first message is among them,
+// after whatever setup wrote before it. The bound keeps a long chat that
+// somehow has neither a title nor a message from being walked on every read.
+// The outer lookup is by id, so only that one row's text and files are read.
+export const FIRST_MESSAGE_SQL = `
+  SELECT content, attachments, sender_session_id AS senderSessionId, raw
+  FROM chat_events WHERE id = (
+    SELECT id FROM (
+      SELECT id, source FROM chat_events WHERE session_id = ? ORDER BY created_at LIMIT 30
+    ) WHERE source = 'user' LIMIT 1
+  )
+`;
+
+/**
+ * What a chat with no title goes by until it has one: its first message
+ * (`standInTitle`). Main chats stay unnamed on purpose, so they have none.
+ * Costs a titled chat nothing, and nearly every chat has a title.
+ */
+export function getStandInTitle(chat: Pick<ChatSessionRecord, 'id' | 'label' | 'type'>): string | null {
+  if (chat.label !== null || chat.type === 'coordinator') return null;
+  const first = getRawDb().prepare(FIRST_MESSAGE_SQL).get(chat.id) as
+    { content: string | null; attachments: string | null; senderSessionId: string | null; raw: string | null } | undefined;
+  if (!first) return null;
+  const files = first.attachments ? (JSON.parse(first.attachments) as StoredAttachment[]) : [];
+  return standInTitle(
+    { ...first, raw: first.raw ? JSON.parse(first.raw) : null },
+    files.map((file) => ({ fileName: file.file_name, originalName: file.original_name })),
+  );
+}
+
+/** Whether Ri is naming this tab. A name the person gave or cleared is theirs, so none is coming. */
+function awaitingTitle(chat: Pick<ChatSessionRecord, 'id' | 'label' | 'labelSource'>): boolean {
+  return chat.label === null && chat.labelSource !== 'manual' && isTitleOnItsWay(chat.id);
+}
+
+/** The first tab's message for a chat with no title yet, as its other tabs show it. The first tab has it as its own. */
+function chatStandIn(tab: ChatSessionRecord, execution: ExecutionRecord): ChatSessionWithExecution['chatStandIn'] {
+  if (execution.label !== null || tab.label !== null) return null;
+  const first = getDb().select().from(chatSessions)
+    .where(and(eq(chatSessions.executionId, execution.id), sql`COALESCE(${chatSessions.surfaceKind}, '') <> 'result_review'`))
+    .orderBy(chatSessions.createdAt, chatSessions.id).limit(1).get();
+  if (!first || first.id === tab.id) return null;
+  const title = getStandInTitle(first);
+  return title ? { title, onItsWay: awaitingTitle(first) } : null;
 }
 
 /**
@@ -9698,17 +9804,26 @@ function agentFolderHere(e: ExecutionRecord, location: ExecutionLocation | null,
   return !e.setupStartedAt && !e.branchName && surfaceKind !== 'imported_agent' ? ws.cwd : null;
 }
 
+// Its open placement's device, or the home's own when it has none
+// (`placementOf`), with that device's name. One statement: every row of every
+// chat list asks for it, and the lookups one by one were most of a list's time.
+const EXECUTION_LOCATION_SQL = `
+  SELECT COALESCE(p.device_id, h.host_device_id) AS deviceId, d.name,
+    COALESCE(p.device_id, h.host_device_id) IS h.host_device_id AS isHome,
+    p.worktree_path AS worktreePath
+  FROM (SELECT 1)
+  LEFT JOIN home h
+  LEFT JOIN execution_placements p ON p.execution_id = ? AND p.ended_at IS NULL
+  LEFT JOIN devices d ON d.id = COALESCE(p.device_id, h.host_device_id)
+`;
+
 /** Where an execution runs, by its device's name (P3.1). Null before the home has an identity. */
 export function executionLocation(executionId: string): ExecutionLocation | null {
-  const placement = placementOf(executionId);
-  if (!placement) return null;
-  const isHome = placement.deviceId === getHome()?.hostDeviceId;
-  return {
-    deviceId: placement.deviceId,
-    name: getDevice(placement.deviceId)?.name ?? 'Unknown device',
-    isHome,
-    folder: isHome ? null : placement.worktreePath,
-  };
+  const row = getRawDb().prepare(EXECUTION_LOCATION_SQL).get(executionId) as
+    { deviceId: string | null; name: string | null; isHome: 0 | 1; worktreePath: string | null };
+  if (!row.deviceId) return null;
+  const isHome = row.isHome === 1;
+  return { deviceId: row.deviceId, name: row.name ?? 'Unknown device', isHome, folder: isHome ? null : row.worktreePath };
 }
 
 /**
@@ -10193,7 +10308,9 @@ export function setGeneratedChatSessionLabel(id: string, input: {
 export function adoptNativeChatSessionLabel(id: string, label: string): ChatSessionRecord | null {
   const existing = getChatSession(id);
   if (!existing || (existing.type === 'coordinator' && existing.status === 'active') || existing.labelSource === 'manual'
-    || (existing.labelSource === null && existing.label !== null) || existing.label === label) return null;
+    || (existing.labelSource === null && existing.label !== null) || existing.label === label
+    // A fork's copy comes with the original's name. The fork is named by its own first message.
+    || (existing.forkedFrom && existing.label === null)) return null;
   return setGeneratedChatSessionLabel(id, { label, source: 'native', expectedRevision: existing.labelRevision });
 }
 
@@ -10518,6 +10635,8 @@ export function createExecutionChat(args: {
   permissionMode?: ChatSessionRecord['permissionMode'];
   prePlanMode?: ChatSessionRecord['prePlanMode'];
   label?: string | null;
+  /** The earlier point of another chat it goes on from. */
+  forkedFrom?: ForkedFrom | null;
 }): ChatSessionRecord | null {
   const execution = getExecution(args.executionId);
   if (!execution) return null;
@@ -10532,6 +10651,7 @@ export function createExecutionChat(args: {
     permissionMode: args.permissionMode,
     prePlanMode: args.prePlanMode,
     label: args.label ?? null,
+    forkedFrom: args.forkedFrom ?? null,
     status: 'active',
     ...(args.model !== undefined ? { model: args.model } : {}),
     ...(args.modelVariant !== undefined ? { modelVariant: args.modelVariant } : {}),
@@ -10991,21 +11111,31 @@ export function listWorkspaceExecutions(
   );
 }
 
+/** A place in the history feed: the chat a page ended on. The next page starts after it. */
+export interface HistoryCursor {
+  /** That chat's `lastActivityAt`, or its `startedAt` when it has none, exactly as stored. */
+  at: string;
+  id: string;
+}
+
 /**
  * History feed: every execution session, regardless of `status` (active
  * AND archived) or its workspace's archive state. The history rail tab
  * is a chronological log; an archived workspace shouldn't make its
  * past sessions disappear, which is the opposite policy from
- * `listRailSessions`. Capped at `limit` (default 200) so the rail
- * doesn't load thousands of rows.
+ * `listRailSessions`. One page of `limit` rows (default 200), newest first,
+ * so the rail never loads thousands at once. `before` continues from where
+ * the last page ended.
  *
- * `workspaceId` scopes the feed to one agent before the cap, so a quiet
- * agent's chats aren't crowded out of the newest 200 by busier ones (chat
- * search's recent list, filtered to an agent).
+ * `workspaceIds` scopes the feed to those agents before the page is cut, so
+ * a quiet agent's chats aren't crowded out of the newest 200 by busier ones.
  */
-export function listHistorySessions(opts: { limit?: number; workspaceId?: string } = {}): RailSessionRow[] {
+export function listHistorySessions(
+  opts: { limit?: number; workspaceIds?: readonly string[]; before?: HistoryCursor } = {},
+): RailSessionRow[] {
   const db = getDb();
   const limit = opts.limit ?? 200;
+  const activeAt = sql`COALESCE(${chatSessions.lastActivityAt}, ${chatSessions.startedAt})`;
   const rows = db
     .select({
       ...getTableColumns(chatSessions),
@@ -11026,10 +11156,12 @@ export function listHistorySessions(opts: { limit?: number; workspaceId?: string
       and(
         eq(chatSessions.type, 'execution'),
         sql`COALESCE(${chatSessions.surfaceKind}, '') <> 'result_review'`,
-        opts.workspaceId ? eq(chatSessions.workspaceId, opts.workspaceId) : undefined,
+        opts.workspaceIds ? inArray(chatSessions.workspaceId, [...opts.workspaceIds]) : undefined,
+        opts.before ? sql`(${activeAt}, ${chatSessions.id}) < (${opts.before.at}, ${opts.before.id})` : undefined,
       ),
     )
-    .orderBy(sql`COALESCE(${chatSessions.lastActivityAt}, ${chatSessions.startedAt}) DESC`)
+    // The id settles ties, so a page ends at one exact row.
+    .orderBy(sql`${activeAt} DESC, ${chatSessions.id} DESC`)
     .limit(limit)
     .all();
   return rows.map((r) => hydrateRailRow(r));
@@ -11647,6 +11779,8 @@ export function getRunForSourceEvent(eventId: string): RunRecord | null {
  * fresh events land at the tail mid-scroll — offset paging would shift
  * its window under live appends and produce gaps/dupes. A short page
  * (fewer than `limit` rows) tells the client it has reached the start.
+ * `through` is the same page with that event in it, for a chat read up to a
+ * point (a fork's earlier messages, src/lib/forks/service.ts).
  *
  * `conversation` leaves out background work and the harness's own records,
  * for a reader that wants the last things said and done: thousands of those
@@ -11654,18 +11788,19 @@ export function getRunForSourceEvent(eventId: string): RunRecord | null {
  */
 export function listChatEvents(
   sessionId: string,
-  opts: { limit?: number; offset?: number; before?: string; conversation?: boolean } = {},
+  opts: { limit?: number; offset?: number; before?: string; through?: string; conversation?: boolean } = {},
 ): ChatEventRecord[] {
   const db = getDb();
   const limit = opts.limit ?? CHAT_PAGE_SIZE;
   const inConversation = opts.conversation ? notInArray(chatEvents.source, ['system', 'background_task']) : undefined;
   const chat = getChatSession(sessionId);
   if (chat?.surfaceKind === TEAM_CHAT_SURFACE && chat.createdByMemberId == null) {
-    const anchor = opts.before ? chatEventInsertionCursor(sessionId, opts.before) : undefined;
-    if (opts.before && anchor == null) return [];
+    const cursor = opts.before ?? opts.through;
+    const anchor = cursor ? chatEventInsertionCursor(sessionId, cursor) : undefined;
+    if (cursor && anchor == null) return [];
     const page = db.select({ rowid: sql<number>`${chatEvents}.rowid` })
       .from(sql`${chatEvents} INDEXED BY idx_chat_events_session_cursor`)
-      .where(and(eq(chatEvents.sessionId, sessionId), anchor == null ? undefined : sql`${chatEvents}.rowid < ${anchor}`))
+      .where(and(eq(chatEvents.sessionId, sessionId), anchor == null ? undefined : opts.before ? sql`${chatEvents}.rowid < ${anchor}` : sql`${chatEvents}.rowid <= ${anchor}`))
       .orderBy(sql`${chatEvents}.rowid DESC`).limit(limit).offset(opts.offset ?? 0);
     const rows = db.select({ event: chatEvents, insertionCursor: sql<number>`${chatEvents}.rowid` })
       .from(chatEvents).where(inArray(sql`${chatEvents}.rowid`, page))
@@ -11673,12 +11808,12 @@ export function listChatEvents(
     return rows.reverse().map(row => ({ ...hydrateRow(row.event), insertionCursor: row.insertionCursor }));
   }
 
-
-  if (opts.before) {
+  const cursor = opts.before ?? opts.through;
+  if (cursor) {
     const anchor = db
       .select({ createdAt: chatEvents.createdAt, id: chatEvents.id })
       .from(chatEvents)
-      .where(eq(chatEvents.id, opts.before))
+      .where(eq(chatEvents.id, cursor))
       .limit(1)
       .get();
     // Unknown cursor (e.g. an optimistic row that never persisted) — no
@@ -11691,9 +11826,11 @@ export function listChatEvents(
         and(
           eq(chatEvents.sessionId, sessionId),
           inConversation,
+          // Says nothing new, but lets the index start here rather than at the end of a long chat.
+          lte(chatEvents.createdAt, anchor.createdAt),
           or(
             lt(chatEvents.createdAt, anchor.createdAt),
-            and(eq(chatEvents.createdAt, anchor.createdAt), lt(chatEvents.id, anchor.id)),
+            and(eq(chatEvents.createdAt, anchor.createdAt), opts.before ? lt(chatEvents.id, anchor.id) : lte(chatEvents.id, anchor.id)),
           ),
         ),
       )

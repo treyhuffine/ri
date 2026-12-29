@@ -61,7 +61,7 @@ Ri is a Next.js app with a SQLite database, a command line, and a desktop shell 
 - **There's a second, simpler MCP server** at `/api/[transport]`. It has two tools, `query` and `update`, that take plain language. Don't mix it up with the first one.
 - **Chats run on the person's own AI tools.** [Agentex](https://github.com/treyhuffine/agentex) starts Claude Code, Codex, and the others, and `src/lib/harness/registry.ts` is where each one is described.
 - **A skill teaches agents how to use Ri.** It's a template in `skills/tasks-notes/SKILL.md`. Its installed name comes from `src/constants/app.ts`.
-- **Every device has its own key.** `ri pair` makes one, and `src/proxy.ts` checks it on API requests.
+- **Every device has its own key.** `ri pair`, or Settings, Devices, makes a link and QR code that work once, within 30 minutes, and give the device that opens them its key. `src/proxy.ts` checks the key on API requests.
 
 ### Where things are
 

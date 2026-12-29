@@ -8,6 +8,7 @@ import { Button } from '@/components/system/button';
 import { StatusBadge } from '@/components/system/status-badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/system/menu';
 import { BACKGROUND_DOT, BACKGROUND_LABEL, UNREAD_WHILE_WORKING_DOT, UNREAD_WITH_BACKGROUND_DOT } from '@/components/workspaces/activity-style';
+import { openArchiveChats } from '@/components/workspaces/archive-chats-store';
 import { InactiveFold } from '@/components/workspaces/inactive-fold';
 import { WorkspaceCreateModal } from '@/components/workspaces/workspace-create-modal';
 import { ChatAskSize, ChatStatusLine } from '@/components/workspaces/chat-status-line';
@@ -28,6 +29,7 @@ import { useAgentViewMode } from '@/lib/client/agent-view-mode';
 import { usePhoneChatLens, usePhoneOpenAgents, type PhoneChatLens } from '@/lib/client/chat-lens';
 import { startExecution } from '@/lib/executions/start-execution';
 import { agentVoice, mainChatActivity, type AgentActivity, type VoiceTone } from '@/lib/utils/agent-rail';
+import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { latestActivityAt, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
@@ -35,6 +37,7 @@ import { chatCounts, rollUpChat } from '@/lib/sessions/chat-rollup';
 import type { AgentTab } from '@/types/dashboard';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  Archive,
   Bot,
   ChevronRight,
   FileText,
@@ -388,6 +391,11 @@ function WorkspaceBlock({ workspace }: { workspace: WorkspaceWithCounts }) {
             <MenuAction kind="menu" onSelect={() => openAgentTab('setup')} className="gap-2">
               <Settings size={15} /> Setup
             </MenuAction>
+            {sessions.length + inactive.length > 0 && (
+              <MenuAction kind="menu" onSelect={() => openArchiveChats({ agentId: workspace.id })} className="gap-2">
+                <Archive size={15} /> Archive chats
+              </MenuAction>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
         <IconButton
@@ -531,8 +539,8 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
 
   // Title by the execution (stable across its chats); fall back to the
   // primary chat's label for legacy executions that were never named.
-  const label = session.execution?.label ?? session.label ?? 'Untitled';
-  const labelIsPlaceholder = !(session.execution?.label ?? session.label);
+  const { text: label, kind } = chatTitle(session);
+  const labelIsPlaceholder = kind !== 'title';
   // Work away from the home says where (P3.1). The home's own stays quiet.
   const place = session.location && !session.location.isHome ? session.location.name : null;
   const meta = [agentName, place].filter(Boolean).join(' · ');
@@ -576,7 +584,7 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
             className={cn(
               'flex-1 min-w-0 truncate text-[14px] leading-[18px]',
               labelIsPlaceholder
-                ? 'italic text-muted-foreground/70'
+                ? placeholderTitleClass(kind)
                 : unread || isPending
                   ? 'font-semibold text-foreground'
                   : 'font-medium text-foreground/90',

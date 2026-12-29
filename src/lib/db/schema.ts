@@ -17,6 +17,7 @@ import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import type { OnboardingRecord } from '@/lib/onboarding/progress';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import type { ChatGoal } from '@/lib/goals/goal';
+import type { ForkedFrom } from '@/lib/forks/types';
 import type { ChatLimitState } from '@/lib/sessions/chat-limit-state';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExplicitHarnessSelection } from '@/lib/harness/options';
@@ -1087,22 +1088,25 @@ export const devices = sqliteTable(
 
 // ─── Device grants ────────────────────────────────────────────
 // A grant is a short-lived, single-use secret the home issues to an owner
-// (docs/homes-build.md, P2.2). Redeeming an `enroll` grant makes a device
-// run agents: the home issues it a new worker key. Redeeming an `associate`
-// grant moves a browser's viewing key to the device whose worker asked for
-// it. Only the secret's hash is stored.
+// (docs/homes-build.md, P2.2). Redeeming a `pair` grant, the code in a
+// pairing link, signs a device in with a key of its own. Redeeming an
+// `enroll` grant makes a device run agents: the home issues it a new worker
+// key. Redeeming an `associate` grant moves a browser's viewing key to the
+// device whose worker asked for it. Only the secret's hash is stored.
 export const deviceGrants = sqliteTable(
   'device_grants',
   {
     id: text().primaryKey(),
     ...timestamps,
-    kind: text({ enum: ['enroll', 'associate'] }).notNull(),
+    kind: text({ enum: ['pair', 'enroll', 'associate'] }).notNull(),
     hash: text().notNull().unique(),
-    // The device the grant is for. An enroll grant may name none, and then
-    // redeeming it makes a new device.
+    // The device the grant is for. A pair or enroll grant may name none, and
+    // then redeeming it makes a new device.
     deviceId: text().references(() => devices.id, { onDelete: 'cascade' }),
-    // A name for the device an enroll grant will make.
+    // A name for the device a pair or enroll grant will make.
     deviceName: text(),
+    // What the device a pair grant will make is. An enrolled one is a computer.
+    deviceKind: text({ enum: DEVICE_KINDS }),
     createdByApiKeyId: text().references(() => apiKeys.id, { onDelete: 'set null' }),
     expiresAt: text().notNull(),
     redeemedAt: text(),
@@ -2540,6 +2544,11 @@ export const chatSessions = sqliteTable(
     prePlanMode: text({
       enum: PERMISSION_MODES,
     }),
+
+    // Where this chat was forked from (docs/forking-chats.md): whose messages
+    // it starts with and which harness conversation to copy. Set when it's
+    // made and never changed. Null for every other chat.
+    forkedFrom: text({ mode: 'json' }).$type<ForkedFrom>(),
 
     // Manual chat-tab order within an execution. Fractional index string
     // (same scheme as `tasks.sort_key`) so a tab can be dragged between two
