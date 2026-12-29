@@ -48,34 +48,63 @@ interface Box { left: number; top: number; width: number; height: number }
 
 /** How far apart a pixel's channels add up to before anyone would see it. */
 const VISIBLE = 90;
-/** What compression changes around a caret by itself: a little, as often lighter as darker. A new shade goes one way, over most of a tile. */
+/** JPEG works in blocks this big, and what it changes around a caret by itself is as often lighter as darker. A new shade goes one way, over much of a block. */
+const BLOCK = 8;
 const FAINT = 8;
-const ONE_WAY = 0.25;
+const SHADED = 0.4 * BLOCK * BLOCK;
+/** The smallest button has this many, however it lies across tiles. A letter seldom does and a caret doesn't. */
+const SHADE = 2;
+
+export interface Change {
+  /** The part anyone would see change. All of the tile when that's nowhere in particular, like a hover. */
+  part: Box;
+  /** How many blocks took on another shade. */
+  shaded: number;
+}
 
 /**
- * The part of a tile anyone would see change. JPEG smudges the whole block
- * around a caret, and copying that over a sharp picture blurs the words beside
- * it. A change too faint to find this way, like a hover, is the whole tile, and
- * so is one that also changes the shade around it, like a button that's pressed.
+ * What changed in a tile. JPEG smudges the whole block around a caret, and
+ * copying that over a sharp picture blurs the words beside it.
  */
-export function visibleChange(before: Pixels, after: Pixels, { left, top, width, height }: Box): Box {
-  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, lighter = 0, darker = 0;
+export function changeIn(before: Pixels, after: Pixels, box: Box): Change {
+  const { left, top, width, height } = box;
+  const blocks = new Int32Array(Math.ceil(width / BLOCK) * Math.ceil(height / BLOCK));
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
   for (let y = top; y < top + height; y++) {
     for (let x = left; x < left + width; x++) {
       const i = (y * after.width + x) * 4;
       const red = after.data[i] - before.data[i], green = after.data[i + 1] - before.data[i + 1], blue = after.data[i + 2] - before.data[i + 2];
       if (Math.abs(red) + Math.abs(green) + Math.abs(blue) <= VISIBLE) {
         const by = red + green + blue;
-        if (by > FAINT) lighter++; else if (by < -FAINT) darker++;
+        if (Math.abs(by) > FAINT) blocks[Math.floor((y - top) / BLOCK) * Math.ceil(width / BLOCK) + Math.floor((x - left) / BLOCK)] += Math.sign(by);
         continue;
       }
       x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
     }
   }
-  if (x1 < 0 || Math.abs(lighter - darker) > ONE_WAY * width * height) return { left, top, width, height };
+  const shaded = blocks.filter(oneWay => Math.abs(oneWay) >= SHADED).length;
+  if (x1 < 0) return { part: box, shaded };
   // One more pixel all round, for the soft edge of what changed.
   x0 = Math.max(left, x0 - 1); y0 = Math.max(top, y0 - 1); x1 = Math.min(left + width - 1, x1 + 1); y1 = Math.min(top + height - 1, y1 + 1);
-  return { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
+  return { part: { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 }, shaded };
+}
+
+/**
+ * Which of the changed tiles are drawn whole: those where something took on
+ * another shade, like a button that's pressed, and those around them, which
+ * its edges may only just reach. The rest only get the part that changed.
+ */
+export function shadedTiles(changes: ReadonlyMap<number, Change>, columns: number): Set<number> {
+  const whole = new Set<number>();
+  for (const tile of changes.keys()) {
+    let shaded = 0;
+    for (const row of [-columns, 0, columns]) for (const beside of [-1, 0, 1]) {
+      const column = tile % columns + beside;
+      if (column >= 0 && column < columns) shaded += changes.get(tile + row + beside)?.shaded ?? 0;
+    }
+    if (shaded >= SHADE) whole.add(tile);
+  }
+  return whole;
 }
 
 /** Decides when the page has stopped moving enough to look closer. */
@@ -189,20 +218,20 @@ export class PagePainter {
     const old = few ? new Map(changed.map(tile => { const box = boxOf(tile); return [tile, plainContext.getImageData(box.left, box.top, box.width, box.height)]; })) : null;
     plainContext.drawImage(image, 0, 0);
     let tiles: number[] | null;
-    let partOf: (tile: number) => BrowserViewArea;
+    let changeOf: (tile: number) => Change;
     if (changed === undefined) {
       const after = plainContext.getImageData(0, 0, width, height);
       const before = this.before;
       tiles = same ? changedTiles(before, after) : null;
-      partOf = tile => visibleChange(before!, after, boxOf(tile));
+      changeOf = tile => changeIn(before!, after, boxOf(tile));
       this.before = after;
     } else {
       this.before = null;
       tiles = same && !resized ? changed : null;
-      partOf = tile => {
+      changeOf = tile => {
         const box = boxOf(tile);
-        const part = visibleChange(old!.get(tile)!, plainContext.getImageData(box.left, box.top, box.width, box.height), { ...box, left: 0, top: 0 });
-        return { ...part, left: part.left + box.left, top: part.top + box.top };
+        const { part, shaded } = changeIn(old!.get(tile)!, plainContext.getImageData(box.left, box.top, box.width, box.height), { ...box, left: 0, top: 0 });
+        return { part: { ...part, left: part.left + box.left, top: part.top + box.top }, shaded };
       };
     }
     this.shown = { tabId: picture.tabId, width: picture.width, height: picture.height };
@@ -217,8 +246,10 @@ export class PagePainter {
     } else {
       const x = canvas.width / width, y = canvas.height / height;
       const across = picture.width / width, down = picture.height / height;
-      for (const tile of tiles) {
-        const part = partOf(tile);
+      const changes = new Map(tiles.map(tile => [tile, changeOf(tile)]));
+      const whole = shadedTiles(changes, columns);
+      for (const [tile, change] of changes) {
+        const part = whole.has(tile) ? boxOf(tile) : change.part;
         context.drawImage(plain, part.left, part.top, part.width, part.height, part.left * x, part.top * y, part.width * x, part.height * y);
         // All of the tile, since a change too faint to be drawn now, like the gray behind words that got darker, still has to show.
         const { left, top, width, height } = boxOf(tile);

@@ -68,12 +68,19 @@ describe.skipIf(!chromium)('a page that wants a passkey', () => {
   it('waits for a security key, which can answer, and gives up on one that doesn\'t', async () => {
     const key = 'navigator.credentials.get({ publicKey: { challenge: id, allowCredentials: [{ type: "public-key", id, transports: ["usb"] }] } })';
     const unsaid = 'navigator.credentials.get({ publicKey: { challenge: id, allowCredentials: [{ type: "public-key", id }] } })';
-    for (const code of [key, unsaid, 'navigator.credentials.create({ publicKey: { challenge: id } })']) {
+    const either = 'navigator.credentials.get({ publicKey: { challenge: id, allowCredentials: [{ type: "public-key", id, transports: ["internal"] }, { type: "public-key", id, transports: ["usb", "nfc"] }] } })';
+    for (const code of [key, 'navigator.credentials.create({ publicKey: { challenge: id, authenticatorSelection: { authenticatorAttachment: "cross-platform" } } })']) {
       expect(await ask(code), code).toBe('waiting');
       expect(said).toEqual([]);
     }
+    // It may as well be a passkey they mean, so they hear about those while it waits.
+    for (const code of [unsaid, either, 'navigator.credentials.create({ publicKey: { challenge: id } })']) {
+      expect(await ask(code), code).toBe('waiting');
+      expect(said).toEqual([NO_PASSKEYS]);
+    }
     const answered = page.evaluate(code => { const asked = new Function('id', `return ${code}`)(new Uint8Array(8).buffer) as Promise<unknown>; (window as unknown as { answer: (value: unknown) => void }).answer({ id: 'key' }); return asked; }, key);
     expect(await answered).toEqual({ id: 'key' });
+    said.length = 0;
     const late = page.evaluate(code => (new Function('id', `return ${code}`)(new Uint8Array(8).buffer) as Promise<unknown>).catch((error: Error) => error.name), key);
     await page.clock.fastForward(31_000);
     expect(await late).toBe('NotAllowedError');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedTiles, Settling, SETTLED_AFTER_MS, SHARP_AFTER_MS, visibleChange, type Pixels } from './page-painter';
+import { changedTiles, changeIn, Settling, SETTLED_AFTER_MS, shadedTiles, SHARP_AFTER_MS, type Pixels } from './page-painter';
 
 const blank = (width = 96, height = 64): Pixels => ({ width, height, data: new Uint8ClampedArray(width * height * 4).fill(255) });
 const dot = (page: Pixels, x: number, y: number): Pixels => {
@@ -28,21 +28,40 @@ describe('which parts of the page changed', () => {
     expect(changedTiles(page, dot(page, 69, 39))).toEqual([5]);
   });
 
-  it('copies a caret without the smudge around it, and the whole tile for a change of shade', () => {
+  const tile = { left: 32, top: 0, width: 32, height: 32 };
+  /** A little darker, all of it or in one place. */
+  const shade = (from: Pixels, by: number, within = { left: 0, top: 0, width: from.width, height: from.height }) => ({ ...from, data: from.data.map((value, i) => {
+    const x = Math.floor(i / 4) % from.width, y = Math.floor(i / 4 / from.width);
+    return i % 4 !== 3 && x >= within.left && x < within.left + within.width && y >= within.top && y < within.top + within.height ? value - by : value;
+  }) });
+  const caretOn = (page: Pixels) => Array.from({ length: 16 }, (_, y) => y + 8).reduce((at, y) => dot(at, 40, y), page);
+  const wholeOf = (before: Pixels, after: Pixels) => {
+    const columns = Math.ceil(after.width / 32);
+    const changes = new Map(changedTiles(before, after)!.map(tile => [tile, changeIn(before, after, { left: tile % columns * 32, top: Math.floor(tile / columns) * 32, width: 32, height: 32 })]));
+    return [...shadedTiles(changes, columns)];
+  };
+
+  it('copies a caret without the smudge around it', () => {
     const page = blank();
-    const tile = { left: 32, top: 0, width: 32, height: 32 };
-    const shade = (from: Pixels, by: number) => ({ ...from, data: from.data.map((value, i) => i % 4 === 3 ? value : value - by) });
     const smudged = { ...page, data: page.data.map((value, i) => (i % 4 === 3 ? value : value - (Math.floor(i / 4) % 2 ? 8 : 0))) };
-    const gray = shade(page, 4), darker = shade(page, 8);
-    const caretOn = (page: Pixels) => Array.from({ length: 16 }, (_, y) => y + 8).reduce((at, y) => dot(at, 40, y), page);
-    const caret = caretOn(smudged);
-    expect(visibleChange(gray, caret, tile)).toEqual({ left: 39, top: 7, width: 3, height: 18 });
+    expect(changeIn(shade(page, 4), caretOn(smudged), tile)).toEqual({ part: { left: 39, top: 7, width: 3, height: 18 }, shaded: 0 });
+    expect(wholeOf(shade(page, 4), caretOn(smudged))).toEqual([]);
     // Never past the edge of its own tile.
-    expect(visibleChange(page, dot(page, 32, 31), tile)).toEqual({ left: 32, top: 30, width: 2, height: 2 });
-    expect(visibleChange(page, darker, tile)).toEqual(tile);
+    expect(changeIn(page, dot(page, 32, 31), tile).part).toEqual({ left: 32, top: 30, width: 2, height: 2 });
+  });
+
+  it('draws all of what took on another shade, in every tile it reaches', () => {
+    const page = blank();
+    expect(changeIn(page, shade(page, 8), tile).part).toEqual(tile);
     // A button that's pressed: its shade changes a little and something on it a lot.
-    expect(visibleChange(page, caretOn(darker), tile)).toEqual(tile);
-    expect(visibleChange(darker, caretOn(page), tile)).toEqual(tile);
+    expect(wholeOf(page, caretOn(shade(page, 8)))).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(wholeOf(shade(page, 8), caretOn(page))).toEqual([0, 1, 2, 3, 4, 5]);
+    // A small one across four tiles, and one that only just reaches into the next.
+    expect(wholeOf(page, caretOn(shade(page, 8, { left: 20, top: 20, width: 24, height: 24 })))).toEqual([0, 1, 3, 4]);
+    expect(wholeOf(page, dot(shade(page, 8, { left: 34, top: 29, width: 28, height: 28 }), 40, 30))).toEqual([1, 4]);
+    // The last tile of a row isn't beside the first of the next.
+    const change = (shaded: number) => ({ part: tile, shaded });
+    expect([...shadedTiles(new Map([[2, change(4)], [3, change(0)], [5, change(0)]]), 3)]).toEqual([2, 5]);
   });
 });
 

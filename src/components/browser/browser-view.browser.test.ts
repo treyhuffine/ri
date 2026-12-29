@@ -677,23 +677,32 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
   it('draws all of a button that changes shade when it\'s pressed, before the sharp picture comes', async () => {
     const page = await open('ui-press', '/quiet');
     const { x, y } = (await surface(page).boundingBox())!;
+    // Its border changes a lot and its inside a little, and seven rows of it reach into tiles that have none of its sides.
+    await (await remote('ui-press')).addStyleTag({ content: 'button{top:89px;width:200px;border:1px solid #d1d5db}button:hover{border-color:#111827}' });
     await page.waitForTimeout(2_000);
-    // The shades along the button above its word, eight pixels at a time, for as long as it takes to be sharp again.
-    await page.evaluate(() => {
+    const { x: left, y: top, width, height } = (await (await remote('ui-press')).locator('button').boundingBox())!;
+    // The shades along the button above its word, and down it beside the word, for as long as it takes to be sharp again.
+    await page.evaluate(strips => {
       const canvas = document.querySelector<HTMLCanvasElement>('.ri-browser-page canvas')!;
       const look = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
       const shades: number[][] = [];
       Object.assign(window, { shades });
       (function next() {
         const scale = canvas.width / canvas.getBoundingClientRect().width;
-        look.canvas.width = 48; look.canvas.height = 4;
-        look.drawImage(canvas, 104 * scale, 104 * scale, 48 * scale, 4 * scale, 0, 0, 48, 4);
-        const { data } = look.getImageData(0, 0, 48, 4);
-        shades.push([0, 1, 2, 3, 4, 5].map(block => { let sum = 0; for (let y = 0; y < 4; y++) for (let x = 0; x < 8; x++) sum += data[(y * 48 + block * 8 + x) * 4]; return Math.round(sum / 32); }));
+        shades.push(strips.flatMap(([left, top, right, bottom]) => {
+          const down = right - left < bottom - top;
+          const [width, height] = [right - left, bottom - top];
+          look.canvas.width = width; look.canvas.height = height;
+          look.drawImage(canvas, left * scale, top * scale, width * scale, height * scale, 0, 0, width, height);
+          const { data } = look.getImageData(0, 0, width, height);
+          const parts = Array.from({ length: Math.floor((down ? height : width) / 4) }, () => ({ sum: 0, of: 0 }));
+          for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const part = parts[Math.floor((down ? y : x) / 4)]; if (part) { part.sum += data[(y * width + x) * 4]; part.of++; } }
+          return parts.map(({ sum, of }) => Math.round(sum / of));
+        }));
         if (shades.length < 90) requestAnimationFrame(next);
       })();
-    });
-    await page.mouse.move(x + 120, y + 116);
+    }, [[4, 3, width - 4, 6], [40, 3, 44, height - 3]].map(([x0, y0, x1, y1]) => [left + x0, top + y0, left + x1, top + y1].map(Math.round)));
+    await page.mouse.move(x + 120, y + 105);
     await page.waitForTimeout(1_600);
     const shades = await page.evaluate(() => (window as unknown as { shades: number[][] }).shades);
     expect(Math.max(...shades.at(-1)!)).toBeLessThan(240);
@@ -718,6 +727,21 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     expect(await notice(page).count()).toBe(0);
     await click(page, 100, 40);
     await notice(page).filter({ hasText: 'Passkeys' }).waitFor();
+  });
+
+  it('says so too when an agent asked them to sign in, and they can still hand back', async () => {
+    const page = await open('ui-passkey-asked', '/passkey', IPHONE);
+    const asked = await remote('ui-passkey-asked');
+    askPerson(tabOf(asked), { ...planning, id: 'request-key', reason: 'Sign in to Northwind' });
+    await notice(page).getByRole('button', { name: 'Take over' }).tap();
+    await notice(page).getByText('Planning is waiting').waitFor();
+    await tap(page, 100, 40);
+    const words = notice(page).getByText('Passkeys don\'t work here yet.');
+    await words.waitFor();
+    // All of it fits, next to both buttons.
+    expect(await words.evaluate(text => text.scrollHeight - text.clientHeight)).toBeLessThanOrEqual(1);
+    await notice(page).getByRole('button', { name: 'Hand back' }).tap();
+    await expect.poll(() => tabControl(tabOf(asked)).state).toBe('free');
   });
 
   it('puts what they draw on a page in the chat, with what was under it', async () => {

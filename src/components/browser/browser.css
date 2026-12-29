@@ -88,6 +88,9 @@
   }
   /* In a row of its own there's nothing to float over. */
   .ri-browser-notice-space--row .ri-browser-notice { background: none; box-shadow: none; }
+  .ri-browser-notice-space--row { container-type: inline-size; }
+  /* What a narrow one can say without. */
+  @container (max-width: 560px) { .ri-browser-notice__more { display: none; } }
   .ri-browser-notice__action { display: flex; flex-shrink: 0; align-items: center; gap: 2px; }
   .ri-browser-notice--nudge { animation: ri-browser-nudge 320ms ease-in-out; }
   @keyframes ri-browser-nudge { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
