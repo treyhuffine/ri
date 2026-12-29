@@ -96,6 +96,8 @@ import { ranInBackground } from '@/lib/executions/main-feed';
 import { isSubagentEvent } from '@/lib/executions/subagent';
 import { BrowserHandedBack, BrowserRequestCard } from '@/components/chat-ui/approvals/browser-request-card';
 import { ConnectionRequestCard } from '@/components/chat-ui/approvals/connection-request-card';
+import { RestoreEvent } from '@/components/chat-ui/turn-changes/restore-event';
+import { FILES_RESTORED_EVENT } from '@/lib/turn-changes/view';
 import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT } from '@/lib/browser/request-events';
 import { GoalNote } from '@/components/chat-ui/goal/goal-note';
 import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
@@ -651,6 +653,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       if (MCP_TOOL_RESULT_EVENTS.has(event.content ?? '')) return <ConnectedView captureId={event.id} chatId={event.sessionId} />;
       if (event.content === MCP_FORM_EVENT) return <ConnectedForm formId={event.id} />;
       if (event.content === MCP_FORM_RESPONSE_EVENT) return <ConnectedFormOutcome raw={event.raw} />;
+      if (event.content === FILES_RESTORED_EVENT) return <RestoreEvent restoreId={event.id} />;
       if (event.content === BROWSER_REQUEST_EVENT) return <BrowserRequestCard event={event} sessionId={sessionId} />;
       if (event.content === BROWSER_HANDED_BACK_EVENT) return <BrowserHandedBack raw={event.raw} />;
       if (event.content === GOAL_NOTE_EVENT) return <GoalNote raw={event.raw} />;

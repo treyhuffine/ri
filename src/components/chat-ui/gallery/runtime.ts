@@ -1,5 +1,6 @@
 import { browserHandedBack, browserRequest, backgroundWork, liveTaskIds, planState, planInProgress, planWork, timerWork, coordinationDeliveryExample, SENDER_CHAT_ID, RECEIVER_CHAT_ID, GALLERY_UNCOMMITTED_FILES, GALLERY_FORM_SCHEMA, approvals, CHAT_ID, connectionResponse, CONNECTION_VIEW, DRAFT_ID, emailDraft, event, HANDOFF, HANDOFF_COMMIT, HANDOFF_DECISION, HANDOFF_EARLIER, HANDOFF_EARLIER_ID, HANDOFF_FINDINGS, HTML_DOCUMENT, mentionExample, NOW, pendingInput, RECORD_ID, VERSIONS } from './fixtures';
 import type { ChatEventRecord, EmailDraft, ModelFavorite, WorkResultDecisionRecord } from '@/db/types';
+import { TurnChangesHome, turnChangesEvents } from './turn-changes-home';
 import type { ChatUiExampleId } from './catalog';
 import { DEMO_AUDIO, DEMO_VIDEO } from '@/test/fixtures/media';
 import { ApiError } from '@/lib/api/client';
@@ -34,6 +35,7 @@ export class GalleryRuntime {
   private archived = new Set<string>();
   /** The message queue example's queue and usage limit (docs/send-later.md), timed from when the page opened. */
   private queue = galleryQueue(this.example, this.state);
+  private turnChanges: TurnChangesHome | null = null;
   constructor(readonly example: ChatUiExampleId, readonly state: string, readonly resource?: unknown) {
     this.coordination = coordinationDeliveryExample(state);
     if (example === 'chat-messages' && state === 'reply-archived') this.archived.add(RECEIVER_CHAT_ID);
@@ -57,6 +59,10 @@ export class GalleryRuntime {
       this.events = [browserRequest()];
       if (state === 'handed-back') this.events.push(browserHandedBack());
     }
+    if (example === 'turn-changes') {
+      this.events = turnChangesEvents(state);
+      this.turnChanges = new TurnChangesHome(state, this.events);
+    }
     if (state === 'accepted') this.recordDecision('accepted');
   }
   /** The browser opens beside the chat. Here there's no browser, so it comes straight back. */
@@ -79,6 +85,7 @@ export class GalleryRuntime {
   async invoke(path: string, value: unknown): Promise<unknown> {
     const input = (value ?? {}) as Record<string, unknown>;
     const body = (input.body ?? {}) as Record<string, unknown>;
+    if (this.turnChanges && path.startsWith('turnChanges.')) return this.turnChanges.invoke(path, input, (label) => this.changed(label));
     if (path === 'coordination.delivery') return this.coordination;
     if (path === 'coordination.state') return { unrestricted: this.state === 'manager', active: {chatIds: ['active','held'].includes(this.state) || this.coordination.status === 'queued' ? [SENDER_CHAT_ID] : [], starting:false, assignmentsWaiting:this.held ? 1 : 0}, scopes: {chat:CHAT_ID,execution:null,agent:null,global:'1'}, incoming: {}, assignmentsWaiting:this.held ? 1 : 0, policy: this.coordinationChatPolicy ?? this.coordinationPolicy, source: this.coordinationChatPolicy ? 'chat' : 'global', levels: [{source:'chat',value:this.coordinationChatPolicy},{source:'execution',value:null},{source:'agent',value:null},{source:'global',value:this.coordinationPolicy}], heldAt: this.held ? NOW : null, pending: this.held ? 5 : 0, approvals: this.state === 'approval' && this.coordination.status === 'awaiting_approval' ? [{...this.coordination,destinationName:'Research',launchOptions:null}] : [] };
     if (path === 'coordination.defaults') return { global: this.coordinationPolicy };
@@ -114,7 +121,7 @@ export class GalleryRuntime {
       this.changed(path === 'email.send' ? 'Simulated send complete. No email was sent' : 'Example draft discarded');
       return { id: DRAFT_ID, sessionId: CHAT_ID, draft: this.email };
     }
-    if (path === 'sessions.eventsGet') return this.events;
+    if (path === 'sessions.eventsGet') return [...this.events];
     if (path === 'sessions.deliveriesGet') return {};
     if (path === 'connectedApps.forms.forView') return [];
     if (path === 'sessions.prGet') return this.example === 'handoffs'

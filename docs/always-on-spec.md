@@ -454,7 +454,11 @@ Ruby ships a documentation tool called `ri` too. macOS 26 still has it at `/usr/
 
 Existing per-Home runtime folders (`runtime/<home id>/`, from a packaged desktop app) are left where they are, because a running controller and chats' `ri` launchers point into them. New releases go into the shared store. A Home moves to the store at its first update, and its old folder is deleted by the rules in section 7.5 once nothing uses it.
 
-A Home's LaunchAgent or unit doesn't change: it already runs the Home's own launcher, `runtime/<home id>/launch`, and only the launcher's contents change (format 2). So no new entry is needed in the installer's list of earlier templates (`previousDefinition` in `src/lib/service/install.ts`).
+A Home's LaunchAgent or unit doesn't change: it already runs the Home's own launcher, `runtime/<home id>/launch`, and only the launcher's contents change (format 2). So that change needed no new entry in the installer's list of earlier templates (`previousDefinitions` in `src/lib/service/install.ts`).
+
+**The LaunchAgent's kind (December 2026).** The LaunchAgent now sets `ProcessType` to `Interactive`. Without it, launchd applies what its manual calls light resource limits, and everything Ri starts inherits them. On a Mac mini, everything ran at priority 20 where an app gets 31 or more, and timers were held back. A page in the agents' browser drew 13 times a second. The same page drew 60 times a second as an interactive job, minutes apart. Plain computing was about 10% slower. Interactive means the limits apps have, which is what an agent gets when it's run in a terminal, and the kind fits: a person's screens wait on this process. `taskpolicy -a` on the browser alone recovered only part of it, since the limit is inherited. systemd has no such default, so the Linux unit is unchanged.
+
+A Home that's already installed picks this up at its next `ri stop` and `ri start`, which replaces the earlier template. `ri update` alone keeps the loaded job.
 
 No such folders exist on the owner's Mini. A packaged desktop app on another computer, such as the owner's MacBook, may have one.
 

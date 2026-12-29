@@ -12,6 +12,7 @@
  *   given, as JSON;
  * - one containing `INSTRUCTIONS` replies with its session instructions;
  * - one containing `SESSION_CONFIG` replies with its saved model/speed and native identity;
+ * - one starting with `SHELL ` runs the rest in its folder, as a tool would, then replies `ran`;
  * - one containing `SLOW` works for a second and a half, then replies
  *   `slow done`;
  * - anything else replies `ok: <message>`.
@@ -60,6 +61,11 @@ async function main(): Promise<void> {
     if (turn.message.includes('ASK')) {
       const answer = await turn.ask({ toolName: 'Bash', input: { command: 'ls' } });
       await turn.say(answer.allow ? 'allowed' : 'denied');
+      return;
+    }
+    if (turn.message.startsWith('SHELL ')) {
+      (await import('node:child_process')).execFileSync('sh', ['-c', turn.message.slice(6)], { cwd: turn.session.ctx.cwd });
+      await turn.say('ran');
       return;
     }
     if (turn.message.includes('SLOW')) {

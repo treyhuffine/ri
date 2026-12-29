@@ -48,7 +48,14 @@ export const desktopBrowserActionSchema = z.discriminatedUnion('type', [
     engaged: z.boolean(),
   }).strict(),
   z.object({ type: z.literal('run'), command: browserViewCommandSchema }).strict(),
-  z.object({ type: z.literal('picture') }).strict(),
+  /** The page in front as it looks now, no wider than `width`. Null when it isn't showing. */
+  z.object({ type: z.literal('picture'), width: z.number().int().min(100).max(8_000).optional() }).strict(),
+  /** Whether to say where the pointer goes on the page, which is only heard there. */
+  z.object({ type: z.literal('follow-pointer'), on: z.boolean() }).strict(),
+  /** What's on the page in front to point at, and what one of those is. */
+  z.object({ type: z.literal('items') }).strict(),
+  z.object({ type: z.literal('find') }).strict(),
+  z.object({ type: z.literal('describe'), index: z.number().int().min(0).max(100_000) }).strict(),
   /** Whether a link from another app opened that nobody has brought the Browser up for. Asking takes it. */
   z.object({ type: z.literal('take-link') }).strict(),
   z.object({ type: z.literal('focus') }).strict(),
@@ -62,6 +69,8 @@ export type DesktopBrowserAction = z.infer<typeof desktopBrowserActionSchema>;
 
 export type DesktopBrowserEvent =
   | { type: 'state'; state: DesktopBrowserState }
+  /** Where the pointer is on the page, in the window's pixels, once asked to follow it. */
+  | { type: 'pointer'; x: number; y: number; click: boolean }
   /** The person asked for the address field from inside a page. */
   | { type: 'address' }
   /** A link from another app opened here, so the Browser should come up. `take-link` says whether it still should. */

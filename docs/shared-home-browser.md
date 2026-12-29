@@ -23,6 +23,10 @@ In the desktop app the switcher lists "Your browser" (this computer), "Main chat
 | Sign-ins shared with the desktop app | `sign-ins/`, `src/app/api/browser/sign-ins/route.ts`, `desktop/browser-sign-ins.ts` |
 | Pages in the desktop app | `desktop/browser-pane.ts`, `src/lib/client/desktop-browser.ts` |
 | Links from other apps | `desktop/outside-links.ts`, `desktop/default-browser.ts` |
+| Pointing and recording for a chat | `page-items.ts`, `page-recorder.ts`, `recording.ts`, `src/components/browser/browser-picker.tsx`, `page-recording.tsx` |
+| The small preview beside a chat | `peek.ts`, `src/components/browser/browser-peek.tsx` |
+| An agent's phone size and dark mode, finding words, a site's own password box | `looks.ts`, `page-find.ts`, `site-password.ts` |
+| Where an agent may go | `confine.ts`, `own-addresses.ts` |
 | The screen | `src/components/browser/`, `src/hooks/use-browser-view.ts`, `src/hooks/use-native-browser.ts` |
 | The card in a chat | `src/components/chat-ui/approvals/browser-request-card.tsx` |
 
@@ -62,26 +66,26 @@ One Chromium also costs less. Eight pages took 1.7 GB in one and 4.9 GB in eight
 
 ## Who has the page
 
-One record per profile, in the Home's memory. The Home owns every agent browser while it runs, and the CLI goes through it (`src/cli/lib/browser-dispatch.ts`), so there are no leases to renew and nothing on disk to clean up after a crash.
+One record per tab, in the Home's memory. Two chats of an agent work at the same time in tabs of their own, and taking over one leaves the other alone. What the person opens from a tab they have is theirs too. A step that goes on in a window its click opened has that one as well (`join` in `control.ts`), so it shows as the agent's from the start and can be taken over there. A step never lands in a tab it wasn't meant for: when its own closes while it waits it's refused, and when a window closes by itself the chat goes back to the one that opened it, or is told there's nothing to show. The Home owns every agent browser while it runs, and the CLI goes through it (`src/cli/lib/browser-dispatch.ts`), so there are no leases to renew and nothing on disk to clean up after a crash.
 
 - Nobody using it: the person's clicks and keys just work. There's no mode to turn on first.
-- An agent using it, or thinking between two steps (45 seconds): the person watches. **Take over** ends the running step at its next safe point, never in the middle of an action. A batch stops between its steps and says which ones ran. A script can't be stopped halfway, so the page is theirs once it has ended, not while it still runs. A step that doesn't end within 12 seconds, like one on a frozen page, is left behind: its chat is told, and whatever is left of it can't type or click on the page any more. A step nobody takes over from gets ten minutes, since a script may do a big job, and ends at once when its chat is stopped.
-- The person took over: agents can't act, and can't read either, since a sign-in is on the page. The refusal says not to retry and that a message will come. It ends when they hand it back, write to that agent, or stop for three minutes. A message that was already waiting in the queue doesn't count, since they wrote it before they took over.
+- An agent using it, or thinking between two steps (45 seconds): the person watches. **Take over** ends the running step at its next safe point, never in the middle of an action. A batch stops between its steps and says which ones ran. A script can't be stopped halfway, so the page is theirs once it has ended, not while it still runs. A step that doesn't end within 12 seconds, like one on a frozen page, is left behind: its chat is told, and whatever is left of it can't type or click on the page any more. A script is the exception. Nothing can end one that's waiting for something, so it can still change the page after those 12 seconds. The other choice is keeping the person out until it's done, which can take minutes, and they came to use the page. A step nobody takes over from gets ten minutes, since a script may do a big job, and ends at once when its chat is stopped.
+- The person took over: agents can't act, and can't read either, since a sign-in is on the page. The refusal says not to retry and that a message will come. It ends when they hand it back, write to a chat it's about, or stop for three minutes. It's about a chat that worked there, that asked them for something, or that has said since it's waiting. Any other chat is refused, so writing to one halfway through a sign-in doesn't show it the page. That still holds when the tab they took closes and they go on in one they opened from it. A message that was already waiting in the queue doesn't count either, since they wrote it before they took over.
 - An agent asked for them (`browser_open` with a `reason`): a card in its chat opens the page. Doing what it asked counts as taking over. Stopping for three minutes isn't finishing, so the request stays open. Several chats can ask in one browser. The newest shows, and answering it brings back the one before, so nobody waits for an answer that can't come. Writing to one of them hands it the page and settles only its own, and archiving a chat drops what it asked for.
 
-Handing back starts a turn in the chat that asked, or that was refused, with a note to read the page again. Without it an agent that ended its turn would never carry on.
+Handing back starts a turn in the chat that asked, or that was refused, with a note to read the page again. A refused chat is told to do other work in another tab, and a plain read shows it that one, so the note also says which one it has back, by its address. A tab's number is another's once one before it closes. Without the note an agent that ended its turn would never carry on.
 
-A request lives in memory and its card in the transcript, so opening the card after a restart asks again. It also names the tab, and opening the card brings that tab to the front. Tab ids change when the browser restarts, and then the last tab on the same site is the one.
+A request lives in memory and its card in the transcript, so opening the card after a restart asks again. When its tab closes, the chat is told: a sign-in's window closes by itself once it's approved on a phone. A tab with a request open isn't one of those that make room for new ones. It also names the tab, and opening the card brings that tab to the front on the device they opened it on, except beside another chat. What they left open on another device stays as it was. **Hand back** names the tab it was shown for, since a slow screen can be a tab behind. Tab ids change when the browser restarts, and then the last tab on the same site is the one.
 
 Closing the browser isn't taking it over. A step that was running is told it was closed, and its chat isn't left waiting for a hand back.
 
-Closing can take a few seconds, since the browser saves its tabs first. Whoever wants it meanwhile waits until it's gone and then gets a new one, with those tabs. Whoever was still opening it when it was closed is told so, and nothing starts again behind the person's back. Opening and closing one browser therefore never overlap (`getSession` and `stopBrowser` in `runtime.ts`). While others use the browser, closing means one profile's tabs. `ri browser stop` closes all of it.
+Closing can take a few seconds, since the browser saves its tabs first. Whoever wants it meanwhile waits until it's gone and then gets a new one, with those tabs. Whoever was still opening it when it was closed is told so, and so is a call that waited behind another, of its own chat or in the same tab, so nothing starts again behind the person's back. Opening and closing one browser therefore never overlap (`getSession` and `stopBrowser` in `runtime.ts`). While others use the browser, closing means one profile's tabs. `ri browser stop` closes all of it.
 
 ## Whose tab
 
-The person and an agent share the tab in front, but not where they are. Each chat has the tab it last saw. Its next action goes back there, since refs are numbered per page and the same ref on another page is something else. If that tab was closed, the action is refused and the agent reads again. A plain read shows whatever is in front, which is where someone who just handed it back left it.
+Each chat has a tab of its own, and everything it does goes there, since refs are numbered per page and the same ref on another page is something else. When the person picks another tab and then writes to the chat, its next plain read is of that one: "look at this" means what they're looking at. If the chat's tab was closed, its next action is refused until it reads again. That read goes to the tab the closed one was opened from, or to what's shown when no other chat is on it, or else to a new tab. So a sign-in's window that closes a while after it's approved never leads a chat into another chat's tab. A page a chat didn't open is borrowed, whether it was shown that tab or picked it: it can read and act there, and the next address it opens goes in a tab of its own, so it never replaces a form the person is filling in. The same goes for a tab the chat opened itself once the person filled something in there, until that page is gone or they hand it back, also when Ri starts again meanwhile. A click or a scroll doesn't count, or every look around would leave a tab behind. `ri-tabs.json` notes that too, for when Ri starts again. Tabs add up, so the one a chat left longest ago closes to make room. Never a borrowed one, or one the person was the last to use, since those can hold what they wrote. A chat's calls go one after another, and only the one whose turn it is can put the chat on another tab, so a step does what it does on the page it was meant for. Reading while a step still runs is the exception: it shows the tab the step is in. A refused read leaves the chat where it was.
 
-A tab the person's own click opened (within five seconds, on the page in front) comes to the front, as a sign-in popup should, unless they asked for it behind. That's settled the moment the tab is made, since a slow site's tab is ready much later. Any other tab a page opens stays behind. Playwright marks everything it runs on a page as a click, which lets that page open tabs, so what Ri reads on its own (a title for the history, where the links are) goes through DevTools instead. Closing a tab goes back to the one it was opened from.
+A tab the person's own click opened (within five seconds, on the page in front) comes to the front, as a sign-in popup should, unless they asked for it behind. From a tab they have, it's as private as that one either way. That's settled the moment the tab is made, since a slow site's tab is ready much later. Any other tab a page opens stays behind. Playwright marks everything it runs on a page as a click, which lets that page open tabs, so what Ri reads on its own (a title for the history, where the links are) goes through DevTools instead. Closing a tab goes back to the one it was opened from.
 
 What the person downloads is kept, and isn't reported to the agent as its own.
 
@@ -95,13 +99,13 @@ While a tab waits for a site it can't answer Ri either. That's loading, not a pa
 
 ## Pictures
 
-Two kinds. While things move, Chromium's screencast sends JPEGs at CSS resolution, about 17 a second. Once the page has been still for a third of a second, the view asks for one at the screen's own resolution. That's what makes text readable, and it costs nothing while nothing changes.
+Two kinds. While things move, Chromium's screencast sends JPEGs at CSS resolution, up to 60 a second. A Home that macOS runs as a background service gets a quarter of that, see `ProcessType` in `docs/always-on-spec.md`. Once the page has been still for a third of a second, the view asks for one at the screen's own resolution. That's what makes text readable, and it costs nothing while nothing changes.
 
 - The screen acknowledges what it has drawn. One to three pictures are on their way at a time, by the round trip, and a newer one replaces one that's still waiting. A slow phone skips pictures and never holds anyone else up.
 - Only the parts that changed are replaced, so typing a letter doesn't blur the rest of the page. A blinking caret is remembered and doesn't keep asking for sharp pictures.
 - Chromium enlarges the page while it takes a sharp picture. Pictures from meanwhile are dropped, only one is taken at a time, and the size is set again afterwards. Two at once used to leave the page at the wrong size. A click would land somewhere else too, so clicks wait for the picture, a picture waits for a click already on its way and for an agent's step, and a step waits for a picture. The picture arrives before the page is back to its size, and a busy page is handed its clicks first, so the size is set and the page asked to say when it has drawn itself twice: then it's back, and the next picture isn't of the enlarged one.
 - Chromium's own bars resize the window now and then, mostly just after it starts. A picture of the wrong size is dropped and another one asked for, or the view would keep showing an older page until something moved. The size Chromium puts on a picture can be ahead of the picture, which would look squashed, so the size in the JPEG itself has to match too.
-- A page at rest sends no pictures, so nothing puts a wrong last one right. That happens: when pictures start again within about 20 ms of Chromium swapping in a page from another site, they stay with the old page, and nothing the new one does is ever sent. So 700 ms after the last picture, or after a page change, the view asks for a fresh one. The same picture again means it's right, and it isn't sent on. A different one is shown and checked in turn, further apart each time, up to 8 seconds.
+- A page at rest sends no pictures, so nothing puts a wrong last one right. That happens: when pictures start again within about 20 ms of Chromium swapping in a page from another site, they stay with the old page, and nothing the new one does is ever sent. So 700 ms after the last picture, or after a page change, the view asks for a fresh one. The same picture again means it's right, and it isn't sent on. A different one is shown and checked in turn, further apart each time, up to 8 seconds. The small preview and an agent's recording do the same (`peek.ts`). They also tell Chromium at once that a picture arrived and skip the ones there's no time for, because it drops pictures while a few wait for that answer, and the dropped one can be the last before the page stands still.
 - The page is laid out for the screen last used, but never changes size under a click: the button they pressed would move before the click arrived. An agent that needs a desktop's page gets it back before its next step, and a small screen then shows it scaled down.
 
 Pictures are never written anywhere: not the transcript, the database or the audit log.
@@ -118,6 +122,35 @@ Input is sent in order and not waited for. Waiting for each key was why typing f
 - Chromium draws a dropdown's list outside the page, so no picture has it. The view shows its own.
 - A box the page opened (`confirm`, `prompt`) is answered in the view. One that opens right after another ignores the first half second, or a double click would answer both. Until it is, the page answers nothing else, so everything that would wait on the page checks for one first.
 - A frozen page can't be reloaded, only replaced. **Reload** opens the address in a new tab in its place.
+
+## What an agent does with a page
+
+**Its pointer.** Each click and key an agent aims at something says where first (`watchWork` in `runtime.ts`), and every view of that tab glides its pointer there. It's drawn by the view, so the page can't see it and no picture of the page has it.
+
+**The small preview.** `peek.ts` sends a chat's page four times a second at most, small, while its agent browses, and only while there's room to show it. It never starts a browser, changes a page's size or brings a tab forward.
+
+**A recording an agent makes** (`browser_record`). The pictures are put together in a small browser of their own, so the page isn't slowed down and a crash doesn't take the video. It ends when the person starts using the tab, whether they took it over or nobody had it, since what they do there is theirs. An agent can't watch one, so it's told to check its work by reading the page.
+
+**A phone, a tablet, the dark** (`emulate`, `looks.ts`). They last for the agent's steps only. A page the person uses always fits their own screen, and the agent's size comes back with its next step.
+
+**Where it may go.** Anywhere on the web, this computer and the private network, so it can try what it built. Not Ri itself, where the browser could hold the person's own sign-in, at any address it answers on, also when a link or a redirect leads there, and not a cloud's metadata address, which hands out keys to anyone who asks from that computer. A page from the web can't use an agent's script to call this computer or the network it's on, by address or by a name like `printer.local`.
+
+## Pointing for a chat
+
+Beside a chat, the person can pick a part of the page or record what they do. Both end as parts of the message they're writing, never sent on their own.
+
+- **Picking** gives a picture with the thing marked, and words: what it is, what it says, how to find it on the page. The page holds still for it and isn't told, so nothing on it is clicked. Boxes for the parts come from the page once (`page-items.ts`), and pointing is worked out in the view.
+- **Recording** gives the video for people, and for the agent a picture of each click as it was made with words beside it. From a longer recording it gets nine, spread evenly over it. It's made on the device they're on (`page-recorder.ts`).
+
+Both work on an agent's page while it works, since they only look.
+
+## Finding words
+
+A picture has no text to search, so `page-find.ts` finds them in the page. It marks them with the CSS Custom Highlight API, which changes nothing the page can trip over. The desktop app's own pages use Electron's. Not found: words inside another site's frame.
+
+## A site's own password box
+
+Some sites, like a staging site or a router, ask who you are before they send a page (HTTP authentication). A browser without a window can't ask, and shows an empty page. So the Home notices the answer that asks (`site-password.ts`) and the view shows the box. What they type goes to that site's own question, once. A wrong one brings the box back, and the browser remembers a right one until it closes. An agent is told what's asked, and a name and password it puts in an address are taken out before the page opens, so they don't show there.
 
 ## Where they've been
 

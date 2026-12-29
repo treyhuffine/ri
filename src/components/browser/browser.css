@@ -1,6 +1,7 @@
 /* The Browser view's own drawing: tabs, the address, the notice over the page. */
 @layer components {
-  .ri-browser { --browser-row: 40px; --browser-control: 28px; }
+  /* The pointer goes over any page, light or dark, so its colour isn't the app's. */
+  .ri-browser { --browser-row: 40px; --browser-control: 28px; --browser-agent: #1a6fd4; }
   .ri-browser-row { display: flex; align-items: center; height: var(--browser-row); padding: 0 8px; gap: 4px; flex-shrink: 0; }
 
   .ri-browser-tab {
@@ -16,6 +17,11 @@
   .ri-browser-tab:not([data-active]) .ri-browser-tab-close { position: absolute; right: 5px; margin: 0; background: color-mix(in srgb, var(--hover), var(--pane)); }
   .ri-browser-tab-close:hover { background: var(--selected); color: var(--t1); }
   .ri-browser-icon { width: 14px; height: 14px; flex-shrink: 0; border-radius: 3px; object-fit: contain; }
+
+  /* A page that isn't in front: an agent at work there, or one that's waiting for them. The notice says it for the one in front. */
+  .ri-browser-tab-icon { position: relative; display: flex; flex-shrink: 0; }
+  .ri-browser-tab-agent { position: absolute; right: -2px; bottom: -2px; width: 7px; height: 7px; border-radius: 999px; background: var(--working); box-shadow: 0 0 0 1.5px var(--pane); }
+  .ri-browser-tab-agent[data-agent='asked'] { background: var(--color-amber-500); }
 
   .ri-browser-address {
     position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; max-width: 520px; height: 32px; padding: 0 14px;
@@ -50,6 +56,30 @@
   .ri-browser-page--watching canvas { cursor: default; }
   /* Real enough for the system's keyboard, and invisible over the picture. */
   .ri-browser-keys { position: absolute; width: 2px; height: 22px; padding: 0; border: 0; opacity: 0; resize: none; overflow: hidden; background: transparent; color: transparent; caret-color: transparent; font-size: 16px; outline: none; pointer-events: none; white-space: pre; }
+
+  /* Each step sets off when the one before has had time to arrive, so a click shows where the pointer is by then. */
+  .ri-browser-pointer { position: absolute; top: 0; left: 0; z-index: 5; pointer-events: none; transition: transform 180ms cubic-bezier(0.3, 0, 0.2, 1); }
+  .ri-browser-pointer__arrow { position: absolute; top: -3px; left: -3px; width: 22px; height: 22px; color: #fff; fill: var(--browser-agent); stroke-width: 1.5; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.35)); animation: ri-browser-pointer-rest 600ms 1.2s ease-out forwards; }
+  .ri-browser-pointer__ring { position: absolute; top: -16px; left: -16px; width: 32px; height: 32px; border-radius: 999px; background: color-mix(in srgb, var(--browser-agent) 45%, transparent); opacity: 0; animation: ri-browser-pointer-press 480ms 160ms ease-out; }
+  @keyframes ri-browser-pointer-rest { to { opacity: 0.55; } }
+  @keyframes ri-browser-pointer-press { from { opacity: 1; transform: scale(0.3); } to { opacity: 0; transform: scale(1.25); } }
+  @media (prefers-reduced-motion: reduce) { .ri-browser-pointer { transition: none; } .ri-browser-pointer__arrow { animation: none; } }
+
+  /* Picking something for the chat. The page is held still under it. */
+  .ri-browser-picker { position: absolute; inset: 0; z-index: 12; overflow: hidden; outline: none; cursor: crosshair; touch-action: none; user-select: none; }
+  .ri-browser-picker[aria-busy='true'] { cursor: progress; }
+  .ri-browser-outline { position: absolute; border-radius: 3px; background: color-mix(in srgb, var(--browser-agent) 12%, transparent); box-shadow: 0 0 0 2px var(--browser-agent), 0 0 0 3px rgb(255 255 255 / 0.7); pointer-events: none; }
+  .ri-browser-outline[data-outline='page'] { border-radius: 0; background: none; box-shadow: inset 0 0 0 2px var(--browser-agent); }
+  .ri-browser-outline__name { position: absolute; bottom: calc(100% + 4px); left: -2px; padding: 2px 6px; border-radius: 5px; background: var(--browser-agent); color: #fff; font-size: 11px; line-height: 16px; white-space: nowrap; }
+  .ri-browser-outline__name[data-inside] { top: 2px; bottom: auto; left: 2px; }
+  .ri-browser-picker .ri-browser-notice-space, .ri-browser-picker .ri-browser-notice { pointer-events: none; }
+
+  /* Where a browser puts it: over the page, at the top. */
+  .ri-browser-find {
+    position: absolute; top: 8px; right: 12px; z-index: 11; display: flex; align-items: center; gap: 8px; width: 320px; max-width: calc(100% - 24px); height: 40px; padding: 0 6px 0 14px;
+    border-radius: 999px; background: var(--popover); color: var(--t1); box-shadow: var(--shadow-pop); font-size: 13px;
+  }
+  .ri-browser-find[data-touch] { left: 8px; right: 8px; width: auto; max-width: none; height: 52px; }
 
   .ri-browser-notice-space { display: flex; justify-content: center; }
   .ri-browser-notice {

@@ -11,7 +11,7 @@
  * it arrives, it isn't done to whatever took its place.
  */
 import { z } from 'zod/v4';
-import type { BrowserControl } from './control';
+import type { TabControl } from './control';
 import type { SoundPackets } from './sound';
 
 export interface BrowserViewTab {
@@ -23,6 +23,8 @@ export interface BrowserViewTab {
   icon: string | null;
   /** A new tab, with nothing in it. A page without an address isn't: another page may have written it, or it's on its way. */
   blank: boolean;
+  /** An agent is working in it, or asked the person for something there. */
+  agent?: 'agent' | 'asked';
 }
 
 export interface BrowserViewDialog {
@@ -60,6 +62,8 @@ export interface BrowserViewDownload {
   mine: boolean;
 }
 
+export interface BrowserViewSignIn { id: string; site: string; realm: string }
+
 export interface BrowserViewState {
   profile: string;
   /** "Your browser", or the agent's name. */
@@ -74,12 +78,15 @@ export interface BrowserViewState {
   /** `busy`: the page has stopped answering. `crashed`: it's gone until it's reloaded. */
   page: 'ready' | 'busy' | 'crashed';
   dialog: BrowserViewDialog | null;
+  /** The site wants a name and password before it shows anything. */
+  signIn: BrowserViewSignIn | null;
   chooser: BrowserViewChooser | null;
   /** Newest first. */
   downloads: BrowserViewDownload[];
   /** Something here can be heard, or could be if it weren't muted. */
   playing: boolean;
-  control: BrowserControl;
+  /** Who is using the tab on this screen. */
+  control: TabControl;
 }
 
 export interface BrowserViewFrame {
@@ -92,10 +99,14 @@ export interface BrowserViewFrame {
   height: number;
 }
 
+/** Where on the page an agent is about to do something, in the page's CSS pixels. */
+export interface BrowserViewPointer { tabId: string; x: number; y: number; click: boolean }
+
 export type BrowserViewEvent =
   | { type: 'state'; viewerId: string; state: BrowserViewState }
   | { type: 'frame'; frame: BrowserViewFrame }
   | { type: 'sound'; sound: SoundPackets }
+  | { type: 'pointer'; pointer: BrowserViewPointer }
   /** The browser was closed. Nothing starts it again until the person asks. */
   | { type: 'closed' };
 
@@ -169,6 +180,7 @@ export const browserViewCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.enum(['back', 'forward', 'reload', 'stop']) }).strict(),
   z.object({ kind: z.literal('new-tab'), address: address.optional() }).strict(),
   z.object({ kind: z.enum(['select-tab', 'close-tab']), tabId: id }).strict(),
+  z.object({ kind: z.literal('sign-in'), box: id, username: z.string().max(500), password: z.string().max(2000) }).strict(),
   z.object({ kind: z.literal('answer'), dialog: id, accept: z.boolean(), text: z.string().max(2000).optional() }).strict(),
   /** Give the page the files it asked for, or none. */
   z.object({ kind: z.literal('choose-files'), chooser: id, batch: z.uuid().nullable() }).strict(),
@@ -177,7 +189,7 @@ export const browserViewCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('drop-files'), batch: z.uuid() }).strict(),
   z.object({ kind: z.literal('cancel-download'), id }).strict(),
   /** `request`: what the agent had asked for when they pressed it, if anything. */
-  z.object({ kind: z.literal('hand-back'), request: id.nullable() }).strict(),
+  z.object({ kind: z.literal('hand-back'), tabId: id, request: id.nullable() }).strict(),
   z.object({ kind: z.literal('dismiss-request'), request: id }).strict(),
   z.object({ kind: z.enum(['take-over', 'clear-history', 'clear-downloads']) }).strict(),
 ]);
@@ -196,14 +208,21 @@ export const browserViewStreamSchema = browserViewTargetSchema.extend({
   mac: z.boolean(),
   /** `none`: this device can't play it. */
   sound: z.enum(['on', 'muted', 'none']),
+  /** The chat this is beside. It opens on that chat's tab, and goes along when the chat goes on in another. */
+  chat: id.optional(),
 }).strict();
 
 const viewer = z.object({ viewerId: id }).strict();
+/** The page a chat's agent is on, small, for a corner of the chat. */
+export interface BrowserPeek { url: string; title: string; /** JPEG, base64. */ data: string }
+export const browserPeekSchema = z.object({ chat: id }).strict();
 export const browserViewerSchema = viewer;
 export const browserViewerAckSchema = viewer.extend({ frameId: z.number().int().positive() }).strict();
 export const browserViewerResizeSchema = viewer.extend({ size: browserViewSizeSchema }).strict();
 export const browserViewerInputSchema = viewer.extend({ tabId: id, events: z.array(browserViewInputSchema).min(1).max(200) }).strict();
 export const browserViewerTabSchema = viewer.extend({ tabId: id }).strict();
+export const browserViewerDescribeSchema = viewer.extend({ tabId: id, index: z.number().int().min(0).max(100_000) }).strict();
+export const browserViewerFindSchema = viewer.extend({ tabId: id, words: z.string().max(500), step: z.enum(['here', 'next', 'previous']) }).strict();
 export const browserViewerCopySchema = viewer.extend({ tabId: id, cut: z.boolean().optional() }).strict();
 export const browserViewerListSchema = viewer.extend({ at: pointSchema }).strict();
 export const browserViewerChooseSchema = viewer.extend({ list: id, index: z.number().int().min(0).max(100_000) }).strict();

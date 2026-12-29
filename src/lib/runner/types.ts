@@ -18,6 +18,7 @@ import type { HarnessId } from '@/lib/harness/registry';
 import type { ChatGoal, GoalReport } from '@/lib/goals/goal';
 import type { ExecutionEnvironment, ExpectedAgentFolders } from './environment';
 import type { PendingInput } from './pending';
+import type { TurnWindowReport } from '@/lib/turn-snapshots/types';
 
 /** Everything a runner needs to start or resume one chat's harness session. Plain JSON. */
 export interface SessionSpec {
@@ -208,6 +209,11 @@ export type RunnerSignal =
    * `turnId` apart across harness restarts.
    */
   | { type: 'own_turn_ended'; turnId: string; startedAt: string; reason: string }
+  /**
+   * What the chat's folders looked like around a turn, as far as this device
+   * knows by now (docs/turn-changes-and-restore.md). Always the whole window.
+   */
+  | { type: 'turn_window'; window: TurnWindowReport }
   /** The chat's goal changed (docs/goals.md). `eventId`: the message that set it, when one just did. */
   | { type: 'goal'; goal: GoalReport; eventId?: string | null };
 

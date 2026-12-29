@@ -21,6 +21,7 @@ import { handoffsEnabled } from '@/lib/work-results/capabilities';
 import { parseHTML } from '@/lib/linkedom';
 import { applyCap } from './cap';
 import { redactSecrets } from './redact';
+import { passwordBoxOf } from './site-password';
 import { baselineOf, captureSnapshot, type SnapshotBaseline } from './snapshot';
 
 export type ReadMode = 'snapshot' | 'text' | 'screenshot' | 'pdf';
@@ -196,6 +197,13 @@ export async function settleInterstitial(page: Page, timeoutMs = 15_000): Promis
 
 export async function detectBlocked(page: Page): Promise<BlockedSignal | undefined> {
   const url = page.url();
+  const box = passwordBoxOf(page);
+  if (box) {
+    return {
+      kind: 'login',
+      message: `${box.site} asks for a name and password in a box of the browser's own, so the page is empty. If you have them, open the address with them in it, like https://name:password@host/path. Otherwise call browser_open with a reason, and the person gets that box.`,
+    };
+  }
   if (await isHardBlock(page)) {
     return {
       kind: 'challenge',

@@ -30,7 +30,13 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   mocks.holding.mockResolvedValue({ work: [], chats: [{ id: 'chat-1', label: 'Plan the beds', agent: 'Garden' }] });
 });
-afterEach(async () => { await act(async () => root.unmount()); client.clear(); vi.unstubAllGlobals(); });
+afterEach(async () => {
+  await act(async () => root.unmount());
+  client.clear();
+  // React Query tells React a moment later, which still needs the window.
+  await new Promise(resolve => setTimeout(resolve, 0));
+  vi.unstubAllGlobals();
+});
 
 async function show(update: Record<string, unknown>) {
   mocks.status.mockResolvedValue({ phase: 'running', version: '0.2.0', canManage: true, canUseUpdates: true, platform: 'darwin', update: {

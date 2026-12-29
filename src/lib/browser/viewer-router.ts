@@ -2,12 +2,13 @@ import { TRPCError } from '@trpc/server';
 import { ActionError } from '@/lib/actions/types';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { router, viewerProcedure } from '@/lib/trpc/init';
+import { peekAtChat } from './peek';
 import {
-  browserViewerAckSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema,
+  browserPeekSchema, browserViewerAckSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema, browserViewerDescribeSchema, browserViewerFindSchema,
   browserViewerInputSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema, browserViewTargetSchema,
 } from './viewer-contract';
 import {
-  acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, clearBrowserViewHistory, copyFromBrowser, muteBrowserView, openBrowserList, openBrowserRequest,
+  acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, clearBrowserViewHistory, copyFromBrowser, describeBrowserItem, findBrowserItems, findOnBrowserPage, muteBrowserView, openBrowserList, openBrowserRequest,
   readBrowserSpots, resizeBrowserView, runBrowserCommand, sendBrowserInput, streamBrowserView, uploadToBrowser,
 } from './viewer-service';
 
@@ -36,6 +37,11 @@ export const browserViewRouter = router({
     try { yield* streamBrowserView(input, ctx.key!.apiKeyId, authorize, signal); }
     catch (error) { throw failure(error); }
   }),
+  peek: personal.input(browserPeekSchema).subscription(async function* ({ input, ctx, signal }) {
+    const { authorize } = ctx;
+    if (!authorize) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'The browser needs a live connection.' });
+    yield* peekAtChat(input.chat, authorize, signal);
+  }),
   ack: personal.input(browserViewerAckSchema).mutation(({ input, ctx }) => run(() => acknowledgeBrowserFrame(input.viewerId, ctx.key!.apiKeyId, input.frameId))),
   resize: personal.input(browserViewerResizeSchema).mutation(({ input, ctx }) => run(() => resizeBrowserView(input.viewerId, ctx.key!.apiKeyId, input.size))),
   mute: personal.input(browserViewerMuteSchema).mutation(({ input, ctx }) => run(() => muteBrowserView(input.viewerId, ctx.key!.apiKeyId, input.muted))),
@@ -43,6 +49,9 @@ export const browserViewRouter = router({
   command: personal.input(browserViewerCommandSchema).mutation(({ input, ctx }) => run(() => runBrowserCommand(input.viewerId, ctx.key!.apiKeyId, input.command))),
   capture: personal.input(browserViewerTabSchema).query(({ input, ctx }) => run(() => captureBrowserView(input.viewerId, ctx.key!.apiKeyId, input.tabId))),
   spots: personal.input(browserViewerTabSchema).query(({ input, ctx }) => run(() => readBrowserSpots(input.viewerId, ctx.key!.apiKeyId, input.tabId))),
+  items: personal.input(browserViewerTabSchema).query(({ input, ctx }) => run(() => findBrowserItems(input.viewerId, ctx.key!.apiKeyId, input.tabId))),
+  describe: personal.input(browserViewerDescribeSchema).query(({ input, ctx }) => run(() => describeBrowserItem(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.index))),
+  find: personal.input(browserViewerFindSchema).mutation(({ input, ctx }) => run(() => findOnBrowserPage(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.words, input.step))),
   copy: personal.input(browserViewerCopySchema).mutation(({ input, ctx }) => run(() => copyFromBrowser(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.cut ?? false))),
   list: personal.input(browserViewerListSchema).mutation(({ input, ctx }) => run(() => openBrowserList(input.viewerId, ctx.key!.apiKeyId, input.at))),
   choose: personal.input(browserViewerChooseSchema).mutation(({ input, ctx }) => run(() => chooseBrowserOption(input.viewerId, ctx.key!.apiKeyId, input.list, input.index))),
@@ -50,5 +59,5 @@ export const browserViewRouter = router({
   browsers: personal.query(() => run(browserViewBrowsers)),
   history: personal.input(browserViewHistorySchema).query(({ input }) => run(() => browserViewHistory(input, input.query, input.limit))),
   clearHistory: personal.input(browserViewTargetSchema).mutation(({ input }) => run(() => clearBrowserViewHistory(input))),
-  openRequest: personal.input(browserViewRequestSchema).mutation(({ input }) => run(() => openBrowserRequest(input.eventId))),
+  openRequest: personal.input(browserViewRequestSchema).mutation(({ input, ctx }) => run(() => openBrowserRequest(input.eventId, ctx.key!.apiKeyId))),
 });

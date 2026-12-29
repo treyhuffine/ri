@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { browserAddress, searchAddress } from '../src/lib/browser/address';
+import { describeItem, FIND_ITEMS } from '../src/lib/browser/page-items';
 import type { BrowserViewCommand, BrowserViewDownload } from '../src/lib/browser/viewer-contract';
 import { desktopBrowserActionSchema, type DesktopBrowserAsk, type DesktopBrowserEvent, type DesktopBrowserState } from '../src/lib/client/desktop-browser';
 import { appLink, pageFailure } from './browser-failure';
@@ -104,6 +105,9 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   let downloads: Array<{ shown: BrowserViewDownload; file: string; stop: () => void }> = [];
   let asks: Array<{ ask: DesktopBrowserAsk; tab: Tab; answer: (answer: Answer) => void }> = [];
   let muted = false;
+  /** Ri's page is recording, so it needs to know where the pointer is. */
+  let followPointer = false;
+  let pointedAt = 0;
   /** The one Browser view on screen, and where its page goes. */
   let place: { view: string; rect: { x: number; y: number; width: number; height: number }; covered: boolean; engaged: boolean } | null = null;
   let holder: View | null = null;
@@ -329,6 +333,13 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     contents.on('render-process-gone', (_event, { reason }) => { if (reason !== 'clean-exit') { tab.page = 'crashed'; tab.loading = false; changed(); layout(); } });
     contents.on('audio-state-changed', changed);
     contents.on('input-event', (_event, { type }) => { if (['mouseDown', 'mouseUp', 'rawKeyDown', 'keyDown', 'touchEnd', 'gestureTap'].includes(type)) tab.clickedAt = Date.now(); });
+    contents.on('before-mouse-event', (_event, { type, x, y }) => {
+      if (!followPointer || tab !== active || (type !== 'mouseDown' && type !== 'mouseMove')) return;
+      const click = type === 'mouseDown';
+      if (!click && Date.now() - pointedAt < 30) return;
+      pointedAt = Date.now();
+      options.tell({ type: 'pointer', x, y, click });
+    });
     contents.on('before-input-event', (event, input) => press(event, input, true));
     contents.on('context-menu', (_event, params) => {
       const window = windowNow();
@@ -608,11 +619,19 @@ export function createBrowserPane(options: BrowserPaneOptions) {
     options.tell({ type: 'show' });
   }
 
-  async function picture(): Promise<string | null> {
+  async function picture(width?: number): Promise<string | null> {
     const contents = contentsOf(active);
     if (!contents || !showing()) return null;
     const image = await Promise.race([contents.capturePage().catch(() => null), new Promise<null>(resolve => setTimeout(resolve, 400, null))]);
-    return image && !image.isEmpty() ? `data:image/jpeg;base64,${image.toJPEG(88).toString('base64')}` : null;
+    if (!image || image.isEmpty()) return null;
+    return `data:image/jpeg;base64,${(width && image.getSize().width > width ? image.resize({ width, quality: 'good' }) : image).toJPEG(88).toString('base64')}`;
+  }
+
+  /** Ask the page in front something. Null when it can't say, or takes too long to. */
+  async function askPage(expression: string): Promise<unknown> {
+    const contents = contentsOf(active);
+    if (!contents || contents.isCrashed()) return null;
+    return Promise.race([contents.executeJavaScript(expression).catch(() => null), new Promise<null>(resolve => setTimeout(resolve, 2 * ASKED_MS, null))]);
   }
 
   return {
@@ -666,7 +685,11 @@ export function createBrowserPane(options: BrowserPaneOptions) {
           try { return run(action.command); }
           catch (error) { return { error: error instanceof Error ? error.message : 'That didn\'t work.' }; }
         case 'take-link': { const took = arrived; arrived = false; return took; }
-        case 'picture': return picture();
+        case 'picture': return picture(action.width);
+        case 'follow-pointer': followPointer = action.on; return true;
+        case 'items': return askPage(FIND_ITEMS);
+        case 'find': options.find(); return null;
+        case 'describe': return askPage(describeItem(action.index));
         case 'focus': focusPage(); return true;
         case 'zoom': contentsOf(active)?.setZoomFactor(action.zoom); changed(); return true;
         case 'mute': muted = action.muted; for (const tab of tabs) contentsOf(tab)?.setAudioMuted(muted); changed(); return true;

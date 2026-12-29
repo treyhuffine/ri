@@ -25,6 +25,11 @@ export function opensBehind(input: Exclude<BrowserViewInput, { kind: 'wheel' | '
   return behind && (modifiers & SHIFT) === 0;
 }
 
+/** Whether it puts text in the page, which is gone when another loads. Not a shortcut, a scroll or a click. */
+export function fillsIn(input: BrowserViewInput): boolean {
+  return input.kind === 'text' || (input.kind === 'key' && input.action === 'down' && [...input.key].length === 1 && !(input.modifiers & (CONTROL | META)));
+}
+
 /** By modifier (in the order Shift, Control, Alt, Meta) and key, as AppKit has them. */
 const MAC_COMMANDS: Record<string, string> = {
   'Backspace': 'deleteBackward', 'Shift+Backspace': 'deleteBackward', 'Delete': 'deleteForward',

@@ -8,6 +8,8 @@
  * never an arbitrary path (spec §5).
  */
 
+import { anyReserved, assertNotReserved, FolderReservedError } from '@/lib/turn-snapshots/reservations';
+import { canonicalPath } from '@/lib/turn-snapshots/roots';
 import { openWorktreeHandle } from './index';
 import { sourceOf, type ExecutionLocation, type ReadAnswer } from './execution-reads';
 import { fileErrorAnswer } from './file-http';
@@ -34,6 +36,18 @@ export type ExecutionWrite =
 
 const ok = (body: unknown): ReadAnswer => ({ status: 200, body });
 
+/** A 409 while files in this folder are being restored, or a restore there needs the person. */
+function reservedAnswer(folder: string): ReadAnswer | null {
+  if (!anyReserved()) return null;
+  try {
+    assertNotReserved([canonicalPath(folder)]);
+    return null;
+  } catch (error) {
+    if (!(error instanceof FolderReservedError)) throw error;
+    return { status: 409, body: { error: error.code, code: error.code, message: error.message } };
+  }
+}
+
 /** A change to a folder by path: an execution's worktree, or an agent's own folder. */
 export type FolderWrite = Exclude<ExecutionWrite, { kind: 'bring_wip' }>;
 
@@ -50,6 +64,8 @@ export async function writeExecution(location: ExecutionLocation, write: Executi
  * for the ones there. Paths stay inside the folder (write-file.ts).
  */
 export async function writeFolder(folder: FolderRef, write: FolderWrite): Promise<ReadAnswer> {
+  const reserved = reservedAnswer(folder.path);
+  if (reserved) return reserved;
   try {
     switch (write.kind) {
       case 'write':
@@ -81,6 +97,8 @@ export async function writeFolder(folder: FolderRef, write: FolderWrite): Promis
  */
 async function bringWip(location: ExecutionLocation, action: 'copy' | 'move'): Promise<ReadAnswer> {
   if (!location.isGit) return { status: 409, body: { error: 'Workspace is not a git workspace' } };
+  const reserved = reservedAnswer(location.worktreePath);
+  if (reserved) return reserved;
   if (location.worktreePath === location.source) {
     return { status: 409, body: { error: 'Session runs in-place; no worktree handoff needed' } };
   }

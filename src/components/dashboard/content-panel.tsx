@@ -11,6 +11,8 @@ import {
   GitPullRequest, Layers, ChevronDown, Users, SquareTerminal, Maximize2, Minimize2, Globe,
 } from 'lucide-react';
 import { ReviewTool } from '@/components/code-review/review-tool';
+import { addPartsToChat } from '@/lib/client/add-to-chat';
+import type { AppDraftPart } from '@/lib/client/app-chat-intent';
 import { referencePull } from '@/lib/client/code-review';
 import { useState } from 'react';
 import { useDashboard } from '@/contexts/dashboard-context';
@@ -66,9 +68,9 @@ const MORE_TAB_IDS = new Set<string>(MORE_TABS.map(t => t.id));
 // Who you're talking to, past chats, and New. The main chat acts through
 // MCP only: the Skills / MCP switch that sat here was retired on 2026-10-05.
 
-function MoreTabContent({ tab, active }: { tab: MorePanelTab; active: boolean }) {
+function MoreTabContent({ tab, active, onAddToChat }: { tab: MorePanelTab; active: boolean; onAddToChat: (parts: AppDraftPart[]) => void }) {
   if (tab === 'terminal') return <HomeTerminal />;
-  if (tab === 'browser') return active ? <BrowserView /> : null;
+  if (tab === 'browser') return active ? <BrowserView onAddToChat={onAddToChat} /> : null;
   const tabInfo = MORE_TABS.find(t => t.id === tab);
   if (!tabInfo) return null;
   const Icon = tabInfo.icon;
@@ -95,6 +97,10 @@ interface ContentPanelProps {
 
 /** The surface a Home panel's files open beside (`artifact-preview-store.ts`). */
 const homeHost = (panel: PanelId) => `home:${panel}`;
+
+/** Finds a Home panel in the layout that's on screen. The others stay in the document, hidden. */
+export const shownHomePanel = (panel: PanelId) => () =>
+  [...document.querySelectorAll(`[data-home-panel="${panel}"]`)].find(({ clientWidth }) => clientWidth) ?? null;
 
 export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps) {
   const home = useHomeContext();
@@ -140,6 +146,14 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
   // The same count as the top bar's Deck button: snoozed tasks and a hide on
   // this device leave it out (lib/deck/deadline-badge.ts).
   const deadlineCount = useDeadlineBadge({ enabled: !team && !mobileTab }).badge.count;
+  /** Bring the chat forward beside this tab, or in place of it. Returns where it is. */
+  const showChat = () => {
+    const to = besideOf ?? panelId;
+    setExpandedPanel(null);
+    if (mobileTab) setMobileTab('chat');
+    else setPanelTab(to, 'chat');
+    return shownHomePanel(to);
+  };
   const deadlineHint = `${deadlineCount} task${deadlineCount === 1 ? '' : 's'} due today or overdue`;
 
   return (
@@ -303,14 +317,8 @@ export function ContentPanel({ panelId, mobileTab, besideOf }: ContentPanelProps
                 ))}
               {activeTab === "stream" && <StreamList />}
               {activeTab === "notes" && (team ? <TeamNotes /> : <NoteList onOpenNote={openNote} />)}
-              {activeTab === 'review' && !team && <ReviewTool active={!fileShown && !!width} onAddToChat={pull => {
-                const to = besideOf ?? panelId;
-                setExpandedPanel(null);
-                if (mobileTab) setMobileTab('chat');
-                else setPanelTab(to, 'chat');
-                referencePull(pull, () => document.querySelector('[data-home-panel="' + to + '"]'));
-              }} />}
-              {isMoreTab && activeTab !== 'review' && <MoreTabContent tab={activeTab as MorePanelTab} active={!fileShown && !!width} />}
+              {activeTab === 'review' && !team && <ReviewTool active={!fileShown && !!width} onAddToChat={pull => referencePull(pull, showChat())} />}
+              {isMoreTab && activeTab !== 'review' && <MoreTabContent tab={activeTab as MorePanelTab} active={!fileShown && !!width} onAddToChat={parts => addPartsToChat(parts, showChat())} />}
             </div>
           </SegmentedPanel>
           {fileHere && fileHost && (

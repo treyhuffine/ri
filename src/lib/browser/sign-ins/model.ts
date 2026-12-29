@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { APP_SHORT_ID } from '@/constants/app';
-import { isBlockedHost } from '../confine';
+import { isNearby } from '../confine';
 
 export interface JarCookie {
   name: string;
@@ -108,13 +108,10 @@ const NOT_A_SIGN_IN = /^(cf_clearance|__cf_bm|_cfuvid|__cflb|datadome|_abck|bm_s
 const RI_COOKIE = new RegExp(`^${APP_SHORT_ID}_(session$|team_)`);
 const RI_ITEM = `${APP_SHORT_ID}.token`;
 
-/** `nas`, `printer.local`, and the addresses a private network hands out (100.64 to 100.127). */
-const NEARBY = /^[^.:]+$|\.(local|localdomain|lan|internal|home|home\.arpa)$|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+$/i;
-
 /** A name on this computer or this network means something else on another one. */
 export function sharedHost(domain: string): boolean {
-  const host = domain.replace(/^\./, '').replace(/\.$/, '');
-  return !!host && !isBlockedHost(host) && !NEARBY.test(host);
+  const host = domain.replace(/^\./, '');
+  return !!host && !isNearby(host);
 }
 
 export function sharedCookie(cookie: JarCookie): boolean {

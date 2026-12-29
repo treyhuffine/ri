@@ -1,4 +1,5 @@
 'use client';
+import { addPartsToChat } from '@/lib/client/add-to-chat';
 import { referencePull } from '@/lib/client/code-review';
 import { useHomeStorageScope } from '@/components/home/home-context';
 import { useOpenablePrLookup } from '@/hooks/use-execution-actions';
@@ -47,6 +48,7 @@ import { PANEL_VIEW_LABELS, type PanelView } from './workbench/workbench-state';
 import { WorkbenchPanel } from './workbench/workbench-panel';
 import { PanelSplit, TerminalSplit } from './workbench/workbench-layout';
 import { ToolsBox, TOOLS_BOX_CLEARANCE } from './workbench/tools-box';
+import { BrowserPeek } from '@/components/browser/browser-peek';
 import { MobileDestination, MobileToolsSheet } from './workbench/mobile-workbench';
 import type { WorkbenchViewContext } from './workbench/workbench-views';
 import { useBesidePreview, useBesideRegion } from '@/components/chat-ui/artifacts/artifact-preview-provider';
@@ -416,43 +418,46 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     canReview,
   };
 
-  const viewContext = (surface: 'desktop' | 'phone'): WorkbenchViewContext => ({
-    sessionId: session.id,
-    workspaceId: session.workspaceId ?? null,
-    worktreeId,
-    // Its folder wherever it runs: the Files view's paths and Open are on that device (P3.5).
-    worktreePath: folder,
-    baseBranch: workspace?.baseBranch ?? null,
-    settingUp: isSettingUp ? { failed: !!session.setupError } : null,
-    controller,
-    selectedPath,
-    onSelectFile: selectFile,
-    resultId,
-    onSelectResult: setResultId,
-    hasResults,
-    review: canReview ? {
-      scope: session.id,
-      owner: { sessionId: session.id },
-      place: worktreeId,
-      initialUrl: chatPull.pr?.url,
-      initialPending: chatPull.pending,
-      onAddToChat: pull => {
-        if (surface === 'phone') setMobileView(null);
-        else if (wb.maximized) workbench.dispatch({ type: 'toggleMaximize' });
-        referencePull(pull, () => surfaceRef.current);
-      },
-    } : undefined,
-    fileHistory,
-    onReferenceInChat: handleReferenceFileInChat,
-    onInsertChip: handleInsertChip,
-    onInsertText: handleInsertText,
-    onOpenWorkspaceSettings: openWorkspaceSettings,
-    onStartAndPreview: startAndPreview,
-    show: surface === 'desktop' ? workbench.show : (v) => setMobileView(v),
-    jump: surface === 'desktop' ? workbench.jump : (v) => setMobileView(v),
-    autoFocus: surface === 'desktop' ? workbench.openedThisVisit : () => true,
-    besideHost,
-  });
+  const viewContext = (surface: 'desktop' | 'phone'): WorkbenchViewContext => {
+    const bringChat = () => {
+      if (surface === 'phone') setMobileView(null);
+      else if (wb.maximized) workbench.dispatch({ type: 'toggleMaximize' });
+    };
+    return {
+      sessionId: session.id,
+      workspaceId: session.workspaceId ?? null,
+      worktreeId,
+      // Its folder wherever it runs: the Files view's paths and Open are on that device (P3.5).
+      worktreePath: folder,
+      baseBranch: workspace?.baseBranch ?? null,
+      settingUp: isSettingUp ? { failed: !!session.setupError } : null,
+      controller,
+      selectedPath,
+      onSelectFile: selectFile,
+      resultId,
+      onSelectResult: setResultId,
+      hasResults,
+      review: canReview ? {
+        scope: session.id,
+        owner: { sessionId: session.id },
+        place: worktreeId,
+        initialUrl: chatPull.pr?.url,
+        initialPending: chatPull.pending,
+        onAddToChat: pull => { bringChat(); referencePull(pull, () => surfaceRef.current); },
+      } : undefined,
+      onAddToChat: parts => { bringChat(); addPartsToChat(parts, () => surfaceRef.current); },
+      fileHistory,
+      onReferenceInChat: handleReferenceFileInChat,
+      onInsertChip: handleInsertChip,
+      onInsertText: handleInsertText,
+      onOpenWorkspaceSettings: openWorkspaceSettings,
+      onStartAndPreview: startAndPreview,
+      show: surface === 'desktop' ? workbench.show : (v) => setMobileView(v),
+      jump: surface === 'desktop' ? workbench.jump : (v) => setMobileView(v),
+      autoFocus: surface === 'desktop' ? workbench.openedThisVisit : () => true,
+      besideHost,
+    };
+  };
 
   // Chat body: tabs, then the chat column (execution-chat-column.tsx).
   // Rendered in the phone (`lg:hidden`) or desktop (`hidden lg:flex`)
@@ -495,6 +500,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
         <ToolsBox
           {...toolsListProps}
           onShow={workbench.show}
+          below={isRunning && <BrowserPeek key={session.id} chat={session.id} onOpen={() => workbench.show('browser')} />}
           onStartAndPreview={startAndPreview}
           terminal={{ open: wb.terminalOpen, onToggle: () => workbench.dispatch({ type: 'toggleTerminal' }) }}
         />

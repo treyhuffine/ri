@@ -19,12 +19,15 @@ import { AgentHeader } from './agent-header';
 import { AgentChatPanel } from './agent-chat-panel';
 import { AGENT_TOOL_TABS, AgentToolPanels, AgentTools, type BesideChatTab } from './agent-tools';
 import { AgentToolsBox } from './agent-tools-box';
+import { BrowserPeek } from '@/components/browser/browser-peek';
 import { DEFAULT_TOOLS_PCT, useAgentLayout } from './use-agent-layout';
 import { PanelSplit, TerminalSplit, type TerminalSlot } from '@/components/executions/workbench/workbench-layout';
 import { useWorkbenchHotkeys } from '@/components/executions/workbench/use-workbench-hotkeys';
 import { useMainChat } from '@/hooks/use-main-chat';
 import { useAgentChatPlace } from '@/lib/client/agent-chat-place';
 import { routeAgentChat } from '@/lib/client/agent-chat-routing';
+import { addPartsToChat } from '@/lib/client/add-to-chat';
+import type { AppDraftPart } from '@/lib/client/app-chat-intent';
 import { referencePull } from '@/lib/client/code-review';
 import { hasWorkbenchView, useWorkbenchViewRequests } from '@/components/executions/workbench/view-request';
 import { useHomeStorageScope } from '@/components/home/home-context';
@@ -248,11 +251,12 @@ export function AgentView({
     if (narrow) selectPane(view);
     else showToolFromBox(view);
   });
-  const addPullToChat = (pull: PrMentionItem) => {
+  const makeRoomForChat = () => {
     if (narrow) selectPane('chat');
     else if (shape.maximized) dispatch({ type: 'toggleMaximize' });
-    referencePull(pull, () => rootRef.current);
   };
+  const addPullToChat = (pull: PrMentionItem) => { makeRoomForChat(); referencePull(pull, () => rootRef.current); };
+  const addPartsHere = (parts: AppDraftPart[]) => { makeRoomForChat(); addPartsToChat(parts, () => rootRef.current); };
   const showFileFromBox = useCallback(() => {
     openTools();
     bring('file');
@@ -372,6 +376,7 @@ export function AgentView({
       terminal={terminalToggle}
       file={besideFile ? { host: besideHost, onShow: showFileFromBox } : null}
       chat={besideId ? { id: besideId, onShow: showChatFromBox } : null}
+      below={mainChatId && activity.streamingSessionIds.has(mainChatId) && <BrowserPeek key={mainChatId} chat={mainChatId} onOpen={() => showToolFromBox('browser')} />}
     />
   ) : null;
   const chat = <AgentChatPanel key={workspace.id} workspace={workspace} sessionId={chatSessionId} overlay={toolsBox} titled={!narrow} />;
@@ -383,7 +388,7 @@ export function AgentView({
       key={workspace.id}
       workspace={workspace}
       tab={activeTab}
-      onAddToChat={addPullToChat}
+      onAddToChat={addPullToChat} onAddParts={addPartsHere}
       onSelectTab={selectTab}
       file={{ host: besideHost, active: fileActive, onShow: showFile }}
       chat={chatTab}
@@ -432,7 +437,7 @@ export function AgentView({
               workspace={workspace}
               tab={onChat ? null : activeTab}
               onSelectTab={selectTab}
-              onAddToChat={addPullToChat}
+              onAddToChat={addPullToChat} onAddParts={addPartsHere}
               startedInChats
             />
           </div>

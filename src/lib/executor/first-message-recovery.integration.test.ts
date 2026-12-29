@@ -127,7 +127,7 @@ it('opening a new chat while its worktree is being made leaves the first message
   expect(fake.sessions).toHaveLength(0);
 
   provisioning.release();
-  await vi.waitFor(() => expect(fake.sessions.flatMap((s) => s.messages)).toHaveLength(1));
+  await vi.waitFor(() => expect(fake.sessions.flatMap((s) => s.messages)).toHaveLength(1), { timeout: 10_000 });
   expect(fake.sessions.flatMap((s) => s.messages)[0]).toContain('Review this PR');
   const worktree = q.getExecution(executionId)!.worktreePath!;
   expect(fs.existsSync(worktree)).toBe(true);

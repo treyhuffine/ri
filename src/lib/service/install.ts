@@ -27,6 +27,14 @@ function unitPath(value: string) {
   return value.replaceAll('%', '%%');
 }
 
+/**
+ * Without a kind, launchd treats Ri as a daemon nobody is waiting on. It runs
+ * at a low priority with its timers held back, and so does everything it
+ * starts: chats, their commands and the browser, whose pages then draw about
+ * 13 times a second instead of 60. This gives it what apps get.
+ */
+const AS_AN_APP = '<key>ProcessType</key><string>Interactive</string>\n';
+
 export function serviceDefinition(options: ServiceDefinitionOptions) {
   const label = `app.ri.service.${options.id}`;
   const env = {
@@ -37,7 +45,7 @@ export function serviceDefinition(options: ServiceDefinitionOptions) {
   };
   if (options.platform === 'darwin') {
     return { label, file: path.join(options.home, 'Library/LaunchAgents', `${label}.plist`), content:
-      `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>${label}</string>\n<key>ProgramArguments</key><array><string>${xml(options.launcher)}</string></array>\n<key>EnvironmentVariables</key><dict>${Object.entries(env).map(([key, value]) => `<key>${xml(key)}</key><string>${xml(value)}</string>`).join('')}</dict>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n<key>ThrottleInterval</key><integer>30</integer>\n<key>ExitTimeOut</key><integer>60</integer>\n<key>StandardOutPath</key><string>${xml(options.log)}</string>\n<key>StandardErrorPath</key><string>${xml(options.log)}</string>\n</dict></plist>\n` };
+      `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n<key>Label</key><string>${label}</string>\n<key>ProgramArguments</key><array><string>${xml(options.launcher)}</string></array>\n<key>EnvironmentVariables</key><dict>${Object.entries(env).map(([key, value]) => `<key>${xml(key)}</key><string>${xml(value)}</string>`).join('')}</dict>\n<key>RunAtLoad</key><true/>\n<key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>\n${AS_AN_APP}<key>ThrottleInterval</key><integer>30</integer>\n<key>ExitTimeOut</key><integer>60</integer>\n<key>StandardOutPath</key><string>${xml(options.log)}</string>\n<key>StandardErrorPath</key><string>${xml(options.log)}</string>\n</dict></plist>\n` };
   }
   return { label, file: path.join(options.home, '.config/systemd/user', `${label}.service`), content:
     // No start limit: systemd keeps restarting a failed launcher every 30 s, as
@@ -60,7 +68,11 @@ function definition() {
 // Only Ri's own earlier templates are migratable, newest first. All identity,
 // launcher and environment settings must still match exactly.
 export function previousDefinitions(job: ReturnType<typeof serviceDefinition>) {
-  if (process.platform === 'darwin') return [job.content.replace('<key>ExitTimeOut</key><integer>60</integer>', '<key>ExitTimeOut</key><integer>30</integer>')];
+  if (process.platform === 'darwin') {
+    // Until the end of December 2026 it ran at a daemon's priority.
+    const daemon = job.content.replace(AS_AN_APP, '');
+    return [daemon, daemon.replace('<key>ExitTimeOut</key><integer>60</integer>', '<key>ExitTimeOut</key><integer>30</integer>')];
+  }
   // Before November 2026 the unit had systemd's start limit and wrote to the journal.
   const limited = job.content.replace('StartLimitIntervalSec=0\n', 'StartLimitIntervalSec=300\nStartLimitBurst=5\n').replace(/^Standard(?:Output|Error)=append:.*\n/gm, '');
   return [limited, limited.replace('TimeoutStopSec=60\n', 'TimeoutStopSec=30\n')];

@@ -1,6 +1,6 @@
 /** What a person typed in the address bar, as somewhere to go. Client-safe. */
 import { ActionError } from '@/lib/actions/types';
-import { isBlockedHost } from './confine';
+import { isLocalHost } from './confine';
 
 /** New tabs, in the words of each browser. There's nothing to show or remember about them. */
 export function isBlankPage(url: string): boolean {
@@ -11,8 +11,8 @@ export function isBlankPage(url: string): boolean {
 export const searchAddress = (words: string) => `https://www.google.com/search?q=${encodeURIComponent(words)}`;
 
 /**
- * A web address, or a search for anything else. A person may open what runs on
- * their own computer or network. An agent may not (confine.ts).
+ * A web address, or a search for anything else. A name with no
+ * dots in it is a search, unless it's this computer.
  */
 export function browserAddress(input: string): string {
   const value = input.trim();
@@ -30,7 +30,7 @@ export function browserAddress(input: string): string {
   }
   if (/\s/.test(value)) return searchAddress(value);
   const host = value.split(/[/?#]/)[0].replace(/:\d+$/, '');
-  const local = isBlockedHost(host);
+  const local = isLocalHost(host);
   if (!local && !/^[^.]+(\.[^.]+)+\.?$/.test(host)) return searchAddress(value);
   const address = `${local ? 'http' : 'https'}://${value}`;
   return URL.canParse(address) ? new URL(address).href : searchAddress(value);

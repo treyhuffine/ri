@@ -4,7 +4,7 @@
  *
  * Targeting: `ref` is an aria-ref id from a snapshot read (`e12`), resolved
  * statelessly against the live DOM. A `mark` id from a screenshot read (`m3`)
- * is resolved through the session's stored set-of-marks to a viewport click.
+ * is resolved through the chat's stored set-of-marks to a viewport click.
  *
  * Acts behave like a person at the keyboard. `type` sends real key events per
  * character by default, so autocompletes, rich editors and contenteditables
@@ -28,12 +28,18 @@ import { detectBlocked, settleInterstitial, type BlockedSignal, type Mark } from
 import {
   drainNewDownloads,
   settleDownloads,
-  getActivePage,
+  goOnIn,
+  pageAfter,
+  pageNow,
   baselineFor,
   rememberBaseline,
+  inStep,
+  isWatched,
+  pointAt,
   openPages,
   settledPages,
   type BrowserSession,
+  type ChatWork,
   type DialogRecord,
 } from './runtime';
 import { baselineOf, buildPageView, captureSnapshot, type PageState } from './snapshot';
@@ -46,6 +52,7 @@ import {
   SETTLE_TYPING,
   type SettleTiming,
 } from './settle';
+import { looksOf, setLooks, type PageAppearance, type PageDevice } from './looks';
 import { EvaluateGuard, finishValue, originOf, runScript, type EvalRequests } from './evaluate';
 
 export type ActKind =
@@ -58,6 +65,7 @@ export type ActKind =
   | 'wait'
   | 'upload'
   | 'evaluate'
+  | 'emulate'
   | 'back'
   | 'forward'
   | 'reload';
@@ -91,6 +99,9 @@ export interface ActInput {
   waitFor?: WaitFor;
   /** JS for `evaluate`, run in the main frame. `{{cookie:<name>}}` in a request it sends is filled server-side. */
   fn?: string;
+  /** For `emulate`: show the page as this does. What isn't given stays as it was. */
+  device?: PageDevice;
+  appearance?: PageAppearance;
   /** Accept (vs dismiss) a JS dialog this action triggers. */
   acceptDialog?: boolean;
   /** Text to answer a prompt dialog with, when accepting. */
@@ -128,6 +139,10 @@ export interface ActResult {
   newTab?: { index: number; url: string; title: string };
   /** A login or challenge wall detected on the resulting page. */
   blocked?: BlockedSignal;
+  /** What the page is shown as, once it was asked for. */
+  emulating?: ReturnType<typeof looksOf>;
+  /** Set when the tab closed under what was done there, and the page is the one it came from. */
+  closed?: string;
   /** Return value of an `evaluate` action. A truncated JSON preview when large. */
   evalResult?: unknown;
   /** The tab's origin the script ran on. */
@@ -178,12 +193,25 @@ function locatorForRef(page: Page, ref: string): Locator {
   return page.locator(`aria-ref=${ref}`);
 }
 
+const saysClosed = (err: unknown) => err instanceof Error && /has been closed/i.test(err.message);
+
+/** Approving a sign-in can close its window under the click. That's the click having worked, and what it led to is seen next. */
+async function untilItCloses(page: Page, action: Promise<void>): Promise<void> {
+  try { await action; }
+  catch (err) {
+    if (err instanceof ActionError || !saysClosed(err)) throw err;
+    // It can say so a moment before the tab is gone.
+    if (!page.isClosed()) await page.waitForEvent('close', { timeout: 1_000 }).catch(() => {});
+    if (!page.isClosed()) throw err;
+  }
+}
+
 /** Run a locator action, mapping "element not found / detached" to a stale-ref hint. */
 async function withStaleRefGuard<T>(ref: string, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof ActionError) throw err;
+    if (err instanceof ActionError || saysClosed(err)) throw err;
     const message = err instanceof Error ? err.message : String(err);
     if (/aria-ref|not found|no element|detached|resolve|Timeout/i.test(message)) {
       throw new ActionError(
@@ -213,9 +241,26 @@ async function typeInto(loc: Locator, text: string, typing: Typing | undefined, 
   await loc.pressSequentially(text, { delay: keyDelay(text.length), signal: turn?.over });
 }
 
-async function performRefAction(page: Page, input: ActInput, turn: AgentTurn | undefined): Promise<void> {
+/** What a person would press to do it. For the others they'd only go there. */
+const PRESSES: ReadonlySet<ActKind> = new Set(['click', 'type', 'select']);
+
+/** Show whoever is watching where this is about to happen. Nothing waits for them to have seen it. */
+async function point(work: ChatWork, page: Page, target: Locator | Mark, kind: ActKind): Promise<void> {
+  if (!isWatched(work, page)) return;
+  let at: { x: number; y: number } | null = 'mark' in target ? target : null;
+  if (!('mark' in target)) {
+    await target.scrollIntoViewIfNeeded({ timeout: 500 }).catch(() => {});
+    const box = await target.boundingBox({ timeout: 500 }).catch(() => null);
+    at = box && { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }
+  if (at) pointAt(work, page, { x: Math.round(at.x), y: Math.round(at.y), click: PRESSES.has(kind) });
+}
+
+async function performRefAction(page: Page, work: ChatWork, input: ActInput, turn: AgentTurn | undefined): Promise<void> {
   const ref = requireRef(input);
   const loc = locatorForRef(page, ref);
+  await point(work, page, loc, input.kind);
+  stopIfOver(turn);
   await withStaleRefGuard(ref, async () => {
     switch (input.kind) {
       case 'click':
@@ -257,15 +302,16 @@ async function clickMark(page: Page, { x, y }: Mark, turn: AgentTurn | undefined
   await page.mouse.up();
 }
 
-async function performMarkAction(page: Page, session: BrowserSession, input: ActInput, turn: AgentTurn | undefined): Promise<void> {
+async function performMarkAction(page: Page, work: ChatWork, input: ActInput, turn: AgentTurn | undefined): Promise<void> {
   const ref = requireRef(input);
-  const mark = session.marks.get(ref);
+  const mark = work.marks.get(ref);
   if (!mark) {
     throw new ActionError(
       'invalid_params',
       `Mark ${ref} is unknown. Take a fresh screenshot read to refresh the marks.`,
     );
   }
+  await point(work, page, mark, input.kind);
   switch (input.kind) {
     case 'click':
       await clickMark(page, mark, turn);
@@ -292,7 +338,7 @@ async function performMarkAction(page: Page, session: BrowserSession, input: Act
 }
 
 /** Every kind but evaluate (which runs inside its request guard, see runEvaluateStep). */
-async function applyAction(page: Page, session: BrowserSession, input: ActInput, turn?: AgentTurn): Promise<void> {
+async function applyAction(page: Page, work: ChatWork, input: ActInput, turn?: AgentTurn): Promise<void> {
   stopIfOver(turn);
   switch (input.kind) {
     case 'wait': {
@@ -302,6 +348,10 @@ async function applyAction(page: Page, session: BrowserSession, input: ActInput,
       await untilTaken<unknown>(turn, wait);
       return;
     }
+    case 'emulate':
+      if (!input.device && !input.appearance) throw new ActionError('invalid_params', "The 'emulate' action needs a device, an appearance or both.");
+      await setLooks(work.session, page, input);
+      return;
     case 'back':
       await page.goBack({ waitUntil: 'domcontentloaded', signal: turn?.over }).catch(() => {});
       return;
@@ -313,7 +363,7 @@ async function applyAction(page: Page, session: BrowserSession, input: ActInput,
       return;
     case 'scroll':
       if (input.ref) {
-        await performRefAction(page, input, turn);
+        await performRefAction(page, work, input, turn);
       } else {
         await page.mouse.wheel(0, input.ms ?? 600);
       }
@@ -321,11 +371,7 @@ async function applyAction(page: Page, session: BrowserSession, input: ActInput,
     case 'evaluate':
       throw new ActionError('invalid_params', 'evaluate runs through runEvaluateStep.');
     default:
-      if (input.ref && isMark(input.ref)) {
-        await performMarkAction(page, session, input, turn);
-      } else {
-        await performRefAction(page, input, turn);
-      }
+      await untilItCloses(page, input.ref && isMark(input.ref) ? performMarkAction(page, work, input, turn) : performRefAction(page, work, input, turn));
   }
 }
 
@@ -386,46 +432,54 @@ function timingFor(kind: ActKind): SettleTiming {
 }
 
 interface Before {
+  page: Page;
   urlBefore: string;
   startedBefore: number;
   dialogsBefore: number;
-  pagesBefore: number;
+  /** A tab a step of a batch already opened and went on in. */
+  opened?: Page;
 }
 
-function snapshotBefore(session: BrowserSession, page: Page): Before {
+function snapshotBefore(work: ChatWork): Before {
   return {
-    urlBefore: page.url(),
-    startedBefore: session.downloadsStarted,
-    dialogsBefore: session.dialogsSeen,
-    pagesBefore: openPages(session).length,
+    page: work.page,
+    urlBefore: work.page.url(),
+    startedBefore: work.downloadsStarted,
+    dialogsBefore: work.dialogs.length,
   };
+}
+
+/** Go on in the tab the step opened, if it opened one. */
+async function followNewTab(work: ChatWork): Promise<Page | null> {
+  await settledPages(work.session);
+  const opened = work.step?.opened.splice(0).findLast((page) => !page.isClosed()) ?? null;
+  if (opened) await goOnIn(work, opened);
+  return opened;
 }
 
 /** Everything to observe once the page has settled: new tab, downloads, dialog, page view. */
 async function observe(
-  session: BrowserSession,
+  work: ChatWork,
   before: Before,
   ref: string | undefined,
   spillName: string,
-): Promise<Pick<ActResult, 'navigated' | 'pageState' | 'downloads' | 'dialog' | 'newTab' | 'blocked'>> {
-  const active0 = await getActivePage(session);
-  await active0.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
+): Promise<Pick<ActResult, 'navigated' | 'pageState' | 'downloads' | 'dialog' | 'newTab' | 'blocked' | 'emulating' | 'closed'>> {
+  const { session } = work;
+  await (await pageAfter(work)).waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
 
   let newTab: ActResult['newTab'];
-  const pagesNow = await settledPages(session);
-  if (pagesNow.length > before.pagesBefore) {
-    const opened = pagesNow[pagesNow.length - 1];
+  const opened = (await followNewTab(work)) ?? before.opened;
+  if (opened && !opened.isClosed()) {
     await opened.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
-    session.activePage = opened;
-    newTab = { index: pagesNow.length - 1, url: opened.url(), title: await opened.title().catch(() => '') };
+    newTab = { index: openPages(session).indexOf(opened), url: opened.url(), title: await opened.title().catch(() => '') };
   }
 
-  if (session.downloadsStarted > before.startedBefore) {
-    await settleDownloads(session, session.downloadsStarted);
+  if (work.downloadsStarted > before.startedBefore) {
+    await settleDownloads(work, work.downloadsStarted);
   }
 
-  const dialog = session.dialogsSeen > before.dialogsBefore ? session.dialogs[session.dialogs.length - 1] : undefined;
-  const active = await getActivePage(session);
+  const dialog = work.dialogs.length > before.dialogsBefore ? work.dialogs[work.dialogs.length - 1] : undefined;
+  const active = await pageAfter(work);
   // If the act triggered a navigation into a bot interstitial, wait it out.
   await settleInterstitial(active);
   const blocked = await detectBlocked(active);
@@ -441,47 +495,53 @@ async function observe(
     session: spillName,
   });
   rememberBaseline(session, active, baselineOf(snap, url));
+  const emulating = looksOf(active);
 
   return {
     navigated: url !== before.urlBefore || !!newTab,
     pageState,
-    downloads: drainNewDownloads(session),
+    downloads: drainNewDownloads(work),
+    ...(before.page.isClosed() ? { closed: 'The tab closed while you did this, as a sign-in\'s window does once it\'s done. Part of it may not have gone through, so check. This is the page it was opened from.' } : {}),
     ...(dialog ? { dialog } : {}),
     ...(newTab ? { newTab } : {}),
     ...(blocked ? { blocked } : {}),
+    ...(emulating ? { emulating } : {}),
   };
 }
 
 /** Perform one action, returning the new page state, downloads, dialogs, tabs. */
-export async function performAct(session: BrowserSession, input: ActInput, opts: ActOptions = {}): Promise<ActResult> {
+export const performAct = (work: ChatWork, input: ActInput, opts: ActOptions = {}): Promise<ActResult> => inStep(work, () => act(work, input, opts));
+
+async function act(work: ChatWork, input: ActInput, opts: ActOptions): Promise<ActResult> {
   const { turn } = opts;
-  const page = await getActivePage(session);
-  const before = snapshotBefore(session, page);
-  const tracker = new ActivityTracker(session.agent.context, () => session.activePage).start();
+  const { session } = work;
+  const page = pageNow(work);
+  const before = snapshotBefore(work);
+  const tracker = new ActivityTracker(session.agent.context, () => work.page).start();
   await armMutationClock(page);
 
   // The dialog policy holds through the settle: a dialog the act causes may
   // open a beat later (after a fetch), and it is still this act's.
-  session.dialogPolicy = input.acceptDialog ? 'accept' : 'dismiss';
-  session.dialogPromptText = input.dialogText;
+  work.dialogPolicy = input.acceptDialog ? 'accept' : 'dismiss';
+  work.dialogPromptText = input.dialogText;
   let evaluated: { guard: EvaluateGuard; value: unknown } | undefined;
   try {
     if (input.kind === 'evaluate') {
       evaluated = await runEvaluateStep(session, page, input, opts);
     } else {
-      await applyAction(page, session, input, turn);
+      await applyAction(page, work, input, turn);
     }
     const ran = `The ${input.kind} went through first, but its result wasn't read.`;
-    await untilTaken(turn, settlePage(() => session.activePage, tracker, timingFor(input.kind)), ran);
+    await untilTaken(turn, settlePage(() => work.page, tracker, timingFor(input.kind)), ran);
     const evalFields = evaluated ? await finishEvaluateStep(input, evaluated.guard, evaluated.value, opts) : {};
     evaluated = undefined;
-    const observed = await untilTaken(turn, observe(session, before, input.ref, opts.session ?? 'agent'), ran);
+    const observed = await untilTaken(turn, observe(work, before, input.ref, opts.session ?? 'agent'), ran);
     return { ok: true, kind: input.kind, ...observed, ...evalFields };
   } finally {
     tracker.stop();
     if (evaluated) await evaluated.guard.disarm();
-    session.dialogPolicy = 'dismiss';
-    session.dialogPromptText = undefined;
+    work.dialogPolicy = 'dismiss';
+    work.dialogPromptText = undefined;
   }
 }
 
@@ -505,6 +565,8 @@ export interface BatchResult {
   dialog?: DialogRecord;
   newTab?: ActResult['newTab'];
   blocked?: BlockedSignal;
+  emulating?: ReturnType<typeof looksOf>;
+  closed?: string;
 }
 
 /**
@@ -526,15 +588,15 @@ export function stepTiming(steps: ActInput[], i: number): SettleTiming {
  * or navigates (the agent's refs were for the pre-navigation DOM), reporting
  * which step and why. Returns the final page state once.
  */
-export async function performBatch(
-  session: BrowserSession,
-  steps: ActInput[],
-  opts: ActOptions = {},
-): Promise<BatchResult> {
-  const context = session.agent.context;
+export const performBatch = (work: ChatWork, steps: ActInput[], opts: ActOptions = {}): Promise<BatchResult> => inStep(work, () => batch(work, steps, opts));
+
+async function batch(work: ChatWork, steps: ActInput[], opts: ActOptions): Promise<BatchResult> {
+  const { session } = work;
+  const { context } = session.agent;
   const { turn } = opts;
-  const before = snapshotBefore(session, await getActivePage(session));
-  const tracker = new ActivityTracker(context, () => session.activePage).start();
+  pageNow(work);
+  const before = snapshotBefore(work);
+  const tracker = new ActivityTracker(context, () => work.page).start();
 
   const results: BatchStepResult[] = [];
   let aborted: BatchResult['aborted'];
@@ -547,18 +609,17 @@ export async function performBatch(
     for (let i = 0; i < steps.length; i++) {
       stopIfTaken();
       const step = steps[i];
-      const page = await getActivePage(session);
+      const page = pageNow(work);
       const stepUrlBefore = page.url();
-      const stepPagesBefore = openPages(session).length;
       await armMutationClock(page);
 
-      session.dialogPolicy = step.acceptDialog ? 'accept' : 'dismiss';
-      session.dialogPromptText = step.dialogText;
+      work.dialogPolicy = step.acceptDialog ? 'accept' : 'dismiss';
+      work.dialogPromptText = step.dialogText;
       let evaluated: { guard: EvaluateGuard; value: unknown } | undefined;
       try {
         if (step.kind === 'evaluate') evaluated = await runEvaluateStep(session, page, step, opts);
-        else await applyAction(page, session, step, turn);
-        await settlePage(() => session.activePage, tracker, stepTiming(steps, i), turn?.signal);
+        else await applyAction(page, work, step, turn);
+        await settlePage(() => work.page, tracker, stepTiming(steps, i), turn?.signal);
         const evalFields = evaluated ? await finishEvaluateStep(step, evaluated.guard, evaluated.value, opts) : {};
         evaluated = undefined;
         results.push({ kind: step.kind, ok: true, ...evalFields });
@@ -569,15 +630,13 @@ export async function performBatch(
         break;
       } finally {
         if (evaluated) await evaluated.guard.disarm();
-        session.dialogPolicy = 'dismiss';
-        session.dialogPromptText = undefined;
+        work.dialogPolicy = 'dismiss';
+        work.dialogPromptText = undefined;
       }
 
       await page.waitForLoadState('domcontentloaded', { timeout: 5_000 }).catch(() => {});
-      const pagesNow = await settledPages(session);
-      if (pagesNow.length > stepPagesBefore) session.activePage = pagesNow[pagesNow.length - 1];
-      const activeNow = await getActivePage(session);
-      if (activeNow.url() !== stepUrlBefore) {
+      before.opened = (await followNewTab(work)) ?? before.opened;
+      if ((await pageAfter(work, { steps: results })).url() !== stepUrlBefore) {
         aborted = { afterStep: i, reason: 'navigation' };
         break;
       }
@@ -590,7 +649,7 @@ export async function performBatch(
   // against the agent's last look, so a suggestion a step opened is listed first.
   const lastRef = [...steps.slice(0, results.length)].reverse().find((s) => s.ref)?.ref;
   stopIfTaken();
-  const observed = await untilTaken(turn, observe(session, before, lastRef, opts.session ?? 'agent'), `${results.length} of ${steps.length} steps ran first.`);
+  const observed = await untilTaken(turn, observe(work, before, lastRef, opts.session ?? 'agent'), `${results.length} of ${steps.length} steps ran first.`);
   return {
     ok: true,
     steps: results,
@@ -600,5 +659,7 @@ export async function performBatch(
     ...(observed.dialog ? { dialog: observed.dialog } : {}),
     ...(observed.newTab ? { newTab: observed.newTab } : {}),
     ...(observed.blocked ? { blocked: observed.blocked } : {}),
+    ...(observed.emulating ? { emulating: observed.emulating } : {}),
+    ...(observed.closed ? { closed: observed.closed } : {}),
   };
 }
