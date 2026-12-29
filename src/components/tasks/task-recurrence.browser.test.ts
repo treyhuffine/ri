@@ -22,6 +22,8 @@ beforeAll(async () => {
       const modules: Record<string, string> = {
         'home/home-context': `export const useOptionalHomeContext=()=>({home:{kind:'personal'},capabilities:{privatePlanning:true}});export const useHomeContext=useOptionalHomeContext;`,
         'space-root': `export const useSpace=()=>null;`,
+        // Send to chat and Copy link have their own test (record-share.browser.test.ts).
+        'entities/record-share': `export const useRecordShare=()=>({items:null,onCloseAutoFocus(){},window:null});`,
         'shared/area-select': `export const AreaSelect=()=>null;`,
         'tasks/lifecycle-status-control': `export const LifecycleStatusControl=()=>null;`,
         'tasks/task-badges': `export const TaskBadges=()=>null;`,

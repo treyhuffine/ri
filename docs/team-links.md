@@ -29,6 +29,12 @@ A person's editor saves exactly what they typed, because it autosaves and a body
 
 A team's direct MCP clients only ever have team IDs, so their tools are unchanged.
 
+## What a person copies
+
+**Copy link** in a task's or note's menu copies what `@` writes: `[[note:<id>]]`, or `[[note:<home id>/<id>]]` in a team's view, so it works from My Ri too. It's never a web address. The desktop app has no address bar, and an address changes with how a person reached their Ri.
+
+A pasted link becomes its chip at once (`src/lib/entity-refs/pasted-links.ts`), in a message box and in a body. A link that names the Home it's pasted into drops the name, so it counts as a reference there. In a message box, a link to another Home stays text and sends the same. In a body, text pasted with formatting and text pasted into code are left as they were.
+
 ## Reading a link
 
 `spaces.record` asks the team with the title lookup, which never counts as a view. A bare ID that isn't in this Home goes to `spaces.locateRecord`: this Home first, then shared copies, then every connected team at once. An ID in this Home of any kind stops it, so a private record's ID is never sent to a team. A deleted record's can be, since nothing here says it was ever private. With no teams it makes no request. It only runs in My Ri's chats and personal bodies, because a team's text only ever looks in that team, and that includes the link index and mirror for a shared copy.
@@ -75,7 +81,7 @@ Nothing is migrated and no chat is rewritten. `[[task:<id>]]` stays valid foreve
 
 - The mirror rewrites a note when the note changes, so a link written before a shared copy arrived says "Ball Coach task <id>" until then, and one pointing at a copy that's renamed goes stale until then.
 - A chat makes one request per team chip, with no batching.
-- A pasted `ref` in a team's body shows as a chip there, but isn't counted as a backlink at the team.
+- A `ref` typed by hand or written by an agent into a team's body shows as a chip there, but isn't counted as a backlink at the team. A pasted one is.
 - A chip trusts what its team says about a record. Team members are trusted with the team's server.
 - A team record whose ID also exists in this Home, which only a copied Home could have, reads as gone and can't be linked from My Ri. Keeping private IDs from leaving comes first.
 

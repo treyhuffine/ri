@@ -38,8 +38,8 @@ export interface StartExecutionArgs {
 export interface StartedExecution {
   /** Navigate here now. The row lands under the view a moment later. */
   sessionId: string;
-  /** Resolves when the row (and its first message, if any) has landed, rejects never — failures are toasted. */
-  done: Promise<void>;
+  /** Resolves once the row (and its first message, if any) has landed, or false when it didn't. Rejects never — failures are toasted. */
+  done: Promise<boolean>;
 }
 
 /**
@@ -104,6 +104,7 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
           attachments: args.message?.attachments,
         });
       }
+      return true;
     } catch (err) {
       // Whoever asked for this has already been sent somewhere else, so there
       // is no form left to put an inline error on. A toast is the only surface
@@ -111,6 +112,7 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
       // looking at right now is the one that will never fill in.
       toast.error("Couldn't start that chat", { description: apiErrorText(err) });
       if (args.message) clearStandInTitle(qc, sessionId, args.message, args.message.attachments);
+      return false;
     } finally {
       // Either the row exists or it never will. Either way, stop `useSession`
       // from treating 404s on this id as "still coming".

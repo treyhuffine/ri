@@ -159,6 +159,7 @@ function TaskPageContent({ params }: { params: Promise<{ id: string }> }) {
         )}
 
         <EntityActionsMenu
+          record={task && { kind: 'task', id: task.id, title: task.title }}
           onArchive={handleArchive}
           archiveLabel={shared ? 'Archive for the team' : 'Archive'}
           onDelete={shared ? undefined : handleDelete}

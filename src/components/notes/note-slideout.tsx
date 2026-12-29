@@ -291,6 +291,7 @@ export function NoteSlideout({ noteId, onClose, onCloseAll, hasHistory }: NoteSl
                 </>
               )}
               <EntityActionsMenu
+                record={note && { kind: 'note', id: note.id, title: note.title }}
                 deleteLabel={team ? 'Delete for everyone' : 'Delete'}
                 onArchive={shared ? undefined : handleArchive}
                 onDelete={

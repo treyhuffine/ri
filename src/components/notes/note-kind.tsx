@@ -46,13 +46,11 @@ export function NoteKindMenuItem({
   kind,
   onChange,
   className = 'text-xs',
-  iconClassName = 'mr-2',
 }: {
   kind: NoteKind;
   onChange: (next: NoteKind) => void;
   /** Match the menu it sits in. */
   className?: string;
-  iconClassName?: string;
 }) {
   const next: NoteKind = kind === 'decision' ? 'note' : 'decision';
   return (
@@ -62,8 +60,8 @@ export function NoteKindMenuItem({
       className={className}
     >
       {next === 'decision'
-        ? <><Gavel size={12} className={iconClassName} /> Mark as decision</>
-        : <><FileText size={12} className={iconClassName} /> Make regular note</>}
+        ? <><Gavel size={12} /> Mark as decision</>
+        : <><FileText size={12} /> Make regular note</>}
     </MenuAction>
   );
 }
