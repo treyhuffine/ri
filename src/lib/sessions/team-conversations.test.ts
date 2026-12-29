@@ -40,6 +40,21 @@ it('creates ordinary sibling conversations with the original execution destinati
   await expect(member.sessions.newChatPost.mutate({ params: params(), body: {} })).rejects.toThrow(/Team AI is off/);
 });
 
+it('lets a member fork a shared chat, and hides the earlier messages of one they can\'t open', async () => {
+  q.updateChatSession(session.id, { externalSessionId: 'shared-thread' });
+  q.insertChatEvent({ sessionId: session.id, role: 'user', source: 'user', content: 'Plan the launch' });
+  const reply = q.insertChatEvent({ sessionId: session.id, role: 'assistant', source: 'agent', content: 'Here is the plan', externalTurnId: 'turn-1' })!;
+  const { session: forked } = await member.sessions.newChatPost.mutate({ params: params(), body: { fork: { eventId: reply.id } } });
+  expect(forked).toMatchObject({ executionId: session.executionId, createdByMemberId: fixture.member.member.id, surfaceKind: q.TEAM_CHAT_SURFACE, forkedFrom: { sessionId: session.id } });
+  expect((await member.forks.history.query({ sessionId: forked.id })).events.map(event => event.content)).toEqual(['Plan the launch', 'Here is the plan']);
+
+  const hidden = q.createChatSession({ type: 'execution', workspaceId: fixture.workspace.id, executionId: session.executionId, userId: 'local', harness: 'codex', label: 'Unshared tab', externalSessionId: 'private-thread' });
+  const secret = q.insertChatEvent({ sessionId: hidden.id, role: 'assistant', source: 'agent', content: 'Private', externalTurnId: 'turn-1' })!;
+  await expect(member.sessions.newChatPost.mutate({ params: params(), body: { fork: { eventId: secret.id } } })).rejects.toThrow();
+  q.updateChatSession(forked.id, { forkedFrom: { ...forked.forkedFrom!, history: { sessionId: hidden.id, throughEventId: secret.id } } });
+  await expect(member.forks.history.query({ sessionId: forked.id })).rejects.toThrow();
+});
+
 it('keeps sibling unread markers private to the member who set them', async () => {
   const { session: next } = await member.sessions.newChatPost.mutate({ params: params(), body: {} });
   q.updateChatSession(next.id, { lastActivityAt: '2099-01-01T00:00:00.000Z' });

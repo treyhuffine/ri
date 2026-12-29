@@ -26,6 +26,11 @@ import { useViewportTier } from '@/hooks/use-viewport-tier';
 import type { HarnessId } from '@/lib/harness/registry';
 import { preparedFolder } from '@/lib/executions/location';
 import { isImportMirror } from '@/lib/import/mirror';
+import { harnessDefinition } from '@/lib/harness/registry';
+import { listNonFileMarkers } from '@/lib/entity-refs/parse-markers';
+import { trpcClient } from '@/lib/trpc/client';
+import { messageDraft, type ReferenceTitle } from '@/components/chat-ui/forks/edited-draft';
+import { ForkContext, type ForkableEvent, type ForkControls, type ForkKind } from '@/components/chat-ui/forks/fork-actions';
 import { hot } from '@/lib/_debug/hot-path';
 import { cn } from '@/lib/utils';
 import { ExecutionTranscript } from './execution-transcript';
@@ -147,7 +152,19 @@ export function useStartExecutionChat(sessionId: string, open: (chatId: string) 
       .then((r) => open(r.session.id))
       .catch(() => { });
   };
-  return { start, isPending: newExecutionChat.isPending };
+  const fork = async (kind: ForkKind, event: ForkableEvent) => {
+    const draft = kind === 'edit' ? { doc: messageDraft(event.content ?? '', event.attachments ?? [], await referenceTitles(event.content ?? '')) } : null;
+    await newExecutionChat.mutateAsync({ fork: { eventId: event.id, edit: kind === 'edit' }, draft }).then((r) => open(r.session.id)).catch(() => { });
+  };
+  return { start, fork, isPending: newExecutionChat.isPending };
+}
+
+/** What a message's tasks and notes are called, for their chips in the box. Without an answer they still say what kind they are. */
+async function referenceTitles(content: string): Promise<Map<string, ReferenceTitle>> {
+  const refs = listNonFileMarkers(content).flatMap((marker) => (marker.kind === 'task' || marker.kind === 'note' ? [`${marker.kind}:${marker.id}`] : []));
+  if (refs.length === 0) return new Map();
+  const { titles } = await trpcClient.entities.titlesGet.query({ query: { refs: refs.join(',') } }).catch(() => ({ titles: [] }));
+  return new Map(titles.map((each) => [`${each.type}:${each.id}`, each]));
 }
 
 /**
@@ -173,6 +190,7 @@ export function ExecutionChatColumn({
   mobileShelfEnd,
   onSwitchProvider,
   switchingProvider,
+  onFork,
 }: {
   chat: ExecutionChatState;
   composerRef: RefObject<ExecutionComposerHandle | null>;
@@ -194,6 +212,8 @@ export function ExecutionChatColumn({
   mobileShelfEnd?: ReactNode;
   onSwitchProvider?: (next: ReplacementChoice, draft?: EditorSnapshot | null) => void;
   switchingProvider?: boolean;
+  /** Goes on from one of this chat's messages in a new tab, where the caller shows it. */
+  onFork?: ForkControls['fork'];
 }) {
   const { workspace, runtime, isRunning, reconciling, folder, isSettingUp } = chat;
   const isPhone = useViewportTier() === 'phone';
@@ -220,6 +240,14 @@ export function ExecutionChatColumn({
   // spawn an agent with none of the context shown above it, so the composer
   // stays locked until the user takes the chat over on purpose.
   const isMirroredImport = isImportMirror(session);
+  const canFork = !!onFork && !!session.executionId && session.status === 'active' && !isMirroredImport && harnessDefinition(session.harness).maximumCapabilities.fork;
+  // The handler is new on every render, and every message on screen reads this.
+  const latestFork = useRef(onFork);
+  useEffect(() => { latestFork.current = onFork; });
+  const forkControls = useMemo<ForkControls | null>(
+    () => (canFork ? { fork: (kind, event) => latestFork.current?.(kind, event), pending: !!switchingProvider } : null),
+    [canFork, switchingProvider],
+  );
   const ownReason = session.status === 'archived'
     ? 'Resuming…'
     : isSettingUp
@@ -258,13 +286,15 @@ export function ExecutionChatColumn({
         )}
         {/* A usage limit's line offers another engine in this folder (docs/send-later.md). */}
         <LimitSwitchContext.Provider value={switchEngine}>
-          <ExecutionTranscript
-            session={session}
-            workspace={workspace}
-            isRunning={isRunning}
-            voiceSentIds={voiceSentIds}
-            scrollClassName={clearBox}
-          />
+          <ForkContext.Provider value={forkControls}>
+            <ExecutionTranscript
+              session={session}
+              workspace={workspace}
+              isRunning={isRunning}
+              voiceSentIds={voiceSentIds}
+              scrollClassName={clearBox}
+            />
+          </ForkContext.Provider>
         </LimitSwitchContext.Provider>
         {session.executionId && !isRunning && (
           <div className={clearBox}>

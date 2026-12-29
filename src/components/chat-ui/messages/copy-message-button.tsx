@@ -2,7 +2,7 @@
 
 import { IconButton } from '@/components/system/icon-button';
 import { SendToChatButton } from '@/components/chat-ui/coordination/send-to-chat';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Tip } from '@/components/ui/tip';
 import { useMinuteTick } from '@/hooks/use-minute-tick';
@@ -37,6 +37,8 @@ interface CopyMessageButtonProps {
    * how an idle chat says when it finished.
    */
   age?: string | null;
+  /** More to do with this message, after the ones every message has. */
+  actions?: ReactNode;
   className?: string;
 }
 
@@ -56,6 +58,7 @@ export function CopyMessageButton({
   alwaysVisible = false,
   timestamp,
   age,
+  actions,
   className,
 }: CopyMessageButtonProps) {
   const [copied, setCopied] = useState(false);
@@ -121,11 +124,13 @@ export function CopyMessageButton({
           {timeNode}
           {iconNode}
           {eventId && sessionId && <SendToChatButton eventId={eventId} sessionId={sessionId} size={touch ? 'touch' : 'xs'} />}
+          {actions}
         </>
       ) : (
         <>
           {iconNode}
           {eventId && sessionId && <SendToChatButton eventId={eventId} sessionId={sessionId} size={touch ? 'touch' : 'xs'} />}
+          {actions}
           {timeNode}
         </>
       )}

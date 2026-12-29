@@ -1,0 +1,1 @@
+ALTER TABLE `chat_sessions` ADD `forked_from` text;

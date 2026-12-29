@@ -248,6 +248,10 @@ async function reconcileOpenCodeSession(
   });
   publishReconcileStarted(session.id);
   let replayed = 0;
+  // A fork's saved history starts with a copy of the original's, under new
+  // ids and from before the fork was made. This chat shows those messages
+  // from the chats they're in, so they aren't added again here.
+  const copiedUntil = session.forkedFrom ? Date.parse(session.startedAt) : null;
 
   const consume = async (
     after: HistoryCheckpoint | undefined,
@@ -257,8 +261,10 @@ async function reconcileOpenCodeSession(
       const event = yielded.eventId && !yielded.event.eventId
         ? { ...yielded.event, eventId: yielded.eventId }
         : yielded.event;
-      await persistStreamEvent(session.id, event, writer);
-      replayed++;
+      if (copiedUntil === null || !(Date.parse(event.timestamp) < copiedUntil)) {
+        await persistStreamEvent(session.id, event, writer);
+        replayed++;
+      }
       // Advance only after persistence. A crash can replay the last event, but
       // stable OpenCode event ids make that retry an idempotent insert.
       updateChatSession(session.id, { externalHistoryCheckpoint: yielded.checkpoint });

@@ -23,7 +23,8 @@ export async function deriveAndSetSessionLabel(sessionId: string, content: strin
   if (!session || session.label !== null || session.labelSource === 'manual' || session.type === 'coordinator' || isImportMirror(session)) return;
   const request: TitleRequest = {
     harness, description: content, fallbackPrompt: TITLE_PROMPT(content), fallbackModel: session.model,
-    expectedRevision: session.labelRevision, reuseExisting: true, truncateOnFailure: true,
+    // The name a fork's copy came with is the original's.
+    expectedRevision: session.labelRevision, reuseExisting: !session.forkedFrom, truncateOnFailure: true,
   };
   try { await runnerFor(sessionId).generateTitle?.(sessionId, request); }
   catch (error) { console.warn('[chat-title] could not request title:', error); }
