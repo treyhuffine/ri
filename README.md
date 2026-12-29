@@ -85,7 +85,7 @@ Ri is early and changes every week. Windows is the roughest: agents stop when yo
 
 I was burned out and unproductive at the same time. Every tool that was meant to help made it worse. Organizing, prioritizing, rearranging and reviewing became a second job, so I'd abandon the system, go back to my head or simple notes, and things would start slipping.
 
-I wanted something that did the upkeep for me. Now that agents can do the work too, I want them in the same place as my list, and I want to own all of it.
+I wanted something that did the upkeep for me. Now that agents can do the work too, I want them in the same place as my list, and I want to own all of it. I think personal software is headed the same way, toward apps made for one person, who keeps them.
 
 ## Contributing
 
