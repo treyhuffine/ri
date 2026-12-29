@@ -1,5 +1,6 @@
 import type { Attachment, WorkResultAiReviewRecord, WorkResultLink, WorkResultRecord, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatEventRecord } from '@/lib/api/dto/records';
+import { findProvider } from '@/lib/harness/options';
 
 /** Only HTTP links belong in result content. Preview references resolve separately. */
 export function resultLinkUrl(value: string): string | null {
@@ -45,9 +46,16 @@ export function resultReviewLabel(review: WorkResultAiReviewRecord, result: Work
   return 'Another agent reviewed it';
 }
 
-/** The review button says who looks (a different agent) and at what, never "second", which implies a first. */
-export function handoffReviewLabel(result: Pick<WorkResultRecord, 'codeRevision'>): string {
-  return result.codeRevision ? 'Have another agent review the code' : 'Have another agent check this';
+/**
+ * Who reviewed it: the harness, model and effort, so a person can judge the
+ * review. What it was seen running wins over what was asked for. Null when
+ * the harness isn't known, as for reviews an agent only reports.
+ */
+export function reviewerName(review: Pick<WorkResultAiReviewRecord, 'selection' | 'provenance'>): string | null {
+  const harness = findProvider(review.provenance.observedHarness ?? review.selection?.harness)?.name;
+  if (!harness) return null;
+  const effort = review.provenance.observedEffort ?? review.selection?.effort;
+  return [harness, review.provenance.observedModel ?? review.selection?.model, effort && `${effort} effort`].filter(Boolean).join(' · ');
 }
 
 export function dispositionLabel(review: WorkResultDecisionRecord, author?: string): string {

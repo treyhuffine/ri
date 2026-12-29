@@ -4,14 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WorkResultDetail } from '@/db/types';
 import type { HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
 
-const state = vi.hoisted(() => ({ enabled: true, aiEnabled: false, detail: null as WorkResultDetail | null, pr: null as Record<string, unknown> | null }));
+const state = vi.hoisted(() => ({ detail: null as WorkResultDetail | null, pr: null as Record<string, unknown> | null }));
 const mutation = { isPending: false, error: null, data: undefined, mutate: vi.fn(), mutateAsync: vi.fn() };
 
 vi.mock('@/components/team/use-team', () => ({ useTeamMembers: () => ({ byId: new Map() }) }));
 vi.mock('@/hooks/use-results', () => ({
   useResult: () => ({ data: state.detail, isLoading: false, error: null }),
-  useResultCapabilities: () => ({ data: { handoffsEnabled: state.enabled, aiReviewEnabled: state.aiEnabled } }),
-  useRequestResultReview: () => mutation,
   useRetryResultFeedback: () => mutation,
   useCancelResultReview: () => mutation,
 }));
@@ -22,7 +20,7 @@ vi.mock('@/lib/api/fs', () => ({ clientIsHost: () => false }));
 vi.mock('@/components/chat-ui/artifacts/message-file-chip', () => ({ MessageFileChip: ({ attachment }: { attachment: { originalName: string } }) => createElement('span', null, attachment.originalName) }));
 vi.mock('@/components/chat-ui/artifacts/message-file-strip', () => ({ MessageFileStrip: ({ files }: { files: { originalName: string }[] }) => createElement('div', null, files.map((file) => `Thumbnail ${file.originalName}`).join(' ')) }));
 vi.mock('./result-body', () => ({ ResultBody: ({ result }: { result: { body: string } }) => createElement('p', null, result.body) }));
-vi.mock('./result-artifacts', () => ({ ResultPreview: ({ label }: { label: string }) => createElement('span', null, `Preview ${label}`) }));
+vi.mock('./result-artifacts', () => ({ ResultArtifacts: () => null, ResultPreview: ({ label }: { label: string }) => createElement('span', null, `Preview ${label}`) }));
 vi.mock('./result-github-checks', () => ({ ResultGithubChecks: () => createElement('p', null, 'Commit-bound live GitHub checks') }));
 vi.mock('./result-ai-review', () => ({ ResultAiReview: () => createElement('p', null, 'Recorded AI review'), ReviewerAttention: () => null }));
 
@@ -37,8 +35,6 @@ function render(props: { exact?: boolean; placement?: HandoffPlacement } = {}) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  state.enabled = true;
-  state.aiEnabled = false;
   state.pr = null;
   state.detail = {
     result: {
@@ -144,19 +140,16 @@ describe('a handoff in the chat', () => {
     expect(moved).toMatch(/<button[^>]*disabled[^>]*data-handoff="option"|<button[^>]*data-handoff="option"[^>]*disabled/);
   });
 
-  it('offers another agent\'s review in plain words, for code and for everything else', () => {
-    state.aiEnabled = true;
-    expect(render({ placement: IN_CHAT })).toContain('Have another agent check this');
-    Object.assign(state.detail!.result, { codeRevision: { commitSha: 'abc', workingTreeState: 'clean', capturedAt: 'today' } });
+  it('says what another agent found and who it was, without offering a review or leaving the chat', () => {
+    state.detail!.aiReviews = [{ id: 'review', status: 'completed', createdAt: '2026-11-30T12:01:00.000Z', reviewerSessionId: 'reviewer', report: { id: 'report', body: 'Verdict: one bug in the date math.', attachments: [], links: [] }, scope: { observed: {} }, selection: { harness: 'claude', model: 'opus', effort: 'high' }, provenance: { independence: 'observed' } }] as unknown as WorkResultDetail['aiReviews'];
     const html = render({ placement: IN_CHAT });
-    expect(html).toContain('Have another agent review the code');
-    expect(html).not.toContain('second review');
-    expect(html).not.toContain('Review with AI');
-    expect(html).toMatch(/<footer[^>]*>.*Have another agent review the code.*Merge PR #81.*<\/footer>/);
-    state.detail!.result.walkthrough!.decision = { question: 'Merge now?', options: [{ label: 'Merge now', detail: 'Tests pass.', message: 'Merge now.' }, { label: 'Wait', detail: 'Later.', message: 'Wait.' }] };
-    const decided = render({ placement: IN_CHAT });
-    expect(decided).toMatch(/Merge now\?.*<footer[^>]*>.*Have another agent review the code.*<\/footer>/);
-    expect(decided).not.toContain('Merge PR #81');
+    expect(html).toContain('Another agent reviewed it: Verdict: one bug in the date math.');
+    expect(html).toContain('Claude Code · opus · high effort');
+    expect(html).toContain('Read findings');
+    expect(html).toContain('Ask to address it');
+    expect(html).not.toContain('/results/report');
+    state.detail!.aiReviews = [];
+    for (const card of [render({ placement: IN_CHAT }), render({ exact: true })]) expect(card).not.toMatch(/another agent/i);
   });
 
   it('shows the chat\'s PR with its live checks, adding it when the agent didn\'t link it, only for the commit it saved', () => {
@@ -229,7 +222,6 @@ describe('a handoff on its own page', () => {
   });
 
   it('nests an AI review report under its target', () => {
-    state.aiEnabled = true;
     state.detail!.reviewTargetId = 'target';
     const html = render({ exact: true });
     expect(html).toContain('View the reviewed handoff');

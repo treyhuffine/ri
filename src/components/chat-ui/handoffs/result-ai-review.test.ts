@@ -37,7 +37,6 @@ describe('persisted reviewer attention', () => {
     const html = renderToStaticMarkup(createElement(ResultAiReview, { review: { ...review, status: 'failed', statusReason: 'missing_report' }, result, hasSuccessor: false, canFeedback: false, onFeedback: vi.fn() }));
     expect(html).toContain('The review ended without a report');
     expect(html).not.toContain('AI review recorded');
-    expect(html).not.toContain('Open saved AI report');
     expect(html).not.toContain('>Cancel<');
   });
 });

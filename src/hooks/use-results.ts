@@ -3,7 +3,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { apiErrorText } from '@/lib/api/client';
-import { workResultsApi, type WorkResultReviewInput, type WorkResultListInput } from '@/lib/api/results';
+import { workResultsApi, type WorkResultListInput } from '@/lib/api/results';
 
 export const resultKey = (id: string | null) => ['results', id] as const;
 
@@ -57,15 +57,6 @@ export function useRetryResultFeedback(id: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (reviewId: string) => workResultsApi.retryFeedback(id, reviewId),
-    onError: showError,
-    onSettled: () => { void qc.invalidateQueries({ queryKey: resultKey(id) }); },
-  });
-}
-
-export function useRequestResultReview(id: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: WorkResultReviewInput) => workResultsApi.requestReview(id, input),
     onError: showError,
     onSettled: () => { void qc.invalidateQueries({ queryKey: resultKey(id) }); },
   });

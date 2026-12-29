@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkResultRecord, WorkResultAiReviewRecord, WorkResultDecisionRecord } from '@/db/types';
-import { callFeedbackText, dispositionLabel, handoffOpenLinks, handoffReviewLabel, prNumberFromUrl, previewPageUrl, refreshResultOperationEvent, resultEventId, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl } from './presentation';
+import { callFeedbackText, dispositionLabel, handoffOpenLinks, prNumberFromUrl, previewPageUrl, refreshResultOperationEvent, resultEventId, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl } from './presentation';
 
 const result = { codeRevision: null } as WorkResultRecord;
 const review = {
@@ -74,9 +74,13 @@ describe('handoff card helpers', () => {
     expect(handoffOpenLinks([local], false)).toEqual({ open: [], localOnly: true });
     expect(handoffOpenLinks([remote], false)).toEqual({ open: [remote], localOnly: false });
   });
-  it('names the review by who looks and at what, never a "second" one', () => {
-    expect(handoffReviewLabel({ codeRevision: { commitSha: 'abc', workingTreeState: 'clean', capturedAt: 'now' } })).toBe('Have another agent review the code');
-    expect(handoffReviewLabel({ codeRevision: null })).toBe('Have another agent check this');
+  it('names the reviewer by what it was seen running, then by what was asked for, and not at all when unknown', async () => {
+    const { reviewerName } = await import('./presentation');
+    const name = (selection: object, provenance: object) => reviewerName({ selection, provenance } as unknown as Parameters<typeof reviewerName>[0]);
+    expect(name({ harness: 'codex', model: 'gpt-6', effort: 'xhigh' }, {})).toBe('Codex · gpt-6 · xhigh effort');
+    expect(name({ harness: 'claude', model: 'opus', effort: 'high' }, { observedHarness: 'claude', observedModel: 'claude-opus-5-6' })).toBe('Claude Code · claude-opus-5-6 · high effort');
+    expect(name({ harness: 'claude', model: null, effort: null }, {})).toBe('Claude Code');
+    expect(name({ harness: null, model: null, effort: null }, {})).toBeNull();
   });
   it('matches the chat\'s PR to a link whatever its trailing slash, and reads its number', () => {
     expect(sameUrl('https://github.com/a/b/pull/81/', 'https://github.com/a/b/pull/81')).toBe(true);

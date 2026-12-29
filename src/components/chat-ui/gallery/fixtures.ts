@@ -139,6 +139,14 @@ export const HANDOFF_FINDINGS: WorkResultRecord = {
   },
 };
 
+/** What another agent found in the example change. Opens on the handoff it reviewed. */
+export const HANDOFF_REVIEW: WorkResultRecord = {
+  ...HANDOFF_BASE, id: 'gallery-handoff-review',
+  title: 'Review of the weekly repeat',
+  body: 'Verdict: ready to merge after one small fix.\n\n1. A task due on the 31st skips the months that don\'t have one. It should land on the last day instead.\n2. The new menu has no label for a screen reader.\n\nThe date math and the saved handoff match the request.',
+  attachments: [], links: [], walkthrough: null,
+};
+
 /** The handoff a newer one replaced, as it folds in the chat. */
 export const HANDOFF_EARLIER_ID = 'gallery-handoff-earlier';
 export const HANDOFF_EARLIER: WorkResultRecord = {

@@ -137,11 +137,11 @@ A chat that finishes something you'll check, use or decide on hands it off to yo
 - **For you to check** lists only the checks the agent can't make for you, like how something feels or a device it can't reach. Each says what you should see. If it doesn't match, press **Didn't work** to start a reply.
 - **Your decision** shows a question and the options. The agent can mark one **Recommended**. Press an option to send that reply, or type your own in the message box. When there's just one next step, it gets a button at the bottom, like **Merge PR #81**.
 
-On a phone or in a narrow chat, the review button sits above the next step. Long labels wrap to fit.
-
 Findings and research come the same way: the verdict first, then the calls behind it and how to confirm what matters. When the work changes, the chat hands it off again and the earlier handoff shrinks to one line.
 
-At the bottom, **Have another agent review the code** asks a separate agent to read the work against your request and report what it finds. It only looks. It never changes, merges or ships anything. For work that isn't code, the button says **Have another agent check this**. The chat shows as working while the review runs, and as unread when the findings are in or the review couldn't finish. If the reviewer needs permission for something, the chat waits on you like any other. The findings sit on the handoff. Press **Ask to address it** to have the chat's agent fix them. Archiving the chat ends the review. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
+To have another agent check the work, ask for it in the chat, like "have another agent review this". A separate agent reads the work against your request and reports what it finds. It only looks. It never changes, merges or ships anything. The chat shows as working while the review runs, and as unread when the findings are in or the review couldn't finish. If the reviewer needs permission for something, the chat waits on you like any other.
+
+The handoff says what the reviewer found and which agent, model and effort it used. Press **Read findings** to open the whole review there, and **Ask to address it** to have the chat's agent fix what it found. Archiving the chat ends the review. To have every handoff from an agent reviewed this way, turn on **Review before handoff** in that agent's settings. It's off by default, since each review takes time and uses your plan.
 
 If a chat finishes work without a handoff, ask it for one in the chat. To find an earlier one, open **Results** in the chat's Tools. **Saved results** in search (⌘K or Ctrl+K) lists them from every chat. A handoff never merges, ships or completes anything by itself.
 

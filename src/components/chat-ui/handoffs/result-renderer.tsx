@@ -10,7 +10,7 @@ import { History, Loader2 } from 'lucide-react';
 import { MessageFileChip } from '@/components/chat-ui/artifacts/message-file-chip';
 import type { WorkResultRecord, WorkResultDecisionRecord } from '@/db/types';
 import { Button } from '@/components/system/button';
-import { useResult, useResultCapabilities, useRetryResultFeedback } from '@/hooks/use-results';
+import { useResult, useRetryResultFeedback } from '@/hooks/use-results';
 import { apiErrorText } from '@/lib/api/client';
 import type { WorkResultDetailResponse } from '@/lib/api/results';
 import { handoffSummaryInMessage, type HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
@@ -19,7 +19,7 @@ import { ResultAiReview } from './result-ai-review';
 import { ResultBody } from './result-body';
 import { useSessionStream } from '@/hooks/use-session-stream';
 import { ResultGithubChecks } from './result-github-checks';
-import { DetailBlock, HandoffAgentChecks, HandoffCalls, HandoffDecision, HandoffFiles, HandoffNextStep, HandoffOverview, HandoffReviewButton, HandoffReviewStatus, HandoffSteps } from './handoff-card';
+import { DetailBlock, HandoffAgentChecks, HandoffCalls, HandoffDecision, HandoffFiles, HandoffNextStep, HandoffOverview, HandoffReviewStatus, HandoffSteps } from './handoff-card';
 
 /**
  * A saved handoff. In a chat (`placement` set) it is the turn's answer: it
@@ -42,8 +42,6 @@ export function ResultRenderer({ resultId, exact = false, placement, sessionId }
 function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResultDetailResponse; exact: boolean; placement?: HandoffPlacement; sessionId?: string }) {
   const { result } = detail;
   useSessionStream(exact ? result.sourceChatSessionId : null);
-  const { data: capabilities } = useResultCapabilities();
-  const aiEnabled = capabilities?.handoffsEnabled === true && capabilities?.aiReviewEnabled === true;
   const inChat = !!placement;
   const aiReviews = orderedNewest(detail.aiReviews);
   const reportTargetId = detail.reviewTargetId;
@@ -64,8 +62,7 @@ function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResu
   const summarized = inChat && !!placement && handoffSummaryInMessage(placement, result.body);
   const decision = primary ? walkthrough.decision : undefined;
   const nextStep = primary && actionable && !decision ? walkthrough.nextStep : undefined;
-  const reviewButton = primary && aiEnabled ? <HandoffReviewButton result={result} reviews={aiReviews} /> : null;
-  // Its own page lists every review in full, so the card there keeps only the button.
+  // Its own page lists every review in full.
   const reviewStatus = primary && !exact ? <HandoffReviewStatus result={result} reviews={aiReviews} canAsk={actionable} /> : null;
 
   return (
@@ -97,10 +94,9 @@ function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResu
       {walkthrough.steps && <HandoffSteps steps={walkthrough.steps} canReply={actionable} />}
       {decision && <HandoffDecision sessionId={chatId} decision={decision} actionable={actionable} />}
       {reviewStatus}
-      {(reviewButton || nextStep) && (
-        <footer data-handoff="actions" className="ri-card-band flex flex-wrap items-center gap-2 bg-muted/20 empty:hidden">
-          {reviewButton}
-          {nextStep && <HandoffNextStep sessionId={chatId!} nextStep={nextStep} />}
+      {nextStep && (
+        <footer data-handoff="actions" className="ri-card-band flex flex-wrap items-center gap-2 bg-muted/20">
+          <HandoffNextStep sessionId={chatId!} nextStep={nextStep} />
         </footer>
       )}
     </Card>

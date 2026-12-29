@@ -48,12 +48,10 @@ beforeAll(async () => {
           };
           const review = {
             id: 'review', createdAt: '2026-12-12T12:00:00Z', status: 'completed', provenance: { independence: 'reported' },
-            report: { id: 'report', body: 'The prior reviewer passed the market-reference logic and requested screenshots and a manual fallback label.' },
+            report: { id: 'report', body: 'The prior reviewer passed the market-reference logic and requested screenshots and a manual fallback label.\\n\\nThe fallback label is missing on phones.', attachments: [], links: [] },
           };
           const mutation = { isPending: false, mutate() {}, async mutateAsync() {} };
           export const useResult = () => ({ data: { result, aiReviews: preview || long || decision ? [] : [review], reviews: [], successorId: null, reviewTargetId: null } });
-          export const useResultCapabilities = () => ({ data: { handoffsEnabled: true, aiReviewEnabled: long || decision } });
-          export const useRequestResultReview = () => mutation;
           export const useCancelResultReview = () => mutation;
           export const useRetryResultFeedback = () => mutation;
         `,
@@ -130,6 +128,13 @@ for (const { width, query } of [{ width: 320, query: '' }, { width: 393, query: 
       expect(action!.y).toBeGreaterThanOrEqual(review!.y + review!.height);
       await expectContainedActions(page);
       if (process.env.RI_HANDOFF_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.RI_HANDOFF_SCREENSHOTS, `handoff-${query || 'phone'}-${width}.png`) });
+      // The findings open on the card, whole, and fold away again.
+      expect(await page.getByText('The fallback label is missing on phones.').count()).toBe(0);
+      await page.getByRole('button', { name: 'Read findings', exact: true }).click();
+      expect(await page.getByText('The fallback label is missing on phones.').isVisible()).toBe(true);
+      await expectContainedActions(page);
+      await page.getByRole('button', { name: 'Hide findings', exact: true }).click();
+      expect(await page.getByText('The fallback label is missing on phones.').count()).toBe(0);
       await page.getByRole('button', { name: '3 checks', exact: true }).click();
       expect(await page.getByText('Ran the preview checks', { exact: true }).isVisible()).toBe(true);
       await next.click();
@@ -143,11 +148,7 @@ for (const width of [320, 393, 1000]) {
     const page = await open(width, 'long');
     try {
       await expectContainedActions(page);
-      const footer = page.locator('footer');
-      const review = await footer.getByRole('button', { name: 'Have another agent review the code' }).boundingBox();
-      const action = await footer.getByRole('button', { name: /^Fix the temporary/ }).boundingBox();
-      expect(review).not.toBeNull();
-      if (width < 470) expect(action!.y).toBeGreaterThanOrEqual(review!.y + review!.height);
+      expect(await page.locator('footer').getByRole('button').count()).toBe(1);
       if (process.env.RI_HANDOFF_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.RI_HANDOFF_SCREENSHOTS, `handoff-long-labels-${width}.png`) });
       await page.getByRole('button', { name: 'Fix the temporary shared-link range and verify the fallback on a phone', exact: true }).click();
       expect(await page.evaluate(() => (window as unknown as { __sent: string }).__sent)).toBe('Fix the shared-link range and check it again.');
