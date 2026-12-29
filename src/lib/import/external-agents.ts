@@ -64,25 +64,27 @@ import {
   type ServiceCandidate,
 } from './history-source';
 import { isProjectFolder, mainCheckoutFolder } from './project-folder';
+import { trackImport } from './progress';
 import { processState } from '@/lib/process-state';
 
-const MAX_IMPORT_SELECTION = 1_000;
+// Setting up a new Ri brings in every chat of every project someone works on,
+// which is well over a thousand for some. This only stops a runaway request.
+const MAX_IMPORT_SELECTION = 20_000;
 const EVENT_BATCH_SIZE = 100;
 // How much normalized history is held in memory before it is committed. This
 // bounds memory, not transcript size: a long chat is imported as a sequence of
 // windows, each one leaving the ledger on a resumable prefix. Transcripts of a
 // few hundred MB are ordinary for long-running agents.
 //
-// Bigger windows buy nothing. Measured on a 114MB Claude transcript (32k
-// events), 8 MiB against 128 MiB was a wash on wall time — ~6.8s vs ~7.3s
-// median over six paired runs, well inside run-to-run noise, because the work
-// is linear in transcript size either way. What did scale with the window was
-// the worst event-loop stall: 0.25-0.8s at 8 MiB against 1.8-3.3s at 128 MiB,
-// with one run reaching 12s. Both the synchronous SQLite commit and the major
-// GC that follows releasing a window block the loop, and this process also
-// serves the UI and terminals, so the window stays small enough that an import
-// never freezes the app.
-const HISTORY_WINDOW_BYTES = 8 * 1024 * 1024;
+// Bigger windows buy nothing. The work is linear in transcript size either way,
+// and what grows with the window is how long the event loop stands still: both
+// the synchronous SQLite commit and the major GC after releasing a window block
+// it, and this process also serves the UI and terminals. Measured over 119 chats
+// (102k events), an import took as long at 1 MiB as at 8 MiB (46 to 55s), while
+// the pauses over 0.1s went from 80 of them, 14 to 18s in all, to 2 at most.
+// A new Ri brings in every project someone has right after they press Start,
+// so those pauses would be their first few minutes with it.
+const HISTORY_WINDOW_BYTES = 1024 * 1024;
 // NUL, because it is the one byte a provider session id may never contain
 // (`validExternalSessionId` rejects it), so `source + id` can't be ambiguous.
 // Spelled this way rather than inline so the file stays free of raw control
@@ -360,10 +362,7 @@ export async function discoverExternalAgentSessions(): Promise<ExternalAgentDisc
   };
 }
 
-async function ensureImportWorkspace(
-  candidate: InternalCandidate,
-  resolvedCwd: string,
-): Promise<{ id: string; cwd: string; created: boolean }> {
+async function ensureImportWorkspace(resolvedCwd: string): Promise<{ id: string; cwd: string; created: boolean }> {
   const existing = [
     ...listWorkspaces({ status: 'active' }),
     ...listWorkspaces({ status: 'archived' }),
@@ -376,7 +375,6 @@ async function ensureImportWorkspace(
   const created = createWorkspace({
     name: path.basename(resolvedCwd) || resolvedCwd,
     cwd: resolvedCwd,
-    emoji: candidate.source === 'claude' ? '🟠' : candidate.source === 'codex' ? '🟢' : '🔵',
     attachments: [],
     isGit,
     baseBranch,
@@ -1067,7 +1065,13 @@ export async function importExternalAgentSessions(sessionKeys: string[]): Promis
   const parsedKeys = uniqueKeys.map((key) => ({ key, parsed: parseSessionKey(key) }));
   const invalid = parsedKeys.find(({ parsed }) => !parsed);
   if (invalid) throw new Error(`Invalid session key: ${invalid.key}`);
+  return trackImport(uniqueKeys.length, (step) => importKeys(parsedKeys, step));
+}
 
+async function importKeys(
+  parsedKeys: { key: string; parsed: ReturnType<typeof parseSessionKey> }[],
+  step: () => void,
+): Promise<ExternalAgentImportResult> {
   const { candidates, completed } = await discoverCandidatesInternal();
   const byKey = new Map(candidates.map((candidate) => [candidate.key, candidate]));
   const db = getDb();
@@ -1136,7 +1140,7 @@ export async function importExternalAgentSessions(sessionKeys: string[]): Promis
       try {
         let target = workspaceByCwd.get(agentFolder);
         if (!target) {
-          const workspace = await ensureImportWorkspace(candidate, agentFolder);
+          const workspace = await ensureImportWorkspace(agentFolder);
           target = { id: workspace.id, cwd: workspace.cwd };
           workspaceByCwd.set(agentFolder, target);
           if (workspace.created) {
@@ -1168,6 +1172,7 @@ export async function importExternalAgentSessions(sessionKeys: string[]): Promis
         result.failures.push({ key, error: safeError(error) });
       }
     });
+    step();
   }
   return result;
 }

@@ -65,8 +65,8 @@ export function MainChatContent({ scope = null, name, intro, enabled = true }: {
       <HarnessChat
         scope={scope}
         intro={intro ?? appIntro}
-        // Every empty main chat asks the onboarding what to show: the
-        // first-run conversation, a step added since, or the usual intro.
+        // Every empty main chat asks the onboarding what to show: a new
+        // home's setup card, or the usual intro.
         emptyState={scope === null ? <MainChatOnboarding /> : undefined}
       />
     </div>

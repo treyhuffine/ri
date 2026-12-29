@@ -1,11 +1,7 @@
 'use client';
 import { MenuAction } from '@/components/system/menu-action';
-
 import { Card } from '@/components/system/card';
-
-
 import { Field } from '@/components/system/field';
-
 import { Button } from '@/components/system/button';
 import { IntegrationLogo } from '@/components/integrations/integration-logo';
 import { integrationMeta } from '@/components/integrations/integration-meta';
@@ -14,9 +10,8 @@ import { openSettings, useSettingsStore } from '@/components/settings/settings-s
 import { trpcClient } from '@/lib/trpc/client';
 
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, Check, Loader2, Search } from 'lucide-react';
+import { Check, Loader2, Search } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { listJoin } from './onboarding-flow';
 import { Tip } from '@/components/ui/tip';
 
 /**
@@ -34,13 +29,10 @@ interface Catalog {
 }
 
 /**
- * The integrations step: a row of popular apps and a search over all of them.
- * Picking one opens its page in Settings, Plugins, where every way of
- * connecting already lives (signing in, a key, an app of your own), rather
- * than a second copy of that here. Coming back (closing Settings, or
- * returning from a sign-in page) refreshes what's connected.
+ * The apps Ri can connect to and the ones it has. Connecting happens in
+ * Settings or on a sign-in page, so coming back from either looks again.
  */
-export function OnboardingApps({ onDone }: { onDone: (summary: string) => void }) {
+export function useAppCatalog(enabled = true) {
   const { data, isLoading, refetch } = useQuery({
     queryKey: ['integrations', 'onboarding-catalog'],
     queryFn: async (): Promise<Catalog> => {
@@ -50,9 +42,9 @@ export function OnboardingApps({ onDone }: { onDone: (summary: string) => void }
       ]);
       return { providers: status.providers, connections: connections.connections };
     },
+    enabled,
     refetchOnWindowFocus: true,
   });
-
   // Settings is where the connecting happens, so its closing is the moment
   // something may have changed.
   const { open: settingsOpen } = useSettingsStore();
@@ -62,8 +54,24 @@ export function OnboardingApps({ onDone }: { onDone: (summary: string) => void }
     wasOpen.current = settingsOpen;
   }, [settingsOpen, refetch]);
 
-  const [query, setQuery] = useState('');
   const connected = useMemo(() => new Set((data?.connections ?? []).map((c) => c.providerId)), [data?.connections]);
+  return {
+    data,
+    isLoading,
+    connected,
+    connectedNames: (data?.providers ?? []).filter((p) => connected.has(p.id)).map((p) => p.displayName),
+  };
+}
+
+/**
+ * A row of popular apps and a search over all of them. Picking one opens its
+ * page in Settings, Plugins, where every way of connecting already lives
+ * (signing in, a key, an app of your own), rather than a second copy of that
+ * here.
+ */
+export function AppPicker() {
+  const { data, isLoading, connected } = useAppCatalog();
+  const [query, setQuery] = useState('');
   const byId = useMemo(() => new Map((data?.providers ?? []).map((p) => [p.id, p])), [data?.providers]);
   const popular = POPULAR_APPS.map((id) => byId.get(id)).filter((p): p is ProviderStatus => !!p);
 
@@ -82,10 +90,9 @@ export function OnboardingApps({ onDone }: { onDone: (summary: string) => void }
   }, [data?.providers, q]);
 
   const open = (p: ProviderStatus) => openSettings('plugins', { anchor: `integrations:${p.id}` });
-  const connectedNames = (data?.providers ?? []).filter((p) => connected.has(p.id)).map((p) => p.displayName);
 
   return (
-    <Card padding="md" shadow >
+    <div>
       {isLoading ? (
         <div className="flex items-center gap-2 px-1 py-6 text-[11px] text-muted-foreground">
           <Loader2 size={12} className="animate-spin" /> Loading apps…
@@ -157,30 +164,7 @@ export function OnboardingApps({ onDone }: { onDone: (summary: string) => void }
           )}
         </>
       )}
-
-      <div className="mt-3 flex items-center justify-end gap-1.5">
-        {connectedNames.length === 0 ? (
-          <Button
-            type="button"
-            onClick={() => onDone('Not now')}
-            variant="ghost"
-            size="md"
-          >
-            Not now
-          </Button>
-        ) : (
-          <Button
-            type="button"
-            onClick={() => onDone(`Connected ${listJoin(connectedNames)}`)}
-            variant="primary"
-            size="md"
-            className="inline-flex items-center gap-1.5"
-          >
-            Continue <ArrowRight size={12} />
-          </Button>
-        )}
-      </div>
-    </Card>
+    </div>
   );
 }
 

@@ -34,7 +34,7 @@ import { chatWithPluginEvaluation } from '@/lib/server/operations/plugins/evalua
 import { evaluationChatInputSchema } from '@/lib/plugins/evaluation-contract';
 import { accountEvaluationCatalog, accountEvaluationRpc, accountRpcSchema, endAccountEvaluation, launchAccountEvaluation } from '@/lib/server/operations/plugins/account-evaluation';
 import { MAX_WORK_DAYS, getWorkRange, saveWorkReport } from '@/lib/work/service';
-import { ONBOARDING_REPLY_MAX, ONBOARDING_STEPS } from '@/lib/onboarding/progress';
+import { suggestPersonName } from '@/lib/onboarding/person-name';
 import { codeReviewRouter } from './code-review-router';
 import { resultsRouter } from './results-router';
 import { spacesRouter } from '@/lib/spaces/router';
@@ -63,10 +63,8 @@ const workRangeInput = z.object({
   days: z.number().int().min(1).max(MAX_WORK_DAYS),
 }).strict();
 
-const onboardingStep = z.enum(ONBOARDING_STEPS);
 // Relayed only by a connected home, derived from its authenticated actor.
 const actorSource = z.enum(['ai', 'system']).optional();
-const chatId = z.string().min(1).max(64);
 
 function required<T>(value: T | null | undefined, entity: string): T {
   if (value == null) throw new TRPCError({ code: 'NOT_FOUND', message: `${entity} not found` });
@@ -142,19 +140,10 @@ export const appRouter = router({
   }),
   terminals: terminalSubscriptions,
   live: pageSubscriptions,
-  // The main chat's first-run conversation, step by step, on the home
-  // (src/lib/onboarding/progress.ts, docs/main-chat-onboarding.md). Each
-  // returns the user state it leaves, which the client caches.
-  onboardingProgress: router({
-    show: p.input(z.object({ step: onboardingStep, chatId }).strict()).mutation(({ input }) => required(q.showOnboardingStep(input), 'User state')),
-    record: p.input(z.object({
-      step: onboardingStep,
-      status: z.enum(['answered', 'skipped']),
-      reply: z.string().max(ONBOARDING_REPLY_MAX).optional(),
-      chatId,
-    }).strict()).mutation(({ input }) => required(q.recordOnboardingStep(input), 'User state')),
-    finish: p.input(z.object({ skipped: z.boolean(), chatId: chatId.optional() }).strict()).mutation(({ input }) => required(q.finishOnboarding(input), 'User state')),
-    moveChat: p.input(z.object({ from: chatId, to: chatId }).strict()).mutation(({ input }) => required(q.moveOnboardingChat(input), 'User state')),
+  // First-run setup, a card in the main chat (docs/main-chat-onboarding.md).
+  onboarding: router({
+    personName: p.query(() => suggestPersonName()),
+    finish: p.mutation(() => required(q.finishOnboarding(), 'User state')),
   }),
   pluginEvaluation: router({
     status: p.query(() => pluginEvaluationStatus()),

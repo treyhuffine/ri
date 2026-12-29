@@ -2,6 +2,7 @@ import * as prSuggestion from '@/lib/server/operations/sessions/[id]/pr-suggesti
 import * as launchPicker from '@/lib/server/operations/workspaces/picker';
 import * as skillCommands from '@/lib/server/operations/skills/commands';
 import { operationContext, unwrapOperation } from '@/lib/server/operation';
+import { importProgress } from '@/lib/import/progress';
 import { listAccountsNeedingYou } from '@/lib/integrations/attention';
 import * as operation1 from "@/lib/server/operations/browser";
 import * as operation2 from "@/lib/server/operations/calendar";
@@ -110,8 +111,6 @@ import * as operation92 from "@/lib/server/operations/notifications/web-push/pub
 import * as operation91 from "@/lib/server/operations/notifications/web-push/status";
 import * as operation89 from "@/lib/server/operations/notifications/web-push/subscribe";
 import * as operation90 from "@/lib/server/operations/notifications/web-push/unsubscribe";
-import * as operation93 from "@/lib/server/operations/onboarding/about-suggestion";
-import * as operation94 from "@/lib/server/operations/onboarding/area-suggestions";
 import * as operation95 from "@/lib/server/operations/coordinator-chat";
 import * as operation96 from "@/lib/server/operations/coordinator-chat/history";
 import * as operation97 from "@/lib/server/operations/coordinator-chat/resume";
@@ -442,6 +441,7 @@ export const internalRouters = {
     agentsGet: p.input(operation78.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation78.GET(input, operationContext(ctx.request, input, "/imports/agents")))),
     agentsPost: p.input(operation78.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation78.POST(input, operationContext(ctx.request, input, "/imports/agents")))),
     agentsRefreshPost: p.input(operation79.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation79.POST(input, operationContext(ctx.request, input, "/imports/agents/refresh")))),
+    progress: p.query(() => importProgress()),
   }),
   notifications: router({
     channelsGet: p.input(operation80.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation80.GET(input, operationContext(ctx.request, input, "/notifications/channels")))),
@@ -459,10 +459,6 @@ export const internalRouters = {
     webPushUnsubscribePost: p.input(operation90.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation90.POST(input, operationContext(ctx.request, input, "/notifications/web-push/unsubscribe")))),
     webPushStatusPost: p.input(operation91.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation91.POST(input, operationContext(ctx.request, input, "/notifications/web-push/status")))),
     webPushPublicKeyGet: p.input(operation92.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation92.GET(input, operationContext(ctx.request, input, "/notifications/web-push/public-key")))),
-  }),
-  onboarding: router({
-    aboutSuggestionPost: p.input(operation93.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation93.POST(input, operationContext(ctx.request, input, "/onboarding/about-suggestion")))),
-    areaSuggestionsPost: p.input(operation94.POSTInput).mutation(async ({ input, ctx }) => unwrapOperation(await operation94.POST(input, operationContext(ctx.request, input, "/onboarding/area-suggestions")))),
   }),
   coordinatorChat: router({
     list: p.input(operation95.GETInput).query(async ({ input, ctx }) => unwrapOperation(await operation95.GET(input, operationContext(ctx.request, input, "/coordinator-chat")))),

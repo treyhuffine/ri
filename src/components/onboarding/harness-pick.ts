@@ -11,9 +11,9 @@
 
 import { DEFAULT_HARNESS, HARNESS_IDS, type HarnessId } from '@/lib/harness/registry';
 import { canVerifyHarness } from '@/lib/harness/setup-auth';
-import type { HarnessAuthReport } from './harness-setup';
+import type { HarnessAuthResponse } from '@/lib/server/operations/harness/auth';
 
-export type HarnessReports = Partial<Record<HarnessId, HarnessAuthReport | null>>;
+export type HarnessReports = Partial<Record<HarnessId, HarnessAuthResponse | null>>;
 
 /** Each harness needs an explicit assessment before setup can skip the picker. */
 const AUTO_SETUP_AUTH: Record<HarnessId, 'subscription' | 'subscription_or_bedrock' | null> = {
@@ -23,6 +23,9 @@ const AUTO_SETUP_AUTH: Record<HarnessId, 'subscription' | 'subscription_or_bedro
   opencode: null,
   antigravity: null,
 };
+
+/** The ones that can be set up without asking, in the order they're tried. */
+export const AUTO_HARNESSES: readonly HarnessId[] = HARNESS_IDS.filter((id) => AUTO_SETUP_AUTH[id] !== null);
 
 /** The first eligible harness in registry order, or null when the person has to choose. */
 export function autoHarness(reports: HarnessReports): HarnessId | null {

@@ -30,7 +30,7 @@ export function firstDeck(now: Date = new Date()): DeckRecord | null | undefined
     context: null,
     contextTags: [],
     framing: null,
-    items: ready.map((task) => ({ taskId: task.id, rationale: '', source: 'user' as const })),
+    items: ready.map((task) => ({ taskId: task.id, rationale: '', continuityContext: null, source: 'user' as const })),
     alternatives: [],
     searchContext: null,
     model: null,

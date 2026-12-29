@@ -54,6 +54,15 @@ export function removeDraft(draftKey: string, scope: DocumentBinding | null): vo
   catch { /* Nothing was kept there. */ }
 }
 
+/** Put what's in one chat's box in another's, for a chat that takes over from an empty one. */
+export function copyChatDraft(fromChatId: string, toChatId: string, scope: DocumentBinding | null, personal: boolean): void {
+  if (!hasDraft(`exec:${fromChatId}`, scope)) return;
+  try {
+    const doc = restoreChatDraft(window.localStorage, scopedDraftKey(`exec:${fromChatId}`, scope), scope, personal);
+    if (doc) saveChatDraft(toChatId, doc, scope);
+  } catch { /* Best effort, like every draft save. */ }
+}
+
 type DraftNode = { type?: string; text?: string; content?: DraftNode[] };
 /** Change the draft of a box that isn't open. False when that couldn't be saved. */
 export function changeChatDraft(draftKey: string, scope: DocumentBinding | null, personal: boolean, change: (doc: DraftNode) => unknown): boolean {
