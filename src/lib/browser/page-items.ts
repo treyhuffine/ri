@@ -146,35 +146,54 @@ export function pickedPage(page: PageItems): PickedItem {
 
 export function pickedArea(page: PageItems, area: PageArea): PickedItem {
   const inside = page.items.filter(item => item.x >= area.x - 2 && item.y >= area.y - 2 && item.x + item.width <= area.x + area.width + 2 && item.y + item.height <= area.y + area.height + 2);
-  const names = [...new Set(inside.map(({ label }) => plain(label, 48)).filter(Boolean))];
-  const listed: string[] = [];
-  for (const name of names) if (listed.join(', ').length + name.length < 400) listed.push(name);
+  const names = named(inside);
   return {
     title: page.title ? plain(`Part of ${page.title}`, 40) : 'Part of the page',
-    text: [`The outlined part of ${onPage(page)}, ${area.width} by ${area.height} pixels.`, listed.length ? `In it: ${listed.join(', ')}` : ''].filter(Boolean).join('\n'),
+    text: [`The outlined part of ${onPage(page)}, ${area.width} by ${area.height} pixels.`, names && `In it: ${names}`].filter(Boolean).join('\n'),
   };
 }
 
+/** How far beside a thing a line still means it. A line under some words is about the words. */
+const NEAR = 8;
+
+/** What a line goes around, or else what it runs over, in the order it gets there. */
+function under(stroke: ReadonlyArray<{ x: number; y: number }>, page: PageItems): PageItem[] {
+  // What holds everything isn't what they mean.
+  const things = page.items.filter(({ label, width, height }) => label && width * height < (page.width * page.height) / 2);
+  const xs = stroke.map(({ x }) => x), ys = stroke.map(({ y }) => y);
+  const across = Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const [first, last] = [stroke[0], stroke[stroke.length - 1]];
+  // Nobody closes a circle exactly.
+  if (across > 3 * NEAR && Math.hypot(last.x - first.x, last.y - first.y) < across / 3) {
+    const within = (x: number, y: number) => stroke.reduce((inside, a, index) => {
+      const b = stroke[(index + 1) % stroke.length];
+      return (a.y > y) !== (b.y > y) && x < a.x + ((y - a.y) * (b.x - a.x)) / (b.y - a.y) ? !inside : inside;
+    }, false);
+    const inside = things.filter(item => within(item.x + item.width / 2, item.y + item.height / 2));
+    if (inside.length) return inside;
+  }
+  // The smallest thing at each point. Whatever it's part of is around it.
+  things.sort((a, b) => a.width * a.height - b.width * b.height);
+  const touched = new Set<PageItem>();
+  for (const { x, y } of stroke) {
+    const thing = things.find(item => x >= item.x - NEAR && y >= item.y - NEAR && x <= item.x + item.width + NEAR && y <= item.y + item.height + NEAR);
+    if (thing) touched.add(thing);
+  }
+  return [...touched];
+}
+
+const named = (items: PageItem[]) => {
+  const listed: string[] = [];
+  for (const name of new Set(items.map(({ label }) => plain(label, 48)).filter(Boolean))) if (listed.join(', ').length + name.length < 400) listed.push(name);
+  return listed.join(', ');
+};
+
 /** What they drew over. The picture beside it has the lines, and this has what was under them. */
 export function pickedDrawing(page: PageItems, strokes: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>): PickedItem {
-  const names = new Set<string>();
-  for (const stroke of strokes) {
-    const xs = stroke.map(({ x }) => x), ys = stroke.map(({ y }) => y);
-    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-    // What a line goes around or through, and what it begins and ends on, as an arrow does.
-    const ends = [stroke[0], stroke[stroke.length - 1]];
-    for (const { x, y, width, height, label } of page.items) {
-      const middle = { x: x + width / 2, y: y + height / 2 };
-      const inside = middle.x >= left && middle.x <= right && middle.y >= top && middle.y <= bottom;
-      if (inside || ends.some(end => end.x >= x && end.x <= x + width && end.y >= y && end.y <= y + height)) names.add(plain(label, 48));
-    }
-  }
-  names.delete('');
-  const listed: string[] = [];
-  for (const name of names) if (listed.join(', ').length + name.length < 400) listed.push(name);
+  const names = named(strokes.flatMap(stroke => under(stroke, page)));
   return {
     title: page.title ? plain(`Drawing on ${page.title}`, 40) : 'Drawing on the page',
-    text: [`I drew on ${onPage(page)}. The blue lines in the picture are mine.`, listed.length ? `Under them: ${listed.join(', ')}` : ''].filter(Boolean).join('\n'),
+    text: [`I drew on ${onPage(page)}. The blue lines in the picture are mine.`, names && `Under them: ${names}`].filter(Boolean).join('\n'),
   };
 }
 
