@@ -700,6 +700,12 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await line([300, 200], [400, 240]);
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
     expect(await lines()).toBe(1);
+    // It didn't get there the first time, and what they drew is still here.
+    await page.route('**/api/attachments', route => route.fulfill({ status: 500, json: { error: 'Try again in a moment.' } }), { times: 1 });
+    await add.click();
+    await page.getByText('Try again in a moment.').waitFor();
+    expect([await lines(), (await view.added(page)).length]).toEqual([1, 0]);
+    expect(view.complaints.splice(0)).toEqual([expect.stringContaining('500')]);
     await add.click();
     await expect.poll(() => view.added(page)).toHaveLength(1);
     expect((await view.added(page))[0]).toEqual([

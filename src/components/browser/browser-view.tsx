@@ -268,7 +268,7 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
   };
   const undoStroke = () => setStrokes(drawn => drawn && drawn.slice(0, -1));
   const picking: Picking | null = isPicking ? {
-    strokes, onStroke: stroke => setStrokes(drawn => drawn && [...drawn, stroke]), onUndo: undoStroke, add: addDrawing, onTaking: () => setTaking(true),
+    strokes, onStroke: stroke => setStrokes(drawn => drawn && [...drawn, stroke]), onUndo: undoStroke, add: addDrawing, onTaking: setTaking,
     onPick: parts => { startPicking(null); onAddToChat(parts); }, onCancel: () => setPicking(false),
   } : null;
   const pickBar = isPicking ? <PickBar strokes={strokes} taking={taking} touch={phone} onDraw={() => setStrokes([])} onUndo={undoStroke} onAdd={() => addDrawing.current?.()} onCancel={() => setPicking(false)} /> : null;
