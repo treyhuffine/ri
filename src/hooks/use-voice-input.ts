@@ -37,7 +37,7 @@ export type CaptureMode = 'live' | 'media-recorder' | 'web-speech' | null;
 type VoiceStatus = 'idle' | 'starting' | 'recording' | 'transcribing' | 'failed';
 
 export interface ProviderStatus {
-  local: { available: boolean; configured: boolean; managedModels?: string[]; modelProblems?: Record<string, string>; reason?: string };
+  local: { available: boolean; configured: boolean; installable?: boolean; managedModels?: string[]; modelProblems?: Record<string, string>; reason?: string };
   groq: { available: boolean; configured: boolean };
   web: { available: boolean; configured: boolean };
 }
@@ -93,6 +93,8 @@ export interface UseVoiceInputReturn {
   captureMode: CaptureMode;
   /** Human-readable reason when voice is unavailable (captureMode === null) */
   unsupportedReason: string | null;
+  /** All that's missing is a speech model, which the person can download right where they are */
+  needsModel: boolean;
   /** Start recording */
   startRecording: () => void;
   /** Stop recording and begin transcription */
@@ -186,7 +188,7 @@ async function uploadRecording(sound: Blob, name: string, voiceModel: string, si
   return answer.text ?? '';
 }
 
-type Access = { model?: string; provider: VoiceProvider; mode: CaptureMode; reason: string | null };
+type Access = { model?: string; provider: VoiceProvider; mode: CaptureMode; reason: string | null; needsModel?: boolean };
 const UNKNOWN: Access = { provider: null, mode: null, reason: null };
 
 /**
@@ -223,6 +225,8 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
   // How one model listens says nothing about another. Until it's known for the
   // one just chosen, nothing is recorded: it could go somewhere they didn't choose.
   const { provider, mode: captureMode, reason: unsupportedReason } = access.model === voiceModel ? access : UNKNOWN;
+  // It stays true while the model they just picked to download is looked up, so what they're using doesn't go away.
+  const needsModel = !!access.needsModel;
   const [error, setError] = useState<string | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [transcriptComplete, setTranscriptComplete] = useState(true);
@@ -273,6 +277,7 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
       provider: VoiceProvider;
       mode: CaptureMode;
       reason: string | null;
+      needsModel?: boolean;
     } {
       // Provider choice is a privacy boundary. A local choice must never start
       // browser/cloud recognition because the local service is unavailable.
@@ -280,32 +285,31 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
         ? (getVoiceProvider(voiceModelRef.current) as VoiceProvider)
         : null;
       if (selected === 'local' || selected === 'groq') {
-        const downloaded = selected === 'local' ? status?.local.managedModels : undefined;
-        if (downloaded?.length && !downloaded.includes(voiceModelRef.current)) return {
+        // First what no model would change: this page can't use a microphone.
+        if (!hasMediaRecorder && !canCapture()) return {
           provider: selected, mode: null,
+          reason: isInsecureContext
+            ? 'Voice requires HTTPS. Access this site over https:// (e.g. via Tailscale Serve) to enable the mic.'
+            : 'This browser does not support audio recording.',
+        };
+        const downloaded = selected === 'local' ? status?.local.managedModels : undefined;
+        const needsModel = selected === 'local' && !!status?.local.installable;
+        if (downloaded?.length && !downloaded.includes(voiceModelRef.current)) return {
+          provider: selected, mode: null, needsModel,
           reason: `${VOICE_MODEL_MAP.get(voiceModelRef.current)?.label ?? 'That model'} isn’t downloaded. Download it in Voice settings, or choose a model you have.`,
         };
         const problem = selected === 'local' ? status?.local.modelProblems?.[voiceModelRef.current] : undefined;
         if (problem) return { provider: selected, mode: null, reason: problem };
         if (!status?.[selected]?.available) return {
-          provider: selected, mode: null,
+          provider: selected, mode: null, needsModel,
           reason: selected === 'local'
             ? status?.local.reason ?? 'Local speech is unavailable. Download a model or repair it in Voice settings, or choose another provider there.'
             : 'Groq is unavailable. Configure its API key or choose another provider in Voice settings.',
         };
         // Ri runs this model itself, so the sound can go to it as it's made.
         if (downloaded?.length && canCapture()) return { provider: selected, mode: 'live', reason: null };
-        if (hasMediaRecorder) {
-          return { provider: selected, mode: 'media-recorder', reason: null };
-        }
-        // Server is ready but the browser can't capture audio (insecure origin).
-        return {
-          provider: selected,
-          mode: null,
-          reason: isInsecureContext
-            ? 'Voice requires HTTPS. Access this site over https:// (e.g. via Tailscale Serve) to enable the mic.'
-            : 'This browser does not support audio recording.',
-        };
+        if (hasMediaRecorder) return { provider: selected, mode: 'media-recorder', reason: null };
+        return { provider: selected, mode: null, reason: 'This browser does not support audio recording.' };
       }
 
       if (selected === 'web' && hasWebSpeech) {
@@ -331,15 +335,15 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
       };
     }
 
-    async function probe(fresh = false) {
+    async function probe() {
       const generation = ++probeGeneration;
       let status: ProviderStatus | null = null;
       try {
         const data = serverSpeech ? await queryClient.fetchQuery({
           queryKey: PROVIDERS_KEY,
           queryFn: () => trpcClient.transcribe.status.query({}),
-          // Cached across mounts, and fresh when the providers just changed.
-          staleTime: fresh ? 0 : PROVIDERS_FRESH_MS,
+          // Cached across mounts, until the providers change.
+          staleTime: PROVIDERS_FRESH_MS,
         }) : { providers: { local: { available: false, configured: false }, groq: { available: false, configured: false } } };
         if (cancelled || generation !== probeGeneration) return;
         status = { ...data.providers, web: { available: hasWebSpeech, configured: hasWebSpeech } };
@@ -355,7 +359,11 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
     }
 
     const onFocus = () => void probe();
-    const onProvidersChanged = () => void probe(true);
+    const onProvidersChanged = () => {
+      // What's cached is over for every probe, also one that takes this one's place before it's answered.
+      void queryClient.invalidateQueries({ queryKey: PROVIDERS_KEY, refetchType: 'none' });
+      void probe();
+    };
     void probe();
     window.addEventListener('focus', onFocus);
     window.addEventListener('ri:voice-providers-changed', onProvidersChanged);
@@ -781,6 +789,7 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
     isSupported,
     captureMode,
     unsupportedReason,
+    needsModel,
     startRecording,
     stopRecording,
     toggleRecording,

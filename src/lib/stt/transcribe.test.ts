@@ -61,6 +61,23 @@ it('says which models are here, and why local speech can’t be used', async () 
   await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: false, managedModels: [], reason: expect.stringContaining('Download a model') } });
 });
 
+it('says when a download is all it takes to speak', async () => {
+  const { getProviderStatus } = await import('./transcribe');
+  // Nothing was ever set up.
+  mock.status = { ...has(), phase: 'not-installed' };
+  await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: false, installable: true } });
+  // This computer has no engine to run one.
+  mock.status = { ...has(), helperAvailable: false, unavailable: 'No build for it.' };
+  await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: false, installable: false, reason: 'No build for it.' } });
+  // They run their own service, and it's down.
+  vi.stubEnv('LOCAL_SPEECH_TO_TEXT_URL', 'http://localhost:1');
+  mock.status = has();
+  await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: false, installable: false, reason: expect.stringContaining('isn’t answering') } });
+  // Once speech is on in Ri, that service isn't used any more.
+  mock.preferences.enabled = true;
+  await expect(getProviderStatus()).resolves.toMatchObject({ local: { available: false, installable: true, managedModels: [] } });
+});
+
 it('goes on with the model that works, but never puts English in for the one that knows other languages', async () => {
   mock.preferences.enabled = true;
   const broken = (at: number) => { const status = has(ENGLISH, V3); status.models[at].error = 'It’s damaged.'; return status; };

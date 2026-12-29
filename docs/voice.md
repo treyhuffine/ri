@@ -38,13 +38,37 @@ to use, so the voice procedures refuse a team (`src/lib/voice/router.ts`).
 - **English never stands in for V3.** When V3 can't be used and nothing was
   chosen, Ri says what's wrong with it, or uses Groq if that's allowed.
 - **Nothing downloads by itself.** The old engine's model files can't be read
-  by the new one. A Home that had them is told so in Voice settings
-  (`needsNewModel`). They're removed once a new model is in place, or by the
+  by the new one. A Home that had them is told so by the microphone and in
+  Voice settings (`needsNewModel`). They're removed once a new model is in place, or by the
   person (`removeOld`).
 - **Apple silicon uses the GPU, everything else the processor.** The Linux
   and Windows builds come with a 43 MB Vulkan library. Ri hasn't been tested
   with it on a real graphics card, so packaging leaves it out
   (`pruneSpeechGraphicsBuild`).
+
+## Setting it up
+
+A person finds out they need a model by reaching for the microphone, so that's
+where they get one (`src/components/voice/voice-setup.tsx`). Until there's a
+model, the microphone in a message box and Quick Capture's Speak open a card
+with two languages to pick from. Picking one chooses the model and downloads
+it, and the microphone takes the card's place when it's in. Settings has the
+same downloads, and the first one is chosen there too, unless the person
+speaks to Groq or their browser.
+
+- **The card is only for a missing model** (`needsModel` in
+  `use-voice-input.ts`, from `installable` in `transcribe.status`). A page
+  without HTTPS, a computer the engine has no build for, or a speech service of
+  the person's own that isn't answering says so instead, since a download
+  wouldn't help.
+- **Someone's choice is theirs here too.** If they chose V3 and only English is
+  here, the card offers both and Ri uses neither until they pick.
+- **The owner's own devices can manage speech** (`isOwnDevice`), so a paired phone
+  isn't a dead end. A chat, a team member or a team can't. It's the same line
+  Update now draws.
+- **A page notices what another device did.** It looks again when it's focused
+  and when the card opens. Nothing polls while no download is running and no
+  one is looking (`use-managed-speech.ts`).
 
 ## The pieces
 

@@ -169,6 +169,46 @@ describe('voice privacy and asynchronous lifecycle', () => {
     expect(window.SpeechRecognition).not.toHaveBeenCalled();
   });
 
+  it('tells a model that’s only missing from voice that can’t work here', async () => {
+    const providers = (local: object) => client.get.mockResolvedValue({ providers: { local: { available: false, configured: true, ...local }, groq: { available: false, configured: false } } });
+    providers({ installable: true });
+    await mount();
+    expect(voice).toMatchObject({ captureMode: null, needsModel: true });
+    await start();
+    expect(microphone).not.toHaveBeenCalled();
+    // No engine for this computer, or the person's own service is down: a download isn't what's missing.
+    providers({ installable: false, reason: 'Your own speech service isn’t answering.' });
+    await act(async () => { window.dispatchEvent(new window.Event('ri:voice-providers-changed')); });
+    expect(voice).toMatchObject({ captureMode: null, needsModel: false, unsupportedReason: 'Your own speech service isn’t answering.' });
+    // Groq has no model to download either.
+    providers({ installable: true });
+    await mount(groq);
+    expect(voice).toMatchObject({ captureMode: null, needsModel: false });
+  });
+
+  it('takes the newest answer when the choice changes while it’s on its way', async () => {
+    const english = 'local/parakeet-unified-en-0.6b';
+    client.get.mockResolvedValue({ providers: { local: { available: false, configured: true, installable: true, managedModels: [] }, groq: { available: false, configured: false } } });
+    await mount();
+    expect(voice.needsModel).toBe(true);
+    // Another device downloaded English and chose it. This page hears of both, in this order.
+    let answer!: (value: unknown) => void;
+    client.get.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    await act(async () => { window.dispatchEvent(new window.Event('ri:voice-providers-changed')); });
+    await mount(english);
+    await act(async () => { answer({ providers: { local: { available: true, configured: true, installable: true, managedModels: [english] }, groq: { available: false, configured: false } } }); });
+    expect(voice).toMatchObject({ captureMode: 'live', needsModel: false });
+  });
+
+  it('says what’s wrong with the page before offering a download that wouldn’t help', async () => {
+    client.get.mockResolvedValue({ providers: { local: { available: false, configured: true, installable: true }, groq: { available: false, configured: false } } });
+    vi.stubGlobal('navigator', { ...navigator, mediaDevices: undefined });
+    mic.available = false;
+    await mount();
+    expect(voice).toMatchObject({ captureMode: null, needsModel: false });
+    expect(voice.unsupportedReason).toMatch(/HTTPS|audio recording/);
+  });
+
   it('captures the selected provider when recording starts', async () => {
     await mount();
     await start();

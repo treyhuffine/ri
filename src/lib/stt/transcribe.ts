@@ -36,17 +36,22 @@ export async function isLocalAvailable(): Promise<boolean> {
 export interface ProviderStatus {
   /**
    * `managedModels`: Ri runs local speech itself, with these models downloaded. Absent when it's the person's own
-   * service. `modelProblems`: why one of them can't be used.
+   * service. `modelProblems`: why one of them can't be used. `installable`: a download is all it takes to speak.
    */
-  local: { available: boolean; configured: boolean; managedModels?: string[]; modelProblems?: Record<string, string>; reason?: string };
+  local: { available: boolean; configured: boolean; installable: boolean; managedModels?: string[]; modelProblems?: Record<string, string>; reason?: string };
   groq: { available: boolean; configured: boolean };
   web: { available: boolean; configured: boolean };
 }
 
 export async function getProviderStatus(): Promise<ProviderStatus> {
   const localAvailable = await isLocalAvailable();
+  const { enabled } = speechPreferences();
+  const { helperAvailable, unavailable } = managedSpeech().status();
+  // Someone who set up their own service wants that one back, not a download.
+  const ownService = !enabled && !!process.env.LOCAL_SPEECH_TO_TEXT_URL;
+  const reason = localAvailable ? undefined : ownService ? 'Your own speech service isn’t answering. Start it, or download a model in Voice settings.' : unavailable;
   return {
-    local: { available: localAvailable, configured: true, ...(speechPreferences().enabled ? managedStatus() : {}) },
+    local: { available: localAvailable, configured: true, installable: helperAvailable && !ownService, ...(reason ? { reason } : {}), ...(enabled ? managedStatus() : {}) },
     groq: { available: !!GROQ_API_KEY, configured: !!GROQ_API_KEY },
     // Only the client can establish its browser recognition capability.
     web: { available: false, configured: false },

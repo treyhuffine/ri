@@ -56,7 +56,7 @@ function ModelCard({
   // Ri runs local speech itself: this one is downloaded, could be, or only runs on a service of their own.
   const managed = model.provider === 'local' ? providerStatus?.local.managedModels : undefined;
   const needsExternal = !!managed && !isSpeechModel(model.id);
-  const needsDownload = !!managed && !needsExternal && !managed.includes(model.id);
+  const needsDownload = isSpeechModel(model.id) && (managed ? !managed.includes(model.id) : !!providerStatus?.local.installable && !providerStatus.local.available);
   const isAvailable = !needsExternal && !needsDownload && (status?.available ?? false);
   const isConfigured = status?.configured ?? false;
   const needsSetup = !isConfigured && model.provider !== 'local';
@@ -67,53 +67,55 @@ function ModelCard({
       onClick={onSelect}
 
       aria-pressed={isSelected}
-      className={`w-full text-left ${""}`}
+      className="w-full text-left"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <p className="text-sm font-medium text-foreground">{model.label}</p>
-            {isSelected && (
-              <StatusBadge >Active</StatusBadge>
-            )}
-            {needsSetup && (
-              <StatusBadge tone={"warning"} >Setup Required</StatusBadge>
-            )}
-            {needsServer && (
-              <StatusBadge tone={"warning"} >{needsExternal ? 'Needs your own service' : needsDownload ? 'Not downloaded' : 'Unavailable'}</StatusBadge>
-            )}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-sm font-medium text-foreground">{model.label}</p>
+              {isSelected && (
+                <StatusBadge >Active</StatusBadge>
+              )}
+              {needsSetup && (
+                <StatusBadge tone={"warning"} >Setup Required</StatusBadge>
+              )}
+              {needsServer && (
+                <StatusBadge tone={"warning"} >{needsExternal ? 'Needs your own service' : needsDownload ? 'Not downloaded' : 'Unavailable'}</StatusBadge>
+              )}
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground/70">
+              <span className="flex items-center gap-1">
+                <Globe size={10} />
+                {model.language === 'multilingual' ? 'Multilingual' : 'English-only'}
+              </span>
+              <span className="flex items-center gap-1">
+                Speed <Dots value={model.speed} color="bg-emerald-500" />
+              </span>
+              <span className="flex items-center gap-1">
+                Accuracy <Dots value={model.accuracy} color="bg-blue-500" />
+              </span>
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground/60">{model.description}</p>
           </div>
-          <div className="mt-1 flex items-center gap-3 text-[11px] text-muted-foreground/70">
-            <span className="flex items-center gap-1">
-              <Globe size={10} />
-              {model.language === 'multilingual' ? 'Multilingual' : 'English-only'}
-            </span>
-            <span className="flex items-center gap-1">
-              Speed <Dots value={model.speed} color="bg-emerald-500" />
-            </span>
-            <span className="flex items-center gap-1">
-              Accuracy <Dots value={model.accuracy} color="bg-blue-500" />
-            </span>
-          </div>
-          <p className="mt-1 text-[11px] text-muted-foreground/60">{model.description}</p>
+          {isAvailable && isConfigured && !isSelected && (
+            <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-muted-foreground/30" />
+          )}
+          {isSelected && <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-primary" />}
+          {(needsSetup || needsServer) && <AlertCircle size={14} className="mt-0.5 shrink-0 text-amber-500" />}
         </div>
-        {isAvailable && isConfigured && !isSelected && (
-          <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-muted-foreground/30" />
-        )}
-        {isSelected && <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-primary" />}
-        {(needsSetup || needsServer) && <AlertCircle size={14} className="mt-0.5 shrink-0 text-amber-500" />}
-      </div>
 
-      {needsSetup && (
-        <div className="mt-2 rounded bg-muted/50 px-2 py-1.5 text-[11px] text-muted-foreground/60">
-          {model.provider === 'web' ? 'Speech recognition is not supported in this browser.' : 'Configure your Groq key in Runtime setup under Updates settings.'}
-        </div>
-      )}
-      {needsServer && (
-        <div className="mt-2 rounded bg-muted/50 px-2 py-1.5 text-[11px] text-muted-foreground/60">
-          {needsExternal ? 'Ri doesn’t run this model itself. Turn off speech on this computer to use it on your own speech service.' : needsDownload ? 'Download it above to use it.' : 'Download a model above, or set up your own speech service in Runtime setup.'}
-        </div>
-      )}
+        {needsSetup && (
+          <div className="mt-2 rounded bg-muted/50 px-2 py-1.5 text-[11px] text-muted-foreground/60">
+            {model.provider === 'web' ? 'Speech recognition is not supported in this browser.' : 'Configure your Groq key in Runtime setup under Updates settings.'}
+          </div>
+        )}
+        {needsServer && (
+          <div className="mt-2 rounded bg-muted/50 px-2 py-1.5 text-[11px] text-muted-foreground/60">
+            {needsExternal ? 'Ri doesn’t run this model itself. Turn off speech on this computer to use it on your own speech service.' : needsDownload ? 'Download it above to use it.' : 'Download a model above, or set up your own speech service in Runtime setup.'}
+          </div>
+        )}
+      </div>
     </ChoiceRow>
   );
 }
@@ -198,20 +200,22 @@ export function VoiceSection({ manageHost = true }: { manageHost?: boolean } = {
         onClick={() => setModelPickerOpen((v) => !v)}
         className="w-full text-left"
       >
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-[11px] text-muted-foreground/60">Default model</p>
-            <p className="mt-0.5 text-sm font-medium text-foreground">{selectedModel?.label ?? selectedModelId}</p>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[11px] text-muted-foreground/60">Default model</p>
+              <p className="mt-0.5 text-sm font-medium text-foreground">{selectedModel?.label ?? selectedModelId}</p>
+            </div>
+            <ChevronDown size={14} className={`text-muted-foreground transition-transform ${modelPickerOpen ? 'rotate-180' : ''}`} />
           </div>
-          <ChevronDown size={14} className={`text-muted-foreground transition-transform ${modelPickerOpen ? 'rotate-180' : ''}`} />
+          {selectedModel && (
+            <div className="mt-1.5 flex items-center gap-3 text-[11px] text-muted-foreground/60">
+              <span>{selectedModel.language === 'multilingual' ? 'Multilingual' : 'English-only'}</span>
+              <span>·</span>
+              <span>{PROVIDER_LABELS[selectedModel.provider]?.label}</span>
+            </div>
+          )}
         </div>
-        {selectedModel && (
-          <div className="mt-1.5 flex items-center gap-3 text-[11px] text-muted-foreground/60">
-            <span>{selectedModel.language === 'multilingual' ? 'Multilingual' : 'English-only'}</span>
-            <span>·</span>
-            <span>{PROVIDER_LABELS[selectedModel.provider]?.label}</span>
-          </div>
-        )}
       </ChoiceRow>
 
       {modelPickerOpen && (

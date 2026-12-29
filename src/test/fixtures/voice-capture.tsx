@@ -7,6 +7,8 @@ import { trpc } from '@/lib/trpc/client';
 import { ArtifactPreviewProvider } from '@/components/chat-ui/artifacts/artifact-preview-provider';
 import { ExecutionComposer } from '@/components/executions/execution-composer';
 import { QuickCaptureModal } from '@/components/dashboard/quick-capture-modal';
+import { VoiceSection } from '@/components/settings/sections/voice-section';
+import { Toaster } from '@/components/ui/sonner';
 
 // The real chat composer and Quick Capture over the real voice hook. Only
 // the outside world is played here: a microphone (an oscillator), a
@@ -14,7 +16,8 @@ import { QuickCaptureModal } from '@/components/dashboard/quick-capture-modal';
 // (provider status and user state, seeded in the cache). Transcription
 // requests go to `/api/transcribe`, which the test holds and answers.
 //
-//   ?surface=composer|capture  &model=<voice model id>  &autoSend=0|1  &working=1
+//   ?surface=composer|capture|settings  &model=<voice model id>|none  &autoSend=0|1  &working=1
+//   &home=1: the test answers for the home, instead of the cache
 
 declare global {
   interface Window {
@@ -115,13 +118,13 @@ window.voiceFixture = {
 
 // ─── The home ───────────────────────────────────────────────────
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-client.setQueryData(trpc.transcribe.status.queryKey({}), {
-  providers: { local: { available: true, configured: true }, groq: { available: true, configured: true }, web: { available: true, configured: true } },
+if (!params.has('home')) client.setQueryData(trpc.transcribe.status.queryKey({}), {
+  providers: { local: { available: true, configured: true, installable: true }, groq: { available: true, configured: true }, web: { available: true, configured: true } },
 });
 // An empty transcript, so messages sent before can be brought back.
 client.setQueryData(['session', 'chat-voice', 'events'], []);
 // Only the fields the voice controls read. The rest of the record doesn't matter here.
-client.setQueryData(trpc.userState.list.queryKey({}), { voiceModel: model, voiceAutoSend: autoSend } as never);
+client.setQueryData(trpc.userState.list.queryKey({}), { voiceModel: model === 'none' ? null : model, voiceAutoSend: autoSend } as never);
 
 const navigation: WorkNavigation = { openAgent() {}, openExecution() {}, openTask() {}, openNote() {}, goHome() {} };
 const activity: WorkActivity = {
@@ -159,7 +162,9 @@ createRoot(document.getElementById('root')!).render(
       <input aria-label="Elsewhere" className="fixed top-0 left-0" />
       {surface === 'capture'
         ? <Capture />
+        : surface === 'settings' ? <div className="p-4"><VoiceSection /></div>
         : <Composer />}
     </main>
+    <Toaster />
   </ArtifactPreviewProvider></WorkContext></TipProvider></QueryClientProvider>,
 );

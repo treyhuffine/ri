@@ -19,12 +19,13 @@ import {
   useRef,
   useState,
 } from 'react';
-import { ClockArrowUp, Mic, MicOff, Repeat, Square, Loader2, Check, X } from 'lucide-react';
+import { ClockArrowUp, Download, Mic, MicOff, Repeat, Square, Loader2, Check, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient } from '@tanstack/react-query';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/system/popover';
 import { LiveWaveform } from '@/components/ui/live-waveform';
 import { addToChatDraft, changeChatDraft } from '@/components/chat/editor/draft-storage';
+import { VoiceSetup } from '@/components/voice/voice-setup';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { useConversationAudience } from '@/hooks/use-conversation-audience';
 import { useTouchFirst } from '@/hooks/use-touch-first';
@@ -1361,6 +1362,18 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                       <Mic size={13} />
                     )}
                   </IconButton>
+              ) : !voiceActive && voice.needsModel ? (
+                  <VoiceSetup trigger={(progress) => (
+                    <IconButton
+                      type="button"
+                      disabled={disabled}
+                      label={progress === null ? 'Set up voice' : `Getting voice ready, ${Math.floor(progress * 100)}%`}
+                      variant="ghost"
+                      size={touchFirst ? 'touch' : 'sm'}
+                    >
+                      {progress === null ? <Mic size={13} /> : <Download size={13} className="animate-pulse" />}
+                    </IconButton>
+                  )} />
               ) : !voiceActive && voice.unsupportedReason ? (
                   <VoiceUnavailableButton reason={voice.unsupportedReason} touch={touchFirst} disabled={disabled} />
               ) : null}
@@ -1427,9 +1440,10 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
 // ─── VoiceUnavailableButton ───────────────────────────────────
 
 /**
- * Quiet muted mic button shown when voice input isn't configured or its local
- * provider is offline. Opening it explains why and links to Voice settings,
- * without taxing every chat box with permanent warning copy underneath.
+ * Quiet muted mic button shown when voice can't be used here, and downloading a
+ * model wouldn't change that (`VoiceSetup` is for when it would). Opening it
+ * explains why and links to Voice settings, without taxing every chat box with
+ * permanent warning copy underneath.
  */
 function VoiceUnavailableButton({
   reason,
