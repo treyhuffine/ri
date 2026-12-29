@@ -48,7 +48,7 @@ const APP = `
       below={<BrowserPeek chat={id} onOpen={() => { window.opened = (window.opened ?? 0) + 1; }} />} />
   </div>;
   const View = () => <BrowserView profile={params.get('profile') ?? undefined} workspaceId={params.get('agent') ?? undefined} onAddToChat={params.has('beside') ? parts => { (window.added ??= []).push(parts); } : undefined} />;
-  const Said = ({href}) => { useLocalLinks(params.has('away')); return <p className="absolute bottom-2 left-2 z-50">It's running at <a href={href} target="_blank" rel="noopener">{href}</a></p>; };
+  const Said = ({href}) => { useLocalLinks(params.has('away')); return <p data-runs-on={params.get('runs-on') ?? undefined} className="absolute bottom-2 left-2 z-50">It's running at <a href={href} target="_blank" rel="noopener">{href}</a></p>; };
   const root = createRoot(document.getElementById('root'));
   window.leave = () => root.unmount();
   root.render(<React.StrictMode><QueryClientProvider client={getQueryClient()}><TipProvider><ArtifactPreviewProvider>
@@ -59,7 +59,7 @@ const APP = `
 export interface BrowserViewPage {
   home: TestHome;
   /** Open the view, on a computer or on a phone. */
-  open: (options?: { /** On another device than the Home, by its address. */ away?: boolean; profile?: string; agent?: string; dark?: boolean; beside?: boolean; /** The chat itself, with its tools floating over it. */ chat?: string; /** A link in something an agent said. */ link?: string; path?: string; before?: (page: Page) => Promise<void> } & BrowserContextOptions) => Promise<Page>;
+  open: (options?: { /** On another device than the Home, by its address. */ away?: boolean; profile?: string; agent?: string; dark?: boolean; beside?: boolean; /** The chat itself, with its tools floating over it. */ chat?: string; /** A link in something an agent said. */ link?: string; /** The other computer that agent's chat runs on. */ runsOn?: string; path?: string; before?: (page: Page) => Promise<void> } & BrowserContextOptions) => Promise<Page>;
   /** The page the view is showing, in the browser it's really in. */
   remote: (profile: string) => Promise<Page>;
   /** What was put in the chat it's beside. */
@@ -158,7 +158,7 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
   return {
     home, complaints, uploads, drop: network.drop, slow: network.slow,
     added: page => page.evaluate(() => (window as unknown as { added?: AppDraftPart[][] }).added ?? []),
-    async open({ away, profile, agent, dark, beside, chat, link, before, ...context } = {}) {
+    async open({ away, profile, agent, dark, beside, chat, link, runsOn, before, ...context } = {}) {
       // Browsers take any name under localhost for this computer, and as safe as HTTPS.
       const at = away ? address.replace('127.0.0.1', 'away.localhost') : address;
       const page = testTimeouts(await (await browser.newContext({ viewport: { width: 960, height: 700 }, ...context })).newPage(), 12_000);
@@ -166,7 +166,7 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
       page.on('console', message => { if (message.type() === 'error') complaints.push(message.text()); });
       page.on('pageerror', error => complaints.push(String(error)));
       await before?.(page);
-      await page.goto(`${at}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }), ...(beside && { beside: '1' }), ...(chat && { chat }), ...(link && { link }), ...(away && { away: '1' }) })}`);
+      await page.goto(`${at}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }), ...(beside && { beside: '1' }), ...(chat && { chat }), ...(link && { link }), ...(runsOn && { 'runs-on': runsOn }), ...(away && { away: '1' }) })}`);
       return page;
     },
     async remote(profile) { return frontPage(await getSession({ profile })); },

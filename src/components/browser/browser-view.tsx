@@ -17,7 +17,7 @@ import { useBrowsers, useCheckDeleted, useIsDeleted } from '@/hooks/use-browser-
 import { HERE, hasNativeBrowser, hasNativeProfiles, hereOn, profileHere, useNativeBrowser } from '@/hooks/use-native-browser';
 import { canImportInto, useImportSources } from '@/hooks/use-import-sign-ins';
 import { useClientLocation } from '@/hooks/use-client-location';
-import { useLocalApps } from '@/hooks/use-local-apps';
+import { localPortOptions, useLocalApps } from '@/hooks/use-local-apps';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { AGENT_PREFIX, INCOGNITO } from '@/lib/browser/agent-profile';
 import type { ListedBrowser } from '@/lib/browser/profiles';
@@ -92,7 +92,6 @@ function Browser({ target, chat, pick, onAddToChat }: BrowserProps) {
   return native && here !== undefined ? <NativeBrowser profile={here} pick={pick} onAddToChat={onAddToChat} /> : <StreamedBrowser target={target} chat={chat} pick={pick} onAddToChat={onAddToChat} />;
 }
 const never = () => () => {};
-const portOf = (url: string) => { const { port, protocol } = new URL(url); return Number(port) || (protocol === 'https:' ? 443 : 80); };
 
 /** Browsing on the Home, seen as pictures of its pages. */
 function StreamedBrowser({ target, chat, pick, onAddToChat }: BrowserProps) {
@@ -171,10 +170,10 @@ function NativeBrowser({ profile, pick, onAddToChat }: { profile: string | null 
 /** `localhost` is this computer, and what they're after may be running on the Home's. */
 function OpenOnHome({ url, pick }: { url: string; pick: (profile: string) => void }) {
   const away = useClientLocation().kind === 'remote' && isLocalAddress(url);
-  const { data } = useLocalApps({ enabled: away });
+  const { data } = useQuery({ ...localPortOptions(url), enabled: away, refetchInterval: 4_000 });
   const { data: browsers } = useBrowsers({ enabled: away });
   const theirs = browsers?.find(({ kind }) => kind === 'default');
-  if (!away || !data || !theirs || !data.apps.some(app => app.port === portOf(url))) return null;
+  if (!away || !data?.running || !theirs) return null;
   return <Button variant="primary" size="md" onClick={() => { askForAddress(theirs.profile, url); pick(theirs.profile); }}>Open it on {data.computer}</Button>;
 }
 
