@@ -1,19 +1,17 @@
 'use client';
 import { Button } from '@/components/system/button';
+import { ProgressBar } from '@/components/system/progress-bar';
 import { Callout } from '@/components/system/callout';
 import { StatusBadge } from '@/components/system/status-badge';
 import { Switch } from '@/components/ui/switch';
-import { VOICE_MODEL_MAP } from '@/constants/voice-models';
+import { getVoiceProvider, VOICE_MODEL_MAP } from '@/constants/voice-models';
+import { useManagedSpeech } from '@/hooks/use-managed-speech';
+import { isDownloading } from '@/hooks/use-voice-providers';
 import type { ManagedSpeechStatus, SpeechModelStatus } from '@/lib/stt/managed/manager';
-import { trpcClient } from '@/lib/trpc/client';
-import type { RouterInputs } from '@/lib/trpc/router';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { megabytes } from '@/lib/stt/managed/model';
+import { useEffect, useRef, useState } from 'react';
 import { VoiceSpellings } from './voice-spellings';
 
-type Action = RouterInputs['service']['speechPost']['body'];
-const megabytes = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 const CREDITS: Record<SpeechModelStatus['id'], { href: string; license: string }> = {
   'local/parakeet-unified-en-0.6b': { href: 'https://huggingface.co/nvidia/parakeet-unified-en-0.6b', license: 'NVIDIA Open Model License' },
   'local/parakeet-tdt-0.6b-v3': { href: 'https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3', license: 'CC BY 4.0' },
@@ -30,24 +28,20 @@ function engineState({ phase, enabled }: ManagedSpeechStatus): string | null {
 
 /** The speech models that run on this computer: downloading, choosing and removing them. */
 export function ManagedSpeechSettings({ selected, onSelect }: { selected: string; onSelect: (model: string) => void }) {
-  const client = useQueryClient();
-  const { data, error } = useQuery({ queryKey: ['managed-speech'], queryFn: () => trpcClient.service.speechGet.query({}), refetchInterval: 2000, retry: false });
-  const [pending, setPending] = useState(false);
+  const { data, error, pending, run: action } = useManagedSpeech();
+  const latest = useRef(selected);
+  useEffect(() => { latest.current = selected; }, [selected]);
   const [removing, setRemoving] = useState<SpeechModelStatus['id'] | null>(null);
-  const providerState = data ? [data.models.map((model) => `${model.installed}${model.error ?? ''}`), data.enabled, data.helperAvailable, data.cloudFallback].join(':') : '';
-  useEffect(() => { if (providerState) window.dispatchEvent(new Event('ri:voice-providers-changed')); }, [providerState]);
-  async function action(value: Action) {
-    setPending(true);
-    try { client.setQueryData(['managed-speech'], await trpcClient.service.speechPost.mutate({ body: value })); return true; }
-    catch (cause) { toast.error(cause instanceof Error ? cause.message : 'Local speech could not be changed'); return false; }
-    finally { setPending(false); }
-  }
-  if (error) return <p className="text-xs text-muted-foreground">Speech models are managed by the owner of the computer running Ri.</p>;
+  if (error && !data) return <p className="text-xs text-muted-foreground">Ri couldn’t check which speech models are on its computer.</p>;
   if (!data) return <p className="text-xs text-muted-foreground">Checking local speech…</p>;
-  const downloading = data.phase === 'downloading' || data.phase === 'verifying';
+  const downloading = isDownloading(data);
   const busy = pending || data.phase === 'transcribing' || data.phase === 'starting';
   const anyInstalled = data.models.some((model) => model.installed);
   const state = engineState(data);
+  // The first one downloaded is the one to speak to, unless they speak to Groq or their browser, or just picked something else.
+  const install = async (model: SpeechModelStatus['id']) => {
+    if (await action({ action: 'install', model }) && !anyInstalled && getVoiceProvider(selected) === 'local' && latest.current === selected) onSelect(model);
+  };
 
   return <>
     <section className="ri-managed-speech-settings-frame space-y-3 rounded-lg border border-border p-3" aria-label="Speech on this computer">
@@ -78,7 +72,7 @@ export function ManagedSpeechSettings({ selected, onSelect }: { selected: string
               <div className="flex flex-wrap gap-2">
                 {active ? <Button disabled={pending} onClick={() => void action({ action: 'cancel' })} variant="secondary" size="sm">Pause</Button>
                   : !model.installed ? <>
-                    <Button disabled={busy || downloading} onClick={() => void action({ action: 'install', model: model.id })} variant={anyInstalled ? 'secondary' : 'primary'} size="sm">{model.partial ? 'Resume download' : 'Download'}</Button>
+                    <Button disabled={busy || downloading} onClick={() => void install(model.id)} variant={anyInstalled ? 'secondary' : 'primary'} size="sm">{model.partial ? 'Resume download' : 'Download'}</Button>
                     {model.partial && <Button disabled={busy || downloading} onClick={() => void action({ action: 'uninstall', model: model.id })} variant="secondary" size="sm">Discard</Button>}
                   </>
                   : <>
@@ -89,7 +83,7 @@ export function ManagedSpeechSettings({ selected, onSelect }: { selected: string
               </div>
             </div>
             {active && <div className="space-y-1">
-              <progress className="h-2 w-full" value={data.downloadedBytes} max={data.totalBytes} aria-label={`${model.label} download`} />
+              <ProgressBar value={data.downloadedBytes} max={data.totalBytes} aria-label={`${model.label} download`} />
               <p role="status" className="text-xs text-muted-foreground">{data.phase === 'verifying' ? 'Checking the download' : `${megabytes(data.downloadedBytes)} of ${megabytes(data.totalBytes)}`}</p>
             </div>}
             {problem && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-amber-600 dark:text-amber-500">

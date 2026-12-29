@@ -50,4 +50,6 @@ export function isSpeechModel(id: string): id is SpeechModelId {
   return (SPEECH_MODEL_IDS as readonly string[]).includes(id);
 }
 
+export const megabytes = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
+
 export const speechModelUrl = (model: SpeechModel) => `https://huggingface.co/${model.repo}/resolve/${model.revision}/${model.file.name}`;

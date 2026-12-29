@@ -15,6 +15,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { integrationProviderScopes, integrationTaskGroups } from './launch-integration-sources';
 import { BASE_FETCH_LIMIT } from './launch-paging';
+import { chatTitle } from '@/lib/sessions/chat-title';
 
 /** Shared with the settings Imports panel so the two never double-scan. */
 const DISCOVERY_KEY = ['imports', 'external-agents'] as const;
@@ -350,7 +351,7 @@ export function useLaunchSources({
             key: c.id,
             sessionId: c.id,
             archived: c.status === 'archived',
-            title: c.label ?? c.execution?.label ?? 'Untitled chat',
+            title: chatTitle(c, { own: true, untitled: 'Untitled chat' }).text,
             // A title match has no passage unless its messages match too.
             subtitle: c.snippet === null ? c.branchName ?? null : stripHighlight(c.snippet),
           }))
@@ -359,7 +360,7 @@ export function useLaunchSources({
             key: c.id,
             sessionId: c.id,
             archived: c.status === 'archived',
-            title: c.execution?.label ?? c.label ?? 'Untitled chat',
+            title: chatTitle(c, { untitled: 'Untitled chat' }).text,
             subtitle: c.branchName ?? null,
           }));
       groups.push({

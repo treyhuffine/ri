@@ -18,6 +18,7 @@ import { startDelegatedExecution, validateDelegationExecution } from './start-ex
 import { IMPORT_MIRROR_REFUSAL, isImportMirror } from '@/lib/import/mirror';
 import { AGENT_MESSAGE_INSTRUCTIONS, AGENT_REQUEST_REPLY_INSTRUCTIONS } from '@/lib/sessions/chat-message';
 import { deriveAndSetSessionLabel } from '@/lib/sessions/derive-label';
+import { titleOnItsWay, titleSettled } from '@/lib/sessions/title-progress';
 import { pullWatchMessageGoes } from '@/lib/github/watch/service';
 
 const state = processState('coordination.delivery', () => ({ draining: null as Promise<void> | null, again: false, reconcileAfterId: null as string | null, timer: null as ReturnType<typeof setInterval> | null }));
@@ -246,18 +247,22 @@ async function dispatchReserved(sessionId: string, run: ReturnType<typeof q.getR
   const expanded = await expandMarkers(expandEntityMarkers(text), attachments);
   const first = messages[0];
   const actor = human ? { source: 'human' as const, sessionId: null, apiKeyId: null } : first?.senderKind === 'agent' && first.sourceSessionId ? { source: 'ai' as const, sessionId: first.sourceSessionId, apiKeyId: null } : { source: 'system' as const, sessionId: null, apiKeyId: null };
+  // The chat is named by this message once its harness has it, as in `sendHumanMessage`.
+  let waitingForTitle = false;
   try {
     // Launch returns before background worktree creation finishes. Join the
     // same readiness guard as interactive and scheduled sends before dispatch.
     // Connected-device executions stay on their worker's ordered prepare queue.
     const { ensureWorktreeReady } = await import('@/lib/runs/dispatch');
     const session = q.getChatSession(sessionId);
+    waitingForTitle = !!session && titleOnItsWay(session);
     const ready = await ensureWorktreeReady(sessionId, session?.executionId ? q.getExecution(session.executionId) ?? null : null);
     if (!ready.ok) throw new ActionError('conflict', ready.error);
     await new Promise<void>((resolve, reject) => {
       void executor.dispatch(sessionId, expanded, { runId: run.id, sourceEventId: run.sourceEventId, coordinationDeliveryIds: messages.map(message => message.id), attachments,
         actor, onQueued: resolve, onTaken: () => {
           resolve();
+          waitingForTitle = false;
           if (session && !session.label && session.type !== 'coordinator') {
             // Use the shared intent, without sender labels or delivery instructions.
             const content = messages.map(message => [message.payload.directions, message.payload.content].filter(Boolean).join('\n\n')).join('\n\n');
@@ -266,6 +271,7 @@ async function dispatchReserved(sessionId: string, run: ReturnType<typeof q.getR
         } }).then(resolve, reject);
     });
   } catch (error) {
+    if (waitingForTitle) titleSettled(sessionId);
     const { CoordinationHeldError } = await import('./hold');
     if (error instanceof CoordinationHeldError) throw error;
     const reason = error instanceof Error ? error.message : String(error);

@@ -25,6 +25,7 @@ import type { RailSession } from '@/lib/api/sessions';
 import type { AgentPreview } from '@/lib/api/agents';
 import type { WorkspaceRecord } from '@/db/types';
 import type { AgentTab } from '@/types/dashboard';
+import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import { BACKGROUND_DOT, BACKGROUND_LABEL, UNREAD_WHILE_WORKING_DOT, UNREAD_WITH_BACKGROUND_DOT } from '@/components/workspaces/activity-style';
 import { rollUpChat } from '@/lib/sessions/chat-rollup';
@@ -239,8 +240,8 @@ function ExecutionRow({ session, inactive = false }: { session: RailSession; ina
   const state: RowState = bucket === 'needsApproval' ? 'approve' : bucket === 'unread' ? 'unread' : bucket === 'working' ? 'working' : 'idle';
   const isActive = activeSessionId === session.id || (!!session.executionId && activeExecutionId === session.executionId);
   const { data: diffStats } = useDiffStats(session.id, session.executionId ?? null);
-  const label = session.execution?.label ?? session.label ?? 'Untitled';
-  const untitled = !(session.execution?.label ?? session.label);
+  const { text: label, kind } = chatTitle(session);
+  const untitled = kind !== 'title';
   const timestamp = session.lastActivityAt ?? session.lastOutcomeEventAt ?? session.startedAt;
   const isPinned = !!session.execution?.pinnedAt;
 
@@ -268,7 +269,7 @@ function ExecutionRow({ session, inactive = false }: { session: RailSession; ina
           <span
             className={cn(
               'min-w-0 flex-1 truncate text-[12px]',
-              untitled ? 'italic text-muted-foreground/70' : 'text-foreground/90',
+              untitled ? placeholderTitleClass(kind) : 'text-foreground/90',
               state === 'unread' && !untitled ? 'font-semibold' : 'font-medium',
             )}
           >

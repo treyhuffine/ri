@@ -74,7 +74,7 @@ Phones have less room, so a chat keeps the conversation in focus with one top ba
 - **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
 - **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, **Browser**, Notes & tasks, Scratchpad and **Results** in a sheet.
 - **One row for status.** Git changes, **Up next**, active collaboration with other chats and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Questions, permission prompts and send approvals still open right above the box so you never miss one.
-- **More room while typing.** While the keyboard is up, Progress, the status pills and the bottom bar step aside so you can read the conversation you're answering. When you close the keyboard, Progress returns as you left it, expanded or folded. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
+- **More room while typing.** While the keyboard is up, Progress, the status pills and the bottom bar step aside so you can read the conversation you're answering. When you close the keyboard, Progress returns as you left it, expanded or folded. The microphone sets itself up the first time you tap it. If voice can't work here, the crossed-out microphone tells you why. See [Voice](/docs/guides/voice).
 
 ## Knowing where it stands
 
@@ -101,6 +101,8 @@ A chat is unread when it has something new for you: a reply, or a subagent it le
 Open an unread chat and a **New** line marks where you left off, so in a long chat you can start reading there. Your own last message sits above it. The line stays put while you're in the chat, even after you reply, and it's gone the next time you open the chat.
 
 To change a chat's read state, keep it in the rail or rename it, open the three-dot menu at the top of the chat. **Mark as read** or **Mark as unread** comes first, then **Pin to rail** or **Unpin from rail**, then **Rename**.
+
+You don't have to name a chat. Your first message shows in gray where the title goes, cut short with "..." when it's long, so you can tell new chats apart right away. A moment later Ri replaces it with a real title. You can't rename the chat while that title is on its way. After that, choose **Rename** in the menu, or click the title on a computer.
 
 ## Work still going
 
@@ -166,6 +168,24 @@ To send a message now instead of queuing it, press ⌘Enter. The arrow beside th
 A chat [working toward a goal](/docs/guides/harnesses) or in Persistent can go on for hours, so there Enter sends straight away. The arrow still has **Queue** when a message should wait.
 
 If you stop a turn, a turn fails, or the agent can't go on with its goal without you, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
+
+## Go back to an earlier message
+
+Sometimes a chat takes a wrong turn, or you want to try a second idea without losing the first. You can go on from any earlier point in a new tab. The original chat stays exactly as it was.
+
+- **Fork from here** is under each of the agent's replies. The new tab has the conversation up to that reply, and the agent remembers all of it. Write your next message and it goes on from there.
+- **Edit** is under your own messages when you point at one. The message opens for changes right where it is, files included. **Send in new tab** sends your new version in a tab that has everything before that message. **Cancel** or Escape leaves it as it was.
+
+Your files don't change unless you ask. If any changed after that point, Ri says so and offers to put them back: **Restore files first** under a message you're editing, or **Restore files to this point** in a new fork. Ri shows you what would go back first, and you can [undo it](/docs/guides/turn-changes#undo-a-restore). Both tabs share the same folder, so restored files are restored for the original chat too.
+
+A line in the new tab links back to where it came from. You can fork a fork, and nothing uses your plan until you send a message.
+
+Forking works in Claude Code, Codex and OpenCode chats. The buttons don't show in Cursor and Antigravity chats, because those can't go back to an earlier point. You can't fork from:
+
+- The turn the agent is still working on. Wait for it to finish, or stop it.
+- A message you sent with **Send now** while Codex was working. Pick the reply before or after it.
+- A part of the chat that ran on another computer. Move the work back there first, or pick a later message.
+- A conversation the harness no longer has. Claude Code deletes ones you haven't used for 30 days.
 
 ## Send a message later
 

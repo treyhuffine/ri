@@ -30,6 +30,11 @@ beforeAll(async () => {
       tab('review', 'Review', 3, { lastViewedAt: at(-30) }),
       tab('server', 'Server', 4, { background: true }),
       tab('quiet', 'Quiet', 5),
+      ...(new URLSearchParams(location.search).has('untitled') ? [
+        tab('new', null, 6, { standInTitle: 'Now add tests for it', titleOnItsWay: true }),
+        tab('named-late', null, 7, { standInTitle: 'And docs', running: true }),
+        tab('empty', null, 8),
+      ] : []),
     ] });
     const navigation = { openAgent() {}, openExecution() {}, openTask() {}, openNote() {}, goHome() {} };
     const activity = { activeSessionId: 'build', activeExecutionId: 'exec-1', streamingSessionIds: new Set(['build', 'ask']), backgroundSessionIds: new Set(['server']),
@@ -46,9 +51,9 @@ beforeAll(async () => {
 
 afterAll(async () => { await fixture?.close(); });
 
-async function open(): Promise<Page> {
+async function open(query = ''): Promise<Page> {
   const page = testTimeouts(await fixture.browser.newPage({ viewport: { width: 1000, height: 500 } }), 8_000);
-  await page.goto(fixture.url);
+  await page.goto(`${fixture.url}/${query}`);
   await page.locator('[data-slot="chat-tab"]').first().waitFor();
   return page;
 }
@@ -87,5 +92,21 @@ it('names each tab\u2019s state in All chats', async () => {
       expect(await row.getByRole('img', { name: state }).count(), name).toBe(1);
     }
     expect(await page.getByRole('button').filter({ hasText: 'Quiet' }).last().getByRole('img').count()).toBe(0);
+  } finally { await page.close(); }
+});
+
+it('calls a tab by its first message until its title arrives, and holds its rename until then', async () => {
+  const page = await open('?untitled');
+  try {
+    const tab = (name: string) => page.locator('[data-slot="chat-tab"]', { hasText: name });
+    expect((await tabs(page)).slice(-3)).toEqual(['Now add tests for it: -', 'And docs: working', 'Untitled chat: -']);
+    // Its title is on its way, though its turn is over: nothing to rename.
+    await tab('Now add tests for it').getByRole('button').first().dblclick();
+    expect(await page.getByRole('textbox', { name: 'Chat title' }).count()).toBe(0);
+    // None is coming, so it can be named even as it works, with the message still in view.
+    await tab('And docs').getByRole('button').first().dblclick();
+    const field = page.getByRole('textbox', { name: 'Chat title' });
+    expect(await field.inputValue()).toBe('');
+    expect(await field.getAttribute('placeholder')).toBe('And docs');
   } finally { await page.close(); }
 });

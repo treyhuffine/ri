@@ -30,6 +30,7 @@ import { ensureWorktreeReady } from '@/lib/runs/dispatch';
 import { chatSources } from '@/lib/server/chat-sources';
 import { reply, type OperationFailure } from '@/lib/server/operation';
 import { deriveAndSetSessionLabel } from '@/lib/sessions/derive-label';
+import { titleOnItsWay, titleSettled } from '@/lib/sessions/title-progress';
 import { messageForAgent } from '@/lib/sessions/message-for-agent';
 
 type ChatSession = NonNullable<ReturnType<typeof getChatSessionWithExecution>>;
@@ -127,6 +128,8 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
   const { content, attachments, senderSessionId, actor, connectedContext, sentLater, limitContinue, afterRestart, writtenAt, isExistingRetry } = input;
   // Held from the moment a fresh message is saved until its dispatch has it.
   let releaseMessage: (() => void) | null = null;
+  // This message is the one its title comes from, until naming starts or it goes nowhere.
+  let endTitleWait: (() => void) | null = null;
   try {
     const requestRefusal = agentRequestMessageRefusal(input.id);
     if (requestRefusal) return reply({ error: requestRefusal }, { status: 409 });
@@ -216,6 +219,7 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
     // wasn't sent ("Session has no resolvable cwd") as this send went on to
     // deliver it.
     if (!isRetry) releaseMessage = executor.beginMessagePreparation(row.id);
+    if (!isRetry && titleOnItsWay(session)) endTitleWait = () => titleSettled(id);
 
     // A person who writes in the chat instead of answering the first-run
     // question on screen there has passed it over: it's skipped, and the rest
@@ -273,6 +277,8 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
       // the refusal is written.
       const releaseOwnMessage = releaseMessage ?? (() => {});
       releaseMessage = null;
+      const neverNamed = endTitleWait;
+      endTitleWait = null;
       // Cover the accepted-message -> worktree/provider preparation gap. The
       // nested dispatch takes its own reference, so the runtime flag remains
       // true until both preparation and the actual root turn have settled.
@@ -353,12 +359,16 @@ export async function sendHumanMessage(session: ChatSession, input: HumanMessage
         const msg = err instanceof Error ? err.message : String(err);
         console.error(`[send message] dispatch failed for ${id}:`, msg);
         refused(msg);
-      }).finally(releaseOwnMessage);
+      }).finally(() => {
+        releaseOwnMessage();
+        if (!taken) neverNamed?.();
+      });
     }
 
     return { ok: true, row };
   } finally {
     // Failed before its dispatch took it: a retry of it is recovery's to send.
     releaseMessage?.();
+    endTitleWait?.();
   }
 }

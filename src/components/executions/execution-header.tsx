@@ -45,7 +45,7 @@ import { usePrSuggestions } from '@/hooks/use-pr-suggestions';
 import { ExecutionActionBar } from './action-bar/execution-action-bar';
 import { PullWatchChip } from './action-bar/pull-watch-chip';
 import { ChatStatusText, useChatStatus } from './chat-status';
-import { ChatTitleInput, useChatRename } from './chat-title-rename';
+import { ChatTitleInput, TITLE_ON_ITS_WAY, useChatRename } from './chat-title-rename';
 import { ExecutionTaskChips } from './execution-task-chips';
 import { RestartMenuItem } from './restart-menu-item';
 import { ResyncMenuItem } from './resync-menu-item';
@@ -272,6 +272,7 @@ export function ExecutionHeader({
             {pinMenuItem}
             <MenuAction density="compact"
               type="button"
+              disabled={rename.locked}
               onClick={rename.begin}
               className="w-full flex items-center gap-2"
             >
@@ -380,7 +381,7 @@ export function ExecutionHeader({
               <MobileChatSwitcher
                 sessionId={session.id}
                 executionId={session.executionId}
-                title={displayLabel}
+                title={rename.title}
                 // Gives way to a status: the line has room for one, and the icon says which agent.
                 agentName={statusEl ? null : workspace?.name}
                 meta={(statusEl || liveBadge || locationChip) && <>
@@ -400,14 +401,15 @@ export function ExecutionHeader({
                 {workspace && <AgentIcon workspace={workspace} size="sm" />}
                 {session.startedBy && <StartedFromLink startedBy={session.startedBy} className="-mx-1" />}
                 {labelElement ?? (
-                  <Tip label="Rename">
+                  <Tip label={rename.locked ? TITLE_ON_ITS_WAY : 'Rename'}>
                     <InlineAction purpose="heading"
                       type="button"
+                      aria-disabled={rename.locked || undefined}
+                      dimmed={rename.title.kind === 'standIn'}
                       onClick={rename.begin}
-                      className={cn("truncate text-left", "cursor-text", displayLabel
-        ? "" : "italic")}
+                      className={cn('truncate text-left cursor-text', rename.title.kind === 'untitled' && 'italic')}
                     >
-                      {displayLabel ?? 'Untitled'}
+                      {rename.title.text}
                     </InlineAction>
                   </Tip>
                 )}
@@ -463,13 +465,15 @@ export function ExecutionHeader({
           {/* A chat another chat started, and the way back to it (docs/started-chats.md). */}
           {session.startedBy && <StartedFromLink startedBy={session.startedBy} className="-mx-1 @max-[760px]/exec:hidden" />}
           {labelElement ?? (
-            <Tip label="Rename">
+            <Tip label={rename.locked ? TITLE_ON_ITS_WAY : 'Rename'}>
               <InlineAction purpose="label"
                 type="button"
+                aria-disabled={rename.locked || undefined}
+                dimmed={rename.title.kind === 'standIn'}
                 onClick={rename.begin}
-                className={cn("truncate text-left min-w-14", "cursor-text", displayLabel ? "" : "italic")}
+                className={cn('truncate text-left min-w-14 cursor-text', rename.title.kind === 'untitled' && 'italic')}
               >
-                {displayLabel ?? 'Untitled'}
+                {rename.title.text}
               </InlineAction>
             </Tip>
           )}

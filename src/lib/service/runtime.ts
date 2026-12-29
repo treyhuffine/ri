@@ -3,24 +3,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { atomicWriteFile, withFileLock } from '@/lib/config/atomic-file';
 import { getRuntimeBaseDir, getRuntimeInstallDir } from './paths';
-import { latestRelease, releaseDirectory, stageRelease, storeDirectory, writeHomeRecord } from './store';
+import { installedRuntime } from './installed-runtime';
+import { latestRelease, stageRelease, storeDirectory, writeHomeRecord } from './store';
 
 export { getRuntimeInstallDir } from './paths';
+export { installedRuntime } from './installed-runtime';
 export { createRuntimeManifest, verifyRuntime, validateRuntimeLink, type RuntimeManifest, type RuntimeFile } from './runtime-manifest';
 
 const LAUNCHER_HEADER = '#!/bin/sh\n# Ri stable runtime launcher\n';
 const COMMAND_HEADER = '#!/bin/sh\n# Ri command launcher\n';
 
 function shellQuote(value: string) { return `'${value.replaceAll("'", "'\\''")}'`; }
-
-export function installedRuntime(install = getRuntimeInstallDir()) {
-  const active = path.join(/* turbopackIgnore: true */ install, 'active-release');
-  if (!fs.existsSync(/* turbopackIgnore: true */ active)) return null;
-  const id = fs.readFileSync(/* turbopackIgnore: true */ active, 'utf8').trim();
-  if (!/^[a-f0-9]{64}$/.test(id)) throw new Error('Invalid active runtime selection');
-  const directory = releaseDirectory(id, install);
-  return { id, directory, repo: path.join(/* turbopackIgnore: true */ directory, 'server'), node: path.join(/* turbopackIgnore: true */ directory, 'node/bin/node'), launcher: path.join(/* turbopackIgnore: true */ install, 'launch') };
-}
 
 /** The Home's launcher, the one program its OS job runs. It doesn't come from
  * a release (docs/always-on-spec.md section 7.4): it starts the

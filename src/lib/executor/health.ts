@@ -44,6 +44,7 @@ import { actorOfMessage } from '@/lib/auth/actor';
 import type { ChatEventRecord, ChatEventSource } from '@/db/types';
 import {
   isHarnessSessionAlive,
+  isHarnessStarting,
   invalidateHarnessSession,
   forceClearInflight,
   isMessageBeingPrepared,
@@ -213,7 +214,9 @@ export async function healthCheckSession(
 
   // 2. In-memory ↔ reality. For a chat elsewhere, "alive" is what its
   //    device last reported: working, or not.
-  const alive = remote ? isRunning(sessionId) : isHarnessSessionAlive(sessionId);
+  //    A harness still starting is alive: it can take seconds, and dropping
+  //    its state now would throw away everything it then says.
+  const alive = remote ? isRunning(sessionId) : isHarnessSessionAlive(sessionId) || isHarnessStarting(sessionId);
   const wasRunning = isRunning(sessionId);
 
   if (!alive && !remote) {

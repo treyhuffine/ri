@@ -3,6 +3,7 @@
 import { useDashboard } from '@/contexts/dashboard-context';
 import type { StartedFields } from '@/lib/sessions/started-by';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
+import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { GitBranch, Moon, Pin } from 'lucide-react';
@@ -134,10 +135,9 @@ export function SessionRow({
 
   // Title by the execution (stable across its chats), falling back to the
   // primary chat's label for legacy executions that were never named.
-  // Null on both until the first user message derives one — show a muted
-  // placeholder until then so the row stays orientable.
-  const label = session.execution?.label ?? session.label ?? 'Untitled';
-  const labelIsPlaceholder = !(session.execution?.label ?? session.label);
+  // Until the first message brings one, that message stands in, muted.
+  const { text: label, kind } = chatTitle(session);
+  const labelIsPlaceholder = kind !== 'title';
   const isPinned = !!session.execution?.pinnedAt;
 
   // Hidden in selection mode: the row's only job then is to toggle, and a
@@ -231,7 +231,7 @@ export function SessionRow({
           <span
             className={cn(
               'flex-1 min-w-0 truncate text-[11px]',
-              labelIsPlaceholder ? 'italic text-muted-foreground/70' : 'font-medium',
+              labelIsPlaceholder ? placeholderTitleClass(kind) : 'font-medium',
               isUnread && !labelIsPlaceholder && 'font-semibold text-foreground',
             )}
           >
@@ -272,7 +272,7 @@ export function SessionRow({
               <span
                 className={cn(
                   'block min-w-0 flex-1 text-[11px] truncate',
-                  labelIsPlaceholder ? 'italic text-muted-foreground/70' : 'font-medium',
+                  labelIsPlaceholder ? placeholderTitleClass(kind) : 'font-medium',
                   isUnread && !labelIsPlaceholder && 'font-semibold text-foreground',
                 )}
               >

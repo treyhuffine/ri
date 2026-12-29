@@ -24,6 +24,7 @@ import { PinnedRail } from './pinned-rail';
 import { WorkspaceCreateModal } from './workspace-create-modal';
 import { openWorkspaceCreate, setWorkspaceCreateOpen, useWorkspaceCreateOpen } from './workspace-create-store';
 import { WorkspaceSelectionBoundary, useWorkspaceSelection } from './workspace-selection-context';
+import { chatTitle } from '@/lib/sessions/chat-title';
 
 /**
  * The rail's list of work, shared by the wide rail and the collapsed rail's
@@ -107,8 +108,7 @@ export function RailListHeader({ tab }: { tab: RailTab }) {
       const n = result.failed.length;
       // Named, since the person may be looking at something else by now.
       const name = (id: string) => {
-        const row = rows.get(id);
-        return row?.execution?.label ?? row?.label ?? 'Untitled';
+        return chatTitle(rows.get(id)).text;
       };
       toast.error(`Couldn't archive ${n} chat${n === 1 ? '' : 's'}`, {
         description: result.failed.map((f) => `${name(f.id)}: ${f.message}`).join('\n'),

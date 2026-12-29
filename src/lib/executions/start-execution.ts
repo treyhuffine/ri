@@ -1,5 +1,6 @@
 import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { entityKeys } from '@/lib/query/entity-keys';
+import { clearStandInTitle, showStandInTitle } from '@/lib/query/stand-in-title';
 import type { QueryClient } from '@tanstack/react-query';
 import { uuidv7 } from 'uuidv7';
 import { toast } from 'sonner';
@@ -86,13 +87,17 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
       // polling for this row; handing it the response directly is the
       // difference between rendering now and rendering on the next retry.
       qc.setQueryData(['session', session.id], session);
+      const content = args.message?.content?.trim();
+      // Its first message names it from the start, before it's even sent.
+      if (content) showStandInTitle(qc, sessionId, { content }, args.message?.attachments);
       qc.invalidateQueries({ queryKey: ['workspaces', args.workspaceId, 'sessions'] });
       invalidateWorkspaceViews(qc);
       qc.invalidateQueries({ queryKey: ['sessions', 'rail'] });
+      // Recent refreshes once a minute on its own, too late for a chat just started.
+      qc.invalidateQueries({ queryKey: ['sessions', 'history'] });
       // Start-with-agent moved the task to In progress + recorded ownership.
       if (args.taskId) qc.invalidateQueries({ queryKey: entityKeys.tasks.all });
 
-      const content = args.message?.content?.trim();
       if (content) {
         await sessionsApi.sendMessage(sessionId, content, {
           eventId: uuidv7(),
@@ -105,6 +110,7 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
       // that still exists, and it has to be shown: the view the user is
       // looking at right now is the one that will never fill in.
       toast.error("Couldn't start that chat", { description: apiErrorText(err) });
+      if (args.message) clearStandInTitle(qc, sessionId, args.message, args.message.attachments);
     } finally {
       // Either the row exists or it never will. Either way, stop `useSession`
       // from treating 404s on this id as "still coming".

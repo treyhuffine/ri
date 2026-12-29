@@ -12,6 +12,7 @@ import { useWorkspaces } from '@/hooks/use-workspaces';
 import type { ChatEventRecord, ChatSessionRecord } from '@/lib/api/dto/records';
 import { coverAttachmentUrl } from '@/lib/attachments/view';
 import { conversationText, pickConversationMessages } from '@/lib/executions/conversation';
+import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import { Bot, User } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -310,9 +311,8 @@ function PreviewHeader({
   const iconImage = wsImage ?? (workspace?.emoji ? null : areaImage);
   const iconEmoji = workspace?.emoji ?? (wsImage ? null : area?.emoji ?? null);
 
-  const label = session?.label ?? null;
-  const labelText = label ?? 'Untitled';
-  const labelIsPlaceholder = !label;
+  const { text: labelText, kind } = chatTitle(session, { own: true });
+  const labelIsPlaceholder = kind !== 'title';
   const wsName = workspace?.name ?? 'No agent';
 
   return (
@@ -334,7 +334,7 @@ function PreviewHeader({
         <div
           className={cn(
             'text-[12px] truncate leading-tight',
-            labelIsPlaceholder ? 'italic text-muted-foreground/80' : 'font-semibold text-foreground',
+            labelIsPlaceholder ? placeholderTitleClass(kind) : 'font-semibold text-foreground',
           )}
         >
           {labelText}

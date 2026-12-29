@@ -16,8 +16,10 @@ import { untraced } from '@/lib/utils/untraced';
 import { checkRuntime, verifyRuntime, type RuntimeManifest } from './runtime-manifest';
 import { clonesOnMac } from './clone';
 import { compareVersions } from './version-order';
+import { RELEASE_ID, storeDirectory } from './installed-runtime';
 
-export const RELEASE_ID = /^[a-f0-9]{64}$/;
+export { RELEASE_ID, releaseDirectory, storeDirectory } from './installed-runtime';
+
 const HOME_ID = /^[a-f0-9]{24}$/;
 const STALE_STAGE_MS = 60 * 60_000;
 const TRASH = '.trash-';
@@ -30,20 +32,6 @@ const TRASH = '.trash-';
 function discard(directory: string) {
   if (!fs.existsSync(/* turbopackIgnore: true */ directory)) return;
   fs.renameSync(/* turbopackIgnore: true */ directory, path.join(/* turbopackIgnore: true */ path.dirname(directory), `${TRASH}${path.basename(directory)}-${randomUUID()}`));
-}
-
-export function storeDirectory(base = getRuntimeBaseDir()) {
-  return path.join(/* turbopackIgnore: true */ base, 'releases');
-}
-
-/** Where a release's files are. The shared store first, then the folder of a
- * Home that staged it before the store existed. */
-export function releaseDirectory(id: string, homeDirectory?: string, base = getRuntimeBaseDir()) {
-  if (!RELEASE_ID.test(id)) throw new Error('Invalid release id');
-  const shared = path.join(/* turbopackIgnore: true */ storeDirectory(base), id);
-  if (!homeDirectory || fs.existsSync(/* turbopackIgnore: true */ shared)) return shared;
-  const legacy = path.join(/* turbopackIgnore: true */ homeDirectory, 'releases', id);
-  return fs.existsSync(/* turbopackIgnore: true */ legacy) ? legacy : shared;
 }
 
 /** One lock for the whole installation: staging, switching a Home's pointer

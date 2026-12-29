@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { MessageCircle } from 'lucide-react';
 import { useSession } from '@/hooks/use-execution';
 import type { TriggerConcurrencyPolicy } from '@/db/types';
+import { chatTitle } from '@/lib/sessions/chat-title';
 
 export function TriggerTargetChat({
   sessionId,
@@ -41,7 +42,7 @@ export function TriggerTargetChat({
         className="flex items-center gap-2"
       >
         <MessageCircle size={14} className="flex-shrink-0 text-muted-foreground" />
-        <span className="flex-1 truncate">{chat?.label ?? (isLoading ? 'Loading…' : 'Untitled chat')}</span>
+        <span className="flex-1 truncate">{chat ? chatTitle(chat, { own: true, untitled: 'Untitled chat' }).text : 'Loading…'}</span>
       </Card>
       <p className="text-[11px] text-muted-foreground">
         {chat?.status === 'archived'

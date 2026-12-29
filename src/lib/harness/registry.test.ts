@@ -152,6 +152,7 @@ describe('harness registry', () => {
       sessionVariantChange: false,
       sessionEffortChange: false,
       sessionModeChange: false,
+      fork: false,
     });
   });
 

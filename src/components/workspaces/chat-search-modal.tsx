@@ -18,12 +18,13 @@ import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
 import type { RailSession, SessionSearchFilters } from '@/lib/api/sessions';
 import { containsAllTerms, highlightTerms, searchTerms } from '@/lib/search/highlight';
+import { placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import {
   HighlightedText,
   SearchSnippet,
   WorkspaceAvatar,
-  sessionDisplayLabel,
+  sessionDisplayTitle,
   sessionRankedAt,
 } from './history-row';
 import { AgentFilter } from './agent-filter';
@@ -275,8 +276,8 @@ function ChatResultItem({
   snippet?: string | null;
   onOpen: (sessionId: string) => void;
 }) {
-  const label = sessionDisplayLabel(session);
-  const placeholder = !(session.label ?? session.execution?.label);
+  const { text: label, kind } = sessionDisplayTitle(session);
+  const placeholder = kind !== 'title';
   const chatTitle =
     matchedIn === 'title' &&
     session.label &&
@@ -302,7 +303,7 @@ function ChatResultItem({
           <span
             className={cn(
               'flex-1 truncate text-[14px] md:text-[12px]',
-              placeholder ? 'italic text-muted-foreground/70' : 'font-medium text-foreground/90',
+              placeholder ? placeholderTitleClass(kind) : 'font-medium text-foreground/90',
             )}
           >
             {placeholder ? label : <HighlightedText segments={highlightTerms(label, terms)} />}

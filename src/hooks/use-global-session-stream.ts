@@ -42,6 +42,12 @@ export function useGlobalSessionStream(): void {
         const changed = data as { sessionId: string; executionId?: string | null };
         invalidateChatRows(queryClient, changed.sessionId, changed.executionId);
       }
+      // Open results and recent chats aren't on the rail's live record, and a
+      // search never asks again by itself.
+      if (event === 'session_updated' && reason === 'title') {
+        void queryClient.invalidateQueries({ queryKey: ['sessions', 'history'] });
+        void queryClient.invalidateQueries({ queryKey: ['sessions', 'search'] });
+      }
       if (event === 'ready' || (event === 'session_updated' && (reason === 'runtime' || reason === 'outcome'))) {
         invalidateTaskListsSoon(queryClient);
       }
