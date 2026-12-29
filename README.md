@@ -77,12 +77,12 @@ You see the same agents and the same chats on your phone. Settle a question in l
 
 ## Run it on your laptop, in the cloud, or on a Mac mini
 
-Start on the computer you have. When you want your agents working day and night, put Ri on one that stays on. Connect as many computers as you like and see them all on your phone.
+Start on the computer you have. When you want your agents working day and night, put Ri on one that stays on. They're all connected, and you can reach any of them from your phone.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/places-dark.webp">
-  <img alt="A laptop, a cloud server, and a Mac mini, all connected to Ri on one phone." src="docs/images/readme/places-light.webp">
+  <img alt="A laptop, a cloud server, and a Mac mini, connected to each other, with Ri on a phone that reaches all of them." src="docs/images/readme/places-light.webp">
 </picture>
 </p>
 
@@ -124,8 +124,8 @@ Get it out of your head by typing it, saying it, or taking a photo. Write the pl
 </p>
 
 - Your assistant files what you jot down, so nothing sits in an inbox waiting for you.
-- Each morning you get a short list of what to do that day, and why.
 - Your notes keep what you decided and why, so nobody has to explain it again next year.
+- Each morning you get a short list of what to do that day, and why.
 
 ## Bring your agents to your team
 
