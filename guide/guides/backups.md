@@ -5,7 +5,7 @@ description: Ri saves a copy of your Home every night, and you choose where it g
 
 Everything in your Ri lives in your Home, on one computer. If that computer's disk dies, or it's lost or stolen, your Home goes with it. Backups are how you get it back.
 
-Ri backs up your Home every night at 3:30 in the morning. If the computer is asleep or off then, it backs up as soon as it's running again. Each backup is a full copy: your tasks, notes, chats, files, skills and settings.
+Ri backs up your Home every night at 3:30 in the morning. If the computer is asleep or off then, it backs up as soon as it's running again. Each backup is a full copy: your tasks, notes, chats, files, skills, and settings.
 
 ## Choose where backups go
 
@@ -18,11 +18,11 @@ Open **Settings**, then **Backups**, and click **Add a place**. Ri lists the pla
 | Place | What to know |
 | --- | --- |
 | iCloud Drive | Backups sync to iCloud. Your iCloud plan needs room for them. See how much below. |
-| Dropbox, Google Drive, OneDrive or Box | Each one shows up when its app is installed and signed in on this computer. |
+| Dropbox, Google Drive, OneDrive, or Box | Each one shows up when its app is installed and signed in on this computer. |
 | An external drive | Keep it plugged in. If it's unplugged when a backup runs, that place misses it and Ri tells you. |
 | A network drive | A NAS or a shared folder on another computer. It has to be connected when backups run. |
 | Another folder | Type the full path to any folder. |
-| Cloud storage | Backblaze, Cloudflare R2, Amazon S3 or another computer over SSH, through rclone. See [Send backups to cloud storage](/docs/guides/cloud-backups). |
+| Cloud storage | Backblaze, Cloudflare R2, Amazon S3, or another computer over SSH, through rclone. See [Send backups to cloud storage](/docs/guides/cloud-backups). |
 
 In a folder, Ri puts the backups in a folder named Ri Backups. Inside every place, each of your Ri's Homes gets a folder of its own, named for it, like My Ri (3f9a1c). Your own Ri and a team's can share an iCloud folder or a bucket without mixing up their backups. Then click **Back up now** to make one in every place.
 
@@ -32,12 +32,12 @@ In a terminal, `ri backup places` lists what Ri can see, `ri backup add` followe
 
 ## Keep your backups private
 
-A backup is a full copy of your Home, sign-ins included. That's how a restore brings back your Connectors, your paired devices and your teams. It also means that anyone who can open a backup can read what's in it and use those accounts. Choose places only you can open.
+A backup is a full copy of your Home, sign-ins included. That's how a restore brings back your Connectors, your paired devices, and your teams. It also means that anyone who can open a backup can read what's in it and use those accounts. Choose places only you can open.
 
 The place you choose is what protects a backup:
 
 - **An external drive:** encrypt the drive. On a Mac, Control-click it in Finder and choose Encrypt. On Windows, use BitLocker.
-- **iCloud Drive, Dropbox or another cloud drive:** anyone signed in to your account can open your backups. Use a strong password with two-step sign-in, and don't share the folder.
+- **iCloud Drive, Dropbox, or another cloud drive:** anyone signed in to your account can open your backups. Use a strong password with two-step sign-in, and don't share the folder.
 - **Cloud storage:** keep the bucket private. rclone can also encrypt your backups before they leave. See [Send backups to cloud storage](/docs/guides/cloud-backups).
 
 ## See that backups work
@@ -74,7 +74,7 @@ If you restored onto a new computer, your phone and other devices need its addre
 
 ### If an older backup's sign-ins are locked
 
-For a while, Ri locked the sign-ins inside each backup with a recovery key. If you restore one of those, Ri says they were left out. Everything else is restored, and you can reconnect your Connectors, pair your devices and join your teams again.
+For a while, Ri locked the sign-ins inside each backup with a recovery key. If you restore one of those, Ri says they were left out. Everything else is restored, and you can reconnect your Connectors, pair your devices, and join your teams again.
 
 To bring the sign-ins back too, you need the key. If the Home that made the backup still runs, `ri backup recovery-key` shows it there. Import the backup into an empty folder, with `--recovery-key` and the key at the end.
 

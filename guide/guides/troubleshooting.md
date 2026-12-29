@@ -11,7 +11,7 @@ On the computer that runs your Ri:
 
 | Command | What it tells you |
 | --- | --- |
-| `ri doctor` | Checks your Home's folder, database and key, whether port 4224 is free, voice, the agent browser, whether Ri is kept running, free disk space, whether `ri` itself is the right command, and the computer's own settings for staying on. Each problem comes with what to do. |
+| `ri doctor` | Checks your Home's folder, database, and key, whether port 4224 is free, voice, the agent browser, whether Ri is kept running, free disk space, whether `ri` itself is the right command, and the computer's own settings for staying on. Each problem comes with what to do. |
 | `ri status` | Which Homes this computer runs, whether each is running, and its version. |
 | `ri logs` | The latest lines of Ri's log. Add `-f` to keep following it. The log itself is `.work/service.log` in your Home's folder. |
 
@@ -21,7 +21,7 @@ In the desktop app, the **Tools** menu has **Service Status…**, with **Copy di
 
 A Mac comes with Ruby's documentation tool, also called `ri`, in `/usr/bin`. If your terminal finds that one first, typing `ri` shows Ruby's help instead of running Ri.
 
-Ri's installer checks which `ri` a new terminal runs, and when it isn't Ri's, it adds two lines to the end of your shell's startup file (`~/.zshrc` for the usual Mac shell), each marked `# Added by Ri`. They hold even when a Ruby version manager like rbenv, asdf, mise or chruby puts its own `ri` first. Open a new terminal window so they take effect.
+Ri's installer checks which `ri` a new terminal runs, and when it isn't Ri's, it adds two lines to the end of your shell's startup file (`~/.zshrc` for the usual Mac shell), each marked `# Added by Ri`. They hold even when a Ruby version manager like rbenv, asdf, mise, or chruby puts its own `ri` first. Open a new terminal window so they take effect.
 
 If Ruby's `ri` still answers, run `~/.local/bin/ri doctor`. It says which `ri` a new terminal runs, and `~/.local/bin/ri doctor --fix` repairs it the same way. In the desktop app, **Add `ri` to Terminal** in **Settings**, under **This computer**, does the same.
 
@@ -45,7 +45,7 @@ You don't lose Ruby's documentation. When you type a Ruby lookup like `ri Array#
 
 **Your phone can't use the microphone or notifications.** Both need your Ri's HTTPS address. See [Your phone and other devices](/docs/getting-started/devices).
 
-**Your Mac asks to let Ri use a drive or folder.** Click **Allow**. Your agents need it to work on an external drive, or in your Desktop, Documents or Downloads folder. It may say "node" instead of "Ri", since that's the program Ri runs on. You can change your answer in System Settings, under Privacy & Security, Files and Folders.
+**Your Mac asks to let Ri use a drive or folder.** Click **Allow**. Your agents need it to work on an external drive, or in your Desktop, Documents, or Downloads folder. It may say "node" instead of "Ri", since that's the program Ri runs on. You can change your answer in System Settings, under Privacy & Security, Files and Folders.
 
 **Your Mac won't open a preview build.** Open Ri once, then go to System Settings, Privacy & Security, and click **Open Anyway**.
 
