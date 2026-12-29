@@ -4,8 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 
 import { Button } from '@/components/system/button';
 import type { NativeBrowserHandle } from '@/hooks/use-native-browser';
 import type { DesktopBrowserAsk } from '@/lib/client/desktop-browser';
-import { BrowserPicker } from './browser-picker';
-import type { Picking } from './browser-page';
+import { BrowserPicker, type Picking } from './browser-picker';
 import { useCover } from './native-cover';
 import { PageBox, PasswordBox } from './page-box';
 import type { PageRecording } from './page-recording';

@@ -8,9 +8,8 @@ import { Field } from '@/components/system/field';
 import type { BrowserViewHandle } from '@/hooks/use-browser-view';
 import type { BrowserViewDialog, BrowserViewFrame, BrowserViewList, BrowserViewPicture, BrowserViewPoint, BrowserViewPointer, BrowserViewSpot, BrowserViewVideo } from '@/lib/browser/viewer-contract';
 import { cn } from '@/lib/utils';
-import type { AppDraftPart } from '@/lib/client/app-chat-intent';
 import { FileRequest, SendingFiles, useSendFiles } from './browser-files';
-import { BrowserPicker, type PageStill } from './browser-picker';
+import { BrowserPicker, type PageStill, type Picking } from './browser-picker';
 import { PageBox, PasswordBox } from './page-box';
 import type { PageRecording } from './page-recording';
 import { fit } from './page-input';
@@ -26,9 +25,6 @@ export interface BrowserPageHandle {
 
 /** Where an agent is on the page. Each time it goes somewhere is a step. */
 export interface AgentPointerAt extends BrowserViewPointer { step: number }
-
-/** Picking something on the page for the chat. */
-export interface Picking { hint: boolean; onPick: (parts: AppDraftPart[]) => void; onCancel: () => void }
 
 /** How long to wait for a sharp picture to pick from. The ordinary one is there meanwhile. */
 const SHARP_MS = 1_200;

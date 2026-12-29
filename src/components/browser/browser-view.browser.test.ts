@@ -59,6 +59,7 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
 
   const surface = (page: Page) => page.locator('.ri-browser-page');
   const notice = (page: Page) => page.locator('.ri-browser-notice');
+  const pickBar = (page: Page) => page.getByRole('toolbar', { name: 'Pick something for the chat' });
   const tap = (page: Page, x: number, y: number) => surface(page).tap({ position: { x, y } });
   const click = (page: Page, x: number, y: number) => surface(page).click({ position: { x, y } });
   const remote = (profile: string) => view.remote(profile);
@@ -643,7 +644,7 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     const button = page.getByRole('button', { name: 'Pick something for the chat' });
     const outline = page.locator('[data-outline]');
     await button.click();
-    await notice(page).getByText('Click something, or drag over an area').waitFor();
+    await pickBar(page).getByText('Click something, or drag over an area').waitFor();
     await surface(page).hover({ position: { x: 100, y: 45 } });
     await outline.waitFor();
     const field = (await (await remote('ui-pick')).locator('#box').boundingBox())!;
@@ -658,19 +659,66 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     const [red, green, blue] = (await pictured(page, Math.round(field.x + 50), Math.round(field.y) - 2)).at;
     expect(blue - red).toBeGreaterThan(150);
     expect(green).toBeLessThan(blue);
-    expect(await button.getAttribute('aria-pressed')).toBe('false');
+    await button.waitFor();
     expect(await (await remote('ui-pick')).evaluate(() => document.activeElement?.tagName)).toBe('BODY');
 
-    // Pressed again, or Escape, and it's an ordinary page.
+    // Cancel, or Escape, and it's an ordinary page.
     await button.click();
-    await button.click();
+    await pickBar(page).getByRole('button', { name: 'Cancel' }).click();
     await button.click();
     await page.keyboard.press('Escape');
-    await notice(page).waitFor({ state: 'detached' });
+    await pickBar(page).waitFor({ state: 'detached' });
     await click(page, 100, 45);
     await page.keyboard.type('Plan');
     await expect.poll(() => box('ui-pick')).toBe('Plan');
     expect(await view.added(page)).toHaveLength(1);
+  });
+
+  it('puts what they draw on a page in the chat, with what was under it', async () => {
+    const page = await open('ui-draw', '/quiet', { beside: true });
+    const { x, y } = (await surface(page).boundingBox())!;
+    const line = async (...points: Array<[number, number]>) => {
+      await page.mouse.move(x + points[0][0], y + points[0][1]);
+      await page.mouse.down();
+      for (const [left, top] of points.slice(1)) await page.mouse.move(x + left, y + top, { steps: 6 });
+      await page.mouse.up();
+    };
+    const lines = () => page.locator('.ri-browser-ink path').count().then(count => count / 2);
+    const bar = pickBar(page);
+    await page.getByRole('button', { name: 'Pick something for the chat' }).click();
+    // Nothing moved to make room for it.
+    expect(await surface(page).boundingBox()).toMatchObject({ x, y });
+    await bar.getByRole('button', { name: 'Draw' }).click();
+    const add = bar.getByRole('button', { name: 'Add to chat' });
+    expect(await add.isDisabled()).toBe(true);
+    // Around the button, and a line they take back.
+    await line([90, 90], [180, 90], [180, 142], [90, 142], [90, 92]);
+    await line([300, 200], [500, 200]);
+    expect(await lines()).toBe(2);
+    await bar.getByRole('button', { name: 'Undo' }).click();
+    expect(await lines()).toBe(1);
+    await line([300, 200], [400, 240]);
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+z' : 'Control+z');
+    expect(await lines()).toBe(1);
+    await add.click();
+    await expect.poll(() => view.added(page)).toHaveLength(1);
+    expect((await view.added(page))[0]).toEqual([
+      { type: 'file', attachment: expect.objectContaining({ mimeType: 'image/png' }) },
+      { type: 'snippet', title: 'Drawing on Quiet', text: `I drew on the page "Quiet" (${site.origin}/quiet). The blue lines in the picture are mine.\nUnder them: Edit button` },
+    ]);
+    const [red, , blue] = (await pictured(page, 135, 90)).at;
+    expect(blue - red).toBeGreaterThan(150);
+    expect(Math.min(...(await pictured(page, 400, 200)).at)).toBeGreaterThan(250);
+    await bar.waitFor({ state: 'detached' });
+
+    // Changed their mind. The page gets none of it.
+    await page.getByRole('button', { name: 'Pick something for the chat' }).click();
+    await bar.getByRole('button', { name: 'Draw' }).click();
+    await line([10, 10], [200, 100]);
+    await page.keyboard.press('Escape');
+    await bar.waitFor({ state: 'detached' });
+    expect(await view.added(page)).toHaveLength(1);
+    expect(await (await remote('ui-draw')).evaluate(() => getSelection()?.toString())).toBe('');
   });
 
   it('takes an area they drag over, from a page that holds still for it', async () => {
@@ -755,10 +803,17 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await notice(page).getByText('Planning is using this page').waitFor();
     await page.getByRole('button', { name: 'More' }).tap();
     await page.getByRole('menuitem', { name: 'Pick something for the chat' }).tap();
-    await notice(page).getByText('Click something').waitFor();
+    await pickBar(page).getByText('Click something').waitFor();
     await tap(page, 100, 45);
     await expect.poll(() => view.added(page)).toHaveLength(1);
     await notice(page).getByText('Planning is using this page').waitFor();
+    // And draws with one.
+    await page.getByRole('button', { name: 'More' }).tap();
+    await page.getByRole('menuitem', { name: 'Pick something for the chat' }).tap();
+    await pickBar(page).getByRole('button', { name: 'Draw' }).tap();
+    await tap(page, 100, 45);
+    await pickBar(page).getByRole('button', { name: 'Add to chat' }).tap();
+    await expect.poll(() => view.added(page)).toHaveLength(2);
     finish();
     await step;
   });

@@ -190,7 +190,8 @@ Input is sent in order and not waited for. Waiting for each key was why typing f
 
 Beside a chat, the person can pick a part of the page or record what they do. Both end as parts of the message they're writing, never sent on their own.
 
-- **Picking** gives a picture with the thing marked, and words: what it is, what it says, how to find it on the page. The page holds still for it and isn't told, so nothing on it is clicked. Boxes for the parts come from the page once (`page-items.ts`), and pointing is worked out in the view.
+- **Picking** gives a picture with the thing marked, and words: what it is, what it says, how to find it on the page. The page holds still for it and isn't told, so nothing on it is clicked. Boxes for the parts come from the page once (`page-items.ts`), and pointing is worked out in the view. While they pick, one bar takes the place of the address row, so the page never moves and nothing covers it.
+- **Drawing** is the same, with lines. They're drawn in the view over the still page and painted onto the picture when it's added, white under blue so they show on any page. The words name what the lines pass over, because a model reads words more surely than a circle.
 - **Recording** gives the video for people, and for the agent a picture of each click as it was made with words beside it. From a longer recording it gets nine, spread evenly over it. It's made on the device they're on (`page-recorder.ts`).
 
 Both work on an agent's page while it works, since they only look.

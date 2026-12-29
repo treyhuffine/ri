@@ -83,7 +83,7 @@ An agent can read a page you opened, but it goes on in a tab of its own. So a fo
 
 With Browser open beside a chat, you can point at things instead of describing them. Both ways add to your message, so you can say what you want before you send it.
 
-- **Pick something for the chat** is in the toolbar. Click a part of the page, or drag over an area. The agent gets a picture of it and what it is on the page, so "make this bigger" is enough.
+- **Pick something for the chat** is in the toolbar. Click a part of the page, or drag over an area. The agent gets a picture of it and what it is on the page, so "make this bigger" is enough. To draw instead, press **Draw**, mark up the page with your mouse or finger, and press **Add to chat**. The agent sees your lines on the page and what's under them. Nothing you draw changes the page.
 - **Record for the chat** is in the three-dot menu. Do what you want to show, such as the steps that go wrong, then stop. The agent gets pictures of your clicks with words, and the video stays in the chat for you.
 
 On your phone, both are in the three-dot menu.

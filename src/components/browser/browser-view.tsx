@@ -30,8 +30,8 @@ import { BrowserAddress, shortUrl } from './browser-address';
 import { DownloadList, DownloadsButton, useDownloadNews, type LocalFile } from './browser-downloads';
 import { BrowserFind } from './browser-find';
 import { BrowserNotice } from './browser-notice';
-import { BrowserPage, type AgentPointerAt, type BrowserPageHandle, type Picking } from './browser-page';
-import { PickNotice } from './browser-picker';
+import { BrowserPage, type AgentPointerAt, type BrowserPageHandle } from './browser-page';
+import { PickBar, type Picking, type Stroke } from './browser-picker';
 import { NativePage } from './native-page';
 import { StopRecording, usePageRecording, type PageRecording } from './page-recording';
 import { openSettings } from '@/components/settings/settings-store';
@@ -251,8 +251,12 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
   const canPick = !!onAddToChat && !!tab && !blank && !!state && state.page !== 'crashed';
   const record = usePageRecording({ url: tab?.url ?? '', title: tab?.title ?? '' }, onAddToChat);
   const isPicking = canPick && !record.recording && pickingOn === tab.id;
+  const [strokes, setStrokes] = useState<Stroke[] | null>(null);
+  const [taking, setTaking] = useState(false);
+  const addDrawing = useRef<(() => void) | null>(null);
+  const startPicking = (on: string | null) => { setPickingOn(on); setStrokes(null); setTaking(false); };
   const setPicking = (on: boolean) => {
-    setPickingOn(on ? tab?.id ?? null : null);
+    startPicking(on ? tab?.id ?? null : null);
     if (!on && !touch) focusPage();
   };
   const [importing, setImporting] = useState(false);
@@ -263,10 +267,16 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
     // Going there again is what signs them in, and an agent on the page would lose its place.
     if (site && state?.control.state !== 'agent' && state?.control.state !== 'taking') run({ kind: 'reload' });
   };
+  const undoStroke = () => setStrokes(drawn => drawn && drawn.slice(0, -1));
+  const picking: Picking | null = isPicking ? {
+    strokes, onStroke: stroke => setStrokes(drawn => drawn && [...drawn, stroke]), onUndo: undoStroke, add: addDrawing, onTaking: () => setTaking(true),
+    onPick: parts => { startPicking(null); onAddToChat(parts); }, onCancel: () => setPicking(false),
+  } : null;
+  const pickBar = isPicking ? <PickBar strokes={strokes} taking={taking} touch={phone} onDraw={() => setStrokes([])} onUndo={undoStroke} onAdd={() => addDrawing.current?.()} onCancel={() => setPicking(false)} /> : null;
   const startRecording = () => { setPickingOn(null); record.start(); if (!touch) focusPage(); };
-  const browser: BrowserControls = { phoneSize, picking: canPick && !record.recording ? isPicking : null, setPicking, record: canPick && !record.recording && !record.saving ? startRecording : null, stopRecording: <StopRecording {...record} touch={phone} onStop={record.stop} />, view, name, run, go, newTab, target, switcher, incognito, marked: incognito || (showing?.kind === 'own' && browsers[0] !== showing), zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing, importInto, find: tab && !blank ? find : null };
+  const browser: BrowserControls = { phoneSize, pickBar, picking: canPick && !record.recording ? isPicking : null, setPicking, record: canPick && !record.recording && !record.saving ? startRecording : null, stopRecording: <StopRecording {...record} touch={phone} onStop={record.stop} />, view, name, run, go, newTab, target, switcher, incognito, marked: incognito || (showing?.kind === 'own' && browsers[0] !== showing), zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing, importInto, find: tab && !blank ? find : null };
 
-  const notice = connection === 'closed' ? null : isPicking ? <PickNotice onCancel={() => setPicking(false)} /> : <BrowserNotice state={state} lost={lost} nudge={nudge} run={run} />;
+  const notice = connection === 'closed' ? null : <BrowserNotice state={state} lost={lost} nudge={nudge} run={run} />;
   // When the page is theirs to use, it could cover the very button they need. While they only watch, the page keeps its size.
   const beside = phone || state?.control.state === 'asked' || state?.control.state === 'person';
   return (
@@ -277,7 +287,7 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
         {/* On whole pixels, or the page is a little blurry. */}
         <div ref={spaceRef} className={cn('relative flex min-w-0 flex-1', phoneSize?.on && 'flex-none shadow-[0_0_0_1px_var(--border)]')}
           style={phoneSize?.on ? { width: PHONE_PAGE.width, maxHeight: PHONE_PAGE.height, marginLeft: Math.floor((frame!.width - PHONE_PAGE.width) / 2) } : undefined}>
-          {children({ blank, edit: () => setEditing(true), picking: isPicking ? { hint: !beside, onPick: parts => { setPickingOn(null); onAddToChat(parts); }, onCancel: () => setPicking(false) } : null, recording: record.recording, children: <>
+          {children({ blank, edit: () => setEditing(true), picking, recording: record.recording, children: <>
             {blank && connection !== 'closed' && <StartPage target={target} touch={touch} onGo={go} onApp={goToApp} away={away} name={name} incognito={incognito} shared={!!state?.sharesSignIns} browser={state?.profile ?? null} onImport={importInto} />}
             <PageCover view={view} incognito={incognito} back={browsers[0] && (() => pick(browsers[0].profile))} />
             {!beside && !isPicking && <div data-over-page className="ri-browser-notice-space pointer-events-none absolute inset-x-3 bottom-4 z-10">{notice}</div>}
@@ -312,6 +322,8 @@ interface BrowserControls {
   /** Whether they're picking something for the chat. Null when there's no chat, or no page. */
   picking: boolean | null;
   setPicking: (on: boolean) => void;
+  /** While they pick, in place of the address and what goes with it. */
+  pickBar: React.ReactNode;
   /** Start recording the page for the chat. Null when that can't be done now. */
   record: (() => void) | null;
   stopRecording: React.ReactNode;
@@ -355,7 +367,7 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
       <BrowserTabs state={state} run={run} onNewTab={newTab}>
         {(wide || browser.marked) && (state || view.connection === 'closed') && name && <BrowserSwitcher name={name} {...switcher} />}
       </BrowserTabs>
-      <div className="ri-browser-row relative border-b border-border pb-1">
+      {browser.pickBar ? <div className="ri-browser-row border-b border-border pb-1">{browser.pickBar}</div> : <div className="ri-browser-row relative border-b border-border pb-1">
         <div className="flex shrink-0 items-center gap-0.5">
           <IconButton label="Back" tipSide="top" shortcut={HOTKEYS.navigateBack.label} disabled={!state?.canGoBack} onClick={() => run({ kind: 'back' })}><ArrowLeft /></IconButton>
           <IconButton label="Forward" tipSide="top" shortcut={HOTKEYS.navigateForward.label} disabled={!state?.canGoForward} onClick={() => run({ kind: 'forward' })}><ArrowRight /></IconButton>
@@ -369,7 +381,7 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
         {state?.playing && <IconButton label={browser.view.muted ? 'Unmute' : 'Mute'} tipSide="top" onClick={() => browser.view.mute(!browser.view.muted)}>{browser.view.muted ? <VolumeX /> : <Volume2 />}</IconButton>}
         {browser.stopRecording}
         {browser.phoneSize?.on && <IconButton label="Phone size" tipSide="top" aria-pressed onClick={() => browser.phoneSize?.set(false)}><Smartphone /></IconButton>}
-        {browser.picking !== null && <IconButton label={PICK} tipSide="top" aria-pressed={browser.picking} onClick={() => browser.setPicking(!browser.picking)}><SquareDashedMousePointer /></IconButton>}
+        {browser.picking !== null && <IconButton label={PICK} tipSide="top" onClick={() => browser.setPicking(true)}><SquareDashedMousePointer /></IconButton>}
         <DownloadsButton downloads={state?.downloads ?? []} run={run} open={browser.downloadsOpen} setOpen={browser.setDownloadsOpen} local={browser.local} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton label="More" tipSide="top"><Ellipsis /></IconButton></DropdownMenuTrigger>
@@ -379,7 +391,7 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
           </DropdownMenuContent>
         </DropdownMenu>
         {state?.loading && <div className="ri-browser-progress" aria-hidden />}
-      </div>
+      </div>}
     </header>
   );
 }
@@ -420,6 +432,7 @@ function PhoneBar(browser: BrowserControls) {
   const { state } = view;
   const downloads = state?.downloads ?? [];
   const count = state?.tabs.length ?? 0;
+  if (browser.pickBar) return <div className="flex h-14 shrink-0 items-center border-t border-border px-2">{browser.pickBar}</div>;
   return (
     <>
       <nav aria-label="Browser controls" className="relative flex h-14 shrink-0 items-center gap-0.5 border-t border-border px-2">

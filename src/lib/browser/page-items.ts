@@ -155,6 +155,29 @@ export function pickedArea(page: PageItems, area: PageArea): PickedItem {
   };
 }
 
+/** What they drew over. The picture beside it has the lines, and this has what was under them. */
+export function pickedDrawing(page: PageItems, strokes: ReadonlyArray<ReadonlyArray<{ x: number; y: number }>>): PickedItem {
+  const names = new Set<string>();
+  for (const stroke of strokes) {
+    const xs = stroke.map(({ x }) => x), ys = stroke.map(({ y }) => y);
+    const [left, right, top, bottom] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    // What a line goes around or through, and what it begins and ends on, as an arrow does.
+    const ends = [stroke[0], stroke[stroke.length - 1]];
+    for (const { x, y, width, height, label } of page.items) {
+      const middle = { x: x + width / 2, y: y + height / 2 };
+      const inside = middle.x >= left && middle.x <= right && middle.y >= top && middle.y <= bottom;
+      if (inside || ends.some(end => end.x >= x && end.x <= x + width && end.y >= y && end.y <= y + height)) names.add(plain(label, 48));
+    }
+  }
+  names.delete('');
+  const listed: string[] = [];
+  for (const name of names) if (listed.join(', ').length + name.length < 400) listed.push(name);
+  return {
+    title: page.title ? plain(`Drawing on ${page.title}`, 40) : 'Drawing on the page',
+    text: [`I drew on ${onPage(page)}. The blue lines in the picture are mine.`, listed.length ? `Under them: ${listed.join(', ')}` : ''].filter(Boolean).join('\n'),
+  };
+}
+
 /** A moment of a recording: its start, a click by someone, or its end. */
 export interface RecordedMoment { kind: 'start' | 'person' | 'agent' | 'end'; at: number; url: string; title: string }
 

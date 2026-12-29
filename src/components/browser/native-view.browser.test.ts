@@ -247,6 +247,22 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await expect.poll(() => view.added(page)).toHaveLength(1);
     expect((await view.added(page))[0][1]).toEqual({ type: 'snippet', title: 'New plan button', text: 'The button "New plan" on the page "Plans" (https://northwind.example/plans).\nSelector: #new' });
     await expect.poll(async () => (await placed(page)).covered).toBe(false);
+
+    // Or draw around it. The page goes back to where it was after that too.
+    const { rect } = await placed(page);
+    await page.getByRole('button', { name: 'Pick something for the chat' }).click();
+    await page.getByRole('button', { name: 'Draw' }).click();
+    const { x, y } = (await surface.boundingBox())!;
+    await page.locator('.ri-browser-ink').waitFor({ state: 'attached' });
+    await page.mouse.move(x + 70, y + 90);
+    await page.mouse.down();
+    await page.mouse.move(x + 290, y + 170, { steps: 5 });
+    await page.mouse.up();
+    expect((await placed(page)).rect).toEqual(rect);
+    await page.getByRole('button', { name: 'Add to chat' }).click();
+    await expect.poll(() => view.added(page)).toHaveLength(2);
+    expect((await view.added(page))[1][1]).toMatchObject({ title: 'Drawing on Plans', text: expect.stringContaining('Under them: New plan button') });
+    await expect.poll(async () => (await placed(page)).covered).toBe(false);
   });
 
   it('records the real page, with the clicks the app tells it about', async () => {
