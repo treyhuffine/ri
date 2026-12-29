@@ -13,6 +13,7 @@ const PAGES: Record<string, string> = {
   '/': page('Northwind', '<h1>Northwind</h1><p><a href="/login">Sign in</a></p>'),
   '/login': page('Sign in', `<form onsubmit="event.preventDefault();document.title='Signed in as '+email.value">
     <input id="email" aria-label="Email" autofocus><input id="password" type="password" aria-label="Password"><button>Continue</button></form>`),
+  '/passkey': page('Sign in', `<button onclick="navigator.credentials.get({publicKey:{challenge:new Uint8Array(32)}}).catch(error=>{document.title=error.name})">Sign in with a passkey</button>`),
   '/keys': page('Keys', `<textarea id="box" aria-label="Notes" style="height:120px"></textarea><input id="tick" type="checkbox" aria-label="Agree" style="width:20px">
     <script>window.keys=[];addEventListener('keydown',e=>keys.push(e.key))</script>`),
   '/clicks': page('0', `<button id="more" onclick="document.title=String(++window.n)">More</button><script>window.n=0</script>`),

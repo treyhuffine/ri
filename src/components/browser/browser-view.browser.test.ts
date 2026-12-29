@@ -674,6 +674,52 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     expect(await view.added(page)).toHaveLength(1);
   });
 
+  it('draws all of a button that changes shade when it\'s pressed, before the sharp picture comes', async () => {
+    const page = await open('ui-press', '/quiet');
+    const { x, y } = (await surface(page).boundingBox())!;
+    await page.waitForTimeout(2_000);
+    // The shades along the button above its word, eight pixels at a time, for as long as it takes to be sharp again.
+    await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('.ri-browser-page canvas')!;
+      const look = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+      const shades: number[][] = [];
+      Object.assign(window, { shades });
+      (function next() {
+        const scale = canvas.width / canvas.getBoundingClientRect().width;
+        look.canvas.width = 48; look.canvas.height = 4;
+        look.drawImage(canvas, 104 * scale, 104 * scale, 48 * scale, 4 * scale, 0, 0, 48, 4);
+        const { data } = look.getImageData(0, 0, 48, 4);
+        shades.push([0, 1, 2, 3, 4, 5].map(block => { let sum = 0; for (let y = 0; y < 4; y++) for (let x = 0; x < 8; x++) sum += data[(y * 48 + block * 8 + x) * 4]; return Math.round(sum / 32); }));
+        if (shades.length < 90) requestAnimationFrame(next);
+      })();
+    });
+    await page.mouse.move(x + 120, y + 116);
+    await page.waitForTimeout(1_600);
+    const shades = await page.evaluate(() => (window as unknown as { shades: number[][] }).shades);
+    expect(Math.max(...shades.at(-1)!)).toBeLessThan(240);
+    expect(shades.filter(row => Math.max(...row) - Math.min(...row) > 10)).toEqual([]);
+  });
+
+  it('says passkeys don\'t work when a site wants one, and leaves the page to them', async () => {
+    const page = await open('ui-passkey', '/passkey');
+    expect(await notice(page).count()).toBe(0);
+    await click(page, 100, 40);
+    await notice(page).filter({ hasText: 'Passkeys don\'t work here yet.' }).waitFor();
+    // The site hears it at once too, and can offer something else.
+    await expect.poll(async () => (await remote('ui-passkey')).title()).toBe('NotAllowedError');
+    expect(await page.evaluate(() => document.querySelector('.ri-browser-notice')!.getBoundingClientRect().top >= document.querySelector('.ri-browser-page')!.getBoundingClientRect().bottom)).toBe(true);
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    await notice(page).waitFor({ state: 'detached' });
+
+    // Each page is asked about on its own.
+    await (await remote('ui-passkey')).reload();
+    await expect.poll(async () => (await remote('ui-passkey')).title()).toBe('Sign in');
+    await page.waitForTimeout(300);
+    expect(await notice(page).count()).toBe(0);
+    await click(page, 100, 40);
+    await notice(page).filter({ hasText: 'Passkeys' }).waitFor();
+  });
+
   it('puts what they draw on a page in the chat, with what was under it', async () => {
     const page = await open('ui-draw', '/quiet', { beside: true });
     const { x, y } = (await surface(page).boundingBox())!;

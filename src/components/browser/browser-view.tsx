@@ -276,9 +276,12 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
   const startRecording = () => { setPickingOn(null); record.start(); if (!touch) focusPage(); };
   const browser: BrowserControls = { phoneSize, pickBar, picking: canPick && !record.recording ? isPicking : null, setPicking, record: canPick && !record.recording && !record.saving ? startRecording : null, stopRecording: <StopRecording {...record} touch={phone} onStop={record.stop} />, view, name, run, go, newTab, target, switcher, incognito, marked: incognito || (showing?.kind === 'own' && browsers[0] !== showing), zoom, setZoom, editing, setEditing, downloadsOpen, setDownloadsOpen, url: tab?.url ?? '', focusPage, paste, local, stopAllowing, importInto, find: tab && !blank ? find : null };
 
-  const notice = connection === 'closed' ? null : <BrowserNotice state={state} lost={lost} nudge={nudge} run={run} />;
+  const [passkeyClosed, setPasskeyClosed] = useState(false);
+  if (passkeyClosed && !state?.passkey) setPasskeyClosed(false);
+  const passkey = state?.passkey && state.control.state === 'free' && !passkeyClosed ? { onImport: importInto, onClose: () => setPasskeyClosed(true) } : null;
+  const notice = connection === 'closed' ? null : <BrowserNotice state={state} lost={lost} nudge={nudge} passkey={passkey} run={run} />;
   // When the page is theirs to use, it could cover the very button they need. While they only watch, the page keeps its size.
-  const beside = phone || state?.control.state === 'asked' || state?.control.state === 'person';
+  const beside = phone || state?.control.state === 'asked' || state?.control.state === 'person' || !!passkey;
   return (
     <section ref={frameRef} aria-label={state ? `Browser: ${name}` : 'Browser'} className="ri-browser relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background"
       onKeyDown={event => { if (matchesHotkey(event.nativeEvent, HOTKEYS.browserFind) && browser.find) { event.preventDefault(); event.stopPropagation(); browser.find(); } }}>

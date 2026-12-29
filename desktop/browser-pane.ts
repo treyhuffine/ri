@@ -18,6 +18,7 @@ import path from 'node:path';
 import { browserAddress, searchAddress } from '../src/lib/browser/address';
 import { INCOGNITO } from '../src/lib/browser/agent-profile';
 import { describeItem, FIND_ITEMS } from '../src/lib/browser/page-items';
+import { NO_PASSKEYS, WITHOUT_PASSKEYS } from '../src/lib/browser/passkeys';
 import type { BrowserViewCommand, BrowserViewDownload } from '../src/lib/browser/viewer-contract';
 import { desktopBrowserActionSchema, type DesktopBrowserAsk, type DesktopBrowserEvent, type DesktopBrowserState } from '../src/lib/client/desktop-browser';
 import { appLink, pageFailure } from './browser-failure';
@@ -72,6 +73,8 @@ interface Tab {
   cleared: boolean;
   /** What this page was told it can't have. Forgotten when it goes, unlike a yes. */
   refused: Set<string>;
+  /** This page asked for a passkey. */
+  passkey: boolean;
   fullscreen: boolean;
 }
 
@@ -150,6 +153,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       page: active?.page ?? 'ready',
       failure: active?.failure ?? null,
       ask: asks.find(({ tab }) => tab === active)?.ask ?? null,
+      passkey: active?.passkey ?? false,
       downloads: downloads.map(({ shown }) => ({ ...shown })),
       playing: tabs.some(tab => contentsOf(tab)?.isCurrentlyAudible()),
       muted,
@@ -201,7 +205,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   // ── Tabs ────────────────────────────────────────────────────────────────
 
   function blank(opener: Tab | null = null): Tab {
-    return { id: randomUUID(), view: null, url: '', title: '', icon: null, saved: null, opener, loading: false, reached: false, page: 'ready', failure: null, last: null, clickedAt: 0, cleared: false, refused: new Set(), fullscreen: false };
+    return { id: randomUUID(), view: null, url: '', title: '', icon: null, saved: null, opener, loading: false, reached: false, page: 'ready', failure: null, last: null, clickedAt: 0, cleared: false, refused: new Set(), passkey: false, fullscreen: false };
   }
 
   function add(tab: Tab, front: boolean): Tab {
@@ -337,6 +341,7 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       tab.failure = null;
       tab.page = 'ready';
       tab.refused.clear();
+      tab.passkey = false;
       for (const waiting of asks.filter(ask => ask.tab === tab)) settle(waiting.ask.id, { allow: false });
       changed();
       layout();
@@ -355,6 +360,9 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       changed();
       layout();
     });
+    // Windows asks for one by itself.
+    if (process.platform !== 'win32') contents.on('frame-created', (_event, { frame }) => { frame?.on('dom-ready', () => { void frame.executeJavaScript(WITHOUT_PASSKEYS).catch(() => {}); }); });
+    contents.on('console-message', ({ message }) => { if (message === NO_PASSKEYS) { tab.passkey = true; changed(); } });
     contents.on('unresponsive', () => { tab.page = 'busy'; changed(); });
     contents.on('responsive', () => { tab.page = 'ready'; changed(); });
     contents.on('render-process-gone', (_event, { reason }) => { if (reason !== 'clean-exit') { tab.page = 'crashed'; tab.loading = false; changed(); layout(); } });

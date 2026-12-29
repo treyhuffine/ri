@@ -11,7 +11,7 @@ import type { BrowserContext, CDPSession, Page } from 'playwright-core';
 
 /**
  * For a browser with no window. A tab may capture itself without asking,
- * because there's nobody at this browser to ask. `closeCaptureToPages` keeps
+ * because there's nobody at this browser to ask. `HIDE_CAPTURE` keeps
  * that to Ri.
  */
 export const SOUND_ARGS = ['--disable-audio-output', '--auto-accept-this-tab-capture'];
@@ -34,18 +34,19 @@ const WORLD = 'ri-sound';
 /** Longer than the gap between two sends, so a song isn't over between them. */
 const QUIET_MS = 1_500;
 
-/** A page that captured itself could read what other sites show inside it. Nothing here could be shared anyway. */
-export async function closeCaptureToPages(context: BrowserContext): Promise<void> {
-  const hidden = Promise.all([context.addInitScript(HIDE_CAPTURE), ...context.pages().map(page => (async () => {
+/** Run something in every page of a browser before it's used, and in those already open. */
+export async function runInPages(context: BrowserContext, script: string): Promise<void> {
+  const hidden = Promise.all([context.addInitScript(script), ...context.pages().map(page => (async () => {
     // Not through Playwright, which counts as a click.
     const cdp = await context.newCDPSession(page);
-    await cdp.send('Runtime.evaluate', { expression: HIDE_CAPTURE }).finally(() => cdp.detach().catch(() => {}));
+    await cdp.send('Runtime.evaluate', { expression: script }).finally(() => cdp.detach().catch(() => {}));
   })().catch(() => {}))]);
   hidden.catch(() => {});
   // A page that's stuck does this first if it ever comes back. Nobody waits for it.
   await Promise.race([hidden, new Promise(resolve => setTimeout(resolve, 1_000))]);
 }
-const HIDE_CAPTURE = 'delete globalThis.MediaDevices?.prototype.getDisplayMedia';
+/** A page that captured itself could read what other sites show inside it. Nothing here could be shared anyway. */
+export const HIDE_CAPTURE = 'delete globalThis.MediaDevices?.prototype.getDisplayMedia';
 
 /** Resolves once the page is being listened to. Rejects when it can't be: a site can forbid it, and one without HTTPS has no way to. */
 export async function listenToPage(page: Page, source: string, heard: (sound: SoundPackets) => void, ended: () => void): Promise<PageSound> {

@@ -53,6 +53,10 @@ Windows keeps other apps out of the sign-ins in Chrome, Edge and Brave, so there
 
 Sign-ins come from the computer that browser runs on. In the desktop app that's yours. On your phone or on the web it's your Home's computer. If you're already signed in to a site in Ri, it changes to the account the other browser has. A site you've only visited there, without signing in, stays as it is. A few sites, such as some banks, still ask you to sign in.
 
+### Passkeys
+
+Passkeys don't work in Browser yet. If a site asks for one, Ri tells you, and you can sign in another way. If a passkey is the only way in, sign in to the site with your usual browser, then import that sign-in. A security key you plug in works, unless it asks for a PIN.
+
 ### Keep accounts apart with profiles
 
 Say you have a work account and a personal one on the same service, or a client who gave you a login of their own. Make a profile for it. A profile is a browser with its own tabs and its own sign-ins, and it starts signed out.
@@ -135,7 +139,7 @@ The page is laid out for your phone's screen. Tap a field and your keyboard open
 
 ## What it can't do yet
 
-In the desktop app, your own browser has no passkeys, password manager or other extensions, and sites can't use your location or send you notifications.
+In the desktop app, your own browser has no password manager or other extensions, and sites can't use your location or send you notifications.
 
 In a browser that runs on your Home:
 

@@ -82,6 +82,8 @@ export interface BrowserViewState {
   dialog: BrowserViewDialog | null;
   /** The site wants a name and password before it shows anything. */
   signIn: BrowserViewSignIn | null;
+  /** The page asked for a passkey, and can't have one. */
+  passkey: boolean;
   chooser: BrowserViewChooser | null;
   /** Newest first. */
   downloads: BrowserViewDownload[];

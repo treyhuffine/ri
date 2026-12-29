@@ -11,12 +11,14 @@ import { cn } from '@/lib/utils';
  * The one thing worth saying over the page, or nothing. Who has it and what
  * to do about it, and only when it isn't simply the person's.
  */
-export function BrowserNotice({ state, lost, nudge, run }: {
+export function BrowserNotice({ state, lost, nudge, passkey, run }: {
   state: BrowserViewState | null;
   /** The connection dropped and the picture is old. */
   lost: boolean;
   /** Changes each time they click a page an agent has. */
   nudge: number;
+  /** The page asked for a passkey. Null once they've closed the note. */
+  passkey: { onImport: (() => void) | null; onClose: () => void } | null;
   run: (command: BrowserViewCommand) => void;
 }) {
   if (lost) return <Notice icon={<WifiOff size={14} />}>Reconnecting to the browser</Notice>;
@@ -44,6 +46,14 @@ export function BrowserNotice({ state, lost, nudge, run }: {
   }
   if (state.page === 'busy' && !state.dialog) {
     return <Notice icon={<RotateCw size={14} />} action={<Button onClick={() => run({ kind: 'reload' })}>Reload</Button>}>This page isn&apos;t responding</Notice>;
+  }
+  if (passkey) {
+    return (
+      <Notice icon={<KeyRound size={14} />} action={<>
+        {passkey.onImport && <Button onClick={passkey.onImport}>Import</Button>}
+        <IconButton label="Close" onClick={passkey.onClose}><X /></IconButton>
+      </>}>Passkeys don&apos;t work here yet. {passkey.onImport ? 'Sign in another way, or import your sign-in from another browser.' : 'Sign in another way.'}</Notice>
+    );
   }
   return null;
 }

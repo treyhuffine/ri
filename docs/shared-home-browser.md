@@ -28,7 +28,7 @@ In the desktop app the switcher lists "Your browser", the profiles they made and
 | Links from other apps | `desktop/outside-links.ts`, `desktop/default-browser.ts` |
 | Pointing and recording for a chat | `page-items.ts`, `page-recorder.ts`, `recording.ts`, `src/components/browser/browser-picker.tsx`, `page-recording.tsx` |
 | The small preview beside a chat, and its floating window | `peek.ts`, `src/components/browser/browser-peek.tsx`, `src/components/browser/floating-picture.ts` |
-| An agent's phone size and dark mode, finding words, a site's own password box | `looks.ts`, `page-find.ts`, `site-password.ts` |
+| An agent's phone size and dark mode, finding words, a site's own password box, passkeys | `looks.ts`, `page-find.ts`, `site-password.ts`, `passkeys.ts` |
 | The apps running on the Home's computer | `src/lib/local-apps/`, `src/hooks/use-local-apps.ts`, `src/components/browser/use-local-links.ts` |
 | Where an agent may go | `confine.ts`, `own-addresses.ts` |
 | The screen | `src/components/browser/`, `src/hooks/use-browser-view.ts`, `src/hooks/use-native-browser.ts` |
@@ -150,6 +150,7 @@ Two kinds. While things move, Chromium's screencast sends JPEGs at CSS resolutio
 - The screen acknowledges what it has drawn. How many pictures may be on their way at once goes by how long an answer takes compared with the quickest one lately (`picture-pace.ts`): one to twenty. More than the line can carry stand in line, and a typed letter waits behind them. Fewer leave a long line idle. A newer picture replaces one that's still waiting, so a slow phone skips pictures and never holds anyone else up.
 - **From another device they travel as video.** A JPEG is the whole page, some 200 KB for every letter typed. A video says what changed: about 1 KB for a letter and 10 to 20 for a page that scrolls. So a page scrolls at 40 to 60 pictures a second over a home connection where it did 4 to 20. Node can't make video, so a small Chromium of Ri's own does (`page-video.ts`), which opens when someone looks from another device and closes a minute after the last one. Each screen has a video of its own, because one skips pictures that another has time for. It's VP9, which every Chromium makes and never holds a picture back.
 - Video never shows the parts that stand still quite the same twice, so the Home compares the JPEGs and says which squares of the page changed. Only those are drawn (`page-painter.ts`), and only that part of the page is sent again sharp.
+- Of a square with a caret in it only the caret is drawn, or compression's faint noise around it would blur the words beside it. That noise is as often lighter as darker. When most of a square goes one way it's a new shade, as on a button that's pressed, and all of it is drawn.
 - Whole pictures are what's left when video won't do: on the Home's own computer, where they arrive at once anyway, on a page without HTTPS, where browsers don't play video this way, and on a screen that fails to play it six times. A phone that took the decoder from a page in the background gets a new start, not whole pictures.
 - Brave flips the last bit of a few colors whenever a page reads a picture back. Comparing leaves that bit out, or every letter would look like a change all over the page.
 - A page can move just as its sharp picture is taken, which then shows something that no ordinary picture before or after has. If the next picture has changed, the whole page is taken again and not only the changed part.
@@ -206,6 +207,35 @@ A picture has no text to search, so `page-find.ts` finds them in the page. It ma
 
 Some sites, like a staging site or a router, ask who you are before they send a page (HTTP authentication). A browser without a window can't ask, and shows an empty page. So the Home notices the answer that asks (`site-password.ts`) and the view shows the box. What they type goes to that site's own question, once. A wrong one brings the box back, and the browser remembers a right one until it closes. An agent is told what's asked, and a name and password it puts in an address are taken out before the page opens, so they don't show there.
 
+## Passkeys
+
+They don't work yet. A browser without a window has nowhere to ask, and macOS keeps them from an app until Apple allows it. Left alone a request waits for good, with nothing on the screen. So `passkeys.ts` runs in every page, on the Home and in the desktop app on a Mac or Linux:
+
+- The page is told there are no passkeys, which makes most sites offer a password first.
+- A request only a passkey could answer fails at once, so the site goes on to its other ways. The view says so once, with **Import** where that's possible: signing in with a passkey in another browser and importing it works today.
+- A request a security key could answer waits 30 seconds for one. Electron and Chromium read those from a USB port. One that needs a PIN fails, since neither has a box for it.
+
+On Windows the desktop app leaves it to Windows, which asks by itself.
+
+### What Apple needs
+
+A browser needs the entitlement `com.apple.developer.web-browser.public-key-credential` (macOS 13.3), which [Apple grants on request](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.developer.web-browser.public-key-credential). The Account Holder of an organization's developer account asks for it [with a form](https://developer.apple.com/contact/request/macos-browsers-passkeys/). Apple's conditions, and how Ri stands:
+
+| Apple asks for | Ri |
+| --- | --- |
+| `http` and `https` in the app's `Info.plist` | Yes (`PROTOCOLS`) |
+| Opening a web address goes straight to that page, as the site made it | Yes, as the default browser too |
+| "On launch", a place to type an address, search or a list of bookmarks | Browser has all of it, but Ri opens on a chat. The likeliest reason for a no |
+
+After a yes:
+
+1. Add the capability to the App ID `app.ri.desktop` and make a Developer ID provisioning profile with it. Put the profile in CI as a secret.
+2. Put it in the app at `Contents/embedded.provisionprofile` and add the entitlement to the app alone, not to the Node runtime (`runtime-entitlements.plist`). macOS refuses to open an app that claims an entitlement its profile doesn't have, so a build without the profile must leave both out.
+3. In the desktop app, answer a page's request with macOS's own passkey window. Electron's `platformPasskeys` (45) can't: it's for an app's own site, needs a file on every site, and tells the site the wrong address (`https://` and the passkey's domain, not the page's). It takes `ASAuthorizationController` with `ASPublicKeyCredentialClientData`, as the npm package `electron-webauthn` does.
+4. The first time, macOS asks the person whether Ri may use their passkeys.
+
+This is for pages in the desktop app. One that runs on the Home still has nobody in front of it to ask.
+
 ## Where they've been
 
 `ri-history.json` beside each profile holds its last 500 pages, never an address with a name and password in it. Tabs aren't there: Chromium reopens its own with their Back history (`--restore-last-session`), and the desktop app keeps its own. **Clear browsing history** forgets the pages and leaves sign-ins and open tabs. The desktop app forgets its own list first, so it can't hand the Home back what was just cleared. The desktop app adds to the person's list and reads it, so it's one list on every device.
@@ -247,7 +277,7 @@ A page on the Home can't see the person's device, so these three are carried for
 - **Asking.** A site's request for the camera, microphone or clipboard, a server's password box and a link to another app are asked in Ri, over the page. A yes lasts until they take it back under More. A no lasts for that page. Location and site notifications are off.
 - **Downloads** go to the computer's Downloads folder, marked as coming from the web, so the system checks them like any browser's. Quitting Ri, or updating the app, asks first while one is running, and a stopped one leaves no half file behind.
 - **Unsaved work.** Quitting, updating the app and connecting to another Home close every page, so Ri first asks the pages they've used whether they hold changes, the way a browser does when a tab is closed. **Keep open** brings that tab to the front.
-- **Not in Electron:** passkeys and Touch ID, password managers and other extensions, and `window.prompt`.
+- **Not in Electron:** password managers and other extensions, and `window.prompt`. Passkeys have a section of their own above.
 
 A Home older than the app, or an app older than the Home, has the pictures. `hasNativeBrowser` asks the bridge, never the version.
 

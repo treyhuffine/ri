@@ -20,7 +20,8 @@ import { isBlankPage } from './address';
 import { getDefaultProfile, getHeadlessDefault, getIdleCloseMs, listBrowserProfiles } from './config';
 import type { AgentBrowser, OpenOptions } from './session';
 import { browserClosed, openOrConnect, closeBrowser, forgetClosedIncognito, isBrowserOpen, isRunningHidden, tabsByUse } from './session';
-import { closeCaptureToPages } from './sound';
+import { NO_PASSKEYS, WITHOUT_PASSKEYS } from './passkeys';
+import { HIDE_CAPTURE, runInPages } from './sound';
 import type { Mark } from './read';
 import type { SnapshotBaseline } from './snapshot';
 import type { BrowserViewChooser } from './viewer-contract';
@@ -205,6 +206,9 @@ const leaving = processState('browser.leaving', () => new Map<string, Promise<{ 
 const targetIds = processState('browser.target-ids', () => new WeakMap<Page, Promise<string>>());
 /** The same, once it's known whose the tab is. */
 const tabRefs = processState('browser.tab-refs', () => new WeakMap<Page, TabRef>());
+/** Pages that asked for a passkey, until they go somewhere else. */
+const passkeyWanted = processState('browser.passkey-wanted', () => new WeakSet<Page>());
+export const wantedPasskey = (page: Page): boolean => passkeyWanted.has(page);
 
 /** Where an agent is about to do something, in the page's own pixels. */
 export interface PointedAt { x: number; y: number; click: boolean }
@@ -286,6 +290,7 @@ function attachPageHandlers(browser: OpenBrowser, page: Page, whose: Promise<Bro
     void whose.then((session) => { if (session) recordBrowserVisit(session.id, url, ''); });
     // The page that waits for a name and password is one that failed, too. Anything else has moved on from it.
     if (!url.startsWith(FAILED)) { browser.sentTo.delete(page); closePasswordBox(page); }
+    passkeyWanted.delete(page);
     pageMoved(browser.profile, page);
     keepTabs(browser);
   });
@@ -303,6 +308,11 @@ function attachPageHandlers(browser: OpenBrowser, page: Page, whose: Promise<Bro
     browser.waiting.delete(page);
     // One with a window shows its own box.
     if (browser.hidden && noticePasswordBox(page, response)) void whose.then((session) => session?.view?.changed());
+  });
+  page.on('console', (message) => {
+    if (message.text() !== NO_PASSKEYS) return;
+    passkeyWanted.add(page);
+    void whose.then((session) => session?.view?.changed());
   });
   page.on('requestfailed', (request) => { if (asksForPage(request)) browser.waiting.delete(page); });
   // A file isn't somewhere to be. Asked for again, it would download again.
@@ -522,7 +532,7 @@ async function openBrowser(opts: OpenOptions & { profile: string }): Promise<Ope
     });
     for (const session of browser.sessions.values()) session.downloads = browser.downloads.listFor(session.downloads.list);
     browser.hidden = (await isRunningHidden(profile)) ?? false;
-    if (browser.hidden) await closeCaptureToPages(agent.context);
+    if (browser.hidden) await runInPages(agent.context, `${HIDE_CAPTURE};${WITHOUT_PASSKEYS}`);
     agent.context.on('page', (page) => {
       if (browsers.get(profile) !== browser) return;
       if (page.url() === HIDDEN_PAGE) { browser.untabbed.add(page); return; }

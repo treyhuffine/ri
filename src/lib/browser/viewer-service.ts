@@ -25,7 +25,7 @@ import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } fro
 import { PageVideo } from './page-video';
 import { PicturePace } from './picture-pace';
 import { browserFor, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity, type ListedBrowser } from './profiles';
-import { addressOf, answerDialog, filledIn, frontPage, getSession, hasChatTabs, isClosing, newTab, nextPage, openerOf, openPages, stopBrowser, tabOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
+import { addressOf, answerDialog, filledIn, frontPage, getSession, hasChatTabs, isClosing, newTab, nextPage, openerOf, openPages, stopBrowser, tabOf, targetIdOf, touchSession, wantedPasskey, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { passwordBoxOf, signedInto } from './site-password';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
@@ -612,6 +612,7 @@ function pageState({ session }: Room, front: Front | null) {
       site: siteName(dialog.page()?.url() ?? ''),
     } : null,
     signIn: signIn && { id: signIn.id, site: signIn.site, realm: signIn.realm },
+    passkey: !!front && wantedPasskey(front.page),
     chooser: (front && session.choosers.get(front.page)?.shown) ?? null,
     control: front ? tabControl(front.tab) : NOBODY,
   };

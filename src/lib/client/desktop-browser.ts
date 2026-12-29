@@ -23,6 +23,8 @@ export interface DesktopBrowserState {
   /** Why the page in front couldn't be opened. */
   failure: { title: string; detail: string } | null;
   ask: DesktopBrowserAsk | null;
+  /** The page asked for a passkey, and can't have one. An older app doesn't say. */
+  passkey?: boolean;
   /** Newest first. They're on this computer, so `fileName` is always null. */
   downloads: BrowserViewDownload[];
   /** What the site in front was given and still has. */

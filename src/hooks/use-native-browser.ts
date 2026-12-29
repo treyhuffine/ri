@@ -73,7 +73,7 @@ export function useNativeBrowser({ profile, onAddress, onError }: { profile: str
   return useMemo(() => {
     const view: BrowserViewState | null = state && {
       profile: profile ? hereOn(profile) : HERE, name: profile ? '' : 'Your browser', signedInAs: null, sharesSignIns, tabs: state.tabs, activeTabId: state.activeTabId, canGoBack: state.canGoBack, canGoForward: state.canGoForward,
-      loading: state.loading, page: state.page, downloads: state.downloads, playing: state.playing, dialog: null, signIn: null, chooser: null,
+      loading: state.loading, page: state.page, downloads: state.downloads, playing: state.playing, dialog: null, signIn: null, passkey: state.passkey ?? false, chooser: null,
       control: { state: 'free', name: null, reason: null, requestId: null, waiting: false },
     };
     return { connection: deleted ? 'closed' : state ? 'live' : 'connecting', state: view, error, run, items, describe, muted: state?.muted ?? false, mute, open, failure: state?.failure ?? null, ask: state?.ask ?? null, zoom: state?.zoom ?? 1, allowed: state?.allowed ?? [], act };
