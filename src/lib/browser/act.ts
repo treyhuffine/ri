@@ -191,12 +191,25 @@ function locatorForRef(page: Page, ref: string): Locator {
   return page.locator(`aria-ref=${ref}`);
 }
 
+const saysClosed = (err: unknown) => err instanceof Error && /has been closed/i.test(err.message);
+
+/** Approving a sign-in can close its window under the click. That's the click having worked, and what it led to is seen next. */
+async function untilItCloses(page: Page, action: Promise<void>): Promise<void> {
+  try { await action; }
+  catch (err) {
+    if (err instanceof ActionError || !saysClosed(err)) throw err;
+    // It can say so a moment before the tab is gone.
+    if (!page.isClosed()) await page.waitForEvent('close', { timeout: 1_000 }).catch(() => {});
+    if (!page.isClosed()) throw err;
+  }
+}
+
 /** Run a locator action, mapping "element not found / detached" to a stale-ref hint. */
 async function withStaleRefGuard<T>(ref: string, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof ActionError) throw err;
+    if (err instanceof ActionError || saysClosed(err)) throw err;
     const message = err instanceof Error ? err.message : String(err);
     if (/aria-ref|not found|no element|detached|resolve|Timeout/i.test(message)) {
       throw new ActionError(
@@ -356,11 +369,7 @@ async function applyAction(page: Page, work: ChatWork, input: ActInput, turn?: A
     case 'evaluate':
       throw new ActionError('invalid_params', 'evaluate runs through runEvaluateStep.');
     default:
-      if (input.ref && isMark(input.ref)) {
-        await performMarkAction(page, work, input, turn);
-      } else {
-        await performRefAction(page, work, input, turn);
-      }
+      await untilItCloses(page, input.ref && isMark(input.ref) ? performMarkAction(page, work, input, turn) : performRefAction(page, work, input, turn));
   }
 }
 

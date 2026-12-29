@@ -138,6 +138,22 @@ describe.skipIf(!chromium)('agents beside a person, tab by tab', () => {
     expect((await agent.get<Acted>('browser_act', { kind: 'click', ref: refOf(read.content, 'Approve') })).pageState.title).toBe('Opener');
   });
 
+  it('has done it when what it pressed closed the window before the click was over', async () => {
+    const at = await serve((request, response) => {
+      response.setHeader('content-type', 'text/html');
+      response.end(html(request.url === '/form' ? '<title>Northwind</title><button onpointerdown="window.close()">Approve</button>' : '<title>Opener</title><button onclick="window.open(\'/form\')">Sign in</button>'));
+    });
+    const agent = chatThat();
+    await agent.opens(at);
+    for (const mode of ['snapshot', 'screenshot']) {
+      const { content } = await agent.get<Read>('browser_read');
+      await agent.get('browser_act', { kind: 'click', ref: refOf(content, 'Sign in') });
+      const form = await agent.get<Read & { marks?: Array<{ mark: string }> }>('browser_read', { mode });
+      const ref = mode === 'snapshot' ? refOf(form.content, 'Approve') : 'm1';
+      expect((await agent.get<Acted>('browser_act', { kind: 'click', ref })).pageState.title).toBe('Opener');
+    }
+  });
+
   it('records nothing the person does in a tab they took', async () => {
     const agent = chatThat();
     await agent.opens('/login');
