@@ -18,6 +18,9 @@ export const AGENT_SKILL_NAME = `agent-work-tasks-notes_${APP_SHORT_ID}`;
 /** Shipped skill teaching the agent to drive the built-in browser capability. */
 export const AGENT_BROWSER_SKILL_NAME = `agent-browser_${APP_SHORT_ID}`;
 
+/** A link that carries a key itself: Ri opening its own window on this computer, and a team's sign-in. */
 export const PAIRING_TOKEN_FRAGMENT_KEY = 'token';
+/** A pairing link, `<home>/pair#pair=<code>`: the code works once and is exchanged for the device's key. */
+export const PAIRING_CODE_FRAGMENT_KEY = 'pair';
 /** A worker opens `<home>/#associate=<code>` to tell its device's browser which device it's on. */
 export const ASSOCIATE_FRAGMENT_KEY = 'associate';

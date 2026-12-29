@@ -46,6 +46,15 @@ describe('proxy', () => {
     expect(proxy(request('/api/tasks', 'ri_live_not_a_key')).status).toBe(401);
   });
 
+  it('lets a pairing code reach the two routes that take one, and nothing beside them', async () => {
+    const { proxy } = await import('./proxy');
+    expect(passesThrough(proxy(request('/api/devices/pair')))).toBe(true);
+    expect(passesThrough(proxy(request('/api/devices/pair/preview')))).toBe(true);
+    for (const path of ['/api/devices', '/api/devices/pair/other', '/api/devices/pairs', '/api/devices/associate']) {
+      expect(proxy(request(path)).status).toBe(401);
+    }
+  });
+
   it('lets an authenticated request through to an active home', async () => {
     const { proxy } = await import('./proxy');
     expect(passesThrough(proxy(request('/api/tasks', token)))).toBe(true);

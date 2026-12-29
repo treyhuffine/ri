@@ -38,6 +38,7 @@ import {
   moveHomeHost,
 } from '@/lib/db/queries';
 import type { DeviceRecord, HomeKind, HomeRecord } from '@/db/types';
+import type { HomeSummary } from '@/lib/connection/home-client';
 import { thisDeviceFacts } from './device-name';
 import { registerHomeRoot } from './root-registry';
 import { readTeamIntent } from './team-intent';
@@ -239,6 +240,12 @@ export function ensureHomeIdentity(opts: ResolveOptions = {}): Extract<HomeIdent
   giveHostItsKeys();
   verified = { dbPath, homeId: status.home.id, deviceId: status.device.id };
   return status;
+}
+
+/** Which home this is and the device it runs on, as a device connecting to it learns (`GET /api/home`, and a pairing link's preview). */
+export function homeSummary(): HomeSummary {
+  const { home, device } = ensureHomeIdentity();
+  return { id: home.id, kind: home.kind, name: home.name, host: { id: device.id, name: device.name, platform: device.platform } };
 }
 
 /** Whether this root may act as the home. Never throws, and cheap once verified. */

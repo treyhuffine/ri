@@ -26,6 +26,7 @@ import { isTeamAuthority } from '@/lib/home/authority';
 import { aiClientMayReach, hostMayReach, isTeamPublicPath, memberMayReach, TEAM_MCP_PATH, teamCallerFor, teamSessionCookieName } from '@/lib/team/credential';
 import { isSessionToken, sessionMayReach, verifySessionToken } from '@/lib/auth/session-token';
 import { isHostKeyHash } from '@/lib/auth/host-key';
+import { PAIRING_PUBLIC_PATHS } from '@/lib/devices/pairing-link';
 import { permitsCookieMutation } from '@/lib/auth/request-origin';
 import { HUB_MCP_PATH, hubChallenge, issuerFor, mcpChallenge, OAUTH_PUBLIC_PATHS } from '@/lib/oauth/issuer';
 import { isHubToken, verifyHubAccessToken } from '@/lib/integrations/hub/tokens';
@@ -313,6 +314,12 @@ export function proxy(request: NextRequest) {
   // the grant in the body is the credential: short-lived, single-use, and
   // issued by an owner (docs/homes-build.md, P2.2).
   if (homePath(request) === '/api/workers/enroll') {
+    return nextWithoutKeyHeaders(request);
+  }
+
+  // The same for a pairing link's code, which is how a device gets its first
+  // sign-in key: short-lived, single-use, and made by the owner.
+  if (PAIRING_PUBLIC_PATHS.has(homePath(request))) {
     return nextWithoutKeyHeaders(request);
   }
 

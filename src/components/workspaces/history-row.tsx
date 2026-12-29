@@ -11,7 +11,6 @@ import type { RailSession } from '@/lib/api/sessions';
 import { hasChatStatus, StatusPip, useChatStatus } from './chat-status';
 import { ROW_ACTIONS_GIVE_WAY, SessionRowActions } from './session-row-actions';
 import { useSessionRowHover } from './session-hover-context';
-import { SelectionCheck, useRowSelection } from './workspace-selection-context';
 import { executionView } from '@/lib/client/active-view';
 import { ChatStatusLine } from './chat-status-line';
 import { WorkspaceAvatar } from './workspace-avatar';
@@ -31,6 +30,8 @@ interface HistoryRowProps {
    * for a chat a sibling started (docs/started-chats.md).
    */
   groupAddress?: string;
+  /** Behind Recent's inactive fold, so a chat still open there gets Archive beside its pin. */
+  inactive?: boolean;
 }
 
 /**
@@ -52,14 +53,8 @@ interface HistoryRowProps {
  * left edge so the eye reads the active rows first. They carry no status.
  *
  * On hover the date gives way to the pin toggle and the kebab
- * (`SessionRowActions`). Archived rows can't be pinned, so they get the
- * kebab alone.
- *
- * While the rail selects chats to archive, a click (or Enter) ticks the row
- * instead of opening it, and Shift-click ticks every row from the last one
- * ticked. A checkbox sits before the avatar, which stays so each row still
- * says whose it is. The actions and the hover preview step aside. Archived
- * rows can't be ticked.
+ * (`SessionRowActions`), and an inactive chat that's still open adds
+ * Archive. Archived rows can't be pinned, so they get the kebab alone.
  */
 export function HistoryRow({
   session,
@@ -67,6 +62,7 @@ export function HistoryRow({
   onOpenWorkspaceSettings,
   onOpenLauncher,
   groupAddress,
+  inactive = false,
 }: HistoryRowProps) {
   const { activeSessionId, setActiveView } = useDashboard();
   const status = useChatStatus(session);
@@ -77,13 +73,8 @@ export function HistoryRow({
   // Only active executions live in the rail, so only they can be pinned.
   // Archived rows carry a cleared pin and drop the pin toggle entirely.
   const isPinned = !isArchived && !!session.execution?.pinnedAt;
-  const { selectable, selected, toggle } = useRowSelection(session.id, { enabled: !isArchived });
 
-  const handleOpen = (e: { shiftKey: boolean; currentTarget: Element }) => {
-    if (selectable) {
-      toggle(e);
-      return;
-    }
+  const handleOpen = () => {
     closeNow();
     setActiveView(executionView(session.id));
   };
@@ -102,32 +93,22 @@ export function HistoryRow({
     <div
       ref={rowRef}
       onClick={handleOpen}
-      onMouseEnter={selectable ? undefined : onMouseEnter}
-      onMouseLeave={selectable ? undefined : onMouseLeave}
+      onMouseEnter={onMouseEnter}
+      onMouseLeave={onMouseLeave}
       role="button"
-      aria-pressed={selectable ? selected : undefined}
-      data-select-row={selectable ? session.id : undefined}
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          handleOpen(e);
+          handleOpen();
         }
       }}
       className={cn(
         'relative group flex items-start gap-1.5 px-2 py-1.5 rounded-md transition-colors text-left cursor-pointer',
-        selectable
-          // Shift-click ranges, so it mustn't select the text between.
-          ? cn('select-none', selected ? 'bg-primary/10' : 'hover:bg-muted/40')
-          : isActive ? 'bg-secondary' : 'hover:bg-muted/40',
+        isActive ? 'bg-secondary' : 'hover:bg-muted/40',
         isArchived && !isActive && 'opacity-60',
       )}
     >
-      {selectable && (
-        <span className="mt-px flex h-5 flex-shrink-0 items-center">
-          <SelectionCheck checked={selected} />
-        </span>
-      )}
       <span className="relative flex-shrink-0">
         <WorkspaceAvatar wsImage={wsImage} wsEmoji={wsEmoji} wsName={wsName} />
         {hasChatStatus(status) && (
@@ -155,7 +136,7 @@ export function HistoryRow({
                 {label}
               </span>
             </span>
-            <span className={cn('text-[9px] text-muted-foreground/60 flex-shrink-0', !selectable && ROW_ACTIONS_GIVE_WAY)}>
+            <span className={cn('text-[9px] text-muted-foreground/60 flex-shrink-0', ROW_ACTIONS_GIVE_WAY)}>
               {formatCompactRelative(timestamp)}
             </span>
           </div>
@@ -168,8 +149,7 @@ export function HistoryRow({
             ) : (
               <>
                 <span className="truncate">{wsName}</span>
-                {/* Ticking, the agent's name matters more than the branch. */}
-                {branch && !selectable && (
+                {branch && (
                   <span className="flex items-center gap-0.5 truncate min-w-0">
                     <GitBranch size={8} className="opacity-60 flex-shrink-0" />
                     <span className="truncate">{branch}</span>
@@ -182,17 +162,18 @@ export function HistoryRow({
         </div>
 
         {/* Beside the title line, pulled up so it doesn't push the row taller. */}
-        {!selectable && <SessionRowActions
+        <SessionRowActions
           sessionId={session.id}
           executionId={session.executionId ?? null}
           workspaceId={session.workspaceId ?? null}
           isUnread={status.isUnread || status.isPending}
           isPinned={isArchived ? undefined : isPinned}
+          archivable={inactive && !isArchived}
           label={label}
           onOpenWorkspaceSettings={onOpenWorkspaceSettings}
           onOpenLauncher={onOpenLauncher}
           className="-my-1"
-        />}
+        />
       </div>
     </div>
   );
