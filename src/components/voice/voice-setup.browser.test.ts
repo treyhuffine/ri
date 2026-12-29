@@ -23,11 +23,13 @@ class Home {
   failed?: { model: string; error: string };
   asked: unknown[] = [];
   chose: unknown[] = [];
+  /** How many answers about voice are lost on the way. */
+  lost = 0;
   finish() { this.here.push(this.download!.model); this.enabled = true; this.download = undefined; }
   speech() {
     const target = this.download ?? this.failed;
     return {
-      enabled: this.enabled, cloudFallback: false, spellings: [], supported: this.supported, helperAvailable: this.supported, oldModel: false, needsNewModel: false,
+      enabled: this.enabled, cloudFallback: false, supported: this.supported, helperAvailable: this.supported, oldModel: false, needsNewModel: false,
       phase: this.download ? 'downloading' : this.here.length ? 'installed' : 'not-installed',
       models: [[ENGLISH, true, 731_357_568], [MANY, false, 739_508_576]].map(([id, live, bytes]) => ({ id, label: id, live, bytes, installed: this.here.includes(id as string), partial: this.failed?.model === id })),
       ...(target ? { downloading: target.model } : {}), downloadedBytes: this.download?.bytes ?? 0, totalBytes: 731_357_568,
@@ -35,17 +37,18 @@ class Home {
     };
   }
   answer(call: string, input: { body?: { action?: string; model?: string; voiceModel?: string } }): unknown {
-    if (call === 'transcribe.status') return { providers: { local: { available: this.enabled && !!this.here.length, configured: true, installable: this.supported, ...(this.enabled ? { managedModels: this.here } : {}) }, groq: { available: false, configured: false } } };
-    if (call === 'service.speechGet') return this.speech();
+    if (call === 'transcribe.status') return { providers: { local: { available: this.enabled && !!this.here.length, configured: true, ...(this.supported ? { setup: this.speech() } : {}), ...(this.enabled ? { managedModels: this.here } : {}) }, groq: { available: false, configured: false } } };
+    if (call === 'service.speechGet') return { ...this.speech(), spellings: [] };
     if (call === 'userState.list') return { voiceModel: this.model, voiceAutoSend: false };
     if (call === 'userState.update') { this.chose.push(input.body?.voiceModel); this.model = input.body?.voiceModel ?? null; return input.body; }
     if (call !== 'service.speechPost') return null;
     this.asked.push(input.body);
     const { action, model } = input.body!;
+    if (action === 'install' && this.download && this.download.model !== model) throw new Error('Wait for the other model to finish downloading');
     this.failed = undefined;
     if (action === 'install') this.download = { model: model!, bytes: 0 };
     if (action === 'cancel') { this.failed = { model: this.download!.model, error: 'Download paused. Resume to continue.' }; this.download = undefined; }
-    return this.speech();
+    return { ...this.speech(), spellings: [] };
   }
 }
 
@@ -59,7 +62,11 @@ async function open(home: Home, { surface = 'composer', model = 'none', width = 
     const calls = url.pathname.split('/api/trpc/')[1].split(',');
     const batch = url.searchParams.has('batch');
     const sent = JSON.parse(route.request().postData() ?? url.searchParams.get('input') ?? '{}');
-    const answers = calls.map((call, index) => ({ result: { data: home.answer(call, (batch ? sent[index] : sent) ?? {}) } }));
+    if (calls.includes('transcribe.status') && home.lost > 0) { home.lost -= 1; return route.abort(); }
+    const answers = calls.map((call, index) => {
+      try { return { result: { data: home.answer(call, (batch ? sent[index] : sent) ?? {}) } }; }
+      catch (error) { return { error: { message: (error as Error).message, code: -32603, data: { code: 'CONFLICT', httpStatus: 409, path: call } } }; }
+    });
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify(batch ? answers : answers[0]) });
   });
   await page.goto(`${fixture.url}/?${new URLSearchParams({ surface, model, home: '1' })}`);
@@ -90,7 +97,7 @@ describe('the microphone before there’s a speech model', () => {
       await button(page, 'Download English').click();
       await card(page).getByText('Getting voice ready').waitFor();
       expect(home.asked).toEqual([{ action: 'install', model: ENGLISH }]);
-      expect(home.chose).toEqual([ENGLISH]);
+      await expect.poll(() => home.chose).toEqual([ENGLISH]);
       home.download!.bytes = 320_000_000;
       await card(page).getByText('320 MB of 731 MB').waitFor();
       await inView(page);
@@ -106,12 +113,50 @@ describe('the microphone before there’s a speech model', () => {
     } finally { await close(); }
   });
 
-  it('puts the model with more languages first for someone whose browser isn’t in English', async () => {
-    const { page, close } = await open(new Home(), { locale: 'de-DE' });
+  // Norwegian isn't one of the 25, so there's no reason to steer someone to that download.
+  for (const [locale, first] of [['de-DE', '25 languages'], ['nb-NO', 'English']]) it(`puts ${first} first for a browser in ${locale}, and lists every language before anything is downloaded`, async () => {
+    const { page, close } = await open(new Home(), { locale, width: 320 });
     try {
       await button(page, 'Set up voice').click();
       await button(page, 'Download English').waitFor();
-      expect(await card(page).getByRole('listitem').allInnerTexts()).toEqual([expect.stringMatching(/^European languages\n/), expect.stringMatching(/^English\n/)]);
+      expect((await card(page).getByRole('listitem').first().innerText()).split('\n')[0]).toBe(first);
+      await button(page, 'See all').click();
+      await card(page).getByText('Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish, Ukrainian.').waitFor();
+      await inView(page);
+    } finally { await close(); }
+  });
+
+  it('doesn’t say it’s ready until the microphone is, when answers are lost on the way', async () => {
+    const home = new Home();
+    const { page, close } = await open(home);
+    try {
+      await button(page, 'Set up voice').click();
+      await button(page, 'Download English').click();
+      await card(page).getByText('Getting voice ready').waitFor();
+      home.lost = 2; home.finish();
+      await expect.poll(() => home.lost).toBe(0);
+      expect(await page.getByText('Voice is ready').count()).toBe(0);
+      expect(await card(page).getByText('Getting voice ready').count()).toBe(1);
+      await button(page, 'Voice input').waitFor();
+      await page.getByText('Voice is ready. Use the microphone to speak.').waitFor();
+    } finally { await close(); }
+  });
+
+  it('follows another device’s download, instead of choosing a model that isn’t coming', async () => {
+    const home = new Home();
+    const { page, close } = await open(home, { model: MANY });
+    try {
+      await button(page, 'Set up voice').click();
+      await button(page, 'Download 25 languages').waitFor();
+      // Theirs started first, and this page hasn't heard.
+      home.download = { model: ENGLISH, bytes: 0 }; home.model = ENGLISH;
+      await button(page, 'Download 25 languages').click();
+      await page.getByText('Wait for the other model to finish downloading').waitFor();
+      await card(page).getByText('Getting voice ready').waitFor();
+      expect(home.chose).toEqual([]);
+      home.finish();
+      await button(page, 'Voice input').waitFor();
+      expect(home.model).toBe(ENGLISH);
     } finally { await close(); }
   });
 

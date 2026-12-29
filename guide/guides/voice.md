@@ -7,11 +7,16 @@ Saying a thought is faster than typing it, especially on a phone. Tap the microp
 
 ## The first time
 
-Ri needs a speech model before it can listen. The first time you tap the microphone, it asks what you speak. Pick **English**, or **European languages** if you speak another one or switch between them, and click **Download**. That second choice knows 25 languages, English included. It takes a few minutes on most connections. You can close the card and keep working, and the microphone shows how it's going. When it's done, tap the microphone and speak.
+Ri needs a speech model before it can listen. The first time you tap the microphone, it offers two:
+
+- **English** shows your words while you speak.
+- **25 languages** is for speaking another language, or switching between them. Your words appear when you stop. It knows Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian.
+
+Click **Download** beside the one you want. It takes a few minutes on most connections. You can close the card and keep working, and the microphone shows how it's going. When it's done, tap the microphone and speak.
 
 This works from your phone too. The model goes on the computer that runs your Ri, so you only do it once for all your devices.
 
-If you speak another language, tap **See other ways** for the rest of the choices below.
+If your language isn't there, tap **See other ways** for the rest of the choices below.
 
 ## Choose how speech becomes text
 
@@ -20,7 +25,7 @@ To change it later, open **Voice** in **Settings** and pick a **Default model**:
 | Model | Where your audio goes | Languages | What it needs |
 | --- | --- | --- | --- |
 | **Parakeet Unified English** | Stays on the computer that runs your Ri. | English | A 731 MB download |
-| **Parakeet V3** | Stays on the computer that runs your Ri. | 25 European languages, including English | A 740 MB download |
+| **Parakeet V3** | Stays on the computer that runs your Ri. | 25, listed above | A 740 MB download |
 | **Groq Whisper** | Groq's servers. | Many | A Groq API key |
 | **Browser** | Your browser's own speech recognition, which may send it to the browser's maker. | Depends on the browser | A browser that supports it |
 

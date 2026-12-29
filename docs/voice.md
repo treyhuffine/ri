@@ -51,24 +51,34 @@ to use, so the voice procedures refuse a team (`src/lib/voice/router.ts`).
 A person finds out they need a model by reaching for the microphone, so that's
 where they get one (`src/components/voice/voice-setup.tsx`). Until there's a
 model, the microphone in a message box and Quick Capture's Speak open a card
-with two languages to pick from. Picking one chooses the model and downloads
-it, and the microphone takes the card's place when it's in. Settings has the
-same downloads, and the first one is chosen there too, unless the person
-speaks to Groq or their browser.
+with two choices, English and 25 languages. Picking one downloads the model and
+chooses it, and the microphone takes the card's place when it's in. Settings
+has the same downloads, and the first one is chosen there too, unless the
+person speaks to Groq or their browser.
 
+- **Ready is said once, when it's true.** How far a download is comes in the
+  same answer as whether the model can be used (`setup` in
+  `transcribe.status`). The card and the microphone read that one answer, so
+  the card shows progress until the microphone works, also when an answer is
+  lost on the way.
+- **The card says which 25.** Norwegian, Turkish and Catalan aren't among them,
+  so it doesn't say "European languages". It puts that choice first only for a
+  browser in one of them.
 - **The card is only for a missing model** (`needsModel` in
-  `use-voice-input.ts`, from `installable` in `transcribe.status`). A page
-  without HTTPS, a computer the engine has no build for, or a speech service of
-  the person's own that isn't answering says so instead, since a download
-  wouldn't help.
+  `use-voice-input.ts`). A page without HTTPS, a computer the engine has no
+  build for, or a speech service of the person's own that isn't answering says
+  so instead, since a download wouldn't help.
 - **Someone's choice is theirs here too.** If they chose V3 and only English is
-  here, the card offers both and Ri uses neither until they pick.
-- **The owner's own devices can manage speech** (`isOwnDevice`), so a paired phone
-  isn't a dead end. A chat, a team member or a team can't. It's the same line
-  Update now draws.
-- **A page notices what another device did.** It looks again when it's focused
-  and when the card opens. Nothing polls while no download is running and no
-  one is looking (`use-managed-speech.ts`).
+  here, the card offers both and Ri uses neither until they pick. A download
+  that's refused, since another device is getting the other model, chooses
+  nothing.
+- **The owner's own devices can manage speech** (`isOwnDevice`), so a paired
+  phone isn't a dead end. A team can't, nor a chat's own tools. An agent that
+  runs a command on this computer with its key (`ri voice managed`) still acts
+  as the owner, as with everything else on it.
+- **A page notices what another device did.** It looks again when it's focused,
+  when the card opens and as a download it follows comes in. Nothing polls
+  while no download is running and no one is looking.
 
 ## The pieces
 
@@ -175,9 +185,10 @@ by itself after that. Until it's text it goes with the page, so leaving the
 page asks first. Hiding the window doesn't. Quick Capture keeps
 its own, and closing it works the same way.
 
-How a model listens is known per model, so right after someone picks another
-one nothing can be recorded until Ri knows how that one works. Otherwise the
-last one could still get the sound.
+What can be spoken to is one answer from the Home, shared by the whole page
+(`use-voice-providers.ts`). How the chosen model listens is worked out from it
+in the same step as the choice, so the last one never gets the sound. Until
+there's an answer, nothing can be recorded.
 
 **Files** (`decoder.ts`, `assets/audio-decoder/`). FFmpeg's audio parts, built
 to one WebAssembly file that runs everywhere Node does, in a process of its

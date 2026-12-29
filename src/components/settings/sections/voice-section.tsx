@@ -7,14 +7,14 @@ import { StatusBadge } from '@/components/system/status-badge';
 import { SegmentedControl } from '@/components/system/segmented-control';
 
 import { usePersonalServices } from '@/components/home/use-personal-services';
-import { trpcClient } from '@/lib/trpc/client';
 
 import { Switch } from '@/components/ui/switch';
 import { effectiveVoiceModel, VOICE_MODELS, VOICE_MODEL_MAP, type VoiceModel } from '@/constants/voice-models';
 import { useUpdateUserState, useUserState } from '@/hooks/use-user-state';
-import type { ProviderStatus } from '@/hooks/use-voice-input';
+import { useProviderStatus } from '@/hooks/use-voice-input';
+import type { ProviderStatus } from '@/lib/stt/transcribe';
 import { AlertCircle, CheckCircle2, ChevronDown, Cloud, Globe, Mic, Server } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { isSpeechModel } from '@/lib/stt/managed/model';
 import { ManagedSpeechSettings } from './managed-speech-settings';
 
@@ -56,7 +56,7 @@ function ModelCard({
   // Ri runs local speech itself: this one is downloaded, could be, or only runs on a service of their own.
   const managed = model.provider === 'local' ? providerStatus?.local.managedModels : undefined;
   const needsExternal = !!managed && !isSpeechModel(model.id);
-  const needsDownload = isSpeechModel(model.id) && (managed ? !managed.includes(model.id) : !!providerStatus?.local.installable && !providerStatus.local.available);
+  const needsDownload = isSpeechModel(model.id) && (managed ? !managed.includes(model.id) : !!providerStatus?.local.setup && !providerStatus.local.available);
   const isAvailable = !needsExternal && !needsDownload && (status?.available ?? false);
   const isConfigured = status?.configured ?? false;
   const needsSetup = !isConfigured && model.provider !== 'local';
@@ -129,34 +129,13 @@ export function VoiceSection({ manageHost = true }: { manageHost?: boolean } = {
   const serverSpeech = usePersonalServices();
   const { data: userState } = useUserState();
   const update = useUpdateUserState();
-  const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null);
+  const { status: providerStatus } = useProviderStatus({ watch: true });
   const [activeTab, setActiveTab] = useState<ProviderTab>('all');
   const [modelPickerOpen, setModelPickerOpen] = useState(true);
 
   const selectedModelId = serverSpeech ? effectiveVoiceModel(userState?.voiceModel, providerStatus?.local.managedModels) : 'web/speech-recognition';
   const selectedModel = VOICE_MODEL_MAP.get(selectedModelId);
   const autoSend = userState?.voiceAutoSend ?? true;
-
-  useEffect(() => {
-    let cancelled = false;
-    const probe = () => {
-      if (!serverSpeech) {
-        const web = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
-        setProviderStatus({ local: { available: false, configured: false }, groq: { available: false, configured: false }, web: { available: web, configured: web } });
-        return;
-      }
-      void trpcClient.transcribe.status.query({})
-      .then((data) => {
-        if (!cancelled) setProviderStatus({ ...data.providers, web: { available: !!(window.SpeechRecognition || window.webkitSpeechRecognition), configured: !!(window.SpeechRecognition || window.webkitSpeechRecognition) } });
-      })
-      .catch(() => {}); };
-    probe();
-    window.addEventListener('ri:voice-providers-changed', probe);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('ri:voice-providers-changed', probe);
-    };
-  }, [serverSpeech]);
 
   const handleSelectModel = useCallback(
     (modelId: string) => {

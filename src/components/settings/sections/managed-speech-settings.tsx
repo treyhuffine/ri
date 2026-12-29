@@ -5,7 +5,8 @@ import { Callout } from '@/components/system/callout';
 import { StatusBadge } from '@/components/system/status-badge';
 import { Switch } from '@/components/ui/switch';
 import { getVoiceProvider, VOICE_MODEL_MAP } from '@/constants/voice-models';
-import { isDownloading, useManagedSpeech } from '@/hooks/use-managed-speech';
+import { useManagedSpeech } from '@/hooks/use-managed-speech';
+import { isDownloading } from '@/hooks/use-voice-providers';
 import type { ManagedSpeechStatus, SpeechModelStatus } from '@/lib/stt/managed/manager';
 import { megabytes } from '@/lib/stt/managed/model';
 import { useState } from 'react';
@@ -27,7 +28,7 @@ function engineState({ phase, enabled }: ManagedSpeechStatus): string | null {
 
 /** The speech models that run on this computer: downloading, choosing and removing them. */
 export function ManagedSpeechSettings({ selected, onSelect }: { selected: string; onSelect: (model: string) => void }) {
-  const { data, error, pending, run: action } = useManagedSpeech({ watch: true });
+  const { data, error, pending, run: action } = useManagedSpeech();
   const [removing, setRemoving] = useState<SpeechModelStatus['id'] | null>(null);
   if (error && !data) return <p className="text-xs text-muted-foreground">Ri couldn’t check which speech models are on its computer.</p>;
   if (!data) return <p className="text-xs text-muted-foreground">Checking local speech…</p>;
@@ -36,9 +37,8 @@ export function ManagedSpeechSettings({ selected, onSelect }: { selected: string
   const anyInstalled = data.models.some((model) => model.installed);
   const state = engineState(data);
   // The first one downloaded is the one to speak to, unless they speak to Groq or their browser.
-  const install = (model: SpeechModelStatus['id']) => {
-    if (!anyInstalled && getVoiceProvider(selected) === 'local') onSelect(model);
-    void action({ action: 'install', model });
+  const install = async (model: SpeechModelStatus['id']) => {
+    if (await action({ action: 'install', model }) && !anyInstalled && getVoiceProvider(selected) === 'local') onSelect(model);
   };
 
   return <>
@@ -70,7 +70,7 @@ export function ManagedSpeechSettings({ selected, onSelect }: { selected: string
               <div className="flex flex-wrap gap-2">
                 {active ? <Button disabled={pending} onClick={() => void action({ action: 'cancel' })} variant="secondary" size="sm">Pause</Button>
                   : !model.installed ? <>
-                    <Button disabled={busy || downloading} onClick={() => install(model.id)} variant={anyInstalled ? 'secondary' : 'primary'} size="sm">{model.partial ? 'Resume download' : 'Download'}</Button>
+                    <Button disabled={busy || downloading} onClick={() => void install(model.id)} variant={anyInstalled ? 'secondary' : 'primary'} size="sm">{model.partial ? 'Resume download' : 'Download'}</Button>
                     {model.partial && <Button disabled={busy || downloading} onClick={() => void action({ action: 'uninstall', model: model.id })} variant="secondary" size="sm">Discard</Button>}
                   </>
                   : <>

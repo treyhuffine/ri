@@ -119,7 +119,7 @@ window.voiceFixture = {
 // ─── The home ───────────────────────────────────────────────────
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 if (!params.has('home')) client.setQueryData(trpc.transcribe.status.queryKey({}), {
-  providers: { local: { available: true, configured: true, installable: true }, groq: { available: true, configured: true }, web: { available: true, configured: true } },
+  providers: { local: { available: true, configured: true }, groq: { available: true, configured: true }, web: { available: true, configured: true } },
 });
 // An empty transcript, so messages sent before can be brought back.
 client.setQueryData(['session', 'chat-voice', 'events'], []);
