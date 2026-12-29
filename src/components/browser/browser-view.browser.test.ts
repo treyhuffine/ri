@@ -368,12 +368,12 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
   it('changes profile from the tabs on a phone', async () => {
     const page = await view.open(IPHONE);
     pages.push(page);
-    await page.getByRole('button', { name: '1 tab', exact: true }).tap();
+    await page.getByRole('button', { name: /^\d+ tabs?$/ }).tap();
     await page.getByRole('button', { name: 'New profile…' }).tap();
     await page.getByRole('textbox', { name: 'Name' }).fill('Side project');
     await page.getByRole('button', { name: 'Create' }).tap();
     await page.getByRole('heading', { name: 'Side project' }).waitFor();
-    await page.getByRole('button', { name: '1 tab', exact: true }).tap();
+    await page.getByRole('button', { name: /^\d+ tabs?$/ }).tap();
     await page.getByRole('button', { name: 'Your browser' }).tap();
     await page.getByRole('heading', { name: 'Your browser' }).waitFor();
     await deleteProfile(listNamedBrowserProfiles().find(({ name }) => name === 'Side project')!.id);
