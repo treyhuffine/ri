@@ -67,7 +67,9 @@ afterEach(() => { vi.unstubAllEnvs(); fs.rmSync(root, { recursive: true, force: 
 describe('desktop setup trust', () => {
   it('accepts HTTPS pairing and enables loopback HTTP only for trusted development callers', () => {
     expect(parseDesktopPairingLink('https://ri.example/#token=abc')).toEqual({ homeUrl: 'https://ri.example', token: 'abc' });
+    expect(parseDesktopPairingLink('https://ri.example/pair#pair=rg_abc')).toEqual({ homeUrl: 'https://ri.example', code: 'rg_abc' });
     expect(() => parseDesktopPairingLink(`${origin}/#token=abc`)).toThrow(/HTTPS/);
+    expect(() => parseDesktopPairingLink(`${origin}/pair#pair=rg_abc`)).toThrow(/HTTPS/);
     expect(parseDesktopPairingLink(`${origin}/#token=abc`, true).homeUrl).toBe(origin);
   });
   it.each([
@@ -75,6 +77,9 @@ describe('desktop setup trust', () => {
     'https://user:pass@ri.example/#token=abc', 'https://ri.example/?token=abc',
     'https://ri.example/wrong#token=abc', 'https://ri.example/#token=abc&token=def',
     'https://ri.example/#token=abc&redirect=https://elsewhere', 'https://ri.example/#token=%0Aabc',
+    'http://192.168.1.20/pair#pair=rg_abc', 'https://ri.example/pair?pair=rg_abc', 'https://ri.example/pair#token=abc',
+    'https://ri.example/#pair=rg_abc', 'https://ri.example/pair#pair=rg_abc&pair=rg_def', 'https://ri.example/pair#pair=rg_abc&token=def',
+    'https://ri.example/pair#pair=', 'https://ri.example/pair#pair=%0Arg_abc',
   ])('rejects unsafe or ambiguous pairing link %s before networking', (link) => {
     expect(() => parseDesktopPairingLink(link, true)).toThrow();
     expect(calls).toEqual([]);
@@ -351,6 +356,103 @@ describe('same-Home repair', () => {
     await connect();
     expect(readConnection()?.homeUrl).toBe(origin);
     expect(readWorkerConfig()?.workerKey).toBe(workerKey);
+  });
+});
+
+describe('a pairing link that works once', () => {
+  const code = 'rg_once';
+  let kind: string;
+  /** The device the link was made for, null for one that's added when it's used. */
+  let linkedDevice: string | null;
+  let refusal: { error: string } | null;
+  const connectWithCode = () => connectionSetup({ action: 'connect', pairingLink: `${origin}/pair#pair=${code}` }, development);
+  const inspectLink = () => connectionSetup({ action: 'inspect-link', link: `${origin}/pair#pair=${code}` }, development);
+  const used = () => calls.filter(call => call.url === '/api/devices/pair').length;
+  beforeEach(() => {
+    kind = 'computer'; linkedDevice = null; refusal = null;
+    handler = (url, body, res) => {
+      if (!url.startsWith('/api/devices/pair')) return defaultHandler(url, body, res);
+      if (refusal) return reply(res, { ...refusal, message: code }, refusal.error === 'invalid' ? 400 : 410);
+      if (url === '/api/devices/pair') return reply(res, { token: signIn, device: { id: remoteDeviceId, name: 'Laptop', kind } }, 201);
+      return reply(res, {
+        home: { id: remoteHomeId, kind: 'personal', name: 'My Ri', host: { id: 'home-device', name: 'Mini', platform: 'darwin' } },
+        device: { id: linkedDevice, name: 'Laptop', kind },
+        activeDeviceIds: ['home-device', ...otherDevices.filter(device => device.status === 'active').map(device => device.id)],
+      });
+    };
+  });
+
+  it('shows where it leads without using it, then signs in with the key it is exchanged for', async () => {
+    for (let i = 0; i < 2; i++) expect(await inspectLink()).toEqual({ kind: 'personal', origin, name: 'My Ri', hostName: 'Mini' });
+    expect(used()).toBe(0);
+    expect(readConnection()).toBeNull();
+
+    calls = [];
+    const status = await connectWithCode();
+    expect(status).toMatchObject({ role: 'viewer', home: { id: 'home-1' }, deviceId: 'laptop-device', workerEnrolled: false });
+    expect(JSON.stringify(status)).not.toMatch(new RegExp(`${signIn}|${code}`));
+    expect(readConnection()).toMatchObject({ homeId: 'home-1', credential: signIn, deviceId: 'laptop-device' });
+    // The code goes to the two routes that take it, with no key. Everything after uses this computer's own key.
+    expect(calls.slice(0, 2)).toEqual([
+      { url: '/api/devices/pair/preview', body: { code }, authorization: undefined },
+      { url: '/api/devices/pair', body: { code }, authorization: undefined },
+    ]);
+    expect(calls.slice(2).every(call => call.authorization === `Bearer ${signIn}` && !JSON.stringify(call.body ?? '').includes(code))).toBe(true);
+  });
+
+  it.each([['used', /already used/], ['expired', /has expired/], ['invalid', /isn't valid/]])('says when it is %s, and saves nothing', async (error, message) => {
+    refusal = { error };
+    for (const attempt of [inspectLink, connectWithCode]) {
+      const failure = await attempt().then(() => null, (err: Error) => err);
+      expect(failure?.message).toMatch(message);
+      expect(failure?.message).not.toContain(code);
+    }
+    expect(used()).toBe(0);
+    expect(readConnection()).toBeNull();
+  });
+
+  it.each(['phone', 'tablet', 'other'])('leaves a %s link unused, for the device it was made for', async other => {
+    kind = other;
+    await expect(connectWithCode()).rejects.toThrow(/separate computer pairing link/);
+    expect(used()).toBe(0);
+  });
+
+  it('leaves a link for the computer running Ri unused', async () => {
+    linkedDevice = 'home-device';
+    await expect(connectWithCode()).rejects.toThrow(/belongs to the computer running your Ri/);
+    expect(used()).toBe(0);
+  });
+
+  it('is not used when this computer is connected to, or runs agents for, another Ri', async () => {
+    writeWorkerConfig({ homeId: 'old-home', deviceId: 'old-device', deviceName: 'Old laptop', workerKey: 'preserved', enrolledAt: 'then' });
+    await expect(connectWithCode()).rejects.toThrow(/another Ri/);
+    fs.unlinkSync(getWorkerConfigPath());
+    await connect();
+    const before = readConnection();
+    remoteHomeId = 'different';
+    await expect(connectWithCode()).rejects.toThrow(/different Ri/);
+    expect(used()).toBe(0);
+    expect(readConnection()).toEqual(before);
+  });
+
+  it('is not used while a worker here still has to stop for a removed device to be replaced', async () => {
+    await connect();
+    await connectionSetup({ action: 'enable-worker', consent: true }, development);
+    otherDevices = [{ id: 'laptop-device', status: 'revoked' }];
+    remoteDeviceId = 'replacement-laptop';
+    const lock = await acquireWorkerLock();
+    try { await expect(connectWithCode()).rejects.toThrow(/Stop the worker/); }
+    finally { lock.release(); }
+    expect(used()).toBe(0);
+    expect(await connectWithCode()).toMatchObject({ role: 'viewer', deviceId: 'replacement-laptop', workerEnrolled: false });
+    expect(used()).toBe(1);
+  });
+
+  it('keeps this computer the device it already was', async () => {
+    rememberDeviceId('home-1', 'remembered-laptop');
+    otherDevices = [{ id: 'remembered-laptop', status: 'active' }];
+    expect(await connectWithCode()).toMatchObject({ deviceId: 'remembered-laptop' });
+    expect((calls.find(call => call.url.endsWith('/register_device'))!.body as { deviceId: string }).deviceId).toBe('remembered-laptop');
   });
 });
 

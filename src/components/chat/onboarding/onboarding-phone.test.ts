@@ -8,18 +8,12 @@ import { PhoneOffer } from './onboarding-phone';
 
 const fixtures = vi.hoisted(() => ({
   devices: [] as unknown[],
-  polls: [] as unknown[],
   tunnel: null as string | null,
   pair: vi.fn(),
   openSettings: vi.fn(),
 }));
 
-vi.mock('@/hooks/use-devices', () => ({
-  useDevices: (options: { refetchInterval?: number | false } = {}) => {
-    fixtures.polls.push(options.refetchInterval ?? false);
-    return { data: fixtures.devices };
-  },
-}));
+vi.mock('@/hooks/use-devices', () => ({ useDevices: () => ({ data: fixtures.devices }) }));
 vi.mock('@/lib/api/settings', () => ({
   settingsApi: { getBaseUrls: async () => ({ tunnel: fixtures.tunnel, lan: 'http://192.168.1.20:4224', local: 'http://localhost:4224' }) },
 }));
@@ -34,15 +28,17 @@ vi.mock('@/components/settings/devices-section', async (original) => {
   const { createElement } = await import('react');
   return {
     ...(await original<typeof import('@/components/settings/devices-section')>()),
-    PairingPanel: ({ pairing, baseUrls }: { pairing: { device: { name: string }; plaintext: string }; baseUrls: { tunnel: string } }) =>
-      createElement('p', { 'data-pairing-link': `${baseUrls.tunnel}/#token=${pairing.plaintext}` }, `Pairing link for ${pairing.device.name}`),
+    PairingPanel: ({ pairing, baseUrls, onDone }: { pairing: { device: { name: string }; code: string }; baseUrls: { tunnel: string }; onDone: () => void }) =>
+      createElement('div', { 'data-pairing-link': `${baseUrls.tunnel}/pair#pair=${pairing.code}` },
+        `Pairing link for ${pairing.device.name}`, createElement('button', { type: 'button', onClick: onDone }, 'Done')),
   };
 });
 
 const home = { id: 'home', name: 'Mac mini', kind: 'computer', status: 'active', isHome: true, keys: [] } as unknown as DeviceView;
 const phone = (lastUsedAt: string | null) => ({
   id: 'phone-1', name: 'My phone', kind: 'phone', status: 'active', isHome: false,
-  keys: [{ id: 'key-1', lastUsedAt, revokedAt: null }],
+  // The key a link makes has the link's id.
+  keys: [{ id: 'link-1', lastUsedAt, revokedAt: null }],
 }) as unknown as DeviceView;
 
 let root: Root;
@@ -52,9 +48,8 @@ let container: HTMLElement;
 beforeEach(() => {
   vi.clearAllMocks();
   fixtures.devices = [home];
-  fixtures.polls = [];
   fixtures.tunnel = null;
-  fixtures.pair.mockResolvedValue({ device: { id: 'phone-1', name: 'My phone' }, plaintext: 'ri_pairing_token' });
+  fixtures.pair.mockResolvedValue({ type: 'link', id: 'link-1', code: 'rg_code', expiresAt: '2026-11-26T09:10:00.000Z', device: { id: null, name: 'My phone', kind: 'phone' } });
   const { window, document } = parseHTML('<!doctype html><html><body></body></html>');
   Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   vi.stubGlobal('window', window);
@@ -137,20 +132,22 @@ describe('Use Ri on your phone, at the end of setup', () => {
     expect(name.value).toBe('My phone');
     // A phone, so it doesn't ask for the kind.
     expect(container.querySelector('select')).toBeNull();
-    expect(fixtures.polls.every((interval) => interval === false)).toBe(true);
 
     await click('Create pairing link');
     await flush();
     expect(fixtures.pair).toHaveBeenCalledWith({ name: 'My phone', kind: 'phone' });
-    expect(container.querySelector('[data-pairing-link]')?.getAttribute('data-pairing-link')).toBe('https://ri.example.com/#token=ri_pairing_token');
-    expect(container.textContent).toContain('Waiting for your phone to open the link');
-    // It keeps checking for the phone while the code is up.
-    expect(fixtures.polls.at(-1)).toBe(3000);
+    expect(container.querySelector('[data-pairing-link]')?.getAttribute('data-pairing-link')).toBe('https://ri.example.com/pair#pair=rg_code');
 
     fixtures.devices = [home, phone('2026-11-26T09:00:00.000Z')];
     await render();
-    expect(container.textContent).toContain('Your phone is paired.');
     expect(container.textContent).toContain('add Ri to the home screen');
+    // An iPhone's home screen app needs a link of its own, so the panel that makes one stays.
+    expect(container.textContent).toContain('make another one here');
+    expect(container.querySelector('[data-pairing-link]')).not.toBeNull();
+
+    await click('Done');
+    expect(container.querySelector('[data-pairing-link]')).toBeNull();
+    expect(container.textContent).toContain('Your phone is paired.');
   });
 
   it('closes again with Cancel or Not now, and the line stays', async () => {

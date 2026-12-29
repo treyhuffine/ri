@@ -6,9 +6,10 @@
  *   <team>/join#sign-in=<secret>    signing an existing member in elsewhere
  *   <team>/join#setup=<secret>      finishing a team its operator provisioned
  *
- * A personal pairing link is `<home>/#token=<key>`. The desktop's Connect
- * to Ri accepts either and tells them apart by shape, then asks the address
- * itself what kind of Ri answers.
+ * A personal pairing link is `<home>/pair#pair=<code>`, or `<home>/#token=<key>`
+ * from an older home. The desktop's Connect to Ri accepts any of them and
+ * tells them apart by shape, then asks the address itself what kind of Ri
+ * answers.
  *
  * Pure: the desktop and the browser parse links with it too.
  */

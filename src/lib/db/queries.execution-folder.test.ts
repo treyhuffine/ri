@@ -124,3 +124,26 @@ describe('a git agent execution', () => {
     expect(q.getChatSessionWithExecution(session.id)?.worktreePath).toBe(worktree);
   });
 });
+
+describe('where an execution runs', () => {
+  it("is the home until it's placed elsewhere, and follows each move", async () => {
+    const ws = agent('moves', false);
+    const { execution } = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Moves' });
+    const host = q.getHome()!.hostDeviceId;
+    const atHome = { deviceId: host, name: q.getDevice(host)!.name, isHome: true, folder: null };
+    expect(q.executionLocation(execution.id)).toEqual(atHome);
+
+    const grant = q.createDeviceGrant({ kind: 'enroll', deviceId: null, deviceName: 'Laptop', createdByApiKeyId: null });
+    const laptop = q.redeemEnrollGrant({ secret: grant.secret, name: 'Laptop' }).device;
+    q.createPlacement({ executionId: execution.id, deviceId: laptop.id, startReason: 'created', worktreePath: '/Users/laptop/moves' });
+    expect(q.executionLocation(execution.id)).toEqual({ deviceId: laptop.id, name: 'Laptop', isHome: false, folder: '/Users/laptop/moves' });
+
+    // Back at the home, the folder is the execution's own, so none is reported here.
+    q.createPlacement({ executionId: execution.id, deviceId: host, startReason: 'continued', worktreePath: '/home/moves' });
+    expect(q.executionLocation(execution.id)).toEqual(atHome);
+
+    const { getRawDb } = await import('@/lib/db');
+    getRawDb().exec('DELETE FROM execution_placements; DELETE FROM home;');
+    expect(q.executionLocation(execution.id)).toBeNull();
+  });
+});

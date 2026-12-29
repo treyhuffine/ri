@@ -12,8 +12,6 @@ export interface StartedOutcomeLike {
 type Context =
   /** One chat archived, and its started chats with it. */
   | { kind: 'parent'; label: string | null }
-  /** Several archived at once, from the rail. */
-  | { kind: 'bulk' }
   /** Archive finished on a Started chats list. */
   | { kind: 'finished' };
 
@@ -49,8 +47,13 @@ export function startedArchiveToast(outcome: StartedOutcomeLike, context: Contex
     const name = context.label?.trim() || 'the chat';
     return { title: n ? `Archived ${name} and ${plural(n, 'chat', 'chats')} it started` : `Archived ${name}`, description };
   }
-  if (context.kind === 'bulk') {
-    return { title: n ? `Also archived ${plural(n, 'chat', 'chats')} they started` : 'Some chats they started stay open', description };
-  }
   return { title: n ? `Archived ${plural(n, 'finished chat', 'finished chats')}` : 'Nothing finished to archive', description };
+}
+
+/** The toast after archiving `count` picked chats, with the finished ones they started. Null when none went. */
+export function bulkArchiveToast(count: number, started: StartedOutcomeLike): { title: string; description: string | null } | null {
+  if (count === 0) return null;
+  const n = started.archived.length;
+  const also = n ? ` and ${plural(n, 'chat', 'chats')} ${count === 1 ? 'it' : 'they'} started` : '';
+  return { title: `Archived ${plural(count, 'chat', 'chats')}${also}`, description: keptLine(started.kept) };
 }
