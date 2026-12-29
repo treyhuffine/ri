@@ -10,8 +10,8 @@ import { requestWorkbenchView, takeWorkbenchView } from '@/components/executions
 import { Button } from '@/components/system/button';
 import { Card } from '@/components/system/card';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/system/sheet';
+import { useBrowsers } from '@/hooks/use-browser-profiles';
 import { useSession, useSessionEvents } from '@/hooks/use-execution';
-import { useWorkspace } from '@/hooks/use-workspaces';
 import { apiErrorText } from '@/lib/api/client';
 import type { ChatEventRecord } from '@/lib/api/dto/records';
 import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT, browserHandedBackView, browserRequestView } from '@/lib/browser/request-events';
@@ -45,8 +45,9 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
   const { data: events } = useSessionEvents(sessionId ?? null);
   const { data: session } = useSession(sessionId ?? null);
   const end = useMemo(() => browserRequestEnd(events, event.id), [events, event.id]);
-  // They may read that it's for every agent, and give this one its own.
-  const { data: agent } = useWorkspace(view?.everywhere && !end ? view.workspaceId : null);
+  // Which of their accounts to use there. It can be on another profile by the time they get to it.
+  const browser = useBrowsers({ enabled: !!view && !end }).data?.find(({ profile }) => profile === view?.profile);
+  const signedInAs = browser?.kind === 'profile' ? browser.name : browser?.signedInAs;
   const [over, setOver] = useState(false);
   const ask = useMutation(trpc.browserView.openRequest.mutationOptions());
   if (!view) return null;
@@ -69,7 +70,7 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
         <span className="shrink-0 text-muted-foreground">{end === 'done' ? <Check size={16} aria-hidden /> : <KeyRound size={16} aria-hidden />}</span>
         <div className="min-w-36 flex-1">
           <p className="text-sm font-medium text-balance">{view.reason}</p>
-          <p className="text-xs text-pretty break-words text-muted-foreground">{end ? ENDS[end] : [view.site && `On ${view.site}.`, view.everywhere && !agent?.ownSignIns && 'This signs in all your agents.', 'Hand it back when you\'re done.'].filter(Boolean).join(' ')}</p>
+          <p className="text-xs text-pretty break-words text-muted-foreground">{end ? ENDS[end] : [signedInAs ? `${view.site ? `On ${view.site}, in` : 'In'} your ${signedInAs} profile.` : view.site && `On ${view.site}.`, view.everywhere && !signedInAs && 'This signs in all your agents.', 'Hand it back when you\'re done.'].filter(Boolean).join(' ')}</p>
         </div>
         <Button variant={end ? 'ghost' : 'primary'} size="md" className="ml-auto" disabled={ask.isPending} onClick={open}>Open browser</Button>
       </Card>

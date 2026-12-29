@@ -55,7 +55,7 @@ When you ask an agent to work in an account, it can sign in as part of that work
 
 The agent can try CAPTCHAs and other verification steps through the page's normal controls. If it can't complete one or the site blocks the browser, it asks for your help.
 
-Your agents work in one browser with you, each in its own tabs. If an agent needs a different account, turn on **Its own sign-ins** in its Setup, and it gets a separate browser. To keep an agent off the web, turn off **Let this agent use the browser** there.
+Your agents work in one browser with you, each in its own tabs. If an agent needs a different account, choose another **Browser profile** in its Setup. A [profile](/docs/guides/browser) is a separate browser with its own sign-ins. To keep an agent off the web, turn off **Let this agent use the browser** there.
 
 ## Archiving an agent
 

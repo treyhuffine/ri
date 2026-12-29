@@ -74,9 +74,14 @@ export type DesktopBrowserEvent =
   /** The person asked for the address field from inside a page. */
   | { type: 'address' }
   /** A link from another app opened here, so the Browser should come up. `take-link` says whether it still should. */
-  | { type: 'show' };
+  | { type: 'show' }
+  /** The profile was deleted, here or on another device, and what this computer had of it is gone. */
+  | { type: 'deleted' };
 
 export interface DesktopBrowserBridge {
-  act(action: DesktopBrowserAction): Promise<unknown>;
-  onEvent(callback: (event: DesktopBrowserEvent) => void): () => void;
+  /** It has each of their profiles, rather than only their own. */
+  profiles?: true;
+  /** `profile`: which of theirs. Null is their own. */
+  act(action: DesktopBrowserAction, profile?: string | null): Promise<unknown>;
+  onEvent(callback: (event: DesktopBrowserEvent & { profile?: string | null }) => void): () => void;
 }

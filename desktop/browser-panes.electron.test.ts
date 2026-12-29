@@ -1,0 +1,168 @@
+/**
+ * The person's profiles in the desktop app, in a real Electron window against a
+ * site and a Home served here. Off by default: RI_BROWSER_ELECTRON=1. It opens
+ * no personal profile and changes nothing outside its own temporary folder.
+ */
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import { createRequire } from 'node:module';
+import type { AddressInfo } from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { build } from 'esbuild';
+import { expect, it } from 'vitest';
+
+const enabled = process.env.RI_BROWSER_ELECTRON === '1';
+
+it.skipIf(!enabled)('keeps each profile to itself, forgets Incognito, and clears one that was deleted', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-browser-panes-'));
+  const deleted = new Set<string>();
+  const following = new Map<string, http.ServerResponse>();
+  const site = http.createServer((request, response) => {
+    const url = new URL(request.url!, 'http://site.test');
+    if (url.pathname === '/favicon.ico') return void response.writeHead(404).end();
+    const who = url.searchParams.get('in') ?? /who=(\w+)/.exec(request.headers.cookie ?? '')?.[1] ?? 'nobody';
+    response.setHeader('content-type', 'text/html').setHeader('set-cookie', `who=${who}; Path=/; Max-Age=86400`).end(`<title>For ${who}</title>`);
+  }).listen(0, '127.0.0.1');
+  const home = http.createServer((request, response) => {
+    const url = new URL(request.url!, 'http://home.test');
+    const profile = url.searchParams.get('profile') ?? 'their own';
+    // The test's own way to delete one, as the person would on another device.
+    if (url.pathname === '/delete') { deleted.add(profile); following.get(profile)?.end(); return void response.end(); }
+    if (url.pathname === '/again') { deleted.delete(profile); return void response.end(); }
+    if (deleted.has(profile)) return void response.writeHead(410).end('{}');
+    if (request.method === 'POST') return void response.setHeader('content-type', 'application/json').end(JSON.stringify({ store: 'store', rev: 0, from: 0, changes: [] }));
+    following.set(profile, response);
+    response.writeHead(200, { 'content-type': 'text/event-stream' }).write('data: {"store":"store","rev":0}\n\n');
+  }).listen(0, '127.0.0.1');
+  await Promise.all([site, home].map(server => server.listening || new Promise(resolve => server.once('listening', resolve))));
+  const at = (server: http.Server) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  try {
+    await build({ entryPoints: [path.resolve('desktop/browser-panes.ts')], outfile: path.join(root, 'panes.cjs'), bundle: true, platform: 'node', format: 'cjs', external: ['electron'], tsconfig: 'tsconfig.json' });
+    fs.writeFileSync(path.join(root, 'main.cjs'), DRIVER);
+    const env: NodeJS.ProcessEnv = { ...process.env, ROOT: root, SITE: at(site), HOME_ORIGIN: at(home) };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const { stdout } = await promisify(execFile)(createRequire(import.meta.url)('electron') as string, [path.join(root, 'main.cjs')], { env, timeout: 80_000 });
+    expect(stdout.split('\n').filter(line => line.startsWith('CHECK '))).toMatchInlineSnapshot(`
+      [
+        "CHECK is signed in with their own",
+        "CHECK starts another profile signed out",
+        "CHECK signs in there as someone else",
+        "CHECK leaves their own as it was",
+        "CHECK only shows the one they picked",
+        "CHECK starts Incognito signed out",
+        "CHECK keeps a sign-in while Incognito is open",
+        "CHECK has an empty tab after the last one",
+        "CHECK and forgot everything",
+        "CHECK refuses a profile that isn't one",
+        "CHECK writes down where they were in Work, and nothing about Incognito",
+        "CHECK comes back to the page in Work, still signed in",
+        "CHECK comes back to nothing in Incognito",
+        "CHECK clears a profile deleted somewhere else",
+        "CHECK keeps the next one",
+        "CHECK clears one that was deleted while Ri was closed",
+        "CHECK with its sign-ins",
+        "CHECK still has their own",
+        "CHECK starts over with another Home",
+      ]
+    `);
+  } finally {
+    for (const server of [site, home]) { server.closeAllConnections(); server.close(); }
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}, 90_000);
+
+const DRIVER = `
+const { app, BrowserWindow } = require('electron');
+const fs = require('node:fs'), path = require('node:path');
+const { ROOT, SITE, HOME_ORIGIN } = process.env;
+app.setPath('userData', path.join(ROOT, 'user-data'));
+setTimeout(() => { console.error('Stuck', JSON.stringify([...states])); app.exit(1); }, 60_000);
+process.on('uncaughtException', error => { console.error('Uncaught', error); app.exit(1); });
+process.on('unhandledRejection', error => { console.error('Unhandled', error); app.exit(1); });
+const { createBrowserPanes } = require('./panes.cjs');
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
+const WORK = 'p-01a2f000-0000-7000-8000-000000000001', CLIENT = 'p-01a2f000-0000-7000-8000-000000000002';
+const states = new Map(), directory = path.join(ROOT, 'browser');
+async function until(what, test, ms = 10_000) {
+  for (const end = Date.now() + ms; Date.now() < end;) { if (await test()) return console.log('CHECK ' + what); await pause(25); }
+  throw new Error('Never: ' + what + ' ' + JSON.stringify([...states]));
+}
+app.whenReady().then(async () => {
+  const window = new BrowserWindow({ width: 1000, height: 700, show: false });
+  window.showInactive();
+  await window.loadURL('data:text/html,<title>Ri</title>');
+  const make = () => createBrowserPanes({ window: () => window, directory, downloads: () => ROOT, find() {}, moved() {}, returned() {}, tell: (event, profile) => { if (event.type === 'state') states.set(profile, event.state); } });
+  const connect = id => panes.connect({ id, origin: HOME_ORIGIN, here: true, request: (endpoint, init) => fetch(HOME_ORIGIN + endpoint, init) });
+  let panes = make();
+  connect('home');
+  const run = (command, profile = null) => panes.handle({ type: 'run', command }, profile);
+  let shown;
+  // What the page of Ri's does when they pick one.
+  const look = async (profile = null) => {
+    if (shown !== undefined && shown !== profile) await panes.handle({ type: 'place', view: 'v', rect: null, covered: false, engaged: false }, shown);
+    shown = profile;
+    states.set(profile, await panes.handle({ type: 'open' }, profile));
+    await panes.handle({ type: 'place', view: 'v', rect: { x: 0, y: 80, width: 600, height: 500 }, covered: false, engaged: false }, profile);
+  };
+  const front = (profile = null) => { const state = states.get(profile); return state?.tabs.find(tab => tab.id === state.activeTabId); };
+  const who = (profile = null) => front(profile).title.replace('For ', '');
+  const visit = async (query, profile = null) => { await run({ kind: 'go', address: SITE + '/' + query }, profile); while (states.get(profile).loading || !front(profile).title || !front(profile).url.endsWith('/' + query)) await pause(25); return who(profile); };
+  const kept = () => fs.readdirSync(directory).filter(file => /-(p-|incognito)/.test(file));
+
+  await look();
+  await visit('?in=Robin');
+  await until('is signed in with their own', async () => await visit('') === 'Robin');
+  await look(WORK);
+  await until('starts another profile signed out', async () => await visit('', WORK) === 'nobody');
+  await visit('?in=Sam', WORK);
+  await until('signs in there as someone else', async () => await visit('', WORK) === 'Sam');
+  await until('leaves their own as it was', async () => await visit('') === 'Robin');
+  await until('only shows the one they picked', () => window.contentView.children.filter(view => view.getVisible()).length === 1);
+
+  await look('incognito');
+  await until('starts Incognito signed out', async () => await visit('', 'incognito') === 'nobody');
+  await visit('?in=Kim', 'incognito');
+  await run({ kind: 'new-tab', address: SITE + '/second' }, 'incognito');
+  await until('keeps a sign-in while Incognito is open', () => states.get('incognito').tabs.length === 2 && who('incognito') === 'Kim');
+  for (const { id } of states.get('incognito').tabs) await run({ kind: 'close-tab', tabId: id }, 'incognito');
+  await until('has an empty tab after the last one', () => states.get('incognito').tabs.length === 1 && !front('incognito').url);
+  await until('and forgot everything', async () => await visit('', 'incognito') === 'nobody');
+  await visit('?in=Kim', 'incognito');
+  await until('refuses a profile that isn\\'t one', () => panes.handle({ type: 'open' }, '../../elsewhere').then(() => false, () => true));
+
+  await panes.closeSignIns(); panes.close(); states.clear(); shown = undefined;
+  await until('writes down where they were in Work, and nothing about Incognito', () => kept().length === 2 && kept().every(file => file.includes(WORK)));
+  panes = make();
+  connect('home');
+  await look(WORK);
+  await until('comes back to the page in Work, still signed in', () => front(WORK).url === SITE + '/' && who(WORK) === 'Sam');
+  await look('incognito');
+  await until('comes back to nothing in Incognito', () => states.get('incognito').tabs.length === 1 && !front('incognito').url);
+
+  await look(WORK);
+  await fetch(HOME_ORIGIN + '/delete?profile=' + WORK);
+  await until('clears a profile deleted somewhere else', () => kept().length === 0);
+  await look(CLIENT);
+  await visit('?in=Lee', CLIENT);
+  await look();
+  await panes.closeSignIns(); panes.close(); states.clear(); shown = undefined;
+  await until('keeps the next one', () => kept().length === 2);
+  await fetch(HOME_ORIGIN + '/delete?profile=' + CLIENT);
+  panes = make();
+  connect('home');
+  await until('clears one that was deleted while Ri was closed', () => kept().length === 0);
+  // The same one again, which is how to tell that nothing was left.
+  await fetch(HOME_ORIGIN + '/again?profile=' + CLIENT);
+  await look(CLIENT);
+  await until('with its sign-ins', async () => await visit('', CLIENT) === 'nobody');
+
+  await look();
+  await until('still has their own', async () => await visit('') === 'Robin');
+  connect('another-home');
+  await until('starts over with another Home', async () => { await look(); return !front().url && await visit('') === 'nobody'; });
+  app.exit(0);
+}).catch(error => { console.error('Failed', error); app.exit(1); });
+`;

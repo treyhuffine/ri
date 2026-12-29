@@ -33,9 +33,13 @@ function shown(beside: string | null): string | null {
   return asked && (asked.beside === beside || asked.beside === ANYWHERE) && Date.now() - asked.at < TTL_MS ? asked.profile : null;
 }
 
+/** The one the person was last in when it wasn't beside an agent, so going to a chat and back doesn't lose their place. */
+let theirs: string | null = null;
+
 /** The browser picked here, by the person or by an ask. Null is the one the view opens with. */
 export function usePickedBrowser(beside: string | null): [string | null, (profile: string) => void] {
-  const [picked, pick] = useState(() => shown(beside));
+  const [picked, pick] = useState(() => shown(beside) ?? (beside === null ? theirs : null));
+  useEffect(() => { if (beside === null) theirs = picked; }, [beside, picked]);
   useEffect(() => {
     const look = () => { const profile = shown(beside); if (profile) pick(profile); };
     window.addEventListener(EVENT_NAME, look);

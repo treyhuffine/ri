@@ -6,7 +6,7 @@ import type { HarnessId } from '@/lib/harness/registry';
 import type {
   pullRequests, pullRequestChats,
   pullRequestWatches, turnChanges, restoreOperations, userState, scratchpad, executionScratchpads, messageScratchpads, harnessSettings, harnessOperations, areas, stream, tasks, taskCompletions, taskStatusChanges, notes, decks, apiKeys, home, devices, deviceGrants, members, teamGrants, teamConnections, teamAiSettings, teamChatTurns, workerCommands, executionPlacements, executionTransfers, nativeSessions, reviewCheckouts, workspaceSetups, folderLinks,
-  teamActivity, memberPreferences, memberChatViews, memberExecutionViews, workspaces, referenceFolders, executions, executionTasks, executionReviews, chatSessions, externalSessionImports, chatEvents, queuedMessages, chatRefs, agentCoordinationRequests, agentCoordinationDeliveries,
+  teamActivity, memberPreferences, memberChatViews, memberExecutionViews, browserProfiles, workspaces, referenceFolders, executions, executionTasks, executionReviews, chatSessions, externalSessionImports, chatEvents, queuedMessages, chatRefs, agentCoordinationRequests, agentCoordinationDeliveries,
   triggers, runs, previewTargets, entityVersions, workResults, workResultTasks, workResultDecisions, workResultAiReviews,
   notificationChannels, webPushSubscriptions, notificationDeliveries,
   conversationConnections, conversationIdentities, conversationThreads, conversationInputs, conversationOutputs,
@@ -301,6 +301,9 @@ export type CreateWorkspaceInput = WithCamelAttachments<PolicyOptional<Omit<Infe
 export type UpdateWorkspaceInput = Partial<Omit<CreateWorkspaceInput, 'createdAt'>>;
 export type WorkspaceStatus = WorkspaceRecord['status'];
 export type { WorkspaceIntegrationScope, WorkspaceIntegrationScopeAccount } from '@/lib/db/schema';
+
+/** A set of sign-ins the person named, apart from their own (docs/shared-home-browser.md, "Profiles"). */
+export type BrowserProfileRecord = InferSelectModel<typeof browserProfiles>;
 
 /**
  * Workspace row + aggregated info from its child sessions. The list view

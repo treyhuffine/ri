@@ -15,6 +15,11 @@ import { performAct } from '@/lib/browser/act';
 import { getSession, moveTo, newTab, tabOf, workFor } from '@/lib/browser/runtime';
 import { captureSnapshot } from '@/lib/browser/snapshot';
 import { closeBrowser, isBrowserOpen } from '@/lib/browser/session';
+import { INCOGNITO } from '@/lib/browser/agent-profile';
+import { getDefaultProfile } from '@/lib/browser/config';
+import { createProfile, deleteProfile } from '@/lib/browser/manage-profiles';
+import { createWorkspace } from '@/lib/db/queries';
+import { listNamedBrowserProfiles } from '@/lib/db/browser-profile-queries';
 
 const chromium = testChromiumPath();
 const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['iPhone 14'];
@@ -294,6 +299,111 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await page.getByRole('button', { name: 'More' }).click();
     await page.getByRole('menuitem', { name: 'Clear browsing history' }).click();
     await page.getByText('Recently here').waitFor({ state: 'detached' });
+  });
+
+  it('has a profile for another set of accounts, and goes back when it\'s deleted', async () => {
+    const page = await view.open();
+    pages.push(page);
+    // Without the other tests' own.
+    const menu = async () => (await page.getByRole('menuitem').allTextContents()).filter(name => !name.startsWith('ui-'));
+    const switcher = (name: string) => page.getByRole('button', { name: `Browser: ${name}`, exact: true });
+    await switcher('Your browser').click();
+    expect(await menu()).toEqual(['Your browser', 'Incognito', 'New profile…']);
+    await page.getByRole('menuitem', { name: 'New profile…' }).click();
+    // Ready for a name, with the keyboard on it.
+    const name = page.getByRole('textbox', { name: 'Name' });
+    await expect.poll(() => name.evaluate(field => field === document.activeElement)).toBe(true);
+    await page.keyboard.type('incognito');
+    await page.keyboard.press('Enter');
+    await page.getByText('You already have a profile called incognito.').waitFor();
+    view.complaints.splice(0);
+    await name.fill('Work');
+    await page.keyboard.press('Enter');
+    await switcher('Work').waitFor();
+    await page.getByRole('heading', { name: 'Work' }).waitFor();
+    await page.getByText('Sites you sign in to here stay signed in.').waitFor();
+    const work = listNamedBrowserProfiles().find(({ name }) => name === 'Work')!.id;
+    await go(page, work, '/login');
+    // Two browsers, so two sets of tabs and sign-ins.
+    expect((await remote(getDefaultProfile())).context()).not.toBe((await remote(work)).context());
+    expect((await remote(getDefaultProfile())).url()).toBe('about:blank');
+
+    // A narrow panel has no room for a name, except for one they aren't usually in.
+    await page.setViewportSize({ width: 420, height: 700 });
+    await switcher('Work').click();
+    expect(await menu()).toEqual(['Your browser', 'Work', 'Incognito', 'New profile…', 'Manage profiles…']);
+    await page.getByRole('menuitem', { name: 'Your browser' }).click();
+    await page.getByRole('heading', { name: 'Your browser' }).waitFor();
+    expect(await switcher('Your browser').count()).toBe(0);
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Work' }).click();
+    await switcher('Work').waitFor();
+    await page.getByRole('tab', { name: 'Sign in' }).waitFor();
+
+    // Deleted on another device.
+    await page.setViewportSize({ width: 960, height: 700 });
+    await deleteProfile(work);
+    await switcher('Your browser').waitFor();
+    await switcher('Your browser').click();
+    expect(await menu()).toEqual(['Your browser', 'Incognito', 'New profile…']);
+    view.complaints.splice(0);
+  });
+
+  it('says which profile an agent is on, from its first page', async () => {
+    const work = createProfile('Work').profile;
+    const [billing, writing] = [work, null].map((browserProfileId, i) => createWorkspace({ name: ['Billing', 'Writing'][i], cwd: view.home.root, isGit: false, browserProfileId }).id);
+    const page = await view.open({ agent: billing });
+    pages.push(page);
+    await page.getByRole('button', { name: 'Browser: Billing · Work' }).click();
+    await page.getByRole('menuitem', { name: 'Billing · Work' }).getByLabel('Showing').waitFor();
+    const other = await view.open({ agent: writing });
+    pages.push(other);
+    await other.getByRole('button', { name: 'Browser: Writing', exact: true }).waitFor();
+    await deleteProfile(work);
+    // It carries on in the person's own.
+    await page.getByRole('button', { name: 'Open it again' }).click();
+    await page.getByRole('button', { name: 'Browser: Billing', exact: true }).waitFor();
+  });
+
+  it('changes profile from the tabs on a phone', async () => {
+    const page = await view.open(IPHONE);
+    pages.push(page);
+    await page.getByRole('button', { name: '1 tab', exact: true }).tap();
+    await page.getByRole('button', { name: 'New profile…' }).tap();
+    await page.getByRole('textbox', { name: 'Name' }).fill('Side project');
+    await page.getByRole('button', { name: 'Create' }).tap();
+    await page.getByRole('heading', { name: 'Side project' }).waitFor();
+    await page.getByRole('button', { name: '1 tab', exact: true }).tap();
+    await page.getByRole('button', { name: 'Your browser' }).tap();
+    await page.getByRole('heading', { name: 'Your browser' }).waitFor();
+    await deleteProfile(listNamedBrowserProfiles().find(({ name }) => name === 'Side project')!.id);
+  });
+
+  it('forgets Incognito once its last tab closes', async () => {
+    const page = await view.open();
+    pages.push(page);
+    await page.getByRole('button', { name: 'Browser: Your browser' }).click();
+    await page.getByRole('menuitem', { name: 'Incognito' }).click();
+    await page.getByText('You start signed out everywhere.').waitFor();
+    await go(page, INCOGNITO, '/login');
+    await (await remote(INCOGNITO)).evaluate(() => { document.cookie = 'who=Kim; max-age=86400'; });
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Find on page' }).waitFor();
+    expect(await page.getByRole('menuitem', { name: 'Clear browsing history' }).count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Close Sign in' }).click();
+    await page.getByText('Nothing from it was kept.').waitFor();
+    await page.getByRole('button', { name: 'Open a new one' }).click();
+    await page.getByText('You start signed out everywhere.').waitFor();
+    expect(await page.getByText('Recently here').count()).toBe(0);
+    await go(page, INCOGNITO, '/login');
+    expect(await (await remote(INCOGNITO)).evaluate(() => document.cookie)).not.toContain('Kim');
+    // Done with it, they're one click from where they were, by the button or the dropdown.
+    await page.getByRole('button', { name: 'Close Sign in' }).click();
+    await page.getByRole('button', { name: 'Browser: Incognito' }).waitFor();
+    await page.getByRole('button', { name: 'Back to your browser' }).click();
+    await page.getByRole('button', { name: 'Browser: Your browser' }).waitFor();
+    expect(await page.getByText('Incognito is closed').count()).toBe(0);
   });
 
   it('leaves an agent to it, and takes over between its steps', async () => {

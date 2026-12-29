@@ -17,9 +17,9 @@ import type { CDPSession, Dialog, FileChooser, Page, Request } from 'playwright-
 import type { Attachment } from '@/db/types';
 import { ActionError } from '@/lib/actions/types';
 import { isBlankPage } from './address';
-import { getDefaultProfile, getIdleCloseMs, listBrowserProfiles } from './config';
+import { getDefaultProfile, getHeadlessDefault, getIdleCloseMs, listBrowserProfiles } from './config';
 import type { AgentBrowser, OpenOptions } from './session';
-import { browserClosed, openOrConnect, closeBrowser, isBrowserOpen, isRunningHidden, tabsByUse } from './session';
+import { browserClosed, openOrConnect, closeBrowser, forgetClosedIncognito, isBrowserOpen, isRunningHidden, tabsByUse } from './session';
 import { closeCaptureToPages } from './sound';
 import type { Mark } from './read';
 import type { SnapshotBaseline } from './snapshot';
@@ -31,7 +31,8 @@ import { ownAddresses } from './own-addresses';
 import { watchDownloads, type BrowserDownloads, type DownloadOwner, type DownloadWatch } from './downloads';
 import { looksOf, putOnLooks, setLooks } from './looks';
 import { flushBrowserHistory, recordBrowserVisit } from './history';
-import { browserOf } from './profiles';
+import { browserOf, isTheirs, refuseDeleted } from './profiles';
+import { INCOGNITO } from './agent-profile';
 import { pageMoved, settleSignIns, shareSignIns } from './sign-ins/home';
 import { HIDDEN_PAGE, type HiddenPage } from './sign-ins/jar';
 import { SIGNS_OUT } from './sign-ins/model';
@@ -214,12 +215,14 @@ const watching = processState('browser.watching-work', () => new Map<string, Set
 const REOPENED_TABS = 10;
 /** A person misses one that's gone, and their main chat leaves some of its own among them. */
 const THEIR_REOPENED_TABS = 30;
-const mostTabs = (profile: string) => (profile === getDefaultProfile() ? THEIR_REOPENED_TABS : REOPENED_TABS);
+const mostTabs = (profile: string) => (isTheirs(profile) ? THEIR_REOPENED_TABS : REOPENED_TABS);
 /** A tab that comes back should show its page by the time it's read, and a slow site doesn't hold anything up. */
 const COME_BACK_MS = 3_000;
 const SAVE_DELAY_MS = 300;
 /** A page that's stuck may never say it closed. */
 const CLOSE_MS = 5_000;
+/** Closing Incognito forgets what's in it, so someone who only looked away for a while still finds it. */
+const INCOGNITO_IDLE_MS = 60 * 60_000;
 /** A chat that did nothing for this long has left its tab. */
 const LEFT_MS = 10 * 60_000;
 /** Chromium opens last time's tabs together, but a busy computer takes a while over them. */
@@ -419,12 +422,18 @@ export async function getSession(
   opts: OpenOptions & { session?: string } = {},
 ): Promise<BrowserSession> {
   const key = sessionKey(opts);
+  refuseDeleted(key);
   const pending = opening.get(key);
   if (pending && !pending.closed) return pending.work;
   const next = { closed: false, browser: browserOf(key) } as Opening;
   next.work = openUnlessClosed(key, opts, next).finally(() => { if (opening.get(key) === next) opening.delete(key); });
   opening.set(key, next);
   return next.work;
+}
+
+/** As Ri starts. Incognito can outlast the Ri that opened it, and then its hour begins again, or it would never close. */
+export async function tendIncognito(): Promise<void> {
+  if (await forgetClosedIncognito()) await getSession({ profile: INCOGNITO, headless: getHeadlessDefault() });
 }
 
 /** Closing it is why anything goes wrong from then on, so that's what whoever asked is told. */
@@ -456,7 +465,7 @@ async function openSession(key: string, profile: string, opts: OpenOptions): Pro
   return session;
 }
 
-/** An agent was given sign-ins of its own, or the person's again. Its tabs stay behind, for when it's back in that browser. */
+/** An agent was given another profile. Its tabs stay behind, for when it's back in that browser. */
 export async function leaveOtherBrowser(id: string): Promise<void> {
   const session = sessions.get(id);
   const from = session?.browser.profile;
@@ -467,9 +476,8 @@ export async function leaveOtherBrowser(id: string): Promise<void> {
 }
 
 /**
- * An agent that shares the person's browser had one of its own before it did,
- * and that can still be running. Nobody uses it now, and its sign-ins stay for
- * if they give it its own again.
+ * Until December 2026 each agent had a browser of its own, and one can still be
+ * running. Nobody uses it now.
  */
 async function closeUnused(): Promise<void> {
   for (const { name } of listBrowserProfiles()) {
@@ -784,7 +792,7 @@ async function opened(browser: OpenBrowser, page: Page): Promise<BrowserSession 
 
 /** Note who has which tabs. Soon rather than now, since they come and go together. */
 function keepTabs(browser: OpenBrowser): void {
-  if (browser.saveTimer || browser.saved) return;
+  if (browser.saveTimer || browser.saved || browser.profile === INCOGNITO) return;
   browser.saveTimer = setTimeout(() => {
     browser.saveTimer = undefined;
     void saveTabs(browser).catch(() => console.warn('[browser] Whose tabs are whose could not be saved.'));
@@ -806,7 +814,7 @@ function saveTabs(browser: OpenBrowser): Promise<void> {
   if (browser.saveTimer) clearTimeout(browser.saveTimer);
   browser.saveTimer = undefined;
   return browser.saving = browser.saving.catch(() => {}).then(async () => {
-    if (browser.saved) return;
+    if (browser.saved || browser.profile === INCOGNITO) return;
     const tabs: KeptTabs = Object.fromEntries(browser.away);
     for (const [id, open] of await Promise.all([...browser.sessions].map(async ([id, session]) => [id, await tabsOf(session)] as const))) if (open.length) tabs[id] = [...(browser.away.get(id) ?? []), ...open];
     // One that went away took its pages with it, and they come back with it.
@@ -1028,6 +1036,9 @@ export function watchWork(chat: string, changed: (at?: PointedAt) => void): () =
   return () => { others.delete(changed); if (!others.size && watching.get(chat) === others) watching.delete(chat); };
 }
 
+/** Whether a chat has used a tab there, among whoever's they are. */
+export const hasChatTabs = (id: string): boolean => [...sessions.get(id)?.works.keys() ?? []].some(Boolean);
+
 /** Where a chat works now, in whichever browser it last did. */
 export function workOf(chat: string): ChatWork | null {
   const all = [...sessions.values()].flatMap((session) => session.works.get(chat) ?? []);
@@ -1043,7 +1054,8 @@ export function touchSession(session: BrowserSession): void {
   session.idle = false;
   // Someone is looking at it.
   if (session.view) return;
-  const idleMs = getIdleCloseMs();
+  const configured = getIdleCloseMs();
+  const idleMs = configured > 0 && session.id === INCOGNITO ? Math.max(configured, INCOGNITO_IDLE_MS) : configured;
   if (idleMs <= 0) return;
   session.idleTimer = setTimeout(() => void closeIdle(session), idleMs);
   // Never let the idle timer hold the process open.
@@ -1130,7 +1142,7 @@ function stopWhole(profile: string, by = profile): Promise<{ closed: boolean }> 
     // One that crashed took everyone's pages with it, and brings everyone's back.
     const alive = browser?.agent.browser.isConnected();
     if (others.length < (browser ? allPages(browser).length : 0)) await withTimeout(Promise.all(others.map((page) => page.close().catch(() => {}))), LIVENESS_PING_MS).catch(() => {});
-    if (alive && others.every((page) => page.isClosed())) await writeTabs(profile, readTabs(profile).tabs, true).catch(() => {});
+    if (alive && profile !== INCOGNITO && others.every((page) => page.isClosed())) await writeTabs(profile, readTabs(profile).tabs, true).catch(() => {});
     const result = await closeBrowser(profile);
     await Promise.all(before.map((other) => other.work.catch(() => {})));
     forgetBrowser(profile);

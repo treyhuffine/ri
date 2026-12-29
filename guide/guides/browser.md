@@ -38,15 +38,23 @@ Sign in to a site once and all your agents are signed in, along with your main c
 
 That means an agent can act as you on any site you've signed in to. If you don't want your agents on a site, don't sign in to it in Ri.
 
-### Use a different account for one agent
+### Keep accounts apart with profiles
 
-Say a project has its own account on a service you use yourself. Open the agent's **Setup**, and under **Browser** turn on **Its own sign-ins**. The agent gets a separate browser that starts signed out, and you sign it in to the account it should use. What you sign in to there stays with that agent, and your own sign-ins stay out of it. Turn it off again and the agent comes back to yours. Ri keeps the other one in case you want it again.
+Say you have a work account and a personal one on the same service, or a client who gave you a login of their own. Make a profile for it. A profile is a browser with its own tabs and its own sign-ins, and it starts signed out.
 
-Each agent used to have a separate browser. If one had an account of its own somewhere, turn this on and it has that account back.
+Choose the name at the top right of Browser, then **New profile**. Pick any profile there to switch to it. You're in **Your browser** unless you choose another one, and the name always says which one you're in.
+
+Agents use Your browser too. To put one on another profile, open the agent's **Setup** and choose it under **Browser profile**. From then on the agent is signed in as that profile is, and nowhere else. Several agents can share one. You can also ask in a chat, like "check this in my Work profile", and only that chat goes there.
+
+To rename or delete a profile, choose **Manage profiles** in the same menu, or open **Settings**, then **Browser**. Deleting one signs it out of everything, and its agents go back to Your browser.
+
+### Incognito
+
+**Incognito** is in the same menu. You start signed out everywhere, and Ri doesn't note where you go. Close its last tab and everything in it is forgotten. Use it to see a page the way a stranger does, or to sign in somewhere just once.
 
 ### On more than one computer
 
-Sign-ins stay on the computer you made them on. If your Home runs on another computer, your own browser in the desktop app has its own. To sign your agents in, choose **Main chat** or an agent in the switcher and sign in there, from any device. The sites you've been to are one list everywhere.
+Sign-ins stay on the computer you made them on. If your Home runs on another computer, your own browser in the desktop app has its own, and so do your profiles there. To sign your agents in, choose **Main chat** or an agent in the switcher and sign in there, from any device. The sites you've been to are one list everywhere.
 
 They aren't in your [backups](/docs/guides/backups). A few sites, such as some banks, tie a sign-in to one browser. If you signed in to one in the desktop app, it can still ask an agent to sign in.
 

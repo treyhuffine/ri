@@ -6,6 +6,7 @@
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { DesktopBrowserAction, DesktopBrowserEvent, DesktopBrowserState } from '@/lib/client/desktop-browser';
+import { createProfile, deleteProfile } from '@/lib/browser/manage-profiles';
 import { BROWSER_SETUP_MS } from '@/test/fixtures/browser-timeouts';
 import { startBrowserViewPage, type BrowserViewPage } from '@/test/fixtures/browser-view-page';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
@@ -277,6 +278,38 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.getByRole('button', { name: 'Browser: Main chat' }).click();
     await page.getByRole('menuitem', { name: 'Your browser' }).click();
     await expect.poll(async () => (await placed(page)).rect).not.toBe(null);
+  });
+
+  it('has their profiles in the app too, each with its own tabs', async () => {
+    const work = createProfile('Work').profile;
+    const page = await view.open({ before: async page => {
+      await page.addInitScript(pretendApp);
+      await page.addInitScript(() => {
+        const browser = window.riDesktop!.browser!;
+        const { act } = browser;
+        browser.profiles = true;
+        // Each has pages of its own there. This one says which it was asked for.
+        browser.act = async (action, profile = null) => {
+          if (profile === null) return act(action);
+          if (action.type !== 'open') return true;
+          return { ...window.shell.state, tabs: [{ id: 'three', url: 'https://mail.example/', title: `Mail in ${profile}`, icon: null, blank: false }], activeTabId: 'three' };
+        };
+      });
+    } });
+    pages.push(page);
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    await page.getByRole('button', { name: 'Browser: Your browser' }).click();
+    expect(await page.getByRole('menuitem').allTextContents()).toEqual(['Your browser', 'Work', 'Incognito', 'Main chat', 'New profile…', 'Manage profiles…']);
+    await page.getByRole('menuitem', { name: 'Work' }).click();
+    await page.getByRole('tab', { name: `Mail in ${work}` }).waitFor();
+    await page.getByRole('button', { name: 'Browser: Work' }).waitFor();
+    // Something in their own meanwhile isn't about this one.
+    await set(page, { loading: true });
+    expect(await page.getByRole('button', { name: 'Stop loading' }).count()).toBe(0);
+    await deleteProfile(work);
+    await page.evaluate(profile => window.shell.tell({ type: 'deleted', profile } as never), work);
+    await page.getByRole('tab', { name: 'Plans' }).waitFor();
+    await page.getByRole('button', { name: 'Browser: Your browser' }).waitFor();
   });
 
   it('leaves an agent\'s browser on the Home', async () => {

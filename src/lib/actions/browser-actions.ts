@@ -11,8 +11,8 @@
  * Profiles: a `profile` says whose tabs. Every action takes an optional
  * `profile`. A chat's calls default to its own agent's, the ones the person
  * sees beside it, and a terminal's to "agent", the person's. Those are all in
- * one browser, signed in to the same sites. An agent given sign-ins of its own
- * and any other name each have a separate one (`browserOf`).
+ * one browser, signed in to the same sites. Each profile the person made, and
+ * any other name, is a separate one (`browserOf`).
  * `browser_profiles` lists them.
  *
  * Trust is the login scope (proposal §6): every act, `evaluate` included, runs
@@ -61,7 +61,7 @@ import {
 import { isBrowserOpen, isRunningHidden } from '@/lib/browser/session';
 import { passwordBoxOf, signedInto, withoutPassword } from '@/lib/browser/site-password';
 import { assertAgentMayRead, askPerson, endAgentTurns, inChatLine, personIsAt, untilTaken, usedByAnotherChat, withAgentTurn, type AgentTurn, type BrowserCaller } from '@/lib/browser/control';
-import { browserIdentity, browserOf, chatBrowserProfile, sharesSignIns } from '@/lib/browser/profiles';
+import { browserIdentity, browserOf, chatBrowserProfile, listBrowserIdentities, sharesSignIns, theirProfileCalled } from '@/lib/browser/profiles';
 import { flushBrowserHistory } from '@/lib/browser/history';
 import { agentName, showBrowserRequest } from '@/lib/browser/hand-back';
 import { asksToSignIn } from '@/lib/browser/request-events';
@@ -147,7 +147,7 @@ function chatOf(ctx: ActionContext): string | undefined {
 /** The browser a call means: the one it names, else its chat's own. */
 function profileFor(ctx: ActionContext, name: string | undefined): string {
   const chat = chatOf(ctx);
-  return resolveProfile(name ?? (chat ? chatBrowserProfile(chat) : null));
+  return resolveProfile(name ? theirProfileCalled(name) ?? name : chat ? chatBrowserProfile(chat) : null);
 }
 
 /** Who is asking for the page: the chat's agent, by the name the person knows it by. */
@@ -494,11 +494,15 @@ function siteOf(url: string): string | null {
 export const browser_profiles_action = defineAction({
   name: 'browser_profiles',
   description:
-    'List the browser profiles. A profile has its own tabs, and nobody else\'s calls touch them. The default is this chat\'s own, or "agent" from a terminal. The person\'s profile ("agent") and their agents\' are open in one browser, so they\'re signed in to the same sites (shares_sign_ins). An agent they gave sign-ins of its own has a separate browser. Pass profile=<name> to any browser action to use a different one: a name of your own opens a separate browser that starts signed out. "agent" has the person\'s own tabs, so use it from an agent\'s chat only when they ask you to.',
+    'List the browser profiles. A profile has its own tabs, and nobody else\'s calls touch them. The default is this chat\'s own, or "agent" from a terminal. The person\'s profile ("agent") and their agents\' are open in one browser, so they\'re signed in to the same sites (shares_sign_ins). The person can make other profiles, each a separate browser with accounts of its own, and put agents on one (signed_in_as). called is the name they know a profile by. Pass profile=<name> to any browser action to use a different one, by either name: a name of your own opens a separate browser that starts signed out. "agent" and the profiles they made have the person\'s own tabs, so use one from an agent\'s chat only when they ask you to.',
   params: {},
   handler: (ctx) => {
     const profile = profileFor(ctx, undefined);
-    return { default: profile, shares_sign_ins: sharesSignIns(profile), profiles: listBrowserProfiles().map((known) => ({ ...known, shares_sign_ins: sharesSignIns(known.name) })) };
+    const mine = browserIdentity(profile);
+    return {
+      default: profile, shares_sign_ins: sharesSignIns(profile), signed_in_as: mine.signedInAs,
+      profiles: listBrowserIdentities().map((known) => ({ name: known.profile, called: known.name, isDefault: known.kind === 'default', shares_sign_ins: sharesSignIns(known.profile), signed_in_as: known.signedInAs })),
+    };
   },
 });
 

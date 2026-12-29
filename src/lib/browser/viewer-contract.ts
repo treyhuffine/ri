@@ -66,8 +66,10 @@ export interface BrowserViewSignIn { id: string; site: string; realm: string }
 
 export interface BrowserViewState {
   profile: string;
-  /** "Your browser", or the agent's name. */
+  /** "Your browser", what they called the profile, or the agent's name. */
   name: string;
+  /** The profile an agent is signed in with, when it isn't the person's own. */
+  signedInAs: string | null;
   /** Signing in here signs in all their agents. */
   sharesSignIns: boolean;
   tabs: BrowserViewTab[];
@@ -238,3 +240,9 @@ export const browserViewHistorySchema = browserViewTargetSchema.extend({
   limit: z.number().int().min(1).max(200).optional(),
 }).strict();
 export const browserViewRequestSchema = z.object({ eventId: id }).strict();
+
+export const MAX_PROFILE_NAME = 40;
+const profileName = z.string().trim().min(1).max(MAX_PROFILE_NAME);
+export const browserProfileCreateSchema = z.object({ name: profileName }).strict();
+export const browserProfileRenameSchema = z.object({ id, name: profileName }).strict();
+export const browserProfileDeleteSchema = z.object({ id }).strict();

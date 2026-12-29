@@ -9,11 +9,12 @@ Two kinds of browser, and one screen for both.
 - **On the Home:** one Chromium for the person and their agents, each with their own tabs, headless unless asked otherwise (see "One browser for everyone"). The view gets pictures of the page and sends clicks and keys back. A phone never holds a site's cookies, and the browser's debugging port never leaves the Home. An agent's browser is always this kind, on every device, because it has to go on when a laptop sleeps.
 - **In the desktop app:** the person's own browser is real pages in the window (see "Pages in the desktop app"). It has sound, video, files and typing at full speed because nothing travels. Its sign-ins are kept the same as the Home's when both are on one computer (see "Sign-ins in the desktop app").
 
-In the desktop app the switcher lists "Your browser" (this computer), "Main chat" (the Home's `agent` profile, where the main chat browses signed in as the person) and each agent. Everywhere else "Your browser" is that Home profile, since there's no other.
+In the desktop app the switcher lists "Your browser", the profiles they made and Incognito (all on this computer), then "Main chat" (the Home's `agent` profile, where the main chat browses signed in as the person) and each agent. Everywhere else "Your browser" is that Home profile, since there's no other.
 
 | Part | File |
 | --- | --- |
 | Whose browser is whose | `src/lib/browser/profiles.ts`, `agent-profile.ts` |
+| Making, naming and deleting profiles | `manage-profiles.ts`, `src/lib/db/browser-profile-queries.ts`, `src/hooks/use-browser-profiles.ts` |
 | What's open, and whose tabs are whose | `runtime.ts`, `tab-owners.ts` |
 | Who has the page | `control.ts` |
 | Asking the person in, and telling the agent it's back | `hand-back.ts`, `request-events.ts`, `src/lib/sessions/wake.ts` |
@@ -21,7 +22,7 @@ In the desktop app the switcher lists "Your browser" (this computer), "Main chat
 | Wire format and procedures | `viewer-contract.ts`, `viewer-router.ts` |
 | Files, downloads and sound over the wire | `uploads.ts`, `downloads.ts`, `sound.ts` |
 | Sign-ins shared with the desktop app | `sign-ins/`, `src/app/api/browser/sign-ins/route.ts`, `desktop/browser-sign-ins.ts` |
-| Pages in the desktop app | `desktop/browser-pane.ts`, `src/lib/client/desktop-browser.ts` |
+| Pages in the desktop app | `desktop/browser-pane.ts`, one for each profile from `desktop/browser-panes.ts`, `src/lib/client/desktop-browser.ts` |
 | Links from other apps | `desktop/outside-links.ts`, `desktop/default-browser.ts` |
 | Pointing and recording for a chat | `page-items.ts`, `page-recorder.ts`, `recording.ts`, `src/components/browser/browser-picker.tsx`, `page-recording.tsx` |
 | The small preview beside a chat | `peek.ts`, `src/components/browser/browser-peek.tsx` |
@@ -32,7 +33,7 @@ In the desktop app the switcher lists "Your browser" (this computer), "Main chat
 
 ## Whose browser
 
-An agent's chats and its main chat share one profile, `ws-<workspace id>`. The Home's main chat uses the default profile, which is the person's. `agentBrowserProfile` is the only place that name is made, so the view beside an agent always opens the tabs that agent uses. The MCP route binds a chat to it, and `ri agent browser_*` from a chat's shell defaults to it (`chatBrowserProfile`). A chat can still name another profile there when the person asks for it, and the request says which one. Its card switches the Browser beside the chat to it (`show-browser.ts`). The person can switch between them in the view.
+An agent's chats and its main chat share one profile, `ws-<workspace id>`. The Home's main chat uses the default profile, which is the person's. `agentBrowserProfile` is the only place that name is made, so the view beside an agent always opens the tabs that agent uses. The MCP route binds a chat to it, and `ri agent browser_*` from a chat's shell defaults to it (`chatBrowserProfile`). A chat can use another of the person's profiles by its name when they ask for it (see "Profiles"), and the request says which one. Its card switches the Browser beside the chat to it (`show-browser.ts`). The person can switch between them in the view.
 
 A team has no Browser. A browser holds one person's sign-ins.
 
@@ -42,11 +43,9 @@ A person signs in to a site once, and every agent is signed in. That's what peop
 
 So there's one browser, with one set of cookies, and nothing to copy. A profile is whose tabs, and `browserOf` in `profiles.ts` says which browser they're open in:
 
-- **The person's.** Their own tabs, the main chat's, every agent's, and a chat's with no agent.
-- **A separate one.** For an agent whose **Its own sign-ins** is on (`workspaces.own_sign_ins`), because it needs a different account. It has its own folder, so turning the switch off and on again finds the account it had. Only the person can change it, not an agent. Its tabs in the browser it leaves are closed, and are there again if it comes back.
-- **A separate one** for any profile an agent names itself (`ri agent browser_open` with a `profile`), to be someone else for a while, such as testing a sign-up.
-
-Groups of agents, such as work and personal, would be one more answer from `browserOf`, not another way of sharing.
+- **The person's.** Their own tabs, the main chat's, every agent's unless it was given another profile, and a chat's with no agent.
+- **One for each profile they made**, and one for Incognito, with the tabs of the person and of the agents they gave it to. See "Profiles".
+- **A separate one** for any other name an agent uses from a shell (`ri agent browser_open` with a `profile`), to be someone else for a while, such as testing a sign-up.
 
 **The card says so.** A request to sign in ends with "This signs in all your agents". It's the one moment the person might want a different account, so it's the one place it's said. The view carries it as `everywhere`.
 
@@ -62,7 +61,27 @@ Groups of agents, such as work and personal, would be one more answer from `brow
 
 One Chromium also costs less. Eight pages took 1.7 GB in one and 4.9 GB in eight. The price is that a crash takes everyone's tabs at once, and they come back the same way.
 
-**Before this.** Until December 2026 each agent had a separate browser. Those folders are still there, and the switch opens them. One that's still running when Ri updates is closed as soon as the shared browser opens. Nothing is moved over: an agent that was signed in somewhere the person isn't asks once. For a short while sign-ins were copied between those browsers instead. It took rules for who wins, for agents with older accounts and for telling a visitor from a sign-in, all to act like one browser. Don't bring that back.
+**Before this.** Until December 2026 each agent had a separate browser. Those folders are still on disk and nothing opens them. One that's still running when Ri updates is closed as soon as the shared browser opens. Nothing is moved over: an agent that was signed in somewhere the person isn't asks once. For a short while sign-ins were copied between those browsers instead. It took rules for who wins, for agents with older accounts and for telling a visitor from a sign-in, all to act like one browser. Don't bring that back.
+
+## Profiles
+
+Some people have two accounts on one service: work and personal, or one for each client. Isolation by agent was the wrong answer to that, since the accounts belong to a part of someone's life and several agents work in it. A browser profile is the answer everyone already knows from Chrome.
+
+So a profile is a name the person gave a separate browser (`browser_profiles`, one row each). It starts signed out, with its own cookies, tabs, history and folder. Everything else follows from `browserOf`: an agent on a profile (`workspaces.browser_profile_id`, empty for the person's own) has its own tabs in that browser, exactly as it would in the default one.
+
+**The default asks nothing.** Everyone is in "Your browser" until the person picks another, and nobody has to learn that profiles exist. The switcher shows the name of the one they're in. In a narrow panel it's in the three-dot menu, except in another profile or Incognito, where it stays in sight: that's when the wrong account is a real mistake. An agent's name gets "· Work" only when it isn't on the default. There's no "make this my default". The one with all the agents is the default, and changing which one that is would sign them all out at once.
+
+**Which one an agent uses is the person's choice**, in the agent's Setup. Agents can't change it (`ownerOnly` in `workspaces/[id].ts`). A chat can go to another of the person's profiles by its name when they ask ("look in my Work profile"), (`profileInReach`). A name that's nobody's is refused, with the names there are: people shorten them, and carrying on in its own tabs would be acting in the wrong account. When the person hands a tab in another profile back, the note says which, for the same reason. It works in the person's own tabs there, under the same rules as anywhere: a tab of its own, and nothing they have is touched. Agents can't be put on Incognito, since it's gone the moment it closes.
+
+**Names are how people and agents tell them apart**, so two can't share one, whatever the capitals. The id (`p-<uuid>`) names the folder, so a rename moves nothing.
+
+**Deleting one** puts its agents back on the default, stops its browser, and removes its folder, history and record of sign-ins. Another device may still be looking at it. Opening it again would make it again, signed out and with no name, so `getSession` and `browserFor` refuse (`refuseDeleted`), and the view goes back to the default. The desktop app has its own copy and may have been closed at the time. The Home answers 410 about a profile that's gone, when it next connects or at once if it's listening, and the app clears what it had (`forget` in `browser-panes.ts`).
+
+**Incognito** is one more browser with nothing kept. On the Home its folder is removed as it closes, before it starts, and when Ri starts in case the computer stopped first. In the desktop app its session only ever lives in memory. No history is written, no tabs are saved, and its sign-ins are never shared between the app and the Home. Closing the last tab closes it, which is how someone says they're done. On the Home it also closes when nobody has looked for an hour, counted again from when Ri starts if it was open then (`tendIncognito`).
+
+**In the desktop app** each profile has its own pages and shares sign-ins with the same profile on the Home, when both are on one computer. The switcher's names are the ones on this computer. When a chat was asked to use one, its page is on the Home, so "Chats in Work" shows up beside "Work" while it has a tab there.
+
+T3 Code has the same idea since September 2026. It shows a profile's name only when it isn't the default, which is where the rule above comes from. It gives a profile to a tab, so one window can mix them. Ours belongs to the whole view: with agents' browsers in the same switcher, one place to say whose browser this is reads better than a label on each tab.
 
 ## Who has the page
 

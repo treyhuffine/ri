@@ -20,6 +20,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { ensureBrowserProfileDir, getBrowserProfileDir, ensureBrowserWorkDir } from '@/lib/config/paths';
 import { ActionError } from '@/lib/actions/types';
 import { resolveChromium } from './chromium';
+import { INCOGNITO } from './agent-profile';
 import { getConfiguredChromiumPath, getHeadlessDefault } from './config';
 import { findProfileBrowserPids, isProfileBrowserPid } from './profile-processes';
 import { HIDDEN_PAGE } from './sign-ins/jar';
@@ -303,6 +304,8 @@ async function launch(opts: OpenOptions): Promise<string> {
   // Checked again right before it starts, so what closes it always finds it.
   if (opts.closed?.()) throw browserClosed();
   await recoverProfile(opts, profileDir, resolved.executablePath);
+  // Ri or the computer can stop before it had closed.
+  if (opts.profile === INCOGNITO) { forgetIncognito(); ensureBrowserProfileDir(INCOGNITO); }
   if (opts.closed?.()) throw browserClosed();
 
   const args = [
@@ -318,7 +321,7 @@ async function launch(opts: OpenOptions): Promise<string> {
   ];
   // Reopen the tabs from last time. This also keeps sign-ins a site ties to the
   // session, which would otherwise end each time an idle browser closes.
-  args.push('--restore-last-session');
+  if (opts.profile !== INCOGNITO) args.push('--restore-last-session');
   if (opts.startWindowless) args.push('--no-startup-window');
   // Each new profile fetches about 25 MB of these, which one run of the tests leaves behind many times over.
   // A Mac also asks for its keychain password, on screen, when a test uses a browser it hasn't let in.
@@ -466,5 +469,19 @@ export async function closeBrowser(profile?: string): Promise<{ closed: boolean 
   clearPidfile(profile);
   clearPortFile(profileDir);
   clearSingletonLocks(profileDir);
+  if (profile === INCOGNITO) forgetIncognito();
   return { closed };
+}
+
+/** Everything Incognito left on the disk. Only once it has closed. */
+function forgetIncognito(): void {
+  fs.rmSync(/* turbopackIgnore: true */ getBrowserProfileDir(INCOGNITO), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}
+
+/** What it left if Ri or the computer stopped while it was open. Whether it still is. */
+export async function forgetClosedIncognito(): Promise<boolean> {
+  if (!fs.existsSync(/* turbopackIgnore: true */ getBrowserProfileDir(INCOGNITO))) return false;
+  if (await isBrowserOpen(INCOGNITO)) return true;
+  forgetIncognito();
+  return false;
 }

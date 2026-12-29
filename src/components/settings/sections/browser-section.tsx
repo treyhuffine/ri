@@ -4,12 +4,11 @@ import { Card } from '@/components/system/card';
 import { ChoiceRow } from '@/components/system/choice-row';
 import { StatusBadge } from '@/components/system/status-badge';
 
-import { Field } from '@/components/system/field';
-
 import { IconButton } from '@/components/system/icon-button';
 import { Button } from '@/components/system/button';
 import { Switch } from '@/components/ui/switch';
 import { openBrowser } from '@/components/browser/show-browser';
+import { BrowserProfiles } from './browser-profiles';
 import { useClientLocation } from '@/hooks/use-client-location';
 import { HERE, hasNativeBrowser } from '@/hooks/use-native-browser';
 import { apiErrorText } from '@/lib/api/client';
@@ -72,7 +71,7 @@ export function BrowserSection() {
   }, [load]);
 
   const patch = useCallback(
-    async (body: { enabled?: boolean; chromiumPath?: string | null; defaultProfile?: string | null }) => {
+    async (body: { enabled?: boolean; chromiumPath?: string | null }) => {
       setBusy('patch');
       setError(null);
       try {
@@ -85,19 +84,6 @@ export function BrowserSection() {
     },
     [],
   );
-
-  const [profileInput, setProfileInput] = useState('');
-  const configDefaultProfile = status?.config.defaultProfile;
-  useEffect(() => {
-    if (configDefaultProfile) setProfileInput(configDefaultProfile);
-  }, [configDefaultProfile]);
-
-  const saveProfile = useCallback(() => {
-    const next = profileInput.trim();
-    if (status && next && next !== status.config.defaultProfile && /^[a-zA-Z0-9_-]{1,64}$/.test(next)) {
-      void patch({ defaultProfile: next });
-    }
-  }, [profileInput, status, patch]);
 
   const stop = useCallback(async () => {
     setBusy('stop');
@@ -199,25 +185,7 @@ export function BrowserSection() {
             )}
           </Card>
 
-          {/* Default profile */}
-          <Card padding="md" >
-            <p className="text-[11px] text-muted-foreground/60">Default profile</p>
-            <p className="mt-1 text-[11px] text-muted-foreground/60">
-              The browser you and your agents share. With another name, you all start signed out of everything. Letters, digits, underscore, or hyphen.
-            </p>
-            <Field
-              value={profileInput}
-              disabled={busy !== null}
-              onChange={(e) => setProfileInput(e.target.value)}
-              onBlur={saveProfile}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') e.currentTarget.blur();
-              }}
-              className="mt-2 w-full"
-              placeholder="agent"
-              aria-label="Default browser profile name"
-            />
-          </Card>
+          <BrowserProfiles />
 
           {/* Login + status */}
           <Card padding="md" >

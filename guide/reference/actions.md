@@ -220,7 +220,7 @@ ri agent browser_open <url> [--param value]
 
 ## browser_profiles
 
-List the browser profiles. A profile has its own tabs, and nobody else's calls touch them. The default is this chat's own, or "agent" from a terminal. The person's profile ("agent") and their agents' are open in one browser, so they're signed in to the same sites (shares_sign_ins). An agent they gave sign-ins of its own has a separate browser. Pass `profile=<name>` to any browser action to use a different one: a name of your own opens a separate browser that starts signed out. "agent" has the person's own tabs, so use it from an agent's chat only when they ask you to.
+List the browser profiles. A profile has its own tabs, and nobody else's calls touch them. The default is this chat's own, or "agent" from a terminal. The person's profile ("agent") and their agents' are open in one browser, so they're signed in to the same sites (shares_sign_ins). The person can make other profiles, each a separate browser with accounts of its own, and put agents on one (signed_in_as). called is the name they know a profile by. Pass `profile=<name>` to any browser action to use a different one, by either name: a name of your own opens a separate browser that starts signed out. "agent" and the profiles they made have the person's own tabs, so use one from an agent's chat only when they ask you to.
 
 Reads only.
 

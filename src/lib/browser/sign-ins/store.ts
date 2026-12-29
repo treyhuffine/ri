@@ -78,6 +78,13 @@ export function signInStore(profile: string): SignInStore {
   return store;
 }
 
+/** Its profile was deleted, and the file goes with it. */
+export async function forgetSignInStore(profile: string): Promise<void> {
+  const store = stores.get(fileOf(profile));
+  stores.delete(fileOf(profile));
+  await store?.flush().catch(() => {});
+}
+
 function open(file: string): Omit<SignInStore, 'listeners' | 'save' | 'flush'> {
   try {
     const saved = JSON.parse(fs.readFileSync(/* turbopackIgnore: true */ file, 'utf8')) as { id: string; rev: number; replica?: ReplicaState; replicas?: Record<string, ReplicaState>; entries: Array<[string, string | null, number, number]> };

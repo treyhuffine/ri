@@ -232,11 +232,13 @@ export interface ForeignKeyViolation {
   fkid: number;
 }
 
-const KEEPS_ROWS = /^(?:CREATE TABLE|CREATE (?:UNIQUE )?INDEX|ALTER TABLE \S+ (?:ADD|RENAME COLUMN))\b/i;
+const KEEPS_ROWS = /^(?:CREATE TABLE|CREATE (?:UNIQUE )?INDEX|ALTER TABLE \S+ (?:ADD|RENAME COLUMN|DROP COLUMN))\b/i;
 
 /**
  * Whether a migration statement leaves every existing row and its links as they
- * were, as most do: they add a table, a column or an index, or rename a column.
+ * were, as most do: they add a table, a column or an index, or rename or drop a
+ * column. SQLite refuses to drop one that a link points at, since that has to be
+ * unique, and dropping one that points somewhere takes the link with it.
  * Anything else, or anything this can't read, counts as touching rows.
  */
 export function keepsRows(statement: string): boolean {

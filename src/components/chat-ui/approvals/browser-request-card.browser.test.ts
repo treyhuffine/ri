@@ -17,12 +17,12 @@ beforeAll(async () => {
     import {BROWSER_HANDED_BACK_EVENT,BROWSER_REQUEST_EVENT} from './src/lib/browser/request-events';
     const params=new URLSearchParams(location.search);
     const workspaceId=params.get('agent'),asked=params.get('asked');
-    const request={id:'ask',source:'system',role:'system',content:BROWSER_REQUEST_EVENT,raw:{profile:asked?'ws-'+asked:'agent',workspaceId:asked,reason:'Sign in to Northwind',site:'northwind.example',everywhere:params.get('everywhere')==='1'}};
+    const request={id:'ask',source:'system',role:'system',content:BROWSER_REQUEST_EVENT,raw:{profile:params.get('on')??(asked?'ws-'+asked:'agent'),workspaceId:asked,reason:'Sign in to Northwind',site:'northwind.example',everywhere:params.get('everywhere')==='1'}};
     window.asked=[];window.opened=[];
     const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
     client.setQueryData(['session','chat'],{id:'chat',workspaceId});
-    window.itsOwn=on=>client.setQueryData(['workspaces',asked],{id:asked,ownSignIns:on});
-    if(asked)window.itsOwn(null);
+    window.signedInAs=name=>client.setQueryData(['browsers'],[{profile:'agent',name:'Your browser',kind:'default',signedInAs:null},{profile:'p-work',name:'Work',kind:'profile',signedInAs:null},{profile:'ws-'+asked,name:'Planning',kind:'agent',signedInAs:name}]);
+    window.signedInAs(null);
     let events=[request];
     client.setQueryData(['session','chat','events'],events);
     window.add=(event)=>{events=[...events,{role:'system',...event}];client.setQueryData(['session','chat','events'],events)};
@@ -42,7 +42,7 @@ beforeAll(async () => {
       ? 'export const BrowserView=({profile})=><p>Showing {profile}</p>;'
       : `const any=new Proxy(()=>any,{get:()=>any});
          export const trpcClient=any,terminalTRPCClient=any,browserTRPCClient=any;
-         export const trpc=new Proxy({browserView:{openRequest:{mutationOptions:()=>({mutationFn:async input=>{window.asked.push(input);if(window.fail)throw new Error(window.fail);return{}}})}}},{get:(target,key)=>target[key]??any});` }));
+         export const trpc=new Proxy({browserView:{browsers:{queryOptions:()=>({queryKey:['browsers']})},openRequest:{mutationOptions:()=>({mutationFn:async input=>{window.asked.push(input);if(window.fail)throw new Error(window.fail);return{}}})}}},{get:(target,key)=>target[key]??any});` }));
   } }], { css: true });
 }, 60_000);
 afterAll(async () => { await fixture?.close(); });
@@ -147,9 +147,9 @@ it('says when the sign-in is for all their agents, whole on a phone and over the
       });
       expect(Math.min(reason, needs)).toBeGreaterThan(120);
       expect(wide).toBeLessThanOrEqual(width);
-      // Reading that can make them give this agent its own, and then it's for this one only.
-      await page.evaluate(() => (window as unknown as { itsOwn: (on: boolean) => void }).itsOwn(true));
-      await page.getByText('On northwind.example. Hand it back when you\'re done.').waitFor();
+      // Reading that can make them put this agent on another profile, and then that's whose account it needs.
+      await page.evaluate(() => (window as unknown as { signedInAs: (name: string) => void }).signedInAs('Work'));
+      await page.getByText('On northwind.example, in your Work profile. Hand it back when you\'re done.').waitFor();
     } finally { await page.close(); }
   }
 }, 60_000);

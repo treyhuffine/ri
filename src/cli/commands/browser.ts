@@ -12,8 +12,8 @@
  * reachable as `ri agent browser_read ...`. These commands are for the human.
  *
  * A profile has its own tabs. Yours ("agent", used when you omit --profile) and
- * your agents' are open in one browser and signed in to the same sites. An agent
- * with sign-ins of its own, and any other name, has a separate browser.
+ * your agents' are open in one browser and signed in to the same sites. Each
+ * profile you made, by its name, and any other name is a separate browser.
  */
 
 import type { Command } from 'commander';

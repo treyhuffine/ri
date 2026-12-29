@@ -15,13 +15,14 @@ import { ActionError } from '@/lib/actions/types';
 import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
 import { browserAddress, isBlankPage } from './address';
+import { INCOGNITO } from './agent-profile';
 import { getHeadlessDefault, isBrowserEnabled, requireBrowser } from './config';
 import { agentIsRunning, askPerson, beforeAgentUses, dismissRequest, handBackTab, personInput, personIsAt, personWasLast, tabControl, takeAlong, takeTab, watchTabControl, type TabRef } from './control';
 import { agentName, readBrowserRequest } from './hand-back';
 import { deviceSize, takeOffLooks, loseSize } from './looks';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
-import { browserFor, browserIdentity, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity } from './profiles';
-import { addressOf, answerDialog, filledIn, frontPage, getSession, isClosing, newTab, nextPage, openerOf, openPages, tabOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
+import { browserFor, browserIdentity, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity, type ListedBrowser } from './profiles';
+import { addressOf, answerDialog, filledIn, frontPage, getSession, hasChatTabs, isClosing, newTab, nextPage, openerOf, openPages, stopBrowser, tabOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { passwordBoxOf, signedInto } from './site-password';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
@@ -568,6 +569,7 @@ function publish(room: Room): void {
   const shared = {
     profile: room.identity.profile,
     name: room.identity.name,
+    signedInAs: room.identity.signedInAs,
     sharesSignIns: room.sharesSignIns,
     tabs,
     downloads: session.downloads.list.map(({ file, ...download }) => ({ ...download, fileName: file?.fileName ?? null, mimeType: file?.mimeType ?? null })),
@@ -997,6 +999,8 @@ async function closeTab(room: Room, page: Page): Promise<void> {
   const { session } = room;
   const open = room.tabs.filter(tab => !tab.page.isClosed()).map(tab => tab.page);
   const at = open.indexOf(page);
+  // That's how someone says they're done in there.
+  if (room.identity.profile === INCOGNITO && open.length < 2) return void await stopBrowser(INCOGNITO, { whole: true });
   // Closing the last one can close the browser, so there's always a tab.
   const next = openerOf(session, page) ?? open[at + 1] ?? open[at - 1] ?? await within(newTab(session), 10_000);
   if (session.front === page) session.front = next;
@@ -1246,8 +1250,9 @@ export async function clearBrowserViewHistory(target: BrowserViewTarget): Promis
   return { cleared: true };
 }
 
-export function browserViewBrowsers(): Array<BrowserIdentity & { mine: boolean }> {
-  return listBrowserIdentities().map((identity, index) => ({ ...identity, mine: index === 0 }));
+/** `chats`: a chat has a tab there, among the person's own. */
+export function browserViewBrowsers(): Array<ListedBrowser & { chats: boolean }> {
+  return listBrowserIdentities().map(identity => ({ ...identity, chats: hasChatTabs(identity.profile) }));
 }
 
 /**
@@ -1259,13 +1264,14 @@ export async function openBrowserRequest(eventId: string, keyId: string): Promis
   const request = readBrowserRequest(eventId);
   if (!request) throw new ActionError('not_found', 'That request is gone.');
   const { chat, view } = request;
+  const identity = browserFor({ profile: view.profile });
   // The browser opens either way. At worst they pick the tab themselves.
   const showing = requestedTab(view, chat, keyId).then(page => {
     if (page) askPerson(tabOf(page), { id: eventId, chat, name: agentName(chat), reason: view.reason });
   }).catch(() => {});
   // One that has to start takes a while, and the view they open says so.
   if (await isBrowserOpen(browserOf(view.profile))) await showing;
-  return browserIdentity(view.profile);
+  return identity;
 }
 
 /**

@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { Check, ChevronDown, Globe, Loader2, Plus, X } from 'lucide-react';
+import { Check, ChevronDown, Globe, HatGlasses, Loader2, Plus, X } from 'lucide-react';
 import { ActionPrimitive } from '@/components/ui/button';
 import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/system/menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/system/menu';
 import { MenuAction } from '@/components/system/menu-action';
 import { Tip } from '@/components/ui/tip';
 import type { BrowserViewCommand, BrowserViewState, BrowserViewTab } from '@/lib/browser/viewer-contract';
@@ -28,7 +28,14 @@ export function MarkedTabIcon({ tab, front, loading }: { tab: BrowserViewTab; fr
 /** For someone who can't see the mark. */
 export const tabLabel = (tab: BrowserViewTab) => tabName(tab) + (tab.agent === 'asked' ? ', needs you' : tab.agent ? ', an agent is using it' : '');
 
-export interface BrowserChoice { profile: string; name: string }
+export interface BrowserChoice {
+  profile: string;
+  name: string;
+  /** `own`: theirs, by profile. `incognito`: theirs, and forgotten as it closes. `agent`: where a chat browses. */
+  kind: 'own' | 'incognito' | 'agent';
+  /** The profile an agent is signed in with, when it isn't the person's own. */
+  signedInAs?: string | null;
+}
 
 export function BrowserTabs({ state, run, onNewTab, children }: {
   state: BrowserViewState | null;
@@ -68,22 +75,48 @@ export function BrowserTabs({ state, run, onNewTab, children }: {
   );
 }
 
-/** Whose tabs these are. An agent has its own, beside yours. */
-export function BrowserSwitcher({ name, profile, browsers, onPick }: { name: string; profile: string | null; browsers: BrowserChoice[]; onPick: (profile: string) => void }) {
-  if (browsers.length < 2) return null;
+export interface BrowserChoicesProps {
+  profile: string | null;
+  browsers: BrowserChoice[];
+  onPick: (profile: string) => void;
+  onNew: () => void;
+  /** To rename or delete one. Null while there's none to. */
+  onManage: (() => void) | null;
+}
+
+/** Whose browser this is, and whose accounts it's signed in to. */
+export function BrowserSwitcher({ name, ...choices }: { name: string } & BrowserChoicesProps) {
+  const showing = choices.browsers.find(({ profile }) => profile === choices.profile);
+  const label = showing?.signedInAs ? `${name} · ${showing.signedInAs}` : name;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" className="min-w-0 max-w-48" aria-label={`Browser: ${name}`}><span className="truncate">{name}</span><ChevronDown /></Button>
+        <Button variant="ghost" className="min-w-0 max-w-48" aria-label={`Browser: ${label}`}>{showing?.kind === 'incognito' && <HatGlasses aria-hidden />}<span className="truncate">{label}</span><ChevronDown /></Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-auto max-w-72"><BrowserChoices profile={profile} browsers={browsers} onPick={onPick} /></DropdownMenuContent>
+      <DropdownMenuContent align="end" className="w-auto min-w-52 max-w-72" onCloseAutoFocus={event => event.preventDefault()}><BrowserChoices {...choices} /></DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
-export function BrowserChoices({ profile, browsers, onPick }: { profile: string | null; browsers: BrowserChoice[]; onPick: (profile: string) => void }) {
-  return browsers.map(browser => (
-    <MenuAction key={browser.profile} kind="menu" onSelect={() => onPick(browser.profile)} label={browser.name}
-      trailing={browser.profile === profile ? <Check size={14} className="ml-auto" aria-label="Showing" /> : undefined} />
-  ));
+/** `touch`: in a sheet on a phone, rather than in a menu. */
+export function BrowserChoices({ profile, browsers, onPick, onNew, onManage, touch = false }: BrowserChoicesProps & { touch?: boolean }) {
+  const kind = touch ? { size: 'touch' as const, className: 'w-full' } : { kind: 'menu' as const };
+  const press = (run: () => void) => (touch ? { onClick: run } : { onSelect: run });
+  const row = (browser: BrowserChoice) => (
+    <MenuAction key={browser.profile} {...kind as object} {...press(() => onPick(browser.profile))} selected={touch && browser.profile === profile}
+      label={<>{browser.name}{browser.signedInAs && <span className="text-muted-foreground"> · {browser.signedInAs}</span>}</>}
+      trailing={<span className="ml-auto flex items-center gap-1.5 text-muted-foreground">{browser.kind === 'incognito' && <HatGlasses size={14} aria-hidden />}{browser.profile === profile && !touch && <Check size={14} className="text-foreground" aria-label="Showing" />}</span>} />
+  );
+  const agents = browsers.filter(browser => browser.kind === 'agent');
+  const line = touch ? <div className="mx-3 my-1.5 border-t border-border" /> : <DropdownMenuSeparator />;
+  return (
+    <>
+      {browsers.filter(browser => browser.kind !== 'agent').map(row)}
+      {agents.length > 0 && line}
+      {agents.map(row)}
+      {line}
+      <MenuAction {...kind as object} {...press(onNew)} label="New profile…" />
+      {onManage && <MenuAction {...kind as object} {...press(onManage)} label="Manage profiles…" />}
+    </>
+  );
 }

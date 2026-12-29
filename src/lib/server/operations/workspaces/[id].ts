@@ -1,3 +1,4 @@
+import { getNamedBrowserProfile } from '@/lib/db/browser-profile-queries';
 import { getWorkspace, updateWorkspace, validateWorkspaceUpdate, listChatSessions, WorkspaceFieldError } from '@/lib/db/queries';
 import { getRequestKey } from '@/lib/auth/request-key';
 
@@ -54,9 +55,9 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
     // must go through PUT /integration-scopes, which validates pins and recycles live sessions. Strip it
     // here so the generic PATCH can't write scopes unvalidated and without a session recycle.
     const raw = rpcInput.body;
-    if (['workResultGuidance', 'reviewBeforeHandoff', 'reviewDefaults', 'ownSignIns'].some((field) => field in raw)
+    if (['workResultGuidance', 'reviewBeforeHandoff', 'reviewDefaults', 'browserProfileId'].some((field) => field in raw)
       && requestHasSessionAuthority(request.headers)) {
-      return reply({ error: 'Only the owner can change handoff, review and sign-in preferences.', code: 'unsupported' }, { status: 403 });
+      return reply({ error: 'Only the owner can change handoff, review and browser preferences.', code: 'unsupported' }, { status: 403 });
     }
     // Check the whole patch before changing anything, so a bad field can't
     // leave the folder already moved.
@@ -68,6 +69,7 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
     });
     const before = getWorkspace(id);
     if (!before) return reply({ error: 'Workspace not found' }, { status: 404 });
+    if (body.browserProfileId && !getNamedBrowserProfile(body.browserProfileId)) return reply({ error: 'That browser profile was deleted.', code: 'not_found' }, { status: 404 });
 
     if (authority && body.defaultDeviceId && body.defaultDeviceId !== authority.workspace?.defaultDeviceId) return reply({ error: 'Team agents currently run on this server.' }, { status: 403 });
     if (authority && body.status === 'archived') {
@@ -124,7 +126,7 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
       const { reconcileAutomaticWorkResultReviewPreferences } = await import('@/lib/work-results/automatic');
       reconcileAutomaticWorkResultReviewPreferences(id);
     }
-    if ((body.ownSignIns ?? false) !== (before.ownSignIns ?? false) && 'ownSignIns' in body) {
+    if ('browserProfileId' in body && (body.browserProfileId ?? null) !== before.browserProfileId) {
       const { leaveOtherBrowser } = await import('@/lib/browser/runtime');
       await leaveOtherBrowser(agentBrowserProfile(id));
     }
@@ -152,4 +154,4 @@ export async function PATCH(rpcInput: rpcZ.infer<typeof PATCHInput>, request: Op
 }
 
 export const GETInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict() }).strict();
-export const PATCHInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: createInsertSchema(workspaces).pick({ "name": true, "status": true, "slug": true, "emoji": true, "cwd": true, "isGit": true, "baseBranch": true, "remoteName": true, "worktreeRoot": true, "setupCommand": true, "teardownCommand": true, "startCommand": true, "updatedAt": true, "areaId": true, "purpose": true, "instructions": true, "defaultDeviceId": true, "position": true, "collapsed": true, "skipLiveConfirm": true, "browserEnabled": true, "ownSignIns": true, "archivedAt": true }).partial().extend({ "workResultGuidance": rpcZ.unknown().optional(), "reviewBeforeHandoff": rpcZ.unknown().optional(), "reviewDefaults": rpcZ.unknown().optional(), "attachments": rpcZ.union([rpcZ.null(), rpcZ.array(rpcZ.object({ "fileName": rpcZ.string(), "originalName": rpcZ.string(), "mimeType": rpcZ.string(), "size": rpcZ.number().finite(), "uploadedAt": rpcZ.string() }).strict())]).optional(), "filesToCopy": rpcZ.array(rpcZ.string()).optional() }).strip().default({}) }).strict();
+export const PATCHInput = rpcZ.object({ params: rpcZ.object({ "id": rpcZ.string().min(1) }).strict(), body: createInsertSchema(workspaces).pick({ "name": true, "status": true, "slug": true, "emoji": true, "cwd": true, "isGit": true, "baseBranch": true, "remoteName": true, "worktreeRoot": true, "setupCommand": true, "teardownCommand": true, "startCommand": true, "updatedAt": true, "areaId": true, "purpose": true, "instructions": true, "defaultDeviceId": true, "position": true, "collapsed": true, "skipLiveConfirm": true, "browserEnabled": true, "browserProfileId": true, "archivedAt": true }).partial().extend({ "workResultGuidance": rpcZ.unknown().optional(), "reviewBeforeHandoff": rpcZ.unknown().optional(), "reviewDefaults": rpcZ.unknown().optional(), "attachments": rpcZ.union([rpcZ.null(), rpcZ.array(rpcZ.object({ "fileName": rpcZ.string(), "originalName": rpcZ.string(), "mimeType": rpcZ.string(), "size": rpcZ.number().finite(), "uploadedAt": rpcZ.string() }).strict())]).optional(), "filesToCopy": rpcZ.array(rpcZ.string()).optional() }).strip().default({}) }).strict();
