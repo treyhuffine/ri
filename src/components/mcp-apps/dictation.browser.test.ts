@@ -48,7 +48,7 @@ beforeAll(async () => {
 afterAll(async () => { await home?.close(); fs.rmSync(root, { recursive: true, force: true }); });
 
 const slow = { timeout: 15_000 };
-const card = (page: Page) => page.getByRole('dialog', { name: 'Talk to Field Notes' });
+const card = (page: Page) => page.getByRole('region', { name: 'Talk to Field Notes' });
 const button = (page: Page, name: string) => card(page).getByRole('button', { name, exact: true });
 const view = (page: Page) => page.frameLocator('iframe').frameLocator('iframe');
 

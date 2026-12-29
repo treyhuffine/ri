@@ -44,7 +44,7 @@ export function DictationCard({ app, pending }: { app: string; pending: PendingD
   const active = isRecording || isTranscribing;
   const unavailable = !captureMode && !voice.needsModel ? voice.unsupportedReason : null;
   const checking = pending.tapped && !active && !captureMode && !voice.needsModel && !unavailable;
-  return <OverlaySurface kind="popover" padding="md" role="dialog" aria-label={`Talk to ${app}`} data-dictation className="absolute inset-x-2 bottom-2 z-20 mx-auto max-w-xl space-y-2">
+  return <OverlaySurface kind="popover" padding="md" role="region" aria-label={`Talk to ${app}`} data-dictation className="absolute inset-x-2 bottom-2 z-20 mx-auto max-w-xl space-y-2">
     {active && voice.liveText && <p data-voice-words className="scrolls-down max-h-40 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{voice.liveText}</p>}
     {voice.wordsLater && <p role="status" className="text-xs text-muted-foreground">{voice.wordsLater}</p>}
     {voice.nearLimit && isRecording && <p role="status" className="text-xs text-amber-600 dark:text-amber-500">The recording ends by itself in less than a minute.</p>}
