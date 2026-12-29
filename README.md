@@ -96,7 +96,7 @@ Other CLI commands work the same way:
 ```bash
 pnpm cli:dev start --dev          # dev brain (~/ri-dev) + next dev — skip pnpm build
 pnpm cli:dev start --no-voice     # skip the STT sidecar
-pnpm cli:dev pair                 # mint a device key + show pairing URL/QR
+pnpm cli:dev pair                 # make a one-time pairing link + show its QR code
 pnpm cli:dev doctor               # diagnostics
 pnpm cli:dev agent <action>       # drive the typed agent surface from the shell
 ```
@@ -192,7 +192,7 @@ By default the skill installs into `~/.claude/skills/` and `~/.agents/skills/`, 
 
 ### Device pairing
 
-The web app uses cookie-based session auth. Other devices (a phone, the CLI on another machine, an agent) pair via `ri pair` — a one-time URL/QR exchange that mints a per-device API key. Middleware enforces `Authorization: Bearer <key>` on `/api/*`.
+The web app uses cookie-based session auth. Other devices (a phone, the CLI on another machine, an agent) pair via `ri pair` or Settings, Devices: a link and QR code that work once, within 30 minutes, and give the device that opens them an API key of its own. Middleware enforces `Authorization: Bearer <key>` on `/api/*`.
 
 ### Capture integrations
 

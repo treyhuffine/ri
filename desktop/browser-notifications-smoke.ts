@@ -14,6 +14,7 @@ import type { NotificationChannelRecord, NotificationDeliveryRecord } from '../s
 import type { NotificationHistoryResponse, NotificationHistoryStatus } from '../src/lib/notifications/history';
 import { SESSION_COOKIE_NAME } from '../src/lib/auth/session';
 import { AUTH_TOKEN_STORAGE_KEY } from '../src/lib/api/client';
+import { pairingLink } from '../src/lib/devices/pairing-link';
 import { acceptance, api, bounded, eventually } from './acceptance-fixture';
 
 const browserExecutable = process.env.RI_BROWSER_EXECUTABLE_PATH;
@@ -147,16 +148,14 @@ void acceptance('browser-notifications-smoke', async fixture => {
     // Pair an ordinary device through the same UI and real session endpoint a
     // phone uses. A cookie alone does not satisfy PairingBootstrap's client
     // state, and the browser must not inherit the desktop owner's capability.
-    const pairing = await api<{ plaintext: string }>(fixture.page!, '/api/devices', 'POST', {
-      name: 'Browser notification acceptance', kind: 'computer', expiresAt: new Date(Date.now() + 2 * 60 * 60_000).toISOString(),
-    });
+    const pairing = await api<{ code: string }>(fixture.page!, '/api/devices', 'POST', { name: 'Browser notification acceptance', kind: 'computer' });
     assert.equal((await context.cookies(origin)).some(cookie => cookie.name === SESSION_COOKIE_NAME), false);
     try {
       await browserPage.goto(`${origin}/pair`, { waitUntil: 'domcontentloaded' });
-      await browserPage.getByRole('heading', { name: 'Device Pairing', exact: true }).waitFor();
+      await browserPage.getByRole('heading', { name: 'Device pairing', exact: true }).waitFor();
       const input = browserPage.getByRole('textbox');
       await eventually(async () => input.evaluate(element => document.activeElement === element), 'pairing form hydrated');
-      await input.fill(pairing.plaintext);
+      await input.fill(pairingLink(origin, pairing.code));
       await Promise.all([
         browserPage.waitForResponse(response => response.url() === `${origin}/api/session` && response.request().method() === 'POST' && response.status() === 200),
         browserPage.getByRole('button', { name: 'Connect', exact: true }).click(),
@@ -164,8 +163,8 @@ void acceptance('browser-notifications-smoke', async fixture => {
       await browserPage.waitForURL(url => url.origin === origin && url.pathname === '/');
     } catch (error) {
       // Playwright call logs can include fill arguments. Keep even a failed
-      // pairing diagnostic free of the temporary device's credential.
-      throw new Error(`Fixture browser pairing failed: ${String(error).replaceAll(pairing.plaintext, '[redacted fixture credential]')}`);
+      // pairing diagnostic free of the temporary device's pairing code.
+      throw new Error(`Fixture browser pairing failed: ${String(error).replaceAll(pairing.code, '[redacted fixture credential]')}`);
     }
     const pairedCookie = (await context.cookies(origin)).find(cookie => cookie.name === SESSION_COOKIE_NAME);
     assert(pairedCookie?.httpOnly && pairedCookie.secure, 'Real pairing did not set its secure session cookie');
