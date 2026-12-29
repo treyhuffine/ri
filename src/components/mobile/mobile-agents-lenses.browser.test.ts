@@ -70,7 +70,10 @@ beforeAll(async () => {
       import {MobileTabBar} from '@/components/mobile/mobile-tab-bar';
       import {MobileTopBar} from '@/components/mobile/mobile-top-bar';
       import {AgentOverview} from '@/components/agents/agent-overview';
+      import {useArchiveChats} from '@/components/workspaces/archive-chats-store';
       window.actions=[];
+      // What the phone asks the Archive chats window for. The window itself isn't here.
+      function ArchiveWindow(){const {open,agentId}=useArchiveChats();window.archiveWindow={open,agentId};return null}
       const client=new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity},mutations:{retry:false}}});
       const at=(minutesAgo)=>new Date(Date.now()-minutesAgo*60_000).toISOString();
       const agent=(id,name,emoji,purpose)=>({id,name,emoji,purpose,attachments:[],areaId:null,collapsed:false,isGit:true,status:'active',sessionCount:0});
@@ -152,12 +155,12 @@ beforeAll(async () => {
                 ? <HomeShell>
                     <div className="flex flex-1 min-h-0 flex-col overflow-hidden">
                       <MobileTopBar onSearch={()=>window.actions.push({kind:'search',value:'chats'})} searchLabel="Search chats…" />
-                      <div className="flex flex-1 min-h-0 flex-col overflow-hidden"><MobileAgentsView/></div>
+                      <div className="flex flex-1 min-h-0 flex-col overflow-hidden"><ArchiveWindow/><MobileAgentsView/></div>
                       <MobileTabBar/>
                     </div>
                   </HomeShell>
                 : <div className="flex h-screen flex-col bg-background">
-                    <div className="flex flex-1 min-h-0 flex-col overflow-hidden"><MobileAgentsView/></div>
+                    <div className="flex flex-1 min-h-0 flex-col overflow-hidden"><ArchiveWindow/><MobileAgentsView/></div>
                     <MobileTabBar/>
                   </div>}
           </WorkContext>
@@ -340,6 +343,25 @@ it('lists every agent with its own state and counts, its chats one tap away', as
     expect(await shown()).toEqual(['fin-3', 'fin-1', 'fin-2']);
     await panel(page).getByRole('button', { name: 'Hide chats in Finances' }).tap();
     expect(await panel(page).locator('[data-chat-row]').count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+it("opens Archive chats on an agent's chats from its menu, when it has any", async () => {
+  const { page, errors } = await phone();
+  try {
+    await page.getByRole('group', {name:'Show chats'}).getByRole('button', { name: 'Agents',exact:true }).tap();
+    await panel(page).getByRole('button', { name: 'More for Research' }).tap();
+    await page.getByRole('menuitem', { name: 'Setup' }).waitFor();
+    expect(await page.getByRole('menuitem', { name: 'Archive chats' }).count()).toBe(0);
+    // A tap outside closes the menu.
+    await page.touchscreen.tap(20, 700);
+    await page.getByRole('menu').waitFor({ state: 'hidden' });
+    await panel(page).getByRole('button', { name: 'More for Finances' }).tap();
+    await page.getByRole('menuitem', { name: 'Archive chats' }).tap();
+    await expect.poll(() => page.evaluate(() => (window as unknown as { archiveWindow: unknown }).archiveWindow)).toEqual({ open: true, agentId: 'fin' });
     expect(errors).toEqual([]);
   } finally {
     await page.close();

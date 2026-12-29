@@ -152,7 +152,13 @@ describe('devices and setups over the route', () => {
     // Paired again: the new pairing made a device of its own, which the key
     // leaves for the device it was, and which then goes.
     const second = q.pairDevice({ name: 'MacBook again', kind: 'computer' });
+    // Settings may be listing the new device already, so it's told to look again.
+    const { globalSessionChannel, subscribe } = await import('@/lib/realtime/bus');
+    const told: unknown[] = [];
+    const stop = subscribe(globalSessionChannel, (message) => { told.push(message); });
     const again = await call('register_device', { name: 'MacBook', deviceId }, as(second.key.id));
+    stop();
+    expect(told).toContainEqual({ kind: 'device_updated', deviceId });
     expect((again.body.result as unknown as { device: { id: string }; created: boolean })).toMatchObject({
       device: { id: deviceId },
       created: false,

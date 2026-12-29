@@ -12,7 +12,6 @@ import { RailListBody, RailListHeader, RailListRoot } from './rail-list';
 import { RailStrip } from './rail-strip';
 import { SessionHoverProvider } from './session-hover-context';
 import { SessionHoverPreview } from './session-hover-preview';
-import { WorkspaceSelectionProvider } from './workspace-selection-context';
 import { useOptionalHomeContext } from '@/components/home/home-context';
 import { useTeamNav } from '@/components/team/team-context';
 import { FileText, ListTodo, Search } from 'lucide-react';
@@ -62,35 +61,33 @@ function WideRail({ places, onToggle }: { places: readonly RailPlace[]; onToggle
   const { tab, setTab } = useRailTab();
   return (
     <SessionHoverProvider>
-      <WorkspaceSelectionProvider>
-        <RailListRoot tab={tab} onSelect={setTab}>
-          <RailLayout
-            header={
-              <RailHome
-                collapsed={false}
-                action={
-                  onToggle && (
-                    <RailIconButton
-                      icon={PanelLeft}
-                      label="Collapse rail"
-                      shortcut={HOTKEYS.toggleRail.label}
-                      onClick={onToggle}
-                    />
-                  )
-                }
-              />
-            }
-            actions={<RailVerbRows />}
-            footer={<RailFooter collapsed={false} />}
-          >
-            <RailPlaceRows places={places} />
-            <div className="sticky top-0 z-30 bg-background">
-              <RailListHeader tab={tab} />
-            </div>
-            <RailListBody tab={tab} stickyHeaderHeight={32} />
-          </RailLayout>
-        </RailListRoot>
-      </WorkspaceSelectionProvider>
+      <RailListRoot tab={tab} onSelect={setTab}>
+        <RailLayout
+          header={
+            <RailHome
+              collapsed={false}
+              action={
+                onToggle && (
+                  <RailIconButton
+                    icon={PanelLeft}
+                    label="Collapse rail"
+                    shortcut={HOTKEYS.toggleRail.label}
+                    onClick={onToggle}
+                  />
+                )
+              }
+            />
+          }
+          actions={<RailVerbRows />}
+          footer={<RailFooter collapsed={false} />}
+        >
+          <RailPlaceRows places={places} />
+          <div className="sticky top-0 z-30 bg-background">
+            <RailListHeader tab={tab} />
+          </div>
+          <RailListBody tab={tab} />
+        </RailLayout>
+      </RailListRoot>
       <SessionHoverPreview />
     </SessionHoverProvider>
   );

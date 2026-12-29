@@ -594,18 +594,19 @@ html:has([data-slot='home-shell']) body {
    11px body in a 360px column. Headings flatten to near-body size —
    a preview is a glance, not a document, so a full-size h1 would eat
    the panel. Block margins tighten so more of the turn fits above
-   the fold.
+   the fold. A wider place for the same preview (the Archive chats
+   window) sets --preview-scale to read at its own size.
    ============================================ */
 
 .preview-markdown {
-  font-size: 11px;
+  font-size: calc(var(--preview-scale, 1) * 11px);
   line-height: 1.45;
 }
 
 .preview-markdown p,
 .preview-markdown li,
 .preview-markdown blockquote {
-  font-size: 11px;
+  font-size: calc(var(--preview-scale, 1) * 11px);
   margin: 0.3em 0;
 }
 
@@ -623,7 +624,7 @@ html:has([data-slot='home-shell']) body {
 .preview-markdown h4,
 .preview-markdown h5,
 .preview-markdown h6 {
-  font-size: 11.5px;
+  font-size: calc(var(--preview-scale, 1) * 11.5px);
   font-weight: 600;
   line-height: 1.35;
   margin: 0.6em 0 0.2em;
@@ -673,13 +674,13 @@ html:has([data-slot='home-shell']) body {
 
 .preview-markdown [data-streamdown="code-block-body"] pre {
   padding: 0.5em 0.625em;
-  font-size: 10px;
+  font-size: calc(var(--preview-scale, 1) * 10px);
   line-height: 1.45;
   overflow-x: auto;
 }
 
 .preview-markdown :not(pre) > code {
-  font-size: 10px;
+  font-size: calc(var(--preview-scale, 1) * 10px);
   padding: 0.1em 0.3em;
   background: var(--muted);
   border-radius: 0.25rem;
@@ -688,7 +689,7 @@ html:has([data-slot='home-shell']) body {
 .preview-markdown table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 10px;
+  font-size: calc(var(--preview-scale, 1) * 10px);
   margin: 0.4em 0;
 }
 

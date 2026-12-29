@@ -73,6 +73,8 @@ const ROUTES: RouteEntry[] = [
     params: ['id'],
     load: () => import('@/app/api/sessions/[id]/messages/route') as Promise<RouteModule>,
   },
+  { pattern: /^\/api\/devices\/pair$/, load: () => import('@/app/api/devices/pair/route') as Promise<RouteModule> },
+  { pattern: /^\/api\/devices\/pair\/preview$/, load: () => import('@/app/api/devices/pair/preview/route') as Promise<RouteModule> },
   { pattern: /^\/api\/devices\/associate$/, load: () => import('@/app/api/devices/associate/route') as Promise<RouteModule> },
   { pattern: /^\/api\/devices\/([^/]+)$/, params: ['id'], load: () => import('@/app/api/devices/[id]/route') as Promise<RouteModule> },
   {

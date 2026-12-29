@@ -8,6 +8,7 @@ import { Button } from '@/components/system/button';
 import { StatusBadge } from '@/components/system/status-badge';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/system/menu';
 import { BACKGROUND_DOT, BACKGROUND_LABEL, UNREAD_WHILE_WORKING_DOT, UNREAD_WITH_BACKGROUND_DOT } from '@/components/workspaces/activity-style';
+import { openArchiveChats } from '@/components/workspaces/archive-chats-store';
 import { InactiveFold } from '@/components/workspaces/inactive-fold';
 import { WorkspaceCreateModal } from '@/components/workspaces/workspace-create-modal';
 import { ChatAskSize, ChatStatusLine } from '@/components/workspaces/chat-status-line';
@@ -36,6 +37,7 @@ import { chatCounts, rollUpChat } from '@/lib/sessions/chat-rollup';
 import type { AgentTab } from '@/types/dashboard';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  Archive,
   Bot,
   ChevronRight,
   FileText,
@@ -389,6 +391,11 @@ function WorkspaceBlock({ workspace }: { workspace: WorkspaceWithCounts }) {
             <MenuAction kind="menu" onSelect={() => openAgentTab('setup')} className="gap-2">
               <Settings size={15} /> Setup
             </MenuAction>
+            {sessions.length + inactive.length > 0 && (
+              <MenuAction kind="menu" onSelect={() => openArchiveChats({ agentId: workspace.id })} className="gap-2">
+                <Archive size={15} /> Archive chats
+              </MenuAction>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
         <IconButton

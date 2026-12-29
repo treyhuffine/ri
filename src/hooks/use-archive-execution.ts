@@ -1,13 +1,15 @@
 'use client';
 
 import { useCallback } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useConfirm } from '@/components/system/confirm-dialog';
 import { archiveAnywayDialog } from '@/components/executions/uncommitted-files';
 import { requestWorkbenchView } from '@/components/executions/workbench/view-request';
 import { useWorkActivity, useWorkNavigation } from '@/contexts/work-context';
-import { dirtyWorktreeOf, useArchiveSession } from '@/hooks/use-workspaces';
-import { startedArchiveToast, type StartedOutcomeLike } from '@/lib/sessions/started-archive-copy';
+import { cachedRailSession, dirtyWorktreeOf, useArchiveSession, useBulkArchiveSessions } from '@/hooks/use-workspaces';
+import { chatTitle } from '@/lib/sessions/chat-title';
+import { bulkArchiveToast, startedArchiveToast, type StartedOutcomeLike } from '@/lib/sessions/started-archive-copy';
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -133,4 +135,49 @@ export function useArchiveExecution() {
   );
 
   return { archive, isPending };
+}
+
+/**
+ * Archive many chats at once, from the Archive chats window: the same steps as
+ * one ({@link useArchiveExecution}), each asked or said once for all of them.
+ * If the chat on screen is among them it's left on the click. Chats with files
+ * that aren't committed come back in one dialog that names them, and Archive
+ * anyway archives only those. One toast says how many went, and another names
+ * any that failed, since the person may be somewhere else by then.
+ */
+export function useArchiveMany() {
+  const { mutateAsync } = useBulkArchiveSessions();
+  const qc = useQueryClient();
+  const confirm = useConfirm();
+  const review = useReviewChanges();
+  const leave = useLeaveArchivedChat();
+
+  return useCallback(
+    async (ids: readonly string[]): Promise<void> => {
+      if (ids.length === 0) return;
+      const rows = new Map(ids.map((id) => [id, cachedRailSession(qc, id)]));
+      leave(ids.map((id) => ({ id, executionId: rows.get(id)?.executionId, workspaceId: rows.get(id)?.workspaceId })));
+
+      const { succeeded, dirty, failed, started } = await mutateAsync({ ids: [...ids], force: false });
+      let archived = succeeded.length;
+      let alsoArchived = started.archived;
+      let kept = started.kept;
+      if (dirty.length > 0 && (await confirm(archiveAnywayDialog(dirty, review)))) {
+        const forced = await mutateAsync({ ids: dirty.map((d) => d.id), force: true });
+        archived += forced.succeeded.length;
+        failed.push(...forced.failed);
+        alsoArchived = [...alsoArchived, ...forced.started.archived];
+        kept = [...kept, ...forced.started.kept];
+      }
+
+      const message = bulkArchiveToast(archived, { archived: alsoArchived, kept });
+      if (message) toast.success(message.title, message.description ? { description: message.description } : undefined);
+      if (failed.length > 0) {
+        toast.error(`Couldn't archive ${failed.length} chat${failed.length === 1 ? '' : 's'}`, {
+          description: failed.map((f) => `${chatTitle(rows.get(f.id)).text}: ${f.message}`).join('\n'),
+        });
+      }
+    },
+    [mutateAsync, qc, confirm, review, leave],
+  );
 }
