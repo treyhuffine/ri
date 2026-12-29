@@ -450,6 +450,12 @@ export type ChatSessionWithExecution = ChatSessionRecord & {
   setupScriptError: string | null;
   /** Where the execution runs. Null for a chat with no execution. */
   location: ExecutionLocation | null;
+  /**
+   * Its first message, cut to a title's length, while the chat has no title
+   * of its own (`chatTitle`). Derived on read, never stored, and null once
+   * there's a title or before anything was sent.
+   */
+  standInTitle?: string | null;
 };
 
 /**

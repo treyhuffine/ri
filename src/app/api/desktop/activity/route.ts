@@ -5,6 +5,7 @@ import { listRunningSessions, listSessionsWithPending } from '@/lib/executor/sta
 import { bucketChats } from '@/lib/sessions/chat-rollup';
 import { listContinuingSessions } from '@/lib/sessions/continuing';
 import { listRailChats } from '@/lib/sessions/rail-chats';
+import { chatTitle } from '@/lib/sessions/chat-title';
 import {
   DESKTOP_ACTIVITY_TARGET_LIMIT, desktopActivityLabel,
   type DesktopActivityData, type DesktopActivityKind, type DesktopActivityTarget,
@@ -33,7 +34,7 @@ export function GET(request: NextRequest) {
       counts[state] = buckets[bucket].length;
       targets[state] = buckets[bucket].slice(0, DESKTOP_ACTIVITY_TARGET_LIMIT).map(({ session, openTabId }) => ({
         sessionId: openTabId, state,
-        label: desktopActivityLabel(session.execution?.label ?? session.label),
+        label: desktopActivityLabel(chatTitle(session).text),
       }));
     }
     const activity: DesktopActivityData = { ...counts, attention: counts.needsInput + counts.unread,

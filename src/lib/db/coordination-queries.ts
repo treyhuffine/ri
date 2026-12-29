@@ -13,7 +13,7 @@ import { coordinationProducer } from '@/lib/coordination/run-context';
 import { stableCoordinationId } from '@/lib/coordination/ids';
 import { AGENT_RESPONSE_INSTRUCTIONS, AGENT_BLOCKED_INSTRUCTIONS, CHAT_MESSAGE_SENT } from '@/lib/sessions/chat-message';
 import { isProgressNote } from '@/lib/executions/progress-note';
-import { createRun, getChatSession, getChatEventById, getPullWatch, getRun, getRunForSourceEvent, getSendForEvent, insertChatEvent, updateRun, WAITING_FOR_COORDINATION } from './queries';
+import { createRun, getChatSession, getChatEventById, getPullWatch, getRun, getRunForSourceEvent, getSendForEvent, getStandInTitle, insertChatEvent, updateRun, WAITING_FOR_COORDINATION } from './queries';
 
 const OPEN = ['queued', 'working', 'waiting'] as const;
 const TERMINAL = ['completed', 'failed', 'cancelled'];
@@ -694,6 +694,8 @@ export interface StartedChatRow {
   outcome: string | null;
   sessionId: string;
   label: string | null;
+  /** Its first message, while it has no title of its own (`chatTitle`). */
+  standInTitle?: string | null;
   executionId: string | null;
   executionLabel: string | null;
   status: 'active' | 'archived';
@@ -730,6 +732,7 @@ export function listStartedChats(scope: { executionId: string } | { address: str
     requestStatus: requests.status,
     sessionId: startedTarget.id,
     label: startedTarget.label,
+    type: startedTarget.type,
     executionId: startedTarget.executionId,
     executionLabel: executions.label,
     status: startedTarget.status,
@@ -757,8 +760,9 @@ export function listStartedChats(scope: { executionId: string } | { address: str
   const activity = startedChatActivity(rows.map((row) => ({ id: row.sessionId, executionId: row.executionId })));
   const stopped = rows.filter((row) => row.requestStatus === 'failed' || row.requestStatus === 'cancelled');
   const outcomes = new Map(stopped.map((row) => [row.requestId, terminalAgentDelivery(row.requestId)?.payload.content ?? null] as const));
-  return rows.map((row) => ({
+  return rows.map(({ type, ...row }) => ({
     ...row,
+    standInTitle: getStandInTitle({ id: row.sessionId, label: row.label, type }),
     status: row.status as StartedChatRow['status'],
     workspaceName: row.workspaceName ?? null,
     workspaceEmoji: row.workspaceEmoji ?? null,

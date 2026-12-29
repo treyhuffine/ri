@@ -12,7 +12,7 @@ import { ExecutionActionBar } from '@/components/executions/action-bar/execution
 import { ExecutionChatsMenu } from '@/components/executions/execution-chat-tabs';
 import { ChatStatusText, CHAT_STATUS_DOT, useChatStatus } from '@/components/executions/chat-status';
 import { ArchivedChatNotice } from '@/components/executions/archived-chat-notice';
-import { ChatTitleInput, useChatRename } from '@/components/executions/chat-title-rename';
+import { ChatTitleInput, TITLE_ON_ITS_WAY, useChatRename } from '@/components/executions/chat-title-rename';
 import {
   ExecutionChatColumn,
   useExecutionChat,
@@ -31,6 +31,7 @@ import type { WorkspaceRecord } from '@/db/types';
 import { isSessionUnread } from '@/lib/utils/session-sort';
 import { BACKGROUND_DOT } from '@/components/workspaces/activity-style';
 import { Tip } from '@/components/ui/tip';
+import { chatTitle } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 
 /**
@@ -200,8 +201,7 @@ function BesideHeader({
   });
   const { data: chats } = useExecutionChats(session.executionId ?? null, session.id, { refetchInterval: 30_000 });
   const entries = (chats?.sessions ?? []).map((s) => ({ ...s, isCurrent: s.id === session.id }));
-  const rename = useChatRename(session);
-  const title = rename.label ?? 'Untitled chat';
+  const rename = useChatRename(session, { isRunning: chat.isRunning, isSettingUp: chat.isSettingUp });
   const elsewhere = session.workspaceId && session.workspaceId !== agent.id ? chat.workspace?.name : null;
 
   return (
@@ -225,13 +225,15 @@ function BesideHeader({
               // Sized and placed so the text stays where the title's was.
               <ChatTitleInput rename={rename} className="flex-1" />
             ) : (
-              <Tip label={title} onlyWhenTextHidden>
+              <Tip label={rename.locked ? TITLE_ON_ITS_WAY : rename.title.text} onlyWhenTextHidden={!rename.locked}>
                 <InlineAction
                   type="button"
+                  aria-disabled={rename.locked || undefined}
+                  dimmed={rename.title.kind === 'standIn'}
                   onClick={rename.begin}
-                  className={cn("min-w-0 cursor-text truncate text-left", !rename.label && "italic")}
+                  className={cn('min-w-0 cursor-text truncate text-left', rename.title.kind === 'untitled' && 'italic')}
                 >
-                  {title}
+                  {rename.title.text}
                 </InlineAction>
               </Tip>
             )}
@@ -276,7 +278,7 @@ function BesideOtherChat({ session, agent, active }: { session: ChatSessionWithE
       <header className="flex flex-shrink-0 items-center gap-2 border-b border-border px-3 py-2">
         {archived ? <History size={13} className="text-muted-foreground" /> : <MessageSquare size={13} className="text-muted-foreground" />}
         <div className="min-w-0">
-          <h2 className="truncate text-[12.5px] font-semibold text-foreground">{session.label ?? whose}</h2>
+          <h2 className="truncate text-[12.5px] font-semibold text-foreground">{session.label ?? session.standInTitle ?? whose}</h2>
           <p className="truncate text-[11px] text-muted-foreground">{archived ? `${whose} · archived` : whose}</p>
         </div>
       </header>
@@ -318,7 +320,7 @@ function useReadWhileShown(chatId: string, shown: boolean, isRunning: boolean) {
 export function useBesideChatSummary(chatId: string): { title: string; dot: string | null } {
   const { data: session } = useSession(chatId);
   const { streamingSessionIds, pendingInputSessionIds, backgroundSessionIds } = useWorkActivity();
-  const title = session ? session.execution?.label ?? session.label ?? 'Untitled chat' : 'Chat';
+  const title = session ? chatTitle(session, { untitled: 'Untitled chat' }).text : 'Chat';
   const dot = pendingInputSessionIds.has(chatId)
     ? cn(CHAT_STATUS_DOT.amber, 'animate-pulse')
     : streamingSessionIds.has(chatId)

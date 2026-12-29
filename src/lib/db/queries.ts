@@ -72,6 +72,7 @@ import { AttachmentMetadataRepairError, planNoteAttachmentMetadataRepair } from 
 import { publishChatEvent, publishSessionLifecycle } from '@/lib/realtime/bus';
 import { stableCoordinationId } from '@/lib/coordination/ids';
 import { CHAT_MESSAGE_SENT, chatMessagePreview } from '@/lib/sessions/chat-message';
+import { standInTitle } from '@/lib/sessions/chat-title';
 import { hydrateRow, dehydrateAttachments, withoutAttachments } from '@/lib/db/hydrate';
 import { normalizeIntegrationScopes } from '@/lib/integrations/scope-pins';
 import { normalizeTaskStatus, canApply, targetState, transitionLabel, availableCommands, considerBlockers, CONSIDER_FORBIDDEN_FIELDS, isTerminal, TaskLifecycleError, type TransitionCommand, type LifecycleCommand, type TaskStatus as LifecycleTaskStatus } from '@/lib/tasks/lifecycle';
@@ -9663,7 +9664,33 @@ function flattenSessionExecution<T extends ChatSessionRecord>(
     setupScriptStatus: e?.setupScriptStatus ?? null,
     setupScriptError: e?.setupScriptError ?? null,
     location,
+    standInTitle: getStandInTitle(row),
   } as T & ChatSessionWithExecution;
+}
+
+// Seeks the chat's first events and stops: its first message is among them,
+// after whatever setup wrote before it. The bound keeps a long chat that
+// somehow has neither a title nor a message from being walked on every read.
+// The outer lookup is by id, so only that one row's text and files are read.
+export const FIRST_MESSAGE_SQL = `
+  SELECT content, attachments FROM chat_events WHERE id = (
+    SELECT id FROM (
+      SELECT id, source FROM chat_events WHERE session_id = ? ORDER BY created_at LIMIT 30
+    ) WHERE source = 'user' LIMIT 1
+  )
+`;
+
+/**
+ * What a chat with no title goes by until it has one: its first message
+ * (`standInTitle`). Main chats stay unnamed on purpose, so they have none.
+ * Costs a titled chat nothing, and nearly every chat has a title.
+ */
+export function getStandInTitle(chat: Pick<ChatSessionRecord, 'id' | 'label' | 'type'>): string | null {
+  if (chat.label !== null || chat.type === 'coordinator') return null;
+  const first = getRawDb().prepare(FIRST_MESSAGE_SQL).get(chat.id) as { content: string | null; attachments: string | null } | undefined;
+  if (!first) return null;
+  const files = first.attachments ? (JSON.parse(first.attachments) as StoredAttachment[]) : [];
+  return standInTitle(first.content, files.map((file) => ({ fileName: file.file_name, originalName: file.original_name })));
 }
 
 /**

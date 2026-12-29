@@ -473,6 +473,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
         <ExecutionChatTabs
           sessionId={session.id}
           executionId={session.executionId}
+          settingUp={isSettingUp && !session.setupError}
           onNewChat={() => newChat.start()}
           newChatPending={newChat.isPending}
         />

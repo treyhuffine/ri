@@ -12,6 +12,7 @@ import { agentInitials } from '@/lib/client/agent-initials';
 let fixture: Awaited<ReturnType<typeof browserFixture>>;
 
 const TITLE = 'Build and roll out the production research exporter';
+const FIRST_MESSAGE = 'When we start a chat, once a message is sent but before we…';
 
 /** What a chat can have on its bar. */
 interface Case {
@@ -23,12 +24,16 @@ interface Case {
   needsInput?: boolean;
   /** The worktree couldn't be made: true of the whole chat, every tab. */
   setupFailed?: boolean;
+  /** Its worktree is still being made. */
+  settingUp?: boolean;
   started?: boolean;
   prs?: boolean;
   git?: 'behind' | 'dirty' | 'pr' | 'clean';
   watching?: boolean;
   /** What the agent's icon is made of (an emoji by default). */
   picture?: 'image' | 'emoji' | 'none';
+  /** No title yet: its first message, or nothing sent. */
+  untitled?: 'sent' | 'empty';
 }
 
 beforeAll(async () => {
@@ -46,10 +51,10 @@ beforeAll(async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     client.setQueryData(['execution', 'exec-1', 'chats'], { sessions: [] });
     const session = {
-      id: 'chat-1', executionId: 'exec-1', workspaceId: 'ws-1', label: ${JSON.stringify(TITLE)}, status: 'active', harness: 'claude',
-      worktreePath: C.live ? '/repo' : '/worktree', branchName: C.live ? 'main' : 'exporter', prNumber: null,
+      id: 'chat-1', executionId: 'exec-1', workspaceId: 'ws-1', label: C.untitled ? null : ${JSON.stringify(TITLE)}, standInTitle: C.untitled === 'sent' ? ${JSON.stringify(FIRST_MESSAGE)} : null, status: 'active', harness: 'claude',
+      worktreePath: C.settingUp || C.setupFailed ? null : C.live ? '/repo' : '/worktree', branchName: C.live ? 'main' : 'exporter', prNumber: null,
       startedAt: at(-60), lastActivityAt: at(-4), lastOutcomeEventAt: at(-4), lastViewedAt: at(-1),
-      execution: { label: ${JSON.stringify(TITLE)}, pinnedAt: null },
+      execution: { label: C.untitled ? null : ${JSON.stringify(TITLE)}, pinnedAt: null },
       setupError: C.setupFailed ? 'Could not create the worktree' : null,
       startedBy: C.started ? { requestId: 'r', sessionId: 'parent', address: 'session:parent', kind: 'chat', label: 'Release checks', workspaceId: 'ws-2', workspaceName: 'App', requestStatus: 'completed' } : null,
     };
@@ -134,6 +139,61 @@ async function measure(page: Page) {
 }
 
 const BUSIEST = { live: true, background: true, started: true, prs: true, git: 'pr', watching: true } as const;
+
+describe('before the title arrives', () => {
+  const sizes = [{ width: 1512 }, { width: 800, tier: 'tablet' }] as Case[];
+  const shownTitle = (page: Page) => page.getByRole('button', { name: FIRST_MESSAGE, exact: true }).locator('visible=true');
+  const field = (page: Page) => page.getByRole('textbox', { name: 'Chat title' }).locator('visible=true');
+
+  it.each(sizes)('shows the first message, disabled, while the title is on its way (%o)', async (c) => {
+    const page = await open({ ...c, untitled: 'sent', running: true });
+    try {
+      const title = shownTitle(page);
+      expect(await title.getAttribute('aria-disabled')).toBe('true');
+      expect(await title.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.5');
+      const box = (await title.boundingBox())!;
+      await page.mouse.move(box.x + 20, box.y + box.height / 2, { steps: 8 });
+      await page.getByRole('tooltip').filter({ hasText: 'You can rename it once it has a title' }).waitFor();
+      await title.click({ force: true });
+      expect(await field(page).count()).toBe(0);
+      await page.getByRole('button', { name: 'Chat menu', exact: true }).locator('visible=true').click();
+      expect(await page.getByRole('button', { name: 'Rename', exact: true }).isDisabled()).toBe(true);
+    } finally { await page.close(); }
+  });
+
+  it('is disabled from the start, while its worktree is still being made', async () => {
+    const page = await open({ width: 1512, untitled: 'sent', settingUp: true });
+    try {
+      expect(await shownTitle(page).getAttribute('aria-disabled')).toBe('true');
+    } finally { await page.close(); }
+  });
+
+  it('can be renamed when its worktree could not be made, so no title is coming', async () => {
+    const page = await open({ width: 1512, untitled: 'sent', setupFailed: true });
+    try {
+      expect(await shownTitle(page).getAttribute('aria-disabled')).toBeNull();
+    } finally { await page.close(); }
+  });
+
+  it('can be renamed when the turn ended and no title came, with the message still in view', async () => {
+    const page = await open({ width: 1512, untitled: 'sent' });
+    try {
+      const title = shownTitle(page);
+      expect(await title.getAttribute('aria-disabled')).toBeNull();
+      await title.click();
+      expect(await field(page).inputValue()).toBe('');
+      expect(await field(page).getAttribute('placeholder')).toBe(FIRST_MESSAGE);
+    } finally { await page.close(); }
+  });
+
+  it('says Untitled, and can be named, before anything is sent', async () => {
+    const page = await open({ width: 1512, untitled: 'empty' });
+    try {
+      await page.getByRole('button', { name: 'Untitled', exact: true }).locator('visible=true').click();
+      expect(await field(page).count()).toBe(1);
+    } finally { await page.close(); }
+  });
+});
 
 describe('a pull request being watched', () => {
   it.each([{ width: 1512, git: 'pr' }, { width: 900, git: 'pr' }, { width: 1512, git: 'clean' }] as Case[])('says so beside its PR, and can be stopped there (%o)', async (c) => {

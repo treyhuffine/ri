@@ -40,6 +40,7 @@ import { useWorkNavigation } from '@/contexts/work-context';
 import { isSessionUnread, latestActivityAt } from '@/lib/utils/session-sort';
 import { backfillSortKeys } from '@/lib/utils/bucket-placement';
 import { timestampEpoch } from '@/lib/utils/timestamps';
+import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import { Tip } from '@/components/ui/tip';
 import { TAB_ACTIVITY_LABEL, TabActivityDot, useTabActivity } from './tab-activity';
@@ -112,6 +113,7 @@ export function byTabOrder(a: ExecutionChatHistoryEntry, b: ExecutionChatHistory
 export function ExecutionChatTabs({
   sessionId,
   executionId,
+  settingUp = false,
   onNewChat,
   newChatPending,
 }: {
@@ -119,6 +121,8 @@ export function ExecutionChatTabs({
   sessionId: string;
   /** The execution these chats belong to (stable across chat switches). */
   executionId: string;
+  /** Its folder isn't ready, so a first message sent there is still waiting to run. */
+  settingUp?: boolean;
   onNewChat?: () => void;
   newChatPending?: boolean;
 }) {
@@ -331,6 +335,7 @@ export function ExecutionChatTabs({
               <ChatTab
                 key={s.id}
                 entry={s}
+                starting={settingUp || s.running}
                 canClose={tabs.length > 1}
                 dragEnabled={dragEnabled}
                 closing={closeChat.isPending}
@@ -457,6 +462,7 @@ export function ExecutionChatsMenu({
           </div>
           {entries.map((s) => {
             const unread = !s.isCurrent && isSessionUnread(s);
+            const title = chatTitle(s, { own: true, untitled: 'Untitled chat' });
             return (
               <MenuAction selected={!!((s.isCurrent))} density="compact"
                 key={s.id}
@@ -476,9 +482,10 @@ export function ExecutionChatsMenu({
                       className={cn(
                         'min-w-0 flex-1 truncate text-[12px] text-foreground',
                         unread ? 'font-semibold' : 'font-medium',
+                        placeholderTitleClass(title.kind),
                       )}
                     >
-                      {s.label ?? 'Untitled chat'}
+                      {title.text}
                     </span>
                     <TabActivityDot activity={activityOf(s)} labelled className="h-1.5 w-1.5" />
                   </span>
@@ -526,6 +533,7 @@ function edgeFadeStyle(edges: ScrollEdges): React.CSSProperties | undefined {
 
 function ChatTab({
   entry,
+  starting,
   canClose,
   dragEnabled,
   closing,
@@ -539,6 +547,8 @@ function ChatTab({
   onClose,
 }: {
   entry: ExecutionChatHistoryEntry;
+  /** Its first message is on its way to the agent, or being worked on. */
+  starting: boolean;
   canClose: boolean;
   dragEnabled: boolean;
   closing: boolean;
@@ -555,7 +565,9 @@ function ChatTab({
   // (leaving it or engaging reads it), so trust `isCurrent` over `lastViewedAt`.
   const unread = !entry.isCurrent && isSessionUnread(entry);
   const activity = useTabActivity()(entry);
-  const label = entry.label ?? 'Untitled chat';
+  const { text: label, kind } = chatTitle(entry, { own: true, untitled: 'Untitled chat' });
+  // Its title is on its way, so there's nothing to rename yet (`useChatRename`).
+  const renameLocked = kind === 'standIn' && starting;
   const tooltip = [
     label,
     activity && TAB_ACTIVITY_LABEL[activity],
@@ -610,7 +622,7 @@ function ChatTab({
               onCancelRename();
             }
           }}
-          placeholder="Untitled chat"
+          placeholder={label}
           className="mx-1 w-36"
           purpose="title"
           titleSize="inline"
@@ -622,7 +634,7 @@ function ChatTab({
             type="button"
             aria-current={entry.isCurrent ? 'page' : undefined}
             onClick={onActivate}
-            onDoubleClick={onStartRename}
+            onDoubleClick={renameLocked ? undefined : onStartRename}
             // Drag the tab by its body (like a browser tab). MouseSensor's
             // 5px activation lets a plain click/double-click through. By touch,
             // a swipe scrolls the strip and a press-and-hold picks the tab up
@@ -636,7 +648,7 @@ function ChatTab({
             )}
           >
             {unread && <span aria-hidden className="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-primary" />}
-            <span className={cn('max-w-[9rem] truncate', unread && 'font-semibold')}>{label}</span>
+            <span className={cn('max-w-[9rem] truncate', unread && 'font-semibold', kind === 'standIn' && placeholderTitleClass(kind))}>{label}</span>
             <TabActivityDot activity={activity} className="h-1.5 w-1.5" />
           </button>
         </Tip>

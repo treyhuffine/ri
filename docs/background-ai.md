@@ -63,6 +63,35 @@ budget within a 70-second overall deadline, including metadata reads and cleanup
 The execution's header title remains separate from its per-chat title. It is
 seeded once, and its own revision preserves later header renames and clears.
 
+### Until the title arrives
+
+A title takes seconds, and up to the 70-second deadline. From the send until
+then, every place that shows a chat's title shows its first message there:
+muted, one line, cut at 60 characters with an ellipsis. The title replaces it
+by arriving.
+
+- **Nothing is stored.** `label` stays null, so the title still lands on an
+  untouched chat and agents never read the message as a name. Reads that carry
+  a chat's row add `standInTitle`, worked out from the first message the chat
+  holds (`getStandInTitle` in `queries.ts`), only for a chat with no title. It
+  looks at the first 30 events through the `(session_id, created_at)` index.
+  Main chats have none, since they stay unlabeled on purpose.
+- **One rule for what to show.** `chatTitle` (`src/lib/sessions/chat-title.ts`)
+  returns the text and its kind: `title`, `standIn` or `untitled`. Every
+  header, tab, list and link takes its words from it and its look from
+  `placeholderTitleClass`. Italics are only for the word Untitled. A tab asks
+  for the chat's own title (`own`), the rest for the execution's.
+- **It shows on the click.** `showStandInTitle` (`src/lib/query/stand-in-title.ts`)
+  writes the same words into the cached chat, lists and tabs as the message is
+  sent, from the launcher, the composer or Retry. A list the home read before
+  it saved the message comes back without them, so each read goes through
+  `keepStandInTitles`. A send that failed takes its own words back.
+- **It can't be renamed yet.** The title is `aria-disabled` and says why on
+  hover, and Rename in the menu is disabled, while the chat's folder is being
+  set up or its turn runs (`useChatRename`). After that it can be renamed
+  either way: a message that was refused, or a restart, can leave a chat whose
+  title never comes, and it must not be stuck without a name.
+
 ## The helper: `src/lib/harness/one-shot.ts`
 
 Generalizes the pattern `deriveAndSetSessionLabel` pioneered

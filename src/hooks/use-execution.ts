@@ -30,6 +30,7 @@ import { toast } from 'sonner';
 import { uuidv7 } from 'uuidv7';
 
 import { sessionKey as SESSION_KEY } from '@/lib/query/session-keys';
+import { clearStandInTitle, keepStandInTitles, showStandInTitle } from '@/lib/query/stand-in-title';
 import { forgetSentCopy, isScratchpadChangedRefusal, padCopyFields, rememberSentCopy, sentCopyFor, type PadCopy } from '@/lib/client/workstream-pad-savers';
 import { useStartWithDraft, type ReplacementChat } from '@/hooks/use-replacement-chat';
 import { useScratchpadCopy } from '@/hooks/use-scratchpad';
@@ -143,7 +144,7 @@ const byCreatedThenId = compareTranscriptEvents;
 export function useSession(id: string | null) {
   return useQuery({
     queryKey: SESSION_KEY(id),
-    queryFn: ({ signal }) => sessionsApi.get(id!, { signal }),
+    queryFn: async ({ signal, client }) => keepStandInTitles(client, [await sessionsApi.get(id!, { signal })])[0],
     enabled: !!id,
     retry: (failureCount, error) => {
       // `isLaunchPending` is the only stopping rule for this branch, on
@@ -604,7 +605,10 @@ export function useExecutionChats(
 ) {
   return useQuery({
     queryKey: ['execution', executionId, 'chats'],
-    queryFn: () => sessionsApi.chatHistory(representativeSessionId!),
+    queryFn: async ({ client }) => {
+      const list = await sessionsApi.chatHistory(representativeSessionId!);
+      return { ...list, sessions: keepStandInTitles(client, list.sessions) };
+    },
     enabled: !!executionId && !!representativeSessionId,
     staleTime: 10_000,
     // Belt-and-suspenders poll for the executor's in-memory `running`
@@ -862,6 +866,8 @@ export function useSendMessage(id: string) {
         return next;
       });
       clearClientStatus(qc, eventsKey, input.eventId);
+      // A new chat goes by its first message until its title arrives.
+      showStandInTitle(qc, id, input.content, input.attachments);
 
       // The messages route acknowledges the persisted user row before its
       // fire-and-forget dispatch reaches the executor. Mark the turn as
@@ -904,6 +910,7 @@ export function useSendMessage(id: string) {
         error: err instanceof Error ? err.message : String(err),
       });
       refusedPadCopy(qc, input.eventId, err);
+      clearStandInTitle(qc, id, input.content, input.attachments);
       // The optimistic start may not have reached the executor. Refetch instead
       // of forcing false because another overlapping dispatch can still be live.
       qc.invalidateQueries({ queryKey: runtimeKey });
@@ -969,6 +976,8 @@ export function useRetrySend(sessionId: string) {
       // version once the POST resolves; SSE-driven content from the
       // agent flows in via the chat-events cache as usual.
       setClientStatus(qc, eventsKey, eventId, { status: 'sending' });
+      const target = qc.getQueryData<ChatEventDTO[]>(eventsKey)?.find((e) => e.id === eventId);
+      if (target) showStandInTitle(qc, sessionId, target.content, target.attachments);
     },
     onSuccess: (realEvent) => {
       qc.setQueryData<ChatEventDTO[]>(eventsKey, (prev) => {
@@ -987,6 +996,8 @@ export function useRetrySend(sessionId: string) {
         error: err instanceof Error ? err.message : String(err),
       });
       refusedPadCopy(qc, eventId, err);
+      const target = qc.getQueryData<ChatEventDTO[]>(eventsKey)?.find((e) => e.id === eventId);
+      if (target) clearStandInTitle(qc, sessionId, target.content, target.attachments);
     },
   });
   const { mutate: rawMutate } = mutation;

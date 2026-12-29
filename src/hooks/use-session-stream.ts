@@ -12,6 +12,7 @@ import { worktreeScopeFromCache } from '@/hooks/use-execution';
 import { hot } from '@/lib/_debug/hot-path';
 import { isPlanRow } from '@/lib/executions/plan';
 import { invalidateRailSoon } from '@/lib/query/invalidate-rail';
+import { showStandInTitle } from '@/lib/query/stand-in-title';
 import {
   withBackgroundTaskStatus,
   withRunningStatus,
@@ -120,6 +121,11 @@ export function useSessionStream(sessionId: string | null): void {
         out.sort(compareTranscriptEvents);
         return out;
       });
+
+      // A first message sent from anywhere else (another device, another chat,
+      // a scheduled send) names this chat until its title comes, as one typed
+      // here does.
+      if (event.source === 'user') showStandInTitle(queryClient, sessionId, event.content, event.attachments);
 
       // The server says what Progress shows (sessions.planGet), so a new
       // checklist version asks it again, live or replayed.

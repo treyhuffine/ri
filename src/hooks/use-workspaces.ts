@@ -16,6 +16,7 @@ import { useAreas } from '@/hooks/use-areas';
 import { invalidateReferenceCatalogs } from '@/hooks/use-reference-folders';
 import { toast } from 'sonner';
 import { optimisticPatch } from '@/lib/query/optimistic-entity';
+import { keepStandInTitles } from '@/lib/query/stand-in-title';
 import type { WorkResultDetailResponse } from '@/lib/api/results';
 import { useExecutionRuntimeScope } from '@/components/home/execution-runtime-context';
 import { isSessionUnread, latestActivityAt } from '@/lib/utils/session-sort';
@@ -694,9 +695,9 @@ export function useUnpinSession() {
 export function useRailSessions() {
   return useQuery({
     queryKey: RAIL_KEY,
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal, client }) => {
       const rail = await sessionsApi.rail({ signal });
-      return archiving.size ? { ...rail, sessions: withoutArchiving(rail.sessions) } : rail;
+      return { ...rail, sessions: keepStandInTitles(client, withoutArchiving(rail.sessions)) };
     },
     refetchInterval: 15_000,
   });
@@ -722,9 +723,10 @@ export function cachedRailSession(qc: QueryClient, id: string) {
 export function useHistorySessions(enabled: boolean = true, workspaceId: string | null = null) {
   return useQuery({
     queryKey: workspaceId ? [...HISTORY_KEY, workspaceId] : HISTORY_KEY,
-    queryFn: async () => {
+    queryFn: async ({ client }) => {
       const feed = await sessionsApi.history({ workspaceId: workspaceId ?? undefined });
-      return archiving.size ? { ...feed, sessions: asArchived(feed.sessions, (s) => archiving.has(s.id)) } : feed;
+      const sessions = keepStandInTitles(client, feed.sessions);
+      return { ...feed, sessions: archiving.size ? asArchived(sessions, (s) => archiving.has(s.id)) : sessions };
     },
     enabled,
     refetchInterval: 60_000,
