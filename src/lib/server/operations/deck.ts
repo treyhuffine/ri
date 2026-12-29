@@ -2,6 +2,7 @@ import { getActiveDeckForDate, getLatestDeck, listDecks } from '@/lib/db/queries
 import { ensureCalendarProvider } from '@/lib/deck/calendar-integration';
 import { todayLocalDate } from '@/lib/deck/date';
 import { ensureTodaysDeck } from '@/lib/deck/ensure-todays-deck';
+import { firstDeck } from '@/lib/deck/first-deck';
 import { reply, searchParams, type OperationContext } from '@/lib/server/operation';
 import { z as rpcZ } from 'zod/v4';
 
@@ -35,6 +36,9 @@ export async function CURRENT(rpcInput: rpcZ.infer<typeof CURRENTInput>, _reques
     const ensure = params.get('ensure') !== 'false';
     if (ensure) {
       try {
+        // A home with next to nothing on it starts its deck without a model.
+        const first = firstDeck();
+        if (first !== undefined) return reply(first);
         ensureCalendarProvider();
         const deck = await ensureTodaysDeck();
         return reply(deck);

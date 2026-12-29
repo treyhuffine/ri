@@ -22,6 +22,9 @@ beforeEach(async () => {
   const identity = await import('@/lib/home/identity');
   identity.resetHomeIdentityCache();
   identity.ensureHomeIdentity();
+  // Enough to plan: fewer start a first deck without a model (`first-deck.ts`).
+  const q = await import('@/lib/db/queries');
+  for (const title of ['One', 'Two', 'Three', 'Four']) q.createTask({ title, rawInput: title });
   fake = installFakeHarness('claude');
   generateDeck.mockReset();
   generateDeck.mockImplementation(async (_context: unknown, opts: { origin: string }) => {

@@ -132,6 +132,15 @@ describe('runHarnessText', () => {
     await expect(runHarnessText({ label: 'demo', prompt: 'x', requiredHarness: 'claude', extraArgs })).rejects.toThrow('requires the configured claude harness');
     expect(executeMock).not.toHaveBeenCalled();
   });
+  it('runs Codex in a home folder it has never been told to trust', async () => {
+    const { executeHarnessTextOnDevice } = await import('./one-shot-runtime');
+    await executeHarnessTextOnDevice({ label: 'deck', harness: 'codex', prompt: 'x' });
+    expect(lastCall().config.extraArgs).toEqual(['--skip-git-repo-check']);
+    await executeHarnessTextOnDevice({ label: 'chat-title', harness: 'codex', prompt: 'x', extraArgs: ['-c', 'web_search="disabled"'] });
+    expect(lastCall().config.extraArgs).toEqual(['--skip-git-repo-check', '-c', 'web_search="disabled"']);
+    await executeHarnessTextOnDevice({ label: 'deck', harness: 'claude', prompt: 'x' });
+    expect(lastCall().config).not.toHaveProperty('extraArgs');
+  });
   it('keeps Ultracode off for background work, and only tells Claude about it', async () => {
     const { runHarnessText } = await import('./one-shot');
     userState = { defaultHarness: 'claude' };

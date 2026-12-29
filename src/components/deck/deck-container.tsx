@@ -33,6 +33,7 @@ import { DeadlineBand } from './deadline-band';
 import { DeckAddBar } from './deck-add-bar';
 import { DeckConductor } from './deck-conductor';
 import { DeckDayBar } from './deck-day-bar';
+import { DeckEmpty } from './deck-empty';
 import { DeckInterruptBanner } from './deck-interrupt-banner';
 import { DeckMoreOptions } from './deck-more-options';
 import { DeckTaskBrowser } from './deck-task-browser';
@@ -261,6 +262,9 @@ export function DeckContainer() {
   const [activeDeckRecord, setActiveDeckRecord] = useState<DeckRecord | null>(null);
   const [interruptDismissed, setInterruptDismissed] = useState(false);
   const [versions, setVersions] = useState<DeckVersionSummary[]>([]);
+  // There's no deck because there's nothing to put on one yet, as in a new Ri.
+  const [nothingToPlan, setNothingToPlan] = useState(false);
+  const hasReadyTask = useMemo(() => (tasks ?? []).some((t) => isClientReadyTodo(t)), [tasks]);
 
   // Fetch the day's version history (drives the revert control).
   const loadVersions = useCallback((forDate?: string) => {
@@ -292,11 +296,20 @@ export function DeckContainer() {
           setActiveDeckRecord(record);
           setPhase('deck');
           loadVersions(record.forDate ?? undefined);
+        } else {
+          setNothingToPlan(!hasReadyTask);
         }
       })
       .catch(err => console.error('Failed to load deck:', err))
       .finally(() => setInitialLoadDone(true));
-  }, [tasks, areaMap, parentMap, initialLoadDone, loadVersions]);
+  }, [tasks, areaMap, parentMap, initialLoadDone, loadVersions, hasReadyTask]);
+
+  // The first task starts the deck, wherever it was added.
+  useEffect(() => {
+    if (!nothingToPlan || !hasReadyTask) return;
+    setNothingToPlan(false);
+    setInitialLoadDone(false);
+  }, [nothingToPlan, hasReadyTask]);
 
   // ─── Load specific deck when navigated from chat ────────────
 
@@ -882,7 +895,8 @@ export function DeckContainer() {
         )}
 
         {/* ─── Intake: optional manual steer (or no-deck fallback) ─── */}
-        {phase === 'intake' && initialLoadDone && !generating && (
+        {phase === 'intake' && initialLoadDone && nothingToPlan && <DeckEmpty />}
+        {phase === 'intake' && initialLoadDone && !nothingToPlan && !generating && (
           <CheckInIntake
             onSubmit={handleIntakeSubmit}
             onSkip={handleIntakeSkip}

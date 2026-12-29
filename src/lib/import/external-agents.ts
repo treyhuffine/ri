@@ -63,6 +63,7 @@ import {
   type InternalCandidate,
   type ServiceCandidate,
 } from './history-source';
+import { isProjectFolder, mainCheckoutFolder } from './project-folder';
 import { processState } from '@/lib/process-state';
 
 const MAX_IMPORT_SELECTION = 1_000;
@@ -162,6 +163,20 @@ function realpathOr(folder: string): string {
   } catch {
     return path.resolve(/* turbopackIgnore: true */ folder);
   }
+}
+
+/**
+ * The folder whose agent a chat goes to, and the project it's listed under:
+ * the repository's main checkout for a chat that ran in one of its worktrees.
+ * An agent already set up in the worktree itself keeps its chats.
+ */
+async function agentFolderFor(cwd: string, agentFolders: ReadonlySet<string>): Promise<string> {
+  const own = path.normalize(cwd);
+  return agentFolders.has(own) ? own : mainCheckoutFolder(own);
+}
+
+function activeAgentFolders(): Set<string> {
+  return new Set(listWorkspaces({ status: 'active' }).map((workspace) => path.normalize(workspace.cwd)));
 }
 
 export async function discoverExternalAgentSessions(): Promise<ExternalAgentDiscovery> {
@@ -302,11 +317,15 @@ export async function discoverExternalAgentSessions(): Promise<ExternalAgentDisc
   }
 
   publicCandidates.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const agentFolders = activeAgentFolders();
+  const folders = [...new Set(publicCandidates.map((candidate) => candidate.cwd))];
+  const projectOf = new Map(await mapLimited(folders, 24, async (cwd) => [cwd, await agentFolderFor(cwd, agentFolders)] as const));
   const grouped = new Map<string, ExternalAgentSessionCandidate[]>();
   for (const candidate of publicCandidates) {
-    const rows = grouped.get(candidate.cwd) ?? [];
+    const project = projectOf.get(candidate.cwd) ?? candidate.cwd;
+    const rows = grouped.get(project) ?? [];
     rows.push(candidate);
-    grouped.set(candidate.cwd, rows);
+    grouped.set(project, rows);
   }
   const projects: ExternalAgentProjectCandidate[] = await mapLimited(
     [...grouped.entries()],
@@ -316,6 +335,7 @@ export async function discoverExternalAgentSessions(): Promise<ExternalAgentDisc
       name: path.basename(cwd) || cwd,
       cwd,
       pathExists: await pathIsDirectory(cwd),
+      isProject: await isProjectFolder(cwd),
       sessions,
     }),
   );
@@ -342,8 +362,8 @@ export async function discoverExternalAgentSessions(): Promise<ExternalAgentDisc
 
 async function ensureImportWorkspace(
   candidate: InternalCandidate,
+  resolvedCwd: string,
 ): Promise<{ id: string; cwd: string; created: boolean }> {
-  const resolvedCwd = path.normalize(candidate.cwd);
   const existing = [
     ...listWorkspaces({ status: 'active' }),
     ...listWorkspaces({ status: 'archived' }),
@@ -372,7 +392,7 @@ async function ensureImportWorkspace(
 function createImportSkeleton(
   candidate: InternalCandidate,
   workspaceId: string,
-  workspaceCwd: string,
+  folder: string,
 ): { ledger: ExternalSessionImportRecord; chatSessionId: string; executionId: string } {
   const db = getDb();
   const selection = explicitHarnessSelection(candidate.source, {});
@@ -394,15 +414,15 @@ function createImportSkeleton(
       branchName: candidate.branchName,
       status: 'active',
       archivedAt: null,
-      // The imported agent ran in the workspace's real folder, so that is where
-      // this execution lives — the same shape as a Live-mode session
-      // (`worktreePath === workspace.cwd`). Leaving it null read as "git
+      // The folder the chat really ran in: the agent's own, the same shape as a
+      // Live-mode session (`worktreePath === workspace.cwd`), or a worktree of
+      // it that the person made. Leaving it null read as "git
       // workspace still provisioning", and the first send cut a worktree on a
       // new branch. That was wrong twice over: it contradicts the setup card
       // ("the agent ran wherever the user ran it"), and it moved the cwd, which
       // is what Claude derives its transcript directory from. Once the cwd
       // moved, the imported session became unresumable even by hand.
-      worktreePath: workspaceCwd,
+      worktreePath: folder,
       createdAt: candidate.startedAt,
       updatedAt: candidate.updatedAt,
     }).run();
@@ -946,7 +966,7 @@ export async function syncAllImportedSessions(): Promise<{
 export interface ImportedTakeoverResult {
   /** The provider session this chat will now resume rather than fork. */
   externalSessionId: string;
-  /** Where the agent will run. Always the workspace folder, never a worktree. */
+  /** Where the agent will run: the folder the chat ran in, never one Ri made. */
   cwd: string;
 }
 
@@ -963,7 +983,7 @@ export interface ImportedTakeoverResult {
  *
  * Taking over copies the ledger's provider session id onto the chat, which is
  * what makes the next dispatch resume the real thread, and pins the execution
- * to the workspace folder. Both are required: the provider resolves a session
+ * to the folder it ran in. Both are required: Claude Code resolves a session
  * id relative to the cwd it was started in, so resuming from anywhere else
  * silently finds nothing.
  *
@@ -987,6 +1007,16 @@ export function takeOverImportedSession(chatSessionId: string): ImportedTakeover
   }
   const workspace = session.workspaceId ? getWorkspace(session.workspaceId) : null;
   if (!workspace) throw new Error('This chat has no agent to run in.');
+  // The agent's folder, or the worktree of it this chat ran in. One Ri set up
+  // for the chat (`setupStartedAt`, from imports before they were pinned to
+  // their folder) is neither.
+  const ranIn = session.setupStartedAt ? null : session.worktreePath;
+  const worktree = ranIn && ranIn !== workspace.cwd ? ranIn : null;
+  const worktreeThere = !!worktree && fs.existsSync(/* turbopackIgnore: true */ worktree);
+  if (worktree && !worktreeThere && ledger.providerType === 'claude') {
+    throw new Error("The folder this chat ran in is gone, and Claude Code can't continue it from another one. You can still read it here.");
+  }
+  const cwd = worktree && worktreeThere ? worktree : workspace.cwd;
 
   // Idempotent: a second call returns the same answer rather than re-pointing
   // a chat that is already live at a session it has since moved past.
@@ -1002,16 +1032,16 @@ export function takeOverImportedSession(chatSessionId: string): ImportedTakeover
       externalSyncLastEventId: null,
     });
   }
-  if (session.executionId && session.worktreePath !== workspace.cwd) {
+  if (session.executionId && session.worktreePath !== cwd) {
     updateExecution(session.executionId, {
-      worktreePath: workspace.cwd,
+      worktreePath: cwd,
       setupStartedAt: null,
       setupError: null,
     });
   }
   return {
     externalSessionId: session.externalSessionId ?? ledger.externalSessionId,
-    cwd: workspace.cwd,
+    cwd,
   };
 }
 
@@ -1043,6 +1073,7 @@ export async function importExternalAgentSessions(sessionKeys: string[]): Promis
   const db = getDb();
   const result = emptyImportResult();
   const workspaceByCwd = new Map<string, { id: string; cwd: string }>();
+  const agentFolders = activeAgentFolders();
 
   for (const { key, parsed } of parsedKeys) {
     if (!parsed) continue;
@@ -1101,19 +1132,20 @@ export async function importExternalAgentSessions(sessionKeys: string[]): Promis
 
       let createdWorkspaceId: string | null = null;
       let createdSkeleton: ReturnType<typeof createImportSkeleton> | null = null;
+      const agentFolder = await agentFolderFor(candidate.cwd, agentFolders);
       try {
-        let target = workspaceByCwd.get(candidate.cwd);
+        let target = workspaceByCwd.get(agentFolder);
         if (!target) {
-          const workspace = await ensureImportWorkspace(candidate);
+          const workspace = await ensureImportWorkspace(candidate, agentFolder);
           target = { id: workspace.id, cwd: workspace.cwd };
-          workspaceByCwd.set(candidate.cwd, target);
+          workspaceByCwd.set(agentFolder, target);
           if (workspace.created) {
             createdWorkspaceId = workspace.id;
             result.createdWorkspaces++;
           }
         }
-        const workspaceId = target.id;
-        const created = createImportSkeleton(candidate, workspaceId, target.cwd);
+        const ranIn = path.normalize(candidate.cwd);
+        const created = createImportSkeleton(candidate, target.id, ranIn === agentFolder ? target.cwd : ranIn);
         createdSkeleton = created;
         const inserted = await synchronizeCandidate(candidate, created.ledger);
         result.importedSessions++;
@@ -1130,7 +1162,7 @@ export async function importExternalAgentSessions(sessionKeys: string[]): Promis
           cleanupCreatedWorkspaceIfUnused(createdWorkspaceId);
         }
         if (createdWorkspaceId) {
-          workspaceByCwd.delete(candidate.cwd);
+          workspaceByCwd.delete(agentFolder);
           result.createdWorkspaces--;
         }
         result.failures.push({ key, error: safeError(error) });
