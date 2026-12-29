@@ -38,7 +38,9 @@ const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch } = devices['
 const IPHONE = { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
 const planning = { name: 'Planning', chat: 'chat-planning' };
 
-describe.skipIf(!chromium)('the Browser view, from the screen to the page', () => {
+// Once in hundreds of pages, on a busy computer, Chromium is handed the first click on one and never gives it to the page.
+// It's within a quarter of a second of the page being there, so a person isn't that quick, and an agent's clicks weren't lost.
+describe.skipIf(!chromium)('the Browser view, from the screen to the page', { retry: 1 }, () => {
   let view: BrowserViewPage;
   let site: TestSite;
   const pages: Page[] = [];

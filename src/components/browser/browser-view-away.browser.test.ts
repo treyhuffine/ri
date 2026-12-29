@@ -117,15 +117,27 @@ describe.skipIf(!chromium)('the Browser view from another device', () => {
       const plain = await own.newPage();
       await plain.goto(remote.url());
       const both = async (change: () => void) => { await remote.evaluate(change); await plain.evaluate(change); };
-      /** How far a part is from the page, point by point. Words that stayed blurry are over 5. */
+      /**
+       * How far a part is from the page: its words, point by point, and how much of what's behind them is another color.
+       * Words that stayed blurry are over 13, and sharp ones up to 3, since Linux smooths the letters of the two differently.
+       */
       const off = async (left: number, top: number, width: number, height: number) => {
-        const cut = (image: Buffer) => sharp(image).extract({ left: left * 2, top: top * 2, width: width * 2, height: height * 2 }).removeAlpha().raw().toBuffer();
+        const cut = (image: Buffer) => sharp(image).extract({ left: left * 2, top: top * 2, width: width * 2, height: height * 2 }).greyscale().raw().toBuffer();
         const [seen, real] = await Promise.all([cut(await shown(page)), cut(await plain.screenshot({ scale: 'device' }))]);
-        return seen.reduce((sum, value, i) => sum + Math.abs(value - real[i]), 0) / seen.length;
+        const counts = new Map<number, number>();
+        for (const value of real) counts.set(value, (counts.get(value) ?? 0) + 1);
+        const behind = [...counts].sort((a, b) => b[1] - a[1])[0];
+        let words = 0, bare = 0;
+        for (const [i, value] of seen.entries()) {
+          const by = Math.abs(value - real[i]);
+          words += by;
+          if (real[i] === behind[0] && by > 10) bare++;
+        }
+        return { words: words / seen.length, behind: bare / behind[1] };
       };
       const near = async (...box: Parameters<typeof off>) => {
         await page.waitForTimeout(1_500);
-        await expect.poll(() => off(...box), { timeout: 12_000, interval: 2_500 }).toBeLessThan(1.5);
+        await expect.poll(() => off(...box), { timeout: 12_000, interval: 2_500 }).toEqual({ words: expect.toSatisfy((by: number) => by < 5, 'sharp'), behind: expect.toSatisfy((share: number) => share < 0.03, 'all there') });
       };
       await near(0, 0, 200, 40);
       await both(() => { document.getElementById('row')!.className = 'on'; });
