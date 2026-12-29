@@ -36,6 +36,8 @@ describe('importing chats from worktrees', () => {
       { type: 'user', uuid: `${id}-u`, sessionId: id, cwd, gitBranch: path.basename(cwd), timestamp: at(0), isSidechain: false, message: { role: 'user', content: `Work in ${path.basename(cwd)}` } },
       { type: 'assistant', uuid: `${id}-a`, sessionId: id, cwd, timestamp: at(1), message: { id: `msg_${id}`, role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } },
     ].map((record) => JSON.stringify(record)).join('\n') + '\n');
+    // A chat was last used when its file last changed.
+    fs.utimesSync(file, new Date(at(1)), new Date(at(1)));
   }
 
   beforeEach(() => {
