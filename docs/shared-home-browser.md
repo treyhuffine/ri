@@ -27,7 +27,7 @@ In the desktop app the switcher lists "Your browser", the profiles they made and
 | Pages in the desktop app | `desktop/browser-pane.ts`, one for each profile from `desktop/browser-panes.ts`, `src/lib/client/desktop-browser.ts` |
 | Links from other apps | `desktop/outside-links.ts`, `desktop/default-browser.ts` |
 | Pointing and recording for a chat | `page-items.ts`, `page-recorder.ts`, `recording.ts`, `src/components/browser/browser-picker.tsx`, `page-recording.tsx` |
-| The small preview beside a chat | `peek.ts`, `src/components/browser/browser-peek.tsx` |
+| The small preview beside a chat, and its floating window | `peek.ts`, `src/components/browser/browser-peek.tsx`, `src/components/browser/floating-picture.ts` |
 | An agent's phone size and dark mode, finding words, a site's own password box | `looks.ts`, `page-find.ts`, `site-password.ts` |
 | The apps running on the Home's computer | `src/lib/local-apps/`, `src/hooks/use-local-apps.ts`, `src/components/browser/use-local-links.ts` |
 | Where an agent may go | `confine.ts`, `own-addresses.ts` |
@@ -179,6 +179,8 @@ Input is sent in order and not waited for. Waiting for each key was why typing f
 **Its pointer.** Each click and key an agent aims at something says where first (`watchWork` in `runtime.ts`), and every view of that tab glides its pointer there. It's drawn by the view, so the page can't see it and no picture of the page has it.
 
 **The small preview.** `peek.ts` sends a chat's page four times a second at most, small, while its agent browses, and only while there's room to show it. It never starts a browser, changes a page's size or brings a tab forward.
+
+**Keeping it on top.** The same pictures, larger, drawn on a canvas that plays as a video in the browser's own picture-in-picture (`floating-picture.ts`). That works in Chrome, Edge, Safari and the desktop app, needs no window of ours, and keeps going while Ri's own tab is hidden. The button isn't there where a browser can't do it. It lives outside React, so it stays when they leave the chat. When there has been nothing to see for 30 seconds it closes, which leaves room for an agent that closes one page and opens the next. Reopening it needs a click, because browsers only float a video from one.
 
 **A recording an agent makes** (`browser_record`). The pictures are put together in a small browser of their own, so the page isn't slowed down and a crash doesn't take the video. It ends when the person starts using the tab, whether they took it over or nobody had it, since what they do there is theirs. An agent can't watch one, so it's told to check its work by reading the page.
 

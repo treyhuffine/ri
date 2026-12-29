@@ -45,7 +45,7 @@ export const browserViewRouter = router({
   peek: personal.input(browserPeekSchema).subscription(async function* ({ input, ctx, signal }) {
     const { authorize } = ctx;
     if (!authorize) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'The browser needs a live connection.' });
-    yield* peekAtChat(input.chat, authorize, signal);
+    yield* peekAtChat(input, authorize, signal);
   }),
   ack: personal.input(browserViewerAckSchema).mutation(({ input, ctx }) => run(() => acknowledgeBrowserFrame(input.viewerId, ctx.key!.apiKeyId, input.frameId, input.failed))),
   resize: personal.input(browserViewerResizeSchema).mutation(({ input, ctx }) => run(() => resizeBrowserView(input.viewerId, ctx.key!.apiKeyId, input.size))),

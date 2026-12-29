@@ -243,7 +243,8 @@ export const browserViewStreamSchema = browserViewTargetSchema.extend({
 const viewer = z.object({ viewerId: id }).strict();
 /** The page a chat's agent is on, small, for a corner of the chat. */
 export interface BrowserPeek { url: string; title: string; /** JPEG, base64. */ data: string }
-export const browserPeekSchema = z.object({ chat: id }).strict();
+export const browserPeekSchema = z.object({ chat: id, /** For a window of its own, which they can make as big as they like. */ large: z.boolean().optional() }).strict();
+export type BrowserPeekInput = z.infer<typeof browserPeekSchema>;
 export const browserViewerSchema = viewer;
 export const browserViewerAckSchema = viewer.extend({ frameId: z.number().int().positive(), /** The video doesn't play here after all. */ failed: z.boolean().optional() }).strict();
 export const browserViewerResizeSchema = viewer.extend({ size: browserViewSizeSchema }).strict();
