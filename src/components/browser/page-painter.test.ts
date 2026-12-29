@@ -17,6 +17,12 @@ describe('which parts of the page changed', () => {
     expect(changedTiles(blank(64), page)).toBeNull();
   });
 
+  it('doesn\'t take what Brave does to a picture it reads back for a change', () => {
+    const page = blank();
+    const flipped = { ...page, data: page.data.map((value, i) => (i % 4 !== 3 && i % 7 === 0 ? value ^ 1 : value)) };
+    expect(changedTiles(page, flipped)).toEqual([]);
+  });
+
   it('compares a page whose size isn\'t a whole number of tiles', () => {
     const page = blank(70, 40);
     expect(changedTiles(page, dot(page, 69, 39))).toEqual([5]);

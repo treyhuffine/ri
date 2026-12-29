@@ -4,15 +4,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { apiErrorText } from '@/lib/api/client';
 import { canWait, queueInput } from '@/components/browser/page-input';
 import { SoundPlayer } from '@/components/browser/sound-player';
+import { canPlayVideo } from '@/components/browser/video-player';
 import { isMacPlatform } from '@/constants/commands';
 import type {
-  BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPoint, BrowserViewPointer, BrowserViewSize,
+  BrowserViewArea, BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPoint, BrowserViewPointer, BrowserViewSize, BrowserViewVideo,
   BrowserViewSpot, BrowserViewState, BrowserViewTarget,
 } from '@/lib/browser/viewer-contract';
 import { MAX_UPLOAD_BYTES, UPLOAD_PIECE_BYTES } from '@/lib/browser/viewer-contract';
 import type { FindStep, FoundWords } from '@/lib/browser/page-find';
 import type { ItemDetails, PageItems } from '@/lib/browser/page-items';
 import { browserTRPCClient } from '@/lib/trpc/client';
+import { useClientLocation } from './use-client-location';
 
 /** `closed`: the browser was closed, and only the person starts it again. */
 export type BrowserConnection = 'connecting' | 'live' | 'lost' | 'closed';
@@ -42,7 +44,8 @@ export interface BrowserHandle {
 export interface BrowserViewHandle extends BrowserHandle {
   /** Send input to the page in front. */
   send: (...events: BrowserViewInput[]) => void;
-  capture: () => Promise<BrowserViewCapture | null>;
+  /** At the screen's own resolution: all of the page, or a part of it. */
+  capture: (area?: BrowserViewArea) => Promise<BrowserViewCapture | null>;
   /** Where things are on the page, without a picture of it. */
   spots: () => Promise<BrowserViewSpot[] | null>;
   /** Mark words on the page. None takes the marks away. Null when there's no page to look on now. */
@@ -60,7 +63,8 @@ interface Options {
   chat?: string;
   /** The space for the page. Null until it's measured, and nothing connects before that. */
   size: BrowserViewSize | null;
-  onFrame: (frame: BrowserViewFrame) => Promise<void> | void;
+  /** Rejects when it can't be shown, which only video can do. */
+  onFrame: (frame: BrowserViewFrame | BrowserViewVideo) => Promise<void>;
   /** An agent went somewhere on the page. */
   onPointer?: (pointer: BrowserViewPointer) => void;
   /** The person clicked or typed while an agent had the page. */
@@ -85,6 +89,8 @@ export function useBrowserView({ target, chat, size, onFrame, onPointer, onRefus
 
   const { workspaceId, profile } = target;
   const measured = size !== null;
+  // On the Home's own computer whole pictures travel at once, and making video of them would only take time.
+  const isAway = useClientLocation().kind === 'remote';
   useEffect(() => {
     if (!measured) return;
     let subscription: { unsubscribe: () => void } | null = null;
@@ -110,13 +116,16 @@ export function useBrowserView({ target, chat, size, onFrame, onPointer, onRefus
       if (document.visibilityState === 'hidden') return setConnection('connecting');
       setError(apiErrorText(cause));
       setConnection(was => (was === 'connecting' && failures === 0 ? 'connecting' : 'lost'));
-      retry = setTimeout(start, RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
+      retry = setTimeout(() => void start(), RETRY_MS[Math.min(failures++, RETRY_MS.length - 1)]);
     };
-    const start = () => {
+    const start = async () => {
       stop();
       const mine = current;
       const live = () => mine === current;
-      subscription = browserTRPCClient.browserView.stream.subscribe({ workspaceId, profile, chat, size: latest.current.size!, mac: isMacPlatform(), sound: !SoundPlayer.supported() ? 'none' : latest.current.muted ? 'muted' : 'on' }, {
+      const { size, muted } = latest.current;
+      const video = isAway && await canPlayVideo();
+      if (!live()) return;
+      subscription = browserTRPCClient.browserView.stream.subscribe({ workspaceId, profile, chat, size: size!, mac: isMacPlatform(), sound: !SoundPlayer.supported() ? 'none' : muted ? 'muted' : 'on', video }, {
         onData(event: BrowserViewEvent) {
           if (!live()) return;
           if (event.type === 'state') {
@@ -125,11 +134,10 @@ export function useBrowserView({ target, chat, size, onFrame, onPointer, onRefus
             setState(event.state);
             setConnection('live');
             setError(null);
-          } else if (event.type === 'frame') {
+          } else if (event.type === 'frame' || event.type === 'video') {
             const { id } = event.frame;
-            void Promise.resolve(latest.current.onFrame(event.frame)).catch(() => {}).then(() => {
-              if (live() && viewer.current) void browserTRPCClient.browserView.ack.mutate({ viewerId: viewer.current, frameId: id }).catch(() => {});
-            });
+            const told = (failed: boolean) => { if (live() && viewer.current) void browserTRPCClient.browserView.ack.mutate({ viewerId: viewer.current, frameId: id, failed }).catch(() => {}); };
+            void latest.current.onFrame(event.frame).then(() => told(false), () => told(event.type === 'video'));
           } else if (event.type === 'pointer') latest.current.onPointer?.(event.pointer);
           else if (event.type === 'sound') {
             if (!latest.current.muted) (player.current ??= new SoundPlayer()).play(event.sound);
@@ -139,9 +147,9 @@ export function useBrowserView({ target, chat, size, onFrame, onPointer, onRefus
         onComplete() { if (live()) lost(new Error('The connection to the browser ended.')); },
       });
     };
-    const seen = () => { if (document.visibilityState !== 'hidden' && !subscription && !closed) start(); };
+    const seen = () => { if (document.visibilityState !== 'hidden' && !subscription && !closed) void start(); };
     setConnection('connecting');
-    start();
+    void start();
     document.addEventListener('visibilitychange', seen);
     return () => {
       document.removeEventListener('visibilitychange', seen);
@@ -149,7 +157,7 @@ export function useBrowserView({ target, chat, size, onFrame, onPointer, onRefus
       frame.current = null;
       stop();
     };
-  }, [workspaceId, profile, chat, measured, attempt]);
+  }, [workspaceId, profile, chat, measured, attempt, isAway]);
 
   const { width, height, scale } = size ?? {};
   useEffect(() => {
@@ -189,9 +197,9 @@ export function useBrowserView({ target, chat, size, onFrame, onPointer, onRefus
     }
   }, [flush]);
 
-  const capture = useCallback(async () => {
+  const capture = useCallback(async (area?: BrowserViewArea) => {
     if (!viewer.current || !tab.current) return null;
-    return browserTRPCClient.browserView.capture.query({ viewerId: viewer.current, tabId: tab.current }).catch(() => null);
+    return browserTRPCClient.browserView.capture.query({ viewerId: viewer.current, tabId: tab.current, area }).catch(() => null);
   }, []);
 
   const spots = useCallback(async () => {

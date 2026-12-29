@@ -8,7 +8,7 @@ import { createProfile, deleteProfile, renameProfile } from './manage-profiles';
 import { peekAtChat } from './peek';
 import { browserFor } from './profiles';
 import {
-  browserImportSchema, browserPeekSchema, browserProfileCreateSchema, browserProfileDeleteSchema, browserProfileRenameSchema, browserViewerAckSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema, browserViewerDescribeSchema, browserViewerFindSchema,
+  browserImportSchema, browserPeekSchema, browserProfileCreateSchema, browserProfileDeleteSchema, browserProfileRenameSchema, browserViewerAckSchema, browserViewerCaptureSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema, browserViewerDescribeSchema, browserViewerFindSchema,
   browserViewerInputSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema, browserViewTargetSchema,
 } from './viewer-contract';
 import {
@@ -46,12 +46,12 @@ export const browserViewRouter = router({
     if (!authorize) throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'The browser needs a live connection.' });
     yield* peekAtChat(input.chat, authorize, signal);
   }),
-  ack: personal.input(browserViewerAckSchema).mutation(({ input, ctx }) => run(() => acknowledgeBrowserFrame(input.viewerId, ctx.key!.apiKeyId, input.frameId))),
+  ack: personal.input(browserViewerAckSchema).mutation(({ input, ctx }) => run(() => acknowledgeBrowserFrame(input.viewerId, ctx.key!.apiKeyId, input.frameId, input.failed))),
   resize: personal.input(browserViewerResizeSchema).mutation(({ input, ctx }) => run(() => resizeBrowserView(input.viewerId, ctx.key!.apiKeyId, input.size))),
   mute: personal.input(browserViewerMuteSchema).mutation(({ input, ctx }) => run(() => muteBrowserView(input.viewerId, ctx.key!.apiKeyId, input.muted))),
   input: personal.input(browserViewerInputSchema).mutation(({ input, ctx }) => run(() => sendBrowserInput(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.events))),
   command: personal.input(browserViewerCommandSchema).mutation(({ input, ctx }) => run(() => runBrowserCommand(input.viewerId, ctx.key!.apiKeyId, input.command))),
-  capture: personal.input(browserViewerTabSchema).query(({ input, ctx }) => run(() => captureBrowserView(input.viewerId, ctx.key!.apiKeyId, input.tabId))),
+  capture: personal.input(browserViewerCaptureSchema).query(({ input, ctx }) => run(() => captureBrowserView(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.area))),
   spots: personal.input(browserViewerTabSchema).query(({ input, ctx }) => run(() => readBrowserSpots(input.viewerId, ctx.key!.apiKeyId, input.tabId))),
   items: personal.input(browserViewerTabSchema).query(({ input, ctx }) => run(() => findBrowserItems(input.viewerId, ctx.key!.apiKeyId, input.tabId))),
   describe: personal.input(browserViewerDescribeSchema).query(({ input, ctx }) => run(() => describeBrowserItem(input.viewerId, ctx.key!.apiKeyId, input.tabId, input.index))),

@@ -101,12 +101,31 @@ export interface BrowserViewFrame {
   height: number;
 }
 
+/** What pictures are compared by, in their own pixels. */
+export const PICTURE_TILE = 32;
+/** All of a pixel but the last bit of each color. Brave flips a few of those whenever a page reads a picture back, so sites can't tell people apart by it. */
+export const PIXEL_BITS = 0xfefefe;
+/** VP9, which every Chromium makes and every browser with WebCodecs plays. It never holds a picture back for the next one, which some H.264 players do. */
+export const VIDEO_CODEC = 'vp09.00.51.08';
+
+/** The same picture as video: what it takes to get there from the one before. */
+export interface BrowserViewVideo extends BrowserViewFrame {
+  /** It doesn't need the one before. */
+  key: boolean;
+  /** The tiles that differ from the last picture, or null for all of it. Video is never exactly the same twice, so the Home says. */
+  changed: number[] | null;
+  /** How big the picture is, in its own pixels. Video is rounded up to an even size. */
+  across: number;
+  down: number;
+}
+
 /** Where on the page an agent is about to do something, in the page's CSS pixels. */
 export interface BrowserViewPointer { tabId: string; x: number; y: number; click: boolean }
 
 export type BrowserViewEvent =
   | { type: 'state'; viewerId: string; state: BrowserViewState }
   | { type: 'frame'; frame: BrowserViewFrame }
+  | { type: 'video'; frame: BrowserViewVideo }
   | { type: 'sound'; sound: SoundPackets }
   | { type: 'pointer'; pointer: BrowserViewPointer }
   /** The browser was closed. Nothing starts it again until the person asks. */
@@ -121,14 +140,19 @@ export interface BrowserViewSpot {
   height: number;
 }
 
+export interface BrowserViewArea { left: number; top: number; width: number; height: number }
+
 /** The page at the screen's full resolution, taken once it stops moving. */
 export interface BrowserViewCapture {
   /** The last ordinary picture sent before this one was taken. */
   after: number;
   tabId: string;
   data: string;
+  /** The page's, in CSS pixels. */
   width: number;
   height: number;
+  /** The part of the page the picture is of, or null for all of it. */
+  area: BrowserViewArea | null;
   spots: BrowserViewSpot[];
 }
 
@@ -210,6 +234,8 @@ export const browserViewStreamSchema = browserViewTargetSchema.extend({
   mac: z.boolean(),
   /** `none`: this device can't play it. */
   sound: z.enum(['on', 'muted', 'none']),
+  /** It's on another device, and can play video. */
+  video: z.boolean().optional(),
   /** The chat this is beside. It opens on that chat's tab, and goes along when the chat goes on in another. */
   chat: id.optional(),
 }).strict();
@@ -219,10 +245,12 @@ const viewer = z.object({ viewerId: id }).strict();
 export interface BrowserPeek { url: string; title: string; /** JPEG, base64. */ data: string }
 export const browserPeekSchema = z.object({ chat: id }).strict();
 export const browserViewerSchema = viewer;
-export const browserViewerAckSchema = viewer.extend({ frameId: z.number().int().positive() }).strict();
+export const browserViewerAckSchema = viewer.extend({ frameId: z.number().int().positive(), /** The video doesn't play here after all. */ failed: z.boolean().optional() }).strict();
 export const browserViewerResizeSchema = viewer.extend({ size: browserViewSizeSchema }).strict();
 export const browserViewerInputSchema = viewer.extend({ tabId: id, events: z.array(browserViewInputSchema).min(1).max(200) }).strict();
 export const browserViewerTabSchema = viewer.extend({ tabId: id }).strict();
+/** `area`: the part that isn't sharp yet, in the page's CSS pixels. All of it when left out. */
+export const browserViewerCaptureSchema = viewer.extend({ tabId: id, area: z.object({ left: side, top: side, width: side, height: side }).strict().optional() }).strict();
 export const browserViewerDescribeSchema = viewer.extend({ tabId: id, index: z.number().int().min(0).max(100_000) }).strict();
 export const browserViewerFindSchema = viewer.extend({ tabId: id, words: z.string().max(500), step: z.enum(['here', 'next', 'previous']) }).strict();
 export const browserViewerCopySchema = viewer.extend({ tabId: id, cut: z.boolean().optional() }).strict();

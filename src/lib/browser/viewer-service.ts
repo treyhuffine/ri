@@ -10,6 +10,7 @@
  */
 import os from 'node:os';
 import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
 import type { CDPSession, FileChooser, Page } from 'playwright-core';
 import { ActionError } from '@/lib/actions/types';
 import { perfScope } from '@/lib/perf/recorder';
@@ -21,6 +22,8 @@ import { agentIsRunning, askPerson, beforeAgentUses, dismissRequest, handBackTab
 import { agentName, readBrowserRequest } from './hand-back';
 import { deviceSize, takeOffLooks, loseSize } from './looks';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
+import { PageVideo } from './page-video';
+import { PicturePace } from './picture-pace';
 import { browserFor, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity, type ListedBrowser } from './profiles';
 import { addressOf, answerDialog, filledIn, frontPage, getSession, hasChatTabs, isClosing, newTab, nextPage, openerOf, openPages, stopBrowser, tabOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
@@ -35,7 +38,7 @@ import type { BrowserRequestView } from './request-events';
 import { CHOOSE_FROM_LIST, findList, findUnder, PLACE_IN, PLACE_NOW, READ_LIST, READ_SELECTION, READ_SPOTS } from './viewer-page';
 import { isPictureOf } from './picture-size';
 import type {
-  BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPicture,
+  BrowserViewArea, BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPicture,
   BrowserViewPoint, BrowserViewPointer, BrowserViewSize, BrowserViewSpot, BrowserViewState, BrowserViewTarget,
 } from './viewer-contract';
 
@@ -60,6 +63,10 @@ const MOST_QUIET_MS = 8_000;
 const SHOT_MS = 2_500;
 /** The window can change size a few times in a row, and each loses the one being taken. */
 const SHOTS = 5;
+/** A picture the video left out is tried again after this. */
+const LEFT_OUT_MS = 30;
+/** A screen that can't play the video this many times gets whole pictures. */
+const MOST_BREAKS = 5;
 /** A sharp picture waits this long for an agent's step to end. */
 const AGENT_STEP_MS = 30_000;
 /** Wide enough that sites lay out for a desktop, so an agent can work at the person's size. */
@@ -89,9 +96,13 @@ interface Viewer {
   /** What to play here, oldest first. `none`: this device can't. */
   sound: 'on' | 'muted' | 'none';
   heard: SoundPackets[];
-  /** Pictures sent and not yet drawn, with when they left. */
-  sent: Map<number, number>;
-  roundTrip: number;
+  pace: PicturePace;
+  /** Makes a video of the pictures for this screen. Null while there isn't one. */
+  video: PageVideo | null;
+  /** How often it broke on the screen. A phone takes the decoder from a page nobody looks at. */
+  broke: number;
+  /** The last picture it was sent as a JPEG, until there's video. */
+  still: string | null;
   failure?: Error;
 }
 
@@ -659,7 +670,7 @@ async function join(identity: BrowserIdentity): Promise<Room> {
 }
 
 export async function* streamBrowserView(
-  target: BrowserViewTarget & { size: BrowserViewSize; mac: boolean; sound: Viewer['sound']; chat?: string }, keyId: string, authorize: () => void, signal?: AbortSignal,
+  target: BrowserViewTarget & { size: BrowserViewSize; mac: boolean; sound: Viewer['sound']; video?: boolean; chat?: string }, keyId: string, authorize: () => void, signal?: AbortSignal,
 ): AsyncGenerator<BrowserViewEvent> {
   authorize();
   requireBrowser();
@@ -668,10 +679,13 @@ export async function* streamBrowserView(
   const page = await opensOn(room.session, chat);
   const viewer: Viewer = {
     id: randomUUID(), keyId, mac: target.mac, size: target.size, room, page, picked: false, chat, authorize, wake: () => {},
-    state: null, told: '', frame: room.fronts.get(page)?.last ?? null, sound: target.sound, heard: [], sent: new Map(), roundTrip: 0, pointers: [],
+    state: null, told: '', frame: room.fronts.get(page)?.last ?? null, sound: target.sound, heard: [], pace: new PicturePace(), video: null, broke: 0, still: null, pointers: [],
   };
   viewers.set(viewer.id, viewer);
   room.viewers.add(viewer);
+  // The first pictures don't wait for it.
+  const video = target.video ? PageVideo.open() : null;
+  void video?.then(ready => { if (viewers.has(viewer.id)) viewer.video = ready; else ready?.close(); });
   const wake = () => viewer.wake();
   signal?.addEventListener('abort', wake, { once: true });
   try {
@@ -689,24 +703,52 @@ export async function* streamBrowserView(
         yield { type: 'state', viewerId: viewer.id, state };
       } else if (viewer.pointers.length) yield { type: 'pointer', pointer: viewer.pointers.shift()! };
       else if (viewer.heard.length) yield { type: 'sound', sound: viewer.heard.shift()! };
-      else if (viewer.frame && viewer.sent.size < (viewer.roundTrip < 300 ? 3 : 1)) {
+      else if (viewer.frame && viewer.pace.ready()) {
         // The newest picture only. A slow connection sees fewer of them, never old ones.
         const frame = viewer.frame;
         viewer.frame = null;
-        viewer.sent.set(frame.id, Date.now());
-        yield { type: 'frame', frame };
+        const next = await nextPicture(viewer, frame);
+        if (!next) {
+          // Left out to keep up. It may be the last one for a while, so it's tried again unless there's a newer one.
+          await new Promise(resolve => setTimeout(resolve, LEFT_OUT_MS));
+          viewer.frame ??= frame;
+          continue;
+        }
+        viewer.pace.left(frame.id, performance.now());
+        yield next;
       } else await new Promise<void>(resolve => { viewer.wake = resolve; });
     }
   } finally {
     signal?.removeEventListener('abort', wake);
     viewers.delete(viewer.id);
     room.viewers.delete(viewer);
+    viewer.video?.close();
     if (room.driver === viewer) room.driver = [...room.viewers].at(-1) ?? null;
     const front = frontOf(viewer);
     if (front) stopDriving(front, viewer);
     if (room.viewers.size) void sync(room);
     else closeRoom(room);
   }
+}
+
+/** For this screen: only what changed as video, or all of it as a JPEG. Null when there's nothing to send after all. */
+async function nextPicture(viewer: Viewer, frame: BrowserViewFrame): Promise<BrowserViewEvent | null> {
+  const { video, still } = viewer;
+  if (video) {
+    try {
+      // It goes on from the one that's on the screen.
+      if (still) { await video.has(still); viewer.still = null; }
+      const picture = await video.add(frame.data);
+      return picture && { type: 'video', frame: { ...frame, ...picture } };
+    } catch { noVideo(viewer); }
+  }
+  viewer.still = frame.data;
+  return { type: 'frame', frame };
+}
+
+function noVideo(viewer: Viewer): void {
+  viewer.video?.close();
+  viewer.video = null;
 }
 
 function viewerOf(viewerId: string, keyId: string): Viewer {
@@ -751,13 +793,17 @@ export function muteBrowserView(viewerId: string, keyId: string, muted: boolean)
   if (viewer.sound !== 'none') viewer.sound = muted ? 'muted' : 'on';
 }
 
-export function acknowledgeBrowserFrame(viewerId: string, keyId: string, frameId: number): void {
+/** `failed`: it couldn't be shown there, so neither can any that needs it. */
+export function acknowledgeBrowserFrame(viewerId: string, keyId: string, frameId: number, failed = false): void {
   const viewer = viewerOf(viewerId, keyId);
-  const sentAt = viewer.sent.get(frameId);
-  if (sentAt === undefined) return;
-  const took = Date.now() - sentAt;
-  viewer.roundTrip = viewer.roundTrip ? viewer.roundTrip * 0.7 + took * 0.3 : took;
-  for (const id of viewer.sent.keys()) if (id <= frameId) viewer.sent.delete(id);
+  if (!viewer.pace.arrived(frameId, performance.now())) return;
+  if (failed && viewer.video) {
+    if (++viewer.broke > MOST_BREAKS) noVideo(viewer); else viewer.video.startOver();
+    // What's still on its way fails too, and says nothing new.
+    viewer.pace.startOver();
+    const last = frontOf(viewer)?.last;
+    if (last) viewer.frame ??= { ...last, id: ++viewer.room.frameId };
+  }
   viewer.wake();
 }
 
@@ -1119,7 +1165,7 @@ async function takePicture(front: Front): Promise<Shot | null> {
 }
 
 /** The page at the screen's own resolution. The view asks once things stop moving. */
-export async function captureBrowserView(viewerId: string, keyId: string, tabId: string): Promise<BrowserViewCapture | null> {
+export async function captureBrowserView(viewerId: string, keyId: string, tabId: string, area?: BrowserViewArea): Promise<BrowserViewCapture | null> {
   const viewer = viewerOf(viewerId, keyId);
   const { room } = viewer;
   const front = frontOf(viewer);
@@ -1134,11 +1180,27 @@ export async function captureBrowserView(viewerId: string, keyId: string, tabId:
     if (tries) await Promise.all([front.taking, new Promise(resolve => setTimeout(resolve, RETAKE_MS))]);
     const after = room.frameId;
     const shot = await picture(room, front);
-    if (shot && !front.gone) return { after, tabId, ...shot };
+    if (shot && !front.gone) return { after, tabId, ...shot, ...await cutOut(shot, area) };
     // A page that's only slow isn't asked again, since the person's clicks wait meanwhile.
     if (!front.wasCut) break;
   }
   return null;
+}
+
+/** A letter they typed doesn't need the whole page again, which can be a megabyte. */
+async function cutOut({ data, width, height }: Shot, area?: BrowserViewArea): Promise<Pick<BrowserViewCapture, 'data' | 'area'>> {
+  if (!area) return { data, area: null };
+  try {
+    const picture = sharp(Buffer.from(data, 'base64'));
+    const { width: across, height: down } = await picture.metadata();
+    const x = across / width, y = down / height;
+    // Whole pixels of it, whatever the screen's scale.
+    const left = Math.max(0, Math.floor(area.left * x)), top = Math.max(0, Math.floor(area.top * y));
+    const right = Math.min(across, Math.ceil((area.left + area.width) * x)), bottom = Math.min(down, Math.ceil((area.top + area.height) * y));
+    if ((right - left) * (bottom - top) > (across * down) / 2) return { data, area: null };
+    const part = await picture.extract({ left, top, width: right - left, height: bottom - top }).jpeg({ quality: 90 }).toBuffer();
+    return { data: part.toString('base64'), area: { left: left / x, top: top / y, width: (right - left) / x, height: (bottom - top) / y } };
+  } catch { return { data, area: null }; }
 }
 
 /** Where things are now, on a page that never stops moving long enough for a sharp picture. */

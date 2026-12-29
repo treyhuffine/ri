@@ -97,7 +97,7 @@ function StreamedBrowser({ target, chat, pick, onAddToChat }: BrowserProps) {
   const size = useSettledSize(space, zoom, touch && typing);
   const view = useBrowserView({
     target, chat, size,
-    onFrame: useCallback(frame => page.current?.draw(frame), []),
+    onFrame: useCallback(async frame => { await page.current?.draw(frame); }, []),
     onPointer: useCallback((at: BrowserViewPointer) => setPointer(was => ({ ...at, step: (was?.step ?? 0) + 1 })), []),
     onRefused: useCallback(() => setNudge(count => count + 1), []),
     onError: useCallback((message: string) => { toast.error(message); }, []),
