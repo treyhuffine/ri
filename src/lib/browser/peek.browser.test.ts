@@ -35,8 +35,9 @@ describe.skipIf(!chromium)('a small look at what a chat is browsing', () => {
     home = startBrowserHome(chromium!);
     server = http.createServer((request, response) => {
       const moving = request.url === '/moving';
-      response.setHeader('content-type', 'text/html').end(`<!doctype html><title>${request.url!.slice(1)}</title><body style="margin:0;background:${request.url === '/red' ? '#f00' : '#00f'}">
-        ${moving ? '<p id="n" style="font-size:80px">0</p><script>let i=0;(function go(){n.textContent=i++;requestAnimationFrame(go)})()</script>' : ''}`);
+      const late = Number(new URL(request.url!, 'http://localhost').searchParams.get('late'));
+      setTimeout(() => response.setHeader('content-type', 'text/html').end(`<!doctype html><title>${request.url!.slice(1)}</title><body style="margin:0;background:${request.url === '/red' ? '#f00' : '#00f'}">
+        ${moving ? '<p id="n" style="font-size:80px">0</p><script>let i=0;(function go(){n.textContent=i++;requestAnimationFrame(go)})()</script>' : ''}`), late);
     }).listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
     origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -80,6 +81,22 @@ describe.skipIf(!chromium)('a small look at what a chat is browsing', () => {
     await vi.waitFor(() => expect(look.last).toBeNull(), { timeout: 5_000 });
   }, 60_000);
 
+  it('shows a page whichever moment of its loading it starts at', async () => {
+    const session = await getSession({ profile: 'agent', headless: true });
+    for (let after = 30; after < 110; after += 3) {
+      const chat = `chat-${after}`;
+      const work = moveTo(session, chat, await newTab(session));
+      const loading = inStep(work, () => work.page.goto(`${origin}/page?late=40`));
+      await new Promise(resolve => setTimeout(resolve, after));
+      const look = new Look(chat);
+      await loading;
+      await vi.waitFor(() => expect(look.last, `${after} ms in`).toMatchObject({ title: 'page?late=40' }), { timeout: 3_000 });
+      await vi.waitFor(async () => expect(await colour(look.last!), `${after} ms in`).toEqual([0, 0, 1]), { timeout: 3_000 });
+      await look.stop();
+      await work.page.close();
+    }
+  }, 60_000);
+
   it('ends on how the page looks once it stands still', async () => {
     const { page } = await open('chat', '/red');
     const look = new Look('chat');
@@ -105,6 +122,11 @@ describe.skipIf(!chromium)('a small look at what a chat is browsing', () => {
     const look = new Look('chat');
     await vi.waitFor(() => expect(look.last).toMatchObject({ title: 'red' }), { timeout: 5_000 });
     expect(await size()).toEqual(before);
+    // Looked at once more, and then left alone.
+    await new Promise(resolve => setTimeout(resolve, 2_000));
+    const { length } = look.seen;
+    await new Promise(resolve => setTimeout(resolve, 4_000));
+    expect(look.seen).toHaveLength(length);
 
     work.at = Date.now() - 60 * 60_000;
     const later = new Look('chat');
