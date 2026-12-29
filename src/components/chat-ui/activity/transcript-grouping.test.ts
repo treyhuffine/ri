@@ -1,7 +1,8 @@
 import type { ChatEventRecord } from '@/lib/api/dto/records';
 import { describe, expect, it } from 'vitest';
+import type { TurnChangesView } from '@/lib/turn-changes/view';
 
-import { buildTranscriptNodes, formatSpan, handoffPlacements, handoffSummaryInMessage, placeHandoffsLast, summarizeCounts, type TranscriptNode } from './transcript-grouping';
+import { buildTranscriptNodes, formatSpan, handoffPlacements, handoffSummaryInMessage, placeHandoffsLast, placeTurnChanges, summarizeCounts, type TranscriptNode } from './transcript-grouping';
 
 let seq = 0;
 function ev(source: string, extra: Partial<ChatEventRecord> = {}): ChatEventRecord {
@@ -308,5 +309,53 @@ describe('handoffs in the transcript', () => {
     expect(handoffSummaryInMessage(placement, body)).toBe(false);
     expect(handoffSummaryInMessage({ ...placement, answerLength: body.length }, body)).toBe(true);
     expect(handoffSummaryInMessage({ summarized: false, answerLength: 0 }, '')).toBe(false);
+  });
+});
+
+describe("where a turn's changes show", () => {
+  const turn = (id: string, anchorEventId: string | null, state: TurnChangesView['state'] = 'closed', more: Partial<TurnChangesView> = {}) => ({ id, anchorEventId, state, messages: [], folders: [], ...more }) as unknown as TurnChangesView;
+  const edit = (path: string) => ev('tool_call', { toolName: 'Write', toolInput: { file_path: path, content: 'x' } });
+  /** As the transcript does: `result` rows end turns and are never on screen. */
+  const show = (rows: ChatEventRecord[], turns: TurnChangesView[], density: 'condensed' | 'full' = 'condensed', isRunning = false) => {
+    const shown = rows.filter((row) => row.source !== 'result');
+    const changesAfter = placeTurnChanges(rows, new Set(shown.map((row) => row.id)), turns);
+    return buildTranscriptNodes(shown, { isRunning, density, changesAfter })
+      .map((node) => (node.kind === 'event' ? node.event.source : node.kind === 'changes' ? `${node.turn.id}(${node.reported.map((file) => file.path)})` : node.kind));
+  };
+
+  it('puts them under the reply, instead of what the tools reported', () => {
+    const rows = [ev('user'), edit('a.ts'), ev('agent'), ev('result'), ev('user'), edit('b.ts'), ev('agent'), ev('result')];
+    expect(show(rows, [turn('two', rows[7].id), turn('one', rows[3].id)])).toEqual(['user', 'group', 'agent', 'one(a.ts)', 'user', 'group', 'agent', 'two(b.ts)']);
+    expect(show(rows, [turn('two', rows[7].id), turn('one', rows[3].id)], 'full')).toEqual(['user', 'tool_call', 'agent', 'one()', 'user', 'tool_call', 'agent', 'two()']);
+  });
+
+  it('keeps what the tools reported for a turn with no record, and one still being looked at', () => {
+    const rows = [ev('user'), edit('a.ts'), ev('agent'), ev('result')];
+    expect(show(rows, [])).toEqual(['user', 'group', 'agent', 'files']);
+    expect(show(rows, [turn('one', null, 'closing')])).toEqual(['user', 'group', 'agent', 'files']);
+    expect(show(rows, [turn('one', 'not-loaded')])).toEqual(['user', 'group', 'agent', 'files']);
+  });
+
+  it('gives work the harness started by itself its own, though nobody wrote in between', () => {
+    const rows = [ev('user'), edit('a.ts'), ev('agent'), ev('result'), edit('b.ts'), ev('agent'), ev('result')];
+    expect(show(rows, [turn('two', rows[6].id), turn('one', rows[3].id)])).toEqual(['user', 'group', 'agent', 'one(a.ts)', 'group', 'agent', 'two(b.ts)']);
+    // The finished turn keeps its changes while the next one runs.
+    expect(show(rows.slice(0, 5), [turn('one', rows[3].id)], 'condensed', true)).toEqual(['user', 'tool_call', 'agent', 'one()', 'tool_call']);
+  });
+
+  it('lists a turn that several messages joined once, at its end', () => {
+    const rows = [ev('user'), edit('a.ts'), ev('user'), edit('b.ts'), ev('agent'), ev('result')];
+    const messages = [rows[0].id, rows[2].id];
+    const folder = (changes: unknown) => [{ changes }] as unknown as TurnChangesView['folders'];
+    expect(show(rows, [turn('one', rows[5].id, 'closed', { messages, folders: folder({ files: 2 }) })])).toEqual(['user', 'group', 'user', 'group', 'agent', 'one(b.ts)']);
+    // With no record to show, what the tools reported stays where it was.
+    expect(show(rows, [turn('one', rows[5].id, 'closed', { messages, folders: folder(null) })])).toEqual(['user', 'group', 'files', 'user', 'group', 'agent', 'one(b.ts)']);
+  });
+
+  it('comes after the handoff card, and shows for a turn stopped before it said anything', () => {
+    const handedOff = [ev('user'), ev('work_result'), ev('agent'), ev('result')];
+    expect(show(handedOff, [turn('one', handedOff[3].id)])).toEqual(['user', 'agent', 'work_result', 'one()']);
+    const stopped = [ev('user'), ev('result'), ev('user'), ev('agent')];
+    expect(show(stopped, [turn('one', stopped[1].id)])).toEqual(['user', 'one()', 'user', 'agent']);
   });
 });

@@ -19,6 +19,7 @@ import type { PermissionMode } from '@/db/types';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { GoalReport } from '@/lib/goals/goal';
 import type { SessionSpec } from './types';
+import type { SessionFolders } from '@/lib/turn-snapshots/windows';
 
 /** Settings captured at spawn, compared with each remote send's snapshot. */
 export function sessionSelectionKey(spec: SessionSpec): string {
@@ -44,6 +45,8 @@ export interface LiveSessionInfo {
   conversationInstructions?: string | null;
   requiresMessageSnapshot?: boolean;
   readOnlyReview?: { runId: string; message: string } | null;
+  /** The folders its turns are pictured in, or null when they aren't. */
+  folders?: SessionFolders | null;
 }
 
 export interface RunnerState {

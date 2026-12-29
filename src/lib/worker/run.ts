@@ -48,6 +48,8 @@ import { EventJournal } from './event-journal';
 import { describeHarnesses } from './harnesses';
 import { EventPoster } from './poster';
 import { processRecorder, stopLeftovers } from './leftovers';
+import { recoverSnapshots, startSnapshotCleanup } from '@/lib/turn-snapshots/device';
+import { setSnapshotOwner } from '@/lib/turn-snapshots/store';
 import { stopOrphanedHarnesses } from '@/lib/runner/harness-processes';
 import { acquireWorkerLock, WorkerLockedError } from './lock';
 import { createWorkerSink } from './sink';
@@ -348,6 +350,11 @@ async function runLocked(options: WorkerRunOptions): Promise<WorkerExit> {
     console.warn(`[worker] stopped ${strayHarnesses.length} harness process(es) left running by an earlier worker: ${strayHarnesses.join(', ')}`);
   }
   await recordProcesses();
+  // With everything an earlier worker ran stopped, and before anything new
+  // starts: finish the restores and turns it was in the middle of.
+  setSnapshotOwner(target.homeId);
+  await recoverSnapshots().catch((error) => console.warn('[worker] could not finish interrupted restores and turns:', error));
+  const stopSnapshotCleanup = startSnapshotCleanup();
   const postRetry = setInterval(() => {
     if (eventJournal.pending(1).length > 0) void poster.kick();
   }, postRetryMs);
@@ -504,6 +511,7 @@ async function runLocked(options: WorkerRunOptions): Promise<WorkerExit> {
     processor.stop();
     clearInterval(heartbeatTimer);
     clearInterval(postRetry);
+    stopSnapshotCleanup();
     // Stopping the worker stops the shells it started.
     await terminals.closeAll().catch(() => {});
   }

@@ -2,6 +2,7 @@ import { actorFromRequest } from '@/lib/auth/actor';
 import { executionOperationFailure } from '@/lib/workspaces/access';
 import { getChatSessionWithExecution } from '@/lib/db/queries';
 import { reply, searchParams, type OperationContext } from '@/lib/server/operation';
+import { refusedChange } from '@/lib/transfer/moving';
 import { archiveExecutionSession, RemoteDirtyWorktreeError } from '@/lib/sessions/dispatch';
 import { archiveFinishedStartedChats, NO_STARTED_OUTCOME } from '@/lib/sessions/started-chats-archive';
 import { uncommittedFilesOf, type DirtyWorktreeBody } from '@/lib/workspaces/uncommitted-files';
@@ -46,9 +47,8 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: Oper
     const denied = executionOperationFailure(err);
     if (denied) return denied;
     if (err instanceof Error && err.name === 'DeviceUnavailableForDispatch') return reply({ error: 'worker_unavailable', message: err.message }, { status: 503 });
-    if (err instanceof Error && err.name === 'ExecutionMovingError') {
-      return reply({ error: 'moving', code: 'moving', message: err.message }, { status: 409 });
-    }
+    const refused = refusedChange(err);
+    if (refused) return reply(refused, { status: 409 });
     if (err instanceof Error && err.name === 'DirtyWorktreeError') {
       const session = getChatSessionWithExecution(id);
       const list = err instanceof RemoteDirtyWorktreeError ? err.list : uncommittedFilesOf(err);

@@ -1,6 +1,5 @@
+import { CHANGE_LETTERS, type ChangeLetter } from '@/components/chat-ui/artifacts/change-letters';
 import type { StructuredDiff, StructuredDiffFile } from '@/lib/api/sessions';
-
-export type ChangeLetter = 'M' | 'A' | 'D' | 'R';
 
 export interface ChangedFileSummary {
   file: StructuredDiffFile;
@@ -19,13 +18,6 @@ export interface ChangesSummary {
   additions: number;
   deletions: number;
 }
-
-const LETTER: Record<StructuredDiffFile['status'], ChangeLetter> = {
-  modified: 'M',
-  added: 'A',
-  deleted: 'D',
-  renamed: 'R',
-};
 
 /**
  * Per-file and total line counts for the Changes view, computed from the
@@ -48,7 +40,7 @@ export function summarizeChanges(diff: StructuredDiff | undefined | null): Chang
       const slash = file.path.lastIndexOf('/');
       return {
         file,
-        letter: LETTER[file.status],
+        letter: CHANGE_LETTERS[file.status],
         dir: slash >= 0 ? file.path.slice(0, slash + 1) : '',
         name: slash >= 0 ? file.path.slice(slash + 1) : file.path,
         additions,

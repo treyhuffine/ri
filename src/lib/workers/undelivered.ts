@@ -11,6 +11,7 @@ import { cancelWorkerCommand, chatRunState } from '@/lib/db/queries';
 import { inTransaction, type AfterCommit } from '@/lib/effects/after-commit';
 import { settleTurn } from '@/lib/executor/turns';
 import { finishRunInTransaction } from '@/lib/runs/finish';
+import { restoresNotTold } from '@/lib/turn-changes/queries';
 import { announceDelivery } from './delivery';
 
 const UNDELIVERED: Record<string, { code: string; message: string }> = {
@@ -27,6 +28,7 @@ export function settleUndelivered(command: WorkerCommandRecord, after: AfterComm
   const message = command.error ?? undelivered.message;
   if (payload.runId) finishRunInTransaction(payload.runId, { ok: false, errorCode: undelivered.code, errorMessage: message, undelivered: command.state !== 'uncertain' }, after);
   if (payload.turnId) after.tasks.push(() => settleTurn(payload.turnId!, message));
+  if (command.chatSessionId && command.state !== 'uncertain') restoresNotTold(command.chatSessionId, command.createdAt);
   // Its message shows as not delivered, or uncertain, once this commits (P3.2).
   after.tasks.push(() => announceDelivery(command.id));
 }

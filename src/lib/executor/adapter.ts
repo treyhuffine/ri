@@ -58,7 +58,7 @@ import { claimPreparingInputs } from '@/lib/coordination/input-reservations';
 import { isUnacceptedCoordinationRun, humanCoordinationContext, noteCoordinationHumanDirection, agentRequestMessageRefusal, agentMessageAdmission } from '@/lib/db/queries';
 import { explicitHarnessSelection, isLegacyAntigravityModelId, resolveLegacyAntigravityModel, savedHarnessSelection, type ExplicitHarnessSelection, type HarnessPreference, type ProviderId } from '@/lib/harness/options';
 import { getHarnessModelCatalog } from '@/lib/harness/model-discovery';
-import { isHarnessEnabled, type HarnessId } from '@/lib/harness/registry';
+import { harnessDefinition, isHarnessEnabled, type HarnessId } from '@/lib/harness/registry';
 import { ExecutorError } from '@/lib/runner/errors';
 import { IMPORT_MIRROR_REFUSAL, isImportMirror } from '@/lib/import/mirror';
 import { announceDelivery, announceHeld } from '@/lib/workers/delivery';
@@ -76,6 +76,7 @@ import type { SendPayload } from '@/lib/workers/protocol';
 import type { PendingInput } from '@/lib/runner/pending';
 import { localEventWriter } from './event-writer';
 import { installHomeSink } from './home-sink';
+import { restoreNote, whenRestored } from '@/lib/turn-changes/service';
 import { renderStandingAgentInstructionsPrompt } from './prompts/standing-instructions';
 import { parseSkillReferences } from '@/lib/agent-skills/parse-invocation';
 import { withWorkResultSessionInstructions } from '@/lib/work-results/instructions';
@@ -850,12 +851,17 @@ async function sendAdmitted(
   let queued: string | null = null;
   try {
     const runner = runnerFor(chatSessionId);
+    const placed = remote ? userMessage : placeFilesAtHome(userMessage, attachments);
+    // Files the person put back since its last message, which it can't know about.
+    await whenRestored(chatSessionId);
+    const restored = restoreNote(chatSessionId);
+    const message = restored ? `${restored.text}\n\n${placed}` : placed;
     const goal = options.goal ? goalToSend(options.goal.objective, remote ? null : attachments) : null;
     const request: SendRequest = {
       chatSessionId,
       message: policy.personalContext
-        ? withWorkResultSessionInstructions(remote ? userMessage : placeFilesAtHome(userMessage, attachments), session.surfaceKind, [turnStatusInstructions(session)])
-        : remote ? userMessage : placeFilesAtHome(userMessage, attachments),
+        ? withWorkResultSessionInstructions(message, session.surfaceKind, [turnStatusInstructions(session)])
+        : message,
       standingInstructions: renderStandingAgentInstructionsPrompt(session.workspaceId ? getWorkspace(session.workspaceId) ?? null : null),
       currentStandingInstructions: () => renderStandingAgentInstructionsPrompt(session.workspaceId ? getWorkspace(session.workspaceId) ?? null : null),
       stopIsFailure: !!options.resultOperationRunId,
@@ -894,6 +900,8 @@ async function sendAdmitted(
         throw new ExecutorError('invalid_state', 'The session could not be started.');
       }
     }
+    // Claude Code takes a goal as words of its own and nothing beside it, so the note waits for the next message.
+    if (!goal || harnessDefinition(session.harness).goals !== 'one_turn') restored?.told();
     if (sent.status === 'delivered' && !remote && options.actor?.source === 'human') {
       const producer = (await import('@/lib/runner/local-runner')).producingRun(chatSessionId);
       if (producer) noteCoordinationHumanDirection(producer, chatSessionId);

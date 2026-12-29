@@ -71,6 +71,7 @@ export type WorkerRequestKind =
   | 'terminal'
   | 'open_here'
   | 'review_checkout'
+  | 'turn_snapshots'
   | 'github'
   | 'list_history'
   | 'read_history'
@@ -111,6 +112,17 @@ export interface ReadExecutionRequest {
   workspace: { id: string; isGit: boolean; baseBranch: string | null; remoteName?: string | null; filesToCopy: string[] };
   baseSha: string | null;
   read: import('@/lib/workspaces/execution-reads').ExecutionRead;
+}
+
+/**
+ * Something about the snapshots around a chat's turns, which stay on the
+ * device whose folders they are (docs/turn-changes-and-restore.md). Restoring
+ * is a change like any other, so it carries the placement's generation.
+ */
+export interface TurnSnapshotsRequest {
+  executionId: string;
+  generation: number;
+  op: import('@/lib/turn-snapshots/device').SnapshotOp;
 }
 
 /**
