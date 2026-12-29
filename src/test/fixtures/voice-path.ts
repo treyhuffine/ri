@@ -19,21 +19,52 @@ import { router, viewerProcedure } from '@/lib/trpc/init';
 import { createWebSocketContext } from '@/lib/trpc/ws-auth';
 import { createWebSocketServer } from '@/lib/trpc/ws-server';
 import { getProviderStatus } from '@/lib/stt/transcribe';
+import { prepareResource } from '@/lib/mcp-apps/resource';
 import { voiceRouter } from '@/lib/voice/router';
 import { browserFixture } from './browser-fixture';
 import { createTestHome } from './home';
 
+/** A tone, a minute long, so the microphone always has something to say. */
+export function toneFile(file: string): string {
+  const rate = 48_000;
+  const sound = Buffer.alloc(44 + 60 * rate * 2);
+  sound.write('RIFF', 0); sound.writeUInt32LE(sound.length - 8, 4); sound.write('WAVEfmt ', 8); sound.writeUInt32LE(16, 16); sound.writeUInt16LE(1, 20); sound.writeUInt16LE(1, 22);
+  sound.writeUInt32LE(rate, 24); sound.writeUInt32LE(rate * 2, 28); sound.writeUInt16LE(2, 32); sound.writeUInt16LE(16, 34); sound.write('data', 36); sound.writeUInt32LE(sound.length - 44, 40);
+  for (let i = 0; i < 60 * rate; i++) sound.writeInt16LE(Math.round(8_000 * Math.sin((2 * Math.PI * 300 * i) / rate)), 44 + i * 2);
+  fs.writeFileSync(file, sound);
+  return file;
+}
+
+/** One connected app with one open screen, as Ri's own procedures answer for it. */
+function appRouters(app: { html: string; call(args: Record<string, unknown>): void }) {
+  const uri = 'ui://field-notes/app';
+  const resource = prepareResource({ contents: [{ uri, mimeType: 'text/html;profile=mcp-app', text: app.html }] }, uri, false);
+  const any = (input: unknown) => input as Record<string, unknown>;
+  return {
+    connectedApps: router({
+      open: viewerProcedure.input(any).mutation(() => ({ id: 'view-1', captureId: 'capture-1', chatId: null, serverId: 'field-notes', sourceRef: 'field-notes', title: 'Field Notes', resource,
+        input: {}, result: { content: [] }, revision: 0, legacy: false, kind: 'global', deepLink: null, file: null, modelContext: null, tool: 'open_field_notes', app: 'Field Notes', icons: [] })),
+      status: viewerProcedure.input(any).query(() => ({ revision: 0, expiresAt: Date.now() + 60_000 })),
+      invoke: viewerProcedure.input(any).mutation(({ input }) => { app.call(input.args as Record<string, unknown>); return { kind: 'result', result: { content: [] } }; }),
+    }),
+    personalApps: router({ hubOffer: viewerProcedure.input(any).mutation(() => ({})) }),
+  };
+}
+
 export interface VoiceHome {
   speech: ManagedSpeech;
-  open: (options: { surface?: 'composer' | 'capture'; model: SpeechModelId; autoSend?: boolean; width?: number; sound: string }) => Promise<{ page: Page; context: BrowserContext }>;
+  open: (options: { surface?: 'composer' | 'capture' | 'app'; model: SpeechModelId; autoSend?: boolean; width?: number; sound: string }) => Promise<{ page: Page; context: BrowserContext }>;
   /** Cuts every live connection. With `down`, nothing else gets through either. */
   cut: (down?: boolean) => void;
   restore: () => void;
   close: () => Promise<void>;
 }
 
-/** `models`: which are downloaded, and the file each one is. */
-export async function voiceHome(options: { engineFile?: string; stepTimeoutMs?: number; models: Partial<Record<SpeechModelId, string>> }): Promise<VoiceHome> {
+/**
+ * `models`: which are downloaded, and the file each one is. `app`: the HTML of
+ * a connected app's screen for `surface: 'app'`, and what its tool calls get.
+ */
+export async function voiceHome(options: { engineFile?: string; stepTimeoutMs?: number; models: Partial<Record<SpeechModelId, string>>; app?: { html: string; call(args: Record<string, unknown>): void } }): Promise<VoiceHome> {
   const home = await createTestHome({ prefix: 'ri-voice-path-' });
   const identity = await import('@/lib/home/identity');
   identity.resetHomeIdentityCache();
@@ -53,6 +84,7 @@ export async function voiceHome(options: { engineFile?: string; stepTimeoutMs?: 
     transport: router({ capabilities: viewerProcedure.query(() => ({ websocket: true })), ping: viewerProcedure.query(() => ({ now: Date.now() })) }),
     transcribe: router({ status: viewerProcedure.input((input) => input).query(async () => ({ providers: await getProviderStatus() })) }),
     voice: voiceRouter,
+    ...(options.app ? appRouters(options.app) : {}),
   });
   const sockets = createWebSocketServer(api);
   const { POST } = await import('@/app/api/transcribe/route');

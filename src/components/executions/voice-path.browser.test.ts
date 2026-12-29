@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Page } from 'playwright-core';
 import { fakeEngine, type FakeEngine } from '@/test/fixtures/speech-engine';
-import { voiceHome, type VoiceHome } from '@/test/fixtures/voice-path';
+import { toneFile, voiceHome, type VoiceHome } from '@/test/fixtures/voice-path';
 
 const LIVE = 'local/parakeet-unified-en-0.6b';
 const MANY = 'local/parakeet-tdt-0.6b-v3';
@@ -23,14 +23,7 @@ beforeAll(async () => {
   engine = fakeEngine(path.join(root, 'engine'));
   engine.behave({ count: true });
   const model = path.join(root, 'model'); fs.writeFileSync(model, 'model');
-  // A tone, a minute long, so the microphone always has something to say.
-  sound = path.join(root, 'tone.wav');
-  const rate = 48_000;
-  const file = Buffer.alloc(44 + 60 * rate * 2);
-  file.write('RIFF', 0); file.writeUInt32LE(file.length - 8, 4); file.write('WAVEfmt ', 8); file.writeUInt32LE(16, 16); file.writeUInt16LE(1, 20); file.writeUInt16LE(1, 22);
-  file.writeUInt32LE(rate, 24); file.writeUInt32LE(rate * 2, 28); file.writeUInt16LE(2, 32); file.writeUInt16LE(16, 34); file.write('data', 36); file.writeUInt32LE(file.length - 44, 40);
-  for (let i = 0; i < 60 * rate; i++) file.writeInt16LE(Math.round(8_000 * Math.sin((2 * Math.PI * 300 * i) / rate)), 44 + i * 2);
-  fs.writeFileSync(sound, file);
+  sound = toneFile(path.join(root, 'tone.wav'));
   home = await voiceHome({ engineFile: engine.file, stepTimeoutMs: 4_000, models: { [LIVE]: model, [MANY]: model } });
 }, 120_000);
 afterAll(async () => { await home?.close(); fs.rmSync(root, { recursive: true, force: true }); });

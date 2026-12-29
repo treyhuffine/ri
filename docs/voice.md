@@ -173,7 +173,10 @@ A page has one microphone, and one box it belongs to (`speaking` in
 `use-voice-input.ts`). Starting in a second box ends the first, at once and
 without Stop's quarter second for a last word, and its words are kept there to
 be read. Without that, a note spoken into Quick
-Capture would also go to the chat behind it.
+Capture would also go to the chat behind it. An app's screen can ask Ri to
+listen too (`ri/dictate`, [connected apps](connected-mcp-apps.md)). Its panel is
+one more box, except that closing it discards what was said, since the words
+have nowhere else to go.
 
 A box moves between chats, and closes with its view. That ends a recording
 still going, as Stop does, so a microphone is never on out of sight and
