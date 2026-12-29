@@ -298,7 +298,6 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
           <Field
             ref={searchRef}
             type="search"
-            size="sm"
             leading={<Search />}
             className="min-w-[12rem] flex-1"
             aria-label="Filter chats"

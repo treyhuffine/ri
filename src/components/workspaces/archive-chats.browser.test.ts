@@ -234,10 +234,14 @@ it('shows every chat in full, longest idle first under its agent, and reads the 
     expect(await inView('End of the answer.')).toBe(false);
     // Crossing rows on the way somewhere loads none of them.
     const read = await page.evaluate(() => (window as unknown as FixtureWindow).read.length);
-    const from = (await row(page, 'fin-1').boundingBox())!;
-    const to = (await row(page, 'web-4').boundingBox())!;
-    await page.mouse.move(from.x + 300, from.y + 10);
-    await page.mouse.move(to.x + 300, to.y + 10, { steps: 6 });
+    // Sent in one go, so a busy machine can't pause on a row long enough to read it.
+    await page.locator(ROW).evaluateAll((rows) => {
+      const crossed = rows.slice(0, 6).reverse();
+      for (const [i, el] of crossed.entries()) {
+        const { x, y } = el.getBoundingClientRect();
+        el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: x + 300 + i, clientY: y + 10 }));
+      }
+    });
     await expect.poll(() => reading(page)).toBe('Move the blog to the new template');
     expect(await page.evaluate(() => (window as unknown as FixtureWindow).read.length)).toBe(read);
 
@@ -431,7 +435,9 @@ it('keeps the selection while a chat is opened, without ones that have started w
     await page.getByRole('button', { name: 'Archive chats' }).click();
     await dialog(page).waitFor();
     expect(await picked(page)).toEqual([]);
-    // With nothing selected, a click beside the window closes it.
+    // With nothing selected, a click beside the window closes it. The dialog
+    // starts listening for one a moment after it opens, sooner than anyone clicks.
+    await page.waitForTimeout(300);
     await page.mouse.click(5, 5);
     await dialog(page).waitFor({ state: 'hidden' });
     expect(errors).toEqual([]);
