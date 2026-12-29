@@ -269,7 +269,7 @@ for (const theme of ["light", "dark"]) {
           `${fixture.url}/?theme=${theme}&surface=pair${connection ? "&connection" : ""}`,
         );
         const token = page.getByRole("textbox", {
-          name: "Pairing token",
+          name: "Pairing link or code",
           exact: true,
         });
         await token.fill("ri_live_example");
@@ -282,7 +282,7 @@ for (const theme of ["light", "dark"]) {
         );
         if (connection)
           expect(await page.getByRole("alert").innerText()).toContain(
-            "Couldn't reach the server",
+            "Couldn't reach Ri",
           );
       }
       await page
@@ -296,7 +296,7 @@ for (const theme of ["light", "dark"]) {
         .toContain("doesn't look like");
       expect(
         await page
-          .getByRole("textbox", { name: "Pairing token", exact: true })
+          .getByRole("textbox", { name: "Pairing link or code", exact: true })
           .getAttribute("aria-invalid"),
       ).toBe(null);
     } finally {

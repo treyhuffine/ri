@@ -21,7 +21,7 @@ describe('parsePairingLink', () => {
   });
 
   it('explains a link without a code, or text that is not a link', () => {
-    expect(() => parsePairingLink('https://ri-trey.beamd.run/')).toThrow(/no pairing code/);
+    expect(() => parsePairingLink('https://ri.example/')).toThrow(/no pairing code/);
     expect(() => parsePairingLink('ri_live_abc')).toThrow(/isn't a link/);
   });
 });
