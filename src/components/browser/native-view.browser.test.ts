@@ -97,7 +97,8 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
   });
 
   it('opens what runs on a Home elsewhere in the browser there, since localhost is this computer', async () => {
-    const site = await startTestSite();
+    const [site, gone] = await Promise.all([startTestSite(), startTestSite()]);
+    await gone.close();
     const port = Number(new URL(site.origin).port);
     setLocalApps({ computer: 'Studio Mac', apps: [{ url: `${site.origin}/`, port, name: 'Shop', runBy: null }] });
     try {
@@ -107,7 +108,7 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
           await set(page, { tabs: [{ id: 'one', url: '', title: '', icon: null, blank: true }] });
           await page.getByRole('region', { name: 'Running on Studio Mac' }).getByRole('button', { name: /^Shop/ }).click();
         } else {
-          await set(page, { tabs: [{ id: 'one', url: `http://localhost:${port + 1}/`, title: '', icon: null, blank: false }], failure: { title: 'It refused to connect', detail: 'Nothing answered.' } });
+          await set(page, { tabs: [{ id: 'one', url: `${gone.origin}/`, title: '', icon: null, blank: false }], failure: { title: 'It refused to connect', detail: 'Nothing answered.' } });
           await page.getByText('It refused to connect').waitFor();
           await page.waitForTimeout(500);
           expect(await page.getByRole('button', { name: 'Open it on Studio Mac' }).count()).toBe(0);

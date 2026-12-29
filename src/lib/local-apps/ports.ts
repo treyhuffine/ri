@@ -68,10 +68,11 @@ export function parseNetstat(output: string): ListeningPort[] {
   return sorted(found);
 }
 
+const procNet = async () => (await Promise.all(['tcp', 'tcp6'].map(name => fs.readFile(`/proc/net/${name}`, 'utf8').catch(() => '')))).flatMap(parseProcNet);
+
 /** Which of this account's processes holds each socket. Reading another account's isn't allowed, and those are left out. */
 async function linuxListeners(): Promise<ListeningPort[]> {
-  const tables = await Promise.all(['tcp', 'tcp6'].map(name => fs.readFile(`/proc/net/${name}`, 'utf8').catch(() => '')));
-  const waiting = new Map(tables.flatMap(parseProcNet).map(({ port, inode }) => [`socket:[${inode}]`, port]));
+  const waiting = new Map((await procNet()).map(({ port, inode }) => [`socket:[${inode}]`, port]));
   const found = new Map<number, ListeningPort>();
   if (!waiting.size) return [];
   for (const pid of (await fs.readdir('/proc')).filter(name => /^\d+$/.test(name))) {
@@ -100,6 +101,24 @@ export async function listeningPorts(): Promise<ListeningPort[]> {
   if (process.platform === 'linux') return linuxListeners();
   if (process.platform === 'win32') return parseNetstat((await run(untraced('netstat.exe'), ['-ano'], { windowsHide: true, timeout: WAIT_MS, maxBuffer: 16 * 1024 * 1024 })).stdout);
   return parseLsof(await answer(['-a', '-u', String(process.getuid!()), '-iTCP', '-sTCP:LISTEN', '-Fpcn']));
+}
+
+/**
+ * Whether anything is listening there, whoever's it is where the system says.
+ * Nothing is sent to it. A command-line tool waiting for someone to sign in
+ * takes the first thing it hears as the answer.
+ */
+export async function isListening(port: number): Promise<boolean> {
+  const open = process.platform === 'linux' ? await procNet() : await listeningPorts();
+  return open.some(listener => listener.port === port);
+}
+
+/** What each program was started with. Windows doesn't say. */
+export async function argumentsOf(pids: number[]): Promise<Map<number, string[]>> {
+  if (!pids.length || process.platform === 'win32') return new Map();
+  // It exits with 1 when one of them has gone, and still says the rest.
+  const listed = await run(untraced('ps'), ['-ww', '-o', 'pid=,args=', '-p', pids.join(',')], { timeout: WAIT_MS, maxBuffer: 16 * 1024 * 1024 }).catch((error: { stdout?: string }) => ({ stdout: error.stdout ?? '' }));
+  return new Map(listed.stdout.split('\n').flatMap(line => { const [pid, ...args] = line.trim().split(/\s+/); return pid ? [[Number(pid), args] as const] : []; }));
 }
 
 /** The folder each program was started in. Windows doesn't say. */
