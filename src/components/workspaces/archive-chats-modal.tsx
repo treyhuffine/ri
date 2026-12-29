@@ -24,6 +24,7 @@ import {
   chatLastActive,
   filterCandidates,
   groupCandidates,
+  easyIds,
   isEasyPick,
   isLive,
   isSettled,
@@ -116,9 +117,10 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
   const phone = useViewportTier() === 'phone';
   const [now] = useState(() => Date.now());
   const [query, setQuery] = useState('');
-  // What was selected when "N selected" was pressed. Fixed, so deselecting a
-  // chat there leaves its row in place to select again.
-  const [reviewing, setReviewing] = useState<ReadonlySet<string> | null>(null);
+  // What was selected when "N selected" was pressed, and the filters it set
+  // aside. Fixed, so deselecting a chat there leaves its row in place to
+  // select again.
+  const [reviewing, setReviewing] = useState<{ ids: ReadonlySet<string>; query: string; agentId: string | null } | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   // The phone shows one side at a time.
   const [reading, setReading] = useState(false);
@@ -139,14 +141,18 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
 
   const agentsWithChats = useMemo(() => {
     const ids = new Set(candidates.map((c) => c.agentId));
-    return (agents ?? []).filter((a) => ids.has(a.id));
-  }, [agents, candidates]);
-  const agent = agentsWithChats.find((a) => a.id === agentId) ?? null;
+    return (agents ?? []).filter((a) => ids.has(a.id) || a.id === agentId);
+  }, [agents, candidates, agentId]);
+  // The filter is the agent they chose, even once its last chat has gone.
+  // Widening to everyone's chats by itself would put them all under All.
+  const agent = agentId
+    ? agentsWithChats.find((a) => a.id === agentId) ?? { id: agentId, name: agents ? 'Agent removed' : 'Agent', emoji: null, attachments: null }
+    : null;
 
   const listed = useMemo(() => {
-    const found = filterCandidates(candidates, query, agent?.id ?? null);
-    return reviewing ? found.filter((c) => reviewing.has(c.id)) : found;
-  }, [candidates, query, agent?.id, reviewing]);
+    const found = filterCandidates(candidates, query, agentId);
+    return reviewing ? found.filter((c) => reviewing.ids.has(c.id)) : found;
+  }, [candidates, query, agentId, reviewing]);
   const groups = useMemo(
     () => groupCandidates(listed, order, { agentIds: (agents ?? []).map((a) => a.id), now }),
     [listed, order, agents, now],
@@ -155,7 +161,9 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
   const chosen = useMemo(() => candidates.filter((c) => selected.has(c.id)), [candidates, selected]);
 
   const active = listed.find((c) => c.id === activeId) ?? groups[0]?.chats[0] ?? null;
-  const readId = useSettled(active?.id ?? null);
+  const settledId = useSettled(active?.id ?? null);
+  // On a phone a tap names the chat to read, so there's no pointer to wait out.
+  const readId = phone ? active?.id : settledId;
   const read = candidates.find((c) => c.id === readId) ?? null;
 
   const rowElement = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-archive-row="${CSS.escape(id)}"]`);
@@ -169,10 +177,7 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
     (id: string, range: boolean) => {
       const on = !selected.has(id);
       const ids = range ? rangeBetween(listedIds, anchor.current, id) : [id];
-      // A range leaves the same chats alone as every click that takes many,
-      // except the one clicked.
-      const easy = new Set(listed.filter(isEasyPick).map((c) => c.id));
-      selectForArchive(on ? ids.filter((other) => other === id || easy.has(other)) : ids, on);
+      selectForArchive(on && ids.length > 1 ? easyIds(listed, ids) : ids, on);
       anchor.current = id;
       setActiveId(id);
     },
@@ -207,6 +212,20 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
     const ids = chosen.map((c) => c.id);
     closeArchiveChats();
     void onArchive(ids);
+  };
+
+  // Every selected chat, whatever the filters were showing: these are the ones
+  // Archive takes. The filters start empty here and come back after.
+  const review = () => {
+    setReviewing({ ids: new Set(chosen.map((c) => c.id)), query, agentId });
+    setQuery('');
+    setArchiveAgent(null);
+  };
+  const endReview = () => {
+    if (!reviewing) return;
+    setQuery(reviewing.query);
+    setArchiveAgent(reviewing.agentId);
+    setReviewing(null);
   };
 
   const openChat = (chat: ArchiveCandidate) => {
@@ -255,14 +274,20 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
     const next = listedIds[listedIds.indexOf(active.id) + step];
     if (!next) return;
     if (e.shiftKey) {
-      selectForArchive([active.id, next], true);
+      selectForArchive(easyIds(listed, [active.id, next]), true);
       anchor.current = next;
     }
     setActiveId(next);
     focusRow(next);
   };
 
-  const filtering = !!query.trim() || !!agent || !!reviewing;
+  const empty = !loaded
+    ? 'Loading chats…'
+    : query.trim() || reviewing
+      ? 'No chats match.'
+      : agent
+        ? `No chats to archive in ${agent.name}.`
+        : 'No chats to archive.';
 
   return (
     <DialogContent
@@ -369,13 +394,14 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
           ))}
           {groups.length === 0 && (
             <p className="px-6 py-16 text-center text-[13px] text-muted-foreground">
-              {!loaded ? 'Loading chats…' : filtering ? 'No chats match.' : 'No chats to archive.'}
+              {empty}
             </p>
           )}
         </div>
 
         <div className={cn('min-h-0 min-w-0 flex-1 flex-col', phone && !reading ? 'hidden' : 'flex')}>
-          {read && (
+          {/* On a phone it's drawn once it's being read: placed while hidden, it has no height to open at the newest message by. */}
+          {read && (!phone || reading) && (
             <ChatPane
               chat={read}
               row={rows.get(read.id)}
@@ -395,7 +421,7 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
             <Tip label={reviewing ? 'Show every chat' : 'Show only these'}>
               <ChipButton
                 pressed={!!reviewing}
-                onClick={() => setReviewing(reviewing ? null : new Set(chosen.map((c) => c.id)))}
+                onClick={reviewing ? endReview : review}
               >
                 <span className="tabular-nums">{chosen.length} selected</span>
               </ChipButton>
@@ -405,7 +431,7 @@ function ArchiveChatsWindow({ onArchive }: { onArchive: (ids: readonly string[])
               size="sm"
               onClick={() => {
                 clearArchiveSelection();
-                setReviewing(null);
+                endReview();
               }}
             >
               Clear

@@ -50,11 +50,18 @@ export function isLive({ dot }: Pick<ArchiveCandidate, 'dot'>): boolean {
 
 /**
  * Whether a click that selects many may take this chat. One rule for the quick
- * picks, a group's check and Select all: never work that's still going, a chat
- * they pinned, or the one on screen. Those are selected one at a time.
+ * picks, a group's check, Select all and Shift ranges, both ends included:
+ * never work that's still going, a chat they pinned, or the one on screen.
+ * Those are selected one at a time.
  */
 export function isEasyPick(chat: Pick<ArchiveCandidate, 'dot' | 'pinned' | 'open'>): boolean {
   return !isLive(chat) && !chat.pinned && !chat.open;
+}
+
+/** `ids` without the chats a click that selects many leaves alone. */
+export function easyIds(chats: readonly ArchiveCandidate[], ids: readonly string[]): string[] {
+  const easy = new Set(chats.filter(isEasyPick).map((chat) => chat.id));
+  return ids.filter((id) => easy.has(id));
 }
 
 export type QuickPick = 'inactive' | 'settled' | 'all';

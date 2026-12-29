@@ -33,6 +33,8 @@ interface FixtureWindow extends Window {
   openArchive: (options?: { agentId?: string }) => void;
   setWorking: (ids: string[]) => void;
   touch: (id: string) => void;
+  /** Take these chats off the rail, as archiving them elsewhere would. */
+  drop: (ids: string[]) => void;
 }
 
 const LONG_TITLE = 'Work out why the nightly import skips statements that arrive after the bank changes its export format';
@@ -93,6 +95,7 @@ beforeAll(async () => {
       client.setQueryData(trpc.userState.list.queryKey({}),{executionInactiveAfterDays:7});
       // A chat that was just written to, as a live event would update it.
       window.touch=(id)=>client.setQueryData(['sessions','rail'],(rail)=>({...rail,sessions:rail.sessions.map(s=>s.id===id?{...s,lastActivityAt:new Date().toISOString()}:s)}));
+      window.drop=(ids)=>client.setQueryData(['sessions','rail'],(rail)=>({...rail,sessions:rail.sessions.filter(s=>!ids.includes(s.id))}));
       const noop=()=>{};
       const record=(kind,value)=>window.actions.push({kind,value});
       const navigation={openAgent:id=>record('leave',id),openExecution:id=>record('openExecution',id),openTask:noop,openNote:noop,goHome:()=>record('leave','home')};
@@ -281,6 +284,94 @@ it('selects by click, by range and by group, and leaves live, pinned and open ch
     await row(page, 'fin-3').click();
     expect(await picked(page)).toEqual(['web-5', 'fin-3']);
     await dialog(page).getByText('1 still working or waiting on you').waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+it('never takes a live, pinned or open chat in a Shift range, at either end or either way', async () => {
+  const { page, errors } = await open();
+  try {
+    const order = await listed(page);
+    const hard = order.filter((id) => !EASY.includes(id!));
+    expect(hard).toEqual(['web-5', 'fin-3', 'docs-1']);
+
+    // Shift-click onto each of them, from the chat before and the chat after.
+    for (const id of hard) {
+      const at = order.indexOf(id);
+      for (const from of [order[at - 1], order[at + 1]].filter((other) => other && EASY.includes(other))) {
+        await row(page, from!).click();
+        await row(page, id!).click({ modifiers: ['Shift'] });
+        expect(await picked(page), `${from} to ${id}`).toEqual([from]);
+        await dialog(page).getByRole('button', { name: 'Clear' }).click();
+      }
+    }
+
+    // The whole list with Shift and the arrows, down and then back up.
+    await row(page, order[0]!).click();
+    for (let i = 1; i < order.length; i++) await page.keyboard.press('Shift+ArrowDown');
+    expect(await picked(page)).toEqual(EASY);
+    await dialog(page).getByRole('button', { name: 'Clear' }).click();
+    // The last one is the open chat: select it and let it go, which leaves the list there.
+    await row(page, order.at(-1)!).click();
+    await row(page, order.at(-1)!).click();
+    for (let i = 1; i < order.length; i++) await page.keyboard.press('Shift+ArrowUp');
+    expect(await picked(page)).toEqual(EASY);
+
+    // One selected by hand stays, and only those are sent.
+    await row(page, 'web-5').click();
+    await page.keyboard.press('Shift+ArrowDown');
+    await submit(page).click();
+    await expect.poll(() => archived(page)).toEqual([...EASY, 'web-5'].sort());
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+it("stays on the agent it was filtered to when that agent's last chat goes", async () => {
+  const { page, errors } = await open();
+  try {
+    await dialog(page).getByRole('button', { name: 'Close' }).click();
+    await page.evaluate(() => (window as unknown as FixtureWindow).openArchive({ agentId: 'docs' }));
+    expect(await listed(page)).toEqual(['docs-2', 'docs-1']);
+    await page.evaluate(() => (window as unknown as FixtureWindow).drop(['docs-1', 'docs-2']));
+    await dialog(page).getByText('No chats to archive in Docs.').waitFor();
+    expect(await listed(page)).toEqual([]);
+    expect(await chip(page, 'All').isDisabled()).toBe(true);
+    await page.keyboard.press('ControlOrMeta+a');
+    expect(await submit(page).isDisabled()).toBe(true);
+    // Everyone's come back when they ask for them.
+    await dialog(page).getByRole('button', { name: /^Showing chats in Docs/ }).click();
+    await page.getByRole('option', { name: 'All agents' }).click();
+    await expect.poll(async () => (await listed(page)).length).toBe(8);
+    expect(await picked(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+});
+
+it('shows the whole selection whatever the filters were on, then puts them back', async () => {
+  const { page, errors } = await open();
+  try {
+    await row(page, 'web-4').click();
+    await row(page, 'fin-1').click();
+    const search = dialog(page).getByRole('searchbox', { name: 'Filter chats' });
+    await dialog(page).getByRole('button', { name: /agent’s chats/ }).click();
+    await page.getByRole('option', { name: 'Docs' }).click();
+    await search.fill('install');
+    expect(await listed(page)).toEqual(['docs-2']);
+    await dialog(page).getByText('2 not shown here').waitFor();
+
+    await dialog(page).getByRole('button', { name: '2 selected' }).click();
+    expect(await listed(page)).toEqual(['web-4', 'fin-1']);
+    expect(await search.inputValue()).toBe('');
+    expect(await dialog(page).getByText(/not shown here/).count()).toBe(0);
+    await dialog(page).getByRole('button', { name: '2 selected' }).click();
+    expect(await listed(page)).toEqual(['docs-2']);
+    expect(await search.inputValue()).toBe('install');
     expect(errors).toEqual([]);
   } finally {
     await page.close();
@@ -502,6 +593,7 @@ it('shows one side at a time on a phone', async () => {
     const box = (await dialog(page).boundingBox())!;
     expect([box.x, box.y, box.width, box.height]).toEqual([0, 0, 390, 780]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    const search = dialog(page).getByRole('searchbox', { name: 'Filter chats' });
     // A tap selects. The arrow beside it reads.
     await row(page, 'web-4').tap();
     expect(await picked(page)).toEqual(['web-4']);
@@ -513,6 +605,17 @@ it('shows one side at a time on a phone', async () => {
     await page.screenshot({ path: '/tmp/ri-archive-chats-phone-reading.png' });
     await dialog(page).getByRole('button', { name: 'Chats', exact: true }).tap();
     expect(await picked(page)).toEqual(['web-4', 'web-3']);
+
+    // The chat the list was already on opens at its newest message too, not at its oldest.
+    await search.fill('nightly import');
+    await expect.poll(() => listed(page)).toEqual(['fin-1']);
+    await page.waitForTimeout(300);
+    await dialog(page).getByRole('button', { name: /^Read Work out why/ }).tap();
+    const start = page.getByText('Start of the answer for fin-1.');
+    await start.waitFor();
+    const below = await start.evaluate((el) => el.getBoundingClientRect().top - el.closest('.overflow-y-auto')!.getBoundingClientRect().top);
+    expect(below).toBeGreaterThan(0);
+    expect(below).toBeLessThan(60);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

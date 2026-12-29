@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
   chatLastActive,
+  easyIds,
   filterCandidates,
   groupCandidates,
   isSettled,
@@ -37,6 +38,13 @@ it('leaves live, pinned and open chats out of every pick that takes many', () =>
   expect(ids(quickPick('inactive', chats))).toEqual(['plain', 'unread']);
   expect(ids(quickPick('settled', chats))).toEqual(['plain', 'unread']);
   expect(ids(quickPick('all', chats))).toEqual(['plain', 'unread', 'recent']);
+});
+
+it('leaves the same chats out of a range, at its ends too', () => {
+  const chats = [chat('pinned', { pinned: true }), chat('a'), chat('open', { open: true }), chat('b'), chat('busy', { dot: { ...idle, isStreaming: true } })];
+  expect(easyIds(chats, chats.map((c) => c.id))).toEqual(['a', 'b']);
+  expect(easyIds(chats, ['b', 'busy'])).toEqual(['b']);
+  expect(easyIds(chats, ['pinned', 'open'])).toEqual([]);
 });
 
 it('counts a chat as settled only when no tab of it asks for something', () => {

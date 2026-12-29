@@ -59,6 +59,9 @@ export function HistoryView() {
   const everyone = useHistorySessions();
   const scoped = useHistorySessions({ enabled: scope.length > 0, workspaceIds: scope });
   const feed = scope.length > 0 ? scoped : everyone;
+  // Also while the feed's first page is on its way or failed, when what shows
+  // is at most the chats already loaded for everyone.
+  const more = feed.hasNextPage || !feed.data;
   // The history feed refreshes once a minute, while the rail's record of an
   // active execution is live (the session stream, read and unread, pins). Use
   // it wherever there is one, so Recent shows the same status and order as
@@ -171,21 +174,21 @@ export function HistoryView() {
           <HistoryRowSkeleton />
           <HistoryRowSkeleton />
         </div>
-      ) : sessions.length === 0 ? (
+      ) : sessions.length === 0 && !more ? (
         <div className="px-3 py-4 text-center text-[10px] text-muted-foreground/70 leading-relaxed">
           {selectedWs.size > 0 ? 'Nothing matches your filter.' : 'No chats yet.'}
         </div>
       ) : (
         <div className="flex flex-col pt-1">
-          <DateGroups groups={grouped} more={feed.hasNextPage && olderCount === 0} onOpenWorkspaceSettings={openSetup} />
+          <DateGroups groups={grouped} more={more && olderCount === 0} onOpenWorkspaceSettings={openSetup} />
           {/* Nothing loaded is inactive yet, so what's next may be recent too. */}
-          {feed.hasNextPage && olderCount === 0 && <OlderChats feed={feed} />}
-          <InactiveFold sectionId="recent" count={olderCount} more={feed.hasNextPage} keepsHide className="pl-3">
+          {more && olderCount === 0 && <OlderChats feed={feed} />}
+          <InactiveFold sectionId="recent" count={olderCount} more={more} keepsHide className="pl-3">
             {/* Dimmed so the list reads as its recent work first. */}
             <div className="opacity-60 transition-opacity hover:opacity-100">
-              <DateGroups groups={older} more={feed.hasNextPage} inactive onOpenWorkspaceSettings={openSetup} />
+              <DateGroups groups={older} more={more} inactive onOpenWorkspaceSettings={openSetup} />
             </div>
-            {feed.hasNextPage && <OlderChats feed={feed} />}
+            {more && <OlderChats feed={feed} />}
           </InactiveFold>
         </div>
       )}
@@ -195,11 +198,13 @@ export function HistoryView() {
 
 /**
  * The end of the loaded chats, while there are older ones: brings in the next
- * page as it nears the screen, and again for as long as it's still there.
+ * page as it nears the screen, and again for as long as it's still there. Also
+ * stands in for a first page that's still loading, or says it failed.
  */
 function OlderChats({ feed }: { feed: ReturnType<typeof useHistorySessions> }) {
   const node = useRef<HTMLDivElement>(null);
-  const { fetchNextPage, isFetching, isFetchNextPageError: failed } = feed;
+  const { fetchNextPage, refetch, isFetching, isLoadingError } = feed;
+  const failed = isLoadingError || feed.isFetchNextPageError;
   useEffect(() => {
     // Loading the next page would cut off a refetch of the ones here, so wait for it.
     if (isFetching || failed || !node.current) return;
@@ -213,8 +218,8 @@ function OlderChats({ feed }: { feed: ReturnType<typeof useHistorySessions> }) {
   if (failed) {
     return (
       <div className="flex items-center justify-between gap-2 px-3 py-2 text-[11px] text-muted-foreground">
-        <span>Couldn&apos;t load older chats.</span>
-        <Button variant="secondary" size="sm" onClick={() => void fetchNextPage()}>Try again</Button>
+        <span>{isLoadingError ? "Couldn't load these chats." : "Couldn't load older chats."}</span>
+        <Button variant="secondary" size="sm" onClick={() => void (isLoadingError ? refetch() : fetchNextPage())}>Try again</Button>
       </div>
     );
   }

@@ -70,7 +70,7 @@ beforeAll(async () => {
           async history({workspaceIds=[],before=null}={}){
             window.asked.push({agents:workspaceIds.join(','),before});
             await wait(20);
-            if(before&&window.failing)throw new Error('offline');
+            if((before||workspaceIds.length)&&window.failing)throw new Error('offline');
             const rows=all.filter(s=>!workspaceIds.length||workspaceIds.includes(s.workspaceId));
             const from=before?rows.findIndex(s=>s.id===before)+1:0;
             const page=rows.slice(from,from+200);
@@ -193,6 +193,22 @@ it('says when older chats could not load, and tries again on a click', async () 
   await page.evaluate(() => { (window as unknown as FixtureWindow).failing = false; });
   await page.getByRole('button', { name: 'Try again' }).click();
   await scrollTo(page, 300);
+  await page.close();
+});
+
+it("says when a picked agent's chats could not load, rather than passing off the few it has as all of them", async () => {
+  const page = await open();
+  await page.getByRole('button', { name: /inactive hidden/ }).click();
+  await scrollTo(page, 250);
+  await page.evaluate(() => { (window as unknown as FixtureWindow).failing = true; });
+  await pill(page, 'Research').click();
+  await page.getByText("Couldn't load these chats.").waitFor();
+  await page.getByText('1+ inactive shown').waitFor();
+  await page.evaluate(() => { (window as unknown as FixtureWindow).failing = false; });
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect.poll(() => rows(page)).toBe(6);
+  await page.getByText('6 inactive shown').waitFor();
+  expect(await page.getByText(/Couldn't load/).count()).toBe(0);
   await page.close();
 });
 

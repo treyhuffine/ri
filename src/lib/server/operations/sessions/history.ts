@@ -18,7 +18,8 @@ import { withStartedChats } from '@/lib/sessions/started-chats';
  *                pills, chat search's agent filter). Omit for every agent.
  *   before       the last page's `nextCursor`, for the page after it.
  *
- * One page of 200 rows at a time. `nextCursor` is null on the last page.
+ * One page of 200 chats at a time. `nextCursor` is null on the last page. On a
+ * team Home a page holds only what the member can read, and so does its cursor.
  */
 // Compressed: this route can ship hundreds of KB of JSON, and Next 16
 // does not compress route handlers. See lib/api/compression.ts.
@@ -30,22 +31,30 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     const params = searchParams(rpcInput.query);
     const workspaceIds = params.get('workspaceId')?.split(',').filter(Boolean);
     const before = params.get('before');
-    const cursor = before ? parseCursor(before) : undefined;
-    if (cursor === null) return reply({ error: 'before must be the nextCursor of an earlier page' }, { status: 400 });
+    let from = before ? parseCursor(before) : undefined;
+    if (from === null) return reply({ error: 'before must be the nextCursor of an earlier page' }, { status: 400 });
 
     const visible = executionCatalogFilter(getRequestKey(request.headers));
-    // One row past the page says whether there's another. The cursor comes
-    // from the rows as read, so chats a member can't see still move it on.
-    const rows = listHistorySessions({
-      limit: PAGE_SIZE + 1,
-      workspaceIds: workspaceIds?.length ? workspaceIds : undefined,
-      before: cursor,
-    });
-    const page = rows.slice(0, PAGE_SIZE);
-    const last = rows.length > PAGE_SIZE ? page[page.length - 1] : null;
+    // One chat past the page says whether there's another. Chats a member
+    // can't read are dropped before the page is cut, reading on for more when
+    // that leaves it short: a page is never empty with older chats behind it,
+    // and the cursor never names a chat they can't see. One read everywhere else.
+    const found: ReturnType<typeof listHistorySessions> = [];
+    while (found.length <= PAGE_SIZE) {
+      const rows = listHistorySessions({
+        limit: PAGE_SIZE + 1,
+        workspaceIds: workspaceIds?.length ? workspaceIds : undefined,
+        before: from,
+      });
+      found.push(...rows.filter(visible));
+      if (rows.length <= PAGE_SIZE) break;
+      from = placeOf(rows[rows.length - 1]);
+    }
+    const page = found.slice(0, PAGE_SIZE);
+    const next = found.length > PAGE_SIZE ? placeOf(page[PAGE_SIZE - 1]) : null;
     return reply({
-      sessions: withStartedChats(conversationViews(getRequestKey(request.headers), page.filter(visible))),
-      nextCursor: last ? `${last.lastActivityAt ?? last.startedAt},${last.id}` : null,
+      sessions: withStartedChats(conversationViews(getRequestKey(request.headers), page)),
+      nextCursor: next && `${next.at},${next.id}`,
     });
   } catch (err) {
     const denied = executionOperationFailure(err);
@@ -53,6 +62,11 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     console.error('[GET /api/sessions/history]', err);
     return reply({ error: String(err) }, { status: 500 });
   }
+}
+
+/** Where a chat sits in the feed, for reading on from it. */
+function placeOf(chat: { id: string; lastActivityAt: string | null; startedAt: string }): HistoryCursor {
+  return { at: chat.lastActivityAt ?? chat.startedAt, id: chat.id };
 }
 
 /** `<activity instant>,<chat id>`. Neither holds a comma. Null when it isn't one. */
