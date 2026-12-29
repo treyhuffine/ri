@@ -35,6 +35,8 @@ const protocolRoutes = new Set([
   // The Buzz ACP host's bridge, authenticated by its own bridge token (src/lib/integrations/conversations).
   '/integrations/conversations/acp/[connectionId]',
   '/stt-bench', '/trpc/[trpc]', '/version', '/webhooks/pebble', '/webhooks/pocket', '/webhooks/triggers/[public_id]',
+  // A pairing link's code is its own credential, like enrollment, and native clients exchange it too (src/lib/devices/pairing.ts).
+  '/devices/pair', '/devices/pair/preview',
   '/workers/enroll', '/workers/grants', '/workers/me/associations', '/workers/me/attachments/[fileName]', '/workers/me/commands/[id]/ack', '/workers/me/commands/[id]/admission',
   '/workers/me/events', '/workers/me/heartbeat', '/workers/me/requests/[id]/result', '/workers/me', '/workers/me/stream',
   '/workers/me/terminals/output', '/workspaces/[id]/html', '/workspaces/[id]/pdf', '/workspaces/[id]/pdf/[...name]', '/workspaces/[id]/terminals/[terminalId]/stream',

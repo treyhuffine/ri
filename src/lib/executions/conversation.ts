@@ -31,7 +31,9 @@ export function conversationText(event: Pick<ChatEventRecord, 'content'>): strin
   const raw = event.content ?? '';
   return raw
     .replace(/\[\[file:[^\]]+\]\]/g, '')
-    .replace(/\s+\n/g, '\n')
+    .replace(/[^\S\n]+\n/g, '\n')
+    // A line that held only a file leaves a gap. One blank line still separates paragraphs.
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 }
 

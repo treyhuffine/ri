@@ -17,7 +17,6 @@ beforeAll(async () => {
     import {WorkContext} from '@/contexts/work-context';
     import {DashboardProvider as RealDashboardProvider,useDashboard as useRealDashboard} from './src/contexts/dashboard-context';
     import {StartedGroupHeading} from '@/components/workspaces/started-group-heading';
-    import {WorkspaceSelectionProvider,useWorkspaceSelection} from '@/components/workspaces/workspace-selection-context';
     import {AgentRailRow} from '@/components/workspaces/agent-rail-row';
     import {HistoryView} from '@/components/workspaces/history-view';
     import {RailStatusPills} from '@/components/dashboard/rail-status-pills';
@@ -52,10 +51,9 @@ beforeAll(async () => {
     }
     client.setQueryData(['workspaces',{status:'active'}],[workspace]);
     client.setQueryData(['sessions','rail'],{sessions,mainChats:[],homeChat:null,pendingSessionIds:['approve-a','approve-b'],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[],resultReviewAttention:[]});
-    client.setQueryData(['sessions','history'],{sessions});
+    client.setQueryData(['sessions','history'],{pages:[{sessions,nextCursor:null}],pageParams:[null]});
     client.setQueryData(['sessions','needs-review'],sessions.filter(s=>s.id.startsWith('unread')));
     client.setQueryData(trpc.userState.list.queryKey({}),{coordinatorName:'Rye',executionInactiveAfterDays:7});
-    function Selection(){const selection=useWorkspaceSelection();return <button onClick={selection.selecting?selection.exit:selection.enter}>{selection.selecting?'Stop selecting':'Select chats'}</button>}
     function HomeNavigationProbe(){
       const d=useRealDashboard();
       return <><button onClick={()=>{d.setMobileTab('agents');d.setPanelTab('a','notes');d.setPanelTab('b','tasks');d.setFileInFront('a',true);d.setFileInFront('b',true)}}>Show agent list</button>
@@ -63,9 +61,9 @@ beforeAll(async () => {
         <StartedGroupHeading startedBy={by('home','ri-main')} count={2} open={false} onToggle={noop}/></>;
     }
     const surface=new URLSearchParams(location.search).get('surface');
-    createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TooltipProvider><ConfirmProvider><WorkContext navigation={navigation} activity={activity}><WorkspaceSelectionProvider><SessionHoverProvider disabled>
-      {surface==='home-navigation'?<RealDashboardProvider><HomeNavigationProbe/></RealDashboardProvider>:surface==='recent'?<aside style={{width:320}}><HistoryView/></aside>:surface==='board'?<AgentActivityBoard focusBucket={null}/>:surface==='mobile'?<MobileAgentsView/>:<><RailStatusPills/><aside style={{width:320,height:700}}><Selection/><AgentRailRow workspace={workspace} onOpenSettings={noop} onOpenLauncher={noop} onCreateExecution={noop}/></aside></>}
-    </SessionHoverProvider></WorkspaceSelectionProvider></WorkContext></ConfirmProvider></TooltipProvider></QueryClientProvider>);
+    createRoot(document.getElementById('root')).render(<QueryClientProvider client={client}><TooltipProvider><ConfirmProvider><WorkContext navigation={navigation} activity={activity}><SessionHoverProvider disabled>
+      {surface==='home-navigation'?<RealDashboardProvider><HomeNavigationProbe/></RealDashboardProvider>:surface==='recent'?<aside style={{width:320}}><HistoryView/></aside>:surface==='board'?<AgentActivityBoard focusBucket={null}/>:surface==='mobile'?<MobileAgentsView/>:<><RailStatusPills/><aside style={{width:320,height:700}}><AgentRailRow workspace={workspace} onOpenSettings={noop} onOpenLauncher={noop} onCreateExecution={noop}/></aside></>}
+    </SessionHoverProvider></WorkContext></ConfirmProvider></TooltipProvider></QueryClientProvider>);
   `, [{
     name: 'document-navigation',
     setup(api) {
@@ -127,10 +125,6 @@ it('opens the messages-icon chooser with parent/child groups, preserves folds an
   await page.getByRole('button', { name: 'Shop chats', exact: true }).click();
   await chooser.getByRole('button', { name: 'Open Shop’s main chat', exact: true }).press('Space');
   expect((await actions(page)).at(-1)).toEqual({ kind: 'agent', value: 'shop' });
-  await page.getByRole('button', { name: 'Select chats', exact: true }).click();
-  expect(await page.locator('[data-started-group]').count()).toBe(0);
-  expect(await page.locator('[data-select-row]').count()).toBe(14);
-  expect(await page.locator('[data-select-row="email"]').count()).toBe(1);
   await page.close();
 });
 

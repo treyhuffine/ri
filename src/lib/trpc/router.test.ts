@@ -248,8 +248,9 @@ describe('typed UI API over the authenticated HTTP adapter', () => {
     expect(reference).toMatchObject({ alias: 'docs' });
     expect(await client.referenceFolders.list.query({ query: { workspaceId: ws.id } })).toEqual(expect.arrayContaining([expect.objectContaining({ alias: 'docs' })]));
     const paired = await client.devices.create.mutate({ body: { name: 'Native viewer', kind: 'phone' } });
-    expect(paired.plaintext).toBeTruthy();
-    expect(await client.devices.update.mutate({ params: { id: paired.device.id }, body: { name: 'Renamed phone' } })).toMatchObject({ name: 'Renamed phone' });
+    if (paired.type !== 'link') throw new Error('A phone gets a pairing link.');
+    const { device: phone } = q.redeemPairGrant(paired.code);
+    expect(await client.devices.update.mutate({ params: { id: phone.id }, body: { name: 'Renamed phone' } })).toMatchObject({ name: 'Renamed phone' });
     expect(await client.home.info.query({})).toMatchObject({ id: expect.any(String), host: { id: expect.any(String) } });
   });
 

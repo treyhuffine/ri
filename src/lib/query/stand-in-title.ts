@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { Attachment } from '@/db/types';
 import type { SentMessage } from '@/lib/sessions/chat-message';
 import { standInTitle, type TitledChat } from '@/lib/sessions/chat-title';
+import { mapHistoryRows, type HistoryFeed } from './history-feed';
 import { sessionKey } from './session-keys';
 
 type ChatRow = TitledChat & { id: string; type?: string; executionId?: string | null; labelSource?: string | null };
@@ -59,6 +60,6 @@ function patchStandIn(client: QueryClient, chat: ChatRow, standIn: StandIn): voi
   const patchRows = (data: ChatRows | undefined) => data && { ...data, sessions: data.sessions.map(patch) };
   client.setQueryData<ChatRow>(sessionKey(chat.id), (row) => row && patch(row));
   client.setQueryData<ChatRows>(RAIL, patchRows);
-  client.setQueriesData<ChatRows>({ queryKey: HISTORY }, patchRows);
+  client.setQueriesData<HistoryFeed<ChatRows>>({ queryKey: HISTORY }, (feed) => feed && mapHistoryRows(feed, (rows: ChatRow[]) => rows.map(patch)));
   if (chat.executionId) client.setQueryData<ChatRows>(tabsKey(chat.executionId), patchRows);
 }

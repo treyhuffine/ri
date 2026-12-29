@@ -94,6 +94,8 @@ Older chats step aside after **1 week without activity** by default, including u
 
 Change the time in **Settings**, under **General**, **Inactive chats**, or choose **Never** to keep every chat in its list. Showing older chats does not change that setting. Opening a chat does not reset its activity timer. Sending it a message or new activity brings it back, and running work never goes inactive. You can also expand the **inactive** row in an agent's chat list.
 
+**Recent** in the rail folds the same way. Choose **Show** at its foot to go back through all your chats, archived ones too, as far as the first. Older chats load as you scroll. Pick an agent at the top to see only its history.
+
 A chat is **Working** while its agent is in a turn, and also while subagents it started are still going and it hasn't said it needs you. Its agent picks up when they report back, and you hear from it then. A chat that asked you something shows it needs you, even with work still going, so a question never hides behind Working.
 
 A chat is unread when it has something new for you: a reply, or a subagent it left running reporting back. The chats your [schedules](/docs/concepts/schedules-and-heartbeat) start are the exception. They never count as unread, and their results wait under each schedule's **Recent runs**. Write in one and it's a chat like any other, so its next reply is unread. Commands it leaves running, like a test run or a dev server, don't mark it unread or keep it Working, and neither does anything its subagents start. Its reply once that work is done does. [Notifications](/docs/guides/notifications) says when a chat pings you.
@@ -255,7 +257,18 @@ Type `@` to mention a task, note, agent, app, Connector or file, so the chat get
 
 ## Finishing a chat
 
-When the work is done, archive the chat: **Archive chat** in its menu, or **Archive** on its row. To clear many at once, use **Select chats to archive** in the rail.
+When the work is done, archive the chat: **Archive chat** in its menu, or **Archive** on its row.
+
+To clear many at once, choose **Archive chats** in the rail, next to **Agents** and **Recent**. It lists every chat with its full title and what its agent last said. Point at a chat to read its latest messages beside the list, so you know what's in it before it goes.
+
+- Click a chat to select it. Shift-click selects a range, and the box beside an agent's name selects all of its chats.
+- **Inactive** selects chats you haven't touched in a while. **Nothing needed** selects chats whose agent said it needs nothing from you.
+- Selecting many at once skips chats that are working or waiting on you, pinned chats and the one you have open. Click one of those to include it.
+- Click the count at the bottom to see only what you selected.
+
+To clear old chats as you come across them, open **Recent**, choose **Show**, and point at one that's still open. **Archive** shows on its row.
+
+To archive just one agent's chats, choose **Archive chats** in that agent's menu. That's also how you get there on your phone.
 
 Archiving a chat in a git repo removes its worktree. Work that's committed stays on its branch, pushed or not. If there are files it never committed, Ri asks first, with **Review changes** or **Archive anyway**. If the agent's setup script is still running, archiving stops it.
 

@@ -78,13 +78,16 @@ export interface HomeFetchOptions extends Omit<RequestInit, 'signal'> {
   timeoutMs?: number;
 }
 
+/** Who is being called, and with what. No credential for the few routes that take a pairing link's code instead. */
+type HomeCallTarget = Pick<ConnectionConfig, 'homeUrl' | 'homeName' | 'homeHostName'> & { credential: string | null };
+
 /**
  * Call the home. Resolves with the response for any HTTP status the caller
  * may want to read (including 4xx bodies), and throws `HomeRequestError`
  * for the states above.
  */
 export async function homeFetch(
-  connection: Pick<ConnectionConfig, 'homeUrl' | 'credential' | 'homeName' | 'homeHostName'>,
+  connection: HomeCallTarget,
   path: string,
   init: HomeFetchOptions = {},
 ): Promise<Response> {
@@ -95,7 +98,7 @@ export async function homeFetch(
     res = await fetch(url, {
       ...rest,
       headers: {
-        authorization: `Bearer ${connection.credential}`,
+        ...(connection.credential ? { authorization: `Bearer ${connection.credential}` } : {}),
         [API_PROTOCOL_HEADER]: String(API_PROTOCOL),
         'user-agent': userAgent(),
         ...(rest.body && !(rest.body instanceof FormData) && !(headers as Record<string, string> | undefined)?.['content-type']

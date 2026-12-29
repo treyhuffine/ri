@@ -69,11 +69,11 @@ Flags:
 - `--bind loopback|lan|tailnet` — control which interface the server binds to. Loopback is the safe default; `lan` lets phones on the same wifi reach the instance; `tailnet` is for Tailscale users.
 - `--no-open` — skip the browser launch (useful for SSH sessions, CI, headless usage)
 - `--yes` — skip all interactive prompts (CI/scripting; fails if required config is missing)
-- `--pair` — force the browser to open the pairing URL even if a valid local session exists
+- `--pair`: print the link that opens Ri in a browser on this computer. It holds this computer's own key, so it isn't for another device
 
 ### `<app> pair`
 
-Prints the current pairing URL to stdout. Creates a token if one doesn't exist. This already exists as the `ri:pair` script (`scripts/pair.ts`) and is the primitive the default command uses internally.
+Makes a pairing link for another device and prints it with its QR code. The link works once, within 30 minutes ([Pairing links work once](homes-build.md#pairing-links-work-once)). `pnpm auth:pair` (`scripts/pair.ts`) runs the same command.
 
 Useful for:
 
