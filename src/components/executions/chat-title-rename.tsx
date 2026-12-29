@@ -50,12 +50,15 @@ export interface ChatRename {
  * The execution view doesn't remount on navigation, so a boolean alone
  * would carry a rename in progress into the next chat.
  */
-export function useChatRename(session: ChatSessionWithExecution, { isRunning, isSettingUp }: { isRunning: boolean; isSettingUp: boolean }): ChatRename {
+export function useChatRename(
+  session: ChatSessionWithExecution,
+  { isRunning, isSettingUp, untitled }: { isRunning: boolean; isSettingUp: boolean; untitled?: string },
+): ChatRename {
   const updateSession = useUpdateSession();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const label = session.execution?.label ?? session.label ?? null;
-  const title = chatTitle(session);
+  const title = chatTitle(session, { untitled });
   const locked = title.kind === 'standIn' && (isRunning || (isSettingUp && !session.setupError));
 
   return {
