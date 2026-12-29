@@ -558,11 +558,12 @@ export function useNewExecutionChat(id: string) {
   return useMutation({
     // `| void` keeps the no-arg "new chat" button working alongside the
     // composer's `{ providerId, model }` switch.
-    mutationFn: (opts: ReplacementChat | void) => {
+    // `fork` goes on from an earlier message (docs/forking-chats.md).
+    mutationFn: (opts: ReplacementChat & { fork?: { eventId: string; edit: boolean } } | void) => {
       const { draft, ...choice } = opts ?? {};
       return withDraft(sessionsApi.newChat(id, opts ? choice : undefined), draft);
     },
-    onError: (error) => toast.error('Could not start a new chat', { description: apiErrorText(error) }),
+    onError: (error, opts) => toast.error(opts?.fork ? "Couldn't fork this chat" : 'Could not start a new chat', { description: apiErrorText(error) }),
     onSuccess: (r) => {
       // Seed the new chat's row before the view repoints to it. Worktree
       // reads resolve their cache scope through this entry, so without the

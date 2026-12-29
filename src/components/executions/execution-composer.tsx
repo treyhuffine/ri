@@ -6,7 +6,7 @@ import { MenuAction } from '@/components/system/menu-action';
 import { IconButton } from '@/components/system/icon-button';
 import { ComposerControls } from './composer-controls';
 import { ChipButton } from '@/components/system/chip-button';
-import { useHomeDocumentScope, useHomeStorageScope, useOptionalHomeContext } from '@/components/home/home-context';
+import { useHomeDocumentScope, useOptionalHomeContext } from '@/components/home/home-context';
 
 import {
   type ReactNode,
@@ -38,18 +38,16 @@ import {
   useUpdateSession,
   useSession,
   useSessionMeta,
-  useSessionTree,
-  usePicker,
-  pickerQueryOptions,
   useSessionEvents,
   useLoadOlderEvents,
 } from '@/hooks/use-execution';
 import { textToDocJSON } from '@/components/chat/editor/history-recall';
 import { useMessageRecall } from '@/hooks/use-message-recall';
+import { useMentionSources } from '@/hooks/use-mention-sources';
 import { useClearGoal } from '@/hooks/use-goal';
 import { RESUME_GOAL_MESSAGE, editGoalMessage, worksForHours } from '@/lib/goals/goal';
 import { GoalStrip } from '@/components/chat-ui/goal/goal-strip';
-import { useMarkSessionRead, useMentionAgents, useReadOnEngage } from '@/hooks/use-workspaces';
+import { useMarkSessionRead, useReadOnEngage } from '@/hooks/use-workspaces';
 import { cn } from '@/lib/utils';
 import { PERMISSION_MODE_META } from '@/lib/permission-modes';
 import { HarnessPermissionNotice } from '@/components/settings/harness-permission-notice';
@@ -77,23 +75,6 @@ import { HOTKEYS } from '@/constants/commands';
 import { useSlashCommands, slashCommandsKey } from '@/hooks/use-slash-commands';
 import { invokedSkillNames } from '@/lib/agent-skills/parse-invocation';
 import { useHarnesses } from '@/hooks/use-harnesses';
-import {
-  useSessionReferenceFolders,
-  useLoadReferenceTree,
-} from '@/hooks/use-reference-folders';
-import type {
-  FileMentionItem,
-  ReferenceFolderMentionItem,
-  SearchMentionEntities,
-} from '@/components/chat/editor/mention-menu/types';
-import { ENTITY_PREVIEW_LIMIT } from '@/components/chat/editor/mention-menu/ranking';
-import type { IssueMentionItem, PrMentionItem } from '@/components/chat/editor/github-refs/types';
-import { recentPrCandidates } from '@/lib/executions/pr-candidates';
-import { chatPullMentions } from '@/components/chat/editor/github-refs/chat-pulls';
-import { useAttachedChanges } from '@/hooks/use-code-review';
-import { useOpenablePr } from '@/hooks/use-execution-actions';
-import { usePrList } from '@/hooks/use-prs';
-import { useIssueList } from '@/hooks/use-issues';
 import { useHarnessModels } from '@/hooks/use-harness-models';
 import { DEFAULT_HARNESS, harnessDefinition, type HarnessId } from '@/lib/harness/registry';
 import { Tip } from '@/components/ui/tip';
@@ -124,7 +105,7 @@ import {
   type QueuedMessage,
 } from '@/hooks/use-message-queue';
 import { Button } from '@/components/ui/button';
-import { useScratchpadCopy, useWorkstreamScratchpadText } from '@/hooks/use-scratchpad';
+import { useScratchpadCopy } from '@/hooks/use-scratchpad';
 
 /**
  * What the box is for, and a pointer to the two menus. Each menu explains
@@ -391,7 +372,6 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       [],
     );
 
-    const storageScope = useHomeStorageScope();
     const { data: userState } = useUserState();
     const updateUserState = useUpdateUserState();
     const homeScope = useHomeDocumentScope();
@@ -439,96 +419,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const slashCommands = useMemo(() => withPrompts(slashCommandsQuery.data?.commands), [withPrompts, slashCommandsQuery.data?.commands]);
     const queryClient = useQueryClient();
 
-    // Worktree files/folders → @-mention items. Same data the file tree
-    // shows, transformed into the lighter shape the popup needs.
-    const treeQuery = useSessionTree(sessionId);
-    const mentionFiles = useMemo<FileMentionItem[]>(
-      () =>
-        (treeQuery.data?.entries ?? []).map((e) => ({
-          path: e.path,
-          name: e.name,
-          kind: e.kind,
-        })),
-      [treeQuery.data?.entries],
-    );
-
-    // Tasks + notes for the @-picker: a server search over the whole home
-    // per query, this chat's and this agent's first. Searches go through the
-    // query cache, and the bare `@` list stays warm so the picker opens
-    // without a round trip.
-    usePicker(sessionId, { q: '', limit: ENTITY_PREVIEW_LIMIT });
-    const searchMentionEntities = useCallback<SearchMentionEntities>(
-      async (search) => {
-        if (!sessionId) return { tasks: [], notes: [], totals: { tasks: 0, notes: 0 } };
-        const data = await queryClient.fetchQuery(pickerQueryOptions(sessionId, search));
-        return {
-          tasks: data.tasks.map((t) => ({ kind: 'task', id: t.id, title: t.title, status: t.status })),
-          notes: data.notes.map((n) => ({ kind: 'note', id: n.id, title: n.title })),
-          totals: data.totals,
-        };
-      },
-      [sessionId, queryClient],
-    );
-
-    // Reference folders → `@`-picker items (docs/reference-folders-spec.md).
-    // Linked folders outside the worktree the agent already knows about;
-    // picking one drills the picker into it rather than inserting a chip.
-    const referenceFoldersQuery = useSessionReferenceFolders(sessionId);
-    const mentionReferenceFolders = useMemo<ReferenceFolderMentionItem[]>(
-      () =>
-        (referenceFoldersQuery.data?.referenceFolders ?? []).map((r) => ({
-          kind: 'reference',
-          id: r.id,
-          alias: r.alias,
-          absolutePath: r.absolutePath,
-          exists: r.exists,
-          browsable: r.browsable,
-        })),
-      [referenceFoldersQuery.data?.referenceFolders],
-    );
-    const loadReferenceTree = useLoadReferenceTree();
-
-    // Agents → `@`-picker items, from the rail's own list. Offered only where
-    // chats can reach each other: a team chat has no coordination.
-    const mentionAgents = useMentionAgents(chatCapabilities.coordination !== false);
-    // `@scratchpad` names the workstream's pad, so only a chat in one offers it.
-    const session = useSession(sessionId || null).data;
-    const executionId = session?.executionId ?? null;
-    const attached = useAttachedChanges(!storageScope && !externalConversation ? sessionId : null);
-    const linked = useOpenablePr(!storageScope && !externalConversation && session?.prNumber ? session : undefined);
-    const inWorkstream = !!executionId;
-    // The pad `@scratchpad` shares is taken from what this window has loaded,
-    // so the message box loads it wherever it is (a chat beside its agent shows
-    // no pad, so nothing else would).
-    useWorkstreamScratchpadText(executionId);
-
-    // Reuse the GitHub list already loaded for @#. Other repositories and
-    // offline handoffs can still be referenced by their canonical URL.
+    const mentionSources = useMentionSources(sessionId);
     const { data: sessionEvents, isSuccess: transcriptReady } = useSessionEvents(sessionId || null);
-    const recent = useMemo(() => {
-      if (storageScope || externalConversation) return [];
-      // Only explicit GitHub links identify a repository. A bare # could be an issue.
-      return recentPrCandidates(sessionEvents ?? [], { links: true }).flatMap(({ repo, number }) =>
-        repo ? [{ repo, number }] : []);
-    }, [sessionEvents, storageScope, externalConversation]);
-    const prListQuery = usePrList(sessionId);
-    const prMentions = useMemo<PrMentionItem[]>(
-      () => chatPullMentions(prListQuery.data?.prs ?? [], [...recent, ...(attached.data ?? [])], linked?.url),
-      [prListQuery.data?.prs, attached.data, recent, linked?.url],
-    );
-    const issueListQuery = useIssueList(sessionId);
-    const issueMentions = useMemo<IssueMentionItem[]>(
-      () =>
-        (issueListQuery.data?.issues ?? []).map((i) => ({
-          number: i.number,
-          title: i.title,
-          state: i.state,
-          url: i.url,
-          updatedAt: i.updatedAt,
-        })),
-      [issueListQuery.data?.issues],
-    );
-
     // Recall has its own small, deferred query so tool activity cannot push
     // the person's messages out of reach. Live sends merge in without a fetch.
     const messageHistory = useMessageRecall(sessionId || null, sessionEvents, transcriptReady);
@@ -1183,14 +1075,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                   onAppPrompt={appPrompts.onAppPrompt}
                   onSlashMenuOpen={appPrompts.refresh}
                   slashCommandsLoading={Boolean(sessionId) && slashCommandsQuery.isLoading}
-                  mentionFiles={mentionFiles}
-                  mentionReferenceFolders={mentionReferenceFolders}
-                  loadReferenceTree={loadReferenceTree}
-                  searchMentionEntities={searchMentionEntities}
-                  mentionAgents={mentionAgents}
-                  mentionScratchpad={inWorkstream}
-                  prs={prMentions}
-                  issues={issueMentions}
+                  {...mentionSources}
                   draftKey={boxKey}
                   history={messageHistory}
                 />

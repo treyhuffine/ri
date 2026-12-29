@@ -28,6 +28,8 @@ import { MessageFileStrip } from '@/components/chat-ui/artifacts/message-file-st
 import { layoutMessageFiles } from '@/components/chat-ui/artifacts/message-file-strip-layout';
 import { isNoMessageReply } from '@/lib/heartbeat/prompt';
 import { SenderChip } from '@/components/chat-ui/messages/sender-chip';
+import { EditableMessage } from '@/components/chat-ui/forks/editable-message';
+import { ForkButton, type ForkKind } from '@/components/chat-ui/forks/fork-actions';
 import { ChatMessageLink } from '@/components/chat-ui/messages/chat-message-link';
 import { agentMessagePresentation, decodeChatMessageReceipt, messageBody, returnedChatOf } from '@/lib/sessions/chat-message';
 import { VoiceSentBadge } from '@/components/chat-ui/messages/voice-sent-badge';
@@ -126,6 +128,8 @@ interface ExecutionEventProps {
    * turn shouldn't demote the actionable state.
    */
   isLatestUnresolved?: boolean;
+  /** How this message can be gone on from in a new tab, when it can (`forkableMessages`). */
+  forkKind?: ForkKind;
   /** True when this client sent the message via voice this session. */
   voiceSent?: boolean;
   /**
@@ -195,7 +199,7 @@ function CheckInOrigin({ sessionId, at }: { sessionId: string; at: string }) {
  */
 const MENTION_ONLY_TOOLS: ReadonlySet<string> = new Set(['read', 'grep', 'glob', 'list', 'webfetch', 'websearch', 'codesearch', 'web_search', 'webSearch']);
 
-export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestReply, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoff }: ExecutionEventProps) {
+export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestReply, forkKind, voiceSent, clientStatus, resultByCallId, subagentEventsByCallId, nestedAncestorCallIds, approvalGroup, handoff }: ExecutionEventProps) {
   hot(`render ExecutionEvent[${event.source}]`);
   const [expanded, setExpanded] = useState(false);
   const capabilities = useChatCapabilities();
@@ -230,7 +234,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       const hasMarkers = segments.some((s) => s.kind === 'marker') || content.includes('[[source:');
       const isFailed = clientStatus?.status === 'failed';
       const isSending = clientStatus?.status === 'sending';
-      return (
+      const draw = (edit: ReactNode) => (
         <Card padding="none" surface={origin ? "track" : "plain"} className={cn("group flex flex-col", origin && "max-w-[95%]")}>
           {sourceId ? <SenderChip senderSessionId={sourceId} eventId={metadata?.sourceEventId} label={origin?.label ?? 'Message from'} action={returned && <ReturnedChatArchive sessionId={returned.sessionId} />} /> : origin && <p className="px-3 py-2 text-xs text-muted-foreground">{origin.label}{metadata?.senderKind !== 'system' && ' · Source chat unavailable'}</p>}
           {metadata?.directions && <div className="border-t px-3 py-2 text-xs"><p className="mb-1 font-medium">Your directions</p><CoordinationText text={metadata.directions} /></div>}
@@ -291,11 +295,13 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
               align={origin ? 'left' : 'right'}
               alwaysVisible={!!origin}
               timestamp={event.createdAt}
+              actions={edit}
               className={origin ? 'mx-3 mb-2' : undefined}
             />
           )}
         </Card>
       );
+      return <EditableMessage event={event} canEdit={forkKind === 'edit' && !clientStatus}>{draw}</EditableMessage>;
     }
 
     case 'agent': {
@@ -341,6 +347,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
               alwaysVisible
               timestamp={event.createdAt}
               age={isLatestReply ? event.createdAt : null}
+              actions={forkKind === 'reply' && <ForkButton eventId={event.id} />}
             />
           )}
         </div>

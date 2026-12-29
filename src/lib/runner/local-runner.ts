@@ -59,6 +59,7 @@ import { harnessDefinition, type HarnessId } from '@/lib/harness/registry';
 import { harnessHasUltracode } from '@/lib/harness/ultracode';
 import { withAppSessionInstructions } from '@/lib/executor/prompts/standing-instructions';
 import { ExecutorError } from './errors';
+import { openFork } from './fork';
 import { withFirstTurnPreamble } from './first-turn';
 import { resolveSelectedSkills } from './selected-skills';
 import { runnerState, isRunning, hasBackgroundTasks, sessionSelectionKey, unconfirmedCloseRefusal } from './live-state';
@@ -981,6 +982,9 @@ const startingRef = globalThis as unknown as { [STARTING_KEY]?: Map<string, Prom
 if (!startingRef[STARTING_KEY]) startingRef[STARTING_KEY] = new Map();
 const startingSessions = startingRef[STARTING_KEY]!;
 
+/** Whether the chat's harness is on its way up. It has no session to look at yet, and it isn't dead. */
+export const isHarnessStarting = (chatSessionId: string) => startingSessions.has(chatSessionId);
+
 function startSessionOnce(spec: SessionSpec, admission?: () => boolean | Promise<boolean>): Promise<AgentSession> {
   const inFlight = startingSessions.get(spec.chatSessionId);
   if (inFlight) return inFlight;
@@ -1170,12 +1174,20 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
       console.warn(`[runner] couldn't record the harness process for ${chatSessionId}:`, err);
     });
   if (admission && !await admission()) throw new ExecutorError('unsupported', 'This result operation ended before its runtime could start.');
+  const env = { ...runtimeContext.env, ...spec.env };
+  // A fork's first message: its harness goes on in a copy of the other conversation.
+  const forkOf = spec.nativeSessionId ? null : spec.fork ?? null;
+  const opened = forkOf ? await openFork(provider, forkOf, { cwd: spec.cwd, env, config }) : null;
+  if (opened?.extraArgs.length) config.extraArgs = [...(config.extraArgs ?? []), ...opened.extraArgs];
+  const resumes = spec.nativeSessionId ?? opened?.sessionId;
+  /** The chat's own conversation, never the one it was copied from, which is another chat's. */
+  const own = (nativeSessionId: string | null | undefined) => (nativeSessionId === forkOf?.sessionId ? null : nativeSessionId);
   const pendingOwner = {};
   state.eventOwners.set(chatSessionId, pendingOwner);
   const handle = await provider.createSession({
     cwd: spec.cwd,
-    env: { ...runtimeContext.env, ...spec.env },
-    sessionParams: spec.nativeSessionId ? { sessionId: spec.nativeSessionId } : undefined,
+    env,
+    sessionParams: resumes ? { sessionId: resumes } : undefined,
     config: Object.keys(config).length > 0 ? config : undefined,
     // A provider that runs a process per turn reports each one here.
     onLifecycle: (event) => {
@@ -1198,7 +1210,7 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
         _recordSessionInventory(chatSessionId, safeEvent);
         state.lastActivityAt.set(chatSessionId, Date.now());
         await persistStreamEvent(chatSessionId, safeEvent, runnerSink().writer, { trackBackgroundTaskRuntime: true });
-        reportNativeSession(chatSessionId, safeEvent.sessionId);
+        reportNativeSession(chatSessionId, own(safeEvent.sessionId));
       } catch (err) {
         // One bad event shouldn't crash the whole turn — log and keep going.
         console.error(`[runner] failed to report event for ${chatSessionId}:`, err);
@@ -1237,7 +1249,7 @@ async function startSession(spec: SessionSpec, admission?: () => boolean | Promi
   // still leaves enough identity for durable history recovery.
   const record = handle.describeHistory?.() ?? handle.describe?.();
   const promotedId = typeof record?.params.sessionId === 'string' ? record.params.sessionId : handle.sessionId;
-  reportNativeSession(chatSessionId, promotedId);
+  reportNativeSession(chatSessionId, own(promotedId));
   return handle;
 }
 

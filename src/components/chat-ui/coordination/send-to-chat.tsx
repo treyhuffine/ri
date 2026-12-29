@@ -29,11 +29,12 @@ import { DEFAULT_HARNESS } from '@/lib/harness/registry';
 import { toast } from 'sonner';
 
 type SendToChatButtonProps = { eventId: string; sessionId: string; size?: ButtonSize };
-export function SendToChatButton({ eventId, sessionId, size = 'xs' }: SendToChatButtonProps) {
+/** `reveal` hides it until its message is hovered, like the buttons beside it. */
+export function SendToChatButton({ eventId, sessionId, size = 'xs', reveal = false }: SendToChatButtonProps & { reveal?: boolean }) {
   const enabled = useChatCapabilities().coordination !== false;
-  return enabled ? <AvailableSendToChatButton {...{ eventId, sessionId, size }} /> : null;
+  return enabled ? <AvailableSendToChatButton {...{ eventId, sessionId, size, reveal }} /> : null;
 }
-function AvailableSendToChatButton({ eventId, sessionId, size }: SendToChatButtonProps) {
+function AvailableSendToChatButton({ eventId, sessionId, size, reveal }: SendToChatButtonProps & { reveal: boolean }) {
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   return <Dialog open={open} onOpenChange={next => { if (!sending) setOpen(next); }}>
@@ -43,6 +44,7 @@ function AvailableSendToChatButton({ eventId, sessionId, size }: SendToChatButto
       tooltip="Share this message with another chat"
       variant="ghost"
       size={size}
+      reveal={reveal}
       className="inline-flex items-center justify-center"
     ><Forward size={12} /></IconButton></DialogTrigger>
     {open && <SendToChatDialog eventId={eventId} sessionId={sessionId} size={size} onClose={() => setOpen(false)} onSendingChange={setSending} />}

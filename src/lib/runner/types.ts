@@ -19,6 +19,7 @@ import type { ChatGoal, GoalReport } from '@/lib/goals/goal';
 import type { ExecutionEnvironment, ExpectedAgentFolders } from './environment';
 import type { PendingInput } from './pending';
 import type { TurnWindowReport } from '@/lib/turn-snapshots/types';
+import type { NativeForkPoint } from '@/lib/forks/types';
 
 /** Everything a runner needs to start or resume one chat's harness session. Plain JSON. */
 export interface SessionSpec {
@@ -38,6 +39,12 @@ export interface SessionSpec {
   sessionType: 'coordinator' | 'content' | 'execution';
   /** The harness's own session id to resume, when the chat has one. */
   nativeSessionId: string | null;
+  /**
+   * Another conversation to go on from, in a copy, when the chat has none of
+   * its own yet: a fork's first message (docs/forking-chats.md). Sent only to
+   * a runner that says it can, since an older one would start an empty chat.
+   */
+  fork?: NativeForkPoint | null;
   permissionMode: PermissionMode;
   /** The mode to return to when the agent leaves plan mode itself. */
   prePlanMode: PermissionMode | null;

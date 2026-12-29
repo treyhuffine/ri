@@ -111,7 +111,9 @@ export class FakeSession implements AgentSession {
     this.ctx = ctx;
     const resumeId = ctx.sessionParams?.sessionId;
     this.resumed = typeof resumeId === 'string';
-    this.sessionId = this.resumed ? (resumeId as string) : `fake-${uuidv7()}`;
+    // As Claude Code does: what it resumes is copied, and goes on under an id of its own.
+    const copied = !!ctx.config?.extraArgs?.includes('--fork-session');
+    this.sessionId = this.resumed && !copied ? (resumeId as string) : `fake-${uuidv7()}`;
     this.proc = harness.withProcess
       ? spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', '--', 'ri-fake-harness'], { stdio: 'ignore' })
       : null;

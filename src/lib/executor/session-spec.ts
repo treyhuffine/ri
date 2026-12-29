@@ -58,6 +58,7 @@ import { renderScheduleBuilderBrief } from '@/lib/triggers/builder-brief';
 import { SCHEDULE_CHAT_SURFACE } from '@/lib/triggers/schedule-chat';
 import { sessionSkillPlan } from '@/lib/skills/exclusions';
 import { harnessCapabilitiesOn } from './devices';
+import { assertCanFork, FORK_NOTE, pendingFork } from '@/lib/forks/service';
 import { pendingHandoff } from '@/lib/transfer/continue';
 import { renderStandingAgentInstructionsPrompt } from './prompts/standing-instructions';
 import { getWorkResultCapabilities } from '@/lib/work-results/capabilities';
@@ -285,6 +286,8 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
   // The capabilities of the harness on the device that will run it: probed
   // here for the home's own, from its worker's report for a connected one.
   const caps = await harnessCapabilitiesOn(target, args.harness, target.isHome ? args.cwd : undefined);
+  const fork = args.sessionType === 'execution' ? pendingFork(args.chatSessionId) : null;
+  if (fork) assertCanFork(fork, target, caps.fork);
   // The coordinator, integration and browser servers are built for this home's
   // own sessions, at its localhost with its key. A session elsewhere reaches
   // them at the home's address with its own token (P2.7).
@@ -523,7 +526,7 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
       spec.environment = expectedEnvironment({ workspace, executionId: args.executionId, args, target, usable: refs, servers: spec.mcpServers });
       // Continued from another device (P4.3): the fresh session there starts
       // from the handoff, on its first message.
-      const handoff = pendingHandoff(args.executionId, args.existingExternalSessionId);
+      const handoff = fork ? null : pendingHandoff(args.executionId, args.existingExternalSessionId);
       if (handoff) spec.firstTurnPreamble = [spec.firstTurnPreamble, handoffPreamble(handoff)].filter(Boolean).join('\n\n');
     }
     // Reference folders report their own delivery above. Agent instructions
@@ -537,6 +540,12 @@ export async function buildSessionSpec(args: SessionSpecInput, target: SpecTarge
     }
   }
 
+  }
+
+  if (fork) {
+    const { deviceId: _device, ...point } = fork;
+    spec.fork = point;
+    spec.firstTurnPreamble = [spec.firstTurnPreamble, FORK_NOTE].filter(Boolean).join('\n\n');
   }
 
   // Personal OpenCode chats still run on older installations. Only hand Ri's

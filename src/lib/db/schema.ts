@@ -17,6 +17,7 @@ import { KNOWN_HARNESS_IDS } from '@/lib/harness/registry';
 import type { OnboardingRecord } from '@/lib/onboarding/progress';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import type { ChatGoal } from '@/lib/goals/goal';
+import type { ForkedFrom } from '@/lib/forks/types';
 import type { ChatLimitState } from '@/lib/sessions/chat-limit-state';
 import type { HarnessId } from '@/lib/harness/registry';
 import type { ExplicitHarnessSelection } from '@/lib/harness/options';
@@ -2540,6 +2541,11 @@ export const chatSessions = sqliteTable(
     prePlanMode: text({
       enum: PERMISSION_MODES,
     }),
+
+    // Where this chat was forked from (docs/forking-chats.md): whose messages
+    // it starts with and which harness conversation to copy. Set when it's
+    // made and never changed. Null for every other chat.
+    forkedFrom: text({ mode: 'json' }).$type<ForkedFrom>(),
 
     // Manual chat-tab order within an execution. Fractional index string
     // (same scheme as `tasks.sort_key`) so a tab can be dragged between two

@@ -26,6 +26,9 @@ import { useViewportTier } from '@/hooks/use-viewport-tier';
 import type { HarnessId } from '@/lib/harness/registry';
 import { preparedFolder } from '@/lib/executions/location';
 import { isImportMirror } from '@/lib/import/mirror';
+import { harnessDefinition } from '@/lib/harness/registry';
+import { ForkContext, type ForkControls } from '@/components/chat-ui/forks/fork-actions';
+import { useForkChat } from '@/hooks/use-fork-chat';
 import { hot } from '@/lib/_debug/hot-path';
 import { cn } from '@/lib/utils';
 import { ExecutionTranscript } from './execution-transcript';
@@ -150,6 +153,8 @@ export function useStartExecutionChat(sessionId: string, open: (chatId: string) 
   return { start, isPending: newExecutionChat.isPending };
 }
 
+const nowhere = () => { };
+
 /**
  * The chat column: transcript, the input region (pending questions, then
  * running background work as a strip attached to the top of the composer)
@@ -173,6 +178,7 @@ export function ExecutionChatColumn({
   mobileShelfEnd,
   onSwitchProvider,
   switchingProvider,
+  onOpenFork,
 }: {
   chat: ExecutionChatState;
   composerRef: RefObject<ExecutionComposerHandle | null>;
@@ -194,6 +200,8 @@ export function ExecutionChatColumn({
   mobileShelfEnd?: ReactNode;
   onSwitchProvider?: (next: ReplacementChoice, draft?: EditorSnapshot | null) => void;
   switchingProvider?: boolean;
+  /** Shows the new tab that goes on from one of this chat's messages. Without it, nothing offers to. */
+  onOpenFork?: (chatId: string) => void;
 }) {
   const { workspace, runtime, isRunning, reconciling, folder, isSettingUp } = chat;
   const isPhone = useViewportTier() === 'phone';
@@ -220,6 +228,18 @@ export function ExecutionChatColumn({
   // spawn an agent with none of the context shown above it, so the composer
   // stays locked until the user takes the chat over on purpose.
   const isMirroredImport = isImportMirror(session);
+  const canFork = !!onOpenFork && !!session.executionId && session.status === 'active' && !isMirroredImport && harnessDefinition(session.harness).maximumCapabilities.fork;
+  const forkChat = useForkChat(session.id, onOpenFork ?? nowhere);
+  // The handlers are new on every render, and every message on screen reads this.
+  const latestFork = useRef(forkChat);
+  useEffect(() => { latestFork.current = forkChat; });
+  const forkPending = forkChat.isPending;
+  const forkControls = useMemo<ForkControls | null>(() => (canFork ? {
+    chatId: session.id,
+    fork: (eventId) => latestFork.current.fork(eventId),
+    resend: (eventId, message) => latestFork.current.resend(eventId, message),
+    pending: forkPending,
+  } : null), [canFork, session.id, forkPending]);
   const ownReason = session.status === 'archived'
     ? 'Resuming…'
     : isSettingUp
@@ -258,13 +278,15 @@ export function ExecutionChatColumn({
         )}
         {/* A usage limit's line offers another engine in this folder (docs/send-later.md). */}
         <LimitSwitchContext.Provider value={switchEngine}>
-          <ExecutionTranscript
-            session={session}
-            workspace={workspace}
-            isRunning={isRunning}
-            voiceSentIds={voiceSentIds}
-            scrollClassName={clearBox}
-          />
+          <ForkContext.Provider value={forkControls}>
+            <ExecutionTranscript
+              session={session}
+              workspace={workspace}
+              isRunning={isRunning}
+              voiceSentIds={voiceSentIds}
+              scrollClassName={clearBox}
+            />
+          </ForkContext.Provider>
         </LimitSwitchContext.Provider>
         {session.executionId && !isRunning && (
           <div className={clearBox}>

@@ -66,6 +66,7 @@ import {
   beginDispatchPreparation,
   endDispatchPreparation,
   isHarnessSessionAlive,
+  isHarnessStarting,
   persistStreamEvent as runnerPersistStreamEvent,
   recycleHarnessSessions as runnerRecycleHarnessSessions,
   recycleForModeChange as localRecycleForModeChange,
@@ -203,6 +204,7 @@ export {
 } from './live-state';
 export {
   isHarnessSessionAlive,
+  isHarnessStarting,
   invalidateHarnessSession,
   forceClearInflight,
   beginDispatchPreparation,
