@@ -1059,6 +1059,33 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await page.getByRole('button', { name: 'Mute' }).waitFor({ state: 'detached' });
   });
 
+  it('goes to the computer they\'re at for what isn\'t on the Home, and on a phone says so', async () => {
+    setLocalApps({ computer: 'Studio Mac', apps: [] });
+    const gone = await startTestSite();
+    await gone.close();
+    const { host } = new URL(gone.origin);
+    const laptop = await view.open({ away: true, profile: 'ui-links', link: `${gone.origin}/` });
+    pages.push(laptop);
+    const [opened] = await Promise.all([laptop.context().waitForEvent('page'), laptop.getByRole('link').click()]);
+    await opened.close();
+    // A chat on their own laptop means the laptop, even when the Home has something at that port too.
+    const own = await view.open({ away: true, profile: 'ui-links', link: `${site.origin}/login`, runsOn: 'MacBook' });
+    pages.push(own);
+    const [here] = await Promise.all([own.context().waitForEvent('page'), own.getByRole('link').click()]);
+    await here.waitForURL(`${site.origin}/login`);
+
+    for (const [options, words] of [
+      [{ link: `${gone.origin}/` }, `Nothing is running at ${host} on Studio Mac right now.`],
+      [{ link: `${site.origin}/login`, runsOn: 'MacBook' }, `${new URL(site.origin).host} is on MacBook. Open it there.`],
+    ] as const) {
+      const phone = await view.open({ away: true, profile: 'ui-links', ...options, ...IPHONE });
+      pages.push(phone);
+      await phone.getByRole('link').click();
+      await phone.getByText(words).waitFor();
+      expect(phone.context().pages()).toHaveLength(1);
+    }
+  }, 60_000);
+
   // Last, since it leaves a page in the person's own browser, where the others expect none.
   it('opens a link to an app on the Home from another device', async () => {
     setLocalApps({ computer: 'Studio Mac', apps: [{ url: `${site.origin}/`, port: Number(new URL(site.origin).port), name: 'Shop', runBy: null }] });
@@ -1069,11 +1096,10 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
       await phone.getByRole('link').click();
       await phone.getByRole('tab', { name: 'Sign in' }).waitFor();
       expect(phone.context().pages()).toHaveLength(1);
-      // One that isn't running there may be on the device they're at.
+      // It needn't be in the list. Its front page may be missing, or still being built.
       setLocalApps({ computer: 'Studio Mac', apps: [] });
-      await phone.waitForTimeout(2_100);
-      const [other] = await Promise.all([phone.context().waitForEvent('page'), phone.getByRole('link').click()]);
-      await other.waitForURL(`${site.origin}/login`);
+      await phone.getByRole('link').click();
+      await expect.poll(() => phone.getByRole('tab', { name: 'Sign in' }).count()).toBe(2);
     } finally { setLocalApps({ computer: 'Studio Mac', apps: [] }); }
   });
 });

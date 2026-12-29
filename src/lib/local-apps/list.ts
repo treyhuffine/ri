@@ -17,7 +17,7 @@ import { getSupervisor } from '@/lib/preview/supervisor';
 import { processState } from '@/lib/process-state';
 import { LsofTimeout } from '@/lib/service/processes';
 import { readLocalPage, type LocalPage } from './page';
-import { firstHandedOutPort, foldersOf, listeningPorts, type ListeningPort } from './ports';
+import { argumentsOf, firstHandedOutPort, foldersOf, listeningPorts, type ListeningPort } from './ports';
 
 export interface LocalApp {
   url: string;
@@ -71,11 +71,15 @@ export function runsFor(folder: string | null, places: Array<{ folder: string; n
   return places.filter(place => isIn(folder, place.folder)).sort((a, b) => b.folder.length - a.folder.length)[0]?.name ?? null;
 }
 
+/** `gcloud auth login`, `firebase login`: a tool waiting for one answer from the browser, and looking at it would use that up. */
+export const isSigningIn = (args: string[]) => args.some(arg => /^(?:auth|log-?in|sign-?in)(?::|$)/i.test(arg));
+
+export const computerName = () => (state.computer ??= defaultDeviceName());
+
 const keyOf = ({ port, pid }: ListeningPort) => `${port} ${pid}`;
 
 async function scan(): Promise<LocalApps> {
   const now = Date.now();
-  state.computer ??= defaultDeviceName();
   const previewing = previews();
   const handedOut = await firstHandedOutPort();
   const own = new Set(ownAddresses().map(address => new URL(address)).map(({ port, protocol }) => Number(port) || (protocol === 'https:' ? 443 : 80)));
@@ -84,6 +88,8 @@ async function scan(): Promise<LocalApps> {
   const { known } = state;
   const listening = new Set(ports.map(keyOf));
   for (const key of known.keys()) if (!listening.has(key)) known.delete(key);
+  const unknown = await argumentsOf(ports.flatMap(listener => (listener.pid !== null && !known.has(keyOf(listener)) ? [listener.pid] : [])));
+  for (const listener of ports) if (isSigningIn(unknown.get(listener.pid ?? 0) ?? [])) known.set(keyOf(listener), { page: null, folder: null, askAgain: Infinity });
   const asking = ports.filter(listener => (known.get(keyOf(listener))?.askAgain ?? 0) <= now).map(async listener => {
     const it = known.get(keyOf(listener)) ?? { page: null, folder: null, askAgain: 0 };
     known.set(keyOf(listener), Object.assign(it, { askAgain: Infinity }));
@@ -105,7 +111,7 @@ async function scan(): Promise<LocalApps> {
     const chat = previewing.get(port);
     return { url: page.url, port, name: page.title ?? (path.basename(/* turbopackIgnore: true */ folder ?? '') || program || 'Web page'), runBy: chats.find(({ id }) => id === chat)?.name ?? runsFor(folder, places) };
   });
-  return { computer: state.computer, apps: apps.sort((a, b) => a.name.localeCompare(b.name) || a.port - b.port) };
+  return { computer: computerName(), apps: apps.sort((a, b) => a.name.localeCompare(b.name) || a.port - b.port) };
 }
 
 export function listLocalApps(): Promise<LocalApps> {
@@ -114,11 +120,11 @@ export function listLocalApps(): Promise<LocalApps> {
   const apps = scan().catch((error: unknown): LocalApps => {
     if (error instanceof LsofTimeout) state.restUntil = Date.now() + REST_MS;
     console.warn('[local-apps] could not see what is running:', error instanceof Error ? error.message : error);
-    return { computer: state.computer ?? defaultDeviceName(), apps: [] };
+    return { computer: computerName(), apps: [] };
   });
   state.last = { at: now, apps };
   return apps;
 }
 
 /** What's running, for a test that shows the list. This computer's own would be different every time. */
-export function setLocalApps(apps: LocalApps): void { state.last = { at: Infinity, apps: Promise.resolve(apps) }; }
+export function setLocalApps(apps: LocalApps): void { state.computer = apps.computer; state.last = { at: Infinity, apps: Promise.resolve(apps) }; }

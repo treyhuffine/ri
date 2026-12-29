@@ -1,7 +1,8 @@
 import { TRPCError } from '@trpc/server';
 import { ActionError } from '@/lib/actions/types';
 import { isTeamAuthority } from '@/lib/home/authority';
-import { listLocalApps } from '@/lib/local-apps/list';
+import { computerName, listLocalApps } from '@/lib/local-apps/list';
+import { isListening } from '@/lib/local-apps/ports';
 import { router, viewerProcedure } from '@/lib/trpc/init';
 import { importSignIns } from './import/home';
 import { listImportSources } from './import/sources';
@@ -10,7 +11,7 @@ import { peekAtChat } from './peek';
 import { browserFor } from './profiles';
 import {
   browserImportSchema, browserPeekSchema, browserProfileCreateSchema, browserProfileDeleteSchema, browserProfileRenameSchema, browserViewerAckSchema, browserViewerCaptureSchema, browserViewerChooseSchema, browserViewerCommandSchema, browserViewerCopySchema, browserViewerDescribeSchema, browserViewerFindSchema,
-  browserViewerInputSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema, browserViewTargetSchema,
+  browserViewerInputSchema, browserLocalPortSchema, browserViewerListSchema, browserViewerMuteSchema, browserViewerResizeSchema, browserViewerTabSchema, browserViewerUploadSchema, browserViewHistorySchema, browserViewRequestSchema, browserViewStreamSchema, browserViewTargetSchema,
 } from './viewer-contract';
 import {
   acknowledgeBrowserFrame, browserViewBrowsers, browserViewHistory, captureBrowserView, chooseBrowserOption, clearBrowserViewHistory, copyFromBrowser, describeBrowserItem, findBrowserItems, findOnBrowserPage, muteBrowserView, openBrowserList, openBrowserRequest,
@@ -68,6 +69,7 @@ export const browserViewRouter = router({
   importSources: personal.query(() => run(() => listImportSources())),
   importSignIns: personal.input(browserImportSchema).mutation(({ input: { source, site, ...target } }) => run(() => importSignIns({ profile: browserFor(target).profile, source, site }))),
   localApps: personal.query(() => run(listLocalApps)),
+  localPort: personal.input(browserLocalPortSchema).query(({ input }) => run(async () => ({ computer: computerName(), running: await isListening(input.port) }))),
   history: personal.input(browserViewHistorySchema).query(({ input }) => run(() => browserViewHistory(input, input.query, input.limit))),
   clearHistory: personal.input(browserViewTargetSchema).mutation(({ input }) => run(() => clearBrowserViewHistory(input))),
   openRequest: personal.input(browserViewRequestSchema).mutation(({ input, ctx }) => run(() => openBrowserRequest(input.eventId, ctx.key!.apiKeyId))),
