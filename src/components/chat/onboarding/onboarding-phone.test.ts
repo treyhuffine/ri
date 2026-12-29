@@ -34,8 +34,8 @@ vi.mock('@/components/settings/devices-section', async (original) => {
   const { createElement } = await import('react');
   return {
     ...(await original<typeof import('@/components/settings/devices-section')>()),
-    PairingPanel: ({ pairing, baseUrls }: { pairing: { device: { name: string }; plaintext: string }; baseUrls: { tunnel: string } }) =>
-      createElement('p', { 'data-pairing-link': `${baseUrls.tunnel}/#token=${pairing.plaintext}` }, `Pairing link for ${pairing.device.name}`),
+    PairingPanel: ({ pairing, baseUrls }: { pairing: { device: { name: string }; code: string }; baseUrls: { tunnel: string } }) =>
+      createElement('p', { 'data-pairing-link': `${baseUrls.tunnel}/pair#pair=${pairing.code}` }, `Pairing link for ${pairing.device.name}`),
   };
 });
 
@@ -54,7 +54,7 @@ beforeEach(() => {
   fixtures.devices = [home];
   fixtures.polls = [];
   fixtures.tunnel = null;
-  fixtures.pair.mockResolvedValue({ device: { id: 'phone-1', name: 'My phone' }, plaintext: 'ri_pairing_token' });
+  fixtures.pair.mockResolvedValue({ type: 'link', id: 'link-1', code: 'rg_code', expiresAt: '2026-11-26T09:10:00.000Z', device: { id: null, name: 'My phone', kind: 'phone' } });
   const { window, document } = parseHTML('<!doctype html><html><body></body></html>');
   Object.assign(window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   vi.stubGlobal('window', window);
@@ -142,8 +142,7 @@ describe('Use Ri on your phone, at the end of setup', () => {
     await click('Create pairing link');
     await flush();
     expect(fixtures.pair).toHaveBeenCalledWith({ name: 'My phone', kind: 'phone' });
-    expect(container.querySelector('[data-pairing-link]')?.getAttribute('data-pairing-link')).toBe('https://ri.example.com/#token=ri_pairing_token');
-    expect(container.textContent).toContain('Waiting for your phone to open the link');
+    expect(container.querySelector('[data-pairing-link]')?.getAttribute('data-pairing-link')).toBe('https://ri.example.com/pair#pair=rg_code');
     // It keeps checking for the phone while the code is up.
     expect(fixtures.polls.at(-1)).toBe(3000);
 

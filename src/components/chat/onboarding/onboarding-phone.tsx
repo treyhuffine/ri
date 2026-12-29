@@ -10,7 +10,7 @@ import type { PairDeviceResponse } from '@/lib/api/devices';
 import { settingsApi } from '@/lib/api/settings';
 import { hasPairedPhone, securePhoneAddress } from '@/lib/devices/phone';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Loader2, Smartphone } from 'lucide-react';
+import { CheckCircle2, Smartphone } from 'lucide-react';
 import { useState } from 'react';
 import { Card, PrimaryButton, QuietButton } from './onboarding-ui';
 
@@ -84,13 +84,7 @@ export function PhoneOffer() {
               : 'Name your phone, then scan the code with it. It opens your Ri and stays signed in.'}
           </p>
           {pairing ? (
-            <>
-              <PairingPanel pairing={pairing} baseUrls={baseUrls} onDone={close} />
-              <p role="status" className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                <Loader2 size={11} className="animate-spin" />
-                Waiting for your phone to open the link
-              </p>
-            </>
+            <PairingPanel pairing={pairing} baseUrls={baseUrls} onReplace={setPairing} onDone={close} />
           ) : (
             <PairDeviceForm initialName="My phone" kind="phone" onPaired={setPairing} onCancel={close} />
           )}

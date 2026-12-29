@@ -146,11 +146,11 @@ export function buildProgram(): Command {
 
   program
     .command('pair')
-    .description('Mint a new device key and print its pairing URL + QR')
+    .description('Make a pairing link for a new device and print it with its QR code. The link works once, within 10 minutes')
     .option('-n, --name <name>', 'label for the new device (shown in web UI)')
     .option(
       '-t, --type <type>',
-      'device type: desktop | laptop | phone | tablet | cli | other',
+      'computer | phone | tablet | service | other. A service is a script or Shortcut: it gets a key instead of a link',
     )
     .option('--lan', 'use the LAN IP instead of the remote URL')
     .option('--local', 'use localhost instead of the remote URL')

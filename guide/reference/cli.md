@@ -12,7 +12,7 @@ This page is generated from the code by `pnpm guide:reference`. Edit the code, n
 | `ri start` | Start Ri, keep it running in the background, and open the app |
 | `ri stop` | Stop Ri, and keep it stopped after restarts until `ri start` |
 | `ri onboard` | Run first-run setup (or re-configure an existing install) |
-| `ri pair` | Mint a new device key and print its pairing URL + QR |
+| `ri pair` | Make a pairing link for a new device and print it with its QR code. The link works once, within 10 minutes |
 | `ri doctor` | Run diagnostic checks |
 | `ri restart` | Restart the Home at the next idle moment |
 | `ri logs` | Show the Home's service log |
@@ -99,7 +99,7 @@ ri onboard [options]
 
 ## ri pair
 
-Mint a new device key and print its pairing URL + QR.
+Make a pairing link for a new device and print it with its QR code. The link works once, within 10 minutes.
 
 ```sh
 ri pair [options]
@@ -108,7 +108,7 @@ ri pair [options]
 | Option | What it does |
 | --- | --- |
 | `-n, --name <name>` | label for the new device (shown in web UI) |
-| `-t, --type <type>` | device type: desktop \| laptop \| phone \| tablet \| cli \| other |
+| `-t, --type <type>` | computer \| phone \| tablet \| service \| other. A service is a script or Shortcut: it gets a key instead of a link |
 | `--lan` | use the LAN IP instead of the remote URL |
 | `--local` | use localhost instead of the remote URL |
 | `--set-url <url>` | save a public/tunnel base URL for off-network pairing |

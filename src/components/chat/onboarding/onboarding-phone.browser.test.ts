@@ -37,7 +37,7 @@ async function open(width: number, tunnel: string | null, state: { paired: boole
     ? [home, { ...phone, keys: [{ ...phone.keys[0]!, lastUsedAt: '2026-11-26T09:00:00.000Z' }] }]
     : [home])));
   await page.route('**/api/trpc/settings.baseUrlGet**', route => route.fulfill(data({ tunnel, lan: 'http://192.168.1.20:4224', local: 'http://localhost:4224', autoTunnel: false, tunnelName: null, effectiveTunnelName: 'ri', defaultTunnelName: 'ri', tunnelNameLocked: false, tunnelNameEnvVar: 'RI_TUNNEL_NAME' })));
-  await page.route('**/api/trpc/devices.create**', route => route.fulfill(data({ device: { ...phone, keys: [] }, key: phone.keys[0], plaintext: 'ri_live_pairingtoken' })));
+  await page.route('**/api/trpc/devices.create**', route => route.fulfill(data({ type: 'link', id: 'link-1', code: 'rg_pairingcode', expiresAt: new Date(Date.now() + 600_000).toISOString(), device: { id: null, name: 'My phone', kind: 'phone' } })));
   await page.goto(`${fixture.url}/?theme=${theme}`);
   return page;
 }
@@ -63,10 +63,10 @@ describe('Use Ri on your phone', () => {
         await page.getByRole('button', { name: 'Create pairing link' }).click();
         await page.getByText('Pairing link for My phone').waitFor();
         // The remote address first, as Settings does for a phone.
-        expect(await page.getByRole('textbox', { name: 'Pairing link' }).first().inputValue()).toBe('https://ri.example.com/#token=ri_live_pairingtoken');
+        expect(await page.getByRole('textbox', { name: 'Pairing link' }).first().inputValue()).toBe('https://ri.example.com/pair#pair=rg_pairingcode');
         const qr = page.locator('section[aria-label="Use Ri on your phone"] img').first();
         await expect.poll(() => qr.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
-        expect(await page.getByText('Waiting for your phone to open the link').isVisible()).toBe(true);
+        expect(await page.getByText('Waiting for My phone to sign in').isVisible()).toBe(true);
         await fits(page, width);
       } finally { await page.close(); }
     });

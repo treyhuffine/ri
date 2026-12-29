@@ -1,9 +1,11 @@
 /**
  * `<app> pair [options]`
  *
- * Mints a NEW per-device API key on every invocation and prints one pairing
- * URL + QR code that embeds it. Each paired device ends up with its own
- * revokable key — same semantic as the web UI's Devices panel.
+ * Makes a NEW pairing link on every invocation and prints it with its QR
+ * code, the same link the web UI's Devices panel makes. It works once, within
+ * 10 minutes, and gives the device that opens it a revocable key of its own.
+ * `--type service` is for a script or Shortcut, which can't open a link: it
+ * prints the key itself.
  *
  * Base URL resolution:
  *   • default  → saved tunnel URL, else LAN, else localhost
@@ -13,15 +15,14 @@
  * Device metadata can be overridden with `--name` and `--type`; otherwise
  * we pick sensible defaults and the user can rename in the web UI later.
  *
- * Side-effect-only flags (`--set-url`, `--clear-url`) do NOT create a key.
+ * Side-effect-only flags (`--set-url`, `--clear-url`) do NOT create a link.
  */
 
 import os from 'node:os';
 import pc from 'picocolors';
-import { APP_SHORT_ID, PAIRING_TOKEN_FRAGMENT_KEY } from '@/constants/app';
+import { APP_SHORT_ID } from '@/constants/app';
 import {
   ensureLocalToken,
-  buildPairingUrl,
   getRemoteBaseUrl,
   setRemoteBaseUrl,
   clearRemoteBaseUrl,
@@ -30,9 +31,10 @@ import {
   getRunningPort,
   setRunningPort,
 } from '@/lib/auth/bootstrap';
-import { pairDevice } from '@/lib/db/queries';
 import { DEVICE_KINDS } from '@/lib/db/schema';
 import type { DeviceKind } from '@/db/types';
+import { startPairing, takesKeyDirectly } from '@/lib/devices/pairing';
+import { pairingLink } from '@/lib/devices/pairing-link';
 import { readLiveServerRuntime } from '@/lib/server-runtime/record';
 import { probeHealth } from '../lib/server';
 import { renderTerminalQr } from '../lib/qr';
@@ -96,11 +98,23 @@ export async function pairCommand(opts: PairOptions = {}) {
     process.exit(1);
   }
 
-  // Ensure the host token exists so pair URLs can later authenticate. It's
-  // NOT embedded in the pairing URL — each pair call mints a fresh
-  // per-device key below.
+  // The Home's own key, made before any device's. It's never in a pairing link.
   const host = ensureLocalToken();
   if (host.created) console.log(pc.green('Initialized host.'));
+
+  const name = (opts.name ?? '').trim() || defaultDeviceName();
+  const description = `Paired via \`${APP_SHORT_ID} pair\` from ${os.hostname()}`;
+  if (takesKeyDirectly(kind)) {
+    const made = startPairing({ name, kind, description }, null);
+    if (made.type !== 'key') throw new Error('Expected a key for a script.');
+    console.log();
+    console.log(pc.bold(`Key for "${name}"`) + pc.dim(' (shown once):'));
+    console.log(`  ${made.key}`);
+    console.log();
+    console.log(pc.dim('Send it as a bearer token. It works until you remove it in Settings, under Devices.'));
+    console.log();
+    return;
+  }
 
   // Verify the URL we're about to print. Probe /api/health at the local base
   // URL — under portless that's `https://<name>.localhost`, otherwise it's
@@ -141,22 +155,14 @@ export async function pairCommand(opts: PairOptions = {}) {
     process.exit(1);
   }
 
-  // A new device, with its own key, for this invocation.
-  const name = (opts.name ?? '').trim() || defaultDeviceName();
-  const { device, token } = pairDevice({
-    name,
-    kind,
-    description: `Paired via \`${APP_SHORT_ID} pair\` from ${os.hostname()}`,
-  });
-
-  const primaryUrl = buildPairingUrl(token.plaintext, chosen.base);
-  const alternates = gatherAlternates(chosen, token.plaintext);
+  const pairing = startPairing({ name, kind, description }, null);
+  if (pairing.type !== 'link') throw new Error('Expected a pairing link.');
+  const primaryUrl = pairingLink(chosen.base, pairing.code);
+  const alternates = gatherAlternates(chosen, pairing.code);
+  const until = new Date(pairing.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
   console.log();
-  console.log(
-    pc.bold(`${APP_SHORT_ID} pair`) +
-      pc.dim(`: created device "${device.name}" (${device.kind})`),
-  );
+  console.log(pc.bold(`Pairing link for "${name}"`) + pc.dim(` (${kind}). It works once, until ${until}.`));
   console.log();
   console.log(await renderTerminalQr(primaryUrl));
 
@@ -178,24 +184,24 @@ export async function pairCommand(opts: PairOptions = {}) {
   console.log();
   console.log(
     pc.dim(
-      `Rename or remove this device anytime in Settings, under Devices.`,
+      `The device appears in Settings, under Devices, once it has signed in. Rename or remove it there anytime.`,
     ),
   );
 
   console.log();
-  console.log(pc.bold('Token') + pc.dim(` (paste into any base URL as \`/#${PAIRING_TOKEN_FRAGMENT_KEY}=<token>\`):`));
-  console.log(`  ${token.plaintext}`);
+  console.log(pc.bold('Code') + pc.dim(' (the same one, to paste where Ri asks for it):'));
+  console.log(`  ${pairing.code}`);
   console.log();
 }
 
 /**
- * Collect the OTHER reachable base URLs for this same token (deduped
- * against the primary). Returned as plain-text alternates — no QR — so the
- * user can grab a LAN or localhost URL without minting a second key.
+ * The same link at the OTHER reachable base URLs (deduped against the
+ * primary), as plain text without a QR code, so the user can grab a LAN or
+ * localhost one without making a second link.
  */
 function gatherAlternates(
   primary: Chosen,
-  token: string,
+  code: string,
 ): Array<{ label: string; url: string }> {
   const normalize = (u: string) => u.replace(/\/+$/, '');
   const seen = new Set<string>([normalize(primary.base)]);
@@ -214,7 +220,7 @@ function gatherAlternates(
     const key = normalize(entry.base);
     if (seen.has(key)) continue;
     seen.add(key);
-    out.push({ label: entry.label, url: buildPairingUrl(token, entry.base) });
+    out.push({ label: entry.label, url: pairingLink(entry.base, code) });
   }
   return out;
 }

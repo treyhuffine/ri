@@ -130,7 +130,7 @@ export interface ApiClientOptions {
 
 export function getAuthToken(): string | null {
   if (typeof window === 'undefined') return null;
-  // A pairing link (`#token=...`) is the token for this browser from the
+  // A link that carries a key (`#token=...`) is the token for this browser from the
   // first request on, whichever component asks first: a request made before
   // PairingBootstrap stores it would be refused, and the refusal signs the
   // browser out. PairingBootstrap still strips the fragment.
@@ -185,10 +185,10 @@ export function clearAuthToken(): void {
 }
 
 function defaultOnUnauthorized(): void {
-  // An app's sign-in page signs the browser in where it stands. A refusal
-  // there only means "not signed in yet", and clearing would race its own
-  // sign-in and delete the cookie it just set.
-  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/oauth/')) return;
+  // A sign-in page signs the browser in where it stands. A refusal there only
+  // means "not signed in yet", and clearing would race its own sign-in and
+  // delete the key it just got, which a pairing link gives only once.
+  if (typeof window !== 'undefined' && isSignInPage(window.location.pathname)) return;
   clearAuthToken();
   sessionCookie = null;
   if (typeof window === 'undefined') return;
@@ -206,7 +206,6 @@ function defaultOnUnauthorized(): void {
     window.location.assign('/');
     return;
   }
-  if (window.location.pathname === '/pair') return;
   window.location.assign('/pair');
 }
 

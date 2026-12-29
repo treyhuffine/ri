@@ -4,7 +4,7 @@
  * Connect this device to your existing Ri (docs/homes-spec.md §3.1). The
  * link is the pairing link from your home's Devices settings, the same one
  * its QR code opens for a phone. Without a link argument it is asked for with
- * hidden input, so the key stays out of your shell history. A connected
+ * hidden input, so it stays out of your shell history. A connected
  * device keeps no data of its own: it opens your home, runs `ri` commands
  * against it, and keeps only its own agent folders' setups.
  */
@@ -21,7 +21,7 @@ import {
   removeConnection,
   writeConnection,
 } from '@/lib/connection/config';
-import { changeHomeAddress, ConnectError, parsePairingLink, saveConnection, verifyPairingLink } from '@/lib/connection/connect';
+import { changeHomeAddress, ConnectError, keyFromPairingLink, parsePairingLink, saveConnection, verifyPairingLink } from '@/lib/connection/connect';
 import { thisDeviceFacts } from '@/lib/home/device-name';
 import { describeHomeUse, setAsideUnusedHome } from '@/lib/home/set-aside';
 import { readLiveServerRuntime } from '@/lib/server-runtime/record';
@@ -99,10 +99,22 @@ export async function runConnect(linkArg: string | undefined, opts: ConnectOptio
       log.info('Nothing changed.');
       return false;
     }
-    log.info(pc.dim(`Set aside in ${setAsideUnusedHome()}`));
   }
 
-  const connection = saveConnection(link, home);
+  // The link works once, so it's used only now, when nothing here can still refuse.
+  let credential: string;
+  try {
+    credential = await keyFromPairingLink(link);
+  } catch (err) {
+    if (err instanceof ConnectError) {
+      log.error(err.message);
+      return false;
+    }
+    throw err;
+  }
+  if (role === 'home') log.info(pc.dim(`Set aside in ${setAsideUnusedHome()}`));
+
+  const connection = saveConnection(link.homeUrl, credential, home);
   const registered = await dispatchAction('register_device', {
     ...thisDeviceFacts(),
     deviceId: rememberedDeviceId(home.id),

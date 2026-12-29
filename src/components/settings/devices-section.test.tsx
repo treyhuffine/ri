@@ -2,7 +2,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { parseHTML } from 'linkedom';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 await vi.hoisted(async () => {
   const { parseHTML } = await import('linkedom');
@@ -19,7 +19,8 @@ vi.mock('@/components/system/confirm-dialog', () => ({ useConfirm: () => vi.fn()
 vi.mock('@/components/settings/qr-code', () => ({ QrCode: () => null }));
 vi.mock('@/hooks/use-user-state', () => ({ useUpdateUserState: () => ({ mutate: mocks.mutate }) }));
 vi.mock('@/hooks/use-workspaces', () => ({ useWorkspaces: () => ({ data: mocks.agents }) }));
-import { DevicesSection } from './devices-section';
+import { devicesApi, type PairDeviceResponse } from '@/lib/api/devices';
+import { DevicesSection, PairingPanel } from './devices-section';
 
 const NOW = new Date('2026-12-08T12:00:00.000Z');
 let root: Root;
@@ -196,4 +197,69 @@ it('says how many agents are set up on each other computer, and offers to set up
   expect(document.querySelector('li[data-device="studio"]')?.textContent).not.toContain('Set up agents');
   expect(document.querySelector('li[data-device="mini"] [data-device-agents]')).toBeNull();
   mocks.agents = [];
+});
+
+describe('what pairing a device shows', () => {
+  const link = (overrides: Partial<Extract<PairDeviceResponse, { type: 'link' }>> = {}): PairDeviceResponse => ({
+    type: 'link', id: 'link-1', code: 'rg_code', expiresAt: new Date(NOW.getTime() + 600_000).toISOString(),
+    device: { id: null, name: 'My phone', kind: 'phone' }, ...overrides,
+  });
+  const onReplace = vi.fn();
+  const onDone = vi.fn();
+  const show = (pairing: PairDeviceResponse) => act(async () => root.render(
+    createElement(QueryClientProvider, { client: qc }, createElement(PairingPanel, { pairing, baseUrls: { tunnel: 'https://ri.example/' }, onReplace, onDone })),
+  ));
+  const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === text);
+  const values = () => [...document.querySelectorAll('input')].map((input) => input.getAttribute('value'));
+
+  beforeEach(() => {
+    Object.assign(window, { location: { origin: 'https://ri.example' } });
+    vi.stubGlobal('getComputedStyle', () => ({ animationName: 'none' }));
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+    mocks.devices = [];
+    onReplace.mockClear();
+    vi.mocked(devicesApi.pair).mockReset();
+    vi.mocked(devicesApi.addKey).mockReset();
+  });
+
+  it('shows a link and its code while it waits, then says the device is paired and takes both away', async () => {
+    await show(link());
+    expect(document.body.textContent).toContain('Pairing link for My phone');
+    expect(document.body.textContent).toContain('It works once, until');
+    expect(document.body.textContent).toContain('Waiting for My phone to sign in');
+    expect(values()).toContain('https://ri.example/pair#pair=rg_code');
+    expect(values()).toContain('rg_code');
+
+    // The key the link made has the link's id.
+    mocks.devices = [device('phone', 'My phone', { kind: 'phone', worker: null, keys: [key('link-1', 'My phone', 'sign_in')] })];
+    await show(link());
+    expect(document.body.textContent).toContain('My phone is paired');
+    expect(document.body.textContent).not.toContain('Waiting for');
+    expect(values()).toEqual([]);
+
+    // The next link is for the same device, never a second entry.
+    const next = link({ id: 'link-2', device: { id: 'phone', name: 'My phone', kind: 'phone' } });
+    vi.mocked(devicesApi.addKey).mockResolvedValue(next);
+    await act(async () => button('Make another link')!.click());
+    expect(devicesApi.addKey).toHaveBeenCalledWith('phone');
+    expect(devicesApi.pair).not.toHaveBeenCalled();
+    expect(onReplace.mock.calls[0]![0]).toEqual(next);
+  });
+
+  it('says when a link has run out, and makes a new one for the same name', async () => {
+    await show(link({ expiresAt: NOW.toISOString() }));
+    expect(document.body.textContent).toContain('The link for My phone has expired');
+    expect(values()).toEqual([]);
+    vi.mocked(devicesApi.pair).mockResolvedValue(link({ id: 'link-2' }));
+    await act(async () => button('Make a new link')!.click());
+    expect(devicesApi.pair).toHaveBeenCalledWith({ name: 'My phone', kind: 'phone' });
+    expect(onReplace).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a script's key, with no link to open", async () => {
+    await show({ type: 'key', key: 'ri_live_script', device: { id: 'script', name: 'Voice memo', kind: 'service' } });
+    expect(document.body.textContent).toContain('Key for Voice memo');
+    expect(values()).toEqual(['ri_live_script']);
+  });
 });
