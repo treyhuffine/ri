@@ -102,14 +102,14 @@ export const HOTKEYS = {
   previewZoomInEquals: { key: '=', anyShift: true, label: '+' },
   previewZoomOut: { key: '-', label: '-' },
   previewZoomFit: { key: '0', label: '0' },
+  // While they pick or draw on the page for the chat.
+  browserPickCancel: { key: 'Escape', label: 'Esc' },
+  browserUndoStroke: { key: 'z', meta: true, label: '\u2318Z' },
   // While the page in the Browser view has the keyboard, as in any browser.
   // Every other key there is the page's own.
   browserAddress: { key: 'l', meta: true, label: '\u2318L' },
   browserReload: { key: 'r', meta: true, label: '\u2318R' },
   browserFind: { key: 'f', meta: true, label: '\u2318F' },
-  // While they pick or draw on the page for the chat.
-  browserPickCancel: { key: 'Escape', label: 'Esc' },
-  browserUndoStroke: { key: 'z', meta: true, label: '\u2318Z' },
   // Leaves the rail's select-to-archive while focus is in the rail's list.
   cancelSelection: { key: 'Escape', label: 'Esc' },
   // The `@` menu's kind chips (All, Tasks, Notes...), while nothing is

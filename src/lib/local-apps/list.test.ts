@@ -7,8 +7,9 @@ import path from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createExecution, createWorkspace } from '@/lib/db/queries';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
-import { listLocalApps, runsFor, type LocalApp } from './list';
+import { isSigningIn, listLocalApps, runsFor, type LocalApp } from './list';
 import { titleOf } from './page';
+import { argumentsOf, isListening } from './ports';
 
 let home: TestHome;
 let folder: string;
@@ -33,11 +34,11 @@ async function freePort(): Promise<number> {
   }
 }
 
-async function run(where: string, answer: string, port?: number): Promise<number> {
+async function run(where: string, answer: string, port?: number, args: string[] = []): Promise<number> {
   const cwd = path.join(folder, where);
   fs.mkdirSync(cwd, { recursive: true });
   const at = port ?? await freePort();
-  const program = spawn(process.execPath, ['-e', `const s=require('http').createServer((q,r)=>{${answer}}).listen(${at},'127.0.0.1',()=>console.log(s.address().port))`], { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
+  const program = spawn(process.execPath, ['-e', `const s=require('http').createServer((q,r)=>{${answer}}).listen(${at},'127.0.0.1',()=>console.log(s.address().port))`, ...args], { cwd, stdio: ['ignore', 'pipe', 'inherit'] });
   const said = await new Promise<number>(resolve => program.stdout!.once('data', port => resolve(Number(port))));
   programs.set(said, program);
   return said;
@@ -71,6 +72,23 @@ it('lists what serves a page, by its title and whose it is, and nothing else', a
   // One that stopped goes.
   programs.get(own)!.kill('SIGKILL');
   await expect.poll(async () => (await listLocalApps()).apps.some(({ port }) => port === own), { timeout: 20_000, interval: 500 }).toBe(false);
+}, 60_000);
+
+it('leaves a tool that waits for a sign-in alone, since the first thing it hears is its answer', async () => {
+  // Like `gcloud auth login`: one answer, and it's gone.
+  const [tool, app] = await Promise.all([run('tool', `${html('Signed in')};s.close()`, undefined, ['auth', 'login']), run('beside', html('Beside'))]);
+  await expect.poll(async () => (await listLocalApps()).apps.some(({ port }) => port === app), { timeout: 20_000, interval: 500 }).toBe(true);
+  expect((await argumentsOf([programs.get(tool)!.pid!])).get(programs.get(tool)!.pid!)?.slice(-2)).toEqual(['auth', 'login']);
+  expect([await isListening(tool), (await listLocalApps()).apps.some(({ port }) => port === tool)]).toEqual([true, false]);
+  expect(await (await fetch(`http://127.0.0.1:${tool}/?code=1`)).text()).toContain('Signed in');
+  expect([['node', '/usr/local/bin/firebase', 'login'], ['firebase', 'login:ci'], ['node', '/code/login/node_modules/.bin/next', 'dev'], ['python3', '-m', 'http.server']].map(isSigningIn)).toEqual([true, true, false, false]);
+}, 60_000);
+
+it('finds what a link names, whatever it has at its front page and whatever port it was given', async () => {
+  const [missing, random] = await Promise.all([run('nothing-at-root', `r.statusCode=404;r.end()`), run('handed-out', html('A report'), 0)]);
+  expect(await Promise.all([missing, random].map(isListening))).toEqual([true, true]);
+  programs.get(missing)!.kill('SIGKILL');
+  await expect.poll(() => isListening(missing), { timeout: 10_000 }).toBe(false);
 }, 60_000);
 
 it('gives an app to the nearest folder', () => {

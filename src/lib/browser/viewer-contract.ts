@@ -273,6 +273,7 @@ export const browserViewHistorySchema = browserViewTargetSchema.extend({
   limit: z.number().int().min(1).max(200).optional(),
 }).strict();
 export const browserViewRequestSchema = z.object({ eventId: id }).strict();
+export const browserLocalPortSchema = z.object({ port: z.number().int().min(1).max(65_535) }).strict();
 
 export const MAX_PROFILE_NAME = 40;
 const profileName = z.string().trim().min(1).max(MAX_PROFILE_NAME);

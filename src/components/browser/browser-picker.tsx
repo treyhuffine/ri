@@ -28,7 +28,8 @@ export interface Picking {
   onUndo: () => void;
   /** Adds the drawing. It's the page's picture that has to be there, so that part is here. */
   add: RefObject<(() => void) | null>;
-  onTaking: () => void;
+  /** On its way to the chat. False when it didn't get there and they can try again. */
+  onTaking: (taking: boolean) => void;
   onPick: (parts: AppDraftPart[]) => void;
   onCancel: () => void;
 }
@@ -92,14 +93,20 @@ export function BrowserPicker({ view, url, title, page, scale, left, still, stro
 
   const send = async (outline: PageArea, what: (looking: { picture: PageStill; found: PageItems }) => Promise<[PickedItem, Blob]>) => {
     setTaking(outline);
-    onTaking();
+    onTaking(true);
     try {
       const looking = await looked.current;
       if (!looking) throw new Error('This page can\'t be shown to the chat right now.');
       const [picked, image] = await what(looking);
       const attachment = await uploadAttachment(new File([image], `${picked.title.replace(/[\\/:*?"<>|.\s]+/g, ' ').trim() || 'Page'}.png`, { type: 'image/png' }));
       latest.current.onPick([{ type: 'file', attachment }, { type: 'snippet', ...picked }]);
-    } catch (cause) { toast.error(apiErrorText(cause)); latest.current.onCancel(); }
+    } catch (cause) {
+      toast.error(apiErrorText(cause));
+      if (!drawing) return latest.current.onCancel();
+      // A click is quickly made again. What they drew isn't.
+      setTaking(null);
+      onTaking(false);
+    }
   };
   const take = (at: Point, area: PageArea | null) => send(area ?? over?.item ?? whole, async ({ picture, found }) => {
     const hit = area ? null : itemAt(found, at);
