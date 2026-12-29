@@ -102,6 +102,8 @@ Open an unread chat and a **New** line marks where you left off, so in a long ch
 
 To change a chat's read state, keep it in the rail or rename it, open the three-dot menu at the top of the chat. **Mark as read** or **Mark as unread** comes first, then **Pin to rail** or **Unpin from rail**, then **Rename**.
 
+You don't have to name a chat. Your first message shows in gray where the title goes, cut short with "..." when it's long, so you can tell new chats apart right away. A moment later Ri replaces it with a real title. You can't rename the chat while that title is on its way. After that, choose **Rename** in the menu, or click the title on a computer.
+
 ## Work still going
 
 When the agent shares a checklist, **Progress** opens with the steps expanded at the end of the conversation. It scrolls away as you read earlier messages. Select the down arrow to return to the latest activity.

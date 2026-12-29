@@ -48,6 +48,7 @@ import {
 } from '@/lib/db/queries';
 import { recordTurnChanges } from '@/lib/turn-changes/queries';
 import { turnWindowSchema } from '@/lib/turn-snapshots/types';
+import { titleSettled } from '@/lib/sessions/title-progress';
 import { publishTurnChanges, publishBackgroundTaskActivity, publishPendingInput, publishRuntime, publishSessionChanged, publishSessionTitle } from '@/lib/realtime/bus';
 import { queueMidTurnMessage, queueNeedsInput } from '@/lib/notifications/emit';
 import { recordRunTelemetry } from '@/lib/runs/event-hooks';
@@ -136,10 +137,11 @@ export function applyRunnerSignal(
       return;
     }
     case 'title_suggestion': {
-      if (!signal.title || !signal.source) return;
-      const row = setGeneratedChatSessionLabel(chatSessionId, {
+      const row = signal.title && signal.source ? setGeneratedChatSessionLabel(chatSessionId, {
         label: signal.title, source: signal.source, expectedRevision: signal.expectedRevision,
-      });
+      }) : null;
+      // Taken or not, no title is on its way any more.
+      after.tasks.push(() => titleSettled(chatSessionId, { tell: !row }));
       if (row) after.tasks.push(() => {
         publishSessionTitle(chatSessionId, row.executionId);
         void import('@/lib/sessions/derive-label').then(({ syncSessionTitle }) => syncSessionTitle(chatSessionId, { syncNative: signal.syncNative !== false }));

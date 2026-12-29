@@ -28,6 +28,7 @@ import { useAgentViewMode } from '@/lib/client/agent-view-mode';
 import { usePhoneChatLens, usePhoneOpenAgents, type PhoneChatLens } from '@/lib/client/chat-lens';
 import { startExecution } from '@/lib/executions/start-execution';
 import { agentVoice, mainChatActivity, type AgentActivity, type VoiceTone } from '@/lib/utils/agent-rail';
+import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { latestActivityAt, sortSessionsHotnessDesc } from '@/lib/utils/session-sort';
@@ -531,8 +532,8 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
 
   // Title by the execution (stable across its chats); fall back to the
   // primary chat's label for legacy executions that were never named.
-  const label = session.execution?.label ?? session.label ?? 'Untitled';
-  const labelIsPlaceholder = !(session.execution?.label ?? session.label);
+  const { text: label, kind } = chatTitle(session);
+  const labelIsPlaceholder = kind !== 'title';
   // Work away from the home says where (P3.1). The home's own stays quiet.
   const place = session.location && !session.location.isHome ? session.location.name : null;
   const meta = [agentName, place].filter(Boolean).join(' · ');
@@ -576,7 +577,7 @@ function MobileChatRow({ session, agentName, waitingOn, inactive = false, hideMa
             className={cn(
               'flex-1 min-w-0 truncate text-[14px] leading-[18px]',
               labelIsPlaceholder
-                ? 'italic text-muted-foreground/70'
+                ? placeholderTitleClass(kind)
                 : unread || isPending
                   ? 'font-semibold text-foreground'
                   : 'font-medium text-foreground/90',

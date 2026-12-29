@@ -29,7 +29,7 @@ import { layoutMessageFiles } from '@/components/chat-ui/artifacts/message-file-
 import { isNoMessageReply } from '@/lib/heartbeat/prompt';
 import { SenderChip } from '@/components/chat-ui/messages/sender-chip';
 import { ChatMessageLink } from '@/components/chat-ui/messages/chat-message-link';
-import { agentMessagePresentation, decodeChatMessageReceipt, returnedChatOf } from '@/lib/sessions/chat-message';
+import { agentMessagePresentation, decodeChatMessageReceipt, messageBody, returnedChatOf } from '@/lib/sessions/chat-message';
 import { VoiceSentBadge } from '@/components/chat-ui/messages/voice-sent-badge';
 import { EntityEditChip, parseEntityEditTool } from '@/components/chat-ui/edits/entity-edit-chip';
 import type { Attachment } from '@/db/types';
@@ -87,7 +87,6 @@ import {
 	ClockArrowUp,
 	Repeat
 } from 'lucide-react';
-import { withoutScheduleHeader } from '@/lib/sessions/schedule-message';
 import { clockTime, whenShort } from '@/components/chat-ui/queue/send-later-time';
 import { useMemo, useState, type ReactNode } from 'react';
 import { backgroundTaskOutcomePresentation } from './background-task-presentation';
@@ -224,7 +223,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       const origin = metadata ? { body: metadata.content ?? event.content ?? '', originalRequest: metadata.originalRequest ?? null, label: metadata.senderKind === 'human' ? 'Shared by you' : metadata.pullWatch ? 'Pull request watch' : metadata.senderKind === 'system' ? 'Ri coordination update' : metadata.kind === 'request' ? 'Request from' : metadata.kind === 'answer' ? 'Answer from' : 'Message from' }
         : event.senderSessionId ? agentMessagePresentation(event.content ?? '', event.senderSessionId) : null;
       // A schedule's message reads as the message, with the schedule named under it.
-      const content = displaySkillReferences(origin?.body ?? (event.fromSchedule ? withoutScheduleHeader(event.content ?? '') : event.content ?? ''));
+      const content = displaySkillReferences(messageBody(event));
       // A result another chat returned: archive that chat right here, once read.
       const returned = origin ? returnedChatOf(event) : null;
       const segments = parseEntitySegments(content);

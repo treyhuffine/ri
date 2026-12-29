@@ -44,6 +44,8 @@ export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: Operat
     const sessions = sortSessionsHotnessDesc(chats).map((s) => ({
       id: s.id,
       label: s.label,
+      standInTitle: s.standInTitle ?? null,
+      titleOnItsWay: s.titleOnItsWay ?? false,
       status: s.status,
       startedAt: s.startedAt,
       lastOutcomeEventAt: s.lastOutcomeEventAt,

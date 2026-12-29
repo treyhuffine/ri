@@ -284,4 +284,14 @@ describe('workspace reads and create', () => {
     const envelope = await run('list_workspace_sessions', { workspaceId: ws.id });
     expect((envelope as { result: Array<{ id: string }> }).result.map((s) => s.id)).toEqual([execution.id]);
   });
+
+  it('list_workspace_sessions leaves an untitled chat untitled, without the message that stands in for it on screen', async () => {
+    const { ws, execution } = await seed();
+    const { insertChatEvent, updateChatSession } = await import('@/lib/db/queries');
+    updateChatSession(execution.id, { label: null });
+    insertChatEvent({ sessionId: execution.id, role: 'user', source: 'user', content: 'a private first message', createdAt: new Date().toISOString() });
+    const envelope = await run('list_workspace_sessions', { workspaceId: ws.id });
+    expect((envelope as { result: unknown[] }).result).toMatchObject([{ id: execution.id, label: null }]);
+    expect(JSON.stringify(envelope)).not.toMatch(/a private first message|standInTitle|titleOnItsWay|chatStandIn/);
+  });
 });

@@ -28,6 +28,11 @@ describe('messagePreview', () => {
     expect(messagePreview('Use [[skill:review]] on /review')).toBe('Use /review on /review');
   });
 
+  it('never cuts an emoji in half', () => {
+    expect(messagePreview(`${'a'.repeat(38)}🎉 and more`, 40)).toBe(`${'a'.repeat(38)}…`);
+    expect(messagePreview(`${'a'.repeat(37)}🎉 and more`, 40)).toBe(`${'a'.repeat(37)}🎉…`);
+  });
+
   it('truncates long messages and returns null for nothing to show', () => {
     const out = messagePreview('word '.repeat(60), 40)!;
     expect(out.length).toBe(40);
