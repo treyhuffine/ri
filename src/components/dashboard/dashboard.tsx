@@ -32,6 +32,7 @@ import { HERE } from '@/hooks/use-native-browser';
 import { FeedbackDialog } from '@/components/feedback/feedback-trigger';
 import { LaunchModal } from '@/components/workspaces/launcher/launch-modal';
 import { ChatSearchModal } from '@/components/workspaces/chat-search-modal';
+import { ArchiveChatsModal } from '@/components/workspaces/archive-chats-modal';
 import { MobileLayout } from '@/components/mobile/mobile-layout';
 import { TabletLayout } from '@/components/mobile/tablet-layout';
 import { AuthRecoveryCard } from '@/components/auth/auth-recovery-card';
@@ -302,6 +303,7 @@ export function DashboardShell() {
         <LaunchModal />
         {!team && <TaskLaunchIntent />}
         <ChatSearchModal />
+        <ArchiveChatsModal />
         <ShortcutBadges />
         {!team && <><ScratchpadSheet /><ScratchpadShortcut /><AuthRecoveryCard /></>}
       </HomeShell>
