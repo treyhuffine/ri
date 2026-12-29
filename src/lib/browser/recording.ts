@@ -9,15 +9,18 @@ import { ActionError } from '@/lib/actions/types';
 import { saveAttachment } from '@/lib/attachments/save';
 import type { Attachment } from '@/db/types';
 import { processState } from '@/lib/process-state';
+import { isBlankPage } from './address';
 import { resolveChromium } from './chromium';
 import { getConfiguredChromiumPath } from './config';
 import { personUsedSince } from './control';
 import { createRecorder, RECORDER_OPTIONS, RECORDING_FRAME_RATE, RECORDING_MOST_MS, RECORDING_WIDTH } from './page-recorder';
 import { picturesOf } from './peek';
-import { tabOf, watchWork, workOf } from './runtime';
+import { isOpen, tabOf, watchWork, workOf } from './runtime';
 
 /** One nobody asks for is let go of. */
 const UNCLAIMED_MS = 10 * 60_000;
+/** A page that's stuck or asking something ends without one. */
+const LAST_LOOK_MS = 3_000;
 
 interface Finished { data: Buffer; type: string; seconds: number; title: string; /** The person started using the tab, and what they do there is theirs. */ taken: boolean }
 interface Recording { finish: () => void; finished: Promise<Finished | null> }
@@ -54,6 +57,9 @@ async function record(chat: string): Promise<Recording> {
         title = picture.title || title;
         if (!await recorder.evaluate((own, { data, width }) => own.showJpeg(data, width), picture)) break;
       }
+      // What it did last is what the video is for, and a picture of that may not have come yet.
+      const end = taken ? null : await lastLook(chat, startedAt);
+      if (end) await recorder.evaluate((own, { data, width }) => own.showJpeg(data, width), end);
       const video = await recorder.evaluate(async own => {
         const made = await own.stop();
         if (!made) return null;
@@ -69,6 +75,17 @@ async function record(chat: string): Promise<Recording> {
   })();
   finished.catch(() => {}).then(() => setTimeout(() => { if (recordings.get(chat)?.finished === finished) recordings.delete(chat); }, UNCLAIMED_MS).unref());
   return { finish, finished };
+}
+
+async function lastLook(chat: string, startedAt: number): Promise<{ data: string; width: number } | null> {
+  const work = workOf(chat);
+  if (!work || !isOpen(work.session) || work.page.isClosed() || isBlankPage(work.page.url())) return null;
+  try {
+    const picture = await work.page.screenshot({ type: 'jpeg', quality: 85, scale: 'css', caret: 'initial', timeout: LAST_LOOK_MS });
+    // The person may have stepped in meanwhile.
+    if (personUsedSince(tabOf(work.page), startedAt)) return null;
+    return { data: picture.toString('base64'), width: await work.page.evaluate(() => innerWidth) };
+  } catch { return null; }
 }
 
 /** End it, and keep the video as an attachment. */

@@ -61,8 +61,9 @@ describe.skipIf(!chromium)('recording what an agent does', () => {
     // The chat goes on in another tab, and so does the video.
     moveTo(session, 'chat', await newTab(session));
     await inStep(work, () => work.page.goto(`${site.origin}/plan`));
-    await paint('rgb(0, 0, 255)');
     await new Promise(resolve => setTimeout(resolve, 1_000));
+    // What it does right before it stops is in there too.
+    await paint('rgb(0, 0, 255)');
 
     const { attachment, seconds } = await stopRecording('chat');
     expect(attachment.originalName).toMatch(/ recording\.(mp4|webm)$/);
