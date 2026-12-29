@@ -169,15 +169,11 @@ describe('the device list', () => {
 });
 
 describe('the devices API', () => {
-  it('pairs a device with its first key, guessing its type from the browser when unsaid', async () => {
+  it('makes a pairing link for a device, guessing its type from the browser when unsaid', async () => {
     const { POST } = await import('@/app/api/devices/route');
     const res = await POST(request('/api/devices', { method: 'POST', body: { name: 'iPad' }, userAgent: 'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X)' }));
     expect(res.status).toBe(201);
-    const body = (await res.json()) as { device: { name: string; kind: string; keys: unknown[] }; key: { role: string }; plaintext: string };
-    expect(body.device).toMatchObject({ name: 'iPad', kind: 'tablet' });
-    expect(body.device.keys).toHaveLength(1);
-    expect(body.key.role).toBe('sign_in');
-    expect(body.plaintext).toMatch(/^ri_/);
+    expect(await res.json()).toMatchObject({ type: 'link', device: { id: null, name: 'iPad', kind: 'tablet' } });
   });
 
   it('renames a device and says what it is, never the home', async () => {
@@ -210,7 +206,7 @@ describe('the devices API', () => {
     const one = await import('@/app/api/devices/[id]/keys/[keyId]/route');
     const added = await keys.POST(request(`/api/devices/${macbook.device.id}/keys`, { method: 'POST', body: {} }), params({ id: macbook.device.id }));
     expect(added.status).toBe(201);
-    const { key } = (await added.json()) as { key: { id: string } };
+    const { key } = q.redeemPairGrant(((await added.json()) as { code: string }).code);
     expect(q.getApiKey(key.id)?.deviceId).toBe(macbook.device.id);
 
     // A key on another device is not found there.

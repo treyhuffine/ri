@@ -1,4 +1,5 @@
 'use client';
+import { scrollParent } from '@/lib/client/scroll-parent';
 import { Card } from '@/components/system/card';
 import { Callout } from '@/components/system/callout';
 
@@ -91,15 +92,6 @@ function anchorFor(view: View): string {
 const APP_CATEGORY: Record<ApplicationId, IntegrationCategory> = { gmail: 'Email', google_calendar: 'Productivity' };
 
 const CATALOG: View = { kind: 'catalog' };
-
-/** Nearest scrolling ancestor: the settings modal's content pane owns the scroll. */
-function scrollParent(el: HTMLElement | null): HTMLElement | null {
-  for (let n = el?.parentElement ?? null; n; n = n.parentElement) {
-    const { overflowY } = getComputedStyle(n);
-    if (overflowY === 'auto' || overflowY === 'scroll') return n;
-  }
-  return null;
-}
 
 const byName = (a: { displayName: string }, b: { displayName: string }) => a.displayName.localeCompare(b.displayName);
 

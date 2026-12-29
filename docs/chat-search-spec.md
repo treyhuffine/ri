@@ -64,7 +64,7 @@ null `snippet` and `matchedEventId`. See "Titles match first" below.
 - **One agent at a time (since 2026-10-06).** The chip beside the query
   (`All agents` until you pick one) scopes the modal to one agent's chats:
   the results (`workspaceId` on `/sessions/search`) and the recent list
-  (`workspaceId` on `/sessions/history`, applied before its 200-row cap so a
+  (`workspaceId` on `/sessions/history`, applied before its 200-row page is cut so a
   quiet agent's older chats still show). It lists the active agents in the
   rail's order, filters as you type, and `All agents` at its top clears it.
   It sits in the query row rather than with the status and source facets

@@ -19,6 +19,7 @@ import { assertLocalIsolation, assertSameNativeWindow, localPage, settledWindowS
 import { desktopChannelTestButton } from './renderer-locators';
 import { ensureServiceStatus, serviceRequest, serviceStatus, stopService, type ServiceSession } from '../src/lib/service/client';
 import { hasLoginSupervision } from '../src/lib/service/install';
+import { pairingLink } from '../src/lib/devices/pairing-link';
 
 const sourceHome = process.argv.includes('--source-home');
 const home = new AcceptanceFixture('companion-home', { chooseHome: false, source: sourceHome });
@@ -227,7 +228,7 @@ void (async () => {
     // never installs. The app is refused one and opens the Home all the same.
     assert.equal(hasLoginSupervision(), false, 'The check installed a login job');
     await api(homePage, '/api/user-state', 'PATCH', { onboardedAt: new Date().toISOString() });
-    const pair = await api<{ plaintext: string; device: { id: string } }>(homePage, '/api/devices', 'POST', { name: 'Companion fixture laptop', kind: 'computer' });
+    const pair = await api<{ code: string }>(homePage, '/api/devices', 'POST', { name: 'Companion fixture laptop', kind: 'computer' });
     const sharedNote = await api<{ id: string }>(homePage, '/api/notes', 'POST', { title: 'Companion acceptance', body: 'Stored only on the disposable Home.' });
     const expectedHome = await api<{ id: string }>(homePage, '/api/home');
     const session = await serviceRequest<ServiceSession>('/session');
@@ -263,12 +264,12 @@ void (async () => {
     // says Continue until then. Only a link that checks out offers Connect.
     await setup.locator('#choose-connect').click();
     const link = setup.getByLabel('Ri link', { exact: true });
-    await link.fill(`${session.origin}/#token=${pair.plaintext}`);
+    await link.fill(pairingLink(session.origin, pair.code));
     await setup.getByRole('button', { name: 'Continue', exact: true }).click();
     await setup.getByRole('alert').filter({ hasText: /certificate.*trust/i }).waitFor();
     assert.equal(fs.existsSync(path.join(connected.root, '.config/connection.json')), false);
     passed('Remote Home pairing rejects an untrusted local TLS certificate without altering OS trust');
-    await link.fill(`${proxyOrigin}/#token=${pair.plaintext}`);
+    await link.fill(pairingLink(proxyOrigin, pair.code));
     await setup.locator('#link-destination').filter({ hasText: 'Pairing link for ' }).waitFor();
     await setup.getByRole('button', { name: 'Connect', exact: true }).click();
     const page = await mainPage(connected, proxyOrigin);
@@ -286,7 +287,10 @@ void (async () => {
     assert.deepEqual(seenCapabilities, []);
     passed('First-run setup and remote Home share one native window with consent-mediated settings, no local task database and no arbitrary native bridge');
 
-    const alertsShown = await remoteNotificationConsent(page, pair.device.id);
+    // The link made the device when it was used, and this computer saved which one it is.
+    const { deviceId } = JSON.parse(fs.readFileSync(path.join(connected.root, '.config/connection.json'), 'utf8')) as { deviceId: string };
+    assert.ok(deviceId, 'Connecting saved no device');
+    const alertsShown = await remoteNotificationConsent(page, deviceId);
 
     // Control only the human consent dialog response. Enrollment, service,
     // worker stream, stop, persisted preference and reconnect are real.
@@ -303,7 +307,7 @@ void (async () => {
     await controls.screenshot({ path: path.join(connected.base, 'worker.png') });
     assert.equal(worker?.role, 'worker');
     const enrollment = JSON.parse(fs.readFileSync(path.join(connected.root, '.config/worker.json'), 'utf8'));
-    assert.equal(enrollment.deviceId, pair.device.id);
+    assert.equal(enrollment.deviceId, deviceId);
     assert.equal(fs.existsSync(path.join(connected.root, 'data.db')), false);
     passed('Separate local consent enrolls the same device and starts one supervised worker');
 
@@ -337,8 +341,8 @@ void (async () => {
     assert.equal(fs.existsSync(path.join(connected.root, 'data.db')), false);
     if (alertsShown) {
       // The Home's queued test from the notification step is still waiting for this computer's consent.
-      assert.equal(remoteDeliveries(pair.device.id)[1].status, 'pending');
-      assert.equal(remoteDeliveries(pair.device.id)[1].attempts, 0);
+      assert.equal(remoteDeliveries(deviceId)[1].status, 'pending');
+      assert.equal(remoteDeliveries(deviceId)[1].attempts, 0);
     }
     passed('Local stop survives controller restart without stopping Home or creating worker task data');
     report.limits = ['The connected journey uses the source Electron shell with explicit loopback development HTTP and a certificate-validating fixture proxy. Production trusted-HTTPS remote viewing still needs deployment qualification.', 'Native consent dialog answers and OS notification presentation/history/support are controlled. No OS login job, real harness, real account or production data was used.'];

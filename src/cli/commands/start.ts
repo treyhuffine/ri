@@ -234,7 +234,11 @@ async function superviseHome(opts: StartOptions, service: NonNullable<Awaited<Re
   log.success(service ? 'Ri now keeps this Home running, across restarts too.' : 'It keeps running after this terminal closes, and after restarts.');
   const session = await serviceRequest<ServiceSession>('/session').catch(() => null);
   const url = team || !session ? result.origin : buildPairingUrl(session.token, session.origin);
-  if (!team && session && (created || opts.pair)) log.info(`Pairing link: ${url}`);
+  if (!team && session && (created || opts.pair)) {
+    // This computer's own key, which never runs out: not a link for another device.
+    log.info(`Open Ri on this computer: ${url}`);
+    log.info(pc.dim(`Keep that link to yourself: it always works. For a phone or another computer, run \`${APP_SHORT_ID} pair\`.`));
+  }
   const origin = readOrigin();
   log.info(pc.dim(origin.source === 'checkout'
     ? `To update, run \`${APP_SHORT_ID} update\`. It builds main from ${origin.checkout}.`

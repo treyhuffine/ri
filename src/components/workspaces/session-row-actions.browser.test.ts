@@ -57,14 +57,13 @@ beforeAll(async () => {
     export const useFixture=()=>useContext(Context);
     export function useDashboard(){const f=useFixture();return {...f,activeSessionId:null,activeExecutionId:null,
       streamingSessionIds:new Set(),pendingInputSessionIds:new Set(),backgroundSessionIds:new Set()};}
-    export const useWorkspaceSelection=()=>null;
-    export const useRowSelection=()=>({selectable:false,selected:false,toggle:()=>{}});
-    export const SelectionCheck=()=>null;
     const setPin=(kind,at)=>()=>{const {setPins}=useFixture();
       return {mutate:id=>{record(kind,id);setPins(prev=>({...prev,[id]:at}))}};};
     export const usePinSession=setPin('pin','2026-10-26T12:00:00Z'), useUnpinSession=setPin('unpin',null);
     export const useMarkSessionRead=()=>({mutate:id=>record('read',id)});
     export const useMarkSessionUnread=()=>({mutate:id=>record('unread',id)});
+    export const cachedRailSession=()=>undefined;
+    export const useBulkArchiveSessions=()=>({mutateAsync:async()=>[]});
     export const useArchiveSession=()=>({isPending:false,mutateAsync:({id,force})=>{
       record(force?'archive anyway':'archive',id);
       return new Promise((resolve,reject)=>window.requests.push({resolve,reject}));
@@ -122,7 +121,7 @@ beforeAll(async () => {
     }) {
       api.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'navigation' }));
       api.onLoad({ filter: /.*/, namespace: 'navigation' }, () => ({ loader: 'tsx', resolveDir: process.cwd(), contents: `export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);` }));
-      api.onResolve({ filter: /^(?:fixture-hooks|@\/contexts\/dashboard-context|@\/hooks\/use-workspaces|\.\/workspace-selection-context)$/ },
+      api.onResolve({ filter: /^(?:fixture-hooks|@\/contexts\/dashboard-context|@\/hooks\/use-workspaces)$/ },
         () => ({ path: 'fixture-hooks', namespace: 'fixture' }));
       // The icon theme is fetched at install time, and icons aren't what's under test.
       api.onResolve({ filter: /^@\/lib\/file-icons$/ }, () => ({ path: 'file-icons', namespace: 'file-icons' }));

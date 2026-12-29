@@ -110,8 +110,10 @@ export const HOTKEYS = {
   browserAddress: { key: 'l', meta: true, label: '\u2318L' },
   browserReload: { key: 'r', meta: true, label: '\u2318R' },
   browserFind: { key: 'f', meta: true, label: '\u2318F' },
-  // Leaves the rail's select-to-archive while focus is in the rail's list.
-  cancelSelection: { key: 'Escape', label: 'Esc' },
+  // The Archive chats window, while focus isn't in its search box.
+  archiveSelected: { key: 'Enter', meta: true, label: '\u2318\u21A9' },
+  archiveSelectAll: { key: 'a', meta: true, label: '\u2318A' },
+  archiveSearch: { key: '/', label: '/' },
   // The `@` menu's kind chips (All, Tasks, Notes...), while nothing is
   // searched yet. Once a search is typed they move the caret again, so a
   // typo in it can still be fixed.
@@ -211,6 +213,7 @@ export const PALETTE_COMMANDS: PaletteCommand[] = [
   // Opens the chat search modal. Transcript hits stay out of the palette's
   // own results (docs/chat-sessions.md), so this hands off instead.
   { id: 'search-chats', label: 'Search chats', keywords: 'search find chat chats execution transcript history conversation', icon: 'TextSearch', shortcut: HOTKEYS.searchChats.label, group: 'navigate' },
+  { id: 'archive-chats', label: 'Archive chats', keywords: 'archive clear clean up tidy old finished inactive chats bulk select many', icon: 'Archive', group: 'navigate' },
   { id: 'go-deck', label: 'Go to Deck', keywords: 'navigate deck dashboard', icon: 'LayoutDashboard', group: 'navigate' },
   { id: 'go-tasks', label: 'Go to Tasks', keywords: 'navigate tasks list', icon: 'ListTodo', group: 'navigate' },
   { id: 'open-board', label: 'Open Board: Agent Activity', keywords: 'board agent agents activity chats kanban lanes columns progress working waiting', icon: 'SquareKanban', shortcut: HOTKEYS.agentBoard.label, group: 'navigate' },
