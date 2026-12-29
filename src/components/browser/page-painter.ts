@@ -212,7 +212,9 @@ export class PagePainter {
       for (const tile of tiles) {
         const part = partOf(tile);
         context.drawImage(plain, part.left, part.top, part.width, part.height, part.left * x, part.top * y, part.width * x, part.height * y);
-        this.soft = around(this.soft, { left: part.left * across, top: part.top * down, width: part.width * across, height: part.height * down });
+        // All of the tile, since a change too faint to be drawn now, like the gray behind words that got darker, still has to show.
+        const { left, top, width, height } = boxOf(tile);
+        this.soft = around(this.soft, { left: left * across, top: top * down, width: width * across, height: height * down });
       }
       // It moved while the sharp one was taken, which can show something that was only there for a moment. No later picture knows about that.
       if (unsure) this.soft = null;

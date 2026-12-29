@@ -109,6 +109,38 @@ describe.skipIf(!chromium)('the Browser view from another device', () => {
     expect(untouched(before, await rest())).toBe(true);
   });
 
+  it.each([true, false])('sharpens a quiet change whole, at the edge of the page too (away: %s)', async away => {
+    const { page, remote } = await open(`away-quiet-${away}`, '/quiet', { deviceScaleFactor: 2, away });
+    // The same page as their own screen would draw it. A picture of the streamed one is half the size, and taking a bigger one disturbs it.
+    const own = await page.context().browser()!.newContext({ viewport: await remote.evaluate(() => ({ width: innerWidth, height: innerHeight })), deviceScaleFactor: 2 });
+    try {
+      const plain = await own.newPage();
+      await plain.goto(remote.url());
+      const both = async (change: () => void) => { await remote.evaluate(change); await plain.evaluate(change); };
+      /** How far a part is from the page, point by point. Words that stayed blurry are over 5. */
+      const off = async (left: number, top: number, width: number, height: number) => {
+        const cut = (image: Buffer) => sharp(image).extract({ left: left * 2, top: top * 2, width: width * 2, height: height * 2 }).removeAlpha().raw().toBuffer();
+        const [seen, real] = await Promise.all([cut(await shown(page)), cut(await plain.screenshot({ scale: 'device' }))]);
+        return seen.reduce((sum, value, i) => sum + Math.abs(value - real[i]), 0) / seen.length;
+      };
+      const near = async (...box: Parameters<typeof off>) => {
+        await page.waitForTimeout(1_500);
+        await expect.poll(() => off(...box), { timeout: 12_000, interval: 2_500 }).toBeLessThan(1.5);
+      };
+      await near(0, 0, 200, 40);
+      await both(() => { document.getElementById('row')!.className = 'on'; });
+      await near(0, 0, 200, 40);
+      // What changes after that has its own turn.
+      await both(() => { document.getElementById('words')!.textContent = 'These words are new, and as sharp as the ones before them were.'; });
+      await near(300, 320, 400, 60);
+      await page.locator('.ri-browser-page').hover({ position: { x: 120, y: 116 } });
+      await plain.mouse.move(120, 116);
+      await near(95, 95, 70, 42);
+    } finally {
+      await own.close();
+    }
+  }, 90_000);
+
   it('carries on after a phone took the decoder away', async () => {
     const { page, remote } = await open('away-once', '/keys', { breaks: 'once' });
     await playing(page, remote);

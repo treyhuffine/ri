@@ -249,8 +249,10 @@ export const browserViewerAckSchema = viewer.extend({ frameId: z.number().int().
 export const browserViewerResizeSchema = viewer.extend({ size: browserViewSizeSchema }).strict();
 export const browserViewerInputSchema = viewer.extend({ tabId: id, events: z.array(browserViewInputSchema).min(1).max(200) }).strict();
 export const browserViewerTabSchema = viewer.extend({ tabId: id }).strict();
+const from = z.number().min(0).max(20_000);
+const across = z.number().positive().max(20_000);
 /** `area`: the part that isn't sharp yet, in the page's CSS pixels. All of it when left out. */
-export const browserViewerCaptureSchema = viewer.extend({ tabId: id, area: z.object({ left: side, top: side, width: side, height: side }).strict().optional() }).strict();
+export const browserViewerCaptureSchema = viewer.extend({ tabId: id, area: z.object({ left: from, top: from, width: across, height: across }).strict().optional() }).strict();
 export const browserViewerDescribeSchema = viewer.extend({ tabId: id, index: z.number().int().min(0).max(100_000) }).strict();
 export const browserViewerFindSchema = viewer.extend({ tabId: id, words: z.string().max(500), step: z.enum(['here', 'next', 'previous']) }).strict();
 export const browserViewerCopySchema = viewer.extend({ tabId: id, cut: z.boolean().optional() }).strict();
