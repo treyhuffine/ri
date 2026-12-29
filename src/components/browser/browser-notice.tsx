@@ -37,7 +37,7 @@ export function BrowserNotice({ state, lost, nudge, run }: {
       return <Notice icon={<Loader2 size={14} className="animate-spin motion-reduce:animate-none" />}>Taking over once {name} finishes this step</Notice>;
     case 'person':
       return (
-        <Notice icon={<Hand size={14} />} action={<Button variant={control.waiting ? 'primary' : 'secondary'} onClick={() => run({ kind: 'hand-back', request: control.requestId })}>Hand back</Button>}>
+        <Notice icon={<Hand size={14} />} action={<Button variant={control.waiting ? 'primary' : 'secondary'} onClick={() => run({ kind: 'hand-back', tabId: state.activeTabId!, request: control.requestId })}>Hand back</Button>}>
           {control.waiting ? <>{control.reason ?? 'You have this page'}. <span className="text-muted-foreground">{name} is waiting</span></> : 'You have this page'}
         </Notice>
       );

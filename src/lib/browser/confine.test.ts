@@ -72,8 +72,8 @@ describe('isLocalHost', () => {
   });
 
   it('knows the names and addresses a home or office network gives out', () => {
-    for (const host of ['printer.local', 'wiki.internal', 'router.lan', 'pi.home.arpa', '100.64.0.1', '100.127.9.9']) expect(isLocalHost(host), host).toBe(true);
-    for (const host of ['local.example.com', 'internal.io', '100.63.0.1', '100.128.0.1']) expect(isLocalHost(host), host).toBe(false);
+    for (const host of ['printer.local', 'wiki.internal', 'router.lan', 'pi.home.arpa', '100.64.0.1', '100.127.9.9']) expect(isNearby(host), host).toBe(true);
+    for (const host of ['local.example.com', 'internal.io', '100.63.0.1', '100.128.0.1']) expect(isNearby(host), host).toBe(false);
     // Typed in the address bar, one word is a search.
     expect(isLocalHost('nas')).toBe(false);
     for (const host of ['nas', 'printer.local', '[::1]', 'localhost']) expect(isNearby(host), host).toBe(true);

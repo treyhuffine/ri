@@ -53,7 +53,7 @@ Tabs: `browser_tabs` with `list`, `select`, `close`, or `new`. A click that open
 
 - **Open it.** Pages on `localhost` and the private network open like any other. `localhost` is the computer Ri runs on, so an app started on another computer needs an address that reaches it. Ri's own address and cloud metadata addresses are refused.
 - **See it on another screen.** `browser_act(kind: "emulate", device: "phone")` shows the tab as a phone does, or `tablet` or `computer`. `appearance: "dark"` or `"light"` does the same for the color scheme. Each stays until you change it. When the person takes the tab they get it at their own size, and yours is back with your next step. Set `device: "computer"` again when you're done.
-- **Show it.** `browser_record(action: "start")`, do the steps worth watching, then `browser_record(action: "stop")`. It returns a video as a Ri attachment. Put it in your handoff's attachments when something works from start to end, or when the steps to a problem are easier to see than to read. Keep it short. It ends when the person takes the tab, and the result says so.
+- **Show it.** `browser_record(action: "start")`, do the steps worth watching, then `browser_record(action: "stop")`. It returns a video as a Ri attachment. Put it in your handoff's attachments when something works from start to end, or when the steps to a problem are easier to see than to read. Keep it short. It ends when the person starts using the tab, and the result says so.
 
 ## Reuse the open browser
 

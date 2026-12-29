@@ -59,5 +59,5 @@ export const browserViewRouter = router({
   browsers: personal.query(() => run(browserViewBrowsers)),
   history: personal.input(browserViewHistorySchema).query(({ input }) => run(() => browserViewHistory(input, input.query, input.limit))),
   clearHistory: personal.input(browserViewTargetSchema).mutation(({ input }) => run(() => clearBrowserViewHistory(input))),
-  openRequest: personal.input(browserViewRequestSchema).mutation(({ input }) => run(() => openBrowserRequest(input.eventId))),
+  openRequest: personal.input(browserViewRequestSchema).mutation(({ input, ctx }) => run(() => openBrowserRequest(input.eventId, ctx.key!.apiKeyId))),
 });

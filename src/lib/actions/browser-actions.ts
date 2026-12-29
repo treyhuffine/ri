@@ -51,13 +51,16 @@ import {
   closeTab,
   usedByOthers,
   workFor,
+  workGoingOn,
+  staysUp,
+  leaveItUp,
   type BrowserSession,
   type CallIsFor,
   type ChatWork,
 } from '@/lib/browser/runtime';
 import { isBrowserOpen, isRunningHidden } from '@/lib/browser/session';
 import { passwordBoxOf, signedInto, withoutPassword } from '@/lib/browser/site-password';
-import { assertAgentMayRead, askPerson, endAgentTurns, personIsAt, untilTaken, usedByAnotherChat, withAgentTurn, type AgentTurn, type BrowserCaller } from '@/lib/browser/control';
+import { assertAgentMayRead, askPerson, endAgentTurns, inChatLine, personIsAt, untilTaken, usedByAnotherChat, withAgentTurn, type AgentTurn, type BrowserCaller } from '@/lib/browser/control';
 import { browserIdentity, browserOf, chatBrowserProfile, sharesSignIns } from '@/lib/browser/profiles';
 import { flushBrowserHistory } from '@/lib/browser/history';
 import { agentName, showBrowserRequest } from '@/lib/browser/hand-back';
@@ -164,7 +167,7 @@ function callerOf(ctx: ActionContext): BrowserCaller {
 /** One call that uses the chat's tab. Anything the person left open there is closed first. */
 function withBrowser<T>(ctx: ActionContext, profile: string, call: CallIsFor, use: (work: ChatWork, turn: AgentTurn) => Promise<T>, headless = getHeadlessDefault()): Promise<T> {
   const caller = callerOf(ctx);
-  return onTab(profile, caller, async () => workFor(await getSession({ profile, headless }), caller.chat, call, caller.lastMessageAt), use);
+  return onTab(profile, caller, async () => workFor(await getSession({ profile, headless }), caller, call), use);
 }
 
 /** The same, on the tab `pick` puts it on. */
@@ -206,7 +209,11 @@ function actOptions(ctx: ActionContext, profile: string, turn: AgentTurn): ActOp
   };
 }
 
-async function goto(address: string, { page, session }: ChatWork, turn: AgentTurn): Promise<void> {
+async function goto(address: string, work: ChatWork, turn: AgentTurn): Promise<void> {
+  const { session } = work;
+  // They can have filled something in while this waited for them to pause.
+  if (staysUp(work)) await leaveItUp(work);
+  const { page } = work;
   const { url, as } = withoutPassword(address);
   const open = () => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
   try {
@@ -241,6 +248,7 @@ export const browser_read_action = defineAction({
     const profile = profileFor(ctx, input.profile);
     const read = async (work: ChatWork) => {
       const { session } = work;
+      // The one it's on as this starts. Its next call can already take it to another.
       const page = pageNow(work);
       const result = await readPage(page, {
         mode: input.mode,
@@ -252,7 +260,7 @@ export const browser_read_action = defineAction({
         // What the agent just saw, so the next act can say what is new.
         onSnapshot: (baseline) => rememberBaseline(session, page, baseline),
       });
-      if (result.marks) setMarks(work, result.marks);
+      if (result.marks && work.page === page) setMarks(work, result.marks);
       const emulating = looksOf(page);
       return emulating ? { ...result, emulating } : result;
     };
@@ -267,12 +275,13 @@ export const browser_read_action = defineAction({
     } else {
       // Looking at the page the person has open is fine. Looking over their shoulder isn't.
       const caller = callerOf(ctx);
-      const session = await getSession({ profile, headless: getHeadlessDefault() });
-      const work = await workFor(session, caller.chat, 'look', caller.lastMessageAt);
+      const headless = getHeadlessDefault();
+      const session = await getSession({ profile, headless });
+      const work = workGoingOn(session, caller.chat) ?? await inChatLine(profile, caller, async () => workFor(await getSession({ profile, headless }), caller, 'look'));
       const tab = tabOf(work.page);
       assertAgentMayRead(tab, caller);
       // A box the person left open stops the page answering at all, so this waits its turn to close it.
-      result = session.boxes.has(work.page) ? await withBrowser(ctx, profile, 'look', read) : await read(work);
+      result = work.session.boxes.has(work.page) ? await withBrowser(ctx, profile, 'look', read) : await read(work);
       assertAgentMayRead(tab, caller);
       work.at = Date.now();
     }
@@ -402,7 +411,7 @@ export const browser_tabs_action = defineAction({
 export const browser_record_action = defineAction({
   name: 'browser_record',
   description:
-    'Record a video of what this chat does in the browser, with the pointer shown, for the person to watch: something you built working from start to end, or the steps that make something go wrong. action=start, then do what it should show with browser_act, then action=stop. stop returns the video as a Ri attachment. Include that record in your handoff\'s attachments, or write [[file:<fileName>]] with its fileName in a note or task. Open the page first and keep it short: only the steps worth watching. It ends by itself after five minutes or when the person takes the tab, and follows this chat to another tab. You can\'t watch it yourself, so check your work with browser_read.',
+    'Record a video of what this chat does in the browser, with the pointer shown, for the person to watch: something you built working from start to end, or the steps that make something go wrong. action=start, then do what it should show with browser_act, then action=stop. stop returns the video as a Ri attachment. Include that record in your handoff\'s attachments, or write [[file:<fileName>]] with its fileName in a note or task. Open the page first and keep it short: only the steps worth watching. It ends by itself after five minutes or when the person starts using the tab, and follows this chat to another tab. You can\'t watch it yourself, so check your work with browser_read.',
   mutating: true,
   params: { action: z.enum(['start', 'stop']) },
   handler: async (ctx, { action }) => {
@@ -444,7 +453,7 @@ export const browser_open_action = defineAction({
         await stopBrowser(profile);
       }
       // Asking the person in is about the page this chat is on, not one they looked at since.
-      return workFor(await getSession({ profile, headless }), caller.chat, target ? 'visit' : 'look', reason ? undefined : caller.lastMessageAt);
+      return workFor(await getSession({ profile, headless }), caller, target ? 'visit' : reason ? 'here' : 'look');
     }, async (work, turn) => {
       if (target) await goto(target, work, turn);
       // A window was asked for to look at this.

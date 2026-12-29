@@ -7,6 +7,7 @@
  *   (or `pnpm test:browser`)
  */
 
+import { by } from '@/test/fixtures/browser-home';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -31,7 +32,7 @@ const RUN = process.env.RI_BROWSER_E2E === '1' && detectBrowsers().length > 0;
 const T = 30_000;
 
 /** What a chat on its own would be working with. */
-const workOf = (session: BrowserSession) => workFor(session, null, 'look');
+const workOf = (session: BrowserSession) => workFor(session, by(null), 'look');
 
 function ref(snapshot: string, needle: string): string {
   const line = snapshot.split('\n').find((l) => l.includes(needle) && l.includes('[ref='));

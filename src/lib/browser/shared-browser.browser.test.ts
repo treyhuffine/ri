@@ -9,7 +9,7 @@ import { writeAuthConfig } from '@/lib/auth/config-file';
 import { getBrowserProfileDir, getBrowserProfilesDir } from '@/lib/config/paths';
 import { createWorkspace, updateWorkspace } from '@/lib/db/queries';
 import { processState } from '@/lib/process-state';
-import { startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
+import { by, startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { performAct } from './act';
 import { takeTab, tabControl, withAgentTurn, type BrowserCaller } from './control';
@@ -115,9 +115,10 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     const begun: string[] = [];
     const working = agents.map(agent => inTurn(agent, caller(agent), async turn => {
       const session = await start(agent);
+      const work = await workFor(session, by(null), 'look');
       begun.push(agent);
       await until;
-      await performAct(await workFor(session, null, 'look'), { kind: 'evaluate', fn: 'document.querySelector("p").textContent' });
+      await performAct(work, { kind: 'evaluate', fn: 'document.querySelector("p").textContent' });
       return { stopped: turn.signal.aborted, page: session.front.url() };
     }));
     await vi.waitFor(() => expect(begun).toHaveLength(3));
@@ -138,8 +139,8 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     const [one, two] = [await start(planning), await start(writing)];
     // Both open a tab from a link at once, and both are told about their own.
     const click = async (session: BrowserSession, link: string) => {
-      const ref = new RegExp(`"${link}" \\[ref=(\\w+)\\]`).exec((await captureSnapshot((await workFor(session, null, 'look')).page)).text)![1];
-      return performAct(await workFor(session, null, 'refs'), { kind: 'click', ref });
+      const ref = new RegExp(`"${link}" \\[ref=(\\w+)\\]`).exec((await captureSnapshot((await workFor(session, by(null), 'look')).page)).text)![1];
+      return performAct(await workFor(session, by(null), 'refs'), { kind: 'click', ref });
     };
     const [first, second] = await Promise.all([click(one, 'New tab'), click(two, 'New tab')]);
     expect([first.newTab, second.newTab].map(tab => tab?.index)).toEqual([1, 1]);
@@ -149,7 +150,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect([mine, theirs].map(({ downloads }) => downloads.map(file => file.originalName))).toEqual([['plan.txt'], ['write.txt']]);
     expect([one, two].map(({ downloads }) => downloads.list.map(({ name, state }) => `${name} ${state}`))).toEqual([['plan.txt done'], ['write.txt done']]);
     // One says yes to its page's question while the other's is answered no.
-    const ask = async (session: BrowserSession, acceptDialog: boolean) => performAct(await workFor(session, null, 'look'), { kind: 'evaluate', fn: `document.querySelector('#ask').click(); document.querySelector('#ask').textContent`, acceptDialog });
+    const ask = async (session: BrowserSession, acceptDialog: boolean) => performAct(await workFor(session, by(null), 'look'), { kind: 'evaluate', fn: `document.querySelector('#ask').click(); document.querySelector('#ask').textContent`, acceptDialog });
     expect((await Promise.all([ask(one, true), ask(two, false)])).map(({ evalResult }) => evalResult)).toEqual(['Yes', 'No']);
   }, 60_000);
 
@@ -245,31 +246,31 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     const planning = makeAgent('Planning');
     const chats = ['chat-1', 'chat-2'];
     const session = await start(planning);
-    for (const chat of chats) await (await workFor(session, chat, 'visit')).page.goto(`${origin}/${chat}`);
+    for (const chat of chats) await (await workFor(session, by(chat), 'visit')).page.goto(`${origin}/${chat}`);
     expect(paths(session)).toEqual(['/chat-1', '/chat-2']);
     // One that only looks sees what's there, rather than an empty tab.
-    expect((await workFor(session, 'chat-3', 'look')).page.url()).toBe(`${origin}/chat-2`);
+    expect((await workFor(session, by('chat-3'), 'look')).page.url()).toBe(`${origin}/chat-2`);
     expect((await listTabs(session, 'chat-1')).map(({ url, active }) => [url.replace(origin, ''), active])).toEqual([['/chat-1', true], ['/chat-2', false]]);
-    const where = async () => { const now = await start(planning); return Promise.all(chats.map(async chat => (await workFor(now, chat, 'refs')).page.url().replace(origin, ''))); };
+    const where = async () => { const now = await start(planning); return Promise.all(chats.map(async chat => (await workFor(now, by(chat), 'refs')).page.url().replace(origin, ''))); };
     await vi.waitFor(() => expect(readTabs('agent').tabs[planning]?.map(({ url, chats }) => [url.replace(origin, ''), chats])).toEqual([['/chat-1', ['chat-1']], ['/chat-2', ['chat-2', 'chat-3']]]), { timeout: 5_000 });
     startOver();
     expect(await where()).toEqual(['/chat-1', '/chat-2']);
     await stopBrowser('agent', { whole: true });
     expect(await where()).toEqual(['/chat-1', '/chat-2']);
     // Shown another's tab, it gets its own as soon as it goes somewhere.
-    const third = await workFor(await start(planning), 'chat-3', 'visit');
+    const third = await workFor(await start(planning), by('chat-3'), 'visit');
     expect(third.page.url()).not.toContain('/chat-');
   }, 60_000);
 
   it('still leaves the person\'s page alone after Ri starts again, though a chat was looking at it', async () => {
     const planning = makeAgent('Planning');
     await at(planning, '/draft');
-    expect((await workFor(await start(planning), 'chat-1', 'look')).page.url()).toBe(`${origin}/draft`);
+    expect((await workFor(await start(planning), by('chat-1'), 'look')).page.url()).toBe(`${origin}/draft`);
     await vi.waitFor(() => expect(readTabs('agent').tabs[planning]?.[0]).toMatchObject({ chats: ['chat-1'] }), { timeout: 5_000 });
     startOver();
     const session = await start(planning);
-    expect((await workFor(session, 'chat-1', 'look')).page.url()).toBe(`${origin}/draft`);
-    expect((await workFor(session, 'chat-1', 'visit')).page.url()).toBe('about:blank');
+    expect((await workFor(session, by('chat-1'), 'look')).page.url()).toBe(`${origin}/draft`);
+    expect((await workFor(session, by('chat-1'), 'visit')).page.url()).toBe('about:blank');
     expect(paths(session)).toContain('/draft');
   }, 60_000);
 

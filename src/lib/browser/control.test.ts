@@ -247,6 +247,17 @@ describe('asking the person in', () => {
     expect(personHolds(beside)).toBe(false);
   });
 
+  it('still knows whose it was when the tab they took it in is closed', async () => {
+    await step(planning, async () => {});
+    takeTab(tab);
+    takeAlong(tab, beside);
+    forgetTab(tab);
+    await vi.advanceTimersByTimeAsync(10);
+    const wrote = { lastMessageAt: () => Date.now() };
+    expect(() => assertAgentMayRead(beside, { ...research, ...wrote })).toThrow('A person is using this tab');
+    expect(() => assertAgentMayRead(beside, { ...planning, ...wrote })).not.toThrow();
+  });
+
   it('forgets what a chat asked for once it\'s archived', async () => {
     askPerson(tab, { ...request, id: 'event-2', chat: 'chat-2' });
     askPerson(tab, request);
@@ -308,6 +319,17 @@ describe('keeping it moving', () => {
     endAgentTurns(profile);
     await Promise.all([ended, waiting]);
     expect(pick).not.toHaveBeenCalled();
+  });
+
+  it('doesn\'t either for one that was waiting behind another chat in the same tab', async () => {
+    const stuck = longStep();
+    const work = vi.fn(async () => {});
+    const refused = [expect(stuck.result).rejects.toThrow('The browser was closed.'), expect(step(research, work)).rejects.toThrow('The browser was closed.')];
+    await settle();
+    endAgentTurns(profile);
+    await Promise.all(refused);
+    expect(work).not.toHaveBeenCalled();
+    await expect(step(research, async () => 'yes')).resolves.toBe('yes');
   });
 
   it('leaves a step on a frozen page behind, so everyone else can go on', async () => {

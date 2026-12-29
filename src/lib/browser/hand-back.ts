@@ -32,17 +32,15 @@ export function readBrowserRequest(eventId: string): { chat: string; view: Brows
   return view ? { chat: row.sessionId, view } : null;
 }
 
-/** A chat that was told to leave a tab alone goes on in another, and a plain read shows it that one. */
-function whichTab(chat: string, tab: TabRef): string {
+/** A chat that was told to leave a tab alone can go on in another, and a plain read shows it that one. By its address, since a tab's number changes when others close. */
+function whichTab(tab: TabRef): string {
   const session = openSessionOf(tab.profile);
-  const pages = session ? openPages(session) : [];
-  const index = pages.findIndex(page => tabOf(page).id === tab.id);
-  if (!session || index < 0 || session.works.get(chat)?.page === pages[index]) return '';
-  return ` It's tab ${index} in browser_tabs (${addressOf(session, pages[index])}). You've gone on in another one since, so select it first.`;
+  const page = session && openPages(session).find(page => tabOf(page).id === tab.id);
+  return page ? ` It's the one at ${addressOf(session, page)}. If you've gone on in another tab since, select it in browser_tabs first.` : '';
 }
 
-export function handBackNote(chat: string, how: HandBack, request: BrowserRequest | null, tab: TabRef): string {
-  return noteOn(how, request) + whichTab(chat, tab);
+export function handBackNote(how: HandBack, request: BrowserRequest | null, tab: TabRef): string {
+  return noteOn(how, request) + whichTab(tab);
 }
 
 function noteOn(how: HandBack, request: BrowserRequest | null): string {
@@ -61,5 +59,5 @@ export function browserIsBack(chat: string, how: HandBack, request: BrowserReque
     sessionId: chat, role: 'system', source: 'system', content: BROWSER_HANDED_BACK_EVENT,
     raw: { subtype: BROWSER_HANDED_BACK_EVENT, ...view }, createdAt: new Date().toISOString(),
   });
-  wakeChat(chat, handBackNote(chat, how, request, tab));
+  wakeChat(chat, handBackNote(how, request, tab));
 }

@@ -24,7 +24,7 @@ Closing the view leaves the tabs as they are. When an agent hasn't browsed for a
 
 You see an agent's pointer move and click, so you can follow what it's doing. If its chat is open and Browser isn't, a small live preview shows the page it's on, when the window has room for it. Choose the preview to open Browser, or its X to hide it in that chat.
 
-An agent can open an app it's building for you, on your Home's computer or your own network, and check how it looks on a phone or in dark mode. You see it that way too while it does. Take over, and the page fits your screen again. Ask it to record what it does, and you get a short video in the chat. A recording ends when you take over.
+An agent can open an app it's building for you, on your Home's computer or your own network, and check how it looks on a phone or in dark mode. You see it that way too while it does. Take over, and the page fits your screen again. Ask it to record what it does, and you get a short video in the chat. A recording ends when you start using the page yourself.
 
 ## When an agent needs you
 

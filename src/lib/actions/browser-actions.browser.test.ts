@@ -97,7 +97,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     expect(await screen.click(100, 44)).toBe(true);
     // Nothing is read over their shoulder either.
     await expect(result('browser_read')).rejects.toThrow('A person is using this tab');
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: screen.state!.control.requestId });
     expect(told).toHaveBeenCalledExactlyOnceWith(chat, 'done', null);
     expect((await result<{ title: string }>('browser_read')).title).toBe('one');
   });
@@ -113,7 +113,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     expect(screen.state!.control).toMatchObject({ name: 'Planning', reason: 'Sign in to Northwind' });
     expect(await screen.click(100, 44)).toBe(true);
     await expect(result('browser_read')).rejects.toThrow('A person is using this tab');
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: screen.state!.control.requestId });
     expect(told).toHaveBeenCalledExactlyOnceWith(chat, 'done', expect.objectContaining({ id: card.id }));
     expect((await controlNow()).state).not.toBe('asked');
   });
@@ -132,7 +132,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     screen.type('mine');
     await new Promise(resolve => setTimeout(resolve, 2_000));
     expect(await (await frontPage(await getSession({ profile }))).locator('#search').inputValue()).toBe('mine');
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: screen.state!.control.requestId });
   }, 60_000);
 
   it('doesn\'t click late on a page that was stuck when the person took over', async () => {
@@ -152,7 +152,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     // A click now would start it all again.
     await new Promise(resolve => setTimeout(resolve, 1_500));
     expect(screen.tab?.title).toBe('Back');
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: screen.state!.control.requestId });
   }, 60_000);
 
   it('doesn\'t click a mark late either, on a page that got stuck under the pointer', async () => {
@@ -167,7 +167,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     expect(await click).toMatchObject({ ok: false, error: { message: expect.stringContaining('A step was still running') } });
     await screen.until('the page back', view => ['Ready', 'Paid'].includes(view.tab?.title ?? ''), 15_000);
     expect(screen.tab?.title).toBe('Ready');
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: screen.state!.control.requestId });
   }, 60_000);
 
   it('gives the page up when the chat that wanted it is stopped', async () => {
@@ -193,7 +193,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     expect(await screen.click(100, 44)).toBe(false);
     expect(await waiting).toMatchObject({ ok: false, error: { message: expect.stringContaining('A person took over this tab. The evaluate went through first') } });
     await screen.until('control', view => view.state!.control.state === 'person' && view.tab?.title === '5');
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: null });
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: null });
   });
 
   it('takes the page from a script that never ends', async () => {
@@ -206,7 +206,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     expect(await waiting).toMatchObject({ ok: false, error: { message: expect.stringContaining('A person took over this tab. A step was still running') } });
     expect(performance.now() - asked).toBeLessThan(TAKE_OVER_MS + 2_000);
     await screen.until('control', view => view.state!.control.state === 'person');
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: screen.state!.control.requestId });
   });
 
   it('carries on in its own tab after the person looked at another', async () => {
@@ -270,7 +270,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     const at = screen.state!.tabs.findIndex(tab => tab.id === beside.state!.activeTabId);
     await expect(result('browser_tabs', { action: 'select', index: at })).rejects.toThrow('A person is using this tab');
     expect(await callAs(chat, { fn: 'document.title' })).toMatchObject({ ok: true });
-    await runBrowserCommand(beside.id, beside.key, { kind: 'hand-back', request: null });
+    await runBrowserCommand(beside.id, beside.key, { kind: 'hand-back', tabId: beside.state!.activeTabId!, request: null });
     // And so is the one that was told it's in use.
     expect(told.mock.calls).toEqual([[other, 'done', null], [chat, 'done', null]]);
     await expect(result('browser_tabs', { action: 'close', index: at })).rejects.toThrow('Another chat is using that tab');
@@ -289,7 +289,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     await expect(result('browser_read')).rejects.toThrow('A person is using this tab');
     const popup = screen.state!.tabs.findIndex(tab => tab.id === screen.state!.activeTabId);
     await expect(result('browser_tabs', { action: 'select', index: popup })).rejects.toThrow('A person is using this tab');
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: null });
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: null });
     expect((await result<{ title: string }>('browser_read')).title).toBe('Popup');
     await result('browser_tabs', { action: 'close', index: popup });
   });
@@ -302,7 +302,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     const asked = screen.state!.activeTabId;
     await runBrowserCommand(screen.id, screen.key, { kind: 'new-tab', address: `${site.origin}/still` });
     await screen.until('another page', view => view.tab?.title === 'Still');
-    expect(await openBrowserRequest(card.id)).toMatchObject({ profile, name: 'Planning' });
+    expect(await openBrowserRequest(card.id, 'screen')).toMatchObject({ profile, name: 'Planning' });
     await screen.until('the page it asked about', view => view.state!.activeTabId === asked && view.state!.control.name === 'Planning');
     // Another page is theirs meanwhile, and its tab says where they're needed.
     await runBrowserCommand(screen.id, screen.key, { kind: 'select-tab', tabId: screen.state!.tabs.find(tab => tab.title === 'Still')!.id });
@@ -310,16 +310,16 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     await runBrowserCommand(screen.id, screen.key, { kind: 'select-tab', tabId: asked! });
     await runBrowserCommand(screen.id, screen.key, { kind: 'take-over' });
     await screen.until('the page it asked about again', view => view.state!.activeTabId === asked && view.state!.control.state === 'person');
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: screen.state!.control.requestId });
     // Closed since, or in a browser it never was in: its site is the way in.
     later(60_000);
     for (const { id } of screen.state!.tabs) await runBrowserCommand(screen.id, screen.key, { kind: 'close-tab', tabId: id });
     await screen.until('nothing open', view => view.state!.tabs.length === 1 && view.state!.tabs[0].blank);
-    await openBrowserRequest(card.id);
+    await openBrowserRequest(card.id, 'screen');
     await screen.until('its site', view => view.tab?.url === `${site.origin}/`);
     expect(screen.state!.tabs).toHaveLength(1);
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: screen.state!.control.requestId });
-    await expect(openBrowserRequest('gone')).rejects.toThrow('That request is gone.');
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: screen.state!.control.requestId });
+    await expect(openBrowserRequest('gone', 'screen')).rejects.toThrow('That request is gone.');
   });
 
   it('asks about the page it was on, not the one the person looked at since', async () => {
@@ -431,7 +431,7 @@ describe.skipIf(!chromium)('browser actions beside a person', () => {
     await screen.until('their own size', view => view.frames.at(-1)?.width === DESKTOP_SIZE.width);
     const page = frontPage(await getSession({ profile }));
     await vi.waitFor(async () => expect(await (await page).evaluate(LOOK)).toBe(`${DESKTOP_SIZE.width} false false`));
-    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', request: null });
+    await runBrowserCommand(screen.id, screen.key, { kind: 'hand-back', tabId: screen.state!.activeTabId!, request: null });
     expect(await seen()).toBe('390 true true');
 
     const back = await result<{ emulating?: unknown }>('browser_act', { kind: 'emulate', device: 'computer', appearance: 'light' });

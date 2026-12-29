@@ -189,7 +189,7 @@ export const browserViewCommandSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('drop-files'), batch: z.uuid() }).strict(),
   z.object({ kind: z.literal('cancel-download'), id }).strict(),
   /** `request`: what the agent had asked for when they pressed it, if anything. */
-  z.object({ kind: z.literal('hand-back'), request: id.nullable() }).strict(),
+  z.object({ kind: z.literal('hand-back'), tabId: id, request: id.nullable() }).strict(),
   z.object({ kind: z.literal('dismiss-request'), request: id }).strict(),
   z.object({ kind: z.enum(['take-over', 'clear-history', 'clear-downloads']) }).strict(),
 ]);

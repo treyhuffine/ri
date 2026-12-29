@@ -13,6 +13,7 @@ describe('the address bar', () => {
     ['192.168.1.20', 'http://192.168.1.20/'],
     ['127.0.0.1:42241', 'http://127.0.0.1:42241/'],
     ['8.8.8.8', 'https://8.8.8.8/'],
+    ['wiki.internal', 'https://wiki.internal/'],
   ])('opens %s', (typed, url) => { expect(browserAddress(typed)).toBe(url); });
 
   it.each([

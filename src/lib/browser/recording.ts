@@ -11,7 +11,7 @@ import type { Attachment } from '@/db/types';
 import { processState } from '@/lib/process-state';
 import { resolveChromium } from './chromium';
 import { getConfiguredChromiumPath } from './config';
-import { personHolds } from './control';
+import { personUsedSince } from './control';
 import { createRecorder, RECORDER_OPTIONS, RECORDING_FRAME_RATE, RECORDING_MOST_MS, RECORDING_WIDTH } from './page-recorder';
 import { picturesOf } from './peek';
 import { tabOf, watchWork, workOf } from './runtime';
@@ -19,7 +19,7 @@ import { tabOf, watchWork, workOf } from './runtime';
 /** One nobody asks for is let go of. */
 const UNCLAIMED_MS = 10 * 60_000;
 
-interface Finished { data: Buffer; type: string; seconds: number; title: string; /** The person took the tab, and what they do there is theirs. */ taken: boolean }
+interface Finished { data: Buffer; type: string; seconds: number; title: string; /** The person started using the tab, and what they do there is theirs. */ taken: boolean }
 interface Recording { finish: () => void; finished: Promise<Finished | null> }
 const recordings = processState('browser.recordings', () => new Map<string, Recording | null>());
 
@@ -40,6 +40,7 @@ async function record(chat: string): Promise<Recording> {
   browser.once('disconnected', finish);
   const stopWatching = watchWork(chat, at => { if (at) void recorder.evaluate((own, { x, y, click }) => own.point(x, y, click), at).catch(() => {}); });
   const last = setTimeout(finish, RECORDING_MOST_MS);
+  const startedAt = Date.now();
   let title = '';
   let taken = false;
 
@@ -49,7 +50,7 @@ async function record(chat: string): Promise<Recording> {
       for await (const picture of pictures) {
         if (!picture) continue;
         const work = workOf(chat);
-        if (work && !work.page.isClosed() && personHolds(tabOf(work.page))) { taken = true; break; }
+        if (work && !work.page.isClosed() && personUsedSince(tabOf(work.page), startedAt)) { taken = true; break; }
         title = picture.title || title;
         if (!await recorder.evaluate((own, { data, width }) => own.showJpeg(data, width), picture)) break;
       }
@@ -80,5 +81,5 @@ export async function stopRecording(chat: string): Promise<{ attachment: Attachm
   if (!made) throw new ActionError('conflict', 'There was nothing to record.', 'Open a page, start again, and then do what it should show.');
   const name = made.title.slice(0, 60).replace(/[\\/:*?"<>|.\s]+/g, ' ').trim();
   const attachment = await saveAttachment({ data: made.data, originalName: `${name || 'Browser'} recording.${made.type === 'video/mp4' ? 'mp4' : 'webm'}`, mimeType: made.type });
-  return { attachment, seconds: Math.round(made.seconds), ...(made.taken ? { ended: 'It ended when the person took the tab. Start another for what comes after.' } : {}) };
+  return { attachment, seconds: Math.round(made.seconds), ...(made.taken ? { ended: 'It ended when the person started using the tab. Start another for what comes after.' } : {}) };
 }

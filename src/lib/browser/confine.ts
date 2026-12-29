@@ -60,15 +60,15 @@ const NEARBY = /\.(local|localdomain|lan|internal|home|home\.arpa)$|^100\.(6[4-9
 
 const bare = (hostname: string) => hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
 
-/** Whether a name or address is on this computer or the network it's on. */
+/** Whether it's on this computer, or an address only the network it's on can have. Those are plain http when nobody says. */
 export function isLocalHost(hostname: string): boolean {
   const host = bare(hostname);
   // Chrome resolves every *.localhost name to loopback (Ri's own portless URL is one).
-  return host === 'localhost' || host.endsWith('.localhost') || METADATA_HOSTS.has(host) || isPrivateIp(host) || NEARBY.test(host);
+  return host === 'localhost' || host.endsWith('.localhost') || METADATA_HOSTS.has(host) || isPrivateIp(host);
 }
 
-/** The same, and a lone word like `nas`, which only a network of one's own has a place for. */
-export const isNearby = (hostname: string): boolean => isLocalHost(hostname) || !/[.:]/.test(bare(hostname));
+/** The same, and the names such a network gives out: `printer.local`, or a lone word like `nas`. */
+export const isNearby = (hostname: string): boolean => isLocalHost(hostname) || NEARBY.test(bare(hostname)) || !/[.:]/.test(bare(hostname));
 
 /** Only this computer: `localhost`, a name under it, or a loopback address. */
 function isLoopback(host: string): boolean {

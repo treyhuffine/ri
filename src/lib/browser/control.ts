@@ -101,14 +101,16 @@ export interface AgentTurn {
 /** What the person has taken: a tab, and the ones they opened from it, such as a sign-in's own window. */
 interface Hold {
   slots: Set<Slot>;
+  /** Who worked in those tabs before, also in one that has closed since. */
+  chats: Set<string>;
   lastInputAt: number;
   /** Chats refused meanwhile: the name to show, when they were told, and where. */
   waiting: Map<string, { name: string; at: number; slot: Slot }>;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
-/** Calls that run one at a time, in the order they came. `closed`: the browser was, so the ones still waiting don't go on. */
-interface Line { tail: Promise<unknown>; closed?: boolean }
+/** Calls that run one at a time, in the order they came. `closings`: how often the browser was closed. Whoever waited through one doesn't go on. */
+interface Line { tail: Promise<unknown>; closings: number }
 
 interface Slot extends Line {
   tab: TabRef;
@@ -118,6 +120,8 @@ interface Slot extends Line {
   lastInputAt: number;
   /** When an agent last did something in the tab. */
   lastStepAt: number;
+  /** When the person last filled something in on the page that's there now. Zero when they didn't, or gave it to the agent. */
+  filledAt: number;
   hold: Hold | null;
   /** What agents asked the person for and is still open, one per chat. The newest is last, and the one shown. */
   requests: BrowserRequest[];
@@ -148,7 +152,7 @@ const slotsOf = (profile: string) => [...slots.values()].filter(({ tab }) => tab
 function slotFor(tab: TabRef): Slot {
   let slot = slots.get(keyOf(tab));
   if (!slot) {
-    slot = { tab, tail: Promise.resolve(), queued: 0, running: null, agent: null, lastInputAt: 0, lastStepAt: 0, hold: null, requests: [], timer: null, prepare: null };
+    slot = { tab, tail: Promise.resolve(), closings: 0, queued: 0, running: null, agent: null, lastInputAt: 0, lastStepAt: 0, filledAt: 0, hold: null, requests: [], timer: null, prepare: null };
     slots.set(keyOf(tab), slot);
   }
   return slot;
@@ -184,7 +188,7 @@ function schedule(slot: Slot): void {
 
 function hold(slot: Slot, now: number): Hold {
   if (!slot.hold) {
-    slot.hold = { slots: new Set([slot]), lastInputAt: now, waiting: new Map(), timer: null };
+    slot.hold = { slots: new Set([slot]), chats: new Set(slot.agent?.chat ? [slot.agent.chat] : []), lastInputAt: now, waiting: new Map(), timer: null };
     endWhenIdle(slot.hold);
   }
   return slot.hold;
@@ -234,11 +238,11 @@ function askedByMessage(slot: Slot, caller: BrowserCaller): boolean {
  * chat worked there, asked them for something, or had said it's waiting. To any
  * other, it's about something else as long as there is such a chat.
  */
-function isAbout({ slots, waiting }: Hold, chat: string, at: number): boolean {
+function isAbout({ slots, chats, waiting }: Hold, chat: string, at: number): boolean {
   const told = waiting.get(chat);
   if (told && at > told.at) return true;
-  const chats = [...slots].flatMap(({ agent, requests }) => [...agent?.chat ? [agent.chat] : [], ...requests.map(request => request.chat)]);
-  return chats.length ? chats.includes(chat) : !waiting.size;
+  const about = [...chats, ...[...slots].flatMap(({ requests }) => requests.map(request => request.chat))];
+  return about.length ? about.includes(chat) : !waiting.size;
 }
 
 function refusal(slot: Slot, caller: BrowserCaller, done?: string, details?: unknown): ActionError {
@@ -301,40 +305,55 @@ export function assertAgentMayRead(tab: TabRef, caller: BrowserCaller): void {
 const browserClosed = (done = '', details?: unknown) => new ActionError('conflict', `The browser was closed. ${done}`.trim(), 'Read a page to open it again.', details);
 const stillBusy = () => new ActionError('conflict', 'The browser is still busy with another step. Try again shortly.');
 
+/** Throws once the browser is closed after this. Going on would open it again. */
+function whileOpen(line: Line): () => void {
+  const { closings } = line;
+  return () => { if (line.closings !== closings) throw browserClosed(); };
+}
+
 /** Do it once everything before it in the line is done. */
 async function inLine<T>(line: Line, deadline: number, work: () => Promise<T>): Promise<T> {
   const previous = line.tail;
+  const assertOpen = whileOpen(line);
   let finish!: () => void;
   const mine = new Promise<void>(resolve => { finish = resolve; });
   // A call that gives up waiting must not let the next one pass the one still running.
   line.tail = Promise.all([previous, mine]);
   try {
     if (!await settledBy(previous, deadline)) throw stillBusy();
-    if (line.closed) throw browserClosed();
+    assertOpen();
     return await work();
   } finally { finish(); }
 }
 
+/** A chat's calls go one after another. Which tab one is about depends on where the one before ended. */
+export function inChatLine<T>(profile: string, caller: BrowserCaller, work: () => Promise<T>, deadline = Date.now() + TURN_WAIT_MS): Promise<T> {
+  const key = `${profile}/${caller.chat ?? ''}`;
+  const line = chatLines.get(key) ?? { tail: Promise.resolve(), closings: 0 };
+  chatLines.set(key, line);
+  return inLine(line, deadline, async () => {
+    if (caller.signal?.aborted) throw cancelled();
+    return work();
+  });
+}
+
 /**
- * One agent call that uses a tab. A chat's calls go one after another, so
- * `pick` finds the tab as the call before left it. Then it waits for whoever
- * else is in that tab, and for the person to pause.
+ * One agent call that uses a tab: the one `pick` finds, once it's this call's
+ * turn in its chat. Then it waits for whoever else is in that tab, and for the
+ * person to pause.
  */
 export async function withAgentTurn<P extends { tab: TabRef }, T>(profile: string, caller: BrowserCaller, pick: () => Promise<P>, work: (turn: AgentTurn, picked: P) => Promise<T>): Promise<T> {
   requireEnabled();
   const deadline = Date.now() + TURN_WAIT_MS;
-  const key = `${profile}/${caller.chat ?? ''}`;
-  const line = chatLines.get(key) ?? { tail: Promise.resolve() };
-  chatLines.set(key, line);
-  return inLine(line, deadline, async () => {
-    if (caller.signal?.aborted) throw cancelled();
+  return inChatLine(profile, caller, async () => {
     const picked = await pick();
     return inTab(slotFor(picked.tab), caller, Math.max(deadline, Date.now() + PERSON_QUIET_MS), turn => work(turn, picked));
-  });
+  }, deadline);
 }
 
 async function inTab<T>(slot: Slot, caller: BrowserCaller, deadline: number, work: (turn: AgentTurn) => Promise<T>): Promise<T> {
   refuseWhileHeld(slot, caller);
+  const assertOpen = whileOpen(slot);
   slot.queued++;
   slot.agent = { chat: caller.chat, name: caller.name, at: Date.now() };
   changed(slot);
@@ -348,6 +367,7 @@ async function inTab<T>(slot: Slot, caller: BrowserCaller, deadline: number, wor
         if (quietAt > deadline) { hold(slot, slot.lastInputAt); continue; }
         await new Promise(resolve => setTimeout(resolve, Math.min(quietAt - Date.now(), 500)));
       }
+      assertOpen();
       refuseWhileHeld(slot, caller);
       // The asking chat is back at work, so what it asked for is settled.
       if (caller.chat) slot.requests = slot.requests.filter(({ chat }) => chat !== caller.chat);
@@ -467,15 +487,34 @@ export function personIsAt(tab: TabRef): boolean {
   return !!slot && (!!slot.hold || personActive(slot, Date.now()));
 }
 
+/** Whether they used it after `at`, or have it. */
+export function personUsedSince(tab: TabRef, at: number): boolean {
+  const slot = slots.get(keyOf(tab));
+  return !!slot && (!!slot.hold || slot.lastInputAt > at);
+}
+
+/** Whether something they filled in is still there, such as half a form. One they have to themselves isn't an agent's to ask about. */
+export function personFilledIn(tab: TabRef): boolean {
+  const slot = slots.get(keyOf(tab));
+  return !!slot?.filledAt && !slot.hold;
+}
+
+/** The tab shows another page, since `at`. What was filled in on the one before went with it. */
+export function pageIsNew(tab: TabRef, at: number): void {
+  const slot = slots.get(keyOf(tab));
+  if (slot && slot.filledAt < at) slot.filledAt = 0;
+}
+
 export const personHolds = (tab: TabRef): boolean => !!slots.get(keyOf(tab))?.hold;
 
 /** The kill switch drops whatever was queued or stuck in any of the profile's tabs, so the next call starts clean. */
 export function endAgentTurns(profile: string): void {
-  for (const [key, line] of chatLines) if (key.startsWith(`${profile}/`)) { line.closed = true; chatLines.delete(key); }
+  for (const [key, line] of chatLines) if (key.startsWith(`${profile}/`)) { line.closings++; chatLines.delete(key); }
   for (const slot of slotsOf(profile)) {
     slot.running?.abort(CLOSED);
     slot.running = null;
     slot.tail = Promise.resolve();
+    slot.closings++;
     slot.agent = null;
     changed(slot);
   }
@@ -483,8 +522,8 @@ export function endAgentTurns(profile: string): void {
 
 // ── The person ──────────────────────────────────────────────────────────────
 
-/** A click or key from the person. False while an agent is using the tab: they're watching. */
-export function personInput(tab: TabRef): boolean {
+/** A click or key from the person. `filled`: it put something in the page. False while an agent is using the tab: they're watching. */
+export function personInput(tab: TabRef, filled = false): boolean {
   const slot = slotFor(tab);
   if (!isBrowserEnabled() || slot.running) return false;
   const now = Date.now();
@@ -496,6 +535,7 @@ export function personInput(tab: TabRef): boolean {
     else if (first && agentActive(slot, now)) return false;
   }
   slot.lastInputAt = now;
+  if (filled) slot.filledAt = now;
   if (slot.hold) slot.hold.lastInputAt = now;
   if (first || took) changed(slot);
   return true;
@@ -518,6 +558,7 @@ export function takeAlong(from: TabRef, tab: TabRef): void {
   if (!held || slot.hold) return;
   slot.hold = held;
   held.slots.add(slot);
+  if (slot.agent?.chat) held.chats.add(slot.agent.chat);
   changed(slot);
 }
 
@@ -526,8 +567,10 @@ export function handBackTab(tab: TabRef, requestId: string | null): void {
   const slot = slotFor(tab);
   const done = requestsOf(slot).filter(({ id }) => id === requestId);
   if (!slot.hold && !done.length) return;
-  // They said they're finished, so whoever was using it doesn't wait to see if they are.
-  release(hold(slot, Date.now()), 'done', { done });
+  // They said they're finished, so whoever was using it doesn't wait to see if they are, and what's on the page is the agent's to go on from.
+  const held = hold(slot, Date.now());
+  for (const each of held.slots) each.filledAt = 0;
+  release(held, 'done', { done });
 }
 
 /** An agent needs the person here. The newest is shown, and the ones before it come back once it's done. */

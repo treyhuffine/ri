@@ -27,7 +27,7 @@ import { passwordBoxOf, signedInto } from './site-password';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
 import { addUpload, discardUpload, uploadedFiles } from './uploads';
 import { readPageIcon } from './viewer-icon';
-import { keyEvent, modifiersFor, opensBehind } from './viewer-keys';
+import { fillsIn, keyEvent, modifiersFor, opensBehind } from './viewer-keys';
 import { findWords, type FindStep, type FoundWords } from './page-find';
 import { describeItem, FIND_ITEMS, type ItemDetails, type PageItems } from './page-items';
 import type { BrowserRequestView } from './request-events';
@@ -162,7 +162,7 @@ interface Room {
   iconOf: Map<string, string>;
   frameId: number;
   /** Tabs those clicks opened, and the page they were on. Noted at once: a slow site's tab is ready much later. */
-  opened: Map<string, { page: Page; behind: boolean }>;
+  opened: Map<string, { page: Page; at: number; behind: boolean }>;
   /** The pages being listened to. Null for one that can't be. */
   sounds: Map<Page, PageSound | null>;
   timer: ReturnType<typeof setInterval> | null;
@@ -216,7 +216,7 @@ async function openRoom(identity: BrowserIdentity): Promise<Room> {
     // Others open tabs in this browser too. Only a click for one behind has no page it's from.
     const lastClick = (front: Front) => Math.max(front.clickedAt, front.clickedBehindAt);
     const front = [...room.fronts.values()].filter(({ tab }) => !openerId || openerId === tab.id).sort((a, b) => lastClick(b) - lastClick(a))[0];
-    if (front && personWasLast(front.tab) && Date.now() - lastClick(front) < CLICKED_MS) room.opened.set(targetId, { page: front.page, behind: front.clickedBehindAt > front.clickedAt });
+    if (front && personWasLast(front.tab) && Date.now() - lastClick(front) < CLICKED_MS) room.opened.set(targetId, { page: front.page, at: lastClick(front), behind: front.clickedBehindAt > front.clickedAt });
   });
   room.browserCdp.on('Target.targetDestroyed', ({ targetId }) => { room.opened.delete(targetId); });
   await room.browserCdp.send('Target.setDiscoverTargets', { discover: true });
@@ -779,7 +779,7 @@ export function sendBrowserInput(viewerId: string, keyId: string, tabId: string,
     if (state === 'agent' || state === 'taking') return { accepted: true };
     if (state === 'person') personInput(front.tab);
   } else {
-    if (!personInput(front.tab)) return { accepted: false };
+    if (!personInput(front.tab, events.some(fillsIn))) return { accepted: false };
     setDriver(viewer, front);
   }
   for (const event of events) deliver(session, front, event, viewer.mac);
@@ -887,7 +887,12 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
   const tab = tabOf(viewer.page);
   switch (command.kind) {
     case 'take-over': takeTab(tab); drive(viewer); return { accepted: true };
-    case 'hand-back': handBackTab(tab, command.request); return { accepted: true };
+    case 'hand-back': {
+      // The one they saw the button for. This screen can be on another by now.
+      const handed = room.tabs.find(({ id }) => id === command.tabId);
+      if (handed) handBackTab(tabOf(handed.page), command.request);
+      return { accepted: true };
+    }
     case 'dismiss-request': dismissRequest(command.request); return { accepted: true };
     case 'clear-history': await clearBrowserHistory(profile); session.downloads.clear(); publish(room); return { accepted: true };
     case 'cancel-download': await session.downloads.cancel(command.id); return { accepted: true };
@@ -909,7 +914,7 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
   }
   // Checked before anything moves, so a mistyped address changes nothing.
   const address = 'address' in command && command.address ? browserAddress(command.address) : null;
-  if (!personInput(tab)) return { accepted: false };
+  if (!personInput(tab, command.kind === 'choose-files' || command.kind === 'drop-files')) return { accepted: false };
   const front = frontOf(viewer);
   if (command.kind === 'hold-drop') await holdDrop(session, front, command.batch, command);
   drive(viewer);
@@ -1220,7 +1225,7 @@ export async function chooseBrowserOption(viewerId: string, keyId: string, listI
   const viewer = viewerOf(viewerId, keyId);
   const front = frontOf(viewer);
   if (front?.list?.id !== listId || viewer.room.session.boxes.has(front.page)) return { accepted: true };
-  if (!personInput(front.tab)) return { accepted: false };
+  if (!personInput(front.tab, true)) return { accepted: false };
   front.clickedAt = Date.now();
   // Not waited for: the page may answer the change with a box of its own.
   void front.cdp.send('Runtime.callFunctionOn', { objectId: front.list.element, functionDeclaration: CHOOSE_FROM_LIST, arguments: [{ value: index }], userGesture: true }).catch(() => {});
@@ -1244,14 +1249,15 @@ export function browserViewBrowsers(): Array<BrowserIdentity & { mine: boolean }
 
 /**
  * Open the page an agent asked for the person on. The request is only in
- * memory, so its card brings it back after a restart.
+ * memory, so its card brings it back after a restart. `keyId`: the device they
+ * pressed it on. What they have open on another stays as they left it.
  */
-export async function openBrowserRequest(eventId: string): Promise<BrowserIdentity> {
+export async function openBrowserRequest(eventId: string, keyId: string): Promise<BrowserIdentity> {
   const request = readBrowserRequest(eventId);
   if (!request) throw new ActionError('not_found', 'That request is gone.');
   const { chat, view } = request;
   // The browser opens either way. At worst they pick the tab themselves.
-  const showing = requestedTab(view, chat).then(page => {
+  const showing = requestedTab(view, chat, keyId).then(page => {
     if (page) askPerson(tabOf(page), { id: eventId, chat, name: agentName(chat), reason: view.reason });
   }).catch(() => {});
   // One that has to start takes a while, and the view they open says so.
@@ -1263,7 +1269,7 @@ export async function openBrowserRequest(eventId: string): Promise<BrowserIdenti
  * The person or an agent may have moved to another tab since, or it closed. In
  * a browser it was given since, it was never open. Then its site is the way in.
  */
-async function requestedTab({ profile, tabId, site }: BrowserRequestView, chat: string): Promise<Page | null> {
+async function requestedTab({ profile, tabId, site }: BrowserRequestView, chat: string, keyId: string): Promise<Page | null> {
   const session = await getSession({ profile, headless: getHeadlessDefault() });
   const open = openPages(session);
   let page = open.find(page => tabOf(page).id === tabId) ?? (site ? open.findLast(page => siteName(addressOf(session, page)) === site) : undefined);
@@ -1277,6 +1283,6 @@ async function requestedTab({ profile, tabId, site }: BrowserRequestView, chat: 
   session.view?.changed();
   const room = await rooms.get(profile);
   // One beside another chat isn't where they opened it.
-  for (const viewer of room?.viewers ?? []) if (!viewer.chat || viewer.chat === chat) look(viewer, page);
+  for (const viewer of room?.viewers ?? []) if (viewer.keyId === keyId && (!viewer.chat || viewer.chat === chat)) look(viewer, page);
   return page;
 }

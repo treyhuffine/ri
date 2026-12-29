@@ -3,6 +3,7 @@
  * network's delay on it, and a real browser on the other side. What it shows
  * and what reaches the page are checked in that other browser, not in the state.
  */
+import { by } from '@/test/fixtures/browser-home';
 import { devices, type Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { BROWSER_SETUP_MS } from '@/test/fixtures/browser-timeouts';
@@ -321,7 +322,7 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
   it('shows where an agent is and what it clicks, at any zoom, and nothing once the person has the page', async () => {
     const page = await open('ui-pointer', '/clicks');
     const session = await getSession({ profile: 'ui-pointer' });
-    const work = await workFor(session, null, 'look');
+    const work = await workFor(session, by(null), 'look');
     const agent = page.locator('[data-agent-pointer]');
     const clickMore = () => withAgentTurn('ui-pointer', planning, async () => ({ tab: tabOf(work.page) }), async turn => {
       const ref = /\[ref=(\w+)\]/.exec((await captureSnapshot(work.page)).text.split('\n').find(line => line.includes('More'))!)![1];
