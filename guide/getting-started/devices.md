@@ -13,7 +13,15 @@ Removing a computer also turns off its desktop alerts. Its notification history 
 
 1. In **Settings**, open **Devices** and click **Add device**.
 2. Give it a name, pick its type (a phone or a computer, for example), and click **Create pairing link**.
-3. Scan the QR code with that device, or copy the link to it. The link is shown once.
+3. Scan the QR code with that device, or copy the link to it. Ri tells you when the device has signed in.
+
+A pairing link works once, within 30 minutes. After that it opens nothing, so a link left in a message or a screenshot can't let anyone else in. The device shows up in your list once it has signed in. If the link was already used or ran out, make a new one.
+
+Opening a link in a browser that's already signed in just opens Ri and leaves the link unused, so you can still use it on the device it's for.
+
+Links made before Ri had one-time links are different: each one holds its device's key, so it keeps working until you remove that device.
+
+Each browser or app on a device signs in with its own link. To add another one, click **Make another link** once the device is paired, or open the device's details later and choose **New pairing link**.
 
 From a terminal on the computer that runs Ri, `ri pair` does the same and prints the link and a QR code. On [your first run](/docs/getting-started/first-run), **Phone** on the setup card does it for a phone, address and all.
 
@@ -32,13 +40,19 @@ Open your HTTPS address on your phone and pair it. Then:
 - **iPhone or iPad:** open Ri in Safari, tap Share, then **Add to Home Screen**.
 - **Android:** open Ri in Chrome, then choose **Install app** or **Add to Home screen** from the browser menu.
 
+An app on an iPhone's home screen keeps its own sign-in, apart from Safari's. If Ri asks for a pairing link when you open it there, make another one and paste it.
+
 Ri then opens like an app, with **Chat**, **Agents**, **Deck** and **More** along the bottom and a plus button for quick capture. You can talk to your main chat, check on every agent, answer their questions, capture a thought, and start a new chat on any of your computers. Your phone doesn't run agents itself.
 
 ## Use Ri on another computer
 
-Install the [desktop app](/docs/getting-started/install) on the other computer and choose **Connect to Ri**. Paste a pairing link made for a computer, from **Settings**, under **Devices**, on your Ri. It must be the HTTPS address. From a terminal, `ri connect` with the link does the same.
+Install the [desktop app](/docs/getting-started/install) on the other computer and choose **Connect to Ri**. Paste a pairing link made for a computer, from **Settings**, under **Devices**, on your Ri. It must be the HTTPS address. From a terminal, `ri connect` with the link does the same, then opens Ri in that computer's browser, already signed in. A link made for a phone or a tablet is refused, and still works on the device it was made for. If a computer's link is refused, update Ri on that computer first, since older versions can't read it.
 
 Connecting doesn't create a second Ri. Your tasks, notes and chats stay on the computer that runs your Ri.
+
+## Give a script its own key
+
+A script or an iPhone Shortcut can't open a link, so it gets a key instead. Add a device and pick **Script or Shortcut** as its type, or run `ri pair --type service`. Copy the key when it's shown, since Ri shows it once. Anyone who has it can use your Ri, so give it only to a script you trust. It works until you remove it. [Capture and the Stream](/docs/concepts/capture-and-stream) shows what a script can send.
 
 ## Run agents on more than one computer
 

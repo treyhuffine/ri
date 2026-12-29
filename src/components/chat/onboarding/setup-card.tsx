@@ -12,7 +12,7 @@ import { AppsRow } from './apps-row';
 import { HarnessRow } from './harness-row';
 import { IdentityRow } from './identity-row';
 import { bringInProjects } from './import-runner';
-import { dropUnusedPairing, PhoneRow } from './phone-row';
+import { PhoneRow } from './phone-row';
 import { ProjectsRow } from './projects-row';
 import { Says, Small, Turn } from './setup-row';
 import { getSetup, setSetup, useSetup } from './setup-store';
@@ -48,7 +48,6 @@ export function SetupCard({ again = false }: { again?: boolean }) {
     if (!ready) return setSetup({ starting: true });
     name.save();
     void bringInProjects(qc, getSetup().projects);
-    void dropUnusedPairing();
     const chat = qc.getQueryData<{ session: { id: string } | null }>(mainChatKey(null))?.session?.id ?? null;
     setSetup({ startedIn: chat, starting: false, open: null, reopened: false, aside: false });
     void finish();

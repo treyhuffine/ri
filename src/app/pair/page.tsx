@@ -8,116 +8,133 @@ import { Button } from '@/components/system/button';
 import { createAppTRPCClient } from '@/lib/trpc/client';
 
 import { QrScannerModal } from '@/components/auth/qr-scanner-modal';
-import { APP_NAME, APP_SHORT_ID, PAIRING_TOKEN_FRAGMENT_KEY } from '@/constants/app';
-import { ApiClient, apiErrorStatus, setAuthToken } from '@/lib/api/client';
+import { APP_NAME, APP_SHORT_ID } from '@/constants/app';
+import { ApiClient, apiErrorStatus, apiErrorText, getAuthToken, setAuthToken, syncSessionCookie } from '@/lib/api/client';
+import { redeemPairingCode } from '@/lib/auth/pair-browser';
+import { pairingFromFragment, pairingLink, readPairing, type PairingSecret } from '@/lib/devices/pairing-link';
 import { AlertCircle, Check, ChevronRight, KeyRound, Loader2, MonitorSmartphone, QrCode, Terminal } from 'lucide-react';
-import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /**
- * Extract a pairing token from a scanned QR payload.
- * QRs may encode either the full pair URL
- * (`http://host/#${PAIRING_TOKEN_FRAGMENT_KEY}=<token>`) or — as a fallback —
- * a raw token. This handles both.
+ * Open Ri signed in, as a fresh load: requests this page's shell made before
+ * it had a key end with the page, so none of their refusals reach the app.
  */
-function extractTokenFromQr(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
+function openRi() {
+  window.location.replace('/');
+}
 
-  // Full URL form — parse the fragment for the pairing token key
-  if (/^https?:\/\//i.test(trimmed)) {
-    try {
-      const url = new URL(trimmed);
-      const hash = url.hash.startsWith('#') ? url.hash.slice(1) : url.hash;
-      const params = new URLSearchParams(hash);
-      const t = params.get(PAIRING_TOKEN_FRAGMENT_KEY);
-      if (t) return t;
-    } catch {
-      return null;
-    }
-    return null;
+/** Throws unless Ri accepts this key. A refusal is the answer here, so it doesn't sign the browser out. */
+async function checkKey(token: string) {
+  const client = createAppTRPCClient({ transport: new ApiClient({ getToken: () => token, onUnauthorized: () => {} }) });
+  await client.userState.list.query({});
+}
+
+const isRefusal = (error: unknown) => [400, 401, 403, 410].includes(apiErrorStatus(error) ?? 0);
+
+/** Whether this browser is signed in already. Throws when Ri can't be asked. */
+async function signedInAlready(): Promise<boolean> {
+  const token = getAuthToken();
+  if (!token) return false;
+  try {
+    await checkKey(token);
+    return true;
+  } catch (error) {
+    if (isRefusal(error)) return false;
+    throw error;
   }
-
-  // Raw token form — expect `<appId>_<env>_<chars>`
-  if (/^[a-z]+_[a-z]+_[A-Za-z0-9]+$/.test(trimmed)) return trimmed;
-
-  return null;
 }
 
 /**
- * Unpaired-browser landing page.
+ * Where a browser signs in. A pairing link opens it with the link's code,
+ * which it exchanges for this browser's key at once. Without one, a person
+ * scans a link's QR code or pastes the link. A key itself is still taken,
+ * after checking that Ri accepts it.
  *
- * Primary flow: paste a token and submit. We validate it against an
- * authenticated endpoint (`/api/user-state`) before storing so the user
- * gets immediate feedback on a bad/revoked token instead of bouncing
- * through the app and back.
- *
- * Secondary flow: instructions for getting a token if you don't have one.
- * The CLI path is de-emphasized — the web Devices sheet is the primary
- * source for new pair tokens now that the app is running.
+ * A link works once, for the device it was made for. So opening one in a
+ * browser that's already signed in only opens Ri, and the link stays unused:
+ * that's someone trying the link on the computer that made it, or opening
+ * one this browser already used.
  */
 export default function PairPage() {
-  const router = useRouter();
   const phone = useViewportTier() === 'phone';
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const [token, setToken] = useState('');
+  const [value, setValue] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [status, setStatus] = useState<
     | { kind: 'idle' }
     | { kind: 'validating' }
     | { kind: 'ok' }
-    | { kind: 'error'; source: 'token' | 'connection' | 'scan'; message: string }
+    | { kind: 'error'; source: 'value' | 'connection' | 'scan'; message: string }
   >({ kind: 'idle' });
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
-  const validateAndSave = useCallback(
-    async (candidate: string) => {
-      setStatus({ kind: 'validating' });
-      try {
-        const client = createAppTRPCClient({ transport: new ApiClient({ getToken: () => candidate, onUnauthorized: () => {} }) });
-        await client.userState.list.query({});
-        setAuthToken(candidate);
-        // Mirror the token into an httpOnly cookie so browser-native loads
-        // (<img>, <audio>, EventSource) authenticate without us having to
-        // attach headers they can't carry. If this fails, Bearer-header
-        // calls still work — the app just loses cookie-based media loads
-        // until the next successful pair.
-        try {
-          await fetch('/api/session', {
-            method: 'POST',
-            headers: { authorization: `Bearer ${candidate}` },
-          });
-        } catch {
-          // non-fatal
-        }
-        setStatus({ kind: 'ok' });
-        router.replace('/');
-      } catch (error) {
-        const rejected = [401, 403].includes(apiErrorStatus(error) ?? 0);
-        setStatus({
-          kind: 'error',
-          source: rejected ? 'token' : 'connection',
-          message: rejected ? 'That token was rejected. It may have been revoked or mistyped.' : `Couldn't reach the server. Check your connection and try again.`,
-        });
+  const signIn = useCallback(async (secret: PairingSecret, opened = false) => {
+    setStatus({ kind: 'validating' });
+    try {
+      if (opened && (await signedInAlready())) {
+        openRi();
+        return;
       }
-    },
-    [router],
-  );
+      let token: string;
+      if ('code' in secret) {
+        token = await redeemPairingCode(secret.code);
+      } else {
+        token = secret.token;
+        await checkKey(token);
+      }
+      setAuthToken(token);
+      // The cookie signs in what the browser loads on its own (<img>,
+      // <audio>). It never rejects, and Ri works without it until the next load.
+      await syncSessionCookie(token);
+      setStatus({ kind: 'ok' });
+      openRi();
+    } catch (error) {
+      const refused = isRefusal(error);
+      setStatus({
+        kind: 'error',
+        source: refused ? 'value' : 'connection',
+        message: !refused
+          ? `Couldn't reach ${APP_NAME}. Check your connection and try again.`
+          : 'code' in secret
+            ? apiErrorText(error)
+            : 'That key was rejected. It may have been removed or mistyped.',
+      });
+    }
+  }, []);
+
+  // A pairing link opened here, now or in a tab already on this page. The code
+  // leaves the address at once. The link stays in the box in case Ri wasn't reached.
+  useEffect(() => {
+    const open = () => {
+      const secret = pairingFromFragment(window.location.hash);
+      if (!secret || !('code' in secret)) return;
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      setValue(pairingLink(window.location.origin, secret.code));
+      void signIn(secret, true);
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+  }, [signIn]);
 
   const submit = useCallback(() => {
-    const trimmed = token.trim();
-    if (!trimmed) return;
-    void validateAndSave(trimmed);
-  }, [token, validateAndSave]);
+    if (!value.trim()) return;
+    const secret = readPairing(value);
+    if (!secret) {
+      setStatus({ kind: 'error', source: 'value', message: "That isn't a pairing link." });
+      return;
+    }
+    void signIn(secret);
+  }, [value, signIn]);
 
   const handleQrDecoded = useCallback(
     (raw: string) => {
-      const extracted = extractTokenFromQr(raw);
-      if (!extracted) {
-        setScannerOpen(false);
+      setScannerOpen(false);
+      const secret = readPairing(raw);
+      if (!secret) {
         setStatus({
           kind: 'error',
           source: 'scan',
@@ -125,11 +142,10 @@ export default function PairPage() {
         });
         return;
       }
-      setScannerOpen(false);
-      setToken(extracted);
-      void validateAndSave(extracted);
+      setValue(raw);
+      void signIn(secret);
     },
-    [validateAndSave],
+    [signIn],
   );
 
   const validating = status.kind === 'validating';
@@ -148,7 +164,7 @@ export default function PairPage() {
             Device pairing
           </h1>
           <p className="text-sm text-muted-foreground/90 max-w-[280px] mx-auto leading-relaxed">
-            Connect this browser to your secure {APP_NAME} using a pairing token.
+            Sign this browser in to your {APP_NAME} with a pairing link.
           </p>
         </div>
 
@@ -156,21 +172,21 @@ export default function PairPage() {
           <div className="space-y-6">
             <div className="space-y-3">
               <Field
-                id="pairing-token"
+                id="pairing-link"
                 label={
                   <>
                     <KeyRound />
-                    Pairing token
+                    Pairing link
                   </>
                 }
                 error={
-                  status.kind === 'error' && status.source === 'token' ? status.message : undefined
+                  status.kind === 'error' && status.source === 'value' ? status.message : undefined
                 }
                 trailing={
                   <Button
                     type="button"
                     onClick={submit}
-                    disabled={!token.trim() || validating}
+                    disabled={!value.trim() || validating}
                     variant="primary"
                     size={phone ? 'touch' : 'sm'}
                     className="inline-flex shrink-0 items-center gap-2"
@@ -189,21 +205,21 @@ export default function PairPage() {
                 type="text"
                 autoComplete="off"
                 spellCheck={false}
-                value={token}
+                value={value}
                 onChange={(e) => {
-                  setToken(e.target.value);
+                  setValue(e.target.value);
                   if (status.kind !== 'idle') setStatus({ kind: 'idle' });
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') submit();
                 }}
-                placeholder={`${APP_SHORT_ID}_live_…`}
+                placeholder="Paste the link"
                 disabled={validating}
                 className="w-full"
                 purpose="code"
               />
 
-              {status.kind === 'error' && status.source !== 'token' && (
+              {status.kind === 'error' && status.source !== 'value' && (
                 <div role="alert" className="flex items-start gap-2 rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive animate-in fade-in duration-300">
                   <AlertCircle size={16} className="mt-0.5 shrink-0" />
                   <p>{status.message}</p>
@@ -224,20 +240,15 @@ export default function PairPage() {
                 <QrCode size={16} />
                 Scan QR code
               </Button>
-
-              <p className="text-xs text-muted-foreground/60">
-                You can also open a pair link directly. The token lives in the URL fragment as{' '}
-                <code className="rounded bg-muted px-1 mt-0.5 py-0.5 inline-block font-mono text-[10px] text-foreground/80">#{PAIRING_TOKEN_FRAGMENT_KEY}=&lt;token&gt;</code>
-              </p>
             </div>
 
             <div data-slot="separator" className="h-px w-full bg-gradient-to-r from-transparent via-border to-transparent" />
 
             <div className="space-y-4 pt-2">
-              <h2 className="text-sm font-medium text-foreground">Need a token?</h2>
+              <h2 className="text-sm font-medium text-foreground">Need a link?</h2>
               <Callout padding="lg"  >
                 <p>
-                  On any paired device, open the <strong className="text-foreground font-medium">Devices</strong> menu and click <strong className="text-foreground font-medium">Add device</strong>. Paste the raw token here.
+                  On a device where you use {APP_NAME}, open <strong className="text-foreground font-medium">Settings</strong>, then <strong className="text-foreground font-medium">Devices</strong>, and click <strong className="text-foreground font-medium">Add device</strong>. The link it makes works once, within 30 minutes.
                 </p>
               </Callout>
 
@@ -267,10 +278,6 @@ export default function PairPage() {
             </div>
           </div>
         </Callout>
-
-        <p className="text-center text-[11px] text-muted-foreground/40 animate-in fade-in duration-1000 delay-300">
-          Tokens are securely validated and stored in localStorage.
-        </p>
       </div>
 
       <QrScannerModal

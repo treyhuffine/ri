@@ -26,7 +26,7 @@ the message box is under it, and once Start is pressed the same chat asks for th
 | Runs on | The AI tool that's signed in on a plan and answered a real request | The same editor as Settings' Default model. With nothing ready: which plan they have, then that tool's own setup | The home's default tool, model and effort |
 | Projects | Every active project on this computer, from the chats Claude Code, Codex and OpenCode kept | The list, with the rest of the folders | On Start: one agent per project, with all its chats |
 | You | Their first name, from git or the computer's account | It's a field | `user_state.name` |
-| Phone | Whether one is paired | The code to scan, after an address for this computer if it has none | A device, and the address |
+| Phone | Whether one is paired | The code to scan, after an address for this computer if it has none. Once it's in, the home screen | The address, and a device once the phone signs in |
 | Voice | Whether there's a model | English or 25 languages | The model, downloaded in the background |
 | Apps | What's connected | Popular apps and a search over all of them | Connections, through Settings |
 | Personalize | Ri's name and face | The shared identity editor | `coordinatorName` and the look |
@@ -89,9 +89,14 @@ opens an address and keeps it on, and the code follows by itself. **Only on this
 local address, and says that the microphone and notifications won't work there. **Use my own address** opens
 the address in Settings, Devices.
 
-The code is a key to this Ri. It's never written to storage, and one nobody opened is removed when the line
-is closed or Start is pressed (`dropUnusedPairing`), after looking again in case the phone just used it.
-`phoneLink` is the only place the link is built. On a phone the line is about the home screen instead.
+The code is a pairing link (docs/homes-build.md, "Pairing links work once"). It works once, for 30 minutes, and the
+phone is a device here only after it signs in, so a code nobody opened leaves nothing to clean up. It's kept while
+the page is open, so closing the line or pressing Start doesn't spoil one about to be scanned, and never stored.
+`usePairingLink` says what became of it, for this card and for Settings: used, and the code comes down for the home
+screen steps, or run out, and one click makes a new one. **Make another link** is for the app on an iPhone's home
+screen, which keeps its own sign-in. It adds a key to the phone that's already here.
+
+On a phone the line is about the home screen instead.
 
 ### Voice
 
@@ -100,7 +105,7 @@ costs nothing. A download starts only when they click it, and carries on after S
 
 ## After Start
 
-Start saves the name, starts the import, removes an unused code and records that the home is set up. If it's
+Start saves the name, starts the import and records that the home is set up. If it's
 pressed while the AI tool is still being checked, it waits for that and goes on by itself.
 
 The card folds to one line that says what's still going on ("12 projects, 140 of 397 chats in, voice ready"),

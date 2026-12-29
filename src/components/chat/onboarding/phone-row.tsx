@@ -9,23 +9,24 @@ import { PHONE_SETUP_ANCHOR } from '@/components/settings/remote-base-url';
 import { openSettings } from '@/components/settings/settings-store';
 import { Button } from '@/components/system/button';
 import { Field } from '@/components/system/field';
-import { APP_NAME, PAIRING_TOKEN_FRAGMENT_KEY } from '@/constants/app';
-import { useDevices } from '@/hooks/use-devices';
+import { APP_NAME } from '@/constants/app';
+import { useDevices, type DeviceView } from '@/hooks/use-devices';
+import { makePairingLink, usePairingLink, type LinkPairing } from '@/hooks/use-pairing-link';
 import { useConnectDevice, usePreviewSettings } from '@/hooks/use-preview';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { beamdErrorCode, beamdErrorMessage } from '@/lib/api/beamd-error';
 import { apiErrorText } from '@/lib/api/client';
-import { devicesApi, type PairDeviceResponse } from '@/lib/api/devices';
 import { settingsApi, type PairBaseUrls } from '@/lib/api/settings';
 import { promptWebAppInstall, useWebAppInstall } from '@/lib/client/web-app-install';
-import { hasPairedPhone, isPairedPhone, securePhoneAddress } from '@/lib/devices/phone';
+import { pairingLink } from '@/lib/devices/pairing-link';
+import { pairedPhone, securePhoneAddress } from '@/lib/devices/phone';
 import { isValidPreviewLabel, MAX_LABEL_LENGTH } from '@/lib/preview/preview-name';
 import { SetupRow, Small, Waiting } from './setup-row';
-import { getSetup, setSetup, useSetup } from './setup-store';
+import { setSetup, useSetup } from './setup-store';
 
-/** How often a code on screen checks whether its phone has opened it. */
-const PAIRING_POLL_MS = 3_000;
 const BASE_URL_KEY = ['settings', 'base-url'];
+/** A phone this Ri hasn't met. It's in the list once it has signed in. */
+const NEW_PHONE: LinkPairing['device'] = { id: null, name: 'My phone', kind: 'phone' };
 
 /** Ri on a phone. Seen on a phone, it's already there, so it's about keeping it on the home screen. */
 export function PhoneRow() {
@@ -36,86 +37,80 @@ export function PhoneRow() {
 
 function PairPhoneRow() {
   const { open, pairing } = useSetup();
-  const { data: devices } = useDevices({ refetchInterval: pairing ? PAIRING_POLL_MS : false });
-  const paired = hasPairedPhone(devices ?? []);
+  const { data: devices, isPending: checking } = useDevices();
+  const { paired, expired } = usePairingLink(pairing);
+  const phone = paired ?? pairedPhone(devices ?? []);
+  const isOpen = open === 'phone';
+  const waiting = !!pairing && !paired && !expired;
 
-  // The phone opened the code: say so, and put the code away.
+  // It ran out with the line closed. The next one is made when it's opened.
   useEffect(() => {
-    if (paired && getSetup().pairing) setSetup({ pairing: null, ...(getSetup().open === 'phone' ? { open: null } : {}) });
-  }, [paired]);
+    if (expired && !isOpen) setSetup({ pairing: null });
+  }, [expired, isOpen]);
 
-  // Closed without using the code: it's a key nobody has, so it goes away.
-  const wasOpen = useRef(open === 'phone');
-  useEffect(() => {
-    if (wasOpen.current && open !== 'phone') void dropUnusedPairing();
-    wasOpen.current = open === 'phone';
-  }, [open]);
-
-  if (paired) {
-    return <SetupRow id="phone" label="Phone" mark="done" hint={`Paired. Add ${APP_NAME} to its home screen to open it like an app.`} />;
-  }
   return (
     <SetupRow
       id="phone"
       label="Phone"
-      mark={Smartphone}
-      hint={open === 'phone' && pairing ? 'Scan this with your phone’s camera' : `Reach ${APP_NAME} from anywhere`}
-      action="Set up"
-      body={() => <PairPhone />}
+      mark={phone ? 'done' : Smartphone}
+      hint={
+        isOpen && waiting
+          ? pairing.device.id ? 'A code for its home screen app' : 'Scan this with your phone’s camera'
+          : phone
+            ? isOpen ? 'Paired' : `Paired. Add ${APP_NAME} to its home screen to open it like an app.`
+            : `Reach ${APP_NAME} from anywhere`
+      }
+      action={phone ? 'Show how' : 'Set up'}
+      body={() => {
+        if (checking) return <Waiting>One moment</Waiting>;
+        if (pairing && expired) return <CodeExpired device={pairing.device} />;
+        if (phone && !waiting) return <PhoneIsIn phone={phone} again={!!paired && !!pairing?.device.id} />;
+        return <PairPhone again={!!phone} />;
+      }}
     />
   );
 }
 
-/**
- * Remove a sign-in link that was never opened. Looked at again first: the
- * phone may have opened it a moment ago, and removing it then would sign it
- * out.
- */
-export async function dropUnusedPairing(): Promise<void> {
-  const { pairing } = getSetup();
-  if (!pairing) return;
-  setSetup({ pairing: null });
-  try {
-    const device = (await devicesApi.list()).find((entry) => entry.id === pairing.device.id);
-    if (device && !isPairedPhone(device)) await devicesApi.remove(device.id);
-  } catch { /* It stays in Settings, Devices, where it can be removed. */ }
-}
-
-function PairPhone() {
+/** Where the code opens Ri: the private address, or this Wi-Fi if that's what they chose. */
+function PairPhone({ again }: { again: boolean }) {
   const { data: urls, isError, refetch } = useQuery({ queryKey: BASE_URL_KEY, queryFn: () => settingsApi.getBaseUrls() });
-  const [sameWifi, setSameWifi] = useState(false);
+  // A phone that's already in without a private address came in over Wi-Fi.
+  const [sameWifi, setSameWifi] = useState(again);
   if (isError) return <Small>Couldn’t look up this computer’s address. <Button type="button" variant="link" size="sm" onClick={() => void refetch()}>Try again</Button></Small>;
   if (!urls) return <Waiting>One moment</Waiting>;
   const address = securePhoneAddress(urls.tunnel);
   if (address) return <PairCode base={address} />;
-  if (sameWifi && urls.lan) return <PairCode base={urls.lan} onWifiOnly onBack={() => { setSameWifi(false); void dropUnusedPairing(); }} />;
+  if (sameWifi && urls.lan) return <PairCode base={urls.lan} onWifiOnly onBack={() => setSameWifi(false)} />;
   return <TurnOnAddress urls={urls} onSameWifi={urls.lan ? () => setSameWifi(true) : undefined} />;
 }
 
-/** The link that opens Ri on the phone, already signed in. */
-export function phoneLink(base: string, pairing: PairDeviceResponse): string {
-  return `${base.replace(/\/+$/, '')}/#${PAIRING_TOKEN_FRAGMENT_KEY}=${pairing.plaintext}`;
+/** Make a phone's code. The card shows it, and it's kept while the card is redrawn or closed. */
+function useNewCode() {
+  return useMutation({
+    mutationFn: makePairingLink,
+    onSuccess: (next) => {
+      if (next.type === 'link') setSetup({ pairing: next });
+    },
+  });
 }
 
 function PairCode({ base, onWifiOnly = false, onBack }: { base: string; onWifiOnly?: boolean; onBack?: () => void }) {
   const { pairing } = useSetup();
-  const pair = useMutation({
-    mutationFn: () => devicesApi.pair({ name: 'My phone', kind: 'phone' }),
-    onSuccess: (next) => setSetup({ pairing: next }),
-  });
-  const { mutate } = pair;
+  const make = useNewCode();
+  const { mutate } = make;
   const asked = useRef(false);
   useEffect(() => {
     if (pairing || asked.current) return;
     asked.current = true;
-    mutate();
+    mutate(NEW_PHONE);
   }, [pairing, mutate]);
 
-  if (pair.isError) {
-    return <Small>Couldn’t make a code: {apiErrorText(pair.error)}. <Button type="button" variant="link" size="sm" onClick={() => mutate()}>Try again</Button></Small>;
+  if (make.isError) {
+    return <Small>Couldn’t make a code: {apiErrorText(make.error)}. <Button type="button" variant="link" size="sm" onClick={() => mutate(NEW_PHONE)}>Try again</Button></Small>;
   }
   if (!pairing) return <Waiting>Making a code for your phone</Waiting>;
-  const link = phoneLink(base, pairing);
+  const link = pairingLink(base, pairing.code);
+  const until = new Date(pairing.expiresAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
@@ -128,11 +123,16 @@ function PairCode({ base, onWifiOnly = false, onBack }: { base: string; onWifiOn
     <div className="flex flex-col items-start gap-x-4 gap-y-3 @min-[380px]:flex-row @min-[380px]:items-center">
       <QrCode value={link} size={112} className="shrink-0 rounded-[14px]" />
       <div className="flex min-w-0 flex-col gap-1.5">
-        <p className="text-[12.5px] text-foreground">It opens {APP_NAME}, already signed in.</p>
+        <p className="text-[12.5px] text-foreground">
+          {!pairing.device.id
+            ? `It opens ${APP_NAME}, already signed in.`
+            : `Open ${APP_NAME} from your phone’s home screen, then ${onWifiOnly ? 'paste the link there' : 'scan this there or paste the link'}.`}
+        </p>
         <Small>
           {onWifiOnly
-            ? 'It works while your phone is on the same Wi-Fi as this computer. The microphone and notifications need a private address.'
-            : 'It works away from home too, and the microphone works on your phone.'}
+            ? 'Your phone has to be on the same Wi-Fi as this computer. The microphone and notifications need a private address.'
+            : !pairing.device.id && 'You can use it away from home too, and talk to it with the microphone.'}
+          {' '}The code works once, until {until}.
         </Small>
         <Waiting>Waiting for your phone</Waiting>
         <div className="flex flex-wrap gap-x-3.5 text-[11.5px] text-muted-foreground">
@@ -141,6 +141,47 @@ function PairCode({ base, onWifiOnly = false, onBack }: { base: string; onWifiOn
         </div>
       </div>
     </div>
+  );
+}
+
+function CodeExpired({ device }: { device: LinkPairing['device'] }) {
+  return (
+    <div className="flex flex-col items-start gap-2.5">
+      <p role="status" className="text-[12.5px] text-foreground">That code has expired. A code works for 30 minutes, and your phone didn’t use this one.</p>
+      <NewCode device={device}>Make a new code</NewCode>
+    </div>
+  );
+}
+
+/**
+ * The phone signed in, so its code is spent and comes down. What's next is
+ * the home screen, where an iPhone's app keeps a sign-in of its own, apart
+ * from Safari's, and so needs one more link.
+ */
+function PhoneIsIn({ phone, again }: { phone: DeviceView; again: boolean }) {
+  return (
+    <div className="flex flex-col items-start gap-2.5">
+      <p role="status" className="text-[12.5px] leading-relaxed text-foreground">
+        {again
+          ? 'The app on your home screen is signed in too.'
+          : `Your phone is in. To open ${APP_NAME} like an app, add it to the home screen. In Safari, tap Share, then Add to Home Screen. In Chrome, it’s in the menu.`}
+      </p>
+      {!again && <Small>If it asks for a pairing link when you open it there, make another one here.</Small>}
+      <NewCode device={phone}>Make another link</NewCode>
+    </div>
+  );
+}
+
+function NewCode({ device: { id, name, kind }, children }: { device: LinkPairing['device']; children: string }) {
+  const make = useNewCode();
+  return (
+    <>
+      <Button type="button" variant="secondary" size="sm" disabled={make.isPending} onClick={() => make.mutate({ id, name, kind })}>
+        {make.isPending && <Loader2 size={12} className="animate-spin" />}
+        {children}
+      </Button>
+      {make.isError && <Small className="text-destructive">Couldn’t make it: {apiErrorText(make.error)}. Try again.</Small>}
+    </>
   );
 }
 

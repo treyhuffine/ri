@@ -20,8 +20,8 @@ describe('what the setup card remembers', () => {
   });
 
   it('never stores the phone’s sign-in link, or anything only true while the page is open', () => {
-    setSetup({ pairing: { device: { id: 'phone-1' }, plaintext: 'ri_live_secret' } as never, starting: true, savingHarness: true, naming: true });
-    expect([...stored.values()].join()).not.toContain('ri_live_secret');
+    setSetup({ pairing: { type: 'link', id: 'link-1', code: 'rg_secret', expiresAt: '2026-12-29T12:30:00.000Z', device: { id: null, name: 'My phone', kind: 'phone' } }, starting: true, savingHarness: true, naming: true });
+    expect([...stored.values()].join()).not.toContain('rg_secret');
     resetSetup({ keep: true });
     expect(getSetup()).toMatchObject({ pairing: null, starting: false, savingHarness: false, naming: false });
   });

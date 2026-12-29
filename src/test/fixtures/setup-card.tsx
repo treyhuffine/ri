@@ -27,8 +27,11 @@ function Chat() {
 }
 
 document.documentElement.classList.toggle('dark', new URLSearchParams(location.search).get('theme') === 'dark');
+const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+// What the home's live event does when a device changes.
+Object.assign(window, { deviceUpdated: () => void client.invalidateQueries({ queryKey: ['devices'] }) });
 createRoot(document.getElementById('root')!).render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+  <QueryClientProvider client={client}>
     <TipProvider><Chat /><Toaster /></TipProvider>
   </QueryClientProvider>,
 );

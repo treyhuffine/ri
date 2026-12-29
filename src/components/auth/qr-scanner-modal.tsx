@@ -73,7 +73,7 @@ export function QrScannerModal({ open, onClose, onDecoded }: QrScannerModalProps
             ? 'Camera permission was denied. Enable it in your browser settings.'
             : name === 'NotFoundError' || name === 'OverconstrainedError'
               ? 'No camera found on this device.'
-              : 'Could not start the camera. Try again, or paste the token manually.';
+              : 'Could not start the camera. Try again, or paste the link instead.';
         setStatus({ kind: 'error', message: msg });
       });
 

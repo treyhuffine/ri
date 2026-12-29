@@ -29,8 +29,11 @@ class Home {
   projects = [project('shop', 12, 1), project('site', 5, 2), project('blog', 3, 3), project('old-idea', 1, 4)];
   tunnel: string | null = null;
   beamd = false;
-  phone: 'none' | 'made' | 'paired' = 'none';
-  removed: string[] = [];
+  /** The phone, once it has signed in: the links it used. */
+  phoneKeys: string[] = [];
+  /** Every link made, and who for: a new phone, or one already here. */
+  links: Array<{ id: string; code: string; forDevice: string | null }> = [];
+  linkMinutes = 30;
   imported: string[][] = [];
   progress: unknown = { running: null, last: null };
   speech = { installed: [] as string[], downloading: 0 };
@@ -56,8 +59,14 @@ class Home {
   devices() {
     const device = { platform: 'darwin', hostname: 'mac', status: 'active', lastSeenAt: null, worker: null };
     const home = { ...device, id: 'home', name: 'Mac mini', kind: 'computer', isHome: true, isThisDevice: true, runsAgents: true, keys: [] };
-    if (this.phone === 'none') return [home];
-    return [home, { ...device, id: 'phone-1', name: 'My phone', kind: 'phone', isHome: false, isThisDevice: false, runsAgents: false, keys: [{ id: 'key-1', role: 'sign_in', revokedAt: null, expiresAt: null, createdAt: ago(1), lastUsedAt: this.phone === 'paired' ? ago(0) : null }] }];
+    if (!this.phoneKeys.length) return [home];
+    return [home, { ...device, id: 'phone-1', name: 'My phone', kind: 'phone', isHome: false, isThisDevice: false, runsAgents: false, keys: this.phoneKeys.map((id) => ({ id, role: 'sign_in', revokedAt: null, expiresAt: null, createdAt: ago(1), lastUsedAt: ago(0) })) }];
+  }
+  link(forDevice: string | null) {
+    const n = this.links.length + 1;
+    const link = { id: `link-${n}`, code: `rg_code${n}`, forDevice };
+    this.links.push(link);
+    return { type: 'link', id: link.id, code: link.code, expiresAt: ago(-this.linkMinutes), device: { id: forDevice, name: 'My phone', kind: 'phone' } };
   }
   local() {
     return {
@@ -95,8 +104,8 @@ class Home {
       case 'settings.baseUrlAutoTunnelPost': return this.urls();
       case 'preview.settingsGet': return { beamd: { connected: this.beamd, server: null, error: null } };
       case 'devices.list': return this.devices();
-      case 'devices.create': this.phone = 'made'; return { device: this.devices()[1], key: {}, plaintext: 'ri_live_example' };
-      case 'devices.delete': this.removed.push(input.params?.id ?? ''); this.phone = 'none'; return { ok: true };
+      case 'devices.create': return this.link(null);
+      case 'devices.keysPost': return this.link(input.params!.id);
       case 'transcribe.status': return { providers: { local: { available: this.speech.installed.length > 0, configured: true, setup: this.local(), managedModels: this.speech.installed }, groq: { available: false, configured: false } } };
       case 'service.speechPost': this.speech.downloading = 1_000_000; return { ...this.local(), spellings: [] };
       case 'service.speechGet': return { ...this.local(), spellings: [] };
@@ -302,9 +311,24 @@ describe('with no AI tool signed in', () => {
 });
 
 describe('a phone, from the card', () => {
-  it('signs in, opens an address and shows its code, all in one go', async () => {
+  const PRIVATE = 'https://ri-sam.example.dev';
+  /** The link behind the QR code, as Copy the link gives it. */
+  const copied = async (page: Page) => {
+    await button(page, 'Copy the link').click();
+    return page.evaluate(() => (window as unknown as { copied: string }).copied);
+  };
+  const openHome = async (home: Home, options?: Parameters<typeof open>[1]) => {
+    const { page, close } = await open(home, options);
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => { Object.assign(window, { copied: text }); } } }));
+    return { page, close, signsInWith: async (id: string) => {
+      home.phoneKeys.push(id);
+      await page.evaluate(() => (window as unknown as { deviceUpdated(): void }).deviceUpdated());
+    } };
+  };
+
+  it('opens an address and shows its code in one go, then says it’s in', async () => {
     const home = new Home();
-    const { page, close } = await open(home, { width: 700 });
+    const { page, close, signsInWith } = await openHome(home, { width: 700 });
     try {
       await settled(page);
       await button(page, 'Set up Phone').click();
@@ -313,42 +337,127 @@ describe('a phone, from the card', () => {
       await code.waitFor();
       await expect.poll(() => code.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
       await page.getByText('Waiting for your phone').waitFor();
-      expect(home.tunnel).toBe('https://ri-sam.example.dev');
+      expect(home.tunnel).toBe(PRIVATE);
+      expect(await copied(page)).toBe(`${PRIVATE}/pair#pair=rg_code1`);
       await fits(page);
-      home.phone = 'paired';
-      await expect.poll(() => mark(page, 'Phone'), { timeout: 10_000 }).toBe('done');
-      expect(home.removed).toEqual([]);
+
+      await signsInWith('link-1');
+      await page.getByText(/^Your phone is in\./).waitFor();
+      expect(await mark(page, 'Phone')).toBe('done');
+      // Spent, so it's not left up.
+      expect(await code.count()).toBe(0);
+      await fits(page);
     } finally { await close(); }
   });
 
-  it('takes back a code nobody opened, when the line is closed or setup starts', async () => {
+  it('gives the app on its home screen a link of its own', async () => {
     const home = new Home();
-    home.tunnel = 'https://ri-sam.example.dev';
-    const { page, close } = await open(home);
+    home.tunnel = PRIVATE;
+    const { page, close, signsInWith } = await openHome(home, { width: 600 });
+    try {
+      await settled(page);
+      await button(page, 'Set up Phone').click();
+      await page.getByText('Waiting for your phone').waitFor();
+      await signsInWith('link-1');
+      await button(page, 'Make another link').click();
+      await page.getByText(/^Open Ri from your phone’s home screen/).waitFor();
+      expect(await copied(page)).toBe(`${PRIVATE}/pair#pair=rg_code2`);
+      expect(home.links.map((link) => link.forDevice)).toEqual([null, 'phone-1']);
+      expect(await mark(page, 'Phone')).toBe('done');
+      await fits(page);
+      await signsInWith('link-2');
+      await page.getByText('The app on your home screen is signed in too.').waitFor();
+    } finally { await close(); }
+  });
+
+  it('keeps one code while it’s good, closed or started, and never stores it', async () => {
+    const home = new Home();
+    home.tunnel = PRIVATE;
+    const { page, close, signsInWith } = await openHome(home);
     try {
       await settled(page);
       await button(page, 'Set up Phone').click();
       await page.getByText('Waiting for your phone').waitFor();
       await button(page, 'Close Phone').click();
-      await expect.poll(() => home.removed).toEqual(['phone-1']);
       await button(page, 'Set up Phone').click();
       await page.getByText('Waiting for your phone').waitFor();
+      expect(home.links).toHaveLength(1);
+      expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }))).not.toContain('rg_code');
+
+      // Scanned after Start: it still works, and the folded line says so.
       await button(page, 'Start').click();
-      await expect.poll(() => home.removed).toEqual(['phone-1', 'phone-1']);
+      await page.getByText('You’re set, Sam.').waitFor();
+      await signsInWith('link-1');
+      await page.getByText(/phone paired/).waitFor();
+    } finally { await close(); }
+  });
+
+  it('says when a code has run out, and makes a fresh one', async () => {
+    const home = new Home();
+    home.tunnel = PRIVATE;
+    home.linkMinutes = 1 / 20;
+    const { page, close } = await openHome(home);
+    try {
+      await settled(page);
+      await button(page, 'Set up Phone').click();
+      await page.getByText('Waiting for your phone').waitFor();
+      await page.getByText(/^That code has expired\./).waitFor();
+      expect(await row(page, 'Phone').locator('img').count()).toBe(0);
+      home.linkMinutes = 30;
+      await button(page, 'Make a new code').click();
+      await page.getByText('Waiting for your phone').waitFor();
+      expect(await copied(page)).toBe(`${PRIVATE}/pair#pair=rg_code2`);
+    } finally { await close(); }
+  });
+
+  it('opens on a fresh code when the last one ran out while it was closed', async () => {
+    const home = new Home();
+    home.tunnel = PRIVATE;
+    home.linkMinutes = 1 / 20;
+    const { page, close } = await openHome(home);
+    try {
+      await settled(page);
+      await button(page, 'Set up Phone').click();
+      await page.getByText('Waiting for your phone').waitFor();
+      await button(page, 'Close Phone').click();
+      home.linkMinutes = 30;
+      await page.waitForTimeout(3_500);
+      await button(page, 'Set up Phone').click();
+      await page.getByText('Waiting for your phone').waitFor();
+      expect(home.links).toHaveLength(2);
     } finally { await close(); }
   });
 
   it('works on this Wi-Fi without an account, and says what won’t', async () => {
     const home = new Home();
-    const { page, close } = await open(home);
+    const { page, close, signsInWith } = await openHome(home);
     try {
       await settled(page);
       await button(page, 'Set up Phone').click();
       await button(page, 'Only on this Wi-Fi').click();
       await page.getByText(/The microphone and notifications need a private address/).waitFor();
       await button(page, 'Use a private address').click();
-      await button(page, 'Sign in to Beamd').waitFor();
-      await expect.poll(() => home.removed).toEqual(['phone-1']);
+      await button(page, 'Only on this Wi-Fi').click();
+      expect(await copied(page)).toBe('http://192.168.1.20:4224/pair#pair=rg_code1');
+      await signsInWith('link-1');
+      // Its next link is for the address it already uses.
+      await button(page, 'Make another link').click();
+      await page.getByText(/^Open Ri from your phone’s home screen, then paste the link there/).waitFor();
+      expect(await copied(page)).toBe('http://192.168.1.20:4224/pair#pair=rg_code2');
+    } finally { await close(); }
+  });
+
+  it('is done already when one paired before', async () => {
+    const home = new Home();
+    home.tunnel = PRIVATE;
+    home.phoneKeys = ['earlier'];
+    const { page, close } = await openHome(home);
+    try {
+      await settled(page);
+      await expect.poll(() => mark(page, 'Phone')).toBe('done');
+      await button(page, 'Show how Phone').click();
+      await button(page, 'Make another link').waitFor();
+      expect(home.links).toEqual([]);
     } finally { await close(); }
   });
 });

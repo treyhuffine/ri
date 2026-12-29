@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import type { PairDeviceResponse } from '@/lib/api/devices';
+import type { LinkPairing } from '@/hooks/use-pairing-link';
 
 /** The card's lines, top to bottom. */
 export const SETUP_ROWS = ['harness', 'projects', 'you', 'phone', 'voice', 'apps', 'identity'] as const;
@@ -35,8 +35,8 @@ export interface SetupState {
   savingHarness: boolean;
   /** Typing in the name field, so a chat that's replaced meanwhile gives the cursor back. */
   naming: boolean;
-  /** The phone's sign-in link. It's a key to this Ri, so it's never stored. */
-  pairing: PairDeviceResponse | null;
+  /** The latest link made for a phone. It signs one in, so it's never stored. */
+  pairing: LinkPairing | null;
 }
 
 const KEPT = ['open', 'projects', 'name', 'aside', 'startedIn', 'reopened', 'importing'] as const satisfies readonly (keyof SetupState)[];

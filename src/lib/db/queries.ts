@@ -4878,10 +4878,7 @@ export function pairDevice(input: {
   }, { behavior: 'immediate' });
 }
 
-/**
- * Another key for a device already paired: a new pairing link for it, e.g.
- * a phone that lost its sign-in, or another browser on the same computer.
- */
+/** Another key for a device already paired, given to it directly. A pairing link makes its own (`redeemPairGrant`). */
 export function addDeviceKey(deviceId: string, input: { name?: string; expiresAt?: string | null } = {}): { key: ApiKeyRecord; token: GeneratedToken } {
   const db = getDb();
   return db.transaction((tx) => {
@@ -5327,8 +5324,17 @@ export function registerDeviceForApiKey(input: {
 
 // ─── Device grants and workers (docs/homes-build.md, P2.2) ───
 
+/** Longer than the others: a person may have to fetch the other device, or update Ri on it first. */
+export const PAIR_GRANT_TTL_MS = 30 * 60 * 1000;
 export const ENROLL_GRANT_TTL_MS = 10 * 60 * 1000;
 export const ASSOCIATE_GRANT_TTL_MS = 2 * 60 * 1000;
+const GRANT_TTL_MS: Record<DeviceGrantKind, number> = {
+  pair: PAIR_GRANT_TTL_MS,
+  enroll: ENROLL_GRANT_TTL_MS,
+  associate: ASSOCIATE_GRANT_TTL_MS,
+};
+/** What a grant is called where it's refused. */
+const GRANT_NAMES: Record<DeviceGrantKind, string> = { pair: 'pairing link', enroll: 'code', associate: 'code' };
 
 export class GrantError extends Error {
   constructor(
@@ -5345,16 +5351,17 @@ function hostDeviceIdIn(tx: Pick<ReturnType<typeof getDb>, 'select'>): string | 
 }
 
 /**
- * Issue a single-use grant. An `enroll` grant names the device that will
- * run agents, or none to make a new one. It can't name the home's own
- * device, whose runner is in process. An `associate` grant names the
- * device whose browser it links. Returns the secret once: only its hash
- * is kept.
+ * Issue a single-use grant. A `pair` grant names the device it signs in, or
+ * none to make a new one. An `enroll` grant names the device that will run
+ * agents, or none to make a new one. It can't name the home's own device,
+ * whose runner is in process. An `associate` grant names the device whose
+ * browser it links. Returns the secret once: only its hash is kept.
  */
 export function createDeviceGrant(input: {
   kind: DeviceGrantKind;
   deviceId: string | null;
   deviceName?: string | null;
+  deviceKind?: DeviceKind | null;
   createdByApiKeyId: string | null;
 }): { grant: DeviceGrantRecord; secret: string } {
   const db = getDb();
@@ -5367,10 +5374,11 @@ export function createDeviceGrant(input: {
       }
     } else if (input.kind === 'associate') {
       throw new GrantError('invalid', 'An association grant needs a device.');
+    } else if (input.kind === 'pair' && !(input.deviceName?.trim() && input.deviceKind)) {
+      throw new GrantError('invalid', 'Name the device and say what it is.');
     }
     const secret = `rg_${randomBytes(24).toString('base64url')}`;
     const now = new Date();
-    const ttl = input.kind === 'enroll' ? ENROLL_GRANT_TTL_MS : ASSOCIATE_GRANT_TTL_MS;
     const grant = tx
       .insert(deviceGrants)
       .values({
@@ -5379,8 +5387,9 @@ export function createDeviceGrant(input: {
         hash: hashGrantSecret(secret),
         deviceId: input.deviceId,
         deviceName: input.deviceName ?? null,
+        deviceKind: input.deviceKind ?? null,
         createdByApiKeyId: input.createdByApiKeyId,
-        expiresAt: new Date(now.getTime() + ttl).toISOString(),
+        expiresAt: new Date(now.getTime() + GRANT_TTL_MS[input.kind]).toISOString(),
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
       })
@@ -5401,12 +5410,57 @@ function usableGrant(
   kind: DeviceGrantKind,
 ): DeviceGrantRecord {
   const grant = tx.select().from(deviceGrants).where(eq(deviceGrants.hash, hashGrantSecret(secret.trim()))).get();
-  if (!grant || grant.kind !== kind) throw new GrantError('invalid', 'That code is not valid. Make a new one and try again.');
-  if (grant.redeemedAt) throw new GrantError('used', 'That code was already used. Make a new one.');
+  const name = GRANT_NAMES[kind];
+  if (!grant || grant.kind !== kind) throw new GrantError('invalid', `That ${name} is not valid. Make a new one and try again.`);
+  if (grant.redeemedAt) throw new GrantError('used', `That ${name} was already used. Make a new one.`);
   if (new Date(grant.expiresAt).getTime() <= Date.now()) {
-    throw new GrantError('expired', 'That code has expired. Make a new one.');
+    throw new GrantError('expired', `That ${name} has expired. Make a new one.`);
   }
   return grant;
+}
+
+/** The device a pair grant signs in, when it's one already here. Throws when that device was removed. */
+function pairGrantDevice(tx: Pick<ReturnType<typeof getDb>, 'select'>, grant: DeviceGrantRecord): DeviceRecord | null {
+  if (!grant.deviceId) return null;
+  const device = tx.select().from(devices).where(eq(devices.id, grant.deviceId)).get();
+  if (!device || device.status !== 'active') throw new GrantError('invalid', 'That device was removed.');
+  return device;
+}
+
+/** What a pairing link's code would sign in, without using it. Throws `GrantError` when it can't be used. */
+export function previewPairGrant(secret: string): { id: string | null; name: string; kind: DeviceKind } {
+  const db = getDb();
+  const grant = usableGrant(db, secret, 'pair');
+  const device = pairGrantDevice(db, grant);
+  return device
+    ? { id: device.id, name: device.name, kind: device.kind }
+    : { id: null, name: grant.deviceName!, kind: grant.deviceKind! };
+}
+
+/**
+ * Redeem a pairing link's code: in one transaction the home makes the device
+ * if the link named none, gives it a sign-in key of its own, and marks the
+ * link used. The key's token is returned once. The key takes the grant's id,
+ * so the screen that shows the link can tell when it has been opened, and
+ * counts as used now: opening the link is the device's first sign-in.
+ */
+export function redeemPairGrant(secret: string): { device: DeviceRecord; key: ApiKeyRecord; token: GeneratedToken } {
+  const db = getDb();
+  return db.transaction((tx) => {
+    const grant = usableGrant(tx, secret, 'pair');
+    const now = new Date().toISOString();
+    const device = pairGrantDevice(tx, grant) ?? tx
+      .insert(devices)
+      .values({ id: uuidv7(), name: grant.deviceName!, kind: grant.deviceKind!, status: 'active', createdAt: now, updatedAt: now })
+      .returning()
+      .get();
+    const { key, token } = insertApiKey(tx, { id: grant.id, name: device.name, deviceId: device.id, role: 'sign_in', lastUsedAt: now });
+    tx.update(deviceGrants)
+      .set({ redeemedAt: now, redeemedByApiKeyId: key.id, updatedAt: now })
+      .where(eq(deviceGrants.id, grant.id))
+      .run();
+    return { device, key, token };
+  }, { behavior: 'immediate' });
 }
 
 /**
@@ -8533,7 +8587,7 @@ export function moveFolderRecords(): { setups: number; links: number; settled: s
 /** Insert a key on a device, inside a transaction. */
 function insertApiKey(
   tx: Pick<ReturnType<typeof getDb>, 'insert'>,
-  input: CreateApiKeyInput,
+  input: CreateApiKeyInput & { id?: string },
   suppliedToken?: GeneratedToken,
 ): { key: ApiKeyRecord; token: GeneratedToken } {
   const now = new Date().toISOString();
@@ -8545,7 +8599,7 @@ function insertApiKey(
     .insert(apiKeys)
     .values({
       ...input,
-      id: uuidv7(),
+      id: input.id ?? uuidv7(),
       prefix: token.prefix,
       suffix: token.suffix,
       hash: token.hash,
