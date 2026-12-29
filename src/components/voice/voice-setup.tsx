@@ -14,7 +14,7 @@ import { megabytes } from '@/lib/stt/managed/model';
 /** Each model as what a person picks between: what they speak, and when they see it. */
 const CHOICES: Record<SpeechModelStatus['id'], { speak: string; words: string }> = {
   'local/parakeet-unified-en-0.6b': { speak: 'English', words: 'Your words appear as you speak.' },
-  'local/parakeet-tdt-0.6b-v3': { speak: 'English and 24 other European languages', words: 'Your words appear when you stop.' },
+  'local/parakeet-tdt-0.6b-v3': { speak: 'European languages', words: '25 of them, including English. Your words appear when you stop.' },
 };
 /** English first for someone whose browser is in English, and otherwise the one that may know their language. */
 const byLanguage = (models: SpeechModelStatus[]) => {

@@ -7,7 +7,7 @@ Saying a thought is faster than typing it, especially on a phone. Tap the microp
 
 ## The first time
 
-Ri needs a speech model before it can listen. The first time you tap the microphone, it asks what you speak. Pick **English**, or **English and 24 other European languages**, and click **Download**. It takes a few minutes on most connections. You can close the card and keep working, and the microphone shows how it's going. When it's done, tap the microphone and speak.
+Ri needs a speech model before it can listen. The first time you tap the microphone, it asks what you speak. Pick **English**, or **European languages** if you speak another one or switch between them, and click **Download**. That second choice knows 25 languages, English included. It takes a few minutes on most connections. You can close the card and keep working, and the microphone shows how it's going. When it's done, tap the microphone and speak.
 
 This works from your phone too. The model goes on the computer that runs your Ri, so you only do it once for all your devices.
 
@@ -20,7 +20,7 @@ To change it later, open **Voice** in **Settings** and pick a **Default model**:
 | Model | Where your audio goes | Languages | What it needs |
 | --- | --- | --- | --- |
 | **Parakeet Unified English** | Stays on the computer that runs your Ri. | English | A 731 MB download |
-| **Parakeet V3** | Stays on the computer that runs your Ri. | English and 24 other European languages | A 740 MB download |
+| **Parakeet V3** | Stays on the computer that runs your Ri. | 25 European languages, including English | A 740 MB download |
 | **Groq Whisper** | Groq's servers. | Many | A Groq API key |
 | **Browser** | Your browser's own speech recognition, which may send it to the browser's maker. | Depends on the browser | A browser that supports it |
 

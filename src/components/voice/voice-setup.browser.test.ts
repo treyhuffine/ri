@@ -111,7 +111,7 @@ describe('the microphone before there’s a speech model', () => {
     try {
       await button(page, 'Set up voice').click();
       await button(page, 'Download English').waitFor();
-      expect(await card(page).getByRole('listitem').allInnerTexts()).toEqual([expect.stringContaining('24 other European languages'), expect.stringMatching(/^English\n/)]);
+      expect(await card(page).getByRole('listitem').allInnerTexts()).toEqual([expect.stringMatching(/^European languages\n/), expect.stringMatching(/^English\n/)]);
     } finally { await close(); }
   });
 
