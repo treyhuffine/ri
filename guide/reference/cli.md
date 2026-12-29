@@ -12,7 +12,7 @@ This page is generated from the code by `pnpm guide:reference`. Edit the code, n
 | `ri start` | Start Ri, keep it running in the background, and open the app |
 | `ri stop` | Stop Ri, and keep it stopped after restarts until `ri start` |
 | `ri onboard` | Run first-run setup (or re-configure an existing install) |
-| `ri pair` | Make a pairing link for a new device and print it with its QR code. The link works once, within 10 minutes |
+| `ri pair` | Make a pairing link for a new device and print it with its QR code. The link works once, within 30 minutes |
 | `ri doctor` | Run diagnostic checks |
 | `ri restart` | Restart the Home at the next idle moment |
 | `ri logs` | Show the Home's service log |
@@ -99,7 +99,7 @@ ri onboard [options]
 
 ## ri pair
 
-Make a pairing link for a new device and print it with its QR code. The link works once, within 10 minutes.
+Make a pairing link for a new device and print it with its QR code. The link works once, within 30 minutes.
 
 ```sh
 ri pair [options]

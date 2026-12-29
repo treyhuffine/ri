@@ -226,7 +226,7 @@ export default function PairPage() {
               <h2 className="text-sm font-medium text-foreground">Need a link?</h2>
               <Callout padding="lg"  >
                 <p>
-                  On a device where you use {APP_NAME}, open <strong className="text-foreground font-medium">Settings</strong>, then <strong className="text-foreground font-medium">Devices</strong>, and click <strong className="text-foreground font-medium">Add device</strong>. The link it makes works once, within 10 minutes.
+                  On a device where you use {APP_NAME}, open <strong className="text-foreground font-medium">Settings</strong>, then <strong className="text-foreground font-medium">Devices</strong>, and click <strong className="text-foreground font-medium">Add device</strong>. The link it makes works once, within 30 minutes.
                 </p>
               </Callout>
 

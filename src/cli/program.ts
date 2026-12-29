@@ -146,7 +146,7 @@ export function buildProgram(): Command {
 
   program
     .command('pair')
-    .description('Make a pairing link for a new device and print it with its QR code. The link works once, within 10 minutes')
+    .description('Make a pairing link for a new device and print it with its QR code. The link works once, within 30 minutes')
     .option('-n, --name <name>', 'label for the new device (shown in web UI)')
     .option(
       '-t, --type <type>',

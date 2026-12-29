@@ -455,7 +455,7 @@ function LinkPanel({
             {paired && <CheckCircle2 size={12} className="mt-0.5 shrink-0 text-emerald-600 dark:text-emerald-400" />}
             {paired
               ? 'It signed in, so this link no longer works. Another browser or app on it needs a link of its own.'
-              : 'A link works for 10 minutes. Nothing signed in with this one.'}
+              : 'A link works for 30 minutes. Nothing signed in with this one.'}
           </p>
         </PanelHeader>
         <Button onClick={() => replace.mutate()} disabled={replace.isPending} variant="secondary" size="sm">

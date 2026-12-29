@@ -192,7 +192,7 @@ By default the skill installs into `~/.claude/skills/` and `~/.agents/skills/`, 
 
 ### Device pairing
 
-The web app uses cookie-based session auth. Other devices (a phone, the CLI on another machine, an agent) pair via `ri pair` or Settings, Devices: a link and QR code that work once, within 10 minutes, and give the device that opens them an API key of its own. Middleware enforces `Authorization: Bearer <key>` on `/api/*`.
+The web app uses cookie-based session auth. Other devices (a phone, the CLI on another machine, an agent) pair via `ri pair` or Settings, Devices: a link and QR code that work once, within 30 minutes, and give the device that opens them an API key of its own. Middleware enforces `Authorization: Bearer <key>` on `/api/*`.
 
 ### Capture integrations
 

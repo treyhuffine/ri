@@ -3,7 +3,7 @@
  *
  * Makes a NEW pairing link on every invocation and prints it with its QR
  * code, the same link the web UI's Devices panel makes. It works once, within
- * 10 minutes, and gives the device that opens it a revocable key of its own.
+ * 30 minutes, and gives the device that opens it a revocable key of its own.
  * `--type service` is for a script or Shortcut, which can't open a link: it
  * prints the key itself.
  *

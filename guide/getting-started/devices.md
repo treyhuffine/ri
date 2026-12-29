@@ -15,7 +15,7 @@ Removing a computer also turns off its desktop alerts. Its notification history 
 2. Give it a name, pick its type (a phone or a computer, for example), and click **Create pairing link**.
 3. Scan the QR code with that device, or copy the link to it. Ri tells you when the device has signed in.
 
-A pairing link works once, within 10 minutes. After that it opens nothing, so a link left in a message or a screenshot can't let anyone else in. The device shows up in your list once it has signed in. If the link was already used or ran out, make a new one.
+A pairing link works once, within 30 minutes. After that it opens nothing, so a link left in a message or a screenshot can't let anyone else in. The device shows up in your list once it has signed in. If the link was already used or ran out, make a new one.
 
 Each browser or app on a device signs in with its own link. To add another one, click **Make another link** once the device is paired, or open the device's details later and choose **New pairing link**.
 

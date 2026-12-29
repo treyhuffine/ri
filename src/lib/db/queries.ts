@@ -5407,7 +5407,8 @@ export function registerDeviceForApiKey(input: {
 
 // ─── Device grants and workers (docs/homes-build.md, P2.2) ───
 
-export const PAIR_GRANT_TTL_MS = 10 * 60 * 1000;
+/** Longer than the others: a person may have to fetch the other device, or update Ri on it first. */
+export const PAIR_GRANT_TTL_MS = 30 * 60 * 1000;
 export const ENROLL_GRANT_TTL_MS = 10 * 60 * 1000;
 export const ASSOCIATE_GRANT_TTL_MS = 2 * 60 * 1000;
 const GRANT_TTL_MS: Record<DeviceGrantKind, number> = {

@@ -2,7 +2,7 @@
  * Pairing a device (docs/homes-build.md, "Pairing links work once").
  *
  * A phone, a browser or a computer gets a link whose code works once, within
- * 10 minutes. The device exchanges it for a key of its own (`redeemPairing`),
+ * 30 minutes. The device exchanges it for a key of its own (`redeemPairing`),
  * so whoever sees the link later has nothing. A new device exists only once
  * it has signed in, so a link nobody opened leaves nothing in the list.
  *

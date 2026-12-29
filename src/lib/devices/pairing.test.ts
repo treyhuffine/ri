@@ -66,8 +66,8 @@ describe('a pairing link', () => {
     const q = await import('@/lib/db/queries');
     const link = linkOf(await make({ name: 'My phone', kind: 'phone' }));
     expect(link.device).toEqual({ id: null, name: 'My phone', kind: 'phone' });
-    expect(Date.parse(link.expiresAt) - Date.now()).toBeGreaterThan(9 * 60_000);
-    expect(Date.parse(link.expiresAt) - Date.now()).toBeLessThanOrEqual(10 * 60_000);
+    expect(Date.parse(link.expiresAt) - Date.now()).toBeGreaterThan(29 * 60_000);
+    expect(Date.parse(link.expiresAt) - Date.now()).toBeLessThanOrEqual(30 * 60_000);
     // The code isn't a key, and a link nobody has opened adds no device.
     expect(await reaches(link.code)).toBe(false);
     expect(q.listDevices().some((d) => d.name === 'My phone')).toBe(false);
@@ -89,10 +89,10 @@ describe('a pairing link', () => {
     expect(await reaches(token)).toBe(true);
   });
 
-  it('stops after 10 minutes, and leaves no device behind', async () => {
+  it('stops after 30 minutes, and leaves no device behind', async () => {
     const q = await import('@/lib/db/queries');
     const link = linkOf(await make({ name: 'Slow phone', kind: 'phone' }));
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 10 * 60_000 + 1 });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 30 * 60_000 + 1 });
     for (const res of [await preview(link.code), await redeem(link.code)]) {
       expect(res.status).toBe(410);
       expect(await res.json()).toMatchObject({ error: 'expired' });

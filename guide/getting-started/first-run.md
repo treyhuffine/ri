@@ -35,7 +35,7 @@ With nothing in Ri yet, your main chat asks what you need to get done and starts
 
 Under them is **Use Ri on your phone**, until you pair one. Your phone needs a secure address for Ri, one that starts with https. It lets you talk to Ri with the microphone and reach it away from home.
 
-- **With a secure address,** the pairing form opens right there. Click **Create pairing link** and scan the QR code with your phone. The code works once, within 10 minutes. Ri tells you once your phone is in.
+- **With a secure address,** the pairing form opens right there. Click **Create pairing link** and scan the QR code with your phone. The code works once, within 30 minutes. Ri tells you once your phone is in.
 - **Without one,** **Set up phone access** opens the remote address in **Settings**, under **Devices**. Save it there and choose **Back to pairing**. The pairing form is waiting in your main chat.
 
 [Your phone and other devices](/docs/getting-started/devices) has the details.
