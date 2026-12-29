@@ -121,10 +121,10 @@ pnpm dev:seed                  # fill an empty dev home
 pnpm dev:reseed                # rebuild it (the old one moves to ~/ri-dev.previous)
 pnpm dev:reset                 # wipe it
 
-# the database
-pnpm db:generate               # make a migration after a schema change
-pnpm db:migrate                # apply migrations
-pnpm db:studio                 # browse it
+# the database (pnpm dev applies new migrations when it starts)
+pnpm db:generate                        # make a migration after a schema change
+RI_ROOT=~/ri-dev pnpm db:migrate        # apply migrations without starting Ri
+RI_ROOT=~/ri-dev pnpm db:studio         # browse the dev database
 
 # smoke tests
 pnpm smoke                     # starts Ri on ~/ri-test
@@ -135,6 +135,8 @@ pnpm desktop:demo              # build the desktop app and open it
 pnpm desktop:package           # package the desktop app, unsigned
 pnpm runtime:package           # package Ri without the desktop app
 ```
+
+Keep `RI_ROOT=~/ri-dev` on the database commands. Without it, they open your own Ri in `~/ri`.
 
 A few settings are optional. `GROQ_API_KEY` in `.env.local` turns on cloud speech to text, and `pnpm dev:stt` runs a speech server in Docker. Neither is needed.
 
