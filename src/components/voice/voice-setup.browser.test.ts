@@ -25,6 +25,8 @@ class Home {
   chose: unknown[] = [];
   /** How many answers about voice are lost on the way. */
   lost = 0;
+  /** Holds the answer to a change until the test lets it go. */
+  slow?: Promise<void>;
   finish() { this.here.push(this.download!.model); this.enabled = true; this.download = undefined; }
   speech() {
     const target = this.download ?? this.failed;
@@ -62,6 +64,7 @@ async function open(home: Home, { surface = 'composer', model = 'none', width = 
     const calls = url.pathname.split('/api/trpc/')[1].split(',');
     const batch = url.searchParams.has('batch');
     const sent = JSON.parse(route.request().postData() ?? url.searchParams.get('input') ?? '{}');
+    if (calls.includes('service.speechPost')) await home.slow;
     if (calls.includes('transcribe.status') && home.lost > 0) { home.lost -= 1; return route.abort(); }
     const answers = calls.map((call, index) => {
       try { return { result: { data: home.answer(call, (batch ? sent[index] : sent) ?? {}) } }; }
@@ -263,6 +266,22 @@ describe('Voice settings', () => {
       expect(outside).toEqual([]);
       home.finish();
       await english.getByText('In use').waitFor();
+    } finally { await close(); }
+  });
+
+  it('keeps what they pick while a download is still being asked for', async () => {
+    const home = new Home();
+    let answer = () => {};
+    home.slow = new Promise((resolve) => { answer = resolve; });
+    const { page, close } = await open(home, { surface: 'settings', model: MANY });
+    try {
+      await page.getByRole('listitem', { name: ENGLISH }).getByRole('button', { name: 'Download' }).click();
+      await page.locator('button', { hasText: 'Whisper' }).first().click();
+      await expect.poll(() => home.chose).toHaveLength(1);
+      answer();
+      await page.getByRole('button', { name: 'Pause' }).waitFor();
+      expect(home.chose).toHaveLength(1);
+      expect(home.model).toMatch(/^groq/);
     } finally { await close(); }
   });
 

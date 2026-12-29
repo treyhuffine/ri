@@ -188,7 +188,7 @@ its own, and closing it works the same way.
 What can be spoken to is one answer from the Home, shared by the whole page
 (`use-voice-providers.ts`). How the chosen model listens is worked out from it
 in the same step as the choice, so the last one never gets the sound. Until
-there's an answer, nothing can be recorded.
+there's an answer, and Ri knows what the person chose, nothing can be recorded.
 
 **Files** (`decoder.ts`, `assets/audio-decoder/`). FFmpeg's audio parts, built
 to one WebAssembly file that runs everywhere Node does, in a process of its

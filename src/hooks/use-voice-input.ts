@@ -236,7 +236,9 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
   const serverSpeech = usePersonalServices();
   const queryClient = useQueryClient();
   const { data: userState } = useUserState();
-  const { status: providerStatus, known } = useProviderStatus();
+  const { status: providerStatus, known: answered } = useProviderStatus();
+  // Also what they chose: the model, and whether what they say is sent by itself.
+  const known = answered && userState !== undefined;
   const voiceModel = serverSpeech ? voiceModelOverride ?? effectiveVoiceModel(userState?.voiceModel, providerStatus?.local.managedModels) : 'web/speech-recognition';
 
   // Status lives in a ref (source of truth for async callbacks) AND state

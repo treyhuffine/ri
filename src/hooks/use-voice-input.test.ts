@@ -128,7 +128,7 @@ async function finish() {
 
 beforeEach(() => {
   home.personal = true;
-  user.state = undefined;
+  user.state = {};
   Object.assign(live, { on: null, model: '', sounds: 0, finished: 0, dropped: 0, prepared: [] });
   Object.assign(mic, { available: true, stopped: 0, cancelled: 0, refuse: null, allowed: null, ending: null, whole: true, atOnce: false });
   toast.error.mockReset();
@@ -373,6 +373,19 @@ describe('voice privacy and asynchronous lifecycle', () => {
     await start(); await finish();
     expect((client.upload.mock.calls[0][1] as FormData).get('voiceModel')).toBe(groq);
     expect(live.on).toBeNull();
+  });
+
+  it('records nothing until it knows what the person chose', async () => {
+    const english = 'local/parakeet-unified-en-0.6b';
+    managed(english, local);
+    user.state = undefined;
+    await mount('none');
+    expect(voice).toMatchObject({ captureMode: null, needsModel: false, unsupportedReason: null });
+    await start();
+    expect(voice.isRecording).toBe(false);
+    user.state = { voiceModel: english };
+    await mount('none'); await start();
+    expect(live.model).toBe(english);
   });
 
   it('aborts transcription on unmount', async () => {

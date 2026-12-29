@@ -9,7 +9,7 @@ import { useManagedSpeech } from '@/hooks/use-managed-speech';
 import { isDownloading } from '@/hooks/use-voice-providers';
 import type { ManagedSpeechStatus, SpeechModelStatus } from '@/lib/stt/managed/manager';
 import { megabytes } from '@/lib/stt/managed/model';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { VoiceSpellings } from './voice-spellings';
 
 const CREDITS: Record<SpeechModelStatus['id'], { href: string; license: string }> = {
@@ -29,6 +29,8 @@ function engineState({ phase, enabled }: ManagedSpeechStatus): string | null {
 /** The speech models that run on this computer: downloading, choosing and removing them. */
 export function ManagedSpeechSettings({ selected, onSelect }: { selected: string; onSelect: (model: string) => void }) {
   const { data, error, pending, run: action } = useManagedSpeech();
+  const latest = useRef(selected);
+  useEffect(() => { latest.current = selected; }, [selected]);
   const [removing, setRemoving] = useState<SpeechModelStatus['id'] | null>(null);
   if (error && !data) return <p className="text-xs text-muted-foreground">Ri couldn’t check which speech models are on its computer.</p>;
   if (!data) return <p className="text-xs text-muted-foreground">Checking local speech…</p>;
@@ -36,9 +38,9 @@ export function ManagedSpeechSettings({ selected, onSelect }: { selected: string
   const busy = pending || data.phase === 'transcribing' || data.phase === 'starting';
   const anyInstalled = data.models.some((model) => model.installed);
   const state = engineState(data);
-  // The first one downloaded is the one to speak to, unless they speak to Groq or their browser.
+  // The first one downloaded is the one to speak to, unless they speak to Groq or their browser, or just picked something else.
   const install = async (model: SpeechModelStatus['id']) => {
-    if (await action({ action: 'install', model }) && !anyInstalled && getVoiceProvider(selected) === 'local') onSelect(model);
+    if (await action({ action: 'install', model }) && !anyInstalled && getVoiceProvider(selected) === 'local' && latest.current === selected) onSelect(model);
   };
 
   return <>
