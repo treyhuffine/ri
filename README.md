@@ -4,7 +4,7 @@
 
 <h1 align="center">Ri</h1>
 
-<p align="center"><strong>Co-workers, not co-pilots.</strong></p>
+<p align="center"><strong>Get your time back.</strong><br>Your own software factory, and an assistant for the rest of your life.</p>
 
 <p align="center">
   <a href="https://www.ri.app/download"><strong>Download</strong></a> ·
@@ -18,7 +18,7 @@
   <img alt="Ri on a laptop and a phone, with made-up data. One agent has two chats waiting for an answer, and two other agents are working." src="docs/images/readme/ri-light.webp">
 </picture>
 
-Ri is one app for everything you do with AI. You talk to an assistant that knows your tasks and notes, and it puts agents to work. An agent takes the whole job and comes back when it's done or needs a decision, which you can give it from your phone.
+Ri is one app for everything you do with AI. You talk to an assistant that knows your tasks and notes, and it puts agents to work. Think of them as co-workers, not co-pilots. An agent takes the whole job and comes back when it's done or needs a decision, which you can give it from your phone.
 
 If you've used OpenClaw or Hermes, the assistant will feel familiar. It runs in the background, remembers things and can work on a schedule. The jobs go to Claude Code, Codex, Cursor, OpenCode or Antigravity, on the subscription you already have. Connect Gmail, your calendar, Slack or any of about 70 other services and your agents can work there too.
 
