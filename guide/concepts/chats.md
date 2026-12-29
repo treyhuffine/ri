@@ -255,7 +255,16 @@ Type `@` to mention a task, note, agent, app, Connector or file, so the chat get
 
 ## Finishing a chat
 
-When the work is done, archive the chat: **Archive chat** in its menu, or **Archive** on its row. To clear many at once, use **Select chats to archive** in the rail.
+When the work is done, archive the chat: **Archive chat** in its menu, or **Archive** on its row.
+
+To clear many at once, choose **Archive chats** in the rail, next to **Agents** and **Recent**. It lists every chat with its full title and what its agent last said. Point at a chat to read its latest messages beside the list, so you know what's in it before it goes.
+
+- Click a chat to select it. Shift-click selects a range, and the box beside an agent's name selects all of its chats.
+- **Inactive** selects chats you haven't touched in a while. **Nothing needed** selects chats whose agent said it needs nothing from you.
+- Selecting many at once skips chats that are working or waiting on you, pinned chats and the one you have open. Click one of those to include it.
+- Click the count at the bottom to see only what you selected.
+
+To archive just one agent's chats, choose **Archive chats** in that agent's menu. That's also how you get there on your phone.
 
 Archiving a chat in a git repo removes its worktree. Work that's committed stays on its branch, pushed or not. If there are files it never committed, Ri asks first, with **Review changes** or **Archive anyway**. If the agent's setup script is still running, archiving stops it.
 

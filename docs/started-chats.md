@@ -60,7 +60,7 @@ Home it took Unread from 42 to 23.
 | A started chat's header | The corner arrow before the title (`StartedFromLink`), opening the starter, and **From** its name in the ⋯ menu. Its first message already has the sender chip. |
 | Recent | Started chats sit under their starter, folded (`groupRecentSessions`, `RecentGroup`). The fold line counts them and says what they're doing: needs you, unread, working. Only its compact chevron toggles, with a named Expand/Collapse action and `aria-expanded`. The parent row opens the parent chat. A main chat isn't a Recent row, so one that started chats in the list stands in as their group's head, opening that main chat. A starter not in the list (archived out of the window, or narrowed away by the agent pills) leaves its chats as their own rows, marked. A started chat's own started chats fold into the same group. A group ranks and dates by its newest member, and folds as inactive only when everything in it has. Open groups are kept per browser (`ri.client.openStartedGroups`), and a group holding the chat on screen shows open without changing that. Its chevron still folds it when you choose, including while that chat stays on screen. While selecting chats to archive the list is flat. |
 | Header pills, Board, the phone's Unread and Working | Each chat stays in the list for its own state, so a started chat can't sit under its starter there. Two or more from one starter in one list stack under their parent's visible name (`stackStartedChats`). `StartedGroupHeading` keeps two sibling buttons: the name opens the actual parent through `useOpenStartedParent` (execution, agent main or Ri main), and a compact chevron shows or folds the children, at the newest one's place. Opening Ri's parent brings the main conversation forward, including from the phone's Agents tab when the URL is already Home. Needs approval never stacks. Counts still count each chat. A lone started chat shows the arrow, and a Board card a from line. |
-| An agent's chat list | The messages icon in `AgentRailRow` opens `AgentChatsFlyout`, whose rows now use `GroupedSessionList`, the same grouping and persisted fold keys as Recent. Both rail styles and the phone's expanded agent list share it. Existing active/inactive sections remain. Outside-scope parents leave marked children, and archive selection stays flat. Pinned rows elsewhere stay unchanged. |
+| An agent's chat list | The messages icon in `AgentRailRow` opens `AgentChatsFlyout`, whose rows now use `GroupedSessionList`, the same grouping and persisted fold keys as Recent. Both rail styles and the phone's expanded agent list share it. Existing active/inactive sections remain. Outside-scope parents leave marked children. The Archive chats window lists every chat flat, since each is archived on its own. Pinned rows elsewhere stay unchanged. |
 | Tools | **Started chats** in a chat's Tools box, its folded strip and the panel's More menu, and as a tab beside an agent's main chat (on a phone, the **Started** filter in the agent's Chats tab). Shown once it has started one. The row reads like the agent's Chats row: who needs you, else how many work, else how many are open. |
 
 ## The Started chats list
@@ -89,9 +89,10 @@ operation after the chat itself is archived). Ones still working, waiting on
 you, or with uncommitted files stay, and the reply names them, so the toast
 can: "Archived Plan the launch and 2 chats it started. Draft the email is still
 working, so it stays open." It goes down the levels: a finished started chat's
-own finished started chats go too, to the depth delegation allows. Bulk archive
-sums them ("Also archived 3 chats they started"), and each request names the
-other ticked chats (`alsoArchiving`), so a cascade never archives one a request
+own finished started chats go too, to the depth delegation allows. Archiving
+many at once ([rail.md](rail.md#archiving-many-chats)) sums them in its one
+toast ("Archived 5 chats and 3 chats they started"), and each request names the
+other selected chats (`alsoArchiving`), so a cascade never archives one a request
 of the same pass is archiving. A failure here only leaves them open: the chat
 itself is already archived. The reply waits for the cascade, so the toast can
 say what went, while the rows already left on the click.
@@ -100,5 +101,5 @@ say what went, while the rows already left on the click.
 
 `src/lib/db/started-chats.test.ts` runs the queries, the rule and the cascade
 on a test Home. `src/lib/sessions/started-by.test.ts` covers grouping and
-stacking, `started-archive-copy.test.ts` the toast's words, `started-groups.browser.test.tsx` the real messages-button chooser, parent destinations, independent disclosures, keyboard, counts and selection, and
+stacking, `started-archive-copy.test.ts` the toast's words, `started-groups.browser.test.tsx` the real messages-button chooser, parent destinations, independent disclosures, keyboard and counts, and
 `src/lib/client/started-folds.test.ts` the stored folds.

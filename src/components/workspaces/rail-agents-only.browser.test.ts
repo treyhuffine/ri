@@ -13,9 +13,9 @@
  * agree), that resting on an agent opens nothing while its Show chats opens
  * Recent on that agent's chats, that hovering an
  * agent opens no tooltip while its hover actions keep theirs, that Agents
- * first is unchanged, and that chats are selected to archive in the list
- * you're on, under each agent on Agents, in every rail style and the collapsed
- * rail's flyout.
+ * first is unchanged, and that Archive chats opens its window from both lists
+ * and from an agent's menu, on that agent (archive-chats.browser.test.ts
+ * checks the window itself).
  */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -36,18 +36,8 @@ vi.setConfig({ testTimeout: PAGE_LOAD_MS + 30_000 });
 let server: http.Server;
 let browser: Browser;
 let base: string;
-/** Session mutations the page sent, as `readPost:<id>` / `unreadPost:<id>` / `archivePost:<id>`. */
+/** Session mutations the page sent, as `readPost:<id>` / `unreadPost:<id>`. */
 let sent: string[] = [];
-/**
- * Archive requests wait here until a test answers them: archived, or refused
- * with uncommitted files for the ids in `dirty`. Unforced only, so Archive
- * anyway archives.
- */
-let heldArchives: { id: string; force: boolean; answer: (dirty?: string[]) => void }[] = [];
-const answerArchives = (dirty: string[] = []) => {
-  for (const held of heldArchives.splice(0)) held.answer(dirty);
-};
-
 /**
  * The view on screen is Website's "Update pricing copy" chat, unless a test
  * starts on another (`initialView`) or opens one (`window.openView`). An
@@ -97,7 +87,7 @@ beforeAll(async () => {
       import {ConfirmProvider} from '@/components/ui/confirm-dialog';
       import {WorkContext} from '@/contexts/work-context';
       import {RailListBody,RailListHeader,RailListRoot} from '@/components/workspaces/rail-list';
-      import {WorkspaceSelectionProvider} from '@/components/workspaces/workspace-selection-context';
+      import {closeArchiveChats,useArchiveChats} from '@/components/workspaces/archive-chats-store';
       import {SessionHoverProvider} from '@/components/workspaces/session-hover-context';
       import {ReadStateButton} from '@/components/chat-ui/read-state-button';
       import {AgentOverview} from '@/components/agents/agent-overview';
@@ -178,37 +168,27 @@ beforeAll(async () => {
         const {activeSessionId,activeExecutionId}=useDashboard();
         return <WorkContext navigation={navigation} activity={{...activity,activeSessionId,activeExecutionId}}>{children}</WorkContext>;
       }
+      // What the rail asks the Archive chats window for. The window itself isn't here.
+      window.closeArchive=closeArchiveChats;
+      function ArchiveWindow(){window.archiveWindow=useArchiveChats();return null}
       // The tab lives where the real rail keeps it, so an agent's Show chats can switch it.
       function Rail(){
         const {tab,setTab}=useRailTab();
-        return <WorkspaceSelectionProvider><RailListRoot tab={tab} onSelect={setTab}>
+        return <RailListRoot tab={tab} onSelect={setTab}>
           <RailListHeader tab={tab}/>
           <RailListBody tab={tab}/>
-        </RailListRoot></WorkspaceSelectionProvider>;
-      }
-      // The wide rail's scroller as the rail lays it out: the header sticks in
-      // the same scroller as the list.
-      function ScrollingRail(){
-        const [tab,setTab]=useState('workspace');
-        return <WorkspaceSelectionProvider><RailListRoot tab={tab} onSelect={setTab}>
-          <div className="h-32">Places</div>
-          <div className="sticky top-0 z-30 bg-background"><RailListHeader tab={tab}/></div>
-          <RailListBody tab={tab} stickyHeaderHeight={32}/>
-        </RailListRoot></WorkspaceSelectionProvider>;
+        </RailListRoot>;
       }
       // The wide rail's list, or the collapsed strip's Agents button.
-      const railKind=new URLSearchParams(location.search).get('rail');
-      const strip=railKind==='strip';
+      const strip=new URLSearchParams(location.search).get('rail')==='strip';
       // The agent view's Chats tab, for one agent, beside the rail.
       const chatsTab=new URLSearchParams(location.search).get('panel')==='chats';
       createRoot(document.getElementById('root')).render(
         <QueryClientProvider client={client}><TipProvider><ConfirmProvider>
-          <Work><SessionHoverProvider disabled>
+          <Work><SessionHoverProvider disabled><ArchiveWindow/>
             {strip
               ? <aside className="flex h-screen w-[44px] flex-col items-center pt-2 border-r border-border bg-background"><AgentsFlyout/></aside>
-              : railKind==='scroller'
-                ? <aside data-rail-scroller className="h-screen w-[256px] overflow-y-auto border-r border-border bg-background"><ScrollingRail/></aside>
-                : <aside className="w-[256px] min-h-screen border-r border-border bg-background"><Rail/></aside>}
+              : <aside className="w-[256px] min-h-screen border-r border-border bg-background"><Rail/></aside>}
             <div data-chat-bar className="fixed left-[300px] top-4 flex items-center gap-1.5"><ReadStateButton sessionId="notes-main"/></div>
             {chatsTab && <div data-chats-tab className="fixed left-[300px] top-12 w-[320px] bg-background"><AgentOverview workspace={workspaces.find(w=>w.id==='fin')} onSelectTab={noop}/></div>}
           </SessionHoverProvider></Work>
@@ -246,22 +226,6 @@ beforeAll(async () => {
           if (!url.pathname.includes(`sessions.${kind}`)) continue;
           for (const id of body.match(/"id":"([^"]+)"/g) ?? []) sent.push(`${kind}:${id.slice(6, -1)}`);
         }
-        if (url.pathname.includes('sessions.archivePost')) {
-          const id = /"id":"([^"]+)"/.exec(body)![1]!;
-          const force = body.includes('"force":true');
-          sent.push(`archivePost:${id}${force ? ':force' : ''}`);
-          res.setHeader('content-type', 'application/json');
-          heldArchives.push({ id, force, answer: (dirty = []) => {
-            if (force || !dirty.includes(id)) { res.end(JSON.stringify({ result: { data: {} } })); return; }
-            // The archive route's refusal, as the tRPC adapter carries it.
-            res.statusCode = 409;
-            res.end(JSON.stringify({ error: { message: 'Uncommitted files', code: -32603, data: { httpStatus: 409, body: {
-              error: 'DirtyWorktreeError', code: 'dirty_worktree', message: 'Uncommitted files', label: id === 'web-1' ? 'Fix login bug' : id,
-              files: [{ path: 'src/login.ts', change: 'changed' }], omitted: 0,
-            } } } }));
-          } });
-          return;
-        }
         res.statusCode = 404;
         res.end();
       });
@@ -288,10 +252,9 @@ type View = { kind: 'execution'; id: string; executionId?: string } | { kind: 'a
 async function open(
   style: 'agentsOnly' | 'agents' | 'classic',
   theme: 'dark' | 'light' = 'dark',
-  { rail = 'wide', view, height = 760, touch = false, unread = false }: { rail?: 'wide' | 'strip' | 'scroller'; view?: View; height?: number; touch?: boolean; /** With the rail's own Unread list, hidden in the app for now. */ unread?: boolean } = {},
+  { rail = 'wide', view, height = 760, touch = false, unread = false }: { rail?: 'wide' | 'strip'; view?: View; height?: number; touch?: boolean; /** With the rail's own Unread list, hidden in the app for now. */ unread?: boolean } = {},
 ): Promise<{ page: Page; errors: string[] }> {
   sent = [];
-  heldArchives = [];
   // Touch is a tablet's: the collapsed rail, fingers on the flyout's rows.
   const page = await browser.newPage({ viewport: { width: 640, height }, deviceScaleFactor: 2, hasTouch: touch });
   testTimeouts(page, 5_000);
@@ -374,11 +337,10 @@ for (const theme of ['dark', 'light'] as const) {
   it(`lists agents with no chat rows, each with its own state and its chats' counts (${theme})`, async () => {
     const { page, errors } = await open('agentsOnly', theme);
     try {
-      // The Agents | Recent switch, then Pinned. No Needs you. Selecting
-      // chats to archive is here too, though it selects them on Recent.
+      // The Agents | Recent switch, then Pinned. No Needs you.
       expect(await page.getByRole('tab').allInnerTexts()).toEqual(['Agents', 'Recent']);
       expect(await page.getByText('Needs you', { exact: true }).count()).toBe(0);
-      expect(await page.getByRole('button', { name: 'Select chats to archive' }).count()).toBe(1);
+      expect(await page.getByRole('button', { name: 'Archive chats' }).count()).toBe(1);
       expect(await page.getByRole('button', { name: 'New agent' }).count()).toBe(1);
       const switchTop = (await page.getByRole('tablist').boundingBox())!.y;
       const pinnedTop = (await page.getByText('Pinned', { exact: true }).boundingBox())!.y;
@@ -997,83 +959,38 @@ it('leaves agents first as it was', async () => {
   }
 });
 
-// ─── Selecting chats to archive ──────────────────────────────────────────
+// ─── Archiving many chats ───────────────────────────────────────
 
-/** The chats active right now and touched within the week, by name. */
-const RECENT_ACTIVE = [
-  'Fix flaky gallery smoke', 'Fix login bug', 'Import Chase CSV', 'Rail agents-only trial',
-  'Reconcile Amex', 'Tax estimate', 'Update pricing copy',
-];
-const INACTIVE_ACTIVE = ['Audit old landing pages', 'Prune stale worktrees'];
-
-const ROW = '[data-select-row]';
-/** The selectable rows, top to bottom: each chat's name and whether it's ticked. */
-const ticks = (page: Page, within = 'body') =>
-  page.locator(within).locator(ROW).evaluateAll((rows) =>
-    rows.map((row) => ({ name: row.querySelector('.truncate')!.textContent!, ticked: row.getAttribute('aria-pressed') === 'true' })));
-const ticked = async (page: Page, within = 'body') => (await ticks(page, within)).filter((r) => r.ticked).map((r) => r.name);
-const tickRow = (page: Page, name: string, within = 'body') => page.locator(within).locator(ROW, { hasText: name });
-const selectedCount = (page: Page) => page.getByText(/^\d+ selected$/).innerText();
-const archivePosts = () => sent.filter((s) => s.startsWith('archivePost:')).sort();
-/** Each agent showing while selecting, with its chats' names sorted. */
-const agentSections = (page: Page, within = 'body') =>
-  page.locator(within).locator('section[data-agent-id]').evaluateAll((sections) =>
-    sections.map((section) => [
-      (section as HTMLElement).dataset.agentId,
-      Array.from(section.querySelectorAll('[data-select-row]'), (row) => row.querySelector('.truncate')!.textContent!).sort(),
-    ]));
-const agentCheck = (page: Page, name: string) => page.getByRole('checkbox', { name: `All ${name} chats` });
-
-const UNFOLDED = [
-  ['ri', ['Fix flaky gallery smoke', 'Rail agents-only trial']],
-  ['web', ['Fix login bug', 'Update pricing copy']],
-  ['fin', ['Import Chase CSV', 'Reconcile Amex', 'Tax estimate']],
-];
+/** Whether the Archive chats window is open, and on which agent. */
+const archiveWindow = (page: Page) =>
+  page.evaluate(() => {
+    const { open, agentId } = (window as unknown as { archiveWindow: { open: boolean; agentId: string | null } }).archiveWindow;
+    return { open, agentId };
+  });
 
 for (const style of ['agentsOnly', 'agents', 'classic'] as const) {
-  it(`selects chats to archive under each agent in ${style}, and stays on the list you're on`, async () => {
+  it(`opens Archive chats from both lists in ${style}, and on one agent from its menu, leaving the rail as it was`, async () => {
     const { page, errors } = await open(style);
     try {
-      // A folded agent unfolds for this too.
-      await page.evaluate(() => {
-        const client = (window as unknown as { queryClient: import('@tanstack/react-query').QueryClient }).queryClient;
-        client.setQueryData<{ id: string; collapsed: boolean }[]>(['workspaces', { status: 'active' }], (all) =>
-          all?.map((w) => (w.id === 'web' ? { ...w, collapsed: true } : w)));
-      });
-      const select = page.getByRole('button', { name: 'Select chats to archive' });
-      await select.click();
-      await page.getByText('0 selected', { exact: true }).waitFor();
-      expect(await page.getByRole('tablist').count()).toBe(0);
-      // The agents, in their order, each with its chats under it. Ones with
-      // no chats (Research, Notes, Docs) have nothing to tick.
-      expect(await agentSections(page)).toEqual(UNFOLDED);
-      expect(await page.locator('[aria-roledescription="sortable"]').count()).toBe(0);
-      // Pins, Unread and archived work step aside. Inactive chats wait in folds.
-      expect(await page.getByText('Pinned', { exact: true }).count()).toBe(0);
-      expect(await page.getByRole('button', { name: /^Unread/ }).count()).toBe(0);
-      expect(await page.getByText('Needs you', { exact: true }).count()).toBe(0);
-      expect(await page.getByText('Ship the v1 pricing page').count()).toBe(0);
-      expect(await page.getByText('1 inactive hidden').count()).toBe(2);
-      expect(await ticked(page)).toEqual([]);
-      expect(await page.getByRole('button', { name: 'Archive', exact: true }).isDisabled()).toBe(true);
+      expect(await archiveWindow(page)).toEqual({ open: false, agentId: null });
+      const before = await page.locator('aside').innerText();
+      await page.getByRole('button', { name: 'Archive chats' }).click();
+      expect(await archiveWindow(page)).toEqual({ open: true, agentId: null });
+      expect(await page.locator('aside').innerText()).toBe(before);
+      expect(await page.locator('aside [role="checkbox"]').count()).toBe(0);
 
-      await page.getByRole('button', { name: 'Cancel' }).click();
-      await page.getByRole('tab', { name: 'Agents', selected: true }).waitFor();
-      expect(await page.locator('[aria-roledescription="sortable"]').count()).toBe(6);
-      expect(await page.locator(ROW).count()).toBe(0);
+      // An agent's menu opens it on that agent's chats. Classic's rows have no menu.
+      if (style !== 'classic') {
+        await page.evaluate(() => (window as unknown as { closeArchive: () => void }).closeArchive());
+        await (await menu(page, 'Website')).getByRole('menuitem', { name: 'Archive chats' }).click();
+        await expect.poll(() => archiveWindow(page)).toEqual({ open: true, agentId: 'web' });
+      }
 
-      // From Recent it stays on Recent, each row still showing its agent.
+      // The header's button is every agent's again.
+      await page.evaluate(() => (window as unknown as { closeArchive: () => void }).closeArchive());
       await page.getByRole('tab', { name: 'Recent' }).click();
-      await page.getByText('Ship the v1 pricing page').waitFor();
-      await select.click();
-      await page.getByText('0 selected', { exact: true }).waitFor();
-      expect(await page.locator('section[data-agent-id]').count()).toBe(0);
-      expect(await page.getByText('Ship the v1 pricing page').count()).toBe(0);
-      expect((await ticks(page)).map((r) => r.name).sort()).toEqual(RECENT_ACTIVE);
-      expect(await tickRow(page, 'Fix login bug').innerText()).toMatch(/^W/);
-      await page.getByRole('button', { name: 'Cancel' }).click();
-      await page.getByRole('tab', { name: 'Recent', selected: true }).waitFor();
-      await page.getByText('Ship the v1 pricing page').waitFor();
+      await page.getByRole('button', { name: 'Archive chats' }).click();
+      expect(await archiveWindow(page)).toEqual({ open: true, agentId: null });
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -1081,268 +998,14 @@ for (const style of ['agentsOnly', 'agents', 'classic'] as const) {
   });
 }
 
-it('ticks a row per click and a range with Shift across agents', async () => {
-  const { page, errors } = await open('agentsOnly');
-  try {
-    await page.getByRole('button', { name: 'Select chats to archive' }).click();
-    // A click ticks rather than opens, and a second unticks.
-    await tickRow(page, 'Fix login bug').click();
-    expect(await ticked(page)).toEqual(['Fix login bug']);
-    expect(await selectedCount(page)).toBe('1 selected');
-    await tickRow(page, 'Fix login bug').click();
-    expect(await ticked(page)).toEqual([]);
-    expect(await page.evaluate(() => (window as unknown as { actions: { kind: string }[] }).actions.filter((a) => a.kind === 'navigate'))).toEqual([]);
-
-    // Shift-click ticks every row from the last one ticked, past the agent
-    // between them, and unticks a range the same way.
-    const order = (await ticks(page)).map((r) => r.name);
-    await tickRow(page, order[0]!).click();
-    await tickRow(page, order[3]!).click({ modifiers: ['Shift'] });
-    expect(await ticked(page)).toEqual(order.slice(0, 4));
-    expect(await selectedCount(page)).toBe('4 selected');
-    await tickRow(page, order[1]!).click({ modifiers: ['Shift'] });
-    expect(await ticked(page)).toEqual(order.slice(0, 1));
-    // Shift selects no text on the way.
-    expect(await page.evaluate(() => getSelection()?.toString())).toBe('');
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-});
-
-it("ticks all of an agent's chats from its check, leaving what's working", async () => {
-  const { page, errors } = await open('agentsOnly');
-  try {
-    await page.getByRole('button', { name: 'Select chats to archive' }).click();
-    const finances = agentCheck(page, 'Finances');
-    expect(await finances.getAttribute('aria-checked')).toBe('false');
-    await page.getByText('3 chats', { exact: true }).first().waitFor();
-
-    // Tax estimate is working, so one click leaves it running.
-    await finances.click();
-    expect((await ticked(page)).sort()).toEqual(['Import Chase CSV', 'Reconcile Amex']);
-    expect(await finances.getAttribute('aria-checked')).toBe('true');
-    await page.getByText('2 of 3 selected').waitFor();
-    // Ticking it yourself still archives it.
-    await tickRow(page, 'Tax estimate').click();
-    await page.getByText('3 of 3 selected').waitFor();
-    // One unticked: part of the agent.
-    await tickRow(page, 'Reconcile Amex').click();
-    expect(await finances.getAttribute('aria-checked')).toBe('mixed');
-    await finances.click();
-    expect(await finances.getAttribute('aria-checked')).toBe('true');
-    await finances.click();
-    expect(await ticked(page)).toEqual([]);
-
-    // An agent's inactive chats count, and its fold opens to show them.
-    await agentCheck(page, 'Website').click();
-    await page.getByText('1 inactive shown').waitFor();
-    expect((await ticked(page)).sort()).toEqual(['Audit old landing pages', 'Fix login bug', 'Update pricing copy']);
-    await page.keyboard.press('Enter');
-    expect(await ticked(page)).toEqual([]);
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-});
-
-it('ticks every inactive chat in one click, and selecting leaves the folds as they were remembered', async () => {
-  const { page, errors } = await open('agentsOnly');
-  try {
-    const select = page.getByRole('button', { name: 'Select chats to archive' });
-    await select.click();
-    // Across the agents, opening each fold to show what's ticked.
-    await page.getByRole('button', { name: 'Select all 2 inactive chats' }).click();
-    expect(await page.getByText('1 inactive shown').count()).toBe(2);
-    expect((await ticked(page)).sort()).toEqual(INACTIVE_ACTIVE);
-    expect(await selectedCount(page)).toBe('2 selected');
-    expect(await page.getByText('Old migration cleanup').count()).toBe(0);
-    await page.mouse.move(600, 700);
-    await page.screenshot({ path: '/tmp/ri-rail-select-under-agents.png', clip: { x: 0, y: 0, width: 256, height: 760 } });
-
-    // All ticked, it unticks them. One unticked, it offers them all again.
-    await page.getByRole('button', { name: 'Deselect all 2 inactive chats' }).click();
-    expect(await ticked(page)).toEqual([]);
-    await page.getByRole('button', { name: 'Select all 2 inactive chats' }).click();
-    await tickRow(page, 'Prune stale worktrees').click();
-    await page.getByRole('button', { name: 'Select all 2 inactive chats' }).waitFor();
-
-    // One agent's fold has its own, for only its chat.
-    await tickRow(page, 'Audit old landing pages').click();
-    await page.getByRole('button', { name: 'Select all 1 inactive chat', exact: true }).first().click();
-    expect((await ticked(page)).length).toBe(1);
-
-    // Folds opened while selecting are forgotten on leaving.
-    await page.getByRole('button', { name: 'Cancel' }).click();
-    await select.click();
-    expect(await page.getByText('1 inactive hidden').count()).toBe(2);
-    expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('inactive:')))).toEqual([]);
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-});
-
-it('archives exactly the selection, leaving the open chat and the rows on the click, then folds back', async () => {
-  const { page, errors } = await open('agentsOnly');
-  try {
-    await page.getByRole('button', { name: 'Select chats to archive' }).click();
-    // Website's "Update pricing copy" is the chat on screen.
-    await tickRow(page, 'Update pricing copy').click();
-    await tickRow(page, 'Fix login bug').click();
-    await page.getByRole('button', { name: 'Select all 2 inactive chats' }).click();
-    await page.getByRole('button', { name: 'Archive', exact: true }).click();
-
-    // On the click, with the requests still out: the open chat is left for
-    // its agent, and the rows are gone, taking Website with its last chat.
-    await expect.poll(archivePosts).toEqual(['archivePost:ri-3', 'archivePost:web-1', 'archivePost:web-2', 'archivePost:web-3']);
-    expect(await page.evaluate(() => (window as unknown as { actions: { kind: string; value: unknown }[] }).actions.filter((a) => a.kind === 'leave')))
-      .toEqual([{ kind: 'leave', value: 'web' }]);
-    await expect.poll(() => agentSections(page)).toEqual([UNFOLDED[0], UNFOLDED[2]]);
-    expect(heldArchives).toHaveLength(4);
-
-    // Archived: the agents fold back, and nothing more was sent.
-    answerArchives();
-    await page.getByRole('tab', { name: 'Agents', selected: true }).waitFor();
-    expect(archivePosts()).toHaveLength(4);
-    expect(await page.locator(ROW).count()).toBe(0);
-    expect(await page.locator('[aria-roledescription="sortable"]').count()).toBe(6);
-
-    // Recent has them, as archived.
-    await page.getByRole('tab', { name: 'Recent' }).click();
-    const row = page.locator('[role="button"]', { hasText: 'Fix login bug' });
-    await row.waitFor();
-    expect(await row.evaluate((el) => getComputedStyle(el).opacity)).toBe('0.6');
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-});
-
-it('names the chats with uncommitted files, and Archive anyway archives only those', async () => {
-  const { page, errors } = await open('agentsOnly', 'dark', { view: { kind: 'home' } });
-  try {
-    await page.getByRole('button', { name: 'Select chats to archive' }).click();
-    await tickRow(page, 'Fix login bug').click();
-    await tickRow(page, 'Reconcile Amex').click();
-    await page.getByRole('button', { name: 'Archive', exact: true }).click();
-    await expect.poll(archivePosts).toEqual(['archivePost:fin-1', 'archivePost:web-1']);
-    answerArchives(['web-1']);
-
-    const dialog = page.getByRole('alertdialog');
-    await dialog.waitFor();
-    expect(await dialog.innerText()).toContain('"Fix login bug" has work that isn\'t committed');
-    expect(await dialog.innerText()).toContain('login.ts');
-    await dialog.getByRole('button', { name: 'Archive anyway' }).click();
-    await expect.poll(() => sent.filter((s) => s.endsWith(':force'))).toEqual(['archivePost:web-1:force']);
-    answerArchives();
-    await page.getByRole('tab', { name: 'Agents', selected: true }).waitFor();
-    expect(archivePosts()).toEqual(['archivePost:fin-1', 'archivePost:web-1', 'archivePost:web-1:force']);
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-});
-
-it('leaves selection on Esc in the rail, and leaves Esc elsewhere alone', async () => {
-  const { page, errors } = await open('agentsOnly');
-  try {
-    const select = page.getByRole('button', { name: 'Select chats to archive' });
-    // Straight after pressing Select, before anything has focus.
-    await select.click();
-    await page.getByText('0 selected', { exact: true }).waitFor();
-    await page.keyboard.press('Escape');
-    await page.getByRole('tab', { name: 'Agents', selected: true }).waitFor();
-
-    // With a row ticked, focus on it.
-    await select.click();
-    await tickRow(page, 'Fix login bug').click();
-    await page.keyboard.press('Escape');
-    await page.getByRole('tab', { name: 'Agents', selected: true }).waitFor();
-
-    // Focus outside the rail (the chat bar): its Esc isn't the rail's.
-    await select.click();
-    await tickRow(page, 'Fix login bug').click();
-    await page.locator('[data-chat-bar] button').first().focus();
-    await page.keyboard.press('Escape');
-    expect(await selectedCount(page)).toBe('1 selected');
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-});
-
-it("selects under the agents in the collapsed rail's flyout by touch, where Esc leaves selection before the flyout", async () => {
+it("closes the collapsed rail's flyout when it opens Archive chats", async () => {
   const { page, errors } = await open('agentsOnly', 'dark', { rail: 'strip', touch: true, view: { kind: 'home' } });
   try {
     await page.getByRole('button', { name: /^Agents/ }).tap();
     const flyout = page.getByRole('dialog', { name: 'Agents' });
-    await flyout.getByRole('button', { name: 'Select chats to archive' }).tap();
-    await flyout.getByText('0 selected', { exact: true }).waitFor();
-    expect(await agentSections(page, '[data-rail-flyout]')).toEqual(UNFOLDED);
-
-    // A tap ticks, and Select all needs no hover.
-    await tickRow(page, 'Fix login bug', '[data-rail-flyout]').tap();
-    await flyout.getByRole('button', { name: 'Select all 2 inactive chats' }).tap();
-    expect((await ticked(page, '[data-rail-flyout]')).sort()).toEqual(['Audit old landing pages', 'Fix login bug', 'Prune stale worktrees']);
-    await agentCheck(page, 'Finances').tap();
-    expect((await ticked(page, '[data-rail-flyout]')).length).toBe(5);
-    await page.screenshot({ path: '/tmp/ri-rail-flyout-select-under-agents.png', clip: { x: 0, y: 0, width: 320, height: 760 } });
-
-    // The first Esc leaves selection, and the flyout stays. The next closes it.
-    await page.keyboard.press('Escape');
-    await flyout.getByRole('tab', { name: 'Agents', selected: true }).waitFor();
-    expect(await flyout.isVisible()).toBe(true);
-    await page.keyboard.press('Escape');
+    await flyout.getByRole('button', { name: 'Archive chats' }).tap();
     await flyout.waitFor({ state: 'hidden' });
-
-    // Archive from it: the rows go on the tap, and the agents fold back.
-    await page.getByRole('button', { name: /^Agents/ }).tap();
-    await flyout.getByRole('button', { name: 'Select chats to archive' }).tap();
-    await tickRow(page, 'Reconcile Amex', '[data-rail-flyout]').tap();
-    await flyout.getByRole('button', { name: 'Archive', exact: true }).tap();
-    await expect.poll(archivePosts).toEqual(['archivePost:fin-1']);
-    await tickRow(page, 'Reconcile Amex', '[data-rail-flyout]').waitFor({ state: 'detached' });
-    expect(heldArchives).toHaveLength(1);
-    answerArchives();
-    await flyout.getByRole('tab', { name: 'Agents', selected: true }).waitFor();
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-});
-
-it('keeps the agent in view while its chats scroll', async () => {
-  const { page, errors } = await open('agentsOnly', 'dark', { rail: 'strip', height: 240, view: { kind: 'home' } });
-  try {
-    await page.getByRole('button', { name: /^Agents/ }).click();
-    const flyout = page.getByRole('dialog', { name: 'Agents' });
-    await flyout.getByRole('button', { name: 'Select chats to archive' }).click();
-    await agentCheck(page, 'Ri').waitFor();
-    const list = flyout.locator('.overflow-y-auto').first();
-    await list.evaluate((el) => { el.scrollTop = 70; });
-    await expect.poll(async () => (await agentCheck(page, 'Ri').boundingBox())!.y).toBe((await list.boundingBox())!.y);
-    // Solid, so its chats pass under it unseen.
-    const fill = await agentCheck(page, 'Ri').evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor);
-    expect(fill).not.toBe('rgba(0, 0, 0, 0)');
-    await page.screenshot({ path: '/tmp/ri-rail-select-sticky-agent.png', clip: { x: 0, y: 0, width: 320, height: 240 } });
-    expect(errors).toEqual([]);
-  } finally {
-    await page.close();
-  }
-});
-
-it('keeps the agent under the toolbar in the wide rail, where the header sticks in the same scroller', async () => {
-  const { page, errors } = await open('agentsOnly', 'dark', { rail: 'scroller', height: 300, view: { kind: 'home' } });
-  try {
-    await page.getByRole('button', { name: 'Select chats to archive' }).click();
-    await agentCheck(page, 'Ri').waitFor();
-    await page.locator('[data-rail-scroller]').evaluate((el) => { el.scrollTop = 220; });
-    // Touching the toolbar's foot, whatever height the toolbar comes to.
-    const toolbar = (await page.locator('div[data-rail-list]').first().boundingBox())!;
-    expect(toolbar.y).toBe(0);
-    await expect.poll(async () => (await agentCheck(page, 'Ri').boundingBox())!.y).toBe(toolbar.y + toolbar.height);
-    await page.screenshot({ path: '/tmp/ri-rail-select-sticky-wide.png', clip: { x: 0, y: 0, width: 256, height: 300 } });
+    expect(await archiveWindow(page)).toEqual({ open: true, agentId: null });
     expect(errors).toEqual([]);
   } finally {
     await page.close();

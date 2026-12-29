@@ -87,11 +87,17 @@ Message recall loads in the background after the chat opens. It reaches messages
 | 0 | Fit the image to the window. |
 | Esc | Close the file. |
 
-## The rail
+## Archive chats
 
 | Keys | What it does |
 | --- | --- |
-| Esc | Stop selecting chats to archive. |
+| ↑ and ↓ | Move between chats and read each one. |
+| Space | Select the chat, or let it go. |
+| ⇧↑ and ⇧↓ | Select as you move. |
+| ⌘A | Select every chat shown, except ones that are working, pinned or open. |
+| / | Filter the list. |
+| ⌘↩ | Archive the selected chats. |
+| Esc | Clear the filter, then close the window. |
 
 ## Desktop app
 

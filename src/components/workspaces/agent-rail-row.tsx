@@ -7,7 +7,7 @@ import { Button } from '@/components/system/button';
 import { StatusBadge } from '@/components/system/status-badge';
 import { IconButton } from '@/components/system/icon-button';
 import { useMemo, useRef } from 'react';
-import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Eye, EyeOff, MessagesSquare, MoreHorizontal, Plus, SlidersHorizontal } from 'lucide-react';
+import { Archive, ChevronRight, ChevronsDownUp, ChevronsUpDown, Eye, EyeOff, MessagesSquare, MoreHorizontal, Plus, SlidersHorizontal } from 'lucide-react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useDashboard } from '@/contexts/dashboard-context';
@@ -34,8 +34,7 @@ import { useInactivity } from '@/hooks/use-inactivity';
 import { useOpenChatAgentId } from '@/hooks/use-open-chat-agent';
 import { Tip } from '@/components/ui/tip';
 import { AgentChatsFlyout } from './agent-chats-flyout';
-import { AgentSelectionSection } from './agent-selection-section';
-import { useWorkspaceSelection } from './workspace-selection-context';
+import { openArchiveChats } from './archive-chats-store';
 
 interface AgentRailRowProps {
   workspace: WorkspaceWithCounts;
@@ -128,7 +127,6 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
   // Agents only: there's no list to fold, so the agent never shows one.
   const expanded = !agentsOnly && !workspace.collapsed;
   const header = useRef<HTMLDivElement>(null);
-  const selecting = useWorkspaceSelection()?.selecting ?? false;
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: workspace.id });
 
@@ -183,10 +181,9 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
   const open = () => (opensView || agentsOnly ? openAgent(workspace.id) : toggleThreads());
   const stop = (e: React.PointerEvent | React.MouseEvent) => e.stopPropagation();
 
-  // Two lines, with each chat's status line, in agents only (they're only
-  // ever in the flyout) and while selecting chats to archive, when that line
-  // says whether a chat is done.
-  const density = agentsOnly || selecting ? 'regular' : 'compact';
+  // Two lines, with each chat's status line, in agents only, where they're
+  // only ever in the flyout.
+  const density = agentsOnly ? 'regular' : 'compact';
   const threads = (
     <div className="space-y-px">
       <GroupedSessionList sessions={sessions} workspaceId={workspace.id} renderRow={(s, groupAddress) => (
@@ -205,7 +202,6 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
         count={inactive.length}
         className={density === 'regular' ? 'pl-8' : 'pl-[28px]'}
         rowClassName={density === 'regular' ? undefined : THREAD_FOLD_ROW}
-        selectIds={inactive.map((s) => s.id)}
       >
         <GroupedSessionList sessions={inactive} workspaceId={workspace.id} renderRow={(s, groupAddress) => (
           <SessionRow
@@ -221,14 +217,6 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
       </InactiveFold>
     </div>
   );
-
-  if (selecting) {
-    return (
-      <AgentSelectionSection workspace={workspace} sessions={[...sessions, ...inactive]}>
-        {threads}
-      </AgentSelectionSection>
-    );
-  }
 
   return (
     <div
@@ -395,6 +383,11 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
               <MenuAction kind="menu" onSelect={() => onOpenSettings(workspace.id)}>
                 <SlidersHorizontal size={12} /> Agent setup
               </MenuAction>
+              {hasThreads && (
+                <MenuAction kind="menu" onSelect={() => openArchiveChats({ agentId: workspace.id })}>
+                  <Archive size={12} /> Archive chats
+                </MenuAction>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
