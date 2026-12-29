@@ -9,6 +9,7 @@ import { useCoordinatorName } from '@/hooks/use-user-state';
 import { executionView, viewHref } from '@/lib/client/active-view';
 import { apiErrorStatus } from '@/lib/api/error-status';
 import { Tip } from '@/components/ui/tip';
+import { chatTitle } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 
 /** A visible conversation relationship, with native link behavior and dashboard navigation. */
@@ -30,7 +31,7 @@ export function ChatMessageLink({ sessionId, eventId, label, title: givenTitle, 
   const unavailable = apiErrorStatus(error) === 404;
   const title = givenTitle ?? (unavailable ? 'Deleted chat'
     : session?.type === 'coordinator' ? session.label ?? agent?.name ?? (session.workspaceId ? 'Agent main chat' : coordinatorName)
-    : session?.label ?? session?.execution?.label ?? (session ? 'Untitled chat' : error ? 'Chat temporarily unavailable' : 'Loading chat…'));
+    : (session ? chatTitle(session, { own: true, untitled: 'Untitled chat' }).text : error ? 'Chat temporarily unavailable' : 'Loading chat…'));
   const context = session?.type === 'coordinator' ? (session.workspaceId ? 'Agent main chat' : session.createdByRunId ? 'Scheduled run' : 'Main chat') : agent?.name ? `${agent.name} agent` : null;
   const view = executionView(sessionId, eventId, true);
   const className = cn(

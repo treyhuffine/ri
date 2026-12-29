@@ -59,4 +59,25 @@ describe('journaled title metadata', () => {
     expect(q.getChatSession(chat.id)).toMatchObject({ label, labelSource: 'manual', labelRevision: 1 });
     expect(syncSessionTitle).not.toHaveBeenCalled();
   });
+
+  it('ends the wait for a title whether one is taken, refused or never made', async () => {
+    const { q, chat, apply } = await setup();
+    const { subscribe, sessionChannel } = await import('@/lib/realtime/bus');
+    const { isTitleOnItsWay, titleStarted } = await import('@/lib/sessions/title-progress');
+    const events: string[] = [];
+    const stop = subscribe(sessionChannel(chat.id), (message) => events.push(message.kind));
+    try {
+      titleStarted(chat);
+      apply({ type: 'title_suggestion', title: null, source: null, expectedRevision: 0 });
+      expect(isTitleOnItsWay(chat.id)).toBe(false);
+      expect(events).toEqual(['title_changed']);
+
+      titleStarted(chat);
+      apply({ type: 'title_suggestion', title: 'Ri title', source: 'fallback', expectedRevision: 0 });
+      expect(isTitleOnItsWay(chat.id)).toBe(false);
+      expect(q.getChatSession(chat.id)?.label).toBe('Ri title');
+      // One change to announce, so one announcement.
+      expect(events).toEqual(['title_changed', 'title_changed']);
+    } finally { stop(); }
+  });
 });

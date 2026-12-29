@@ -5,6 +5,7 @@ import { useDashboard } from '@/contexts/dashboard-context';
 import { coverAttachmentUrl } from '@/lib/attachments/view';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { splitHighlight, type HighlightSegment } from '@/lib/search/highlight';
+import { chatTitle, placeholderTitleClass, type ChatTitle } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import type { RailSession } from '@/lib/api/sessions';
 import { hasChatStatus, StatusPip, useChatStatus } from './chat-status';
@@ -87,8 +88,8 @@ export function HistoryRow({
     setActiveView(executionView(session.id));
   };
 
-  const label = sessionDisplayLabel(session);
-  const labelIsPlaceholder = !(session.label ?? session.execution?.label);
+  const { text: label, kind } = sessionDisplayTitle(session);
+  const labelIsPlaceholder = kind !== 'title';
 
   const wsName = session.workspaceName ?? 'Agent removed';
   const wsImage = coverAttachmentUrl(session.workspaceAttachments);
@@ -146,7 +147,7 @@ export function HistoryRow({
                 className={cn(
                   'min-w-0 flex-1 text-[11.5px] truncate',
                   labelIsPlaceholder
-                    ? 'italic text-muted-foreground/70'
+                    ? placeholderTitleClass(kind)
                     : 'font-medium text-foreground/90',
                   status.isUnread && !labelIsPlaceholder && 'font-semibold text-foreground',
                 )}
@@ -199,12 +200,12 @@ export function HistoryRow({
 
 /**
  * A chat's name in history and search: one-per-chat, so prefer the chat's own
- * label (sibling chats on one execution stay distinguishable), falling back
- * to the execution title for a brand-new chat whose label hasn't been
- * derived yet.
+ * label (sibling chats on one execution stay distinguishable), then its first
+ * message until the label arrives, then the execution title for a brand-new
+ * chat with nothing sent.
  */
-export function sessionDisplayLabel(session: RailSession): string {
-  return session.label ?? session.execution?.label ?? 'Untitled';
+export function sessionDisplayTitle(session: RailSession): ChatTitle {
+  return chatTitle(session, { own: true });
 }
 
 /**

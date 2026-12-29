@@ -5,14 +5,27 @@ description: Talk to Ri instead of typing, with speech recognition on your own c
 
 Saying a thought is faster than typing it, especially on a phone. Tap the microphone in any chat to speak your message, or use **Speak** in Quick Capture.
 
+## The first time
+
+Ri needs a speech model before it can listen. The first time you tap the microphone, it offers two:
+
+- **English** shows your words while you speak.
+- **25 languages** is for speaking another language, or switching between them. Your words appear when you stop. It knows Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian.
+
+Click **Download** beside the one you want. It takes a few minutes on most connections. You can close the card and keep working, and the microphone shows how it's going. When it's done, tap the microphone and speak.
+
+This works from your phone too. The model goes on the computer that runs your Ri, so you only do it once for all your devices.
+
+If your language isn't there, tap **See other ways** for the rest of the choices below.
+
 ## Choose how speech becomes text
 
-In **Settings**, open **Voice**. Pick a **Default model**:
+To change it later, open **Voice** in **Settings** and pick a **Default model**:
 
 | Model | Where your audio goes | Languages | What it needs |
 | --- | --- | --- | --- |
 | **Parakeet Unified English** | Stays on the computer that runs your Ri. | English | A 731 MB download |
-| **Parakeet V3** | Stays on the computer that runs your Ri. | English and 24 other European languages | A 740 MB download |
+| **Parakeet V3** | Stays on the computer that runs your Ri. | 25, listed above | A 740 MB download |
 | **Groq Whisper** | Groq's servers. | Many | A Groq API key |
 | **Browser** | Your browser's own speech recognition, which may send it to the browser's maker. | Depends on the browser | A browser that supports it |
 
@@ -42,7 +55,7 @@ If the computer can't keep up while you speak, the preview stops. The box says s
 
 ## Local speech
 
-Local speech keeps your audio on your computer. Under **Speech on this computer**, click **Download** beside the model you want. There's nothing else to install. You can pause a download and carry on later, and Ri checks the file before using it. Have about 1 GB of disk free for each model.
+Local speech keeps your audio on your computer. Tap the microphone to get your first model, or click **Download** beside one under **Speech on this computer** in the Voice settings. Ri starts using the first one by itself. If you add the other, click **Use** to switch to it. There's nothing else to install. You can pause a download and carry on later, and Ri checks the file before using it. Have about 1 GB of disk free for each model.
 
 It works on Macs, Linux and Windows PCs with an Intel or AMD processor. Macs with Apple silicon are fastest, since they use the graphics part of the chip. Others use the processor, so words arrive a few seconds behind you. An older computer may show them only when you stop, and can take as long as you spoke to write them down. The model leaves memory after five quiet minutes.
 

@@ -390,6 +390,23 @@ describe('launch, provenance and guards', () => {
     // The new chat is named from the work it was given, once.
     expect(deriveTitle.mock.calls.filter(([sessionId]) => sessionId === requestScopedId('session',agent.id,id))).toEqual([[requestScopedId('session',agent.id,id),'Implement the fix.','claude']]);
   });
+  it('says a delegated chat\u2019s title is on its way until naming has it, or until it could not be started', async () => {
+    main = q.createExecutionWithChat({ workspaceId: agent.id, harness: 'claude', label: null }).session;
+    const targetOf = (key: string) => requestScopedId('session', agent.id, stableCoordinationId('request', main.id, key));
+    const seen: (boolean | undefined)[] = [];
+    const take = fake.dispatch.getMockImplementation()!;
+    fake.dispatch.mockImplementation(async (sessionId: string, ...rest: unknown[]) => { seen.push(q.getChatSessionWithExecution(sessionId)?.titleOnItsWay); return take(sessionId, ...rest); });
+    await act(main, 'delegate_work', { workspace_id: agent.id, request_id: 'named', prompt: 'Implement the fix.', provider: 'claude' });
+    await drainAgentCoordination();
+    expect(seen).toEqual([true]);
+    // Naming has it from here (derive-label.test.ts), and it shows what was asked meanwhile.
+    expect(q.getChatSessionWithExecution(targetOf('named'))).toMatchObject({ titleOnItsWay: true, standInTitle: 'Implement the fix.' });
+
+    fake.dispatch.mockRejectedValue(new Error('no engine'));
+    await act(main, 'delegate_work', { workspace_id: agent.id, request_id: 'refused', prompt: 'Write the docs.', provider: 'claude' });
+    await drainAgentCoordination();
+    expect(q.getChatSessionWithExecution(targetOf('refused'))).toMatchObject({ titleOnItsWay: false });
+  });
   it('forwards full selected material and truthful human authorship once, without automatic return', async () => {
     const text='Review detail. '.repeat(1000); const material=q.insertChatEvent({sessionId:main.id,role:'assistant',source:'agent',content:text})!;
     const input={sendId:'forward-once',sourceEventId:material.id,directions:'Please compare.',target:agentMain.id};

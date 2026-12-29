@@ -2,17 +2,19 @@
 
 import { usePersonalServices } from '@/components/home/use-personal-services';
 import { currentSpaceId, spaceApiBase } from '@/lib/spaces/document';
-import { trpc, trpcClient, voiceTRPCClient } from '@/lib/trpc/client';
+import { voiceTRPCClient } from '@/lib/trpc/client';
 
 import { effectiveVoiceModel, getVoiceProvider, VOICE_MODEL_MAP } from '@/constants/voice-models';
 import { useUserState } from '@/hooks/use-user-state';
+import { checkVoice, useVoiceProviders, VOICE_PROVIDERS_KEY } from '@/hooks/use-voice-providers';
 import { api, apiErrorText } from '@/lib/api/client';
 import { retainActiveInput } from '@/lib/client/active-input';
+import type { ProviderStatus } from '@/lib/stt/transcribe';
 import { canCapture, loadCapture, microphoneProblem, startCapture, type Capture } from '@/lib/voice/capture';
 import { MAX_RECORDING_SECONDS } from '@/lib/voice/contract';
 import { Recording } from '@/lib/voice/recording';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 
 type VoiceProvider = 'local' | 'groq' | 'web' | null;
@@ -35,12 +37,6 @@ export type CaptureMode = 'live' | 'media-recorder' | 'web-speech' | null;
 // tries it again or discards it. Cancel works from every state and ends in
 // idle with nothing published.
 type VoiceStatus = 'idle' | 'starting' | 'recording' | 'transcribing' | 'failed';
-
-export interface ProviderStatus {
-  local: { available: boolean; configured: boolean; managedModels?: string[]; modelProblems?: Record<string, string>; reason?: string };
-  groq: { available: boolean; configured: boolean };
-  web: { available: boolean; configured: boolean };
-}
 
 export interface UseVoiceInputReturn {
   /** Currently recording audio, or about to */
@@ -93,6 +89,8 @@ export interface UseVoiceInputReturn {
   captureMode: CaptureMode;
   /** Human-readable reason when voice is unavailable (captureMode === null) */
   unsupportedReason: string | null;
+  /** All that's missing is a speech model, which the person can download right where they are */
+  needsModel: boolean;
   /** Start recording */
   startRecording: () => void;
   /** Stop recording and begin transcription */
@@ -105,18 +103,10 @@ export interface UseVoiceInputReturn {
   stream: MediaStream | null;
   /** Error message if something went wrong */
   error: string | null;
-  /** Provider availability status (from GET /api/transcribe) */
+  /** What can be spoken to, once that's known */
   providerStatus: ProviderStatus | null;
 }
 
-/**
- * One provider probe for every composer on the page, reused for a minute.
- * Each composer probed on its own, twice as its voice model loaded, and on a
- * plain-HTTP connection those probes queued behind the page's streams
- * (gate B finding).
- */
-const PROVIDERS_KEY = trpc.transcribe.status.queryKey({});
-const PROVIDERS_FRESH_MS = 60_000;
 const RECORDING_LIMIT_MS = MAX_RECORDING_SECONDS * 1000;
 const LAST_MINUTE_MS = RECORDING_LIMIT_MS - 60_000;
 const ELSEWHERE = 'You started speaking somewhere else. What you said here until then is kept.';
@@ -186,8 +176,57 @@ async function uploadRecording(sound: Blob, name: string, voiceModel: string, si
   return answer.text ?? '';
 }
 
-type Access = { model?: string; provider: VoiceProvider; mode: CaptureMode; reason: string | null };
+interface Access { provider: VoiceProvider; mode: CaptureMode; reason: string | null; needsModel?: boolean }
 const UNKNOWN: Access = { provider: null, mode: null, reason: null };
+const NONE = { available: false, configured: false };
+
+const hasWebSpeech = () => !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+/** What this browser can do, whatever the home offers. Recording needs a secure context (HTTPS or localhost). */
+const canRecord = () => typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof window.MediaRecorder !== 'undefined';
+const never = () => () => {};
+
+/** What can be spoken to here, in this browser. `known`: there's an answer, or there won't be one. */
+export function useProviderStatus({ watch }: { watch?: boolean } = {}): { status: ProviderStatus | null; known: boolean } {
+  const serverSpeech = usePersonalServices();
+  const inBrowser = useSyncExternalStore(never, () => true, () => false);
+  const { data, isError } = useVoiceProviders({ enabled: serverSpeech, watch });
+  const status = useMemo(() => {
+    if (!inBrowser || (serverSpeech && !data)) return null;
+    const web = { available: hasWebSpeech(), configured: hasWebSpeech() };
+    return { local: NONE, groq: NONE, ...(serverSpeech ? data?.providers : {}), web };
+  }, [inBrowser, serverSpeech, data]);
+  return { status, known: !!status || (inBrowser && isError) };
+}
+
+/** How speech gets from this browser to a model, or why it can't. */
+function accessTo(model: string, status: ProviderStatus | null, serverSpeech: boolean): Access {
+  // Provider choice is a privacy boundary. A local choice must never start
+  // browser/cloud recognition because the local service is unavailable.
+  const selected = getVoiceProvider(model) as VoiceProvider;
+  const insecure = 'Voice requires HTTPS. Access this site over https:// (e.g. via Tailscale Serve) to enable the mic.';
+  if (selected === 'local' || selected === 'groq') {
+    const no = (reason: string, needsModel = false): Access => ({ provider: selected, mode: null, reason, needsModel });
+    // First what no model would change: this page can't use a microphone.
+    if (!canRecord() && !canCapture()) return no(window.isSecureContext ? 'This browser does not support audio recording.' : insecure);
+    const downloaded = selected === 'local' ? status?.local.managedModels : undefined;
+    const needsModel = selected === 'local' && !!status?.local.setup;
+    if (downloaded?.length && !downloaded.includes(model)) return no(`${VOICE_MODEL_MAP.get(model)?.label ?? 'That model'} isn’t downloaded. Download it in Voice settings, or choose a model you have.`, needsModel);
+    const problem = selected === 'local' ? status?.local.modelProblems?.[model] : undefined;
+    if (problem) return no(problem);
+    if (!status?.[selected].available) return selected === 'local'
+      ? no(status?.local.reason ?? 'Local speech is unavailable. Download a model or repair it in Voice settings, or choose another provider there.', needsModel)
+      : no('Groq is unavailable. Configure its API key or choose another provider in Voice settings.');
+    // Ri runs this model itself, so the sound can go to it as it's made.
+    if (downloaded?.length && canCapture()) return { provider: selected, mode: 'live', reason: null };
+    return canRecord() ? { provider: selected, mode: 'media-recorder', reason: null } : no('This browser does not support audio recording.');
+  }
+  if (selected === 'web' && hasWebSpeech()) return { provider: 'web', mode: 'web-speech', reason: null };
+  // Nothing works, so say what to change.
+  return { provider: null, mode: null, reason: !window.isSecureContext ? insecure
+    : selected !== 'web' ? 'Choose an available speech provider in Voice settings.'
+    : serverSpeech ? 'This browser does not support browser speech recognition. Choose another provider in Voice settings.'
+    : 'This browser does not support speech recognition. Open this Team in a browser with speech recognition support.' };
+}
 
 /**
  * `chat`: whose box this is. What's said in it stays with it. When the box
@@ -197,7 +236,9 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
   const serverSpeech = usePersonalServices();
   const queryClient = useQueryClient();
   const { data: userState } = useUserState();
-  const [providerStatus, setProviderStatus] = useState<ProviderStatus | null>(null);
+  const { status: providerStatus, known: answered } = useProviderStatus();
+  // Also what they chose: the model, and whether what they say is sent by itself.
+  const known = answered && userState !== undefined;
   const voiceModel = serverSpeech ? voiceModelOverride ?? effectiveVoiceModel(userState?.voiceModel, providerStatus?.local.managedModels) : 'web/speech-recognition';
 
   // Status lives in a ref (source of truth for async callbacks) AND state
@@ -218,11 +259,8 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
   // Words that arrive as the box moves on aren't for the chat it moved to.
   const transcript = said.chat === chat ? said.text : '';
   const saveRef = useRef(save);
-  saveRef.current = save;
-  const [access, setAccess] = useState(UNKNOWN);
-  // How one model listens says nothing about another. Until it's known for the
-  // one just chosen, nothing is recorded: it could go somewhere they didn't choose.
-  const { provider, mode: captureMode, reason: unsupportedReason } = access.model === voiceModel ? access : UNKNOWN;
+  const { provider, mode: captureMode, reason: unsupportedReason, needsModel = false } = useMemo(
+    () => known ? accessTo(voiceModel, providerStatus, serverSpeech) : UNKNOWN, [known, voiceModel, providerStatus, serverSpeech]);
   const [error, setError] = useState<string | null>(null);
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [transcriptComplete, setTranscriptComplete] = useState(true);
@@ -241,7 +279,7 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
   const endRef = useRef<((ending?: string) => void) | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const voiceModelRef = useRef(voiceModel);
-  voiceModelRef.current = voiceModel;
+  useLayoutEffect(() => { saveRef.current = save; voiceModelRef.current = voiceModel; });
 
   // Web Speech API refs (fallback)
   const recognitionRef = useRef<SpeechRecognition | null>(null);
@@ -250,121 +288,20 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
   const isRecording = status === 'starting' || status === 'recording';
   const isTranscribing = status === 'transcribing';
 
-  // Probe provider availability on mount
+  // Something may have been downloaded, or started, on another device.
   useEffect(() => {
-    let cancelled = false;
-    let probeGeneration = 0;
-
-    // Capability detection — what the *browser* can do, independent of server providers.
-    // getUserMedia requires a secure context (HTTPS or localhost). `capture` on a file
-    // input does NOT, so it's our fallback for mobile-over-LAN-HTTP.
-    const hasMediaRecorder =
-      typeof navigator !== 'undefined' &&
-      !!navigator.mediaDevices &&
-      typeof navigator.mediaDevices.getUserMedia === 'function' &&
-      typeof window.MediaRecorder !== 'undefined';
-    const hasWebSpeech =
-      typeof window !== 'undefined' &&
-      !!(window.SpeechRecognition || window.webkitSpeechRecognition);
-    const isInsecureContext =
-      typeof window !== 'undefined' && !window.isSecureContext;
-
-    function resolve(status: ProviderStatus | null): {
-      provider: VoiceProvider;
-      mode: CaptureMode;
-      reason: string | null;
-    } {
-      // Provider choice is a privacy boundary. A local choice must never start
-      // browser/cloud recognition because the local service is unavailable.
-      const selected = voiceModelRef.current
-        ? (getVoiceProvider(voiceModelRef.current) as VoiceProvider)
-        : null;
-      if (selected === 'local' || selected === 'groq') {
-        const downloaded = selected === 'local' ? status?.local.managedModels : undefined;
-        if (downloaded?.length && !downloaded.includes(voiceModelRef.current)) return {
-          provider: selected, mode: null,
-          reason: `${VOICE_MODEL_MAP.get(voiceModelRef.current)?.label ?? 'That model'} isn’t downloaded. Download it in Voice settings, or choose a model you have.`,
-        };
-        const problem = selected === 'local' ? status?.local.modelProblems?.[voiceModelRef.current] : undefined;
-        if (problem) return { provider: selected, mode: null, reason: problem };
-        if (!status?.[selected]?.available) return {
-          provider: selected, mode: null,
-          reason: selected === 'local'
-            ? status?.local.reason ?? 'Local speech is unavailable. Download a model or repair it in Voice settings, or choose another provider there.'
-            : 'Groq is unavailable. Configure its API key or choose another provider in Voice settings.',
-        };
-        // Ri runs this model itself, so the sound can go to it as it's made.
-        if (downloaded?.length && canCapture()) return { provider: selected, mode: 'live', reason: null };
-        if (hasMediaRecorder) {
-          return { provider: selected, mode: 'media-recorder', reason: null };
-        }
-        // Server is ready but the browser can't capture audio (insecure origin).
-        return {
-          provider: selected,
-          mode: null,
-          reason: isInsecureContext
-            ? 'Voice requires HTTPS. Access this site over https:// (e.g. via Tailscale Serve) to enable the mic.'
-            : 'This browser does not support audio recording.',
-        };
-      }
-
-      if (selected === 'web' && hasWebSpeech) {
-        return { provider: 'web', mode: 'web-speech', reason: null };
-      }
-
-      // Nothing works — diagnose which constraint to surface.
-      if (isInsecureContext) {
-        return {
-          provider: null,
-          mode: null,
-          reason:
-            'Voice requires HTTPS. Access this site over https:// (e.g. via Tailscale Serve) to enable the mic.',
-        };
-      }
-      return {
-        provider: null,
-        mode: null,
-        reason:
-          selected === 'web'
-            ? serverSpeech ? 'This browser does not support browser speech recognition. Choose another provider in Voice settings.' : 'This browser does not support speech recognition. Open this Team in a browser with speech recognition support.'
-            : 'Choose an available speech provider in Voice settings.',
-      };
-    }
-
-    async function probe(fresh = false) {
-      const generation = ++probeGeneration;
-      let status: ProviderStatus | null = null;
-      try {
-        const data = serverSpeech ? await queryClient.fetchQuery({
-          queryKey: PROVIDERS_KEY,
-          queryFn: () => trpcClient.transcribe.status.query({}),
-          // Cached across mounts, and fresh when the providers just changed.
-          staleTime: fresh ? 0 : PROVIDERS_FRESH_MS,
-        }) : { providers: { local: { available: false, configured: false }, groq: { available: false, configured: false } } };
-        if (cancelled || generation !== probeGeneration) return;
-        status = { ...data.providers, web: { available: hasWebSpeech, configured: hasWebSpeech } };
-        // Before `resolve` below reads it: without a choice, the model is one that's downloaded.
-        if (serverSpeech) voiceModelRef.current = voiceModelOverride ?? effectiveVoiceModel(userState?.voiceModel, status.local.managedModels);
-        setProviderStatus(status);
-      } catch {
-        // Probe failed — fall through with null status; resolve() handles it.
-      }
-      if (cancelled || generation !== probeGeneration) return;
-
-      setAccess({ model: voiceModelRef.current, ...resolve(status) });
-    }
-
-    const onFocus = () => void probe();
-    const onProvidersChanged = () => void probe(true);
-    void probe();
+    if (!serverSpeech) return;
+    const onFocus = () => { if (needsModel) checkVoice(queryClient); else void queryClient.refetchQueries({ queryKey: VOICE_PROVIDERS_KEY, stale: true }); };
     window.addEventListener('focus', onFocus);
-    window.addEventListener('ri:voice-providers-changed', onProvidersChanged);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('focus', onFocus);
-      window.removeEventListener('ri:voice-providers-changed', onProvidersChanged);
-    };
-  }, [voiceModel, voiceModelOverride, userState?.voiceModel, queryClient, serverSpeech]);
+    return () => window.removeEventListener('focus', onFocus);
+  }, [serverSpeech, needsModel, queryClient]);
+
+  // A download takes minutes, and they may be doing something else by the end of it. Said once it's true.
+  const lacked = useRef(false);
+  useEffect(() => {
+    if (lacked.current && provider === 'local' && captureMode) toast.success('Voice is ready. Use the microphone to speak.', { id: 'voice-ready' });
+    lacked.current = needsModel;
+  }, [needsModel, provider, captureMode]);
 
   // ─── Mic lifecycle helpers ──────────────────────────────────
   const stopMic = useCallback(() => {
@@ -679,7 +616,9 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
 
   /** How another box ends what's being said in this one. Its words come here, to be read before they're sent. */
   const box = useRef({ end: () => {} });
-  box.current.end = () => { if (getStatus() === 'starting') cancelRecording(); else if (getStatus() === 'recording') endRef.current?.(ELSEWHERE); };
+  useLayoutEffect(() => {
+    box.current.end = () => { if (getStatus() === 'starting') cancelRecording(); else if (getStatus() === 'recording') endRef.current?.(ELSEWHERE); };
+  }, [getStatus, cancelRecording]);
 
   const startRecording = useCallback(() => {
     if (!captureMode || getStatus() !== 'idle') return;
@@ -732,6 +671,7 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
     const waiting = chat && kept.get(chat);
     if (waiting) {
       forget(chat);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- A kept recording comes back to its box in the step the editor swaps drafts.
       if (waiting.problem) { finishedRef.current = waiting; setFailed(waiting.problem); setVoiceStatus('failed'); }
       else void transcribe(waiting);
     }
@@ -746,6 +686,7 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
     };
   }, [chat, cancelRecording, getStatus, setVoiceStatus, transcribe]);
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The words are saved in another chat's draft first, and only then let go.
     if (said.text && said.chat && said.chat !== chat && saveRef.current?.(said.chat, said.text)) setSaid({ text: '' });
   }, [said, chat]);
 
@@ -781,6 +722,7 @@ export function useVoiceInput(voiceModelOverride?: string, chat?: string, save?:
     isSupported,
     captureMode,
     unsupportedReason,
+    needsModel,
     startRecording,
     stopRecording,
     toggleRecording,

@@ -1981,9 +1981,11 @@ const list_workspace_sessions_action = defineAction({
   },
   cli: { positional: ['workspaceId'] },
   // Executions only: the agent's own main chat lives in the same workspace
-  // but is not a piece of work.
+  // but is not a piece of work. A chat with no title has none here: what
+  // stands in for it on screen is the person's message, not its name.
   handler: (_ctx, { workspaceId, status }) =>
-    listChatSessions({ workspaceId, status: status ?? 'active', type: 'execution' }),
+    listChatSessions({ workspaceId, status: status ?? 'active', type: 'execution' })
+      .map((chat) => ({ ...chat, standInTitle: undefined, titleOnItsWay: undefined, chatStandIn: undefined })),
 });
 
 const search_sessions_action = defineAction({

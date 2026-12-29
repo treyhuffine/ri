@@ -74,7 +74,7 @@ Phones have less room, so a chat keeps the conversation in focus with one top ba
 - **Switch chats from the title.** Tap the chat's title at the top to switch between open tabs, reopen earlier chats or start a new chat in the same folder. With several tabs open, the line under the title names the one you're in.
 - **Tools and results.** Tap **Tools** to open Run, Preview, Artifacts, Changes, Files, **Browser**, Notes & tasks, Scratchpad and **Results** in a sheet.
 - **One row for status.** Git changes, **Up next**, active collaboration with other chats and linked tasks all sit in one scrollable row of pills above the message box. Tap any pill to see details or act on it. Questions, permission prompts and send approvals still open right above the box so you never miss one.
-- **More room while typing.** While the keyboard is up, Progress, the status pills and the bottom bar step aside so you can read the conversation you're answering. When you close the keyboard, Progress returns as you left it, expanded or folded. If voice input is unavailable, tap the muted microphone button to see why and jump to Voice settings.
+- **More room while typing.** While the keyboard is up, Progress, the status pills and the bottom bar step aside so you can read the conversation you're answering. When you close the keyboard, Progress returns as you left it, expanded or folded. The microphone sets itself up the first time you tap it. If voice can't work here, the crossed-out microphone tells you why. See [Voice](/docs/guides/voice).
 
 ## Knowing where it stands
 
@@ -101,6 +101,8 @@ A chat is unread when it has something new for you: a reply, or a subagent it le
 Open an unread chat and a **New** line marks where you left off, so in a long chat you can start reading there. Your own last message sits above it. The line stays put while you're in the chat, even after you reply, and it's gone the next time you open the chat.
 
 To change a chat's read state, keep it in the rail or rename it, open the three-dot menu at the top of the chat. **Mark as read** or **Mark as unread** comes first, then **Pin to rail** or **Unpin from rail**, then **Rename**.
+
+You don't have to name a chat. Your first message shows in gray where the title goes, cut short with "..." when it's long, so you can tell new chats apart right away. A moment later Ri replaces it with a real title. You can't rename the chat while that title is on its way. After that, choose **Rename** in the menu, or click the title on a computer.
 
 ## Work still going
 
