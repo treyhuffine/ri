@@ -80,6 +80,23 @@ describe.skipIf(!chromium)('a small look at what a chat is browsing', () => {
     await vi.waitFor(() => expect(look.last).toBeNull(), { timeout: 5_000 });
   }, 60_000);
 
+  it('ends on how the page looks once it stands still', async () => {
+    const { page } = await open('chat', '/red');
+    const look = new Look('chat');
+    await vi.waitFor(async () => expect(await colour(look.last!)).toEqual([1, 0, 0]), { timeout: 5_000 });
+    for (const [end, seen] of [['#00f', [0, 0, 1]], ['#f00', [1, 0, 0]], ['#00f', [0, 0, 1]], ['#f00', [1, 0, 0]]] as const) {
+      // Many more pictures than are sent, and then no more.
+      await page.evaluate(end => new Promise<void>(done => {
+        let left = 40;
+        (function go() {
+          document.body.style.background = left ? `rgb(0, ${left * 6}, 0)` : end;
+          if (left--) requestAnimationFrame(go); else done();
+        })();
+      }), end);
+      await vi.waitFor(async () => expect(await colour(look.last!)).toEqual(seen), { timeout: 5_000 });
+    }
+  }, 60_000);
+
   it('shows a page that has long stopped moving, but not one from hours ago', async () => {
     const work = await open('chat', '/red');
     const size = () => work.page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio, document.visibilityState]);

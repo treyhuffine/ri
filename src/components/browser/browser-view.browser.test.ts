@@ -436,6 +436,8 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await page.getByRole('button', { name: 'Pick something for the chat' }).click();
     const { x, y } = (await surface(page).boundingBox())!;
     await page.mouse.move(x + 40, y + 50);
+    // It's outlined once the page holds still, which waits for a sharp picture.
+    await page.locator('.ri-browser-outline').waitFor();
     await page.mouse.down();
     await page.mouse.move(x + 260, y + 170, { steps: 5 });
     const picture = () => page.locator('.ri-browser-page canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());

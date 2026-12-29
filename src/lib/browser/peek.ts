@@ -16,7 +16,7 @@ interface Pictures { /** At least this long between two. */ everyMs: number; qua
 const SMALL: Pictures = { everyMs: 250, quality: 60, maxWidth: 576, maxHeight: 400 };
 
 export interface ChatPicture extends BrowserPeek { /** Of the page, in its own pixels. */ width: number }
-interface Look { page: Page; cdp: CDPSession; next: { data: string; width: number } | null; sent: number | null }
+interface Look { page: Page; cdp: CDPSession; next: { data: string; width: number } | null }
 
 export const peekAtChat = (chat: string, authorize: () => void, signal?: AbortSignal) => picturesOf(chat, SMALL, authorize, signal);
 
@@ -39,8 +39,13 @@ export async function* picturesOf(chat: string, { everyMs, ...size }: Pictures, 
   const start = async (page: Page): Promise<Look | null> => {
     const cdp = await page.context().newCDPSession(page).catch(() => null);
     if (!cdp) return null;
-    const own: Look = { page, cdp, next: null, sent: null };
-    cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => { own.next = { data, width: metadata.deviceWidth }; own.sent = sessionId; wake(); });
+    const own: Look = { page, cdp, next: null };
+    cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
+      // At once, and the ones there's no time for are skipped here. Chromium drops pictures while a few wait for this, and the one it drops can be the last before the page stands still.
+      void cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
+      own.next = { data, width: metadata.deviceWidth };
+      wake();
+    });
     page.on('close', changed);
     await cdp.send('Page.startScreencast', { format: 'jpeg', ...size }).catch(() => {});
     return own;
@@ -56,13 +61,11 @@ export async function* picturesOf(chat: string, { everyMs, ...size }: Pictures, 
       if (here) { seen = true; look ??= await start(here); }
       else if (showing) { showing = false; yield null; continue; }
       if (look?.next) {
-        const { next, sent, cdp } = look;
+        const { next, cdp } = look;
         look.next = null;
         const { targetInfo } = await cdp.send('Target.getTargetInfo').catch(() => ({ targetInfo: null }));
         if (targetInfo && !isBlankPage(targetInfo.url)) { showing = true; yield { url: targetInfo.url, title: targetInfo.title, ...next }; }
-        // Chromium sends the next one once this is answered.
         await new Promise(resolve => setTimeout(resolve, everyMs));
-        if (sent !== null) void cdp.send('Page.screencastFrameAck', { sessionId: sent }).catch(() => {});
         continue;
       }
       await idle;
