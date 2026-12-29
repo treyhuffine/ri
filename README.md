@@ -1,87 +1,96 @@
-# Ri
+<p align="center">
+  <a href="https://www.ri.app"><img src="public/brand/ri-app-icon.svg" width="80" height="80" alt="Ri logo"></a>
+</p>
 
-**Hand your work to AI agents, and step in only when one needs you.**
+<h1 align="center">Ri</h1>
 
-If you run more than one agent, you probably know how this goes. One finished an hour ago and has been waiting for you ever since. Another stopped to ask a question you never saw. You're explaining the same project for the third time this week, and your own to-do list sits in some other app, getting older.
+<p align="center"><strong>Co-workers, not co-pilots.</strong></p>
 
-The agents are doing the work, but keeping track of them has become your job.
-
-Ri keeps your agents, tasks and notes in one place, and tells you when something needs you. The rest of the time, you don't have to check.
-
-**[Download Ri](https://www.ri.app/download)** for Mac, Windows or Linux, or [read the docs](https://www.ri.app/docs).
-
-It's free and runs on your own computer. Your agents use the Claude, ChatGPT or Cursor plan you already pay for.
+<p align="center">
+  <a href="https://www.ri.app/download"><strong>Download</strong></a> ·
+  <a href="https://www.ri.app/docs">Docs</a> ·
+  <a href="https://www.ri.app">Website</a> ·
+  <a href="https://www.ri.app/changelog">Changelog</a>
+</p>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/ri-dark.webp">
-  <img alt="Ri on a laptop and a phone. One agent has two chats waiting for an answer, two other agents are working, and both screens show the same thing." src="docs/images/readme/ri-light.webp">
+  <img alt="Ri on a laptop and a phone, with made-up data. One agent has two chats waiting for an answer, and two other agents are working." src="docs/images/readme/ri-light.webp">
 </picture>
 
-<p align="center"><sub>Ri with made-up data. Two chats need an answer, and the phone shows the same two.</sub></p>
+Ri is one app for everything you do with AI. You talk to an assistant that knows your tasks and notes, and it puts agents to work. An agent takes the whole job and comes back when it's done or needs a decision, which you can give it from your phone.
 
-## What gets easier
+If you've used OpenClaw or Hermes, the assistant will feel familiar. It runs in the background, remembers things and can work on a schedule. The jobs go to Claude Code, Codex, Cursor, OpenCode or Antigravity, on the subscription you already have. Connect Gmail, your calendar, Slack or any of about 70 other services and your agents can work there too.
 
-**You stop checking on agents.** Each chat says where it stands in one line. When one finishes or has a question, Ri marks it, and can send a notification to your computer or phone.
+You can also build your own apps in it. They run on your computer and keep their data there, and your agents can use them.
 
-**You stop explaining the same project.** An agent in Ri keeps its folder, its tools and your instructions, and it works from the same tasks and notes you do. You write it down once.
+## Things you can ask for
 
-**You can walk away.** On a Mac or Linux, your agents keep working after you close the window. Put Ri on a computer that stays on, and they keep working with your laptop shut. You can answer a question from your phone.
+- "Fix the signup bug and open a pull request."
+- "Every weekday at 8, summarize my inbox and calendar."
+- "Add the hotel confirmation to my Lisbon trip."
+- "If a customer writes in, draft me a reply."
+- "Build me an app to keep track of what I'm reading."
+- "Remind me to renew my passport in March."
+- "What needs me right now?"
 
-**You know what to do next.** Each day, Ri picks a short list from your tasks, deadlines and calendar, and tells you why each one is on it.
+## Writing code
 
-**Your list doesn't need tending.** Type, say or photograph whatever is on your mind. Ri sorts it into tasks and notes later, and you can undo anything it decides.
+Ri runs the real Claude Code and Codex, so they work the way they do in your terminal. Give each chat its own git worktree and several can work on the same repo at once.
 
-**It has room for the rest of your life.** The trip, the taxes and the friend you meant to call back can sit right next to your work, and your agents can help with those too.
+Beside the chat you can read the changes, run the app and preview it, or open a terminal. Pull requests open there too, and you can review them and comment on GitHub without leaving. If you ask, a chat will watch its pull request and tell you when it's ready to merge.
 
-## Try it with one task
+## Running the rest of your life
 
-1. [Download Ri](https://www.ri.app/download), open it and choose **Start a new Ri**.
-2. It asks a few short questions and connects to an AI tool you use: Claude Code, Codex, Cursor, OpenCode or Antigravity.
-3. Tell it one thing you've been putting off, and have an agent start on it.
-4. Go do something else. The chat will say when it needs you.
+Most task apps give you a second job: tagging, sorting, snoozing, the weekly review. In Ri you type a thought, say it or take a photo of it, and your assistant files it. Each morning it makes a short list of what to do that day and tells you why each thing is on it.
 
-[Your first agent and chat](https://www.ri.app/docs/getting-started/first-agent) walks you through it.
+Some work can happen without you. Put a job on a schedule, or turn on the heartbeat, which looks over your email and your agents through the day and stays quiet unless something needs you. What the assistant learns about you goes in a text file you can read and edit.
 
-To run Ri on a Mac or Linux computer that stays on, like a Mac mini or a server, install it from the terminal:
+## Apps that belong to you
+
+Describe an app and Ri builds it. If it's missing something, say so and Ri changes it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/apps-dark.webp">
+  <img alt="An app for keeping up with people, open inside Ri with made-up data. It shows an accountant's page, with a note captured from a chat and the next thing to send her." src="docs/images/readme/apps-light.webp">
+</picture>
+
+Four are ready to add: a CRM, a travel planner, a job search tracker and bookmarks. Ri downloads the source to your computer as a git repo, and it's MIT licensed, so you can change anything in it. When a new version comes out, Ri combines it with your changes.
+
+## Where your data lives
+
+Your tasks, notes, chats and files are in one folder on your computer. The main thing in it is a SQLite database, and there's a Markdown copy of your tasks and notes that you can open in Obsidian. We don't have a copy.
+
+Agents send what they're working on to the company behind the model, the same as when you use Claude Code by itself. The docs list [what else leaves your computer](https://www.ri.app/docs/guides/data-and-backups#what-leaves-your-computer), which depends on what you connect.
+
+In your connected accounts, agents ask before they send an email, post a message or do anything that can't be undone. You can [turn that off](https://www.ri.app/docs/concepts/connectors#asking-before-it-acts) for the actions you trust.
+
+## Install
+
+[Download the app](https://www.ri.app/download) for Mac, Windows or Linux, or run `yay -S ri-bin` on Arch. Ri is free.
+
+To put it on a Mac mini or a Linux server that stays on, so agents keep working when your laptop is closed:
 
 ```sh
 curl -fsSL https://ri.app/install | sh
 ```
 
-Then open a new terminal and run `ri start`. It prints a link that opens Ri in your browser. To use it from your phone, see [Your phone and other devices](https://www.ri.app/docs/getting-started/devices).
+Open a new terminal and run `ri start`. Then [connect your phone](https://www.ri.app/docs/getting-started/devices).
 
-## Questions you might have
+You need an account with at least one of the five agents. The desktop app can install Claude Code or Codex and sign you in. Gmail and other connected accounts work with Claude Code, Codex and OpenCode, but not with Cursor or Antigravity yet.
 
-**What does it cost?**
-Ri is free. Your agents run on the AI plans you already have, so you don't need an API key and there's no bill from us.
+Ri is early and changes every week. Windows is the roughest: agents stop when you close the app, and you install updates by hand. If something breaks, [open an issue](https://github.com/treyhuffine/ri/issues).
 
-**Where does my data go?**
-Your tasks, notes and chats live in one folder on your computer, with a Markdown copy you can open in any editor. We don't keep a copy. What an agent works on goes to the AI company behind it, the same as when you use that tool on its own. The docs list [everything that leaves your computer](https://www.ri.app/docs/guides/data-and-backups#what-leaves-your-computer).
+## Why I built it
 
-**Will an agent send an email without asking me?**
-Not unless you allow it. When an agent uses an account you've connected, like Gmail or Slack, anything that reaches other people or can't be undone waits for your approval first. You can [change that for each action](https://www.ri.app/docs/concepts/connectors#asking-before-it-acts).
+I was burned out and unproductive at the same time. Every tool that was meant to help made it worse. Organizing, prioritizing, rearranging and reviewing became a second job, so I'd abandon the system, go back to my head or simple notes, and things would start slipping.
 
-**Do I need to know how to code?**
-No. An agent can work in a folder of documents as well as a code project, and the desktop app can install Claude Code or Codex and sign you in.
+I wanted something that did the upkeep for me. Now that agents can do the work too, I want them in the same place as my list, and I want to own all of it.
 
-**Can I use it with other people?**
-Yes. A [team](https://www.ri.app/docs/concepts/teams) has its own shared tasks and notes, and your personal ones stay private.
+## Contributing
 
-**Is it finished?**
-No. Ri is early and changes often. On Windows it's a preview: your agents stop when you close the app, and you install new versions by hand. If something breaks or doesn't make sense, please [tell us](https://github.com/treyhuffine/ri/issues). It helps.
-
-## Why we're making it
-
-A person can only keep a few things in their head. Agents made it easy to start more work, and every piece you hand off is one more thing to remember to check. You can have more help than ever and still feel more scattered.
-
-To-do apps have a similar problem. They work for as long as you keep them tidy, and the week life gets busy is the week you stop.
-
-We think the computer should do that part. You decide what matters, and Ri keeps track of the rest.
-
-## Help build it
-
-Bug reports, ideas and pull requests are all welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers running Ri from source and how the code fits together.
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to run Ri from source and how the code fits together.
 
 ## License
 
-We haven't chosen a license yet. Until we do, you're welcome to read the code, but please ask before you reuse it.
+Ri doesn't have a license yet, so please ask before you reuse its code.
