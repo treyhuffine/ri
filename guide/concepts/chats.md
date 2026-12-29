@@ -167,6 +167,24 @@ A chat [working toward a goal](/docs/guides/harnesses) or in Persistent can go o
 
 If you stop a turn, a turn fails, or the agent can't go on with its goal without you, the queue waits for you rather than carrying on. Send one of its messages now, and the rest follow.
 
+## Go back to an earlier message
+
+Sometimes a chat takes a wrong turn, or you want to try a second idea without losing the first. You can go on from any earlier point in a new tab. The original chat stays exactly as it was.
+
+- **Fork from here** is under each of the agent's replies. The new tab has the conversation up to that reply, and the agent remembers all of it. Write your next message and it goes on from there.
+- **Edit and resend** is on your own messages. The new tab has everything before that message, with your words and files in the message box, ready to change and send.
+
+Your files don't change when you fork. If the agent changed any after that point, the new tab says so and offers **Restore files to this point**. Ri shows you what would go back first, and you can [undo it](/docs/guides/turn-changes#undo-a-restore). Both tabs share the same folder, so restored files are restored for the original chat too.
+
+A line in the new tab links back to where it came from. You can fork a fork, and nothing uses your plan until you send a message.
+
+Forking works in Claude Code, Codex and OpenCode chats. The buttons don't show in Cursor and Antigravity chats, because those can't go back to an earlier point. You can't fork from:
+
+- The turn the agent is still working on. Wait for it to finish, or stop it.
+- A message you sent with **Send now** while Codex was working. Pick the reply before or after it.
+- A part of the chat that ran on another computer. Move the work back there first, or pick a later message.
+- A conversation the harness no longer has. Claude Code deletes ones you haven't used for 30 days.
+
 ## Send a message later
 
 Sometimes a message is ready before it should go: check CI in an hour, write the weekly update on Monday morning. Write it now and pick the time, and your Home sends it then, as your own message, with any files you attached. Nothing needs to stay open.

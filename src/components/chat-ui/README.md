@@ -26,6 +26,7 @@ import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 | `references/` | Pull request links in the transcript and task, note, scratchpad, team record and app-source reference chips (`docs/team-links.md`) |
 | `artifacts/` | Files, images, HTML previews, the preview provider (large or beside the chat) and file diffs |
 | `turn-changes/` | What changed in a chat's folders during each turn, the restore preview, its line in the chat and settling one that didn't finish (`docs/turn-changes-and-restore.md`) |
+| `forks/` | Fork from here, Edit and resend, and the line in a forked chat between the messages it starts with and its own (`docs/forking-chats.md`) |
 | `edits/` | Entity change chips, comparison dialogs, undo and history controls |
 | `handoffs/` | Saved handoff rendering, feedback, review and presentation helpers |
 | `activity/` | Transcript events, grouped activity and background task displays |

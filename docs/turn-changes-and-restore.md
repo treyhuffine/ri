@@ -138,7 +138,7 @@ A finished restore can be undone the same way, with the same checks, from the re
 
 A restore is **files only**, and every preview says that the conversation stays. The harness is told with the person's next message how many files were put back and in which folders, and to read files again before relying on what it remembers. A message sent while a restore is running waits for it, so it carries that note too. A message that sets a goal on Claude Code reaches it as the goal's words alone, so the note goes with the next one.
 
-Taking the conversation back as well isn't built. agentex can do it on Codex and OpenCode 2 since 0.0.63 (`sessionControls(session).revert`), not on Claude Code, Cursor or Antigravity. It needs the turn's `TurnResult.conversationTurnId`, which Ri doesn't keep yet, and its own checks that nothing was said since the preview. It would be a second step after the files, with an outcome of its own, confirmed by reading the harness's history back, and never a message that imitates it.
+Taking the conversation back is a fork (`docs/forking-chats.md`): a new tab that ends at an earlier message, while the original stays. It offers this restore for the same point, as a separate choice. Nothing here rewinds a conversation in place.
 
 ## Support
 
