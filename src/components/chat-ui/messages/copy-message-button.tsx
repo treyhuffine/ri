@@ -19,10 +19,10 @@ interface CopyMessageButtonProps {
   /** Where to align the button in its row. Defaults to right. */
   align?: 'left' | 'right';
   /**
-   * When true, the button stays visible all the time (used for AI
+   * When true, the buttons stay visible all the time (used for AI
    * messages so the user has an obvious affordance to grab the response).
-   * When false, fades in on row hover or button focus (user messages).
-   * Touch devices and devices without hover always show the button.
+   * When false, they fade in together on row hover or focus (user messages).
+   * Touch devices and devices without hover always show them.
    */
   alwaysVisible?: boolean;
   /**
@@ -37,7 +37,7 @@ interface CopyMessageButtonProps {
    * how an idle chat says when it finished.
    */
   age?: string | null;
-  /** More to do with this message, after the ones every message has. */
+  /** More to do with this message, after the ones every message has. It hides and shows itself as they do. */
   actions?: ReactNode;
   className?: string;
 }
@@ -111,6 +111,8 @@ export function CopyMessageButton({
       </IconButton>
   );
 
+  const sendNode = eventId && sessionId && <SendToChatButton eventId={eventId} sessionId={sessionId} size={touch ? 'touch' : 'xs'} reveal={!alwaysVisible} />;
+
   return (
     <div
       className={cn(
@@ -123,13 +125,13 @@ export function CopyMessageButton({
         <>
           {timeNode}
           {iconNode}
-          {eventId && sessionId && <SendToChatButton eventId={eventId} sessionId={sessionId} size={touch ? 'touch' : 'xs'} />}
+          {sendNode}
           {actions}
         </>
       ) : (
         <>
           {iconNode}
-          {eventId && sessionId && <SendToChatButton eventId={eventId} sessionId={sessionId} size={touch ? 'touch' : 'xs'} />}
+          {sendNode}
           {actions}
           {timeNode}
         </>

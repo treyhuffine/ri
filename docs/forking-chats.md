@@ -7,13 +7,19 @@ Two actions, one mechanism:
 | Action | On | The new tab has |
 | --- | --- | --- |
 | **Fork from here** | The agent's last reply before each message | Everything up to that reply |
-| **Edit and resend** | The person's own message | Everything before that message, with its words in the box ready to change |
+| **Edit** | The person's own message | Everything before that message, then the message as they changed it, sent |
 
 ## Why a new tab, and never a change in place
 
 Taking messages out of a chat would lose what came after them, and whoever or whatever refers to them (handoffs, turn changes, links, search) would point at nothing. A tab costs nothing, shows both versions side by side and can be closed. So the original is never written to, and there is nothing to undo.
 
-The files are a separate choice. A fork starts with the folder as it is now. If files changed after that point, the new tab says so and offers the same restore as everywhere else (`docs/turn-changes-and-restore.md`), with its preview and its Undo. Nothing changes a file without the person choosing it.
+The files are a separate choice. A fork starts with the folder as it is now. If files changed after that point, the message being edited or the new tab says so (`FilesOffer`) and offers the same restore as everywhere else (`docs/turn-changes-and-restore.md`), with its preview and its Undo. Nothing changes a file without the person choosing it.
+
+## Editing happens where the message is
+
+**Edit** turns the message into an editor in place (`EditableMessage`), with its files and references and the message box's own `@` menu (`useMentionSources`). Nothing else happens until **Send in new tab**: no tab, no change to the chat or its files. The first version opened the new tab at once with the words in its box, and people didn't know what they had done. A click on Edit has to be free to take back, and the button that does something says what.
+
+The words are kept like any draft, under `edit:<event id>`, so looking at another chat doesn't lose them, and the message is still open on the way back. Send makes the fork, then sends in it (`useForkChat`). If the fork is refused, the editor stays with the reason shown. If the fork is made and the send fails, the message is in the new tab's box.
 
 ## Nothing is copied
 

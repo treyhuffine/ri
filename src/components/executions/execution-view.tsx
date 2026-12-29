@@ -506,7 +506,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
       )}
       onSwitchProvider={newChat.start}
       switchingProvider={newChat.isPending}
-      onFork={newChat.fork}
+      onOpenFork={openExecution}
     />
     </ResultOpenerProvider>
   );

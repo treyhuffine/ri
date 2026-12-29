@@ -17,8 +17,9 @@ beforeAll(async () => {
     import {forkEvents,FORK_CHAT_ID} from './src/components/chat-ui/gallery/turn-changes-home';
     import {CHAT_ID} from './src/components/chat-ui/gallery/fixtures';
     const query=new URLSearchParams(location.search);const view=query.get('view');
-    window.forks=[];window.retries=0;
-    const controls=query.has('noFork')?null:{fork:(kind,event)=>window.forks.push({kind,id:event.id}),pending:query.has('pending')};
+    window.forks=[];window.sent=[];window.shown=0;window.retries=0;
+    const controls=query.has('noFork')?null:{chatId:view==='original'?CHAT_ID:FORK_CHAT_ID,fork:(id)=>window.forks.push(id),pending:query.has('pending'),
+      resend:async(id,message)=>{window.sent.push({id,text:message.text});return query.has('refused')?null:()=>{window.shown++}}};
     const all=forkEvents(view);const own=all.filter((each)=>each.sessionId===FORK_CHAT_ID);
     const original=all.filter((each)=>each.sessionId===CHAT_ID);
     const inherited=original.slice(0,original.findIndex((each)=>each.id==='two-ask'));
@@ -59,31 +60,132 @@ async function open(query: string, width = 900): Promise<Page> {
   return page;
 }
 const forks = (page: Page) => page.evaluate(() => (window as unknown as { forks: unknown[] }).forks);
+const sent = (page: Page) => page.evaluate(() => (window as unknown as { sent: unknown[] }).sent);
+const shown = (page: Page) => page.evaluate(() => (window as unknown as { shown: number }).shown);
+const editor = (page: Page) => page.locator('[data-slot="message-editor"]');
+const box = (page: Page) => editor(page).locator('[contenteditable="true"]');
+/** The buttons under a message that can be seen. */
+const buttons = (page: Page, id: string) => page.locator(`[data-event-id="${id}"]`).getByRole('button').evaluateAll((all) => all.filter((each) => getComputedStyle(each).opacity !== '0').map((each) => each.getAttribute('aria-label')));
+async function edit(page: Page, id = 'two-ask') {
+  const message = page.locator(`[data-event-id="${id}"]`);
+  await message.hover();
+  await message.getByRole('button', { name: 'Edit' }).click();
+  // The cursor lands in it a moment after it opens.
+  await page.waitForFunction(() => !!document.activeElement?.closest('[data-slot="message-editor"]'));
+}
 const origin = (page: Page) => page.locator('[data-slot="fork-origin"]');
 
 describe('a message', () => {
-  it('forks from a reply, or goes back to before what the person said', async () => {
+  it('forks from a reply', async () => {
     const page = await open('view=original');
-    const reply = page.locator('[data-event-id="one-reply"]').getByRole('button', { name: 'Fork from here' });
-    await reply.click();
-    const asked = page.locator('[data-event-id="two-ask"]');
-    await asked.hover();
-    await asked.getByRole('button', { name: 'Edit and resend' }).click();
-    expect(await forks(page)).toEqual([{ kind: 'reply', id: 'one-reply' }, { kind: 'edit', id: 'two-ask' }]);
+    await page.locator('[data-event-id="one-reply"]').getByRole('button', { name: 'Fork from here' }).click();
+    expect(await forks(page)).toEqual(['one-reply']);
+    await page.close();
+  });
+
+  it('keeps the buttons under what the person said out of sight until it\'s hovered, then shows them together', async () => {
+    const page = await open('view=original');
+    expect(await buttons(page, 'two-ask')).toEqual([]);
+    await page.locator('[data-event-id="two-ask"]').hover();
+    await expect.poll(() => buttons(page, 'two-ask')).toEqual(['Copy message', 'Send to chat', 'Edit']);
+    await page.mouse.move(0, 0);
+    await expect.poll(() => buttons(page, 'two-ask')).toEqual([]);
     await page.close();
   });
 
   it('offers nothing in the turn under way, while a fork is being made, or where a chat can\'t be forked', async () => {
     const running = await open('view=original&running');
     expect(await running.getByRole('button', { name: 'Fork from here' }).count()).toBe(1);
-    expect(await running.getByRole('button', { name: 'Edit and resend' }).count()).toBe(1);
+    expect(await running.getByRole('button', { name: 'Edit' }).count()).toBe(1);
     await running.close();
     const pending = await open('view=original&pending');
     expect(await pending.getByRole('button', { name: 'Fork from here' }).first().isDisabled()).toBe(true);
     await pending.close();
     const without = await open('view=original&noFork');
-    expect(await without.getByRole('button', { name: /Fork from here|Edit and resend/ }).count()).toBe(0);
+    expect(await without.getByRole('button', { name: /Fork from here|Edit/ }).count()).toBe(0);
     await without.close();
+  });
+});
+
+describe('changing a message', () => {
+  it('opens where it is, and leaves everything alone until it\'s sent', async () => {
+    const page = await open('view=original');
+    const words = await page.locator('[data-event-id="two-ask"] [data-slot="message-content"], [data-event-id="two-ask"]').first().innerText();
+    await edit(page);
+    const original = await box(page).innerText();
+    expect(words).toContain(original);
+    expect(await editor(page).innerText()).toContain('This chat stays as it is.');
+    // The rest of the chat is still there around it.
+    expect(await page.locator('[data-event-id="one-reply"]').count()).toBe(1);
+
+    await page.keyboard.type(' But smaller.');
+    await page.keyboard.press('Escape');
+    await editor(page).waitFor({ state: 'detached' });
+    expect(await page.locator('[data-event-id="two-ask"]').innerText()).not.toContain('But smaller.');
+    await edit(page);
+    expect(await box(page).innerText()).toBe(original);
+    await page.keyboard.type(' But smaller.');
+    await editor(page).getByRole('button', { name: 'Cancel' }).click();
+    await editor(page).waitFor({ state: 'detached' });
+    expect(await sent(page)).toEqual([]);
+
+    await edit(page);
+    await page.keyboard.type(' In blue.');
+    await editor(page).getByRole('button', { name: 'Send in new tab' }).click();
+    await editor(page).waitFor({ state: 'detached' });
+    expect(await sent(page)).toEqual([{ id: 'two-ask', text: `${original} In blue.` }]);
+    expect(await shown(page)).toBe(1);
+    // The chat it was in still has what was said.
+    expect(await page.locator('[data-event-id="two-ask"]').innerText()).not.toContain('In blue.');
+    await page.close();
+  });
+
+  it('keeps the words when it can\'t be sent, and over a look elsewhere', async () => {
+    const page = await open('view=original&refused');
+    await edit(page);
+    await page.keyboard.type(' Kept.');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => sent(page)).toHaveLength(1);
+    expect(await box(page).innerText()).toContain('Kept.');
+    expect(await shown(page)).toBe(0);
+    await page.reload();
+    await box(page).waitFor();
+    expect(await box(page).innerText()).toContain('Kept.');
+    await editor(page).getByRole('button', { name: 'Cancel' }).click();
+    await page.reload();
+    await page.locator('[data-event-id="two-ask"]').waitFor();
+    expect(await editor(page).count()).toBe(0);
+    await page.close();
+  });
+
+  it('can put the files back first, and takes it back', async () => {
+    const page = await open('view=original');
+    await edit(page);
+    await editor(page).getByText('Files changed after this message.').waitFor();
+    await editor(page).getByRole('button', { name: 'Restore files first' }).click();
+    // Escape in the preview closes the preview, not the message.
+    await page.getByRole('dialog').waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    expect(await editor(page).count()).toBe(1);
+    await editor(page).getByRole('button', { name: 'Restore files first' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: /^Restore \d/ }).click();
+    await editor(page).getByText('The files are back to how they were before this message.').waitFor();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    expect(await editor(page).getByRole('button', { name: 'Undo' }).count()).toBe(1);
+    expect(await sent(page)).toEqual([]);
+    await page.close();
+  });
+
+  it('fits a phone', async () => {
+    const page = await open('view=original', 340);
+    await edit(page);
+    await editor(page).getByRole('button', { name: 'Restore files first' }).waitFor();
+    const over = await editor(page).evaluate((root) => [root, ...root.querySelectorAll('*')].filter((each) => each.getBoundingClientRect().right > innerWidth + 0.5).length);
+    expect(over).toBe(0);
+    const [cancel, send] = await Promise.all(['Cancel', 'Send in new tab'].map((name) => editor(page).getByRole('button', { name }).boundingBox()));
+    expect(cancel!.y + cancel!.height / 2).toBeCloseTo(send!.y + send!.height / 2, 0);
+    await page.close();
   });
 });
 

@@ -35,7 +35,7 @@ import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
 import { PlanBox } from '@/components/chat-ui/activity/plan-box';
 import { useTurnChanges } from '@/hooks/use-turn-changes';
-import { ForkContext, type ForkKind } from '@/components/chat-ui/forks/fork-actions';
+import { ForkContext, type ForkControls } from '@/components/chat-ui/forks/fork-actions';
 import { FORK_CHAT_ID } from './turn-changes-home';
 import { ForkOrigin } from '@/components/chat-ui/forks/fork-origin';
 import { useSessionEvents } from '@/hooks/use-execution';
@@ -877,7 +877,12 @@ function ForksExample() {
     const kept = all && !first && !unloaded ? all.findIndex((each) => each.id === 'two-ask') : 0;
     return all?.filter((each, index) => index < kept || each.sessionId === FORK_CHAT_ID);
   }, [all, first, unloaded]);
-  const controls = useMemo(() => ({ fork: (kind: ForkKind) => runtime.describe(kind === 'edit' ? 'In Ri, a new tab opens from just before this message, with its words ready to change' : 'In Ri, a new tab opens that goes on from here'), pending: false }), []);
+  const controls = useMemo<ForkControls>(() => ({
+    chatId: FORK_CHAT_ID,
+    fork: () => runtime.describe('In Ri, a new tab opens that goes on from here'),
+    resend: async () => () => runtime.describe('In Ri, a new tab opens from just before this message, with your changed one sent'),
+    pending: false,
+  }), []);
   const from = { sessionId: CHAT_ID, beforeEventId: first ? 'one-ask' : 'two-ask', edited: true, history: first ? null : { sessionId: CHAT_ID, throughEventId: 'one-end' }, native: null };
   return <div className="flex h-[640px] flex-col rounded-xl border border-border">
     <ForkContext.Provider value={controls}>

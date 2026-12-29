@@ -167,7 +167,7 @@ function BesideExecutionChat({
           notice={archived && <ArchivedChatNotice reopen={continueWork} />}
           onSwitchProvider={newChat.start}
           switchingProvider={newChat.isPending}
-          onFork={newChat.fork}
+          onOpenFork={onOpenChat}
         />
       ) : (
         <ChatLookupState error={chat.error} retry={() => undefined} />

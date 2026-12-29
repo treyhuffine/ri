@@ -174,9 +174,9 @@ If you stop a turn, a turn fails, or the agent can't go on with its goal without
 Sometimes a chat takes a wrong turn, or you want to try a second idea without losing the first. You can go on from any earlier point in a new tab. The original chat stays exactly as it was.
 
 - **Fork from here** is under each of the agent's replies. The new tab has the conversation up to that reply, and the agent remembers all of it. Write your next message and it goes on from there.
-- **Edit and resend** is on your own messages. The new tab has everything before that message, with your words and files in the message box, ready to change and send.
+- **Edit** is under your own messages when you point at one. The message opens for changes right where it is, files included. **Send in new tab** sends your new version in a tab that has everything before that message. **Cancel** or Escape leaves it as it was.
 
-Your files don't change when you fork. If the agent changed any after that point, the new tab says so and offers **Restore files to this point**. Ri shows you what would go back first, and you can [undo it](/docs/guides/turn-changes#undo-a-restore). Both tabs share the same folder, so restored files are restored for the original chat too.
+Your files don't change unless you ask. If any changed after that point, Ri says so and offers to put them back: **Restore files first** under a message you're editing, or **Restore files to this point** in a new fork. Ri shows you what would go back first, and you can [undo it](/docs/guides/turn-changes#undo-a-restore). Both tabs share the same folder, so restored files are restored for the original chat too.
 
 A line in the new tab links back to where it came from. You can fork a fork, and nothing uses your plan until you send a message.
 
