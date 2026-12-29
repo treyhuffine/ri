@@ -24,8 +24,6 @@ interface Case {
   needsInput?: boolean;
   /** The worktree couldn't be made: true of the whole chat, every tab. */
   setupFailed?: boolean;
-  /** Its worktree is still being made. */
-  settingUp?: boolean;
   started?: boolean;
   prs?: boolean;
   git?: 'behind' | 'dirty' | 'pr' | 'clean';
@@ -34,6 +32,8 @@ interface Case {
   picture?: 'image' | 'emoji' | 'none';
   /** No title yet: its first message, or nothing sent. */
   untitled?: 'sent' | 'empty';
+  /** Ri is making its title. */
+  naming?: boolean;
 }
 
 beforeAll(async () => {
@@ -51,8 +51,8 @@ beforeAll(async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
     client.setQueryData(['execution', 'exec-1', 'chats'], { sessions: [] });
     const session = {
-      id: 'chat-1', executionId: 'exec-1', workspaceId: 'ws-1', label: C.untitled ? null : ${JSON.stringify(TITLE)}, standInTitle: C.untitled === 'sent' ? ${JSON.stringify(FIRST_MESSAGE)} : null, status: 'active', harness: 'claude',
-      worktreePath: C.settingUp || C.setupFailed ? null : C.live ? '/repo' : '/worktree', branchName: C.live ? 'main' : 'exporter', prNumber: null,
+      id: 'chat-1', executionId: 'exec-1', workspaceId: 'ws-1', label: C.untitled ? null : ${JSON.stringify(TITLE)}, standInTitle: C.untitled === 'sent' ? ${JSON.stringify(FIRST_MESSAGE)} : null, titleOnItsWay: !!C.naming, status: 'active', harness: 'claude',
+      worktreePath: C.setupFailed ? null : C.live ? '/repo' : '/worktree', branchName: C.live ? 'main' : 'exporter', prNumber: null,
       startedAt: at(-60), lastActivityAt: at(-4), lastOutcomeEventAt: at(-4), lastViewedAt: at(-1),
       execution: { label: C.untitled ? null : ${JSON.stringify(TITLE)}, pinnedAt: null },
       setupError: C.setupFailed ? 'Could not create the worktree' : null,
@@ -146,7 +146,7 @@ describe('before the title arrives', () => {
   const field = (page: Page) => page.getByRole('textbox', { name: 'Chat title' }).locator('visible=true');
 
   it.each(sizes)('shows the first message, disabled, while the title is on its way (%o)', async (c) => {
-    const page = await open({ ...c, untitled: 'sent', running: true });
+    const page = await open({ ...c, untitled: 'sent', naming: true, running: true });
     try {
       const title = shownTitle(page);
       expect(await title.getAttribute('aria-disabled')).toBe('true');
@@ -161,21 +161,21 @@ describe('before the title arrives', () => {
     } finally { await page.close(); }
   });
 
-  it('is disabled from the start, while its worktree is still being made', async () => {
-    const page = await open({ width: 1512, untitled: 'sent', settingUp: true });
+  it('stays disabled when a quick answer finishes before the title', async () => {
+    const page = await open({ width: 1512, untitled: 'sent', naming: true });
     try {
       expect(await shownTitle(page).getAttribute('aria-disabled')).toBe('true');
     } finally { await page.close(); }
   });
 
-  it('can be renamed when its worktree could not be made, so no title is coming', async () => {
-    const page = await open({ width: 1512, untitled: 'sent', setupFailed: true });
+  it.each([{ setupFailed: true }, { running: true }])('can be renamed once no title is coming, whatever the chat is doing (%o)', async (c) => {
+    const page = await open({ width: 1512, untitled: 'sent', ...c });
     try {
       expect(await shownTitle(page).getAttribute('aria-disabled')).toBeNull();
     } finally { await page.close(); }
   });
 
-  it('can be renamed when the turn ended and no title came, with the message still in view', async () => {
+  it('can be renamed when no title came, with the message still in view', async () => {
     const page = await open({ width: 1512, untitled: 'sent' });
     try {
       const title = shownTitle(page);

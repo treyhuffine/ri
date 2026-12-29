@@ -140,6 +140,7 @@ vi.mock('@/lib/mcp-apps/service', () => ({
   freezeConnectedContext: (...args: unknown[]) => (freezeConnectedContext as unknown as (...a: unknown[]) => Promise<unknown>)(...args),
 }));
 
+import { isTitleOnItsWay, titleSettled } from '@/lib/sessions/title-progress';
 import { POST } from './route';
 
 const SESSION_ID = 'sess-1';
@@ -305,6 +306,39 @@ describe('POST /api/sessions/[id]/messages — pre-flight behavior', () => {
     await vi.waitFor(() => expect(dispatch).toHaveBeenCalledWith(SESSION_ID, 'hello'));
     expect(ensureWorktreeReady).toHaveBeenCalled();
     expect(queueConversationHumanMessage).toHaveBeenCalledExactlyOnceWith(SESSION_ID, CLIENT_ID);
+  });
+
+  it('says a title is on its way from the save until naming has it, or until the message goes nowhere', async () => {
+    getChatEventById.mockReturnValue(undefined);
+    insertChatEvent.mockReturnValue({ id: CLIENT_ID, sessionId: SESSION_ID, role: 'user', source: 'user', content: 'hello' });
+    getChatSessionWithExecution.mockReturnValue({ id: SESSION_ID, status: 'active', executionId: EXECUTION_ID, harness: 'claude', label: null, workspaceId: 'ws-1' });
+    const send = () => POST(makeRequest({ content: 'hello', id: CLIENT_ID }), makeParams());
+
+    // Its folder is still being made: nothing is running, and it can't be renamed.
+    let ready!: (value: { ok: boolean; error?: string }) => void;
+    ensureWorktreeReady.mockReturnValue(new Promise((resolve) => { ready = resolve; }) as never);
+    expect((await send()).status).toBe(201);
+    expect(isTitleOnItsWay(SESSION_ID)).toBe(true);
+    // The folder failed, so no agent takes the message and no title comes.
+    ready({ ok: false, error: 'worktree gone' });
+    await vi.waitFor(() => expect(isTitleOnItsWay(SESSION_ID)).toBe(false));
+
+    // Taken: naming ends the wait, however soon the reply does.
+    ensureWorktreeReady.mockResolvedValue({ ok: true });
+    dispatch.mockImplementation(async () => { dispatchOptions.onTaken?.(); });
+    await send();
+    await vi.waitFor(() => expect(deriveAndSetSessionLabel).toHaveBeenCalledWith(SESSION_ID, 'hello', 'claude'));
+    await vi.waitFor(() => expect(releaseMessage).toHaveBeenCalledTimes(2));
+    expect(isTitleOnItsWay(SESSION_ID)).toBe(true);
+    titleSettled(SESSION_ID);
+  });
+
+  it('never says a title is on its way for a chat that has one', async () => {
+    getChatEventById.mockReturnValue(undefined);
+    insertChatEvent.mockReturnValue({ id: CLIENT_ID, sessionId: SESSION_ID, role: 'user', source: 'user', content: 'hello' });
+    ensureWorktreeReady.mockReturnValue(new Promise(() => {}) as never);
+    await POST(makeRequest({ content: 'hello', id: CLIENT_ID }), makeParams());
+    expect(isTitleOnItsWay(SESSION_ID)).toBe(false);
   });
 
   it('fresh send but worktree cannot be made ready → does NOT dispatch the agent', async () => {

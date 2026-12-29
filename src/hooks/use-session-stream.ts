@@ -126,8 +126,11 @@ export function useSessionStream(sessionId: string | null): void {
 
       // A first message sent from anywhere else (another device, another chat,
       // a scheduled send) names this chat until its title comes, as one typed
-      // here does.
-      if (event.source === 'user') showStandInTitle(queryClient, sessionId, event.content, event.attachments);
+      // here does. Whether a title follows is the home's to say: a schedule's
+      // message doesn't bring one.
+      if (event.source === 'user' && showStandInTitle(queryClient, sessionId, event, event.attachments)) {
+        void queryClient.invalidateQueries({ queryKey: ['session', sessionId], exact: true });
+      }
 
       // The server says what Progress shows (sessions.planGet), so a new
       // checklist version asks it again, live or replayed.

@@ -459,6 +459,13 @@ export type ChatSessionWithExecution = ChatSessionRecord & {
    * there's a title or before anything was sent.
    */
   standInTitle?: string | null;
+  /** Ri is making its title, so there's nothing to rename yet (`title-progress.ts`). */
+  titleOnItsWay?: boolean;
+  /**
+   * The same for the chat this is a tab of, while that has no title: its
+   * first tab's message. A blank tab opened beside it keeps the header.
+   */
+  chatStandIn?: { title: string; onItsWay: boolean } | null;
 };
 
 /**

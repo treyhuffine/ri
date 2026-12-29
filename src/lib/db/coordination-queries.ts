@@ -447,13 +447,14 @@ export function initializeAgentChildPolicy(sourceSessionId: string, childSession
 /** Search small session metadata, never rank the transcript table for a picker. */
 export function coordinationChatTargets(input: { search?: string; workspaceId?: string; excludeSessionId?: string; limit?: number }) {
   const term = input.search?.trim();
-  return getDb().select({ id: chatSessions.id, label: sql<string | null>`COALESCE(${chatSessions.label},${executions.label})`, type: chatSessions.type, workspaceId: chatSessions.workspaceId, agentName: workspaces.name, lastActivityAt: chatSessions.lastActivityAt, updatedAt: chatSessions.updatedAt, harness: chatSessions.harness })
+  const chats = getDb().select({ id: chatSessions.id, label: sql<string | null>`COALESCE(${chatSessions.label},${executions.label})`, type: chatSessions.type, workspaceId: chatSessions.workspaceId, agentName: workspaces.name, lastActivityAt: chatSessions.lastActivityAt, updatedAt: chatSessions.updatedAt, harness: chatSessions.harness })
     .from(chatSessions).leftJoin(workspaces, eq(chatSessions.workspaceId, workspaces.id)).leftJoin(executions, eq(chatSessions.executionId, executions.id))
     .where(and(eq(chatSessions.userId, 'local'), eq(chatSessions.status, 'active'), or(isNull(chatSessions.surfaceKind), inArray(chatSessions.surfaceKind, ['main', 'execution'])),
       input.excludeSessionId ? ne(chatSessions.id, input.excludeSessionId) : undefined,
       input.workspaceId ? eq(chatSessions.workspaceId, input.workspaceId) : undefined,
       term ? sql`(${chatSessions.label} LIKE ${`%${term}%`} OR ${workspaces.name} LIKE ${`%${term}%`} OR ${executions.label} LIKE ${`%${term}%`})` : undefined))
     .orderBy(desc(sql`julianday(COALESCE(${chatSessions.lastActivityAt}, ${chatSessions.updatedAt}))`), desc(chatSessions.id)).limit(Math.min(input.limit ?? 80, 100)).all();
+  return chats.map(chat => ({ ...chat, standInTitle: getStandInTitle(chat) }));
 }
 
 export function unhandledAgentContinuationUpdates(requestId: string): AgentDeliveryRecord[] {

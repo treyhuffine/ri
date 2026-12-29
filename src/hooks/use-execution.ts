@@ -572,6 +572,7 @@ export function useNewExecutionChat(id: string) {
       // (unchanged) execution.
       qc.setQueryData(SESSION_KEY(r.session.id), r.session);
       qc.invalidateQueries({ queryKey: ['sessions', 'rail'] });
+      qc.invalidateQueries({ queryKey: ['sessions', 'history'] });
       invalidateWorkspaceViews(qc);
       // Refresh the execution's chat-tab list (new sibling appears; an
       // accidental empty chat may have been deleted server-side). Keyed by
@@ -867,7 +868,7 @@ export function useSendMessage(id: string) {
       });
       clearClientStatus(qc, eventsKey, input.eventId);
       // A new chat goes by its first message until its title arrives.
-      showStandInTitle(qc, id, input.content, input.attachments);
+      showStandInTitle(qc, id, input, input.attachments);
 
       // The messages route acknowledges the persisted user row before its
       // fire-and-forget dispatch reaches the executor. Mark the turn as
@@ -910,7 +911,7 @@ export function useSendMessage(id: string) {
         error: err instanceof Error ? err.message : String(err),
       });
       refusedPadCopy(qc, input.eventId, err);
-      clearStandInTitle(qc, id, input.content, input.attachments);
+      clearStandInTitle(qc, id, input, input.attachments);
       // The optimistic start may not have reached the executor. Refetch instead
       // of forcing false because another overlapping dispatch can still be live.
       qc.invalidateQueries({ queryKey: runtimeKey });
@@ -977,7 +978,7 @@ export function useRetrySend(sessionId: string) {
       // agent flows in via the chat-events cache as usual.
       setClientStatus(qc, eventsKey, eventId, { status: 'sending' });
       const target = qc.getQueryData<ChatEventDTO[]>(eventsKey)?.find((e) => e.id === eventId);
-      if (target) showStandInTitle(qc, sessionId, target.content, target.attachments);
+      if (target) showStandInTitle(qc, sessionId, target, target.attachments);
     },
     onSuccess: (realEvent) => {
       qc.setQueryData<ChatEventDTO[]>(eventsKey, (prev) => {
@@ -997,7 +998,7 @@ export function useRetrySend(sessionId: string) {
       });
       refusedPadCopy(qc, eventId, err);
       const target = qc.getQueryData<ChatEventDTO[]>(eventsKey)?.find((e) => e.id === eventId);
-      if (target) clearStandInTitle(qc, sessionId, target.content, target.attachments);
+      if (target) clearStandInTitle(qc, sessionId, target, target.attachments);
     },
   });
   const { mutate: rawMutate } = mutation;

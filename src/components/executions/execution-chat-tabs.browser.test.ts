@@ -31,8 +31,8 @@ beforeAll(async () => {
       tab('server', 'Server', 4, { background: true }),
       tab('quiet', 'Quiet', 5),
       ...(new URLSearchParams(location.search).has('untitled') ? [
-        tab('new', null, 6, { standInTitle: 'Now add tests for it', running: true }),
-        tab('named-late', null, 7, { standInTitle: 'And docs' }),
+        tab('new', null, 6, { standInTitle: 'Now add tests for it', titleOnItsWay: true }),
+        tab('named-late', null, 7, { standInTitle: 'And docs', running: true }),
         tab('empty', null, 8),
       ] : []),
     ] });
@@ -99,11 +99,11 @@ it('calls a tab by its first message until its title arrives, and holds its rena
   const page = await open('?untitled');
   try {
     const tab = (name: string) => page.locator('[data-slot="chat-tab"]', { hasText: name });
-    expect((await tabs(page)).slice(-3)).toEqual(['Now add tests for it: working', 'And docs: -', 'Untitled chat: -']);
-    // Its title is on its way: nothing to rename.
+    expect((await tabs(page)).slice(-3)).toEqual(['Now add tests for it: -', 'And docs: working', 'Untitled chat: -']);
+    // Its title is on its way, though its turn is over: nothing to rename.
     await tab('Now add tests for it').getByRole('button').first().dblclick();
     expect(await page.getByRole('textbox', { name: 'Chat title' }).count()).toBe(0);
-    // Its turn ended without one, so it can be named, with the message still in view.
+    // None is coming, so it can be named even as it works, with the message still in view.
     await tab('And docs').getByRole('button').first().dblclick();
     const field = page.getByRole('textbox', { name: 'Chat title' });
     expect(await field.inputValue()).toBe('');

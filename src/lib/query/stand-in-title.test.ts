@@ -29,32 +29,67 @@ const inHistory = (qc: QueryClient) => qc.getQueriesData<{ sessions: { standInTi
 describe('showStandInTitle', () => {
   it('names an untitled chat after its first message in the header, the lists and the tabs at once', () => {
     const qc = client();
-    showStandInTitle(qc, 'c1', 'Fix the **login** page');
+    showStandInTitle(qc, 'c1', { content: 'Fix the **login** page' });
     expect(inHistory(qc)).toEqual(['Fix the login page', 'Fix the login page']);
     expect(shown(qc)).toEqual({ header: 'Fix the login page', rail: ['Fix the login page', null], tabs: ['Fix the login page'] });
   });
 
   it('keeps the first message when a second one follows before the title', () => {
     const qc = client();
-    showStandInTitle(qc, 'c1', 'Fix the login page');
-    showStandInTitle(qc, 'c1', 'and the signup page');
+    showStandInTitle(qc, 'c1', { content: 'Fix the login page' });
+    showStandInTitle(qc, 'c1', { content: 'and the signup page' });
     expect(shown(qc).header).toBe('Fix the login page');
   });
 
   it('leaves a chat with a title, and a main chat, alone', () => {
     for (const chat of [{ label: 'Login fix' }, { type: 'coordinator' }]) {
       const qc = client(chat);
-      showStandInTitle(qc, 'c1', 'Fix the login page');
+      showStandInTitle(qc, 'c1', { content: 'Fix the login page' });
       expect(shown(qc)).toEqual({ header: null, rail: [null, null], tabs: [null] });
     }
+  });
+});
+
+describe('the wait for a title', () => {
+  const waiting = (qc: QueryClient) => [
+    qc.getQueryData<{ titleOnItsWay?: boolean }>(['session', 'c1'])!,
+    qc.getQueryData<{ sessions: { titleOnItsWay?: boolean }[] }>(RAIL)!.sessions[0],
+    qc.getQueryData<{ sessions: { titleOnItsWay?: boolean }[] }>(TABS)!.sessions[0],
+  ].map((row) => row.titleOnItsWay ?? false);
+
+  it('starts with the message, a later one included, and ends when it fails', () => {
+    const qc = client();
+    expect(showStandInTitle(qc, 'c1', { content: 'Fix the login page' })).toBe(true);
+    expect(waiting(qc)).toEqual([true, true, true]);
+    // Nothing new to show.
+    expect(showStandInTitle(qc, 'c1', { content: 'Fix the login page' })).toBe(false);
+    clearStandInTitle(qc, 'c1', { content: 'and the signup page' });
+    expect(waiting(qc)).toEqual([false, false, false]);
+    expect(showStandInTitle(qc, 'c1', { content: 'and the signup page' })).toBe(true);
+    expect(waiting(qc)).toEqual([true, true, true]);
+  });
+
+  it('never starts for a name the person cleared, which Ri will not replace', () => {
+    const qc = client({ labelSource: 'manual' });
+    showStandInTitle(qc, 'c1', { content: 'Fix the login page' });
+    expect(shown(qc).header).toBe('Fix the login page');
+    expect(waiting(qc)).toEqual([false, false, false]);
+  });
+
+  it('is kept with the message in a list read before it was saved, and follows the home once it has it', () => {
+    const qc = client();
+    showStandInTitle(qc, 'c1', { content: 'Fix the login page' });
+    const listed = { id: 'c1', label: null, standInTitle: null as string | null, titleOnItsWay: false };
+    expect(keepStandInTitles(qc, [listed])).toMatchObject([{ titleOnItsWay: true }]);
+    expect(keepStandInTitles(qc, [{ ...listed, standInTitle: 'Fix the login page' }])).toMatchObject([{ titleOnItsWay: false }]);
   });
 });
 
 describe('clearStandInTitle', () => {
   it('takes back a message that was never saved, everywhere, and asks the home', () => {
     const qc = client();
-    showStandInTitle(qc, 'c1', 'Fix the login page');
-    clearStandInTitle(qc, 'c1', 'Fix the login page');
+    showStandInTitle(qc, 'c1', { content: 'Fix the login page' });
+    clearStandInTitle(qc, 'c1', { content: 'Fix the login page' });
     expect(shown(qc)).toEqual({ header: null, rail: [null, null], tabs: [null] });
     expect(inHistory(qc)).toEqual([null, null]);
     expect(qc.getQueryState(['session', 'c1'])?.isInvalidated).toBe(true);
@@ -62,10 +97,11 @@ describe('clearStandInTitle', () => {
 
   it('keeps the first message when it was a later one that failed', () => {
     const qc = client();
-    showStandInTitle(qc, 'c1', 'Fix the login page');
-    clearStandInTitle(qc, 'c1', 'and the signup page');
+    showStandInTitle(qc, 'c1', { content: 'Fix the login page' });
+    clearStandInTitle(qc, 'c1', { content: 'and the signup page' });
     expect(shown(qc).header).toBe('Fix the login page');
-    expect(qc.getQueryState(['session', 'c1'])?.isInvalidated).toBe(false);
+    // The first one's title may still be coming, which only the home knows.
+    expect(qc.getQueryState(['session', 'c1'])?.isInvalidated).toBe(true);
   });
 });
 
@@ -74,13 +110,13 @@ describe('keepStandInTitles', () => {
 
   it('keeps the message in a list read before it was saved, for that chat only', () => {
     const qc = client();
-    showStandInTitle(qc, 'c1', 'Fix the login page');
+    showStandInTitle(qc, 'c1', { content: 'Fix the login page' });
     expect(keepStandInTitles(qc, [listed, { ...listed, id: 'c2' }]).map((c) => c.standInTitle)).toEqual(['Fix the login page', null]);
   });
 
   it("lets the title, and the home's own words, through", () => {
     const qc = client();
-    showStandInTitle(qc, 'c1', 'Fix the login page');
+    showStandInTitle(qc, 'c1', { content: 'Fix the login page' });
     const titled = { ...listed, label: 'Login fix' };
     const worded = { ...listed, standInTitle: 'Fix the login' };
     expect(keepStandInTitles(qc, [titled, worded])).toEqual([titled, worded]);

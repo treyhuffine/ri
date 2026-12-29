@@ -201,7 +201,7 @@ function BesideHeader({
   });
   const { data: chats } = useExecutionChats(session.executionId ?? null, session.id, { refetchInterval: 30_000 });
   const entries = (chats?.sessions ?? []).map((s) => ({ ...s, isCurrent: s.id === session.id }));
-  const rename = useChatRename(session, { isRunning: chat.isRunning, isSettingUp: chat.isSettingUp, untitled: 'Untitled chat' });
+  const rename = useChatRename(session, { untitled: 'Untitled chat' });
   const elsewhere = session.workspaceId && session.workspaceId !== agent.id ? chat.workspace?.name : null;
 
   return (

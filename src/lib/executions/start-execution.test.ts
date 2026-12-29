@@ -1,6 +1,5 @@
 import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { trpc } from '@/lib/trpc/client';
 import { startExecution } from './start-execution';
 
 const api = vi.hoisted(() => ({ createSession: vi.fn(), sendMessage: vi.fn(), toast: vi.fn() }));
@@ -9,8 +8,10 @@ vi.mock('@/lib/api/sessions', () => ({ sessionsApi: { sendMessage: api.sendMessa
 vi.mock('sonner', () => ({ toast: { error: api.toast } }));
 
 const FIRST = 'Fix the **login** page';
-const header = (qc: QueryClient, id: string) => qc.getQueryData<{ standInTitle?: string | null }>(['session', id])?.standInTitle ?? null;
-const runtime = (qc: QueryClient, id: string) => qc.getQueryState<{ running: boolean }>(trpc.sessions.runtimeStatusGet.queryKey({ params: { id } }));
+const header = (qc: QueryClient, id: string) => {
+  const chat = qc.getQueryData<{ standInTitle?: string | null; titleOnItsWay?: boolean }>(['session', id]);
+  return { shows: chat?.standInTitle ?? null, locked: chat?.titleOnItsWay ?? false };
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -20,34 +21,31 @@ beforeEach(() => {
 });
 
 describe('a chat started with a message', () => {
-  it('goes by that message, as a chat already starting its turn, before the message is saved', async () => {
+  it('goes by that message, with its title on the way, before the message is saved', async () => {
     const qc = new QueryClient();
     let save!: () => void;
     api.sendMessage.mockReturnValue(new Promise<void>((resolve) => { save = resolve; }));
     const { sessionId, done } = startExecution(qc, { workspaceId: 'w1', message: { content: FIRST } });
     await vi.waitFor(() => expect(api.sendMessage).toHaveBeenCalled());
-    expect(header(qc, sessionId)).toBe('Fix the login page');
-    expect(runtime(qc, sessionId)?.data?.running).toBe(true);
+    expect(header(qc, sessionId)).toEqual({ shows: 'Fix the login page', locked: true });
     save();
     await done;
-    expect(header(qc, sessionId)).toBe('Fix the login page');
+    expect(header(qc, sessionId)).toEqual({ shows: 'Fix the login page', locked: true });
   });
 
-  it('takes the message back when it could not be sent, and asks whether anything runs', async () => {
+  it('takes the message back when it could not be sent, so the chat can be named', async () => {
     const qc = new QueryClient();
     api.sendMessage.mockRejectedValue(new Error('offline'));
     const { sessionId, done } = startExecution(qc, { workspaceId: 'w1', message: { content: FIRST } });
     await done;
     expect(api.toast).toHaveBeenCalledOnce();
-    expect(header(qc, sessionId)).toBeNull();
-    expect(runtime(qc, sessionId)?.isInvalidated).toBe(true);
+    expect(header(qc, sessionId)).toEqual({ shows: null, locked: false });
   });
 });
 
-it('leaves a chat started without a message untitled and idle', async () => {
+it('leaves a chat started without a message untitled, and its name open', async () => {
   const qc = new QueryClient();
   const { sessionId, done } = startExecution(qc, { workspaceId: 'w1' });
   await done;
-  expect(header(qc, sessionId)).toBeNull();
-  expect(runtime(qc, sessionId)).toBeUndefined();
+  expect(header(qc, sessionId)).toEqual({ shows: null, locked: false });
 });

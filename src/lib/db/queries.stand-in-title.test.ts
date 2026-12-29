@@ -42,6 +42,56 @@ describe('a chat’s first message stands in for its title', () => {
     expect(q.getExecution(execution.id)?.label).toBe('Login page fix');
   });
 
+  it('says a title is on its way in every read, until it settles, and never for a name the person cleared', async () => {
+    const { q, workspace, execution, chat, event } = await newChat();
+    const { titleOnItsWay, titleSettled } = await import('@/lib/sessions/title-progress');
+    event('user', 'Fix the login page', 1);
+    const reads = () => [
+      q.getChatSessionWithExecution(chat.id),
+      q.listRailSessions()[0],
+      q.listWorkspaceExecutions(workspace.id)[0],
+      q.listChatSessions({ executionId: execution.id })[0],
+      q.listHistorySessions()[0],
+    ].map((row) => row!.titleOnItsWay);
+    expect(reads()).toEqual(Array(5).fill(false));
+    titleOnItsWay(chat);
+    expect(reads()).toEqual(Array(5).fill(true));
+    q.updateChatSession(chat.id, { label: 'Mine' });
+    q.updateChatSession(chat.id, { label: null });
+    expect(reads()).toEqual(Array(5).fill(false));
+    titleSettled(chat.id, { tell: false });
+  });
+
+  it('is what was asked for when another chat sent it, without the lines Ri adds for the agent', async () => {
+    const { q, chat, event } = await newChat();
+    q.insertChatEvent({ sessionId: chat.id, role: 'user', source: 'user', createdAt: at(1),
+      content: '[Ri agent delegation. Request ID: request-1. Requesting chat: sender-1.]\nCheck the invoices',
+      raw: { agentCoordination: { content: 'Check the invoices', directions: null, senderKind: 'agent' } } });
+    event('agent', 'On it', 2);
+    expect(q.getStandInTitle(chat)).toBe('Check the invoices');
+  });
+
+  it('shows the chat’s first message over its other tabs, blank or not, and keeps each tab its own', async () => {
+    const { q, workspace, execution, chat, event } = await newChat();
+    const { titleOnItsWay, titleSettled } = await import('@/lib/sessions/title-progress');
+    const second = q.createChatSession({ harness: 'claude', type: 'execution', workspaceId: workspace.id, executionId: execution.id });
+    expect(q.getChatSessionWithExecution(second.id)?.chatStandIn).toBeNull();
+    event('user', 'Fix the login page', 1);
+    titleOnItsWay(chat);
+    expect(q.getChatSessionWithExecution(second.id)).toMatchObject({ standInTitle: null, titleOnItsWay: false, chatStandIn: { title: 'Fix the login page', onItsWay: true } });
+    // The first tab has it as its own.
+    expect(q.getChatSessionWithExecution(chat.id)).toMatchObject({ standInTitle: 'Fix the login page', chatStandIn: null });
+    titleSettled(chat.id, { tell: false });
+    q.setGeneratedChatSessionLabel(chat.id, { label: 'Login page fix', source: 'fallback', expectedRevision: 0 });
+    expect(q.getChatSessionWithExecution(second.id)).toMatchObject({ chatStandIn: null, execution: { label: 'Login page fix' } });
+  });
+
+  it('is offered with the chats to send something to, never as their name', async () => {
+    const { q, chat, event } = await newChat();
+    event('user', 'Fix the login page', 1);
+    expect(q.coordinationChatTargets({})).toMatchObject([{ id: chat.id, label: null, standInTitle: 'Fix the login page' }]);
+  });
+
   it('names its files the way the message box did', async () => {
     const { q, chat, event } = await newChat();
     event('user', 'Match [[file:01a.png]]', 1, [{ fileName: '01a.png', originalName: 'mockup.png', mimeType: 'image/png', size: 1, uploadedAt: at(0) }]);

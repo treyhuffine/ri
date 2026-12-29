@@ -113,7 +113,6 @@ export function byTabOrder(a: ExecutionChatHistoryEntry, b: ExecutionChatHistory
 export function ExecutionChatTabs({
   sessionId,
   executionId,
-  settingUp = false,
   onNewChat,
   newChatPending,
 }: {
@@ -121,8 +120,6 @@ export function ExecutionChatTabs({
   sessionId: string;
   /** The execution these chats belong to (stable across chat switches). */
   executionId: string;
-  /** Its folder isn't ready, so a first message sent there is still waiting to run. */
-  settingUp?: boolean;
   onNewChat?: () => void;
   newChatPending?: boolean;
 }) {
@@ -335,7 +332,6 @@ export function ExecutionChatTabs({
               <ChatTab
                 key={s.id}
                 entry={s}
-                starting={settingUp || s.running}
                 canClose={tabs.length > 1}
                 dragEnabled={dragEnabled}
                 closing={closeChat.isPending}
@@ -533,7 +529,6 @@ function edgeFadeStyle(edges: ScrollEdges): React.CSSProperties | undefined {
 
 function ChatTab({
   entry,
-  starting,
   canClose,
   dragEnabled,
   closing,
@@ -547,8 +542,6 @@ function ChatTab({
   onClose,
 }: {
   entry: ExecutionChatHistoryEntry;
-  /** Its first message is on its way to the agent, or being worked on. */
-  starting: boolean;
   canClose: boolean;
   dragEnabled: boolean;
   closing: boolean;
@@ -565,9 +558,9 @@ function ChatTab({
   // (leaving it or engaging reads it), so trust `isCurrent` over `lastViewedAt`.
   const unread = !entry.isCurrent && isSessionUnread(entry);
   const activity = useTabActivity()(entry);
-  const { text: label, kind } = chatTitle(entry, { own: true, untitled: 'Untitled chat' });
+  const { text: label, kind, onItsWay } = chatTitle(entry, { own: true, untitled: 'Untitled chat' });
   // Its title is on its way, so there's nothing to rename yet (`useChatRename`).
-  const renameLocked = kind === 'standIn' && starting;
+  const renameLocked = onItsWay;
   const tooltip = [
     label,
     activity && TAB_ACTIVITY_LABEL[activity],

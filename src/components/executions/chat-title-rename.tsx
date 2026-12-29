@@ -14,10 +14,9 @@ export interface ChatRename {
   /** What to show for it: the title, or its first message until the title arrives (`chatTitle`). */
   title: ChatTitle;
   /**
-   * Its title is on its way, so there's nothing to rename yet. Only while its
-   * folder is being set up and its first turn runs: a title that never came
-   * (the message was refused, Ri restarted) leaves a name the person can
-   * still give it.
+   * Its title is on its way, so there's nothing to rename yet. The home says
+   * when that's over (`title-progress.ts`), whether a title came or not, so
+   * one that never does leaves a name the person can still give.
    */
   locked: boolean;
   editing: boolean;
@@ -50,16 +49,13 @@ export interface ChatRename {
  * The execution view doesn't remount on navigation, so a boolean alone
  * would carry a rename in progress into the next chat.
  */
-export function useChatRename(
-  session: ChatSessionWithExecution,
-  { isRunning, isSettingUp, untitled }: { isRunning: boolean; isSettingUp: boolean; untitled?: string },
-): ChatRename {
+export function useChatRename(session: ChatSessionWithExecution, { untitled }: { untitled?: string } = {}): ChatRename {
   const updateSession = useUpdateSession();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const label = session.execution?.label ?? session.label ?? null;
   const title = chatTitle(session, { untitled });
-  const locked = title.kind === 'standIn' && (isRunning || (isSettingUp && !session.setupError));
+  const locked = title.onItsWay;
 
   return {
     label,

@@ -1,7 +1,5 @@
 import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { entityKeys } from '@/lib/query/entity-keys';
-import { withRunningStatus, type SessionRuntimeStatus } from '@/lib/executor/runtime-status';
-import { trpc } from '@/lib/trpc/client';
 import { clearStandInTitle, showStandInTitle } from '@/lib/query/stand-in-title';
 import type { QueryClient } from '@tanstack/react-query';
 import { uuidv7 } from 'uuidv7';
@@ -65,7 +63,6 @@ export interface StartedExecution {
  */
 export function startExecution(qc: QueryClient, args: StartExecutionArgs): StartedExecution {
   const sessionId = uuidv7();
-  const runtimeKey = trpc.sessions.runtimeStatusGet.queryKey({ params: { id: sessionId } });
   markLaunchPending(sessionId);
 
   const done = (async () => {
@@ -91,12 +88,8 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
       // difference between rendering now and rendering on the next retry.
       qc.setQueryData(['session', session.id], session);
       const content = args.message?.content?.trim();
-      if (content) {
-        // Its first message names it, and its turn is starting, before the
-        // message is even sent, as in `useSendMessage`.
-        showStandInTitle(qc, sessionId, content, args.message?.attachments);
-        qc.setQueryData<SessionRuntimeStatus>(runtimeKey, (prev) => withRunningStatus(prev, true));
-      }
+      // Its first message names it from the start, before it's even sent.
+      if (content) showStandInTitle(qc, sessionId, { content }, args.message?.attachments);
       qc.invalidateQueries({ queryKey: ['workspaces', args.workspaceId, 'sessions'] });
       invalidateWorkspaceViews(qc);
       qc.invalidateQueries({ queryKey: ['sessions', 'rail'] });
@@ -117,8 +110,7 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
       // that still exists, and it has to be shown: the view the user is
       // looking at right now is the one that will never fill in.
       toast.error("Couldn't start that chat", { description: apiErrorText(err) });
-      clearStandInTitle(qc, sessionId, args.message?.content ?? null, args.message?.attachments);
-      void qc.invalidateQueries({ queryKey: runtimeKey });
+      if (args.message) clearStandInTitle(qc, sessionId, args.message, args.message.attachments);
     } finally {
       // Either the row exists or it never will. Either way, stop `useSession`
       // from treating 404s on this id as "still coming".

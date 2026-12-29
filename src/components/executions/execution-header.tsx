@@ -125,7 +125,7 @@ export function ExecutionHeader({
   const unpin = useUnpinSession();
 
   // Click the title to rename it in place (chat-title-rename.tsx).
-  const rename = useChatRename(session, { isRunning, isSettingUp: !!workspace?.isGit && !preparedFolder(session) });
+  const rename = useChatRename(session);
   const displayLabel = rename.label;
 
   const isArchived = session.status === 'archived';

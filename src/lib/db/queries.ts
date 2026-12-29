@@ -73,6 +73,7 @@ import { publishChatEvent, publishSessionLifecycle } from '@/lib/realtime/bus';
 import { stableCoordinationId } from '@/lib/coordination/ids';
 import { CHAT_MESSAGE_SENT, chatMessagePreview } from '@/lib/sessions/chat-message';
 import { standInTitle } from '@/lib/sessions/chat-title';
+import { isTitleOnItsWay } from '@/lib/sessions/title-progress';
 import { hydrateRow, dehydrateAttachments, withoutAttachments } from '@/lib/db/hydrate';
 import { normalizeIntegrationScopes } from '@/lib/integrations/scope-pins';
 import { normalizeTaskStatus, canApply, targetState, transitionLabel, availableCommands, considerBlockers, CONSIDER_FORBIDDEN_FIELDS, isTerminal, TaskLifecycleError, type TransitionCommand, type LifecycleCommand, type TaskStatus as LifecycleTaskStatus } from '@/lib/tasks/lifecycle';
@@ -9665,6 +9666,8 @@ function flattenSessionExecution<T extends ChatSessionRecord>(
     setupScriptError: e?.setupScriptError ?? null,
     location,
     standInTitle: getStandInTitle(row),
+    titleOnItsWay: awaitingTitle(row),
+    chatStandIn: e ? chatStandIn(row, e) : null,
   } as T & ChatSessionWithExecution;
 }
 
@@ -9673,7 +9676,8 @@ function flattenSessionExecution<T extends ChatSessionRecord>(
 // somehow has neither a title nor a message from being walked on every read.
 // The outer lookup is by id, so only that one row's text and files are read.
 export const FIRST_MESSAGE_SQL = `
-  SELECT content, attachments FROM chat_events WHERE id = (
+  SELECT content, attachments, sender_session_id AS senderSessionId, json_extract(raw, '$.agentCoordination') AS coordination
+  FROM chat_events WHERE id = (
     SELECT id FROM (
       SELECT id, source FROM chat_events WHERE session_id = ? ORDER BY created_at LIMIT 30
     ) WHERE source = 'user' LIMIT 1
@@ -9687,10 +9691,30 @@ export const FIRST_MESSAGE_SQL = `
  */
 export function getStandInTitle(chat: Pick<ChatSessionRecord, 'id' | 'label' | 'type'>): string | null {
   if (chat.label !== null || chat.type === 'coordinator') return null;
-  const first = getRawDb().prepare(FIRST_MESSAGE_SQL).get(chat.id) as { content: string | null; attachments: string | null } | undefined;
+  const first = getRawDb().prepare(FIRST_MESSAGE_SQL).get(chat.id) as
+    { content: string | null; attachments: string | null; senderSessionId: string | null; coordination: string | null } | undefined;
   if (!first) return null;
   const files = first.attachments ? (JSON.parse(first.attachments) as StoredAttachment[]) : [];
-  return standInTitle(first.content, files.map((file) => ({ fileName: file.file_name, originalName: file.original_name })));
+  return standInTitle(
+    { ...first, raw: first.coordination ? { agentCoordination: JSON.parse(first.coordination) } : null },
+    files.map((file) => ({ fileName: file.file_name, originalName: file.original_name })),
+  );
+}
+
+/** Whether Ri is naming this tab. A name the person gave or cleared is theirs, so none is coming. */
+function awaitingTitle(chat: Pick<ChatSessionRecord, 'id' | 'label' | 'labelSource'>): boolean {
+  return chat.label === null && chat.labelSource !== 'manual' && isTitleOnItsWay(chat.id);
+}
+
+/** The first tab's message for a chat with no title yet, as its other tabs show it. The first tab has it as its own. */
+function chatStandIn(tab: ChatSessionRecord, execution: ExecutionRecord): ChatSessionWithExecution['chatStandIn'] {
+  if (execution.label !== null || tab.label !== null) return null;
+  const first = getDb().select().from(chatSessions)
+    .where(and(eq(chatSessions.executionId, execution.id), sql`COALESCE(${chatSessions.surfaceKind}, '') <> 'result_review'`))
+    .orderBy(chatSessions.createdAt, chatSessions.id).limit(1).get();
+  if (!first || first.id === tab.id) return null;
+  const title = getStandInTitle(first);
+  return title ? { title, onItsWay: awaitingTitle(first) } : null;
 }
 
 /**

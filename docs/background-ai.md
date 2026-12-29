@@ -71,26 +71,43 @@ muted, one line, cut at 60 characters with an ellipsis. The title replaces it
 by arriving.
 
 - **Nothing is stored.** `label` stays null, so the title still lands on an
-  untouched chat and agents never read the message as a name. Reads that carry
-  a chat's row add `standInTitle`, worked out from the first message the chat
-  holds (`getStandInTitle` in `queries.ts`), only for a chat with no title. It
-  looks at the first 30 events through the `(session_id, created_at)` index.
-  Main chats have none, since they stay unlabeled on purpose.
+  untouched chat. Reads that carry a chat's row add `standInTitle`, worked out
+  from the first message the chat holds (`getStandInTitle` in `queries.ts`),
+  only for a chat with no title. It looks at the first 30 events through the
+  `(session_id, created_at)` index. Main chats have none, since they stay
+  unlabeled on purpose.
+- **It's the person's words, on Ri's own screens.** `messageRequest`
+  (`src/lib/sessions/chat-message.ts`) drops the lines Ri adds for the agent
+  around a message from another chat or a schedule, by the same rule the
+  transcript reads messages with. It isn't the chat's name, so it stays out of
+  `list_workspace_sessions` and out of the desktop menu, whose contract is
+  that no message text crosses it.
 - **One rule for what to show.** `chatTitle` (`src/lib/sessions/chat-title.ts`)
-  returns the text and its kind: `title`, `standIn` or `untitled`. Every
-  header, tab, list and link takes its words from it and its look from
-  `placeholderTitleClass`. Italics are only for the word Untitled. A tab asks
-  for the chat's own title (`own`), the rest for the execution's.
+  returns the text, its kind (`title`, `standIn` or `untitled`) and whether a
+  title is on its way. Every header, tab, list and link takes its words from
+  it and its look from `placeholderTitleClass`. Italics are only for the word
+  Untitled. A tab asks for its own title (`own`), the rest for the chat's.
+  Until the chat has one, that's its first tab's message, which its other tabs
+  carry as `chatStandIn`, so opening a blank tab doesn't change the header.
 - **It shows on the click.** `showStandInTitle` (`src/lib/query/stand-in-title.ts`)
   writes the same words into the cached chat, lists and tabs as the message is
   sent, from the launcher, the composer or Retry. A list the home read before
   it saved the message comes back without them, so each read goes through
   `keepStandInTitles`. A send that failed takes its own words back.
-- **It can't be renamed yet.** The title is `aria-disabled` and says why on
-  hover, and Rename in the menu is disabled, while the chat's folder is being
-  set up or its turn runs (`useChatRename`). After that it can be renamed
-  either way: a message that was refused, or a restart, can leave a chat whose
-  title never comes, and it must not be stuck without a name.
+- **It can't be renamed while a title is coming.** The title is
+  `aria-disabled` and says why on hover, and Rename in the menu is disabled
+  (`useChatRename`). Whether one is coming is the home's to say
+  (`titleOnItsWay` on the row), and it isn't the same as the chat working:
+  naming runs beside the turn, so a quick answer finishes first. The wait
+  (`src/lib/sessions/title-progress.ts`) starts as the message is saved, holds
+  while its folder is set up, and ends when the suggestion is applied, when
+  the message is refused, or 90 seconds after naming started. It lives in
+  memory, so a restart ends it too. Then the chat can be renamed with or
+  without a title. A name the person cleared never starts one, since Ri won't
+  make another.
+- **A title reaches every list.** The title event refreshes the rail, the
+  chat and its tabs, and also Recent and open search results
+  (`use-global-session-stream.ts`).
 
 ## The helper: `src/lib/harness/one-shot.ts`
 
