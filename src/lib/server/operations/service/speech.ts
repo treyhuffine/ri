@@ -1,6 +1,6 @@
 import { legacySchema } from '@/lib/server/inputs';
 import { boundedInput, reply, type OperationContext } from '@/lib/server/operation';
-import { isInstallationOwner } from '@/lib/service/owner-auth';
+import { isOwnDevice } from '@/lib/service/own-device';
 import { managedSpeech } from '@/lib/stt/managed/manager';
 import { MAX_SPELLINGS } from '@/lib/stt/managed/spelling';
 import { SPEECH_MODEL_IDS } from '@/lib/stt/managed/model';
@@ -16,12 +16,13 @@ const command = z.discriminatedUnion('action', [
     spellings: z.array(z.object({ word: z.string().trim().min(1).max(50), heardAs: z.array(z.string().trim().min(1).max(50)).max(8).default([]) }).strict()).max(MAX_SPELLINGS).optional(),
   }).strict(),
 ]);
+/** The models are pinned and checked, so the owner sets speech up from any device of theirs. */
 export async function GET(rpcInput: rpcZ.infer<typeof GETInput>, request: OperationContext) {
-  if (!isInstallationOwner(request)) return reply({ error: 'Installation owner access required' }, { status: 403 });
+  if (!isOwnDevice(request)) return reply({ error: 'Only the owner of this Ri can set up speech on its computer' }, { status: 403 });
   return reply(managedSpeech().status(), { headers: { 'Cache-Control': 'no-store' } });
 }
 export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, request: OperationContext) {
-  if (!isInstallationOwner(request)) return reply({ error: 'Installation owner access required' }, { status: 403 });
+  if (!isOwnDevice(request)) return reply({ error: 'Only the owner of this Ri can set up speech on its computer' }, { status: 403 });
   try {
     const value = command.parse(boundedInput(rpcInput.body, 64 * 1024));
     const manager = managedSpeech();
