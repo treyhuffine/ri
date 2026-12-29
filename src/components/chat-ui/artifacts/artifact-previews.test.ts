@@ -100,23 +100,17 @@ it('copies original local paths and uses file links for uploads and web images',
   expect(previewCopySource({ kind: 'image', src: 'data:image/png;base64,AAAA', name: 'a.png', alt: '' })).toBeNull();
 });
 
-describe('what a handoff opens', () => {
+describe('the HTML a handoff saved', () => {
   const saved: ArtifactPreview = { kind: 'saved-html', resultId: 'r', fileName: 'a.html', name: 'Calendar.html' };
-  const app: ArtifactPreview = { kind: 'app', resultId: 'r', targetId: 't', path: '/tasks', name: 'Preview' };
-  it('downloads the saved HTML as written, and has no file for a live app', () => {
+  it('downloads as written', () => {
     expect(previewDownload(saved)).toEqual({ href: '/api/attachments/a.html?download=1&name=Calendar.html', name: 'Calendar.html' });
-    expect(previewDownload(app)).toBeNull();
   });
-  it('says what each is where a file would show its path', () => {
-    expect([saved, app].map(previewCopySource)).toEqual([null, null]);
+  it('says what it is where a file would show its path', () => {
+    expect(previewCopySource(saved)).toBeNull();
     expect(previewNote(saved)).toBe('The copy saved with the handoff');
-    expect(previewNote(app)).toContain('The app as it is now');
   });
-  it('finds the same file or page again after the chat remounts', () => {
+  it('is found again after the chat remounts', () => {
     expect(sameArtifact(saved, { ...saved })).toBe(true);
     expect(sameArtifact(saved, { ...saved, resultId: 'other' })).toBe(false);
-    expect(sameArtifact(app, { ...app, name: 'Renamed' })).toBe(true);
-    expect(sameArtifact(app, { ...app, path: '/notes' })).toBe(false);
-    expect(sameArtifact(saved, app)).toBe(false);
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkResultRecord, WorkResultAiReviewRecord, WorkResultDecisionRecord } from '@/db/types';
-import { callFeedbackText, dispositionLabel, handoffOpenLinks, handoffReviewLabel, prNumberFromUrl, previewPageUrl, refreshResultOperationEvent, resultEventId, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl } from './presentation';
+import { callFeedbackText, dispositionLabel, handoffOpenLinks, handoffReviewLabel, prNumberFromUrl, refreshResultOperationEvent, resultEventId, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl } from './presentation';
 
 const result = { codeRevision: null } as WorkResultRecord;
 const review = {
@@ -59,10 +59,6 @@ describe('handoff card helpers', () => {
     expect(pictures.map((f) => f.fileName)).toEqual(['a.png', 'b.pdf']);
     expect(others.map((f) => f.fileName)).toEqual(['c.txt']);
   });
-  it('names an open app by its button, without the verb', async () => {
-    const { appPreviewName } = await import('./presentation');
-    expect(['Open preview', 'Open the calendar', 'Try the calendar', 'Open', ' '].map(appPreviewName)).toEqual(['Preview', 'Calendar', 'Try the calendar', 'App preview', 'App preview']);
-  });
   it('starts a reply that names the step', async () => {
     const { stepFeedbackText } = await import('./presentation');
     expect(stepFeedbackText(1, 'Mark it done')).toBe('Step 2 didn\'t work ("Mark it done"). What I saw: ');
@@ -86,14 +82,4 @@ describe('handoff card helpers', () => {
     expect(prNumberFromUrl('https://github.com/a/b')).toBeNull();
     expect(callFeedbackText('Kept the migration')).toBe('About "Kept the migration": ');
   });
-});
-
-it('applies a saved page to the resolved preview only on its own origin', () => {
-  const base = 'https://demo.example.test';
-  expect(previewPageUrl(base, '/tasks?view=day#today')).toBe(base + '/tasks?view=day#today');
-  expect(previewPageUrl(base + '/manual')).toBe(base + '/manual');
-  expect(previewPageUrl(null, '/tasks')).toBeNull();
-  for (const path of ['//other.test', '/\\other.test', 'https://other.test', 'javascript:alert(1)']) {
-    expect(previewPageUrl(base, path)).toBeNull();
-  }
 });

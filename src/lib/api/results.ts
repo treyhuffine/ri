@@ -35,8 +35,6 @@ export const workResultsApi = {
   requestReview: (id: string, input: WorkResultReviewInput) => trpcClient.results.requestReview.mutate({ id, ...input }),
   review: (reviewId: string) => trpcClient.results.review.query({ reviewId }),
   cancelReview: (reviewId: string) => trpcClient.results.cancelReview.mutate({ reviewId }),
-  preview: (id: string, targetId: string) => trpcClient.results.preview.query({ id, targetId }),
-  openPreview: (id: string, targetId: string, remote: boolean) => trpcClient.results.openPreview.mutate({ id, targetId, remote }),
 };
 
 /** Scope is kept here so picker changes cannot update authoring or global defaults. */

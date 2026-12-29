@@ -8,11 +8,9 @@ import { useArtifactCardMode, useArtifactPreview, useArtifactPreviewCard, type A
 /**
  * A button that opens `preview` where the chat's cards open theirs: beside
  * the chat, or large. Its last icon says which, and it stays pressed while
- * its file is in sight. `stop` makes it one of the files Previous and Next
- * move through. Leave it off for one that costs something to show (a live
- * app), so only a click opens it.
+ * its file is in sight. Previous and Next stop at it, as at a card.
  */
-export function ArtifactButton({ preview, icon, stop = false, children }: { preview: ArtifactPreview; icon: ReactNode; stop?: boolean; children: ReactNode }) {
+export function ArtifactButton({ preview, icon, children }: { preview: ArtifactPreview; icon: ReactNode; children: ReactNode }) {
   const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const open = useArtifactPreview();
   const mode = useArtifactCardMode(button);
@@ -24,7 +22,7 @@ export function ArtifactButton({ preview, icon, stop = false, children }: { prev
   const shown = mode === 'shown';
   return (
     <Button ref={ref} type="button" size="sm" pressed={shown} aria-current={shown || undefined}
-      data-artifact-card={stop ? '' : undefined}
+      data-artifact-card=""
       onClick={event => open(preview, event.currentTarget)}>
       {icon}<span className="min-w-0 wrap-anywhere">{children}</span><OpensIcon mode={mode} className="text-muted-foreground" />
     </Button>

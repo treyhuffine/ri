@@ -77,18 +77,18 @@ function HandoffLinks({ result }: { result: WorkResultRecord }) {
   }
   return (
     <>
-      {open.map((link, index) => <HandoffLink key={`o${index}`} resultId={result.id} link={link} open />)}
+      {open.map((link, index) => <HandoffLink key={`o${index}`} result={result} link={link} open />)}
       {localOnly && !open.length && <span className="text-xs text-muted-foreground">Opens on the computer running it</span>}
       {references.map((link, index) => {
         const state = pr && link.kind === 'url' && sameUrl(link.url, pr.url) ? pr.state : null;
-        return <HandoffLink key={`r${index}`} resultId={result.id} link={link} checks={state} />;
+        return <HandoffLink key={`r${index}`} result={result} link={link} checks={state} />;
       })}
     </>
   );
 }
 
-function HandoffLink({ resultId, link, open, checks }: { resultId: string; link: WorkResultLink; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
-  if (link.kind === 'preview') return <ResultPreview resultId={resultId} targetId={link.previewTargetId} path={link.path} label={link.label} />;
+function HandoffLink({ result, link, open, checks }: { result: WorkResultRecord; link: WorkResultLink; open?: boolean; checks?: keyof typeof CHECK_WORDS | null }) {
+  if (link.kind === 'preview') return <ResultPreview result={result} link={link} />;
   const url = resultLinkUrl(link.url);
   if ('change' in link) {
     const change = link.change as NonNullable<WorkResultWalkthrough['changes']>[number];
@@ -122,7 +122,7 @@ function SavedHtml({ resultId, file }: { resultId: string; file: Attachment }) {
   const preview = useMemo<ArtifactPreview>(() => ({ kind: 'saved-html', resultId, fileName, name }), [resultId, fileName, name]);
   return (
     <div className="inline-flex max-w-full items-center gap-1">
-      <ArtifactButton preview={preview} icon={<Globe />} stop>Open {name}</ArtifactButton>
+      <ArtifactButton preview={preview} icon={<Globe />}>Open {name}</ArtifactButton>
       <Tip label="Download HTML">
         <Button asChild variant="ghost" size="xs">
           <a aria-label={'Download ' + name} href={attachmentUrl(fileName) + '?download=1&name=' + encodeURIComponent(name)} download={name}><Download /></a>

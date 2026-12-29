@@ -9,8 +9,6 @@ export type ArtifactPreview =
   | { kind: 'html'; sessionId: string; path: string }
   /** The copy of an HTML file saved with handoff `resultId`. */
   | { kind: 'saved-html'; resultId: string; fileName: string; name: string }
-  /** The live app a handoff links to. Showing it starts the app. */
-  | { kind: 'app'; resultId: string; targetId: string; path?: string; name: string }
   | { kind: 'text'; sessionId: string; path: string }
   | { kind: 'image'; src: string; name: string; alt: string }
   /** `src` serves the PDF (`reply-pdf.ts`). `source` is where it is: the path
@@ -24,7 +22,6 @@ export type ArtifactPreview =
 export function previewDownload(preview: ArtifactPreview): { href: string; name: string } | null {
   if (preview.kind === 'file') return { href: filePreviewUrl(preview.source, true, preview.name), name: preview.name };
   if (preview.kind === 'saved-html') return { href: filePreviewUrl({ kind: 'attachment', fileName: preview.fileName }, true, preview.name), name: preview.name };
-  if (preview.kind === 'app') return null;
   if (preview.kind === 'text') return {
     href: `/api/sessions/${encodeURIComponent(preview.sessionId)}/download?path=${encodeURIComponent(preview.path)}`,
     name: preview.path.split('/').at(-1) || preview.path,
@@ -39,7 +36,7 @@ export function previewDownload(preview: ArtifactPreview): { href: string; name:
  * One with no address worth copying says what it is instead (`previewNote`). */
 export function previewCopySource(preview: ArtifactPreview): { value: string; label: 'Copy path' | 'Copy link' } | null {
   if (preview.kind === 'file') return preview.source.kind === 'session' ? { value: preview.source.path, label: 'Copy path' } : { value: filePreviewUrl(preview.source), label: 'Copy link' };
-  if (preview.kind === 'saved-html' || preview.kind === 'app') return null;
+  if (preview.kind === 'saved-html') return null;
   if (preview.kind === 'html' || preview.kind === 'text') return { value: preview.path, label: 'Copy path' };
   if (preview.kind === 'pdf') {
     const local = /^\/api\/(?:sessions|workspaces)\/[^/]+\/pdf\?/.test(preview.src) && /[?&]path=/.test(preview.src);
@@ -53,7 +50,6 @@ export function previewCopySource(preview: ArtifactPreview): { value: string; la
 /** What a preview with nothing to copy is, in the same place. */
 export function previewNote(preview: ArtifactPreview): string {
   if (preview.kind === 'saved-html') return 'The copy saved with the handoff';
-  if (preview.kind === 'app') return "The app as it is now, from the chat's folder";
   return 'Embedded image';
 }
 
@@ -94,6 +90,5 @@ export function sameArtifact(a: ArtifactPreview, b: ArtifactPreview): boolean {
   if (a.kind === 'file') return b.kind === 'file' && a.source.kind === b.source.kind && (a.source.kind === 'session' && b.source.kind === 'session' ? a.source.sessionId === b.source.sessionId && a.source.path === b.source.path : a.source.kind === 'attachment' && b.source.kind === 'attachment' && a.source.fileName === b.source.fileName);
   if (a.kind === 'html' || a.kind === 'text') return b.kind === a.kind && a.sessionId === b.sessionId && a.path === b.path;
   if (a.kind === 'saved-html') return b.kind === 'saved-html' && a.resultId === b.resultId && a.fileName === b.fileName;
-  if (a.kind === 'app') return b.kind === 'app' && a.resultId === b.resultId && a.targetId === b.targetId && a.path === b.path;
   return (b.kind === 'image' || b.kind === 'pdf') && b.kind === a.kind && a.src === b.src;
 }

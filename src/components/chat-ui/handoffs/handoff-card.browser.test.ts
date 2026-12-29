@@ -15,9 +15,18 @@ beforeAll(async () => {
     import { ArtifactPreviewProvider, useBesidePreview, useBesideRegion } from './src/components/chat-ui/artifacts/artifact-preview-provider';
     import { BesideFileTab, BesideFileView } from './src/components/chat-ui/artifacts/artifact-beside';
     import { ImagePreviewCard } from './src/components/chat-ui/artifacts/image-preview-card';
+    import { WorkContext } from './src/contexts/work-context';
+    import { takeWorkbenchView, useWorkbenchViewRequests } from './src/components/executions/workbench/view-request';
     const params = new URLSearchParams(location.search);
     document.documentElement.classList.toggle('dark', params.has('dark'));
-    const host = 'home:a';
+    // ?execution: in the chat's own surface, whose tools hold its app.
+    const host = params.has('execution') ? 'execution:work' : 'home:a';
+    window.__asked = [];
+    const navigation = { openExecution: id => window.__asked.push(['went to ' + id, takeWorkbenchView(id)]) };
+    function Tools() {
+      useWorkbenchViewRequests('work', React.useCallback(ask => window.__asked.push(['here', ask]), []));
+      return null;
+    }
     // ?beside: the panel next to the chat, which holds its files as one more tab.
     function Beside() {
       const [front, setFront] = useState(false);
@@ -29,7 +38,8 @@ beforeAll(async () => {
       </aside>;
     }
     createRoot(document.getElementById('root')).render(
-      <QueryClientProvider client={new QueryClient()}><TipProvider><ArtifactPreviewProvider>
+      <QueryClientProvider client={new QueryClient()}><TipProvider><ArtifactPreviewProvider><WorkContext navigation={navigation}>
+        {params.has('execution') && <Tools />}
         <div className={params.has('beside') ? 'flex h-dvh' : undefined}>
           <main data-preview-host={host} role="log" className={params.has('beside') ? 'min-w-0 flex-1 overflow-y-auto' : undefined}
             style={{ width: params.has('panel') ? 360 : params.has('beside') ? undefined : '100%', maxWidth: '100%', padding: 12 }}>
@@ -38,7 +48,7 @@ beforeAll(async () => {
           </main>
           {params.has('beside') && <Beside />}
         </div>
-      </ArtifactPreviewProvider></TipProvider></QueryClientProvider>
+      </WorkContext></ArtifactPreviewProvider></TipProvider></QueryClientProvider>
     );
   `, [{
     name: 'handoff-state',
@@ -53,7 +63,7 @@ beforeAll(async () => {
             id: 'saved', title: 'The mobile preview is ready', body: 'The mobile preview is ready to check.',
             createdAt: '2026-12-12T12:00:00Z', links: long ? [{ kind: 'url', label: 'Open the full mobile preview and check the shared link fallback on your phone', url: 'https://example.com/preview' }] : [],
             attachments: preview ? [{ fileName: 'saved.html', mimeType: 'text/plain', originalName: 'Calendar.html' }] : [],
-            sourceChatSessionId: 'chat', codeRevision: { commitSha: 'abc123', workingTreeState: 'clean' },
+            sourceChatSessionId: 'chat', sourceExecutionId: 'work', codeRevision: { commitSha: 'abc123', workingTreeState: 'clean' },
             walkthrough: {
               tryIt: preview ? [{ kind: 'preview', previewTargetId: 'calendar', path: '/tasks?view=day#today', label: 'Open preview' }] : undefined,
               checked: ['Ran the preview checks', 'Read the report', 'Checked the fallback'],
@@ -97,19 +107,6 @@ beforeAll(async () => {
         '@/components/chat-ui/artifacts/message-file-strip': `export const MessageFileStrip = () => null;`,
         './result-body': `export const ResultBody = ({ result }) => <p>{result.body}</p>;`,
         '@/lib/api/client': `export const apiErrorText = error => error.message; export const syncSessionCookie = async () => {}; export const getAuthToken = () => null; export const apiErrorCode = () => null;`,
-        '@/lib/api/results': `
-          window.opened = [];
-          const status = () => ({ serverStatus: window.stopped ? 'stopped' : 'running', port: 43210,
-            localUrl: window.stopped ? null : 'http://localhost:43210', remoteUrl: null });
-          export const workResultsApi = {
-            async openPreview(id, targetId, remote) {
-              window.opened.push({ id, targetId, remote });
-              if (window.failNext) { window.failNext = false; throw new Error('App unavailable'); }
-              window.stopped = false;
-              return status();
-            },
-            async preview() { return status(); }
-          };`,
         './result-ai-review': `export const ResultAiReview = () => null; export const ReviewerAttention = () => null;`,
         './result-github-checks': `export const ResultGithubChecks = () => null;`,
       };
@@ -282,37 +279,29 @@ it('opens saved HTML beside the chat, as one of its files, and puts it away agai
   } finally { await page.close(); }
 });
 
-it('starts the live app only on a click, on its saved page, and recovers after a stop or a failed open', async () => {
-  const page = await open(1400, 'preview&beside');
+it('opens the live app in its own chat\'s Preview tab, at the page it saved, and only on a click', async () => {
+  const page = await open(1400, 'preview&beside&execution');
   try {
-    await page.route('http://localhost:43210/**', route => route.fulfill({ contentType: 'text/html', body: '<h1>Today</h1>' }));
     await page.route('**/api/attachments/saved.html?handoff=saved&theme=*', route => route.fulfill({ contentType: 'text/html', body: savedPage }));
     // Moving through the chat's files reaches its HTML and never the app, which would start it.
     await page.getByRole('button', { name: 'Open Calendar.html' }).click();
     await page.getByRole('region', { name: 'Calendar.html, beside the chat' }).getByText('2 of 2', { exact: true }).waitFor();
-    expect(await page.evaluate('window.opened')).toEqual([]);
-
-    const openButton = page.getByRole('button', { name: 'Open preview' });
-    await openButton.click();
-    const beside = page.getByRole('region', { name: 'Preview, beside the chat' });
-    const today = beside.frameLocator('iframe').getByText('Today');
-    await today.waitFor();
+    expect(await page.evaluate('window.__asked')).toEqual([]);
+    const before = page.url();
+    await page.getByRole('link', { name: 'Open preview' }).click();
+    expect(await page.evaluate('window.__asked')).toEqual([['here', { view: 'preview', app: { page: '/tasks?view=day#today' } }]]);
+    expect(page.url()).toBe(before);
     expect(await framesInCard(page)).toBe(0);
-    expect(await page.evaluate('window.opened')).toEqual([{ id: 'saved', targetId: 'calendar', remote: false }]);
-    expect(await beside.getByRole('link', { name: 'Open in new tab' }).getAttribute('href')).toBe('http://localhost:43210/tasks?view=day#today');
     await expectContainedActions(page);
-    if (process.env.RI_HANDOFF_SCREENSHOTS) await page.screenshot({ path: path.join(process.env.RI_HANDOFF_SCREENSHOTS, 'handoff-app-beside.png') });
-
-    await page.evaluate('window.stopped = true');
-    await beside.getByRole('button', { name: 'Restart preview' }).click();
-    await today.waitFor();
-    await page.getByRole('button', { name: 'Close Preview' }).click();
-    await beside.waitFor({ state: 'detached' });
-    await page.evaluate('window.failNext = true');
-    await openButton.click();
-    await beside.getByText('App unavailable').waitFor();
-    expect(await beside.locator('iframe').count()).toBe(0);
-    await beside.getByRole('button', { name: 'Try again' }).click();
-    await today.waitFor();
   } finally { await page.close(); }
-}, 25_000);
+});
+
+it('goes to the chat for its app from anywhere else', async () => {
+  const page = await open(393, 'preview');
+  try {
+    const link = page.getByRole('link', { name: 'Open preview' });
+    expect(await link.getAttribute('href')).toBe('/?session=chat');
+    await link.click();
+    expect(await page.evaluate('window.__asked')).toEqual([['went to chat', { view: 'preview', app: { page: '/tasks?view=day#today' } }]]);
+  } finally { await page.close(); }
+});

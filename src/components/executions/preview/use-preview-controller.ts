@@ -13,7 +13,7 @@ import {
 } from '@/hooks/use-preview';
 import { apiErrorText } from '@/lib/api/client';
 import type { PreviewState, PreviewRemoteError, PreviewManualUrl, PreviewLogLine } from '@/lib/api/preview';
-import { resolvePreviewSrc, pickReachability } from '@/lib/preview/resolve-iframe-src';
+import { previewPageUrl, resolvePreviewSrc, pickReachability } from '@/lib/preview/resolve-iframe-src';
 import { deriveRunStatus, type RunStatus } from './run-status';
 
 export interface PreviewControllerOptions {
@@ -59,6 +59,8 @@ export interface PreviewController {
   isSavingUrls: boolean;
   isRetryingSetup: boolean;
   start: () => void;
+  /** A person asked for the app itself, at `page` of it (a handoff's button): show it there, starting it only if it isn't up. */
+  openApp: (page?: string) => void;
   stop: () => void;
   restart: () => void;
   reload: () => void;
@@ -190,6 +192,15 @@ export function usePreviewController(
     startRemoteAware();
   }, [beginFastPolling, clearLogs, elsewhere, startRemoteAware]);
 
+  // The page asked for, until another is. The app's own links move on from it.
+  const [page, setPage] = useState<{ executionId: string; path: string } | null>(null);
+  const pagePath = page?.executionId === executionId ? page.path : undefined;
+  const openApp = useCallback((path?: string) => {
+    setPage(executionId && path ? { executionId, path } : null);
+    // One already on screen keeps what the person was doing in it.
+    if (!resolved.url) start();
+  }, [executionId, resolved.url, start]);
+
   const stop = useCallback(() => {
     setActionError(null);
     setRemoteResolved(null);
@@ -253,7 +264,7 @@ export function usePreviewController(
     isStopping: stopMut.isPending,
     actionError,
     // Elsewhere, only the address pasted for it: nothing runs here to show.
-    url: resolved.url,
+    url: previewPageUrl(resolved.url, pagePath) ?? resolved.url,
     urlMode: resolved.mode,
     remoteError,
     isResolvingRemote: startMut.isPending && mode === 'remote',
@@ -266,6 +277,7 @@ export function usePreviewController(
     isSavingUrls: setUrlsMut.isPending,
     isRetryingSetup: retrySetupMut.isPending,
     start,
+    openApp,
     stop,
     restart,
     reload,

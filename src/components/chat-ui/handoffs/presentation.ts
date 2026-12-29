@@ -110,18 +110,3 @@ export function sameUrl(a: string, b: string): boolean {
 export function prNumberFromUrl(url: string): string | null {
   return /\/pull\/(\d+)/.exec(url)?.[1] ?? null;
 }
-
-/** What to call a live app once it's open, from its button's label: "Open preview" is "Preview" on a tab. */
-export function appPreviewName(label: string): string {
-  const name = label.trim().replace(/^open\s+(?:the\s+)?/i, '');
-  return name && name.toLowerCase() !== 'open' ? name[0].toUpperCase() + name.slice(1) : 'App preview';
-}
-
-/** The viewer selects the origin. A saved handoff may select only the page. */
-export function previewPageUrl(base: string | null, path?: string): string | null {
-  if (!base || !path) return base;
-  try {
-    const url = new URL(path, base);
-    return path.startsWith('/') && url.origin === new URL(base).origin && !url.username && !url.password ? url.href : null;
-  } catch { return null; }
-}

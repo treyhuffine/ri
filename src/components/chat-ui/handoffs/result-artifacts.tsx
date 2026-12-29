@@ -1,14 +1,17 @@
 'use client';
 
-import { useMemo } from 'react';
-import { ExternalLink, Globe, MessageSquare } from 'lucide-react';
-import { ArtifactButton } from '@/components/chat-ui/artifacts/artifact-button';
-import type { ArtifactPreview } from '@/components/chat-ui/artifacts/artifact-preview-provider';
+import type { MouseEvent } from 'react';
+import { AppWindow, ExternalLink, MessageSquare } from 'lucide-react';
+import { previewHost } from '@/components/chat-ui/artifacts/artifact-preview-store';
 import { MessageFileChip } from '@/components/chat-ui/artifacts/message-file-chip';
 import { Button } from '@/components/system/button';
 import type { WorkResultFeedbackContext } from '@/lib/api/results';
-import type { WorkResultRecord } from '@/db/types';
-import { appPreviewName, resultLinkUrl } from './presentation';
+import type { WorkResultLink, WorkResultRecord } from '@/db/types';
+import { requestAppPreview } from '@/components/executions/workbench/view-request';
+import { HomeLink } from '@/components/home/home-link';
+import { useOptionalWorkNavigation } from '@/contexts/work-context';
+import { closeResultsModal } from '@/lib/client/results-modal';
+import { resultLinkUrl } from './presentation';
 
 export function ResultArtifacts({ result, onFeedback }: { result: WorkResultRecord; onFeedback?: (context: WorkResultFeedbackContext) => void }) {
   const attachments = result.attachments ?? [];
@@ -36,7 +39,7 @@ export function ResultArtifacts({ result, onFeedback }: { result: WorkResultReco
       )}
       <div className="flex flex-wrap gap-2">
         {result.links.map((link, index) => link.kind === 'preview' ? (
-          <ResultPreview key={`${link.previewTargetId}-${index}`} resultId={result.id} targetId={link.previewTargetId} path={link.path} label={link.label} onFeedback={onFeedback} />
+          <ResultPreview key={`${link.previewTargetId}-${index}`} result={result} link={link} onFeedback={onFeedback} />
         ) : (
           resultLinkUrl(link.url) ? (
             <Button asChild variant="secondary" size="xs" className="inline-flex items-center gap-1.5"><a key={`${link.url}-${index}`}
@@ -52,17 +55,40 @@ export function ResultArtifacts({ result, onFeedback }: { result: WorkResultReco
   );
 }
 
-/** Opens the live app a handoff links to in the shared viewer. The app starts there, once this is pressed. */
-export function ResultPreview({ resultId, targetId, path, label, onFeedback }: {
-  resultId: string; targetId: string; path?: string; label: string;
+/**
+ * Opens the app a handoff is about where a chat's app always is: its Preview
+ * tab, at the page the handoff saved. This click is what starts it. From
+ * outside the chat (Results, a handoff's own address) it goes to the chat
+ * first, and stays a real link there.
+ */
+export function ResultPreview({ result, link, onFeedback }: {
+  result: WorkResultRecord;
+  link: Extract<WorkResultLink, { kind: 'preview' }>;
   onFeedback?: (context: WorkResultFeedbackContext) => void;
 }) {
-  const preview = useMemo<ArtifactPreview>(() => ({ kind: 'app', resultId, targetId, path, name: appPreviewName(label) }), [resultId, targetId, path, label]);
+  const navigation = useOptionalWorkNavigation();
+  const { sourceChatSessionId: chatId, sourceExecutionId: executionId } = result;
+  if (!chatId || !executionId) return <span className="text-xs text-muted-foreground">{link.label}: its chat was removed</span>;
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (previewHost(event.currentTarget) === `execution:${executionId}`) {
+      event.preventDefault();
+      requestAppPreview(executionId, link.path);
+      return;
+    }
+    requestAppPreview(chatId, link.path);
+    if (!navigation) return;
+    event.preventDefault();
+    closeResultsModal();
+    navigation.openExecution(chatId);
+  };
   return (
     <div className="flex max-w-full flex-wrap items-center gap-2">
-      <ArtifactButton preview={preview} icon={<Globe />}>{label}</ArtifactButton>
+      <Button asChild size="sm"><HomeLink href={`/?session=${encodeURIComponent(chatId)}`} onClick={open}>
+        <AppWindow /><span className="min-w-0 wrap-anywhere">{link.label}</span>
+      </HomeLink></Button>
       {onFeedback && <Button
-        onClick={() => onFeedback({ previewTargetId: targetId })}
+        onClick={() => onFeedback({ previewTargetId: link.previewTargetId })}
         variant="ghost"
         size="xs"
         className="ml-auto"

@@ -9,7 +9,6 @@ import { ChevronLeft, ChevronRight, Copy, Download, Expand, File, FileArchive, F
 import { Button } from '@/components/system/button';
 
 import { HtmlView, SavedHtmlView } from '@/components/chat-ui/artifacts/html-view';
-import { AppPreviewView } from './app-preview-view';
 import { HOTKEYS } from '@/constants/commands';
 import { sessionFolder } from '@/lib/folders/source';
 import type { PreviewPlace } from '@/lib/client/preview-place';
@@ -33,7 +32,7 @@ export function previewName(preview: ArtifactPreview): string {
 
 export function PreviewIcon({ preview, size = 13, className }: { preview: ArtifactPreview; size?: number; className?: string }) {
   const fileKind = preview.kind === 'file' ? filePreviewKind(preview.name) : null;
-  const Icon = fileKind === 'video' ? FileVideo : fileKind === 'audio' ? FileAudio : fileKind === 'archive' ? FileArchive : fileKind === 'table' ? Sheet : fileKind === 'file' ? File : preview.kind === 'html' ? FileCode2 : preview.kind === 'saved-html' || preview.kind === 'app' ? Globe : preview.kind === 'image' ? ImageIcon : FileText;
+  const Icon = fileKind === 'video' ? FileVideo : fileKind === 'audio' ? FileAudio : fileKind === 'archive' ? FileArchive : fileKind === 'table' ? Sheet : fileKind === 'file' ? File : preview.kind === 'html' ? FileCode2 : preview.kind === 'saved-html' ? Globe : preview.kind === 'image' ? ImageIcon : FileText;
   return <Icon size={size} aria-hidden className={className} />;
 }
 
@@ -43,7 +42,6 @@ export function PreviewBody({ preview }: { preview: ArtifactPreview }) {
   if (preview.kind === 'text') return <TextFileView key={`${preview.sessionId}:${preview.path}`} sessionId={preview.sessionId} path={preview.path} />;
   if (preview.kind === 'html') return <HtmlView key={`${preview.sessionId}:${preview.path}`} source={sessionFolder(preview.sessionId)} path={preview.path} />;
   if (preview.kind === 'saved-html') return <SavedHtmlView key={`${preview.resultId}:${preview.fileName}`} resultId={preview.resultId} fileName={preview.fileName} name={preview.name} />;
-  if (preview.kind === 'app') return <AppPreviewView key={`${preview.resultId}:${preview.targetId}:${preview.path ?? ''}`} resultId={preview.resultId} targetId={preview.targetId} path={preview.path} name={preview.name} />;
   if (preview.kind === 'image') return <PreviewImage key={preview.src} src={preview.src} alt={preview.alt || preview.name} zoomable />;
   return <PdfView key={preview.src} src={preview.src} name={preview.name} />;
 }

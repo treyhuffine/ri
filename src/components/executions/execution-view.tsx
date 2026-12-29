@@ -39,7 +39,7 @@ import { MobileGitPill } from './mobile-git-pill';
 import { ExecutionSkeleton } from './execution-skeleton';
 import { useOpenReferenceListener } from '@/lib/entity-refs/open-event';
 import { hot } from '@/lib/_debug/hot-path';
-import { usePreviewController } from './preview/use-preview-controller';
+import { usePreviewController, type PreviewController } from './preview/use-preview-controller';
 import { runDotClass } from './preview/run-status';
 import { useWorkbench, DEFAULT_PANEL_PCT } from './workbench/use-workbench';
 import { useWorkbenchHotkeys } from './workbench/use-workbench-hotkeys';
@@ -307,18 +307,21 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   wideRef.current = wide;
   const folderRef = useRef(folder);
   folderRef.current = folder;
-  useWorkbenchViewRequests(
-    session?.id === sessionId ? sessionId : null,
-    useCallback(({ view, path }: WorkbenchViewAsk) => {
-      const rel = path ? toWorktreeRelative(path, folderRef.current) : null;
-      if (rel) selectFile(rel);
-      if (wideRef.current !== false) workbenchRef.current.show(view);
-      if (wideRef.current !== true) {
-        setToolsSheetOpen(false);
-        setMobileView(view);
-      }
-    }, [selectFile]),
-  );
+  const openAppRef = useRef<PreviewController['openApp'] | null>(null);
+  const openAsked = useCallback(({ view, path, app }: WorkbenchViewAsk) => {
+    const rel = path ? toWorktreeRelative(path, folderRef.current) : null;
+    if (rel) selectFile(rel);
+    if (app) openAppRef.current?.(app.page);
+    // A handoff's app is a jump from where it was being read, so the panel offers a way back.
+    if (wideRef.current !== false) workbenchRef.current[app ? 'jump' : 'show'](view);
+    if (wideRef.current !== true) {
+      setToolsSheetOpen(false);
+      setMobileView(view);
+    }
+  }, [selectFile]);
+  useWorkbenchViewRequests(session?.id === sessionId ? sessionId : null, openAsked);
+  // A handoff in this chat's surface may be from another of its tabs, which share its app.
+  useWorkbenchViewRequests(session?.id === sessionId ? executionId : null, openAsked);
 
   // Lets the file tree drop an `@<path>` token into the composer when the
   // user picks "Reference in chat" from a row's menu.
@@ -344,6 +347,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
     active: desktopVisible || mobileVisible,
     logs: (desktopVisible && wb.view === 'run') || (mobileVisible && mobileView === 'run'),
   });
+  openAppRef.current = controller.openApp;
   const startAndPreview = useCallback(() => {
     controller.start();
     openViewHere('preview', 'show');
