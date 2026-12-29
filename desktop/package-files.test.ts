@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { build } from 'tsup';
 import { copyNextVectorExtension, copySpeechCppRuntime, appPartId, assertCompanionPackage, assertShellDependencies, pruneDependencySourceMaps, pruneForeignSearchEngines, pruneSpeechGraphicsBuild, removeUnusedPackageCopy, removeWhatInstallersDrop, assertWindowPreloadsShipped, SERVER_FOLDERS, SHELL_ENTRYPOINTS, rebaseResourceLinks } from './package-files.mjs';
 import { guideRoot, loadGuide } from '@/lib/guide/guide';
 
@@ -172,6 +173,14 @@ it('checks every shell bundle and permits only Electron and actual Node builtins
   });
   expect(assertShellDependencies(shell)).toBe(4);
 });
+
+it('builds a window that loads nothing but Electron and Node builtins', async () => {
+  const shell = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-shell-build-')); dirs.push(shell);
+  // The window's real code. `ri update` and every installer stop on this check.
+  await build({ config: path.resolve(__dirname, 'tsup.config.ts'), outDir: shell, silent: true });
+  for (const name of fs.readdirSync(shell)) if (!SHELL_ENTRYPOINTS.includes(name)) fs.rmSync(path.join(shell, name), { recursive: true });
+  expect(assertShellDependencies(shell)).toBe(SHELL_ENTRYPOINTS.length);
+}, 60_000);
 
 it.each([
   `require('better-sqlite3')`,

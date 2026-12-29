@@ -4,6 +4,7 @@ import type { HarnessId } from '@/lib/harness/registry';
 import { getChatSession, listChatEvents } from '@/lib/db/queries';
 import { runnerFor } from '@/lib/executor/placement';
 import { isImportMirror } from '@/lib/import/mirror';
+import { isNamedByMessage, titleSettled, titleStarted } from '@/lib/sessions/title-progress';
 import type { TitleRequest } from '@/lib/runner/types';
 
 const MAX_LABEL_LENGTH = 60;
@@ -20,13 +21,22 @@ export function truncateLabel(content: string): string {
 
 export async function deriveAndSetSessionLabel(sessionId: string, content: string, harness: HarnessId): Promise<void> {
   const session = getChatSession(sessionId);
-  if (!session || session.label !== null || session.labelSource === 'manual' || session.type === 'coordinator' || isImportMirror(session)) return;
+  if (!session || !isNamedByMessage(session)) return titleSettled(sessionId);
   const request: TitleRequest = {
     harness, description: content, fallbackPrompt: TITLE_PROMPT(content), fallbackModel: session.model,
-    expectedRevision: session.labelRevision, reuseExisting: true, truncateOnFailure: true,
+    // The name a fork's copy came with is the original's.
+    expectedRevision: session.labelRevision, reuseExisting: !session.forkedFrom, truncateOnFailure: true,
   };
-  try { await runnerFor(sessionId).generateTitle?.(sessionId, request); }
-  catch (error) { console.warn('[chat-title] could not request title:', error); }
+  // Ends when the suggestion is applied (`applyRunnerSignal`), here or from a connected computer.
+  titleStarted(session);
+  try {
+    const runner = runnerFor(sessionId);
+    if (!runner.generateTitle) return titleSettled(sessionId);
+    await runner.generateTitle(sessionId, request);
+  } catch (error) {
+    titleSettled(sessionId);
+    console.warn('[chat-title] could not request title:', error);
+  }
 }
 
 /** Renaming in Ri succeeds immediately. Native synchronization is best effort for a live runner. */

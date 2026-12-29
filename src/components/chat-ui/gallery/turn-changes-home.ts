@@ -59,6 +59,16 @@ export function turnChangesEvents(state: string): ChatEventRecord[] {
   ];
 }
 
+export const FORK_CHAT_ID = 'gallery-fork';
+/** The same chat, then what was said in a fork made from before its second message. */
+export function forkEvents(state: string): ChatEventRecord[] {
+  const own = (id: string, source: ChatEventRecord['source'], more: Partial<ChatEventRecord>) => event(source, { id, sessionId: FORK_CHAT_ID, ...more });
+  return [...turnChangesEvents(state), ...(state !== 'started' ? [] : [
+    own('three-ask', 'user', { role: 'user', content: 'Start weeks on the day set in the calendar settings instead.' }),
+    own('three-reply', 'agent', { content: 'Done. Weeks start on the day chosen in the calendar settings.' }),
+  ])];
+}
+
 /** An in-memory device for the turn changes example. It shows, refuses and restores like the real one, and touches nothing. */
 export class TurnChangesHome {
   private restores: RestoreView[] = [];

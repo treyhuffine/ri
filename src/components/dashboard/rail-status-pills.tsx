@@ -16,6 +16,7 @@ import {
   BUCKET_ORDER,
   type BucketId,
 } from '@/components/workspaces/bucket-config';
+import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import type { RailSession } from '@/lib/api/sessions';
 import { executionView } from '@/lib/client/active-view';
@@ -157,8 +158,8 @@ function PillSessionRow({ session, openTabId, turnStatus, onPick, showMark = tru
   const isActive = !!session.executionId && activeExecutionId === session.executionId;
   // Rail rows are one-per-execution, so title by the stable execution label
   // (survives "new chat"); fall back to the chat label for legacy/orphaned rows.
-  const label = session.execution?.label ?? session.label ?? 'Untitled';
-  const labelIsPlaceholder = !(session.execution?.label ?? session.label);
+  const { text: label, kind } = chatTitle(session);
+  const labelIsPlaceholder = kind !== 'title';
   const wsName = session.workspaceName ?? 'No agent';
 
   const handleOpen = () => {
@@ -178,7 +179,7 @@ function PillSessionRow({ session, openTabId, turnStatus, onPick, showMark = tru
           {session.startedBy && showMark && <StartedMark startedBy={session.startedBy} />}
           <span className={cn(
             'min-w-0 flex-1 text-[11.5px] truncate',
-            labelIsPlaceholder ? 'italic text-muted-foreground/70' : 'font-medium text-foreground/90',
+            labelIsPlaceholder ? placeholderTitleClass(kind) : 'font-medium text-foreground/90',
           )}>
             {label}
           </span>

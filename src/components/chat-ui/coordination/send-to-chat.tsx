@@ -7,6 +7,7 @@ import { NativeSelect } from '@/components/system/native-select';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { TextArea } from '@/components/system/text-area';
 import { cn } from '@/lib/utils';
+import { chatTitle, placeholderTitleClass, type TitledChat } from '@/lib/sessions/chat-title';
 
 import { IconButton } from '@/components/system/icon-button';
 import { Button, type ButtonSize } from '@/components/system/button';
@@ -28,11 +29,12 @@ import { DEFAULT_HARNESS } from '@/lib/harness/registry';
 import { toast } from 'sonner';
 
 type SendToChatButtonProps = { eventId: string; sessionId: string; size?: ButtonSize };
-export function SendToChatButton({ eventId, sessionId, size = 'xs' }: SendToChatButtonProps) {
+/** `reveal` hides it until its message is hovered, like the buttons beside it. */
+export function SendToChatButton({ eventId, sessionId, size = 'xs', reveal = false }: SendToChatButtonProps & { reveal?: boolean }) {
   const enabled = useChatCapabilities().coordination !== false;
-  return enabled ? <AvailableSendToChatButton {...{ eventId, sessionId, size }} /> : null;
+  return enabled ? <AvailableSendToChatButton {...{ eventId, sessionId, size, reveal }} /> : null;
 }
-function AvailableSendToChatButton({ eventId, sessionId, size }: SendToChatButtonProps) {
+function AvailableSendToChatButton({ eventId, sessionId, size, reveal }: SendToChatButtonProps & { reveal: boolean }) {
   const [open, setOpen] = useState(false);
   const [sending, setSending] = useState(false);
   return <Dialog open={open} onOpenChange={next => { if (!sending) setOpen(next); }}>
@@ -42,6 +44,7 @@ function AvailableSendToChatButton({ eventId, sessionId, size }: SendToChatButto
       tooltip="Share this message with another chat"
       variant="ghost"
       size={size}
+      reveal={reveal}
       className="inline-flex items-center justify-center"
     ><Forward size={12} /></IconButton></DialogTrigger>
     {open && <SendToChatDialog eventId={eventId} sessionId={sessionId} size={size} onClose={() => setOpen(false)} onSendingChange={setSending} />}
@@ -108,7 +111,7 @@ function SendToChatDialog({ eventId, sessionId, size, onClose, onSendingChange }
         <label className="flex items-center gap-2 text-xs"><RadioGroupItem value="new" />New chat</label>
       </RadioGroup>
       {newChat ? <div className="space-y-2 rounded-lg border p-3"><p className="text-xs text-muted-foreground">{workspaceId ? 'Start a new chat in the selected agent.' : 'Choose an agent above for the new chat.'}</p><div ref={modelRow} className="flex flex-wrap gap-2"><ModelControl rowRef={modelRow} size={size === 'touch' ? 'touch' : 'compact'} selection={{ harness, model }} label={selectedModel?.label ?? (model || 'Default model')} variant={variant} effort={effort} serviceTier={serviceTier} ultracode={ultracode} onChange={setSelection} onEffortChange={next => setSelection({ harness, model, variant, effort: next, serviceTier, ultracode })} /></div></div>
-        : <div className="min-w-0 max-h-56 overflow-x-hidden overflow-y-auto rounded-lg border" aria-label="Chats by recent activity">{isLoading ? <p className="p-3 text-xs text-muted-foreground">Loading chats…</p> : chats.length === 0 ? <p className="p-3 text-xs text-muted-foreground">No matching chats.</p> : chats.map(chat => <MenuAction key={chat.id} type="button" aria-pressed={target === chat.id} onClick={() => setTarget(chat.id)} className="block w-full text-left"><span className="block truncate text-sm font-medium">{chat.label ?? (chat.type === 'coordinator' ? chat.workspaceId ? 'Agent main chat' : 'Main chat' : 'Untitled chat')}</span><span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{chat.agentName ?? APP_NAME} · {new Date(chat.lastActivityAt ?? chat.updatedAt).toLocaleString()}</span></MenuAction>)}</div>}
+        : <div className="min-w-0 max-h-56 overflow-x-hidden overflow-y-auto rounded-lg border" aria-label="Chats by recent activity">{isLoading ? <p className="p-3 text-xs text-muted-foreground">Loading chats…</p> : chats.length === 0 ? <p className="p-3 text-xs text-muted-foreground">No matching chats.</p> : chats.map(chat => <MenuAction key={chat.id} type="button" aria-pressed={target === chat.id} onClick={() => setTarget(chat.id)} className="block w-full text-left"><TargetTitle chat={chat} /><span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{chat.agentName ?? APP_NAME} · {new Date(chat.lastActivityAt ?? chat.updatedAt).toLocaleString()}</span></MenuAction>)}</div>}
       <TextArea
         value={directions}
         onChange={(event) => setDirections(event.target.value)}
@@ -132,4 +135,13 @@ function SendToChatDialog({ eventId, sessionId, size, onClose, onSendingChange }
       >{send.isPending ? 'Sending…' : 'Send to chat'}</Button></div>
     </div>
   </DialogContent>;
+}
+
+/** A chat to send to, by its title, or its first message until it has one. */
+function TargetTitle({ chat }: { chat: TitledChat & { type: string; workspaceId: string | null } }) {
+  const main = chat.type === 'coordinator' && !chat.label;
+  const { text, kind } = main
+    ? { text: chat.workspaceId ? 'Agent main chat' : 'Main chat', kind: 'title' as const }
+    : chatTitle(chat, { untitled: 'Untitled chat' });
+  return <span className={cn('block truncate text-sm font-medium', placeholderTitleClass(kind))}>{text}</span>;
 }

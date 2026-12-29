@@ -1,5 +1,6 @@
 'use client';
 import { SelectField } from '@/components/system/select-field';
+import { ProgressBar } from '@/components/system/progress-bar';
 import { Field } from '@/components/system/field';
 
 import { RuntimeSetup } from '@/components/desktop/runtime-setup';
@@ -217,7 +218,7 @@ export function UpdatesSection() {
       {update.release?.notes && (inProgress || update.phase === 'committed') && <p className="whitespace-pre-wrap text-muted-foreground">{update.release.notes}</p>}
       <p role="status" aria-live="polite">{updateStatusText(update)}</p>
       {progress && <div className="space-y-1">
-        <progress className="h-2 w-full accent-primary" max={100} value={progress.percent} aria-label="Update download" />
+        <ProgressBar max={100} value={progress.percent} aria-label="Update download" />
         <p className="text-xs text-muted-foreground">{progress.text}</p>
       </div>}
       {update.error && <p role="alert" className="text-destructive">{update.error}</p>}

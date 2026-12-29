@@ -8,9 +8,10 @@ import { IconButton } from '@/components/system/icon-button';
 import { Button } from '@/components/system/button';
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { VisuallyHidden } from 'radix-ui';
-import { X, Mic, Square, Loader2, Zap, ImagePlus, ArrowUp, Upload } from 'lucide-react';
+import { X, Download, Mic, Square, Loader2, Zap, ImagePlus, ArrowUp, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCreateStream } from '@/hooks/use-stream';
+import { VoiceSetup } from '@/components/voice/voice-setup';
 import { useVoiceInput } from '@/hooks/use-voice-input';
 import { useCaptureDraft } from '@/hooks/use-capture-draft';
 import { LiveWaveform } from '@/components/ui/live-waveform';
@@ -297,7 +298,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                 {voice.error && <p role="alert" className="text-destructive">{voice.error}</p>}
                 {voice.nearLimit && voice.isRecording && <p role="status" className="text-amber-600 dark:text-amber-500">The recording ends by itself in less than a minute.</p>}
                 {voice.wordsLater && <p role="status" className="text-muted-foreground">{voice.wordsLater}</p>}
-                {voice.captureMode === null && voice.unsupportedReason && <p className="text-muted-foreground">{voice.unsupportedReason}</p>}
+                {voice.captureMode === null && !voice.needsModel && voice.unsupportedReason && <p className="text-muted-foreground">{voice.unsupportedReason}</p>}
               </div>
               {/* One row from the mic until the words are in the draft: the
                   waveform (or Listening… for browser speech), then
@@ -335,7 +336,13 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
               </div>}
               <div className="ri-card-band flex flex-wrap items-center justify-between gap-2">
                 <div className="flex gap-1">
-                  <Button
+                  {voice.needsModel && !activeVoice ? <VoiceSetup onSettings={() => onOpenChange(false)} trigger={(progress) => <Button
+                    type="button"
+                    disabled={busy || savedRemotely}
+                    variant="ghost"
+                    size="sm"
+                    className="flex items-center gap-1.5"
+                  >{progress === null ? <Mic size={15} /> : <Download size={15} className="animate-pulse" />}{progress === null ? 'Speak' : `Getting voice ready, ${Math.floor(progress * 100)}%`}</Button>} /> : <Button
                     type="button"
                     aria-label="Voice capture"
                     onClick={voice.toggleRecording}
@@ -344,7 +351,7 @@ export function QuickCaptureModal({ open, onOpenChange }: QuickCaptureModalProps
                     variant="ghost"
                     size="sm"
                     className="flex items-center gap-1.5"
-                  ><Mic size={15} />{voice.isRecording ? 'Stop' : 'Speak'}</Button>
+                  ><Mic size={15} />{voice.isRecording ? 'Stop' : 'Speak'}</Button>}
                   <Button
                     type="button"
                     aria-label="Attach image"

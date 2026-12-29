@@ -5,7 +5,7 @@ import { Readable } from 'node:stream';
 import { z } from 'zod';
 import { atomicWriteFile } from '@/lib/config/atomic-write';
 import { getRuntimeBaseDir } from './paths';
-import { installedRuntime } from './runtime';
+import { installedRuntime } from './installed-runtime';
 import { readOrigin, writeOrigin } from './origin';
 import { UpdatePreferencesSchema, type ReleasePreferences } from './update-settings';
 import { RuntimeCompatibilitySchema } from '@/lib/releases/compatibility';

@@ -34,9 +34,24 @@ export function encodeChatDraft(key: string, doc: unknown): string {
 
 /** Put a draft in another chat's box, for when that chat next opens. Best effort, like every draft save. */
 export function saveChatDraft(chatId: string, doc: unknown, scope: DocumentBinding | null): void {
-  const key = scopedDraftKey(`exec:${chatId}`, scope);
+  saveDraft(`exec:${chatId}`, doc, scope);
+}
+
+/** Put a draft in a box that isn't open yet, by its `draftKey`. */
+export function saveDraft(draftKey: string, doc: unknown, scope: DocumentBinding | null): void {
+  const key = scopedDraftKey(draftKey, scope);
   try { window.localStorage.setItem(DRAFT_STORAGE_PREFIX + key, encodeChatDraft(key, doc)); }
-  catch { /* Storage can be full or switched off. The new chat still opens. */ }
+  catch { /* Storage can be full or switched off. The box still opens. */ }
+}
+
+export function hasDraft(draftKey: string, scope: DocumentBinding | null): boolean {
+  try { return window.localStorage.getItem(DRAFT_STORAGE_PREFIX + scopedDraftKey(draftKey, scope)) !== null; }
+  catch { return false; }
+}
+
+export function removeDraft(draftKey: string, scope: DocumentBinding | null): void {
+  try { window.localStorage.removeItem(DRAFT_STORAGE_PREFIX + scopedDraftKey(draftKey, scope)); }
+  catch { /* Nothing was kept there. */ }
 }
 
 type DraftNode = { type?: string; text?: string; content?: DraftNode[] };

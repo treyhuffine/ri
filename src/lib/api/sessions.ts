@@ -430,12 +430,13 @@ export const sessionsApi = {
   /**
    * Start a fresh chat against the SAME execution (new conversation on the
    * existing worktree), optionally switching provider. The current chat
-   * stays open — parallel chats are the normal mode. Returns the new chat
-   * to navigate to.
+   * stays open — parallel chats are the normal mode. `fork` goes on from an
+   * earlier message instead of from nothing. Returns the new chat to
+   * navigate to.
    */
   newChat(
     id: string,
-    opts?: { providerId?: HarnessId; model?: string; variant?: string; effort?: EffortLevel; serviceTier?: string; ultracode?: boolean; forApp?: boolean },
+    opts?: { providerId?: HarnessId; model?: string; variant?: string; effort?: EffortLevel; serviceTier?: string; ultracode?: boolean; forApp?: boolean; fork?: { eventId: string; edit: boolean } },
   ) {
     return trpcClient.sessions.newChatPost.mutate({params: {id: id}, body: opts ?? {}});
   },

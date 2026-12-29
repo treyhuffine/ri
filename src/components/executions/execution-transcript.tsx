@@ -1,13 +1,16 @@
 'use client';
 
+import { useMemo } from 'react';
 import type { WorkspaceRecord } from '@/db/types';
 import { PlanBox } from '@/components/chat-ui/activity/plan-box';
 import type { ChatSessionWithExecution } from '@/lib/api/dto/records';
 import { useClientEventStatus, useLoadOlderEvents, useSessionEvents } from '@/hooks/use-execution';
+import { useForkHistory } from '@/hooks/use-fork-history';
 import { useSubagentLaunches } from '@/hooks/use-subagent-launches';
 import { useTurnChanges } from '@/hooks/use-turn-changes';
 import { useNewMessagesSince } from '@/hooks/use-workspaces';
 import { useOptionalHomeContext } from '@/components/home/home-context';
+import { ForkOrigin } from '@/components/chat-ui/forks/fork-origin';
 import { ChatTranscript } from '@/components/chat-ui/chat-transcript';
 import { SetupCard } from './setup-card';
 import { ChatAudience, useMemberMessageHeader } from '@/components/chat-ui/member-attribution';
@@ -29,9 +32,12 @@ interface ExecutionTranscriptProps {
 /** The owning Home supplies authors and audience around the common transcript. */
 export function ExecutionTranscript({ session, workspace, isRunning, voiceSentIds, scrollClassName }: ExecutionTranscriptProps) {
   const { data: events, isLoading } = useSessionEvents(session.id);
-  const eventHeader = useMemberMessageHeader(events, session.id);
   const clientStatus = useClientEventStatus(session.id);
-  const { loadOlder, isLoadingOlder, hasOlder } = useLoadOlderEvents(session.id, events);
+  const older = useLoadOlderEvents(session.id, events);
+  // A fork starts with other chats' messages, which show above its own.
+  const history = useForkHistory(session, { loaded: events?.length, hasOlder: older.hasOlder });
+  const shown = useMemo(() => (events && history.events.length > 0 ? [...history.events, ...events] : events), [events, history.events]);
+  const eventHeader = useMemberMessageHeader(shown, session.id);
   const launchEvents = useSubagentLaunches(session.id, events);
   const newSince = useNewMessagesSince(session);
   const messages = events?.reduce((n, event) => n + Number(event.source === 'user'), 0) ?? 0;
@@ -44,13 +50,13 @@ export function ExecutionTranscript({ session, workspace, isRunning, voiceSentId
       <ChatAudience createdByMemberId={session.createdByMemberId} />
       <ChatTranscript
         session={session}
-        events={events}
+        events={shown}
         launchEvents={launchEvents}
-        isLoading={isLoading}
+        isLoading={isLoading || history.isLoading}
         clientStatus={clientStatus}
-        loadOlder={loadOlder}
-        isLoadingOlder={isLoadingOlder}
-        hasOlder={hasOlder}
+        loadOlder={older.hasOlder ? older.loadOlder : history.loadOlder}
+        isLoadingOlder={older.isLoadingOlder || history.isLoadingOlder}
+        hasOlder={older.hasOlder || history.hasOlder}
         isRunning={isRunning}
         voiceSentIds={voiceSentIds}
         scrollClassName={scrollClassName}
@@ -58,6 +64,7 @@ export function ExecutionTranscript({ session, workspace, isRunning, voiceSentId
         newSince={newSince}
         readerMemberId={readerMemberId}
         changes={changes}
+        forkOrigin={session.forkedFrom && !older.hasOlder && <ForkOrigin from={session.forkedFrom} started={messages > 0} problem={history.problem} onRetry={history.retry} />}
         before={<SetupCard session={session} workspace={workspace} />}
         after={<PlanBox key={session.id} sessionId={session.id} isRunning={isRunning} />}
       />

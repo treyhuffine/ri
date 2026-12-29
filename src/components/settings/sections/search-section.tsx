@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/system/button';
+import { ProgressBar } from '@/components/system/progress-bar';
 import { Callout } from '@/components/system/callout';
 import { Card } from '@/components/system/card';
 import { ChoiceGroup, ChoiceRow } from '@/components/system/choice-row';
@@ -185,7 +186,7 @@ function SearchStatus({ status, retrying, onRetry }: { status: SearchIndexStatus
       <p className="text-xs text-muted-foreground">{status.reason}</p>
       {downloading && install && (
         <div className="space-y-1">
-          <progress className="h-2 w-full" value={install.downloadedBytes} max={install.totalBytes} aria-label="Search model download" />
+          <ProgressBar value={install.downloadedBytes} max={install.totalBytes} aria-label="Search model download" />
           <p className="text-[11px] text-muted-foreground">{install.phase === 'verifying' ? 'Checking the download' : `${mb(install.downloadedBytes)} of ${mb(install.totalBytes)}`}</p>
         </div>
       )}

@@ -11,6 +11,7 @@ import { WorkspaceAvatar } from '@/components/workspaces/workspace-avatar';
 import { coverAttachmentUrl } from '@/lib/attachments/view';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { isSessionUnread } from '@/lib/utils/session-sort';
+import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import type { StartedChatRow as StartedChat } from '@/lib/db/coordination-queries';
 import { isArchivableStartedChat, startedChatState, type StartedChatState } from '@/lib/sessions/started-chat-state';
@@ -109,7 +110,7 @@ export function StartedChatsList({ rows, live, starter, onOpen, onArchive, onArc
 function StartedChatRow({ row, state, onOpen, onArchive }: { row: StartedChat; state: StartedChatState; onOpen: (row: StartedChat) => void; onArchive: (row: StartedChat) => void }) {
   const isArchived = row.status !== 'active';
   const unread = !isArchived && state !== 'needs_you' && state !== 'working' && isSessionUnread(row);
-  const title = row.label ?? row.executionLabel ?? 'Untitled chat';
+  const { text: title, kind } = chatTitle({ ...row, execution: { label: row.executionLabel } }, { own: true, untitled: 'Untitled chat' });
   const word = STATE_WORD[state];
   const said = state === 'failed' || state === 'cancelled' ? firstLine(row.outcome) : row.turnStatus?.line ?? null;
   const canArchive = !isArchived && state !== 'working' && state !== 'needs_you';
@@ -146,7 +147,7 @@ function StartedChatRow({ row, state, onOpen, onArchive }: { row: StartedChat; s
       </span>
       <div className="min-w-0 flex-1 leading-tight">
         <div className="flex items-baseline gap-2">
-          <span className={cn('min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground/90', unread && 'font-semibold text-foreground')}>{title}</span>
+          <span className={cn('min-w-0 flex-1 truncate text-[12.5px] font-medium text-foreground/90', unread && 'font-semibold text-foreground', placeholderTitleClass(kind))}>{title}</span>
           <span className={cn('flex-shrink-0 text-[10.5px] text-muted-foreground/60', canArchive && 'group-hover/started:hidden group-focus-within/started:hidden')}>
             {formatCompactRelative(row.lastActivityAt ?? row.startedAt)}
           </span>
