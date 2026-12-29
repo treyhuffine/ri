@@ -32,6 +32,8 @@ export interface HarnessCapabilities {
   sessionVariantChange: boolean;
   sessionEffortChange: boolean;
   sessionModeChange: boolean;
+  /** Going on from an earlier point of a saved conversation, in a copy (docs/forking-chats.md). */
+  fork: boolean;
 }
 
 export interface HarnessDefinition {
@@ -105,6 +107,7 @@ const base = {
   sessionVariantChange: false,
   sessionEffortChange: false,
   sessionModeChange: false,
+  fork: false,
 } satisfies HarnessCapabilities;
 
 /** Product display order. Defaults are explicit and never inferred from an array index. */
@@ -138,6 +141,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
       concurrentSend: true,
       sessionModelChange: true,
       sessionEffortChange: true,
+      fork: true,
     },
   },
   claude: {
@@ -172,6 +176,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
       sessionModelChange: true,
       sessionEffortChange: true,
       sessionModeChange: true,
+      fork: true,
     },
   },
   cursor: {
@@ -233,6 +238,7 @@ export const HARNESS_REGISTRY: Record<HarnessId, HarnessDefinition> = {
       sessionVariantChange: true,
       sessionEffortChange: true,
       sessionModeChange: true,
+      fork: true,
     },
   },
   antigravity: {
@@ -347,6 +353,7 @@ const CAPABILITY_LABELS: Record<keyof HarnessCapabilities, string> = {
   planMode: 'planning mode', modes: 'session modes', mcp: 'session tools', strictMcpIsolation: 'restricting tools to the supplied MCP configuration',
   concurrentSend: 'sending another message during a turn', cancelQueuedMessage: 'cancelling a message already queued inside the harness', stopTask: 'stopping an individual background task',
   sessionModelChange: 'changing models in a live chat', sessionVariantChange: 'changing variants in a live chat', sessionEffortChange: 'changing effort in a live chat', sessionModeChange: 'changing modes in a live chat',
+  fork: 'going on from an earlier message',
 };
 const CAPABILITY_REASONS: Partial<Record<HarnessId, Partial<Record<keyof HarnessCapabilities, string>>>> = {
   cursor: { permissionRequests: 'Cursor uses its CLI permission policy and does not send approval prompts to Ri.', questionRequests: 'Cursor does not expose interactive questions to Ri.', strictMcpIsolation: 'Cursor can use its own configured MCP tools in addition to the tools Ri supplies.' },

@@ -1,3 +1,5 @@
+import { withoutScheduleHeader } from './schedule-message';
+
 /** App-owned transcript receipts. These describe accepted sends, never new model input. */
 export const CHAT_MESSAGE_SENT = 'chat_message_sent';
 
@@ -81,4 +83,30 @@ export function returnedChatOf(event: { content: string | null; senderSessionId?
 export function chatMessagePreview(content: string, senderSessionId: string): string {
   const text = agentMessagePresentation(content, senderSessionId).body.replace(/\s+/g, ' ').trim();
   return text.length > 240 ? `${text.slice(0, 239)}…` : text;
+}
+
+/** A saved message, with what says who sent it. */
+export interface SentMessage {
+  content: string | null;
+  senderSessionId?: string | null;
+  raw?: unknown;
+}
+
+function coordinationOf(message: SentMessage): { content?: unknown; directions?: unknown } | null {
+  const value = message.raw && typeof message.raw === 'object' ? (message.raw as { agentCoordination?: unknown }).agentCoordination : null;
+  return value && typeof value === 'object' ? value : null;
+}
+
+/** A message as the person reads it, without the lines Ri adds around another chat's or a schedule's for the agent. */
+export function messageBody(message: SentMessage): string {
+  const content = message.content ?? '';
+  const sent = coordinationOf(message);
+  if (sent) return typeof sent.content === 'string' ? sent.content : content;
+  return message.senderSessionId ? agentMessagePresentation(content, message.senderSessionId).body : withoutScheduleHeader(content);
+}
+
+/** What a message asks for: the person's directions, when they forwarded something with some, then the message. */
+export function messageRequest(message: SentMessage): string {
+  const directions = coordinationOf(message)?.directions;
+  return [typeof directions === 'string' ? directions : '', messageBody(message)].filter((part) => part.trim()).join('\n\n');
 }

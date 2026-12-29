@@ -12,6 +12,7 @@ import { StatusBadge } from '@/components/system/status-badge';
 import { useWorkNavigation } from '@/contexts/work-context';
 import { useCloseExecutionChat, useExecutionChats } from '@/hooks/use-execution';
 import { sessionsApi, type ExecutionChatHistoryEntry } from '@/lib/api/sessions';
+import { chatTitle, placeholderTitleClass, type ChatTitle } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import { isSessionUnread, latestActivityAt } from '@/lib/utils/session-sort';
 import { byTabOrder } from './execution-chat-tabs';
@@ -24,14 +25,18 @@ function formatWhen(iso: string | null): string {
   return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
+/** A tab's own title. Tabs share the chat's, so it can't tell them apart. */
+const tabTitleOf = (entry: ExecutionChatHistoryEntry) => chatTitle(entry, { own: true, untitled: 'Untitled chat' });
+
 interface MobileChatSwitcherProps {
   sessionId: string;
   executionId: string;
   /**
    * The chat's title: its execution's label, the name every list shows and
-   * Rename edits (`useChatRename`). Stable across the chat's tabs.
+   * Rename edits (`useChatRename`), or its first message until that arrives.
+   * Stable across the chat's tabs.
    */
-  title: string | null;
+  title: ChatTitle;
   /** The agent's name, leading the second line when the title says enough. */
   agentName?: string | null;
   /** Status, Live and location, after the lead on the second line, when there's any to say. */
@@ -56,7 +61,7 @@ interface MobileChatSwitcherProps {
 export function MobileChatSwitcher({
   sessionId,
   executionId,
-  title: chatTitle,
+  title: shown,
   agentName,
   meta,
   agentIcon,
@@ -97,11 +102,10 @@ export function MobileChatSwitcher({
   const otherRunning = entries.some((s) => !s.isCurrent && s.running);
   const totalCount = entries.length;
 
-  const title = chatTitle ?? 'Untitled';
+  const title = shown.text;
   // Which tab this is, when the title alone can't tell.
-  const tabLabel = openTabs.length > 1 && currentEntry && currentEntry.label !== chatTitle
-    ? currentEntry.label ?? 'Untitled chat'
-    : null;
+  const tabTitle = openTabs.length > 1 && currentEntry ? tabTitleOf(currentEntry).text : null;
+  const tabLabel = tabTitle !== title ? tabTitle : null;
   const lead = tabLabel ?? agentName ?? null;
 
   const handleCloseTab = (entry: ExecutionChatHistoryEntry & { isCurrent: boolean }) => {
@@ -131,7 +135,7 @@ export function MobileChatSwitcher({
           className="flex max-w-full min-w-0 items-center gap-1 text-left"
         >
           {agentIcon}
-          <span className={cn('truncate text-[14.5px] font-semibold leading-tight text-foreground', !chatTitle && 'italic')}>
+          <span className={cn('truncate text-[14.5px] font-semibold leading-tight text-foreground', placeholderTitleClass(shown.kind))}>
             {title}
           </span>
           {totalCount > 1 && (
@@ -167,8 +171,8 @@ export function MobileChatSwitcher({
 
           <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-border pb-3">
             <div className="min-w-0">
-              <div className="truncate text-[15px] font-semibold text-foreground">
-                {chatTitle ?? 'Chats'}
+              <div className={cn('truncate text-[15px] font-semibold text-foreground', shown.kind === 'standIn' && placeholderTitleClass(shown.kind))}>
+                {shown.kind === 'untitled' ? 'Chats' : title}
               </div>
               {data && (
                 <div className="text-[12px] text-muted-foreground">
@@ -204,7 +208,7 @@ export function MobileChatSwitcher({
                 )}
                 {openTabs.map((entry) => {
                   const unread = !entry.isCurrent && isSessionUnread(entry);
-                  const label = entry.label ?? 'Untitled chat';
+                  const { text: label, kind } = tabTitleOf(entry);
                   const canClose = openTabs.length > 1;
                   return (
                     <div
@@ -225,7 +229,7 @@ export function MobileChatSwitcher({
                         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                           <span className="flex items-center gap-1.5 min-w-0">
                             {unread && <span aria-hidden className="size-1.5 flex-shrink-0 rounded-full bg-primary" />}
-                            <span className={cn('truncate text-[14px] text-foreground', unread || entry.isCurrent ? 'font-semibold' : 'font-medium')}>
+                            <span className={cn('truncate text-[14px] text-foreground', unread || entry.isCurrent ? 'font-semibold' : 'font-medium', placeholderTitleClass(kind))}>
                               {label}
                             </span>
                             <TabActivityDot activity={activityOf(entry)} labelled className="size-1.5" />
@@ -266,7 +270,7 @@ export function MobileChatSwitcher({
                 </div>
                 {archived.map((entry) => {
                   const unread = isSessionUnread(entry);
-                  const label = entry.label ?? 'Untitled chat';
+                  const { text: label, kind } = tabTitleOf(entry);
                   return (
                     <MenuAction
                       key={entry.id}
@@ -281,7 +285,7 @@ export function MobileChatSwitcher({
                       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <span className="flex items-center gap-1.5 min-w-0">
                           {unread && <span aria-hidden className="size-1.5 flex-shrink-0 rounded-full bg-primary" />}
-                          <span className={cn('truncate text-[14px] text-foreground', unread ? 'font-semibold' : 'font-medium')}>
+                          <span className={cn('truncate text-[14px] text-foreground', unread ? 'font-semibold' : 'font-medium', placeholderTitleClass(kind))}>
                             {label}
                           </span>
                         </span>

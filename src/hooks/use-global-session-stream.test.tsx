@@ -102,3 +102,17 @@ it.each([['device_updated', { deviceId: 'laptop' }], ['ready', { resumed: true }
     expect(invalidated(['workspaces', 'a', 'setup-plan', 'laptop'])).toBe(false);
   } finally { await act(async () => root.unmount()); }
 });
+
+it('refreshes recent chats and open search results when a chat gets its title, and not on every other change', async () => {
+  const root = createRoot(document.createElement('div'));
+  const lists = [['sessions', 'history'], ['sessions', 'history', 'agent-1'], ['sessions', 'search', 'login']];
+  for (const key of lists) client.setQueryData(key, { sessions: [] });
+  const stale = () => lists.map((key) => client.getQueryState(key)?.isInvalidated);
+  try {
+    await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Listens))));
+    act(() => stream.listener!('session_updated', { sessionId: 'c1', executionId: 'e1', reason: 'runtime' }));
+    expect(stale()).toEqual([false, false, false]);
+    act(() => stream.listener!('session_updated', { sessionId: 'c1', executionId: 'e1', reason: 'title' }));
+    expect(stale()).toEqual([true, true, true]);
+  } finally { await act(async () => root.unmount()); }
+});

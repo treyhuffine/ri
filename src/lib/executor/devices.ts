@@ -27,6 +27,8 @@ export interface HarnessCapabilities {
   ultracode: boolean;
   /** Why Ultracode isn't available, when the device says. */
   ultracodeReason: string | null;
+  /** Going on from an earlier point of a conversation, in a copy. */
+  fork: boolean;
 }
 
 export async function harnessCapabilitiesOn(
@@ -48,6 +50,7 @@ export async function harnessCapabilitiesOn(
       serviceTiers: c.serviceTiers?.supported === true,
       ultracode: c.ultracode?.supported === true,
       ultracodeReason: c.ultracode?.reason ?? null,
+      fork: c.fork?.supported === true,
     };
   }
   const device = getDevice(placement.deviceId);
@@ -71,6 +74,7 @@ export async function harnessCapabilitiesOn(
       serviceTiers: false,
       ultracode: false,
       ultracodeReason: null,
+      fork: false,
     };
   }
   return {
@@ -84,6 +88,7 @@ export async function harnessCapabilitiesOn(
     serviceTiers: supported('serviceTiers'),
     ultracode: supported('ultracode'),
     ultracodeReason: report.capabilities.ultracode?.reason ?? null,
+    fork: supported('fork'),
   };
 }
 

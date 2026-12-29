@@ -101,13 +101,18 @@ describe('owner desktop activity API', () => {
 
   it('uses execution labels and sends no prompt, transcript, attachment, path or takeover secret', async () => {
     sessions.mockReturnValue([session('private', {
-      label: 'Fallback chat title', scratchPad: 'private body', externalTranscriptPath: '/private/transcript',
+      label: 'Fallback chat title', standInTitle: 'my private message', scratchPad: 'private body', externalTranscriptPath: '/private/transcript',
       execution: { label: '\nExecution\u202e title' + 'x'.repeat(150), takeoverToken: 'never-send-this', worktreePath: '/private/worktree' },
     } as unknown as Partial<RailSessionRow>)]);
     pending.mockReturnValue(['private']);
     const body = readDesktopActivity(await GET(request()).json());
     expect(body.targets[0]).toEqual({ sessionId: 'private', state: 'needsInput', label: ('Execution  title' + 'x'.repeat(150)).slice(0, 100) });
-    expect(JSON.stringify(body)).not.toMatch(/private body|transcript|never-send-this|worktree|Fallback chat/);
+    // A chat with no title yet has none here, rather than what the person wrote.
+    sessions.mockReturnValue([session('untitled', { label: null, standInTitle: 'my private message', chatStandIn: { title: 'my private message', onItsWay: true } })]);
+    pending.mockReturnValue(['untitled']);
+    const untitled = readDesktopActivity(await GET(request()).json());
+    expect(untitled.targets).toMatchObject([{ sessionId: 'untitled', state: 'needsInput' }]);
+    expect(JSON.stringify([body, untitled])).not.toMatch(/private message|private body|transcript|never-send-this|worktree|Fallback chat/);
   });
 
   it('returns unavailable without leaking errors when the service cannot read activity', async () => {

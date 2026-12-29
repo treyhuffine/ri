@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "fdf2b852-e3a5-47e0-98b0-17d3796f5d72",
+  "id": "a8cb10d7-e727-4829-9285-4c17758c6d4c",
   "prevId": "b75691e4-8b2b-466e-9663-74a91db9b5fb",
   "tables": {
     "agent_coordination_deliveries": {
@@ -969,46 +969,6 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
-    "browser_profiles": {
-      "name": "browser_profiles",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(datetime('now'))"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(datetime('now'))"
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
     "chat_events": {
       "name": "chat_events",
       "columns": {
@@ -1732,6 +1692,13 @@
         },
         "pre_plan_mode": {
           "name": "pre_plan_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "forked_from": {
+          "name": "forked_from",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
@@ -12471,9 +12438,9 @@
           "notNull": true,
           "autoincrement": false
         },
-        "browser_profile_id": {
-          "name": "browser_profile_id",
-          "type": "text",
+        "own_sign_ins": {
+          "name": "own_sign_ins",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

@@ -62,6 +62,7 @@ import { activityReasonForEventSource, isActivity, shouldThrottledBump, type Act
 import type { ReferencePage, ReferenceRow, ReferenceSection } from '@/lib/sessions/contracts';
 import type { ChatTurnStatus } from '@/lib/sessions/turn-status';
 import type { ChatGoal } from '@/lib/goals/goal';
+import type { ForkedFrom } from '@/lib/forks/types';
 import { generateToken, hashToken, teamAdmissionToken, type GeneratedToken } from '@/lib/auth/tokens';
 import { DEFAULT_PERMISSION_MODE } from '@/lib/permissions/modes';
 import { assertSupportedPermissionMode, conservativePlanReturn } from '@/lib/executor/permission-map';
@@ -72,6 +73,8 @@ import { AttachmentMetadataRepairError, planNoteAttachmentMetadataRepair } from 
 import { publishChatEvent, publishSessionLifecycle } from '@/lib/realtime/bus';
 import { stableCoordinationId } from '@/lib/coordination/ids';
 import { CHAT_MESSAGE_SENT, chatMessagePreview } from '@/lib/sessions/chat-message';
+import { standInTitle } from '@/lib/sessions/chat-title';
+import { isTitleOnItsWay } from '@/lib/sessions/title-progress';
 import { hydrateRow, dehydrateAttachments, withoutAttachments } from '@/lib/db/hydrate';
 import { normalizeIntegrationScopes } from '@/lib/integrations/scope-pins';
 import { normalizeTaskStatus, canApply, targetState, transitionLabel, availableCommands, considerBlockers, CONSIDER_FORBIDDEN_FIELDS, isTerminal, TaskLifecycleError, type TransitionCommand, type LifecycleCommand, type TaskStatus as LifecycleTaskStatus } from '@/lib/tasks/lifecycle';
@@ -9663,7 +9666,56 @@ function flattenSessionExecution<T extends ChatSessionRecord>(
     setupScriptStatus: e?.setupScriptStatus ?? null,
     setupScriptError: e?.setupScriptError ?? null,
     location,
+    standInTitle: getStandInTitle(row),
+    titleOnItsWay: awaitingTitle(row),
+    chatStandIn: e ? chatStandIn(row, e) : null,
   } as T & ChatSessionWithExecution;
+}
+
+// Seeks the chat's first events and stops: its first message is among them,
+// after whatever setup wrote before it. The bound keeps a long chat that
+// somehow has neither a title nor a message from being walked on every read.
+// The outer lookup is by id, so only that one row's text and files are read.
+export const FIRST_MESSAGE_SQL = `
+  SELECT content, attachments, sender_session_id AS senderSessionId, raw
+  FROM chat_events WHERE id = (
+    SELECT id FROM (
+      SELECT id, source FROM chat_events WHERE session_id = ? ORDER BY created_at LIMIT 30
+    ) WHERE source = 'user' LIMIT 1
+  )
+`;
+
+/**
+ * What a chat with no title goes by until it has one: its first message
+ * (`standInTitle`). Main chats stay unnamed on purpose, so they have none.
+ * Costs a titled chat nothing, and nearly every chat has a title.
+ */
+export function getStandInTitle(chat: Pick<ChatSessionRecord, 'id' | 'label' | 'type'>): string | null {
+  if (chat.label !== null || chat.type === 'coordinator') return null;
+  const first = getRawDb().prepare(FIRST_MESSAGE_SQL).get(chat.id) as
+    { content: string | null; attachments: string | null; senderSessionId: string | null; raw: string | null } | undefined;
+  if (!first) return null;
+  const files = first.attachments ? (JSON.parse(first.attachments) as StoredAttachment[]) : [];
+  return standInTitle(
+    { ...first, raw: first.raw ? JSON.parse(first.raw) : null },
+    files.map((file) => ({ fileName: file.file_name, originalName: file.original_name })),
+  );
+}
+
+/** Whether Ri is naming this tab. A name the person gave or cleared is theirs, so none is coming. */
+function awaitingTitle(chat: Pick<ChatSessionRecord, 'id' | 'label' | 'labelSource'>): boolean {
+  return chat.label === null && chat.labelSource !== 'manual' && isTitleOnItsWay(chat.id);
+}
+
+/** The first tab's message for a chat with no title yet, as its other tabs show it. The first tab has it as its own. */
+function chatStandIn(tab: ChatSessionRecord, execution: ExecutionRecord): ChatSessionWithExecution['chatStandIn'] {
+  if (execution.label !== null || tab.label !== null) return null;
+  const first = getDb().select().from(chatSessions)
+    .where(and(eq(chatSessions.executionId, execution.id), sql`COALESCE(${chatSessions.surfaceKind}, '') <> 'result_review'`))
+    .orderBy(chatSessions.createdAt, chatSessions.id).limit(1).get();
+  if (!first || first.id === tab.id) return null;
+  const title = getStandInTitle(first);
+  return title ? { title, onItsWay: awaitingTitle(first) } : null;
 }
 
 /**
@@ -10193,7 +10245,9 @@ export function setGeneratedChatSessionLabel(id: string, input: {
 export function adoptNativeChatSessionLabel(id: string, label: string): ChatSessionRecord | null {
   const existing = getChatSession(id);
   if (!existing || (existing.type === 'coordinator' && existing.status === 'active') || existing.labelSource === 'manual'
-    || (existing.labelSource === null && existing.label !== null) || existing.label === label) return null;
+    || (existing.labelSource === null && existing.label !== null) || existing.label === label
+    // A fork's copy comes with the original's name. The fork is named by its own first message.
+    || (existing.forkedFrom && existing.label === null)) return null;
   return setGeneratedChatSessionLabel(id, { label, source: 'native', expectedRevision: existing.labelRevision });
 }
 
@@ -10518,6 +10572,8 @@ export function createExecutionChat(args: {
   permissionMode?: ChatSessionRecord['permissionMode'];
   prePlanMode?: ChatSessionRecord['prePlanMode'];
   label?: string | null;
+  /** The earlier point of another chat it goes on from. */
+  forkedFrom?: ForkedFrom | null;
 }): ChatSessionRecord | null {
   const execution = getExecution(args.executionId);
   if (!execution) return null;
@@ -10532,6 +10588,7 @@ export function createExecutionChat(args: {
     permissionMode: args.permissionMode,
     prePlanMode: args.prePlanMode,
     label: args.label ?? null,
+    forkedFrom: args.forkedFrom ?? null,
     status: 'active',
     ...(args.model !== undefined ? { model: args.model } : {}),
     ...(args.modelVariant !== undefined ? { modelVariant: args.modelVariant } : {}),
@@ -11647,6 +11704,8 @@ export function getRunForSourceEvent(eventId: string): RunRecord | null {
  * fresh events land at the tail mid-scroll — offset paging would shift
  * its window under live appends and produce gaps/dupes. A short page
  * (fewer than `limit` rows) tells the client it has reached the start.
+ * `through` is the same page with that event in it, for a chat read up to a
+ * point (a fork's earlier messages, src/lib/forks/service.ts).
  *
  * `conversation` leaves out background work and the harness's own records,
  * for a reader that wants the last things said and done: thousands of those
@@ -11654,18 +11713,19 @@ export function getRunForSourceEvent(eventId: string): RunRecord | null {
  */
 export function listChatEvents(
   sessionId: string,
-  opts: { limit?: number; offset?: number; before?: string; conversation?: boolean } = {},
+  opts: { limit?: number; offset?: number; before?: string; through?: string; conversation?: boolean } = {},
 ): ChatEventRecord[] {
   const db = getDb();
   const limit = opts.limit ?? CHAT_PAGE_SIZE;
   const inConversation = opts.conversation ? notInArray(chatEvents.source, ['system', 'background_task']) : undefined;
   const chat = getChatSession(sessionId);
   if (chat?.surfaceKind === TEAM_CHAT_SURFACE && chat.createdByMemberId == null) {
-    const anchor = opts.before ? chatEventInsertionCursor(sessionId, opts.before) : undefined;
-    if (opts.before && anchor == null) return [];
+    const cursor = opts.before ?? opts.through;
+    const anchor = cursor ? chatEventInsertionCursor(sessionId, cursor) : undefined;
+    if (cursor && anchor == null) return [];
     const page = db.select({ rowid: sql<number>`${chatEvents}.rowid` })
       .from(sql`${chatEvents} INDEXED BY idx_chat_events_session_cursor`)
-      .where(and(eq(chatEvents.sessionId, sessionId), anchor == null ? undefined : sql`${chatEvents}.rowid < ${anchor}`))
+      .where(and(eq(chatEvents.sessionId, sessionId), anchor == null ? undefined : opts.before ? sql`${chatEvents}.rowid < ${anchor}` : sql`${chatEvents}.rowid <= ${anchor}`))
       .orderBy(sql`${chatEvents}.rowid DESC`).limit(limit).offset(opts.offset ?? 0);
     const rows = db.select({ event: chatEvents, insertionCursor: sql<number>`${chatEvents}.rowid` })
       .from(chatEvents).where(inArray(sql`${chatEvents}.rowid`, page))
@@ -11673,12 +11733,12 @@ export function listChatEvents(
     return rows.reverse().map(row => ({ ...hydrateRow(row.event), insertionCursor: row.insertionCursor }));
   }
 
-
-  if (opts.before) {
+  const cursor = opts.before ?? opts.through;
+  if (cursor) {
     const anchor = db
       .select({ createdAt: chatEvents.createdAt, id: chatEvents.id })
       .from(chatEvents)
-      .where(eq(chatEvents.id, opts.before))
+      .where(eq(chatEvents.id, cursor))
       .limit(1)
       .get();
     // Unknown cursor (e.g. an optimistic row that never persisted) — no
@@ -11691,9 +11751,11 @@ export function listChatEvents(
         and(
           eq(chatEvents.sessionId, sessionId),
           inConversation,
+          // Says nothing new, but lets the index start here rather than at the end of a long chat.
+          lte(chatEvents.createdAt, anchor.createdAt),
           or(
             lt(chatEvents.createdAt, anchor.createdAt),
-            and(eq(chatEvents.createdAt, anchor.createdAt), lt(chatEvents.id, anchor.id)),
+            and(eq(chatEvents.createdAt, anchor.createdAt), opts.before ? lt(chatEvents.id, anchor.id) : lte(chatEvents.id, anchor.id)),
           ),
         ),
       )

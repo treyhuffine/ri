@@ -13,7 +13,7 @@ import { coordinationProducer } from '@/lib/coordination/run-context';
 import { stableCoordinationId } from '@/lib/coordination/ids';
 import { AGENT_RESPONSE_INSTRUCTIONS, AGENT_BLOCKED_INSTRUCTIONS, CHAT_MESSAGE_SENT } from '@/lib/sessions/chat-message';
 import { isProgressNote } from '@/lib/executions/progress-note';
-import { createRun, getChatSession, getChatEventById, getPullWatch, getRun, getRunForSourceEvent, getSendForEvent, insertChatEvent, updateRun, WAITING_FOR_COORDINATION } from './queries';
+import { createRun, getChatSession, getChatEventById, getPullWatch, getRun, getRunForSourceEvent, getSendForEvent, getStandInTitle, insertChatEvent, updateRun, WAITING_FOR_COORDINATION } from './queries';
 
 const OPEN = ['queued', 'working', 'waiting'] as const;
 const TERMINAL = ['completed', 'failed', 'cancelled'];
@@ -447,13 +447,14 @@ export function initializeAgentChildPolicy(sourceSessionId: string, childSession
 /** Search small session metadata, never rank the transcript table for a picker. */
 export function coordinationChatTargets(input: { search?: string; workspaceId?: string; excludeSessionId?: string; limit?: number }) {
   const term = input.search?.trim();
-  return getDb().select({ id: chatSessions.id, label: sql<string | null>`COALESCE(${chatSessions.label},${executions.label})`, type: chatSessions.type, workspaceId: chatSessions.workspaceId, agentName: workspaces.name, lastActivityAt: chatSessions.lastActivityAt, updatedAt: chatSessions.updatedAt, harness: chatSessions.harness })
+  const chats = getDb().select({ id: chatSessions.id, label: sql<string | null>`COALESCE(${chatSessions.label},${executions.label})`, type: chatSessions.type, workspaceId: chatSessions.workspaceId, agentName: workspaces.name, lastActivityAt: chatSessions.lastActivityAt, updatedAt: chatSessions.updatedAt, harness: chatSessions.harness })
     .from(chatSessions).leftJoin(workspaces, eq(chatSessions.workspaceId, workspaces.id)).leftJoin(executions, eq(chatSessions.executionId, executions.id))
     .where(and(eq(chatSessions.userId, 'local'), eq(chatSessions.status, 'active'), or(isNull(chatSessions.surfaceKind), inArray(chatSessions.surfaceKind, ['main', 'execution'])),
       input.excludeSessionId ? ne(chatSessions.id, input.excludeSessionId) : undefined,
       input.workspaceId ? eq(chatSessions.workspaceId, input.workspaceId) : undefined,
       term ? sql`(${chatSessions.label} LIKE ${`%${term}%`} OR ${workspaces.name} LIKE ${`%${term}%`} OR ${executions.label} LIKE ${`%${term}%`})` : undefined))
     .orderBy(desc(sql`julianday(COALESCE(${chatSessions.lastActivityAt}, ${chatSessions.updatedAt}))`), desc(chatSessions.id)).limit(Math.min(input.limit ?? 80, 100)).all();
+  return chats.map(chat => ({ ...chat, standInTitle: getStandInTitle(chat) }));
 }
 
 export function unhandledAgentContinuationUpdates(requestId: string): AgentDeliveryRecord[] {
@@ -694,6 +695,8 @@ export interface StartedChatRow {
   outcome: string | null;
   sessionId: string;
   label: string | null;
+  /** Its first message, while it has no title of its own (`chatTitle`). */
+  standInTitle?: string | null;
   executionId: string | null;
   executionLabel: string | null;
   status: 'active' | 'archived';
@@ -730,6 +733,7 @@ export function listStartedChats(scope: { executionId: string } | { address: str
     requestStatus: requests.status,
     sessionId: startedTarget.id,
     label: startedTarget.label,
+    type: startedTarget.type,
     executionId: startedTarget.executionId,
     executionLabel: executions.label,
     status: startedTarget.status,
@@ -757,8 +761,9 @@ export function listStartedChats(scope: { executionId: string } | { address: str
   const activity = startedChatActivity(rows.map((row) => ({ id: row.sessionId, executionId: row.executionId })));
   const stopped = rows.filter((row) => row.requestStatus === 'failed' || row.requestStatus === 'cancelled');
   const outcomes = new Map(stopped.map((row) => [row.requestId, terminalAgentDelivery(row.requestId)?.payload.content ?? null] as const));
-  return rows.map((row) => ({
+  return rows.map(({ type, ...row }) => ({
     ...row,
+    standInTitle: getStandInTitle({ id: row.sessionId, label: row.label, type }),
     status: row.status as StartedChatRow['status'],
     workspaceName: row.workspaceName ?? null,
     workspaceEmoji: row.workspaceEmoji ?? null,

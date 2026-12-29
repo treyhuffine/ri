@@ -18,6 +18,7 @@ import { clearBoardFocus, closeTaskBoard, setBoardShowOlder, useBoardState } fro
 import { latestActivityAt } from '@/lib/utils/session-sort';
 import { formatCompactRelative } from '@/lib/utils/relative-time';
 import { agentVoice } from '@/lib/utils/agent-rail';
+import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import { ColumnPicker, HiddenColumnsEmpty } from './column-picker';
 import { ListToolbar } from '@/components/shared/list-toolbar';
@@ -105,7 +106,7 @@ function ActivityCard({ row, showFrom = true }: { row: ActivityItem; showFrom?: 
   const identity = main?.workspace ?? {
     name, attachments: session?.workspaceAttachments ?? [], emoji: session?.workspaceEmoji ?? null, areaId: session?.workspaceAreaId ?? null,
   };
-  const title = main ? `${name}'s main chat` : session?.execution?.label ?? session?.label ?? 'Untitled chat';
+  const { text: title, kind } = main ? { text: `${name}'s main chat`, kind: 'title' as const } : chatTitle(session, { untitled: 'Untitled chat' });
   // A chat's own line: what it waits on, else what its agent said at the end of its turn (docs/chat-status-lines.md).
   const context = main ? agentVoice({ activity: main.activity, waitingOn: main.chat.waitingOn, preview: main.chat.preview, purpose: main.workspace.purpose }).text
     : session?.waitingOn ?? turnStatus?.line ?? (session?.label !== title ? session?.label : null);
@@ -123,7 +124,7 @@ function ActivityCard({ row, showFrom = true }: { row: ActivityItem; showFrom?: 
       <ChatAskSize status={turnStatus} />
       {at && ago && <time dateTime={at} className="shrink-0 text-[11px] tabular-nums">{ago}</time>}
     </span>
-    <span className="line-clamp-3 block text-sm font-medium">{title}</span>
+    <span className={cn('line-clamp-3 block text-sm font-medium', placeholderTitleClass(kind))}>{title}</span>
     {showFrom && session?.startedBy && <StartedFromLine startedBy={session.startedBy} className="mt-1 text-xs" />}
     {context && <span className="mt-1 block line-clamp-3 whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">{context}</span>}
   </Card>;
