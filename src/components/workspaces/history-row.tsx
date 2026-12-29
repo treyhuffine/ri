@@ -30,6 +30,8 @@ interface HistoryRowProps {
    * for a chat a sibling started (docs/started-chats.md).
    */
   groupAddress?: string;
+  /** Behind Recent's inactive fold, so a chat still open there gets Archive beside its pin. */
+  inactive?: boolean;
 }
 
 /**
@@ -51,8 +53,8 @@ interface HistoryRowProps {
  * left edge so the eye reads the active rows first. They carry no status.
  *
  * On hover the date gives way to the pin toggle and the kebab
- * (`SessionRowActions`). Archived rows can't be pinned, so they get the
- * kebab alone.
+ * (`SessionRowActions`), and an inactive chat that's still open adds
+ * Archive. Archived rows can't be pinned, so they get the kebab alone.
  */
 export function HistoryRow({
   session,
@@ -60,6 +62,7 @@ export function HistoryRow({
   onOpenWorkspaceSettings,
   onOpenLauncher,
   groupAddress,
+  inactive = false,
 }: HistoryRowProps) {
   const { activeSessionId, setActiveView } = useDashboard();
   const status = useChatStatus(session);
@@ -165,6 +168,7 @@ export function HistoryRow({
           workspaceId={session.workspaceId ?? null}
           isUnread={status.isUnread || status.isPending}
           isPinned={isArchived ? undefined : isPinned}
+          archivable={inactive && !isArchived}
           label={label}
           onOpenWorkspaceSettings={onOpenWorkspaceSettings}
           onOpenLauncher={onOpenLauncher}

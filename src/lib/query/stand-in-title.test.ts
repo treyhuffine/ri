@@ -12,8 +12,10 @@ function client(chat: Record<string, unknown> = {}) {
   const other = { id: 'c2', type: 'execution', executionId: 'e2', label: null, standInTitle: null };
   qc.setQueryData(['session', 'c1'], row);
   qc.setQueryData(RAIL, { sessions: [row, other], mainChats: [] });
-  qc.setQueryData(HISTORY, { sessions: [row] });
-  qc.setQueryData([...HISTORY, 'w1'], { sessions: [row] });
+  // The chat is on the second page of one feed and the first of the other.
+  const feed = (...pages: object[][]) => ({ pages: pages.map((sessions) => ({ sessions, nextCursor: null })), pageParams: pages.map(() => null) });
+  qc.setQueryData(HISTORY, feed([other], [row]));
+  qc.setQueryData([...HISTORY, 'w1'], feed([row]));
   qc.setQueryData(TABS, { sessions: [row] });
   return qc;
 }
@@ -23,14 +25,14 @@ const shown = (qc: QueryClient) => ({
   tabs: qc.getQueryData<{ sessions: { standInTitle: string | null }[] }>(TABS)!.sessions.map((s) => s.standInTitle),
 });
 
-const inHistory = (qc: QueryClient) => qc.getQueriesData<{ sessions: { standInTitle: string | null }[] }>({ queryKey: HISTORY })
-  .map(([, data]) => data!.sessions[0].standInTitle);
+const inHistory = (qc: QueryClient) => qc.getQueriesData<{ pages: { sessions: { standInTitle: string | null }[] }[] }>({ queryKey: HISTORY })
+  .map(([, data]) => data!.pages.flatMap((page) => page.sessions.map((s) => s.standInTitle)));
 
 describe('showStandInTitle', () => {
   it('names an untitled chat after its first message in the header, the lists and the tabs at once', () => {
     const qc = client();
     showStandInTitle(qc, 'c1', { content: 'Fix the **login** page' });
-    expect(inHistory(qc)).toEqual(['Fix the login page', 'Fix the login page']);
+    expect(inHistory(qc)).toEqual([[null, 'Fix the login page'], ['Fix the login page']]);
     expect(shown(qc)).toEqual({ header: 'Fix the login page', rail: ['Fix the login page', null], tabs: ['Fix the login page'] });
   });
 
@@ -91,7 +93,7 @@ describe('clearStandInTitle', () => {
     showStandInTitle(qc, 'c1', { content: 'Fix the login page' });
     clearStandInTitle(qc, 'c1', { content: 'Fix the login page' });
     expect(shown(qc)).toEqual({ header: null, rail: [null, null], tabs: [null] });
-    expect(inHistory(qc)).toEqual([null, null]);
+    expect(inHistory(qc)).toEqual([[null, null], [null]]);
     expect(qc.getQueryState(['session', 'c1'])?.isInvalidated).toBe(true);
   });
 

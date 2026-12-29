@@ -9750,17 +9750,26 @@ function agentFolderHere(e: ExecutionRecord, location: ExecutionLocation | null,
   return !e.setupStartedAt && !e.branchName && surfaceKind !== 'imported_agent' ? ws.cwd : null;
 }
 
+// Its open placement's device, or the home's own when it has none
+// (`placementOf`), with that device's name. One statement: every row of every
+// chat list asks for it, and the lookups one by one were most of a list's time.
+const EXECUTION_LOCATION_SQL = `
+  SELECT COALESCE(p.device_id, h.host_device_id) AS deviceId, d.name,
+    COALESCE(p.device_id, h.host_device_id) IS h.host_device_id AS isHome,
+    p.worktree_path AS worktreePath
+  FROM (SELECT 1)
+  LEFT JOIN home h
+  LEFT JOIN execution_placements p ON p.execution_id = ? AND p.ended_at IS NULL
+  LEFT JOIN devices d ON d.id = COALESCE(p.device_id, h.host_device_id)
+`;
+
 /** Where an execution runs, by its device's name (P3.1). Null before the home has an identity. */
 export function executionLocation(executionId: string): ExecutionLocation | null {
-  const placement = placementOf(executionId);
-  if (!placement) return null;
-  const isHome = placement.deviceId === getHome()?.hostDeviceId;
-  return {
-    deviceId: placement.deviceId,
-    name: getDevice(placement.deviceId)?.name ?? 'Unknown device',
-    isHome,
-    folder: isHome ? null : placement.worktreePath,
-  };
+  const row = getRawDb().prepare(EXECUTION_LOCATION_SQL).get(executionId) as
+    { deviceId: string | null; name: string | null; isHome: 0 | 1; worktreePath: string | null };
+  if (!row.deviceId) return null;
+  const isHome = row.isHome === 1;
+  return { deviceId: row.deviceId, name: row.name ?? 'Unknown device', isHome, folder: isHome ? null : row.worktreePath };
 }
 
 /**
@@ -11048,21 +11057,31 @@ export function listWorkspaceExecutions(
   );
 }
 
+/** A place in the history feed: the chat a page ended on. The next page starts after it. */
+export interface HistoryCursor {
+  /** That chat's `lastActivityAt`, or its `startedAt` when it has none, exactly as stored. */
+  at: string;
+  id: string;
+}
+
 /**
  * History feed: every execution session, regardless of `status` (active
  * AND archived) or its workspace's archive state. The history rail tab
  * is a chronological log; an archived workspace shouldn't make its
  * past sessions disappear, which is the opposite policy from
- * `listRailSessions`. Capped at `limit` (default 200) so the rail
- * doesn't load thousands of rows.
+ * `listRailSessions`. One page of `limit` rows (default 200), newest first,
+ * so the rail never loads thousands at once. `before` continues from where
+ * the last page ended.
  *
- * `workspaceId` scopes the feed to one agent before the cap, so a quiet
- * agent's chats aren't crowded out of the newest 200 by busier ones (chat
- * search's recent list, filtered to an agent).
+ * `workspaceIds` scopes the feed to those agents before the page is cut, so
+ * a quiet agent's chats aren't crowded out of the newest 200 by busier ones.
  */
-export function listHistorySessions(opts: { limit?: number; workspaceId?: string } = {}): RailSessionRow[] {
+export function listHistorySessions(
+  opts: { limit?: number; workspaceIds?: readonly string[]; before?: HistoryCursor } = {},
+): RailSessionRow[] {
   const db = getDb();
   const limit = opts.limit ?? 200;
+  const activeAt = sql`COALESCE(${chatSessions.lastActivityAt}, ${chatSessions.startedAt})`;
   const rows = db
     .select({
       ...getTableColumns(chatSessions),
@@ -11083,10 +11102,12 @@ export function listHistorySessions(opts: { limit?: number; workspaceId?: string
       and(
         eq(chatSessions.type, 'execution'),
         sql`COALESCE(${chatSessions.surfaceKind}, '') <> 'result_review'`,
-        opts.workspaceId ? eq(chatSessions.workspaceId, opts.workspaceId) : undefined,
+        opts.workspaceIds ? inArray(chatSessions.workspaceId, [...opts.workspaceIds]) : undefined,
+        opts.before ? sql`(${activeAt}, ${chatSessions.id}) < (${opts.before.at}, ${opts.before.id})` : undefined,
       ),
     )
-    .orderBy(sql`COALESCE(${chatSessions.lastActivityAt}, ${chatSessions.startedAt}) DESC`)
+    // The id settles ties, so a page ends at one exact row.
+    .orderBy(sql`${activeAt} DESC, ${chatSessions.id} DESC`)
     .limit(limit)
     .all();
   return rows.map((r) => hydrateRailRow(r));

@@ -51,7 +51,7 @@ beforeAll(async () => {
     }
     client.setQueryData(['workspaces',{status:'active'}],[workspace]);
     client.setQueryData(['sessions','rail'],{sessions,mainChats:[],homeChat:null,pendingSessionIds:['approve-a','approve-b'],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[],resultReviewAttention:[]});
-    client.setQueryData(['sessions','history'],{sessions});
+    client.setQueryData(['sessions','history'],{pages:[{sessions,nextCursor:null}],pageParams:[null]});
     client.setQueryData(['sessions','needs-review'],sessions.filter(s=>s.id.startsWith('unread')));
     client.setQueryData(trpc.userState.list.queryKey({}),{coordinatorName:'Rye',executionInactiveAfterDays:7});
     function HomeNavigationProbe(){

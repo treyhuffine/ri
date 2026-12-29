@@ -149,10 +149,10 @@ beforeAll(async () => {
       client.setQueryData(trpc.userState.list.queryKey({}),{executionInactiveAfterDays:7});
       const archived=(id,workspaceId,label,minutesAgo)=>({...chat(id,workspaceId,label),status:'archived',
         startedAt:at(minutesAgo+60),lastActivityAt:at(minutesAgo),lastOutcomeEventAt:at(minutesAgo),lastViewedAt:at(minutesAgo)});
-      client.setQueryData(['sessions','history'],{sessions:[...sessions,
+      client.setQueryData(['sessions','history'],{pageParams:[null],pages:[{nextCursor:null,sessions:[...sessions,
         archived('web-old','web','Ship the v1 pricing page',24*60),
         archived('ri-old','ri','Old migration cleanup',21*24*60),
-      ]});
+      ]}]});
       // The chat the agent view's chat bar shows: Notes's main chat, read.
       client.setQueryData(['session','notes-main'],{...main('notes-main','notes','Filed the meeting notes.'),status:'active',label:null,executionId:null});
       // Chats the rail doesn't list, as the chat view loads them: Ri's

@@ -102,12 +102,12 @@ function ChatSearchPanel() {
   const { data: results, isLoading, isFetching } = useSessionSearch(deferredQuery, filters);
   // Scoped on the server, so a quiet agent's chats aren't lost below the
   // newest 200 across every agent.
-  const { data: history, isPending: historyPending } = useHistorySessions(!searching, agent?.id ?? null);
+  const { data: history, isPending: historyPending } = useHistorySessions({ enabled: !searching, workspaceIds: agent ? [agent.id] : [] });
 
   // The same order as the rail's History tab, newest work first.
   const recent = useMemo(
-    () => sortSessionsHotnessDesc(history?.sessions ?? []).slice(0, RECENT_LIMIT),
-    [history?.sessions],
+    () => sortSessionsHotnessDesc(history ?? []).slice(0, RECENT_LIMIT),
+    [history],
   );
 
   // A new query or facet starts the list at its best match.

@@ -32,6 +32,8 @@ import { FoldRow } from './fold-row';
 export function InactiveFold({
   sectionId,
   count,
+  more = false,
+  keepsHide = false,
   children,
   className,
   rowClassName,
@@ -40,6 +42,13 @@ export function InactiveFold({
   /** Stable id for this section's show/hide memory, e.g. `agent:<id>` or `status:unread`. */
   sectionId: string;
   count: number;
+  /** The list has older rows it hasn't loaded, so `count` is only what it has so far. */
+  more?: boolean;
+  /**
+   * Opened, the toggle stays at the bottom of the rail, so Hide is in reach
+   * from anywhere in a list too long to scroll to the end of.
+   */
+  keepsHide?: boolean;
   children: ReactNode;
   className?: string;
   /** On the toggle itself, e.g. a height that matches the rows it folds. */
@@ -53,11 +62,12 @@ export function InactiveFold({
     <div>
       {shown && <div className={cn('mb-0.5', touch ? 'space-y-1' : 'space-y-0.5')}>{children}</div>}
       <FoldRow
-        label={`${count} inactive`}
+        label={`${count}${more ? '+' : ''} inactive`}
         shown={shown}
         onToggle={() => setShown(!shown)}
         touch={touch}
-        className={className}
+        // The strip the list's header is, at the other end. Down over the rail's bottom padding.
+        className={cn(className, keepsHide && shown && 'sticky -bottom-4 z-10 border-t border-border/40 bg-background py-0.5')}
         rowClassName={rowClassName}
         accessory={<InactiveAfterPopover touch={touch} reveal={!touch} />}
       />
