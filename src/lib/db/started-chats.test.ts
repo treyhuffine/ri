@@ -202,6 +202,22 @@ describe('archiveFinishedStartedChats', () => {
     ]));
     expect(outcome.kept).toHaveLength(3);
   });
+
+  it('leaves one whose work another agent is still reviewing', async () => {
+    const { putUnderReview } = await import('@/test/fixtures/chat-under-review');
+    const shop = agent('Shop');
+    const parent = chat(shop.id, 'Plan');
+    const reviewed = chat(shop.id, 'Reviewed');
+    delegate(parent, reviewed, 'r-reviewed');
+    returnAnswer('r-reviewed', reviewed);
+    const { review } = putUnderReview({ id: reviewed.id, workspaceId: shop.id });
+    const archive = async () => ({ status: 'archived' });
+    const during = await archiveFinishedStartedChats({ executionId: parent.executionId! }, undefined, { archive });
+    expect(during).toEqual({ archived: [], kept: [{ id: reviewed.id, label: 'Reviewed', reason: 'working' }] });
+    q.transitionWorkResultAiReview(review.id, ['queued'], 'cancelled', { statusReason: 'user_cancelled' });
+    const after = await archiveFinishedStartedChats({ executionId: parent.executionId! }, undefined, { archive });
+    expect(after.archived.map((row) => row.id)).toEqual([reviewed.id]);
+  });
 });
 
 describe('what keeps a started chat yours', () => {

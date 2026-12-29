@@ -9,7 +9,6 @@ import { MessageResponse } from '@/components/ai-elements/message';
 import { Button } from '@/components/system/button';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
-import { useRuntimeStatus } from '@/hooks/use-execution';
 import { useSessionStream } from '@/hooks/use-session-stream';
 import { useCancelResultReview } from '@/hooks/use-results';
 import { workResultsApi, type AiReviewDetail, type WorkResultFeedbackContext, type WorkResultReviewActivity } from '@/lib/api/results';
@@ -84,13 +83,7 @@ export function ResultAiReview({ review, result, hasSuccessor, canFeedback, onFe
 
 export function ReviewerAttention({ sessionId }: { sessionId: string }) {
   useSessionStream(sessionId);
-  const { data: runtime } = useRuntimeStatus(sessionId);
-  return (
-    <div>
-      {runtime && !runtime.running && <p className="text-muted-foreground">Waiting for the review runtime. Its durable status remains above.</p>}
-      <PendingInputArea sessionId={sessionId} />
-    </div>
-  );
+  return <PendingInputArea sessionId={sessionId} />;
 }
 
 function ReviewDetails({ review: snapshot }: { review: AiReviewDetail }) {

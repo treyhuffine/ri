@@ -20,11 +20,22 @@ export function resultEventId(event: Pick<ChatEventRecord, 'source' | 'raw' | 'c
   return typeof id === 'string' && id ? id : null;
 }
 
+/** Why a review failed, where a person can tell what to do about it. A failure marks its chat unread, so the card says why. */
+const FAILED_REVIEW: Record<string, string> = {
+  missing_report: 'The review ended without a report',
+  interrupted: 'The review stopped when Ri restarted',
+  budget_exceeded: "The review didn't start because the budget is used up",
+  target_changed: "The review didn't run because the code changed after this handoff",
+};
+
 export function resultReviewLabel(review: WorkResultAiReviewRecord, result: WorkResultRecord, hasSuccessor: boolean): string {
   if (review.status === 'queued') return 'Another agent will review it';
   if (review.status === 'running') return 'Another agent is reviewing it';
-  if (review.status === 'failed') return review.statusReason === 'missing_report' ? 'The review ended without a report' : 'The review failed';
-  if (review.status === 'cancelled') return review.statusReason === 'reused_existing_review' ? 'An earlier review was reused' : 'The review was cancelled';
+  if (review.status === 'failed') return FAILED_REVIEW[review.statusReason ?? ''] ?? 'The review failed';
+  if (review.status === 'cancelled') {
+    if (review.statusReason === 'reused_existing_review') return 'An earlier review was reused';
+    return review.statusReason === 'chat_archived' ? 'The review stopped when this chat was archived' : 'The review was cancelled';
+  }
   if (review.provenance.independence !== 'observed') return 'The agent reports another agent reviewed it';
   if (hasSuccessor || review.scope.observed?.drift) return 'Another agent reviewed an earlier version';
   if (result.codeRevision && (!result.codeRevision.commitSha || (result.codeRevision.workingTreeState !== 'clean' && !result.codeRevision.checkpointRef))) {

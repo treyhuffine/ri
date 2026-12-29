@@ -46,6 +46,7 @@ export function openSessionFeed(
       case 'chat_event': writeChatEvent(message.event); break;
       case 'title_changed': emit('title_changed', {}); break;
       case 'session_changed': emit('session_changed', {}); break;
+      case 'review_changed': emit('review_changed', {}); break;
       case 'runtime': emit('runtime', chatTurnState(sessionId, message.running)); break;
       case 'background_tasks': emit('background_tasks', { active: message.active, taskIds: message.taskIds }); break;
       case 'pending_input': emit('pending_input', { pending: message.pending }); break;

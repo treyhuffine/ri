@@ -76,7 +76,7 @@ beforeAll(async () => {
             const page=rows.slice(from,from+200);
             return {sessions:page.map(s=>({...s})),nextCursor:rows.length>from+200?page.at(-1).id:null};
           },
-          async rail(){return {sessions:all.filter(s=>s.status==='active').map(s=>({...s})),mainChats:[],homeChat:null,pendingSessionIds:[],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[],resultReviewAttention:[]}},
+          async rail(){return {sessions:all.filter(s=>s.status==='active').map(s=>({...s})),mainChats:[],homeChat:null,pendingSessionIds:[],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[]}},
           async needsReview(){return []},
           async archive(id){await wait(20);window.archived.push(id);all.find(s=>s.id===id).status='archived';return {startedChats:null}},
         };

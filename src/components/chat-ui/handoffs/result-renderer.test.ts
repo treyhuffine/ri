@@ -183,6 +183,17 @@ describe('a handoff in the chat', () => {
     }
   });
 
+  it('keeps a review still reading a replaced handoff in sight, and drops it once it ends', () => {
+    const review = (status: string) => [{ id: 'review', status, createdAt: '2026-11-30T12:01:00.000Z', reviewerSessionId: 'reviewer', report: null, scope: {}, provenance: { independence: 'observed' } }] as unknown as WorkResultDetail['aiReviews'];
+    const placement = { ...IN_CHAT, replaced: true };
+    state.detail!.aiReviews = review('running');
+    expect(render({ placement })).toContain('Another agent is reviewing it');
+    state.detail!.aiReviews = review('failed');
+    const ended = render({ placement });
+    expect(ended).toContain('Earlier handoff');
+    expect(ended).not.toContain('The review failed');
+  });
+
   it('renders an older handoff without the new parts as its links, files and details', () => {
     Object.assign(state.detail!.result, { walkthrough: null });
     const html = render({ placement: IN_CHAT });

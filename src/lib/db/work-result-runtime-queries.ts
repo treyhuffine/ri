@@ -1,11 +1,11 @@
 /** Durable delivery for result-origin work, using the existing event and run records. */
 import { and, desc, eq, inArray, lt, lte, or, sql } from 'drizzle-orm';
 import { getDb } from './index';
-import { chatEvents, runs, workResultAiReviews, chatSessions } from './schema';
+import { chatEvents, runs, workResultAiReviews, workResults } from './schema';
 import { createRun, getChatEventById, getChatSessionWithExecution, getRun, insertChatEvent, bumpSessionOutcome, getHome, acceptTeamChatSend } from './queries';
 import { ActionError } from '@/lib/actions/types';
-import type { Attachment, WorkResultActor, RunRecord } from '@/db/types';
-import { publishChatEvent } from '@/lib/realtime/bus';
+import type { Attachment, WorkResultActor, WorkResultAiReviewRecord, RunRecord } from '@/db/types';
+import { publishChatEvent, publishReviewChanged } from '@/lib/realtime/bus';
 import { dehydrateAttachments } from './hydrate';
 
 export interface WorkResultOperationMetadata {
@@ -182,18 +182,39 @@ export function publishWorkResultOperationState(runId: string): void {
   publishChatEvent({ ...event, raw });
 }
 
-/** Separate attention projections never turn an internal reviewer into an ordinary chat. */
-export function listWorkResultReviewAttentionSessions(userId = 'local') {
-  return getDb().select({
-    sessionId: chatSessions.id, reviewId: workResultAiReviews.id, resultId: workResultAiReviews.resultId,
-    status: workResultAiReviews.status, statusReason: workResultAiReviews.statusReason,
-    label: chatSessions.label, lastOutcomeEventAt: chatSessions.lastOutcomeEventAt,
-    lastViewedAt: chatSessions.lastViewedAt,
-  }).from(workResultAiReviews).innerJoin(chatSessions, and(
-    eq(chatSessions.id, workResultAiReviews.reviewerSessionId), eq(chatSessions.surfaceKind, 'result_review'),
-  )).where(and(eq(workResultAiReviews.userId, userId), eq(chatSessions.userId, userId),
-    eq(chatSessions.status, 'active'), inArray(workResultAiReviews.status, ['queued', 'running', 'failed']),
-  )).all();
+/**
+ * Chats whose finished work another agent is reviewing now, each with the
+ * reviewer's own chat. The reviewer never shows as a chat, so its state shows
+ * on the chat that did the work: working while it reads, waiting on you when
+ * it asks something (operations/sessions/rail.ts).
+ */
+export function listChatsUnderReview(userId = 'local'): Array<{ reviewId: string; chatId: string; reviewerSessionId: string | null }> {
+  return getDb().select({ reviewId: workResultAiReviews.id, chatId: workResults.sourceChatSessionId, reviewerSessionId: workResultAiReviews.reviewerSessionId })
+    .from(workResultAiReviews).innerJoin(workResults, eq(workResults.id, workResultAiReviews.resultId))
+    .where(and(eq(workResultAiReviews.userId, userId), inArray(workResultAiReviews.status, ['queued', 'running'])))
+    .all().flatMap(({ chatId, ...review }) => (chatId ? [{ ...review, chatId }] : []));
+}
+
+/** The chat whose work a reviewer reads, which is where its questions show. Null for any other chat. */
+export function chatUnderReviewBy(reviewerSessionId: string): string | null {
+  return getDb().select({ chatId: workResults.sourceChatSessionId })
+    .from(workResultAiReviews).innerJoin(workResults, eq(workResults.id, workResultAiReviews.resultId))
+    .where(eq(workResultAiReviews.reviewerSessionId, reviewerSessionId)).limit(1).get()?.chatId ?? null;
+}
+
+/**
+ * A review of a chat's work started or ended, so screens showing the chat read
+ * it again. Findings, and a review that failed, are news in that chat like any
+ * reply, so they make it unread. A cancelled one isn't, and neither is one of
+ * a handoff the chat has since replaced.
+ */
+export function noteReviewOnChat(review: { resultId: string; status: WorkResultAiReviewRecord['status'] }): void {
+  const chatId = getDb().select({ chatId: workResults.sourceChatSessionId }).from(workResults)
+    .where(eq(workResults.id, review.resultId)).get()?.chatId;
+  if (!chatId) return;
+  const replaced = !!getDb().select({ id: workResults.id }).from(workResults).where(eq(workResults.supersedesId, review.resultId)).get();
+  if ((review.status === 'completed' || review.status === 'failed') && !replaced) bumpSessionOutcome(chatId);
+  publishReviewChanged(chatId);
 }
 
 /** Provider-origin init/result telemetry only. Never use the requested session tuple as an observation. */

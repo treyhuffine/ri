@@ -20,6 +20,9 @@ describe('handoff evidence presentation', () => {
   });
   it('never upgrades missing reports, uncertain working copies or historical scopes', () => {
     expect(resultReviewLabel({ ...review, status: 'failed', statusReason: 'missing_report' }, result, false)).toBe('The review ended without a report');
+    expect(resultReviewLabel({ ...review, status: 'failed', statusReason: 'interrupted' }, result, false)).toBe('The review stopped when Ri restarted');
+    expect(resultReviewLabel({ ...review, status: 'failed', statusReason: 'runtime_failed' }, result, false)).toBe('The review failed');
+    expect(resultReviewLabel({ ...review, status: 'cancelled', statusReason: 'chat_archived' }, result, false)).toBe('The review stopped when this chat was archived');
     expect(resultReviewLabel(review, { ...result, codeRevision: { commitSha: 'abc', workingTreeState: 'dirty', capturedAt: 'now' } }, false)).toContain('exact code it saw is uncertain');
     expect(resultReviewLabel(review, result, true)).toContain('an earlier version');
     expect(resultReviewLabel({ ...review, scope: { requested: review.scope.requested } }, result, false)).toContain('what it looked at is unknown');

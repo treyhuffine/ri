@@ -25,7 +25,7 @@ import { ActionError } from '@/lib/actions/types';
 import { APP_SHORT_ID } from '@/constants/app';
 import { publishChatEvent } from '@/lib/realtime/bus';
 import { assertHandoffsEnabled, assertAiReviewEnabled, handoffsEnabled, aiReviewEnabled } from './capabilities';
-import { listWorkResultOperationRuns, workResultOperationMetadata } from '@/lib/db/work-result-runtime-queries';
+import { listWorkResultOperationRuns, noteReviewOnChat, workResultOperationMetadata } from '@/lib/db/work-result-runtime-queries';
 
 function transaction<T>(fn: () => T): T {
   if (getRawDb().inTransaction) return fn();
@@ -511,6 +511,7 @@ export function createWorkResultAiReview(actor: WorkResultActor, input: CreateWo
       focus: input.focus ?? null, brief: input.brief, selection: input.selection, scope: input.scope,
       provenance: input.provenance, status: 'queued',
     }).returning().get();
+    noteReviewOnChat(review);
     return { review, idempotentReplay: false, reused: false };
   });
 }
@@ -541,7 +542,9 @@ export function transitionWorkResultAiReview(id: string, expected: WorkResultAiR
     if (!review || !allowed.includes(review.status) || !['queued', 'running'].includes(review.status)) return undefined;
     if (status === 'completed' && !review.reportResultId) throw new ActionError('conflict', 'Completion requires a committed review report.');
     if (status === 'queued') throw new ActionError('conflict', 'A review cannot be silently requeued. Create a deliberate new attempt.');
-    return getDb().update(workResultAiReviews).set({ ...patch, status }).where(and(eq(workResultAiReviews.id, id), eq(workResultAiReviews.userId, userId), inArray(workResultAiReviews.status, allowed))).returning().get();
+    const moved = getDb().update(workResultAiReviews).set({ ...patch, status }).where(and(eq(workResultAiReviews.id, id), eq(workResultAiReviews.userId, userId), inArray(workResultAiReviews.status, allowed))).returning().get();
+    if (moved && status !== 'running') noteReviewOnChat(moved);
+    return moved;
   });
 }
 
@@ -656,6 +659,7 @@ export function reportWorkResultAiReview(actor: WorkResultActor, input: ReportWo
     const completed = getDb().update(workResultAiReviews).set({ reportResultId: report.id, status: 'completed', statusReason: null, scope, provenance })
       .where(and(eq(workResultAiReviews.id, review.id), eq(workResultAiReviews.status, 'running'), isNull(workResultAiReviews.reportResultId))).returning().get();
     if (!completed) throw new ActionError('conflict', 'Review completion lost its running authority.');
+    noteReviewOnChat(completed);
     return { review: completed, report, idempotentReplay: false };
   });
 }

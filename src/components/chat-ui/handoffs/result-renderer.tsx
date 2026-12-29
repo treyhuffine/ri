@@ -52,7 +52,12 @@ function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResu
   const chatId = sessionId ?? result.sourceChatSessionId;
   const actionable = inChat && !!placement?.actionable && !!chatId;
 
-  if (inChat && (placement?.replaced || detail.successorId)) return <ReplacedHandoff result={result} />;
+  if (inChat && (placement?.replaced || detail.successorId)) {
+    // A review still reading the earlier handoff keeps this chat Working, or
+    // waiting on you when it asks something, so it stays in sight.
+    const reviewing = aiReviews[0]?.status === 'queued' || aiReviews[0]?.status === 'running';
+    return <div><ReplacedHandoff result={result} />{reviewing && <HandoffReviewStatus result={result} reviews={aiReviews} canAsk={false} />}</div>;
+  }
 
   // In a chat, the final message is the answer. The card drops its own headline and summary only when that
   // message already says at least as much, so a message that points at the handoff never hides what matters.
