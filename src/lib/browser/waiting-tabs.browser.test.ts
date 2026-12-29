@@ -31,13 +31,13 @@ describe.skipIf(!chromium)('a browser with a tab that won\'t open', () => {
   it('opens with every tab while one site doesn\'t answer, and shows that one when it does', async () => {
     profile = 'waiting';
     const before = await start();
-    await before.activePage.goto(`${site.origin}/still`);
-    const opening = before.activePage.goto(`${site.origin}/slow`);
-    await expect.poll(() => { site.release(); return before.activePage.url(); }).toBe(`${site.origin}/slow`);
+    await before.front.goto(`${site.origin}/still`);
+    const opening = before.front.goto(`${site.origin}/slow`);
+    await expect.poll(() => { site.release(); return before.front.url(); }).toBe(`${site.origin}/slow`);
     await opening;
-    await before.activePage.goto(`${site.origin}/plan`);
-    await before.activePage.goBack({ waitUntil: 'commit' }).catch(() => {});
-    await expect.poll(() => { site.release(); return before.activePage.title(); }).toBe('Slow');
+    await before.front.goto(`${site.origin}/plan`);
+    await before.front.goBack({ waitUntil: 'commit' }).catch(() => {});
+    await expect.poll(() => { site.release(); return before.front.title(); }).toBe('Slow');
     await (await before.agent.context.newPage()).goto(`${site.origin}/login`);
     await quit();
 
@@ -99,7 +99,7 @@ describe.skipIf(!chromium)('a browser with a tab that won\'t open', () => {
   it('starts again with its tabs when a page in it is stuck for good', async () => {
     profile = 'stuck';
     const before = await start();
-    await before.activePage.goto(`${site.origin}/still`);
+    await before.front.goto(`${site.origin}/still`);
     const other = await before.agent.context.newPage();
     await other.goto(`${site.origin}/stuck`, { waitUntil: 'commit' });
     await quit();
@@ -107,6 +107,6 @@ describe.skipIf(!chromium)('a browser with a tab that won\'t open', () => {
     const after = await start();
     await expect.poll(async () => (await addresses()).sort(), { timeout: 5_000 }).toEqual(['/still', '/stuck']);
     // Not on an empty page in front of them.
-    expect(after.activePage.url()).toContain(site.origin);
+    expect(after.front.url()).toContain(site.origin);
   }, 60_000);
 });

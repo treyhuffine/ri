@@ -7,6 +7,7 @@
  *   (or `pnpm test:browser`)
  */
 
+import { by } from '@/test/fixtures/browser-home';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -15,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { detectBrowsers } from './chromium';
 import { listBrowserProfiles } from './config';
 import type { Route } from 'playwright-core';
-import { getSession, getActivePage, listTabs, selectTab, closeTab, rememberBaseline, type BrowserSession } from './runtime';
+import { getSession, frontPage, listTabs, moveTo, closeTab, rememberBaseline, tabAt, workFor, type BrowserSession } from './runtime';
 import { readPage, detectBlocked, isInterstitial } from './read';
 import { performAct, performBatch, type EvaluateRecord } from './act';
 import { readAuditTail } from './audit';
@@ -29,6 +30,9 @@ import { writeAuthConfig } from '@/lib/auth/config-file';
 
 const RUN = process.env.RI_BROWSER_E2E === '1' && detectBrowsers().length > 0;
 const T = 30_000;
+
+/** What a chat on its own would be working with. */
+const workOf = (session: BrowserSession) => workFor(session, by(null), 'look');
 
 function ref(snapshot: string, needle: string): string {
   const line = snapshot.split('\n').find((l) => l.includes(needle) && l.includes('[ref='));
@@ -44,7 +48,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
     root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ri-browser-e2e-')));
     process.env.RI_ROOT = root;
     const session = await getSession({ headless: true });
-    await (await getActivePage(session)).goto('about:blank');
+    await (await frontPage(session)).goto('about:blank');
   }, 45_000);
 
   afterAll(async () => {
@@ -54,7 +58,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
 
   async function blankPage() {
     const session = await getSession({ headless: true });
-    const page = await getActivePage(session);
+    const page = await frontPage(session);
     await page.goto('about:blank');
     return { session, page };
   }
@@ -140,9 +144,9 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       await page.setContent('<input aria-label="Name"><button aria-label="Go">go</button>');
       const snap = await readPage(page, { mode: 'snapshot' });
       expect(snap.refCount).toBeGreaterThanOrEqual(2);
-      await performAct(session, { kind: 'type', ref: ref(snap.content, 'Name'), text: 'Ada' });
+      await performAct(await workOf(session), { kind: 'type', ref: ref(snap.content, 'Name'), text: 'Ada' });
       expect(await page.evaluate(() => (document.querySelector('input') as HTMLInputElement).value)).toBe('Ada');
-      const clicked = await performAct(session, { kind: 'click', ref: ref(snap.content, 'Go') });
+      const clicked = await performAct(await workOf(session), { kind: 'click', ref: ref(snap.content, 'Go') });
       expect(clicked.ok).toBe(true);
     },
     T,
@@ -181,7 +185,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
         document.querySelector('button')!.addEventListener('mouseover', () => (document.getElementById('o')!.textContent = 'y')),
       );
       const snap = await readPage(page, { mode: 'snapshot' });
-      await performAct(session, { kind: 'hover', ref: ref(snap.content, 'H') });
+      await performAct(await workOf(session), { kind: 'hover', ref: ref(snap.content, 'H') });
       expect(await page.evaluate(() => document.getElementById('o')?.textContent)).toBe('y');
     },
     T,
@@ -206,7 +210,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
     'evaluate runs and returns a value',
     async () => {
       const { session } = await blankPage();
-      const res = await performAct(session, { kind: 'evaluate', fn: '6 * 7' });
+      const res = await performAct(await workOf(session), { kind: 'evaluate', fn: '6 * 7' });
       expect(res.evalResult).toBe(42);
     },
     T,
@@ -224,7 +228,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
           document.body.append(d);
         }, 200),
       );
-      await performAct(session, { kind: 'wait', selector: '#late', ms: 5000 });
+      await performAct(await workOf(session), { kind: 'wait', selector: '#late', ms: 5000 });
       expect(await page.evaluate(() => !!document.getElementById('late'))).toBe(true);
     },
     T,
@@ -240,10 +244,10 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       );
       const snap = await readPage(page, { mode: 'snapshot' });
       const cref = ref(snap.content, 'C');
-      const dismissed = await performAct(session, { kind: 'click', ref: cref, acceptDialog: false });
+      const dismissed = await performAct(await workOf(session), { kind: 'click', ref: cref, acceptDialog: false });
       expect(dismissed.dialog?.type).toBe('confirm');
       expect(await page.evaluate(() => document.getElementById('o')?.textContent)).toBe('d');
-      await performAct(session, { kind: 'click', ref: cref, acceptDialog: true });
+      await performAct(await workOf(session), { kind: 'click', ref: cref, acceptDialog: true });
       expect(await page.evaluate(() => document.getElementById('o')?.textContent)).toBe('a');
     },
     T,
@@ -256,14 +260,14 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       await page.setContent('<button aria-label="Open">o</button>');
       await page.evaluate(() => document.querySelector('button')!.addEventListener('click', () => window.open('about:blank', '_blank')));
       const snap = await readPage(page, { mode: 'snapshot' });
-      const opened = await performAct(session, { kind: 'click', ref: ref(snap.content, 'Open') });
+      const opened = await performAct(await workOf(session), { kind: 'click', ref: ref(snap.content, 'Open') });
       expect(opened.newTab).toBeTruthy();
-      const tabs = await listTabs(session);
+      const tabs = await listTabs(session, null);
       expect(tabs.length).toBeGreaterThanOrEqual(2);
       expect(tabs[tabs.length - 1].active).toBe(true);
-      await selectTab(session, 0);
-      expect((await listTabs(session))[0].active).toBe(true);
-      await closeTab(session, tabs.length - 1);
+      moveTo(session, null, tabAt(session, 0));
+      expect((await listTabs(session, null))[0].active).toBe(true);
+      await closeTab(session, tabAt(session, tabs.length - 1), null);
     },
     T,
   );
@@ -274,7 +278,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       const { session, page } = await blankPage();
       await page.setContent('<a aria-label="DL" download="r.txt" href="data:text/plain,Body">d</a>');
       const snap = await readPage(page, { mode: 'snapshot' });
-      const res = await performAct(session, { kind: 'click', ref: ref(snap.content, 'DL') });
+      const res = await performAct(await workOf(session), { kind: 'click', ref: ref(snap.content, 'DL') });
       expect(res.downloads.length).toBe(1);
       expect(fs.readFileSync(attachmentPath(res.downloads[0].fileName), 'utf8')).toBe('Body');
     },
@@ -288,7 +292,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       const att = await saveAttachment({ data: Buffer.from('hi'), originalName: 'u.txt' });
       await page.setContent('<input type="file" aria-label="Up">');
       const snap = await readPage(page, { mode: 'snapshot' });
-      await performAct(session, { kind: 'upload', ref: ref(snap.content, 'Up'), attachmentFile: att.fileName });
+      await performAct(await workOf(session), { kind: 'upload', ref: ref(snap.content, 'Up'), attachmentFile: att.fileName });
       expect(await page.evaluate(() => (document.querySelector('input') as HTMLInputElement).files?.length)).toBe(1);
     },
     T,
@@ -303,7 +307,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
         document.getElementById('b')!.addEventListener('click', () => (document.getElementById('o')!.textContent = (document.getElementById('a') as HTMLInputElement).value)),
       );
       const snap = await readPage(page, { mode: 'snapshot' });
-      const res = await performBatch(session, [
+      const res = await performBatch(await workOf(session), [
         { kind: 'type', ref: ref(snap.content, 'A'), text: 'Zed' },
         { kind: 'click', ref: ref(snap.content, 'B') },
       ]);
@@ -319,7 +323,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       const { session, page } = await blankPage();
       await page.setContent('<input type="password" style="width:200px;height:44px"><button aria-label="N">n</button>');
       const snap = await readPage(page, { mode: 'snapshot' });
-      const res = await performAct(session, { kind: 'hover', ref: ref(snap.content, 'N') });
+      const res = await performAct(await workOf(session), { kind: 'hover', ref: ref(snap.content, 'N') });
       expect(res.blocked?.kind).toBe('login');
     },
     T,
@@ -344,11 +348,11 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       const { session, page } = await blankPage();
       await page.goto('data:text/html,<h1>PageA</h1>');
       await page.goto('data:text/html,<h1>PageB</h1>');
-      await performAct(session, { kind: 'back' });
+      await performAct(await workOf(session), { kind: 'back' });
       expect(await page.evaluate(() => document.body.innerText)).toContain('PageA');
-      await performAct(session, { kind: 'forward' });
+      await performAct(await workOf(session), { kind: 'forward' });
       expect(await page.evaluate(() => document.body.innerText)).toContain('PageB');
-      expect((await performAct(session, { kind: 'reload' })).ok).toBe(true);
+      expect((await performAct(await workOf(session), { kind: 'reload' })).ok).toBe(true);
     },
     T,
   );
@@ -457,7 +461,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
   async function openSite(pathname: string, html: string) {
     const session = await getSession({ headless: true });
     const site = await serveSite(session, { [pathname]: html });
-    const page = await getActivePage(session);
+    const page = await frontPage(session);
     await page.goto(`${SITE}${pathname}`);
     const snap = await readPage(page, { mode: 'snapshot', onSnapshot: (b) => rememberBaseline(session, page, b) });
     return { session, page, site, snap };
@@ -473,7 +477,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
         const { session, page, site, snap } = await openSite('/writers', writersPage(variant));
         try {
           const saveRef = ref(snap.content, 'Save');
-          const typed = await performAct(session, { kind: 'type', ref: ref(snap.content, 'Add a writer'), text: 'Ada' });
+          const typed = await performAct(await workOf(session), { kind: 'type', ref: ref(snap.content, 'Add a writer'), text: 'Ada' });
           // Real key events reached the widget: it asked for suggestions.
           expect(site.seen.some((r) => r.url.includes('/users?q=Ada'))).toBe(true);
           expect(typed.pageState.newCount).toBeGreaterThanOrEqual(2);
@@ -482,10 +486,10 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
           expect(view.indexOf('Ada Lovelace')).toBeLessThan(view.indexOf('# Page'));
           expect(view).not.toContain('Alan Turing');
 
-          await performAct(session, { kind: 'click', ref: ref(view, 'Ada Lovelace') });
+          await performAct(await workOf(session), { kind: 'click', ref: ref(view, 'Ada Lovelace') });
           expect(await page.locator('#chosen li').allTextContents()).toEqual(['Ada Lovelace']);
           // A ref from the first read still resolves after two acts.
-          await performAct(session, { kind: 'click', ref: saveRef });
+          await performAct(await workOf(session), { kind: 'click', ref: saveRef });
           expect(await page.locator('#saved').textContent()).toBe('saved 1');
         } finally {
           await site.stop();
@@ -500,7 +504,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
     async () => {
       const { session, page, site, snap } = await openSite('/writers-fill', writersPage({ editable: false, portalOn: 'body' }));
       try {
-        const typed = await performAct(session, { kind: 'type', ref: ref(snap.content, 'Add a writer'), text: 'Ada', typing: 'fill' });
+        const typed = await performAct(await workOf(session), { kind: 'type', ref: ref(snap.content, 'Add a writer'), text: 'Ada', typing: 'fill' });
         expect(await page.locator('#w').inputValue()).toBe('Ada');
         expect(site.seen.some((r) => r.url.includes('/users'))).toBe(false);
         expect(typed.pageState.snapshot).not.toContain('Ada Lovelace');
@@ -517,12 +521,12 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       const { session, page, site, snap } = await openSite('/writers-big', writersPage({ editable: true, portalOn: 'body', rows: 3_000 }));
       try {
         expect(snap.refCount).toBeGreaterThan(3_000);
-        const typed = await performAct(session, { kind: 'type', ref: ref(snap.content, 'Add a writer'), text: 'Gr' });
+        const typed = await performAct(await workOf(session), { kind: 'type', ref: ref(snap.content, 'Add a writer'), text: 'Gr' });
         expect(typed.pageState.scope).toBe('changes');
         expect(typed.pageState.snapshot.length).toBeLessThan(12_500);
         expect(typed.pageState.snapshot).toContain('Grace Hopper');
         expect(typed.pageState.snapshot).toContain('# Around');
-        await performAct(session, { kind: 'click', ref: ref(typed.pageState.snapshot, 'Grace Hopper') });
+        await performAct(await workOf(session), { kind: 'click', ref: ref(typed.pageState.snapshot, 'Grace Hopper') });
         expect(await page.locator('#chosen li').allTextContents()).toEqual(['Grace Hopper']);
       } finally {
         await site.stop();
@@ -540,7 +544,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
         const scoped = await readPage(page, { mode: 'snapshot', selector: '#w' });
         expect(scoped.content).toContain('Add a writer');
         expect(scoped.content).not.toContain('Story 10');
-        await performAct(session, { kind: 'click', ref: saveRef });
+        await performAct(await workOf(session), { kind: 'click', ref: saveRef });
         expect(await page.locator('#saved').textContent()).toBe('saved 0');
       } finally {
         await site.stop();
@@ -558,12 +562,12 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       await ctx.addCookies([
         { name: 'xsrf', value: 'tok-e2e-1234', domain: 'app.ri-e2e.test', path: '/', httpOnly: true, secure: true, sameSite: 'Lax' },
       ]);
-      const page = await getActivePage(session);
+      const page = await frontPage(session);
       await page.goto(`${SITE}/settings`);
       const records: EvaluateRecord[] = [];
       try {
         const res = await performAct(
-          session,
+          await workOf(session),
           {
             kind: 'evaluate',
             fn: `(async () => {
@@ -624,7 +628,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
       const records: EvaluateRecord[] = [];
       try {
         const res = await performAct(
-          session,
+          await workOf(session),
           { kind: 'evaluate', fn: `fetch('/save', { method: 'POST', headers: { 'x-xsrf-token': '{{cookie:nope}}' } }).then(r => r.status)` },
           { onEvaluate: (r) => records.push(r) },
         );
@@ -632,7 +636,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
         expect(res.evalRequests).toEqual({ cookiesMissing: ['nope'] });
 
         await expect(
-          performAct(session, { kind: 'evaluate', fn: 'nope.notThere()' }, { onEvaluate: (r) => records.push(r) }),
+          performAct(await workOf(session), { kind: 'evaluate', fn: 'nope.notThere()' }, { onEvaluate: (r) => records.push(r) }),
         ).rejects.toMatchObject({ code: 'invalid_params', message: expect.stringContaining('The evaluate script failed') });
         expect(records[1]).toMatchObject({ fn: 'nope.notThere()', error: expect.stringContaining('evaluate script failed') });
       } finally {
@@ -668,7 +672,7 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
     async () => {
       const { session, page, site, snap } = await openSite('/writers-batch', writersPage({ editable: false, portalOn: 'body' }));
       try {
-        const res = await performBatch(session, [
+        const res = await performBatch(await workOf(session), [
           { kind: 'type', ref: ref(snap.content, 'Add a writer'), text: 'Al' },
           // Count the suggestion rows (leaf divs), which the typed step's settle let render.
           { kind: 'evaluate', fn: `[...document.querySelectorAll('div')].filter(d => !d.children.length && d.textContent === 'Alan Turing').length` },

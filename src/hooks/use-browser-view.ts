@@ -6,10 +6,12 @@ import { canWait, queueInput } from '@/components/browser/page-input';
 import { SoundPlayer } from '@/components/browser/sound-player';
 import { isMacPlatform } from '@/constants/commands';
 import type {
-  BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPoint, BrowserViewSize,
+  BrowserViewCapture, BrowserViewCommand, BrowserViewEvent, BrowserViewFrame, BrowserViewInput, BrowserViewList, BrowserViewPoint, BrowserViewPointer, BrowserViewSize,
   BrowserViewSpot, BrowserViewState, BrowserViewTarget,
 } from '@/lib/browser/viewer-contract';
 import { MAX_UPLOAD_BYTES, UPLOAD_PIECE_BYTES } from '@/lib/browser/viewer-contract';
+import type { FindStep, FoundWords } from '@/lib/browser/page-find';
+import type { ItemDetails, PageItems } from '@/lib/browser/page-items';
 import { browserTRPCClient } from '@/lib/trpc/client';
 
 /** `closed`: the browser was closed, and only the person starts it again. */
@@ -32,6 +34,9 @@ export interface BrowserHandle {
   muted: boolean;
   mute: (muted: boolean) => void;
   open: () => void;
+  /** What's on the page in front to point at, and what one of those is. */
+  items: () => Promise<PageItems | null>;
+  describe: (index: number) => Promise<ItemDetails | null>;
 }
 
 export interface BrowserViewHandle extends BrowserHandle {
@@ -40,6 +45,8 @@ export interface BrowserViewHandle extends BrowserHandle {
   capture: () => Promise<BrowserViewCapture | null>;
   /** Where things are on the page, without a picture of it. */
   spots: () => Promise<BrowserViewSpot[] | null>;
+  /** Mark words on the page. None takes the marks away. Null when there's no page to look on now. */
+  find: (words: string, step: FindStep) => Promise<FoundWords | null>;
   copy: (cut?: boolean) => Promise<string>;
   list: (at: BrowserViewPoint) => Promise<BrowserViewList | null>;
   choose: (list: string, index: number) => void;
@@ -49,16 +56,20 @@ export interface BrowserViewHandle extends BrowserHandle {
 
 interface Options {
   target: BrowserViewTarget;
+  /** The chat it's beside, whose tab it follows. */
+  chat?: string;
   /** The space for the page. Null until it's measured, and nothing connects before that. */
   size: BrowserViewSize | null;
   onFrame: (frame: BrowserViewFrame) => Promise<void> | void;
+  /** An agent went somewhere on the page. */
+  onPointer?: (pointer: BrowserViewPointer) => void;
   /** The person clicked or typed while an agent had the page. */
   onRefused: () => void;
   onError: (message: string) => void;
 }
 
 /** A screen on a browser: what it shows, in order, and what the person does to it. */
-export function useBrowserView({ target, size, onFrame, onRefused, onError }: Options): BrowserViewHandle {
+export function useBrowserView({ target, chat, size, onFrame, onPointer, onRefused, onError }: Options): BrowserViewHandle {
   const [connection, setConnection] = useState<BrowserConnection>('connecting');
   const [state, setState] = useState<BrowserViewState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,8 +80,8 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
   const frame = useRef<number | null>(null);
   const player = useRef<SoundPlayer | null>(null);
   const [muted, setMuted] = useState(readMuted);
-  const latest = useRef({ size, muted, onFrame, onRefused, onError });
-  useEffect(() => { latest.current = { size, muted, onFrame, onRefused, onError }; });
+  const latest = useRef({ size, muted, onFrame, onPointer, onRefused, onError });
+  useEffect(() => { latest.current = { size, muted, onFrame, onPointer, onRefused, onError }; });
 
   const { workspaceId, profile } = target;
   const measured = size !== null;
@@ -105,7 +116,7 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
       stop();
       const mine = current;
       const live = () => mine === current;
-      subscription = browserTRPCClient.browserView.stream.subscribe({ workspaceId, profile, size: latest.current.size!, mac: isMacPlatform(), sound: !SoundPlayer.supported() ? 'none' : latest.current.muted ? 'muted' : 'on' }, {
+      subscription = browserTRPCClient.browserView.stream.subscribe({ workspaceId, profile, chat, size: latest.current.size!, mac: isMacPlatform(), sound: !SoundPlayer.supported() ? 'none' : latest.current.muted ? 'muted' : 'on' }, {
         onData(event: BrowserViewEvent) {
           if (!live()) return;
           if (event.type === 'state') {
@@ -119,7 +130,8 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
             void Promise.resolve(latest.current.onFrame(event.frame)).catch(() => {}).then(() => {
               if (live() && viewer.current) void browserTRPCClient.browserView.ack.mutate({ viewerId: viewer.current, frameId: id }).catch(() => {});
             });
-          } else if (event.type === 'sound') {
+          } else if (event.type === 'pointer') latest.current.onPointer?.(event.pointer);
+          else if (event.type === 'sound') {
             if (!latest.current.muted) (player.current ??= new SoundPlayer()).play(event.sound);
           } else { closed = true; stop(); setState(null); setConnection('closed'); }
         },
@@ -137,7 +149,7 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
       frame.current = null;
       stop();
     };
-  }, [workspaceId, profile, measured, attempt]);
+  }, [workspaceId, profile, chat, measured, attempt]);
 
   const { width, height, scale } = size ?? {};
   useEffect(() => {
@@ -185,6 +197,21 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
   const spots = useCallback(async () => {
     if (!viewer.current || !tab.current) return null;
     return browserTRPCClient.browserView.spots.query({ viewerId: viewer.current, tabId: tab.current }).catch(() => null);
+  }, []);
+
+  const items = useCallback(async () => {
+    if (!viewer.current || !tab.current) return null;
+    return browserTRPCClient.browserView.items.query({ viewerId: viewer.current, tabId: tab.current }).catch(() => null);
+  }, []);
+
+  const describe = useCallback(async (index: number) => {
+    if (!viewer.current || !tab.current) return null;
+    return browserTRPCClient.browserView.describe.query({ viewerId: viewer.current, tabId: tab.current, index }).catch(() => null);
+  }, []);
+
+  const find = useCallback(async (words: string, step: FindStep) => {
+    if (!viewer.current || !tab.current) return null;
+    return browserTRPCClient.browserView.find.mutate({ viewerId: viewer.current, tabId: tab.current, words, step }).catch(() => null);
   }, []);
 
   const copy = useCallback(async (cut = false) => {
@@ -239,8 +266,8 @@ export function useBrowserView({ target, size, onFrame, onRefused, onError }: Op
 
   const open = useCallback(() => setAttempt(count => count + 1), []);
 
-  return useMemo(() => ({ connection, state, error, send, run, capture, spots, copy, list, choose, muted, mute, upload, open }),
-    [connection, state, error, send, run, capture, spots, copy, list, choose, muted, mute, upload, open]);
+  return useMemo(() => ({ connection, state, error, send, run, capture, spots, items, describe, find, copy, list, choose, muted, mute, upload, open }),
+    [connection, state, error, send, run, capture, spots, items, describe, find, copy, list, choose, muted, mute, upload, open]);
 }
 
 function base64(piece: Blob): Promise<string> {

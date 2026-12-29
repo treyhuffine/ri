@@ -17,11 +17,11 @@ const OURS = [HOTKEYS.toggleTools, HOTKEYS.toggleTerminal, HOTKEYS.toggleRail];
  * keys. What only exists as text (an on-screen keyboard's words, an accent, a
  * paste, another script) is read back out of the field.
  */
-export function usePageKeyboard(fieldRef: RefObject<HTMLTextAreaElement | null>, { view, touch, onAddress }: {
-  view: BrowserViewHandle; touch: boolean; onAddress: () => void;
+export function usePageKeyboard(fieldRef: RefObject<HTMLTextAreaElement | null>, { view, touch, onAddress, onFind }: {
+  view: BrowserViewHandle; touch: boolean; onAddress: () => void; onFind: () => void;
 }): void {
-  const latest = useRef({ view, touch, onAddress });
-  useEffect(() => { latest.current = { view, touch, onAddress }; });
+  const latest = useRef({ view, touch, onAddress, onFind });
+  useEffect(() => { latest.current = { view, touch, onAddress, onFind }; });
 
   useEffect(() => {
     const element = fieldRef.current;
@@ -38,10 +38,11 @@ export function usePageKeyboard(fieldRef: RefObject<HTMLTextAreaElement | null>,
       if (event.isComposing || composing) return;
       if (OURS.some(hotkey => matchesHotkey(event, hotkey))) return;
       event.stopPropagation();
-      const { view, onAddress } = latest.current;
+      const { view, onAddress, onFind } = latest.current;
       const shortcut = mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
       const done = (action: () => void) => { event.preventDefault(); action(); };
       if (matchesHotkey(event, HOTKEYS.browserAddress)) return done(onAddress);
+      if (matchesHotkey(event, HOTKEYS.browserFind)) return done(onFind);
       if (matchesHotkey(event, HOTKEYS.browserReload)) return done(() => void view.run({ kind: 'reload' }));
       if (matchesHotkey(event, HOTKEYS.navigateBack)) return done(() => void view.run({ kind: 'back' }));
       if (matchesHotkey(event, HOTKEYS.navigateForward)) return done(() => void view.run({ kind: 'forward' }));

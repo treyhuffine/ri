@@ -3,13 +3,17 @@
  * network's delay on it, and a real browser on the other side. What it shows
  * and what reaches the page are checked in that other browser, not in the state.
  */
+import { by } from '@/test/fixtures/browser-home';
 import { devices, type Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { BROWSER_SETUP_MS } from '@/test/fixtures/browser-timeouts';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { startBrowserViewPage, type BrowserViewPage } from '@/test/fixtures/browser-view-page';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
-import { askPerson, browserControl, setBrowserHandBack, withAgentTurn } from '@/lib/browser/control';
+import { askPerson, setBrowserHandBack, tabControl, withAgentTurn } from '@/lib/browser/control';
+import { performAct } from '@/lib/browser/act';
+import { getSession, moveTo, newTab, tabOf, workFor } from '@/lib/browser/runtime';
+import { captureSnapshot } from '@/lib/browser/snapshot';
 import { closeBrowser, isBrowserOpen } from '@/lib/browser/session';
 
 const chromium = testChromiumPath();
@@ -168,6 +172,44 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await expect.poll(async () => (await remote('ui-twice')).title()).toBe('Kept');
   });
 
+  it('asks for the name and password a site wants, and the browser remembers them', async () => {
+    const page = await open('ui-members');
+    const visit = async (path: string) => {
+      await page.getByRole('button', { name: /^(Search or enter an address|Address:)/ }).click();
+      await page.getByRole('combobox', { name: 'Search or enter an address' }).fill(site.origin + path);
+      await page.keyboard.press('Enter');
+    };
+    const asked = page.getByRole('alertdialog', { name: /wants a name and password$/ });
+    const title = async () => (await remote('ui-members')).title();
+    await visit('/members');
+    await asked.waitFor();
+    expect(await asked.innerText()).toContain('Members');
+    // Straight into the box, and a mistake asks again.
+    await page.keyboard.type('sam');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('plam');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.getByRole('textbox', { name: 'Username' }).inputValue()).toBe('');
+    await page.keyboard.type('sam');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('plan');
+    await page.keyboard.press('Enter');
+    await expect.poll(title).toBe('Members');
+    await asked.waitFor({ state: 'detached' });
+    await go(page, 'ui-members', '/members/team');
+    expect(await asked.count()).toBe(0);
+  });
+
+  it('lets them leave a site that wants a name and password', async () => {
+    const page = await open('ui-visitor', '/keys');
+    const asked = page.getByRole('alertdialog', { name: /wants a name and password$/ });
+    await (await remote('ui-visitor')).goto(`${site.origin}/members`).catch(() => { /* it asks first */ });
+    await asked.waitFor();
+    await page.getByRole('button', { name: 'Back', exact: true }).click();
+    await asked.waitFor({ state: 'detached' });
+    await expect.poll(async () => (await remote('ui-visitor')).title()).toBe('Keys');
+  });
+
   it('says when a page is slow or stuck, and gets out of both', async () => {
     const page = await open('ui-slow', '/still');
     await page.getByRole('button', { name: /^Address:/ }).click();
@@ -257,7 +299,7 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
   it('leaves an agent to it, and takes over between its steps', async () => {
     const page = await open('ui-control', '/keys');
     let finish = () => {};
-    const step = withAgentTurn('ui-control', planning, () => new Promise<void>(resolve => { finish = resolve; }));
+    const step = withAgentTurn('ui-control', planning, async () => ({ tab: tabOf(await remote('ui-control')) }), () => new Promise<void>(resolve => { finish = resolve; }));
     await notice(page).getByText('Planning is using this page').waitFor();
     await click(page, 100, 60);
     await page.keyboard.type('not now');
@@ -274,12 +316,64 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await notice(page).getByRole('button', { name: 'Hand back' }).click();
     // It was in the middle of something, so it's Planning's again.
     await notice(page).getByText('Planning is using this page').waitFor();
-    expect(browserControl('ui-control').state).toBe('agent');
+    expect(tabControl(tabOf(await remote('ui-control'))).state).toBe('agent');
+  });
+
+  it('shows where an agent is and what it clicks, at any zoom, and nothing once the person has the page', async () => {
+    const page = await open('ui-pointer', '/clicks');
+    const session = await getSession({ profile: 'ui-pointer' });
+    const work = await workFor(session, by(null), 'look');
+    const agent = page.locator('[data-agent-pointer]');
+    const clickMore = () => withAgentTurn('ui-pointer', planning, async () => ({ tab: tabOf(work.page) }), async turn => {
+      const ref = /\[ref=(\w+)\]/.exec((await captureSnapshot(work.page)).text.split('\n').find(line => line.includes('More'))!)![1];
+      await performAct(work, { kind: 'click', ref }, { turn });
+    });
+    // The page they see and the one it clicks on are different sizes, so it's compared with the button in the picture.
+    const at = () => page.evaluate(() => {
+      const canvas = document.querySelector('.ri-browser-page canvas')!.getBoundingClientRect();
+      const width = document.querySelector<HTMLElement>('.ri-browser-page canvas')!.offsetWidth;
+      const { e, f } = new DOMMatrix(getComputedStyle(document.querySelector('[data-agent-pointer]')!).transform);
+      const surface = document.querySelector('.ri-browser-page')!.getBoundingClientRect();
+      const scale = canvas.width / width;
+      return [Math.round((e - (canvas.left - surface.left)) / scale), Math.round((f - (canvas.top - surface.top)) / scale)];
+    });
+    await clickMore();
+    await agent.waitFor({ state: 'attached' });
+    await expect.poll(at).toEqual([154, 44]);
+    expect(await agent.locator('.ri-browser-pointer__ring').count()).toBe(1);
+    expect(await work.page.title()).toBe('1');
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('button', { name: 'Smaller' }).click();
+    await page.keyboard.press('Escape');
+    await work.page.evaluate(() => { document.body.style.paddingTop = '200px'; });
+    await clickMore();
+    await expect.poll(at).toEqual([154, 220]);
+    await notice(page).getByRole('button', { name: 'Take over' }).click();
+    await agent.waitFor({ state: 'detached' });
+  });
+
+  it('marks the tabs agents work in, and the one that needs them, wherever they are', async () => {
+    const page = await open('ui-marks', '/still');
+    const session = await getSession({ profile: 'ui-marks' });
+    const [one, two] = [moveTo(session, 'chat-one', await newTab(session)), moveTo(session, 'chat-two', await newTab(session))];
+    await one.page.goto(`${site.origin}/login`);
+    await two.page.goto(`${site.origin}/plan`);
+    let finish = () => {};
+    const step = withAgentTurn('ui-marks', { name: 'Planning', chat: 'chat-one' }, async () => ({ tab: tabOf(one.page) }), () => new Promise<void>(resolve => { finish = resolve; }));
+    askPerson(tabOf(two.page), { id: 'request-2', chat: 'chat-two', name: 'Planning', reason: 'Pick a team' });
+    await page.getByRole('tab', { name: 'Sign in, an agent is using it' }).waitFor();
+    await page.getByRole('tab', { name: 'Plan, needs you' }).waitFor();
+    // Theirs is still theirs.
+    expect(await notice(page).count()).toBe(0);
+    await page.getByRole('tab', { name: 'Plan, needs you' }).click();
+    await notice(page).getByText('Planning needs you to pick a team').waitFor();
+    finish();
+    await step;
   });
 
   it('says what an agent asked for, and hands back when it\'s done', async () => {
     const page = await open('ui-asked', '/login');
-    askPerson('ui-asked', { ...planning, id: 'request-1', reason: 'Sign in to Northwind' });
+    askPerson(tabOf(await remote('ui-asked')), { ...planning, id: 'request-1', reason: 'Sign in to Northwind' });
     // Below the page, where it can't cover the site's own button.
     const below = () => page.evaluate(() => document.querySelector('.ri-browser-notice')!.getBoundingClientRect().top >= document.querySelector('.ri-browser-page')!.getBoundingClientRect().bottom);
     await notice(page).getByText('Planning needs you to sign in to Northwind').waitFor();
@@ -292,6 +386,205 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', () =
     await expect.poll(async () => (await remote('ui-asked')).locator('#password').inputValue()).toBe('a secret');
     await notice(page).getByRole('button', { name: 'Hand back' }).click();
     await notice(page).waitFor({ state: 'detached' });
+  });
+
+  /** What an added picture shows: its size, and the colour at a point of it. */
+  const pictured = async (page: Page, x: number, y: number) => page.evaluate(async ({ data, x, y }) => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), char => char.charCodeAt(0))]));
+    const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+    const context = canvas.getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    return { width: image.width, height: image.height, at: [...context.getImageData(x, y, 1, 1).data].slice(0, 3) };
+  }, { data: Buffer.from(await view.uploads.at(-1)!.arrayBuffer()).toString('base64'), x, y });
+
+  it('puts what they pick on a page in the chat, as a picture and words, without touching the page', async () => {
+    const page = await open('ui-pick', '/keys', { beside: true });
+    const button = page.getByRole('button', { name: 'Pick something for the chat' });
+    const outline = page.locator('[data-outline]');
+    await button.click();
+    await notice(page).getByText('Click something, or drag over an area').waitFor();
+    await surface(page).hover({ position: { x: 100, y: 45 } });
+    await outline.waitFor();
+    const field = (await (await remote('ui-pick')).locator('#box').boundingBox())!;
+    expect(await outline.evaluate(({ style }) => [style.left, style.top, style.width, style.height].map(parseFloat))).toEqual([field.x, field.y, field.width, field.height].map(Math.round));
+    await click(page, 100, 45);
+    await expect.poll(() => view.added(page)).toHaveLength(1);
+    expect((await view.added(page))[0]).toEqual([
+      { type: 'file', attachment: expect.objectContaining({ mimeType: 'image/png' }) },
+      { type: 'snippet', title: expect.stringMatching(/field$/), text: expect.stringContaining(`(${site.origin}/keys).\nSelector: #box`) },
+    ]);
+    // The outline is in the picture, and picking is over.
+    const [red, green, blue] = (await pictured(page, Math.round(field.x + 50), Math.round(field.y) - 2)).at;
+    expect(blue - red).toBeGreaterThan(150);
+    expect(green).toBeLessThan(blue);
+    expect(await button.getAttribute('aria-pressed')).toBe('false');
+    expect(await (await remote('ui-pick')).evaluate(() => document.activeElement?.tagName)).toBe('BODY');
+
+    // Pressed again, or Escape, and it's an ordinary page.
+    await button.click();
+    await button.click();
+    await button.click();
+    await page.keyboard.press('Escape');
+    await notice(page).waitFor({ state: 'detached' });
+    await click(page, 100, 45);
+    await page.keyboard.type('Plan');
+    await expect.poll(() => box('ui-pick')).toBe('Plan');
+    expect(await view.added(page)).toHaveLength(1);
+  });
+
+  it('takes an area they drag over, from a page that holds still for it', async () => {
+    const page = await open('ui-area', '/moving', { beside: true });
+    await page.getByRole('button', { name: 'Pick something for the chat' }).click();
+    const { x, y } = (await surface(page).boundingBox())!;
+    await page.mouse.move(x + 40, y + 50);
+    // It's outlined once the page holds still, which waits for a sharp picture.
+    await page.locator('.ri-browser-outline').waitFor();
+    await page.mouse.down();
+    await page.mouse.move(x + 260, y + 170, { steps: 5 });
+    const picture = () => page.locator('.ri-browser-page canvas').evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+    const before = await picture();
+    await new Promise(resolve => setTimeout(resolve, 600));
+    expect(await picture()).toBe(before);
+    await page.mouse.up();
+    await expect.poll(() => view.added(page)).toHaveLength(1);
+    expect((await view.added(page))[0][1]).toMatchObject({ type: 'snippet', text: expect.stringContaining('220 by 120 pixels.') });
+    // And moves again after.
+    await expect.poll(picture).not.toBe(before);
+
+    // Changed their mind before it held still, over and over. It goes on moving.
+    const button = page.getByRole('button', { name: 'Pick something for the chat' });
+    for (const ms of [0, 60, 120, 200, 300, 400]) {
+      await button.click();
+      await new Promise(resolve => setTimeout(resolve, ms));
+      await page.keyboard.press('Escape');
+      await new Promise(resolve => setTimeout(resolve, 900));
+      const now = await picture();
+      await expect.poll(picture, { message: `after ${ms} ms` }).not.toBe(now);
+    }
+  });
+
+  it('records what they do on a page for the chat, as a video, its moments and words', async () => {
+    const page = await open('ui-record', '/keys', { beside: true });
+    const more = async (label: string) => { await page.getByRole('button', { name: 'More' }).click(); await page.getByRole('menuitem', { name: label }).click(); };
+    await more('Record for the chat');
+    const stop = page.getByRole('button', { name: 'Stop recording' });
+    await stop.waitFor();
+    // One thing at a time.
+    expect(await page.getByRole('button', { name: 'Pick something for the chat' }).count()).toBe(0);
+    await new Promise(resolve => setTimeout(resolve, 700));
+    await click(page, 100, 45);
+    await page.keyboard.type('Plan');
+    await expect.poll(async () => (await remote('ui-record')).evaluate(() => (document.querySelector('#box') as HTMLInputElement).value)).toBe('Plan');
+    await expect.poll(() => stop.textContent()).toContain('0:02');
+    await stop.click();
+    await expect.poll(() => view.added(page), { timeout: 10_000 }).toHaveLength(1);
+    await stop.waitFor({ state: 'detached' });
+    const [video, picture, words] = (await view.added(page))[0];
+    expect(video).toMatchObject({ type: 'file', attachment: { originalName: expect.stringMatching(/recording\.(mp4|webm)$/) } });
+    expect(picture).toMatchObject({ type: 'file', attachment: { mimeType: 'image/jpeg' } });
+    expect(words).toMatchObject({ type: 'snippet', title: expect.stringMatching(/^Recording 0:0[2-4]$/) });
+    const { text } = words as { text: string };
+    expect(text).toMatch(/1\. 0:00 The start, on the page .*\/keys\)\n2\. 0:0[01] I clicked\n3\. 0:0[2-4] The end$/);
+    // Nothing they typed is in the words.
+    expect(text).not.toContain('Plan');
+    // It plays, and is as wide as the page.
+    const seconds = await page.evaluate(async data => {
+      const player = document.createElement('video');
+      player.src = data;
+      await new Promise((resolve, reject) => { player.onloadedmetadata = resolve; player.onerror = () => reject(new Error('It doesn\'t play')); });
+      return [player.duration, player.videoWidth];
+    }, `data:${view.uploads.at(-2)!.type};base64,${Buffer.from(await view.uploads.at(-2)!.arrayBuffer()).toString('base64')}`);
+    if (view.uploads.at(-2)!.type === 'video/mp4') expect(seconds[0]).toBeGreaterThan(1.8);
+    expect(seconds[1]).toBe(960);
+  });
+
+  it('keeps a recording they walk away from', async () => {
+    const page = await open('ui-record-left', '/moving', { beside: true });
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Record for the chat' }).click();
+    await new Promise(resolve => setTimeout(resolve, 900));
+    await page.evaluate(() => (window as unknown as { leave: () => void }).leave());
+    await expect.poll(() => view.added(page), { timeout: 10_000 }).toHaveLength(1);
+  });
+
+  it('picks from an agent\'s page while it works, and with a finger', async () => {
+    const page = await open('ui-pick-phone', '/keys', { beside: true, ...IPHONE });
+    let finish = () => {};
+    const step = withAgentTurn('ui-pick-phone', planning, async () => ({ tab: tabOf(await remote('ui-pick-phone')) }), () => new Promise<void>(resolve => { finish = resolve; }));
+    await notice(page).getByText('Planning is using this page').waitFor();
+    await page.getByRole('button', { name: 'More' }).tap();
+    await page.getByRole('menuitem', { name: 'Pick something for the chat' }).tap();
+    await notice(page).getByText('Click something').waitFor();
+    await tap(page, 100, 45);
+    await expect.poll(() => view.added(page)).toHaveLength(1);
+    await notice(page).getByText('Planning is using this page').waitFor();
+    finish();
+    await step;
+  });
+
+  it('finds words on the page, from the keyboard or the menu, and marks them there', async () => {
+    const page = await open('ui-find', '/still');
+    const there = await remote('ui-find');
+    await there.evaluate(() => { document.body.innerHTML = Array.from({ length: 30 }, (_, row) => `<p style="height:80px">Order ${row}${row % 10 ? '' : ', Harbor Cafe'}</p>`).join(''); });
+    const marked = () => there.evaluate(() => ([...(CSS.highlights.get('ri-find-at') ?? [])] as Range[]).map(range => range.startContainer.parentElement!.textContent)[0] ?? null);
+    const bar = page.getByRole('search', { name: 'Find on page' });
+    const field = bar.getByRole('textbox');
+
+    await click(page, 300, 300);
+    await page.keyboard.press('ControlOrMeta+f');
+    await expect.poll(() => field.evaluate(el => el === document.activeElement)).toBe(true);
+    await page.keyboard.type('harbor');
+    await bar.getByText('1 of 3').waitFor();
+    await page.keyboard.press('Enter');
+    await bar.getByText('2 of 3').waitFor();
+    expect(await marked()).toBe('Order 10, Harbor Cafe');
+    expect(await there.evaluate(() => scrollY)).toBeGreaterThan(100);
+    await page.keyboard.press('Shift+Enter');
+    await bar.getByText('1 of 3').waitFor();
+    await bar.getByRole('button', { name: 'Previous match' }).click();
+    await bar.getByText('3 of 3').waitFor();
+    await field.fill('nowhere');
+    await bar.getByText('No matches').waitFor();
+    expect(await bar.getByRole('button', { name: 'Next match' }).isDisabled()).toBe(true);
+    await field.press('Escape');
+    await bar.waitFor({ state: 'detached' });
+    await expect.poll(() => there.evaluate(() => CSS.highlights.size)).toBe(0);
+    // The page has the keyboard again.
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Type on the page');
+
+    await page.getByRole('button', { name: 'More' }).click();
+    await page.getByRole('menuitem', { name: 'Find on page' }).click();
+    await expect.poll(() => field.evaluate(el => el === document.activeElement)).toBe(true);
+    // Another page, and it's done with.
+    await go(page, 'ui-find', '/keys');
+    await bar.waitFor({ state: 'detached' });
+  });
+
+  it('leaves a page alone while an agent has it, and finds with a finger', async () => {
+    const page = await open('ui-find-phone', '/still', IPHONE);
+    let finish = () => {};
+    const step = withAgentTurn('ui-find-phone', planning, async () => ({ tab: tabOf(await remote('ui-find-phone')) }), () => new Promise<void>(resolve => { finish = resolve; }));
+    await notice(page).getByText('Planning is using this page').waitFor();
+    await page.getByRole('button', { name: 'More' }).tap();
+    expect(await page.getByRole('menuitem', { name: 'Find on page' }).getAttribute('aria-disabled')).toBe('true');
+    await page.keyboard.press('Escape');
+    finish();
+    await step;
+    await page.getByRole('button', { name: 'Take over' }).tap();
+    await page.getByRole('button', { name: 'More' }).tap();
+    await page.getByRole('menuitem', { name: 'Find on page' }).tap();
+    const bar = page.getByRole('search', { name: 'Find on page' });
+    await bar.getByRole('textbox').fill('moves');
+    await bar.getByText(/^1 of \d+$/).waitFor();
+    await bar.getByRole('button', { name: 'Close' }).tap();
+    await bar.waitFor({ state: 'detached' });
+  });
+
+  it('has nothing to pick with when it isn\'t beside a chat, or there\'s no page', async () => {
+    const alone = await open('ui-alone', '/keys');
+    expect(await alone.getByRole('button', { name: 'Pick something for the chat' }).count()).toBe(0);
+    const blank = await open('ui-blank', undefined, { beside: true });
+    expect(await blank.getByRole('button', { name: 'Pick something for the chat' }).count()).toBe(0);
   });
 
   it('comes back by itself after the connection drops', async () => {

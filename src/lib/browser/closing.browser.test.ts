@@ -20,13 +20,13 @@ describe.skipIf(!chromium)('a browser that is closing', () => {
 
   it('comes back with its tabs for someone who wants it meanwhile', async () => {
     profile = 'wanted';
-    await (await start()).activePage.goto(`${site.origin}/still`);
+    await (await start()).front.goto(`${site.origin}/still`);
     const closed = stopBrowser(profile);
     const [first, second] = await Promise.all([start(), start()]);
     expect(await closed).toEqual({ closed: true });
     expect(second).toBe(first);
     expect(openPages(first).map(page => page.url())).toContain(`${site.origin}/still`);
-    expect(await first.activePage.evaluate(() => 1 + 1)).toBe(2);
+    expect(await first.front.evaluate(() => 1 + 1)).toBe(2);
     expect(await isBrowserOpen(profile)).toBe(true);
   });
 

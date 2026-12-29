@@ -1092,6 +1092,16 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           if (prev && (!prev.isText || !/\s$/.test(prev.text ?? ''))) chain.insertContent(' ');
           chain.insertPrChip(pull).insertContent(' ').run();
         },
+        insertParts: (parts) => {
+          if (editor.isDestroyed || !editor.isEditable) return;
+          const { doc } = editor.state;
+          const last = doc.lastChild;
+          const from = last?.type.name === 'paragraph' && !last.content.size ? doc.content.size - last.nodeSize : doc.content.size;
+          editor.chain().insertContentAt({ from, to: doc.content.size }, [{ type: 'paragraph', content: appPartsContent(parts) }, { type: 'paragraph' }]).run();
+          editor.commands.setTextSelection(editor.state.doc.content.size);
+          // At once, so what they type next goes here.
+          editor.view.focus();
+        },
         insert: (text) => editor.chain().focus('end').insertContent(text).run(),
       };
       const unregister = registerComposer(entry);

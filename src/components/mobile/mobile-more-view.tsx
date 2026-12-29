@@ -23,6 +23,8 @@ import { openResultsModal } from '@/lib/client/results-modal';
 import { SegmentedControl } from '@/components/system/segmented-control';
 import { THEME_OPTIONS } from '@/components/settings/sections/theme-settings';
 import { BrowserView } from '@/components/browser/browser-view';
+import { shownHomePanel } from '@/components/dashboard/content-panel';
+import { addPartsToChat } from '@/lib/client/add-to-chat';
 import { useWorkbenchViewRequests } from '@/components/executions/workbench/view-request';
 
 type MoreSubView = 'menu' | 'tasks' | 'notes' | 'stream' | 'calendar' | 'browser';
@@ -59,7 +61,7 @@ export function MobileMoreView() {
           {subView === 'notes' && <NoteList onOpenNote={openNote} />}
           {subView === 'stream' && <StreamList />}
           {subView === 'calendar' && <CalendarPanel />}
-          {subView === 'browser' && <BrowserView />}
+          {subView === 'browser' && <BrowserView onAddToChat={parts => { setMobileTab('chat'); addPartsToChat(parts, shownHomePanel('a')); }} />}
         </div>
       </div>
     );

@@ -9,6 +9,7 @@
  * Browser-only module state: the composers on one page.
  */
 
+import type { AppDraftPart } from '@/lib/client/app-chat-intent';
 import type { PrMentionItem } from './github-refs/types';
 
 export interface ComposerEntry {
@@ -18,6 +19,8 @@ export interface ComposerEntry {
   /** Add text at the end of what's typed, and focus it (the scratchpad's Chat action). */
   insert: (text: string) => void;
   insertPull?: (pull: PrMentionItem) => void;
+  /** Add files and titled items on a line of their own, with room to type under them. */
+  insertParts?: (parts: AppDraftPart[]) => void;
 }
 
 const entries = new Set<ComposerEntry>();

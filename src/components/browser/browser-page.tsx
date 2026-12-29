@@ -1,14 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { MousePointer2 } from 'lucide-react';
 import { Button } from '@/components/system/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/system/menu';
 import { Field } from '@/components/system/field';
 import type { BrowserViewHandle } from '@/hooks/use-browser-view';
-import type { BrowserViewDialog, BrowserViewFrame, BrowserViewList, BrowserViewPicture, BrowserViewPoint, BrowserViewSpot } from '@/lib/browser/viewer-contract';
+import type { BrowserViewDialog, BrowserViewFrame, BrowserViewList, BrowserViewPicture, BrowserViewPoint, BrowserViewPointer, BrowserViewSpot } from '@/lib/browser/viewer-contract';
 import { cn } from '@/lib/utils';
+import type { AppDraftPart } from '@/lib/client/app-chat-intent';
 import { FileRequest, SendingFiles, useSendFiles } from './browser-files';
-import { PageBox } from './page-box';
+import { BrowserPicker, type PageStill } from './browser-picker';
+import { PageBox, PasswordBox } from './page-box';
+import type { PageRecording } from './page-recording';
 import { fit } from './page-input';
 import { PagePainter } from './page-painter';
 import { usePageKeyboard } from './use-page-keyboard';
@@ -20,18 +24,30 @@ export interface BrowserPageHandle {
   focus: () => void;
 }
 
+/** Where an agent is on the page. Each time it goes somewhere is a step. */
+export interface AgentPointerAt extends BrowserViewPointer { step: number }
+
+/** Picking something on the page for the chat. */
+export interface Picking { hint: boolean; onPick: (parts: AppDraftPart[]) => void; onCancel: () => void }
+
+/** How long to wait for a sharp picture to pick from. The ordinary one is there meanwhile. */
+const SHARP_MS = 1_200;
 /** How old the places on a page may get while it keeps moving. */
 const SPOTS_MS = 1_000;
 
 /** The page itself: its picture, and everything the person does on it. */
-export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTyping, children, ref }: {
+export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking, recording, onAddress, onFind, onTyping, children, ref }: {
   view: BrowserViewHandle;
   space: { width: number; height: number } | null;
   zoom: number;
   touch: boolean;
   /** A new tab shows its own start page over the picture. */
   blank: boolean;
+  pointer: AgentPointerAt | null;
+  picking: Picking | null;
+  recording: PageRecording | null;
   onAddress: () => void;
+  onFind: () => void;
   onTyping: (typing: boolean) => void;
   children?: React.ReactNode;
   ref: Ref<BrowserPageHandle>;
@@ -44,6 +60,11 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
   const look = useRef<ReturnType<typeof setTimeout> | null>(null);
   const looking = useRef(false);
   const reread = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The picture stands still while they pick from it. What it would show now is kept for after. */
+  const held = useRef<{ next: BrowserViewFrame | null } | null>(null);
+  const picksNow = useRef(false);
+  /** Whatever a recording needs told once there's a new picture. */
+  const drawn = useRef(() => {});
   const [page, setPage] = useState<BrowserViewPicture | null>(null);
   const [list, setList] = useState<{ spot: BrowserViewSpot; choices: BrowserViewList } | null>(null);
   const { state, capture, spots: readSpots, send } = view;
@@ -63,7 +84,7 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
       looking.current = true;
       painter.current?.settling.taken();
       void capture().then(async (shot) => {
-        if (!shot) return;
+        if (!shot || held.current) return;
         if (reread.current) clearTimeout(reread.current);
         reread.current = null;
         spots.current = shot.spots;
@@ -83,21 +104,53 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
 
   const draw = useCallback(async (frame: BrowserViewFrame) => {
     if (!canvas.current) return;
+    if (held.current) { held.current.next = frame; return; }
     painter.current ??= new PagePainter(canvas.current);
     await painter.current.draw(frame);
+    drawn.current();
     setPage(was => (was?.tabId === frame.tabId && was.width === frame.width && was.height === frame.height ? was : { tabId: frame.tabId, width: frame.width, height: frame.height }));
     settle();
     keepSpots();
   }, [settle, keepSpots]);
+  const hold = useCallback(async (): Promise<PageStill | null> => {
+    if (painter.current?.settling.at != null) {
+      const sharp = capture().then(shot => { if (shot && !held.current) return painter.current?.sharpen(shot); }, () => {});
+      await Promise.race([sharp, new Promise(resolve => setTimeout(resolve, SHARP_MS))]);
+    }
+    if (!canvas.current || !painter.current) return null;
+    await painter.current.drawn();
+    // They changed their mind before it stood still.
+    if (!picksNow.current) return null;
+    held.current = { next: null };
+    return { source: canvas.current, width: canvas.current.width, height: canvas.current.height };
+  }, [capture]);
+  const isPicking = !!picking;
+  useEffect(() => {
+    if (!isPicking) return;
+    picksNow.current = true;
+    return () => {
+      picksNow.current = false;
+      const next = held.current?.next;
+      held.current = null;
+      if (next) void draw(next);
+    };
+  }, [isPicking, draw]);
   useImperativeHandle(ref, () => ({ draw, focus: () => keys.current?.focus({ preventScroll: true }) }), [draw]);
+  useEffect(() => {
+    const sharp = Math.min(2, window.devicePixelRatio);
+    drawn.current = () => { if (recording && page && canvas.current) recording.show(canvas.current, page.width * sharp, page.height * sharp, page.width); };
+    drawn.current();
+  }, [recording, page]);
+  useEffect(() => { if (recording && pointer) recording.point(pointer.x, pointer.y, pointer.click, 'agent'); }, [recording, pointer]);
   // Where things are belongs to the page they were read from.
   const tabId = state?.activeTabId;
   useEffect(() => { spots.current = []; }, [tabId]);
 
   const act = useCallback<typeof send>((...events) => {
     painter.current?.settling.acted();
+    if (recording) for (const event of events) if (event.kind === 'mouse' && event.action !== 'up') recording.point(event.x, event.y, event.action === 'down', 'person');
     send(...events);
-  }, [send]);
+  }, [send, recording]);
   const placeKeyboard = useCallback((at: { x: number; y: number } | null) => {
     const element = keys.current;
     if (!element) return;
@@ -114,10 +167,11 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
       else if (!choices) act({ kind: 'mouse', action: 'down', ...at, button: 'left', clicks: 1, modifiers: 0 }, { kind: 'mouse', action: 'up', ...at, button: 'left', clicks: 1, modifiers: 0 });
     });
   };
-  usePageKeyboard(keys, { view: { ...view, send: act }, touch, onAddress });
+  usePageKeyboard(keys, { view: { ...view, send: act }, touch, onAddress, onFind });
   usePagePointer(surface, { send: act, picture: page, scale, left, spots: () => spots.current, touch, onKeyboard: placeKeyboard, onList: openList });
 
-  const name = state?.tabs.find(tab => tab.id === tabId)?.title;
+  const front = state?.tabs.find(tab => tab.id === tabId);
+  const name = front?.title;
   return (
     <div ref={surface} className={cn('ri-browser-page touch-none select-none', watching && 'ri-browser-page--watching')} data-browser-page={state?.page}
       onDragOver={event => { if (blank || !event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy'; setOver(true); }}
@@ -140,12 +194,25 @@ export function BrowserPage({ view, space, zoom, touch, blank, onAddress, onTypi
           onChoose={index => { painter.current?.settling.acted(); view.choose(list.choices.id, index); }}
           onClose={() => { setList(null); if (!touch) keys.current?.focus({ preventScroll: true }); }} />
       )}
+      {pointer && page && !blank && !picking && <AgentPointer at={pointer} left={left + pointer.x * scale} top={pointer.y * scale} />}
       {children}
+      {picking && page && <BrowserPicker key={page.tabId} view={view} url={front?.url ?? ''} title={front?.title ?? ''} page={page} scale={scale} left={left} still={hold} {...picking} />}
       {over && <div className="ri-browser-drop" aria-hidden />}
       {files.sending ? <SendingFiles sending={files.sending} />
         : state?.chooser && state.chooser.id !== files.answered && <FileRequest key={state.chooser.id} chooser={state.chooser} onFiles={picked => files.give(state.chooser!.id, picked)} onCancel={() => files.refuse(state.chooser!.id)} />}
+      {state?.signIn && !watching && <PasswordBox key={state.signIn.id} site={state.signIn.site} realm={state.signIn.realm} onSignIn={as => { void view.run({ kind: 'sign-in', box: state.signIn!.id, ...as }); if (!touch) keys.current?.focus({ preventScroll: true }); }} />}
       {state?.dialog && <PageDialog key={state.dialog.id} dialog={state.dialog} onAnswer={(accept, text) => { void view.run({ kind: 'answer', dialog: state.dialog!.id, accept, text }); if (!touch) keys.current?.focus({ preventScroll: true }); }} />}
     </div>
+  );
+}
+
+/** The agent's pointer. It glides to each place, and rests there until the next. */
+function AgentPointer({ at, left, top }: { at: AgentPointerAt; left: number; top: number }) {
+  return (
+    <span aria-hidden data-agent-pointer className="ri-browser-pointer" style={{ transform: `translate(${left}px, ${top}px)` }}>
+      {at.click && <span key={`ring-${at.step}`} className="ri-browser-pointer__ring" />}
+      <MousePointer2 key={at.step} className="ri-browser-pointer__arrow" />
+    </span>
   );
 }
 

@@ -44,8 +44,9 @@ it('no live harness survives an archive when a message lands during worktree tea
   // A slow teardown command (stop dev servers, cleanup) while the archive is in flight.
   vi.spyOn(workspaces, 'archiveSessionWorktree').mockImplementationOnce(async (...args) => { entered(); await held; return original(...args); });
   const { archiveExecutionSession } = await import('@/lib/sessions/dispatch');
-  const { askPerson, browserControl } = await import('@/lib/browser/control');
-  askPerson('agent', { id: 'event-1', chat: chatId, name: 'Personal', reason: 'Sign in to Northwind' });
+  const { askPerson, tabControl } = await import('@/lib/browser/control');
+  const tab = { profile: 'agent', id: 'tab-1' };
+  askPerson(tab, { id: 'event-1', chat: chatId, name: 'Personal', reason: 'Sign in to Northwind' });
   const pending = archiveExecutionSession({ sessionId: chatId });
   await reached;
   // A trigger, delegated request or a second window sends to the still-active chat.
@@ -60,6 +61,6 @@ it('no live harness survives an archive when a message lands during worktree tea
     harnessProcessAlive: !!proc && proc.exitCode === null && proc.signalCode === null };
   expect(observed.status).toBe('archived');
   // Nor does what it asked them to do in the browser.
-  expect(browserControl('agent').state).toBe('free');
+  expect(tabControl(tab).state).toBe('free');
   expect({ cached: observed.harnessCached, alive: observed.harnessProcessAlive }).toEqual({ cached: false, alive: false });
 }, 60_000);

@@ -1,6 +1,7 @@
 'use client';
 
 import { ReviewTool, type ReviewToolProps } from '@/components/code-review/review-tool';
+import type { AppDraftPart } from '@/lib/client/app-chat-intent';
 import type { FileHistoryEntry } from '@/hooks/use-file-history';
 import { ReferencesPane, type EntityChipInsert } from '../references-pane';
 import { ScratchpadPane } from '../scratchpad-pane';
@@ -39,6 +40,8 @@ export interface WorkbenchViewContext {
   hasResults: boolean;
   review?: Omit<ReviewToolProps, 'active'>;
   fileHistory: FileHistoryEntry[];
+  /** Bring the chat forward with these in its message box. */
+  onAddToChat: (parts: AppDraftPart[]) => void;
   onReferenceInChat: (relativePath: string) => void;
   onInsertChip: (attrs: EntityChipInsert) => void;
   onInsertText: (text: string) => void;
@@ -70,7 +73,7 @@ export function WorkbenchViewBody({ view, ctx, active = true }: { view: PanelVie
 
   switch (view) {
     case 'browser':
-      return active ? <BrowserView workspaceId={ctx.workspaceId ?? undefined} /> : null;
+      return active ? <BrowserView workspaceId={ctx.workspaceId ?? undefined} chat={ctx.sessionId} onAddToChat={ctx.onAddToChat} /> : null;
     case 'artifacts':
       return <ArtifactsView key={ctx.worktreeId} sessionId={ctx.sessionId} executionId={ctx.worktreeId === ctx.sessionId ? null : ctx.worktreeId} active={active} previewHost={ctx.besideHost} />;
     case 'run':

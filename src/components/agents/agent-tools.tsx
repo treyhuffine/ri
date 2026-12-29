@@ -20,6 +20,7 @@ import { AgentOverview } from './agent-overview';
 import { AgentFiles } from './agent-files';
 import { AgentPreview } from './agent-preview';
 import { AgentSetup } from './agent-setup';
+import type { AppDraftPart } from '@/lib/client/app-chat-intent';
 import { BrowserView } from '@/components/browser/browser-view';
 
 import { BesideFileTab, BesideFileView } from '@/components/chat-ui/artifacts/artifact-beside';
@@ -76,6 +77,7 @@ export function AgentTools({
   tab,
   onSelectTab,
   onAddToChat,
+  onAddParts,
   file,
   chat,
   panel,
@@ -84,6 +86,8 @@ export function AgentTools({
   tab: AgentTab;
   onSelectTab: (tab: AgentTab) => void;
   onAddToChat: (pull: PrMentionItem) => void;
+  /** Something from the Browser, for the chat's message box. */
+  onAddParts: (parts: AppDraftPart[]) => void;
   /** The file beside the main chat: its surface, whether its tab is in front, and how to bring it there. */
   file?: { host: string; active: boolean; onShow: () => void } | null;
   /** The chat beside the main chat. */
@@ -162,7 +166,7 @@ export function AgentTools({
           />
         </div>
         <div className="flex-1 min-h-0 relative">
-          <AgentToolPanels workspace={workspace} tab={tab} onSelectTab={onSelectTab} onAddToChat={onAddToChat} toolActive={toolActive} />
+          <AgentToolPanels workspace={workspace} tab={tab} onSelectTab={onSelectTab} onAddToChat={onAddToChat} onAddParts={onAddParts} toolActive={toolActive} />
           {/* Mounted while there's a file, like a visited tab, so a PDF keeps its page behind another tab. */}
           {file && (
             <div
@@ -213,6 +217,7 @@ export function AgentToolPanels({
   startedInChats = false,
   toolActive = true,
   onAddToChat,
+  onAddParts,
 }: {
   workspace: WorkspaceRecord;
   /** The tab in front, or null while the main chat is. */
@@ -222,6 +227,8 @@ export function AgentToolPanels({
   startedInChats?: boolean;
   toolActive?: boolean;
   onAddToChat: (pull: PrMentionItem) => void;
+  /** Something from the Browser, for the chat's message box. */
+  onAddParts: (parts: AppDraftPart[]) => void;
 }) {
   const canReview = !useHomeStorageScope();
   const shown = startedInChats && tab === 'started' ? 'overview' : tab;
@@ -248,7 +255,7 @@ export function AgentToolPanels({
       case 'preview':
         return <AgentPreview workspace={workspace} active={tab === 'preview'} onOpenSetup={() => onSelectTab('setup')} />;
       case 'browser':
-        return toolActive && tab === 'browser' ? <BrowserView workspaceId={workspace.id} /> : null;
+        return toolActive && tab === 'browser' ? <BrowserView workspaceId={workspace.id} onAddToChat={onAddParts} /> : null;
       case 'review':
         return canReview ? <ReviewTool scope={'agent:' + workspace.id} place={workspace.id} owner={{ workspaceId: workspace.id }} active={toolActive && tab === id} onAddToChat={onAddToChat} /> : null;
       case 'setup':

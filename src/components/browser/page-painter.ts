@@ -122,6 +122,11 @@ export class PagePainter {
     });
   }
 
+  /** Once nothing is being drawn. */
+  async drawn(): Promise<void> {
+    for (let turn: unknown = null; turn !== this.turn;) { turn = this.turn; await turn; }
+  }
+
   private next(work: () => Promise<void>): Promise<void> {
     const run = this.turn.then(work, work);
     this.turn = run.catch(() => {});

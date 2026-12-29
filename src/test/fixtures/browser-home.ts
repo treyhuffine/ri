@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 import { APP_ROOT_ENV } from '@/lib/config/paths';
+import type { BrowserCaller } from '@/lib/browser/control';
 import { browserOf } from '@/lib/browser/profiles';
 import { forgetSession } from '@/lib/browser/runtime';
 import { closeBrowser } from '@/lib/browser/session';
@@ -33,6 +34,9 @@ export function startBrowserHome(chromium: string): { root: string; stop: (...pr
   };
 }
 
+/** A chat calling, or a command. */
+export const by = (chat: string | null): BrowserCaller => ({ chat, name: chat ?? 'A command' });
+
 export const DESKTOP_SIZE: BrowserViewSize = { width: 900, height: 640, scale: 1 };
 
 /** A screen showing the Browser view, without the pixels: what it was sent, and what it does. */
@@ -47,7 +51,7 @@ export class TestScreen {
   private readonly listeners = new Set<() => void>();
   readonly done: Promise<void>;
 
-  constructor(target: BrowserViewTarget & { size?: BrowserViewSize; mac?: boolean; sound?: 'on' | 'muted' | 'none' } = {}, readonly key = 'screen') {
+  constructor(target: BrowserViewTarget & { size?: BrowserViewSize; mac?: boolean; sound?: 'on' | 'muted' | 'none'; chat?: string } = {}, readonly key = 'screen') {
     const { size = DESKTOP_SIZE, mac = os.platform() === 'darwin', sound = 'none', ...rest } = target;
     this.done = this.read(streamBrowserView({ ...rest, size, mac, sound }, key, () => {}, this.abort.signal));
   }
@@ -58,7 +62,7 @@ export class TestScreen {
         if (event.type === 'state') { this.state = event.state; this.id = event.viewerId; }
         else if (event.type === 'frame') { this.frames.push(event.frame); if (this.acknowledge) acknowledgeBrowserFrame(this.id, this.key, event.frame.id); }
         else if (event.type === 'sound') this.sounds.push(event.sound);
-        else this.ended = 'closed';
+        else if (event.type === 'closed') this.ended = 'closed';
         for (const listener of this.listeners) listener();
       }
       this.ended ??= 'left';

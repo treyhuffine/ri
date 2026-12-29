@@ -7,15 +7,18 @@ import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { Readable } from 'node:stream';
 import { build } from 'esbuild';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
 import { nodeHTTPRequestHandler } from '@trpc/server/adapters/node-http';
+import type { Attachment } from '@/db/types';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
 import { listBrowserProfiles } from '@/lib/browser/config';
-import { forgetSession, getActivePage, getSession } from '@/lib/browser/runtime';
+import { forgetSession, frontPage, getSession } from '@/lib/browser/runtime';
 import { closeBrowser, isBrowserOpen } from '@/lib/browser/session';
 import { browserViewRouter } from '@/lib/browser/viewer-router';
+import type { AppDraftPart } from '@/lib/client/app-chat-intent';
 import { router, viewerProcedure } from '@/lib/trpc/init';
 import { createWebSocketContext } from '@/lib/trpc/ws-auth';
 import { createWebSocketServer } from '@/lib/trpc/ws-server';
@@ -31,19 +34,35 @@ const APP = `
   import {Toaster} from './src/components/ui/sonner';
   import {ArtifactPreviewProvider} from './src/components/chat-ui/artifacts/artifact-preview-provider';
   import {BrowserView} from './src/components/browser/browser-view';
+  import {BrowserPeek} from './src/components/browser/browser-peek';
+  import {AppWindow, FileText, Globe, SquareTerminal} from 'lucide-react';
+  import {FloatingToolsBox, ToolsMini, ToolsRow} from './src/components/executions/workbench/tools-box';
   const params = new URLSearchParams(location.search);
   document.documentElement.classList.toggle('dark', params.has('dark'));
-  createRoot(document.getElementById('root')).render(<React.StrictMode><QueryClientProvider client={getQueryClient()}><TipProvider><ArtifactPreviewProvider>
-    <main style={{height:'100dvh'}}><BrowserView profile={params.get('profile') ?? undefined} workspaceId={params.get('agent') ?? undefined} /></main><Toaster />
+  const tools = [['Preview', AppWindow], ['Files', FileText], ['Browser', Globe], ['Terminal', SquareTerminal]];
+  const nothing = () => {};
+  const Chat = ({id}) => <div className="@container/chat relative h-full bg-background">
+    <FloatingToolsBox list={tools.map(([label, Icon]) => <ToolsRow key={label} icon={<Icon size={15} />} label={label} onClick={nothing} />)} strip={tools.map(([label, Icon]) => <ToolsMini key={label} icon={<Icon size={16} />} label={label} onClick={nothing} />)}
+      below={<BrowserPeek chat={id} onOpen={() => { window.opened = (window.opened ?? 0) + 1; }} />} />
+  </div>;
+  const View = () => <BrowserView profile={params.get('profile') ?? undefined} workspaceId={params.get('agent') ?? undefined} onAddToChat={params.has('beside') ? parts => { (window.added ??= []).push(parts); } : undefined} />;
+  const root = createRoot(document.getElementById('root'));
+  window.leave = () => root.unmount();
+  root.render(<React.StrictMode><QueryClientProvider client={getQueryClient()}><TipProvider><ArtifactPreviewProvider>
+    <main style={{height:'100dvh'}}>{params.has('chat') ? <Chat id={params.get('chat')} /> : <View />}</main><Toaster />
   </ArtifactPreviewProvider></TipProvider></QueryClientProvider></React.StrictMode>);
 `;
 
 export interface BrowserViewPage {
   home: TestHome;
   /** Open the view, on a computer or on a phone. */
-  open: (options?: { profile?: string; agent?: string; dark?: boolean; path?: string; before?: (page: Page) => Promise<void> } & BrowserContextOptions) => Promise<Page>;
+  open: (options?: { profile?: string; agent?: string; dark?: boolean; beside?: boolean; /** The chat itself, with its tools floating over it. */ chat?: string; path?: string; before?: (page: Page) => Promise<void> } & BrowserContextOptions) => Promise<Page>;
   /** The page the view is showing, in the browser it's really in. */
   remote: (profile: string) => Promise<Page>;
+  /** What was put in the chat it's beside. */
+  added: (page: Page) => Promise<AppDraftPart[][]>;
+  /** Files the view saved for it, as they arrived. */
+  uploads: File[];
   /** What the view's own page complained about. */
   complaints: string[];
   /** Drop every connection, as a phone losing its signal does. */
@@ -89,8 +108,17 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
 
   const app = router({ browserView: browserViewRouter, transport: router({ capabilities: viewerProcedure.query(() => ({ websocket: true })), ping: viewerProcedure.query(() => ({ now: Date.now() })) }) });
   const runtime = createWebSocketServer(app);
+  const uploads: File[] = [];
   const server = http.createServer((req, res) => {
     const url = new URL(req.url!, `http://${req.headers.host}`);
+    if (url.pathname === '/api/attachments') {
+      return void new Response(Readable.toWeb(req) as ReadableStream, { headers: { 'content-type': req.headers['content-type']! } }).formData().then(form => {
+        const file = form.get('file') as File;
+        uploads.push(file);
+        const attachment: Attachment = { fileName: `${uploads.length}.${file.name.split('.').pop()}`, originalName: file.name, mimeType: file.type, size: file.size, uploadedAt: new Date().toISOString() };
+        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(attachment));
+      });
+    }
     if (url.pathname.startsWith('/api/trpc/')) {
       return void nodeHTTPRequestHandler({ req, res, path: url.pathname.replace('/api/trpc/', ''), router: app, createContext: () => createWebSocketContext(new Request(url, { headers: req.headers as Record<string, string> }), null) });
     }
@@ -107,17 +135,18 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
   const browser = await chromium.launch({ headless: true, executablePath });
   const complaints: string[] = [];
   return {
-    home, complaints, drop: network.drop,
-    async open({ profile, agent, dark, before, ...context } = {}) {
+    home, complaints, uploads, drop: network.drop,
+    added: page => page.evaluate(() => (window as unknown as { added?: AppDraftPart[][] }).added ?? []),
+    async open({ profile, agent, dark, beside, chat, before, ...context } = {}) {
       const page = testTimeouts(await (await browser.newContext({ viewport: { width: 960, height: 700 }, ...context })).newPage(), 12_000);
       await page.context().addCookies([{ name: SESSION_COOKIE_NAME, value: token, url: address }]);
       page.on('console', message => { if (message.type() === 'error') complaints.push(message.text()); });
       page.on('pageerror', error => complaints.push(String(error)));
       await before?.(page);
-      await page.goto(`${address}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }) })}`);
+      await page.goto(`${address}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }), ...(beside && { beside: '1' }), ...(chat && { chat }) })}`);
       return page;
     },
-    async remote(profile) { return getActivePage(await getSession({ profile })); },
+    async remote(profile) { return frontPage(await getSession({ profile })); },
     async closeBrowsers() {
       // Every one it has, not only those a test asked for: the switcher opens others.
       await Promise.all(listBrowserProfiles().map(async ({ name }) => {

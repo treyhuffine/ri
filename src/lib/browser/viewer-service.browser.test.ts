@@ -10,8 +10,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { closeBrowsers, DESKTOP_SIZE, startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
-import { browserControl, setBrowserHandBack, withAgentTurn } from './control';
-import { getActivePage, getSession } from './runtime';
+import { setBrowserHandBack, tabControl, withAgentTurn } from './control';
+import { frontPage, getSession, tabOf } from './runtime';
 import { captureBrowserView, chooseBrowserOption, copyFromBrowser, muteBrowserView, openBrowserList, readBrowserSpots, resizeBrowserView, runBrowserCommand, uploadToBrowser } from './viewer-service';
 import { uploadedFiles } from './uploads';
 import type { BrowserViewCommand } from './viewer-contract';
@@ -47,7 +47,7 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await run(screen, { kind: 'go', address: site.origin + path });
     await screen.until(path, view => view.tab?.url === site.origin + path && !view.state!.loading && view.tab!.title !== '');
   }
-  const page = async (profile: string) => getActivePage(await getSession({ profile }));
+  const page = async (profile: string) => frontPage(await getSession({ profile }));
 
   it('types every letter as a key, quickly and in order', async () => {
     const screen = await open('typing', '/keys');
@@ -281,9 +281,9 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     const now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now + 11_000);
     try {
-      const seen = await withAgentTurn('sizes', { chat: null, name: 'Planning' }, width);
+      const seen = await withAgentTurn('sizes', { chat: null, name: 'Planning' }, async () => ({ tab: tabOf(await page('sizes')) }), width);
       expect(seen).toBeGreaterThanOrEqual(1200);
-      expect(browserControl('sizes')).toMatchObject({ state: 'agent', name: 'Planning' });
+      expect(tabControl(tabOf(await page('sizes')))).toMatchObject({ state: 'agent', name: 'Planning' });
     } finally { vi.restoreAllMocks(); }
     expect(await screen.click(100, 44)).toBe(true);
     await expect.poll(width).toBe(390);

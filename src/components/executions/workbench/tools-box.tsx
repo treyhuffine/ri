@@ -290,14 +290,18 @@ export const TOOLS_BOX_CLEARANCE = '@max-[1390px]/chat:pr-[308px] @max-[1060px]/
  * column's right side (the chat pads for it with `TOOLS_BOX_CLEARANCE`, so
  * it never covers text) and folds into an icon strip, `strip`, when the
  * column is tight. Needs a `@container/chat` ancestor. Borderless on
- * purpose: the surface and shadow separate it.
+ * purpose: the surface and shadow separate it. `below` goes under the full
+ * box and folds away with it.
  */
-export function FloatingToolsBox({ list, strip, label = 'Tools' }: { list: React.ReactNode; strip: React.ReactNode; label?: string }) {
+export function FloatingToolsBox({ list, strip, below, label = 'Tools' }: { list: React.ReactNode; strip: React.ReactNode; below?: React.ReactNode; label?: string }) {
   return (
     <>
-      <OverlaySurface kind="toolbar" padding="xs" role="group" aria-label={label} className="absolute right-4 top-3 z-20 w-[288px] @max-[1060px]/chat:hidden">
-        {list}
-      </OverlaySurface>
+      <div className="absolute right-4 top-3 z-20 flex w-[288px] flex-col gap-2 @max-[1060px]/chat:hidden">
+        <OverlaySurface kind="toolbar" padding="xs" role="group" aria-label={label}>
+          {list}
+        </OverlaySurface>
+        {below}
+      </div>
       <OverlaySurface kind="toolbar" padding="xs" role="group" aria-label={label} className="absolute right-3 top-3 z-20 hidden flex-col gap-0.5 @max-[1060px]/chat:flex">
         {strip}
       </OverlaySurface>
@@ -417,11 +421,12 @@ function RowChevron() {
 }
 
 /** The execution view's box: its tools, while the panel is closed. */
-export function ToolsBox(props: ToolsListProps) {
+export function ToolsBox({ below, ...props }: ToolsListProps & { below?: React.ReactNode }) {
   const { controller: c, diffStats, onShow, terminal } = props;
   const status = c.runStatus;
   return (
     <FloatingToolsBox
+      below={below}
       list={<ToolsList {...props} />}
       strip={
         <>

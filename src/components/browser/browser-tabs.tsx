@@ -20,6 +20,14 @@ export function TabIcon({ tab, loading }: { tab: BrowserViewTab; loading: boolea
   return <Globe className="ri-browser-icon" aria-hidden />;
 }
 
+/** The site's icon, with a mark on it while an agent is in a page they aren't looking at. */
+export function MarkedTabIcon({ tab, front, loading }: { tab: BrowserViewTab; front: boolean; loading: boolean }) {
+  return <span className="ri-browser-tab-icon"><TabIcon tab={tab} loading={loading} />{tab.agent && !front && <span className="ri-browser-tab-agent" data-agent={tab.agent} aria-hidden />}</span>;
+}
+
+/** For someone who can't see the mark. */
+export const tabLabel = (tab: BrowserViewTab) => tabName(tab) + (tab.agent === 'asked' ? ', needs you' : tab.agent ? ', an agent is using it' : '');
+
 export interface BrowserChoice { profile: string; name: string }
 
 export function BrowserTabs({ state, run, onNewTab, children }: {
@@ -41,8 +49,8 @@ export function BrowserTabs({ state, run, onNewTab, children }: {
             <div key={tab.id} ref={on ? active : undefined} className="ri-browser-tab" data-active={on || undefined}
               onAuxClick={event => { if (event.button === 1) { event.preventDefault(); run({ kind: 'close-tab', tabId: tab.id }); } }}>
               <Tip label={name} onlyWhenTextHidden>
-                <ActionPrimitive role="tab" aria-selected={on} className="ri-browser-tab-name" onClick={() => { if (!on) run({ kind: 'select-tab', tabId: tab.id }); }}>
-                  <TabIcon tab={tab} loading={on && !!state?.loading} />
+                <ActionPrimitive role="tab" aria-selected={on} aria-label={tab.agent && tabLabel(tab)} className="ri-browser-tab-name" onClick={() => { if (!on) run({ kind: 'select-tab', tabId: tab.id }); }}>
+                  <MarkedTabIcon tab={tab} front={on} loading={on && !!state?.loading} />
                   <span className="truncate">{name}</span>
                 </ActionPrimitive>
               </Tip>
