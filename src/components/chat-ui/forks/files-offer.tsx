@@ -30,7 +30,7 @@ export function FilesOffer({ beforeEventId, list, words, className }: {
   const restored = point && list!.restores.find((each) => each.turnId === point.id && each.canUndo);
   const back = restored && !list!.turns.some((turn) => turn.startedAt > restored.at && changedFiles(turn));
   return (
-    <div data-slot="files-offer" className={cn('flex max-w-full flex-wrap items-center gap-x-2 gap-y-1.5 text-[11.5px] text-muted-foreground', className)}>
+    <div className={cn('flex max-w-full flex-wrap items-center gap-x-2 gap-y-1.5 text-[11.5px] text-muted-foreground', className)}>
       <span>{back ? words.restored : words.changed}</span>
       {back && <Button type="button" size="xs" variant="ghost" onClick={() => openRestore({ undoes: restored.id })}>Undo</Button>}
       {point && !back && <Button type="button" size="xs" variant="secondary" onClick={() => openRestore({ turnId: point.id })}><Undo2 size={12} />{words.restore}</Button>}
