@@ -253,7 +253,7 @@ describe('chat composer', () => {
       await page.keyboard.type(' word');
       expect(await page.getByLabel('Elsewhere').inputValue()).toBe('half a word');
       // Someone writing in the box goes on writing in it.
-      await speak(async () => { await editor(page).click(); });
+      await speak(async () => { await editor(page).focus(); });
       expect(await focused()).toBe('the box');
     } finally { await close(); }
   });

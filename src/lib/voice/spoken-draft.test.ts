@@ -94,6 +94,17 @@ describe('a correction', () => {
     expect(box.hear('See you today and bring snacks', 3).text).toBe('See you tonight and bring snacks');
   });
 
+  it('of the last word keeps all that was said after it, whatever the finished text changed before it', () => {
+    // What was heard ends like the finished text does, with a full stop, and all the rest is in between.
+    const box = new Box().hear('Okay, so meet with Jon.').type('John', 3, 'Jon');
+    expect(box.hear('Okay so meet with Jon. Then call Sam.', 4).text).toBe('Okay so meet with John. Then call Sam.');
+    // Or with a word that comes back later.
+    const word = new Box().hear('Um, give Jon the').type('John', 3, 'Jon');
+    expect(word.hear('Give Jon the plan. Then call Sam about the', 4).text).toBe('Give John the plan. Then call Sam about the');
+    const comma = new Box().hear('Okay, first Jon,').type('John', 3, 'Jon');
+    expect(comma.hear('Okay first Jon, then Sam, and then, I think, Ann.', 4).text).toBe('Okay first John, then Sam, and then, I think, Ann.');
+  });
+
   it('that ended the sentence leaves one full stop', () => {
     const box = new Box().hear('I went home').type('.', 2);
     expect(box.hear('I went home. Then', 1.5).text).toBe('I went home. Then');
@@ -169,6 +180,9 @@ describe('what’s left of a recording whose first words are in the draft', () =
     expect(wordsAfter('meet with Jon', 'Meet with John at noon')).toBe('at noon');
     expect(wordsAfter('one two', 'One two.')).toBe('');
     expect(wordsAfter('one two', 'one')).toBe('');
+    // The end of what was heard comes back later in what wasn't.
+    expect(wordsAfter('Okay, so meet with Jon.', 'Okay so meet with Jon. Then call Sam.')).toBe('Then call Sam.');
+    expect(wordsAfter('Okay, talk to the', 'Okay talk to the team. Then ask the')).toBe('team. Then ask the');
   });
 });
 
@@ -182,10 +196,36 @@ it('keeps every word of twenty minutes of talk and is quick about it', () => {
   expect(performance.now() - began).toBeLessThan(2_000);
 });
 
+/** Numbers below `most`, the same ones every time. */
+function rolls(seed: number) {
+  return (most: number) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return Math.floor((((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32) * most);
+  };
+}
+
+it('loses nothing that was said last, however the finished text differs', () => {
+  const roll = rolls(11);
+  const STOPS = ['', '', '', ',', '.'];
+  for (let round = 0; round < 1_000; round++) {
+    const said = Array.from({ length: 6 + roll(12) }, (_, n) => `said${n}`);
+    const shown = 2 + roll(said.length - 2);
+    const read = (words: string[]) => words.map((word) => word + STOPS[roll(STOPS.length)]).join(' ');
+    // Every reading has stops of its own, and the last one has all of it.
+    const live = read(said.slice(0, shown));
+    const finished = read(said);
+    const fixed = Math.max(0, shown - 1 - roll(3));
+    const box = new Box().hear(live).type('fixed', 3, `said${fixed}`).hear(finished, 4);
+    const names = (text: string) => text.match(/[a-z]+\d*/g) ?? [];
+    expect(names(box.text), `${live} | ${finished} | ${box.text}`).toEqual(said.map((word, n) => (n === fixed ? 'fixed' : word)));
+    expect(names(wordsAfter(live, finished)), `${live} | ${finished}`).toEqual(said.slice(shown));
+  }
+});
+
 it('loses nothing typed and nothing said, whatever order they come in', () => {
-  // The same rolls every time.
-  let seed = 7;
-  const roll = (most: number) => { seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648; return Math.floor((seed / 2_147_483_648) * most); };
+  const roll = rolls(7);
   for (let round = 0; round < 400; round++) {
     const box = new Box(['', 'Note:', 'Hello  world'][roll(3)]);
     const heard: string[] = [];

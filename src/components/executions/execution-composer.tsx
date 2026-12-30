@@ -767,17 +767,19 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // sent as it stands when auto-send is on or Enter asked for it, but
     // never when the recording ended without the person. A canceled one
     // never arrives. With a file still on its way up, it goes once that's
-    // there, unless the person takes the box back. A file that fails, before
-    // or after the words are in, leaves the sending to them. So does a message
-    // that came back.
+    // there. Someone who takes the box back while it waits, for the words or
+    // for a file, may be halfway through a correction, so the sending is
+    // theirs. So it is when a file fails, and for a message that came back.
     const voiceActive = voice.isRecording || voice.isTranscribing;
     const sendWhenSpoken = useRef<'auto' | 'now' | null>(null);
+    const takenBack = useRef(false);
     const [sendWhenUploaded, setSendWhenUploaded] = useState<'auto' | 'now' | null>(null);
     const failedUploads = useRef(0);
     const { transcript, transcriptComplete, clearTranscript, cancelRecording, failed, liveText, wordsSince } = voice;
     useLayoutEffect(() => {
       if (!voice.isRecording) return;
       sendWhenSpoken.current = null;
+      takenBack.current = false;
       setSendWhenUploaded(null);
       if (editorRef.current?.isEmpty()) cameBack.current = false;
       failedUploads.current = editorRef.current?.failedUploads() ?? 0;
@@ -794,7 +796,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       if (!editor?.dictation.finish(transcript, wordsSince)) return;
       setHasContent(true);
       const mode = sendWhenSpoken.current ?? (autoSend ? 'auto' : null);
-      if (!transcriptComplete || !mode || cameBack.current || editor.failedUploads() !== failedUploads.current) return;
+      if (!transcriptComplete || !mode || takenBack.current || cameBack.current || editor.failedUploads() !== failedUploads.current) return;
       if (editor.hasPendingUploads()) setSendWhenUploaded(mode);
       else void handleSend({ viaVoice: true, mode });
     }, [transcript, wordsSince, transcriptComplete, clearTranscript, voiceActive, autoSend, handleSend]);
@@ -806,7 +808,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     }, [sendWhenUploaded, hasPendingUploads, handleSend]);
     useEffect(() => () => setSendWhenUploaded(null), [sessionId]);
     /** The person is in the box: it's read, and it's theirs to send. */
-    const engage = () => { readOnEngage(); setSendWhenUploaded(null); };
+    const engage = () => { readOnEngage(); takenBack.current = voice.isTranscribing; setSendWhenUploaded(null); };
     // Over. After a failure its place is kept for the next try.
     useLayoutEffect(() => { if (!voiceActive && !failed && !transcript) editorRef.current?.dictation.end(); }, [voiceActive, failed, transcript]);
     /** Cancel takes what was said out of the box. Letting go of a recording that failed keeps the words that are there. */
@@ -816,7 +818,9 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     const handleSubmitKey = (key: SubmitKey) => {
       if (voiceActive) {
         sendWhenSpoken.current = key === 'mod-enter' ? 'now' : 'auto';
-        cameBack.current = false; // They've seen it, and said to send it.
+        // They've seen it, and said to send it.
+        cameBack.current = false;
+        takenBack.current = false;
         if (voice.isRecording) voice.stopRecording();
         return;
       }
@@ -1042,6 +1046,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
               onFocus={() => setEditorFocused(true)}
               onBlur={() => setEditorFocused(false)}
               onPointerDown={engage}
+              // The editor handles some of these itself, and then there's no input.
+              onKeyDown={(event) => { if (event.key === 'Backspace' || event.key === 'Delete') engage(); }}
               onInput={engage}
               onPaste={engage}
             >

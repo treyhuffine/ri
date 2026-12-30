@@ -225,35 +225,65 @@ function fit(words: string[], before: string, first: boolean): string[] {
   return texts;
 }
 
-/** Where two readings differ: these words of the old one are those of the new one. */
+/**
+ * Where two readings differ: these words of the old one are those of the new
+ * one. The old one is the start of the same recording. So words the new one
+ * has at the end were said since, and only those it has in between make it a
+ * worse match. Otherwise the last full stop heard would be taken for the last
+ * one of all, and what was said between them for a correction.
+ */
 function differences(old: string[], said: string[]): { from: number; to: number; at: number; end: number }[] {
   let start = 0;
   while (start < old.length && start < said.length && old[start] === said[start]) start++;
-  let left = old.length;
-  let right = said.length;
-  while (left > start && right > start && old[left - 1] === said[right - 1]) { left--; right--; }
-  const rows = left - start;
-  const columns = right - start;
-  // The longest run of words both have, from each place on.
-  const shared = Array.from({ length: rows + 1 }, () => new Uint16Array(columns + 1));
-  for (let i = rows - 1; i >= 0; i--) {
-    for (let j = columns - 1; j >= 0; j--) {
-      shared[i][j] = old[start + i] === said[start + j] ? shared[i + 1][j + 1] + 1 : Math.max(shared[i + 1][j], shared[i][j + 1]);
+  const rows = old.length - start;
+  const columns = said.length - start;
+  const width = columns + 1;
+  const before = old.slice(start);
+  const after = said.slice(start);
+  // Stops and commas change from one reading to the next. One word counts for more than a few of them.
+  const weigh = (words: string[]) => Uint8Array.from(words, (word) => (isLetter(word.trimStart()) ? 4 : 1));
+  const [taken, given] = [weigh(before), weigh(after)];
+  const numbers = new Map<string, number>();
+  const number = (words: string[]) => Uint32Array.from(words, (word) => numbers.get(word) ?? (numbers.set(word, numbers.size), numbers.size - 1));
+  const [one, two] = [number(before), number(after)];
+  // What it takes to make the old words into each beginning of the new ones, and by which last step.
+  const steps = new Uint8Array((rows + 1) * width);
+  let costs = new Uint32Array(width);
+  for (let j = 1; j <= columns; j++) { costs[j] = costs[j - 1] + given[j - 1]; steps[j] = IN; }
+  for (let i = 1; i <= rows; i++) {
+    const row = new Uint32Array(width);
+    row[0] = costs[0] + taken[i - 1];
+    steps[i * width] = OUT;
+    for (let j = 1; j <= columns; j++) {
+      const same = one[i - 1] === two[j - 1];
+      let least = costs[j - 1] + (same ? 0 : taken[i - 1] === given[j - 1] ? taken[i - 1] : taken[i - 1] + given[j - 1]);
+      let step = same ? SAME : OUT | IN;
+      if (costs[j] + taken[i - 1] < least) { least = costs[j] + taken[i - 1]; step = OUT; }
+      if (row[j - 1] + given[j - 1] < least) { least = row[j - 1] + given[j - 1]; step = IN; }
+      row[j] = least;
+      steps[i * width + j] = step;
     }
+    costs = row;
   }
+  let j = 0;
+  for (let n = 1; n <= columns; n++) if (costs[n] < costs[j]) j = n;
+  let i = rows;
   const found: { from: number; to: number; at: number; end: number }[] = [];
-  let [i, j] = [0, 0];
-  while (i < rows || j < columns) {
-    const [from, at] = [i, j];
-    while (i < rows || j < columns) {
-      if (i < rows && j < columns && old[start + i] === said[start + j]) break;
-      if (j >= columns || (i < rows && shared[i + 1][j] >= shared[i][j + 1])) i++; else j++;
+  let [to, end] = [rows, columns];
+  while (i || j) {
+    const step = steps[i * width + j];
+    if (step === SAME) {
+      if (to > i || end > j) found.push({ from: start + i, to: start + to, at: start + j, end: start + end });
+      [to, end] = [i - 1, j - 1];
     }
-    if (i > from || j > at) found.push({ from: start + from, to: start + i, at: start + at, end: start + j });
-    while (i < rows && j < columns && old[start + i] === said[start + j]) { i++; j++; }
+    if (step & OUT || step === SAME) i--;
+    if (step & IN || step === SAME) j--;
   }
-  return found;
+  if (to || end) found.push({ from: start, to: start + to, at: start, end: start + end });
+  return found.reverse();
 }
+/** The steps from one reading to the other: the same word, one that's gone, one that's new, or the last two at once. */
+const [SAME, OUT, IN] = [0, 1, 2];
 
 /** How many of the new words are those old ones heard again. "to day", now "today and more": the first. */
 function standIn(old: string[], said: string[]): number {

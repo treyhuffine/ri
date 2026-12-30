@@ -34,7 +34,7 @@ beforeAll(async () => {
   home = await voiceHome({ engineFile: engine.file, stepTimeoutMs: 4_000, models: { [LIVE]: model, [MANY]: model } });
 }, 120_000);
 afterAll(async () => { await home?.close(); fs.rmSync(root, { recursive: true, force: true }); });
-afterEach(() => { engine.behave({ crash: null, hang: null, refuse: null, loadMs: 0, pace: 0 }); home.restore(); });
+afterEach(() => { engine.behave({ crash: null, hang: null, refuse: null, loadMs: 0, pace: 0, says: null }); home.restore(); });
 
 const editor = (page: Page) => page.locator('.ProseMirror');
 /** What's in the draft, and so what would be saved or sent. */
@@ -56,6 +56,8 @@ const mic = (page: Page) => page.getByRole('button', { name: 'Voice input', exac
 const stop = (page: Page) => page.getByRole('button', { name: 'Stop recording', exact: true });
 const cancel = (page: Page) => page.getByRole('button', { name: 'Cancel', exact: true });
 const slow = { timeout: 15_000 };
+/** The last reading hears the start another way, and ends in a full stop as the first sentence does. */
+const SENTENCES = { live: 'Okay, meet Jon. Hurry. Then. Home. Again. Bye.', whole: 'Okay meet Jon. Hurry. Then. Home. Again. Bye.' };
 
 describe('the message box', () => {
   it('puts words in the draft as they’re spoken, around what the person types', async () => {
@@ -94,6 +96,70 @@ describe('the message box', () => {
       expect(await draft(page)).toMatch(/^one twenty-two three four five( six)?( seven)?( eight)?$/);
     } finally { await context.close(); }
   }, 40_000);
+
+  it('keeps everything said after a corrected word when the connection drops', async () => {
+    engine.behave({ says: SENTENCES });
+    const { page, context } = await home.open({ model: LIVE, sound });
+    try {
+      await mic(page).click();
+      await expect.poll(() => draft(page), slow).toBe('Okay, meet Jon.');
+      home.cut();
+      await page.getByText('Still recording. The rest of your words come when you stop.').waitFor(slow);
+      await select(page, 'Jon');
+      await page.keyboard.type('John');
+      await page.waitForTimeout(2_000);
+      await stop(page).click();
+      await expect.poll(() => sent(page), slow).toEqual([{ text: expect.stringMatching(/^Okay meet John\. Hurry\./), viaVoice: true }]);
+    } finally { await context.close(); }
+  }, 40_000);
+
+  it('leaves sending to someone who’s fixing a word after they stopped, until they press Enter', async () => {
+    engine.behave({ says: SENTENCES });
+    const { page, context } = await home.open({ model: LIVE, sound });
+    try {
+      for (const enter of ['before', 'after']) {
+        await mic(page).click();
+        await expect.poll(() => draft(page), slow).toMatch(/^Okay, meet Jon\./);
+        engine.behave({ pace: 500 });
+        await stop(page).click();
+        await page.locator('[data-voice-transcribing]').waitFor();
+        await editor(page).click();
+        await select(page, 'Jon');
+        await page.keyboard.type('Jona');
+        // It's settled as they type, and doesn't go with half a name in it.
+        if (enter === 'after') { await mic(page).waitFor(slow); await page.waitForTimeout(300); expect(await sent(page)).toHaveLength(1); }
+        await page.keyboard.type('than');
+        await page.keyboard.press('Enter');
+        await expect.poll(async () => (await sent(page)).length, slow).toBe(enter === 'before' ? 1 : 2);
+        expect((await sent(page)).at(-1)).toMatchObject({ text: expect.stringMatching(/^Okay meet Jonathan\./) });
+        engine.behave({ pace: 0 });
+      }
+    } finally { await context.close(); }
+  }, 60_000);
+
+  it('leaves sending to someone who taps or erases a word after they stopped', async () => {
+    engine.behave({ says: SENTENCES });
+    const { page, context } = await home.open({ model: LIVE, sound });
+    try {
+      for (const how of ['tap', 'erase']) {
+        await mic(page).click();
+        await expect.poll(() => draft(page), slow).toMatch(/^Okay, meet Jon\./);
+        if (how === 'erase') await select(page, 'Jon');
+        engine.behave({ pace: 500 });
+        await stop(page).click();
+        await page.locator('[data-voice-transcribing]').waitFor();
+        if (how === 'tap') await editor(page).click(); else { await focus(page); await page.keyboard.press('Backspace'); }
+        await mic(page).waitFor(slow);
+        await page.waitForTimeout(300);
+        expect(await sent(page)).toEqual([]);
+        expect(await draft(page)).toMatch(how === 'tap' ? /^Okay meet Jon\./ : /^Okay meet ?\./);
+        engine.behave({ pace: 0 });
+        await editor(page).click();
+        await page.keyboard.press('ControlOrMeta+a');
+        await page.keyboard.press('Backspace');
+      }
+    } finally { await context.close(); }
+  }, 60_000);
 
   it('sends the whole box once when the person stops, with everything that was said', async () => {
     const { page, context } = await home.open({ model: LIVE, sound });
@@ -303,6 +369,42 @@ describe('the message box', () => {
     } finally { await context.close(); }
   }, 40_000);
 
+  it('adds all of the rest to a chat that was left, sentences later', async () => {
+    engine.behave({ says: SENTENCES });
+    const { page, context } = await home.open({ model: LIVE, sound });
+    const rest = /^Okay, meet Jon\. Hurry\./;
+    try {
+      // The connection dropped, so most of it isn't in the box yet.
+      await mic(page).click();
+      await expect.poll(() => draft(page), slow).toBe('Okay, meet Jon.');
+      home.cut();
+      await page.waitForTimeout(2_500);
+      await page.evaluate(() => window.voicePath.chat('chat-two'));
+      await mic(page).waitFor();
+      await page.waitForTimeout(1_000);
+      await page.evaluate(() => window.voicePath.chat('chat-one'));
+      await expect.poll(() => draft(page), slow).toMatch(rest);
+      // It failed, and they went elsewhere before trying again.
+      await page.keyboard.press('ControlOrMeta+a');
+      await editor(page).click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Backspace');
+      home.restore();
+      await mic(page).click();
+      await expect.poll(() => draft(page), slow).toBe('Okay, meet Jon.');
+      home.cut(true);
+      await page.waitForTimeout(2_500);
+      await stop(page).click();
+      const failed = page.locator('[data-voice-failed]');
+      await failed.waitFor(slow);
+      await page.evaluate(() => window.voicePath.chat('chat-two'));
+      await failed.waitFor({ state: 'detached' });
+      await page.evaluate(() => window.voicePath.chat('chat-one'));
+      home.restore();
+      await failed.getByRole('button', { name: 'Try again' }).click(slow);
+      await expect.poll(() => draft(page), slow).toMatch(rest);
+      expect(await sent(page)).toEqual([]);
+    } finally { await context.close(); }
+  }, 60_000);
+
   it('puts the words in the draft of a chat left right after Stop', async () => {
     const { page, context } = await home.open({ model: LIVE, sound });
     try {
@@ -372,6 +474,24 @@ describe('Quick Capture', () => {
       await panel(page).getByRole('button', { name: 'Stop', exact: true }).click();
       await panel(page).waitFor({ state: 'detached', ...slow });
       expect(await text.inputValue()).toMatch(/^Groceries: eleven two three four( five)?( six)? \(big\)( five)?( six)?( seven)?( eight)?$/);
+    } finally { await context.close(); }
+  }, 40_000);
+
+  it('keeps everything said after a corrected word', async () => {
+    engine.behave({ says: SENTENCES });
+    const { page, context } = await home.open({ surface: 'capture', model: LIVE, sound });
+    try {
+      const text = area(page);
+      await expect.poll(() => text.isEnabled(), slow).toBe(true);
+      await page.getByRole('button', { name: 'Voice capture' }).click();
+      await expect.poll(() => text.inputValue(), slow).toBe('Okay, meet Jon.');
+      home.cut();
+      await text.evaluate((box: HTMLTextAreaElement) => { box.focus(); box.setSelectionRange(box.value.indexOf('Jon'), box.value.indexOf('Jon') + 3); });
+      await page.keyboard.type('John');
+      await page.waitForTimeout(2_000);
+      await panel(page).getByRole('button', { name: 'Stop', exact: true }).click();
+      await panel(page).waitFor({ state: 'detached', ...slow });
+      expect(await text.inputValue()).toMatch(/^Okay meet John\. Hurry\./);
     } finally { await context.close(); }
   }, 40_000);
 

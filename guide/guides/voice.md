@@ -35,15 +35,17 @@ If you speak English, choose Parakeet Unified English. It's the most accurate of
 
 ## Speaking
 
-Tap the microphone and speak. With Parakeet Unified English your words go into your message as you say them, about a second behind you.
+Tap the microphone and speak. With Parakeet Unified English your words go into your message as you say them, about a second behind you on a fast computer and a few seconds on others.
 
 You don't have to wait until you're done to fix something. While you speak you can:
 
 - **Correct a word.** Tap it and type. New words keep going to the end, never into the middle of what you're writing, and your cursor stays where you put it.
-- **Type instead of saying it.** A name or a link is often easier to type. Type it at the end and keep talking, and your next words go after it.
+- **Type instead of saying it.** A name or a link is often easier to type. Type it at the end and keep talking, and your next words go after it. If your words are running a few seconds behind, give them a moment to catch up first, or some may land on the wrong side of it.
 - **Keep typing anywhere else** in the message, or attach a file.
 
 Tap stop when you're done. You see **Transcribing…** or **Finishing…** for a moment while Ri listens to the whole recording once more, which can fix a word it got wrong. Whatever you corrected or typed stays the way you left it. To stop and send in one step, press Enter.
+
+With auto-send on, going back into the message after you tap stop leaves the sending to you, so nothing goes out while you're fixing a word. Press Enter or tap send when it's right.
 
 If you don't like how it came out, undo in a chat takes out everything you said in one step and leaves what you typed.
 
@@ -51,7 +53,7 @@ With the other models your words appear when you stop. You can type while you sp
 
 **Cancel** stays in the same place the whole time. Tap it while recording or transcribing and what you said comes out of the message again, along with your corrections to it. What you typed yourself stays.
 
-Opening another chat while you speak turns the microphone off, just like stop. Your words stay in the draft of the chat you said them in, the last ones join them there, and they wait for you to read and send. Closing Quick Capture works the same way. There's one microphone, so if you start speaking in a second place, the first one stops and keeps its words.
+Opening another chat while you speak turns the microphone off, just like stop. Your words stay in the draft of the chat you said them in, the last ones join them there, and they wait for you to read and send. They're part of that draft from then on, so **Cancel** no longer takes them out. Closing Quick Capture works the same way. There's one microphone, so if you start speaking in a second place, the first one stops and keeps its words.
 
 A recording can be 20 minutes long. Ri warns you in the last minute, then stops and keeps what you said.
 
@@ -61,7 +63,7 @@ With auto-send on, Ri sends everything in the box, what you typed and what you s
 
 If your words can't be turned into text, because the connection dropped or the model had a problem, Ri keeps the recording and says so. Click **Try again**, or **Discard** to let it go. Words that were in your message already stay there. The recording lives in that page only, so it's gone if you close or reload it.
 
-If the computer can't keep up while you speak, new words stop appearing. The box says so, and the rest of them arrive when you stop. Nothing you said is lost.
+If the computer can't keep up while you speak, new words stop appearing. The box says so, and the rest of them arrive when you stop, in front of anything you typed at the end in the meantime. Nothing you said is lost.
 
 ## Local speech
 
