@@ -222,6 +222,29 @@ it('keeps a word that arrives as a key is pressed in a plain text box', async ()
   expect((await area.inputValue()).replace(' xxxxxxxx', '')).toBe(said.join(' '));
 });
 
+it('keeps the caret’s place when words come as the keyboard goes back to the box', async () => {
+  await page.keyboard.type('Please');
+  await say('start');
+  await words('call');
+  let heard = 'call';
+  // The browser puts the caret at the start, and the editor puts it back a moment later.
+  for (const [n, gap] of [0, 5, 15, 25].entries()) {
+    await page.evaluate(async ([text, gap]) => {
+      const box = document.querySelector<HTMLElement>('.ProseMirror')!;
+      box.blur();
+      getSelection()!.removeAllRanges();
+      // Long enough that they aren't typing any more, so the caret goes along with the words.
+      await new Promise((done) => setTimeout(done, 1_100));
+      box.focus();
+      if (gap) await new Promise((done) => setTimeout(done, gap as number));
+      window.speech.words(text as string);
+    }, [heard += ` said${n}`, gap] as const);
+    await page.waitForTimeout(100);
+    await page.keyboard.type(`${n}`);
+  }
+  expect(await text()).toBe('Please call said00 said11 said22 said33');
+});
+
 it('undoes only their own changes while they speak, and all that was said once they’re done', async () => {
   await page.keyboard.type('Note:');
   await rest();

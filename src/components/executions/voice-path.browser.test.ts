@@ -43,7 +43,15 @@ const select = async (page: Page, text: string) => {
   await page.waitForFunction((text) => getSelection()?.toString() === text, text);
 };
 /** The keyboard is in the box, with its caret where the box had it: an editor puts it back a moment after the browser gives it focus. */
-const focus = async (page: Page) => { await editor(page).focus(); await page.waitForTimeout(60); };
+const focus = async (page: Page) => {
+  await editor(page).focus();
+  await page.waitForTimeout(60);
+  await page.waitForFunction(() => {
+    const { view, state } = (document.querySelector('.ProseMirror') as HTMLElement & { editor: { view: { posAtDOM(node: Node, offset: number): number }; state: { selection: { head: number } } } }).editor;
+    const { focusNode, focusOffset } = getSelection()!;
+    return focusNode && view.posAtDOM(focusNode, focusOffset) === state.selection.head;
+  });
+};
 const sent = (page: Page) => page.evaluate(() => window.voicePath.sent);
 const mic = (page: Page) => page.getByRole('button', { name: 'Voice input', exact: true });
 const stop = (page: Page) => page.getByRole('button', { name: 'Stop recording', exact: true });
