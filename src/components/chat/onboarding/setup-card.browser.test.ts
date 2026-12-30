@@ -296,6 +296,8 @@ describe('when it doesn’t go to plan', () => {
     home.refusals.set('coordinatorChat.create', { status: 500, message: 'The disk is full.' });
     const { page, close } = await open(home);
     try {
+      // It has one more go by itself first, and Try again comes up when that fails too.
+      await button(page, 'Try again').waitFor();
       await page.getByRole('alert').getByText('The disk is full.').waitFor();
       // Saved, so only the chat is in the way.
       expect(home.user.defaultHarness).toBe('codex');
@@ -405,6 +407,8 @@ describe('with no AI tool signed in', () => {
     try {
       await page.getByRole('alert').getByText('You’ve used all of this week’s limit.').waitFor();
       expect(await button(page, 'Start').isDisabled()).toBe(true);
+      // It asks once more as the line opens, and Try again comes up when that fails too.
+      await button(page, 'Try again').waitFor();
       home.broken = null;
       await button(page, 'Try again').click();
       await expect.poll(() => mark(page, 'Runs on'), { timeout: 15_000 }).toBe('done');
