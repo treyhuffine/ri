@@ -2,9 +2,12 @@
  * Connecting this device to an existing home (docs/homes-spec.md §3.1).
  *
  * The person gets a pairing link from their home the way they pair a phone
- * today (Settings, Devices: the QR code or its link, `<address>/#token=...`).
- * Connecting checks that the address answers as a Ri home with that key,
- * learns the home's stable id, name and device, and saves the connection.
+ * (Settings, Devices: the QR code or its link, `<address>/pair#pair=...`).
+ * Connecting checks that the address answers as a Ri home that knows the
+ * link, learns the home's stable id, name and device, exchanges the link's
+ * code for this device's key, and saves the connection. The code works once,
+ * so it's exchanged last, when nothing else can refuse. A link that carries
+ * a key itself (`<address>/#token=...`, from an older home) is used as it is.
  * The home's address is only where to find it: the id is what later checks
  * compare. No new account, identity service, or tunnel is involved.
  *
@@ -14,6 +17,8 @@
  */
 
 import { PAIRING_TOKEN_FRAGMENT_KEY } from '@/constants/app';
+import { PAIR_PREVIEW_PATH, PAIR_REDEEM_PATH, pairingFromFragment, type PairingSecret } from '@/lib/devices/pairing-link';
+import type { PairingPreview } from '@/lib/devices/pairing';
 import { normalizeHomeUrl, writeConnection, type ConnectionConfig } from './config';
 import { homeFetch, HomeRequestError, type HomeSummary } from './home-client';
 
@@ -24,12 +29,9 @@ export class ConnectError extends Error {
   }
 }
 
-export interface ParsedPairingLink {
-  homeUrl: string;
-  token: string;
-}
+export type ParsedPairingLink = { homeUrl: string } & PairingSecret;
 
-/** Read `<address>/#token=<key>` (the fragment the pairing QR carries). */
+/** Read a pairing link: the address, and the code or key in its fragment. */
 export function parsePairingLink(raw: string): ParsedPairingLink {
   const text = raw.trim();
   let url: URL;
@@ -38,14 +40,14 @@ export function parsePairingLink(raw: string): ParsedPairingLink {
   } catch {
     throw new ConnectError("That isn't a link. Paste the whole pairing link from Devices settings in your Ri.");
   }
-  const fragment = new URLSearchParams(url.hash.replace(/^#/, ''));
-  const token = fragment.get(PAIRING_TOKEN_FRAGMENT_KEY) ?? url.searchParams.get(PAIRING_TOKEN_FRAGMENT_KEY);
-  if (!token) {
+  const inQuery = url.searchParams.get(PAIRING_TOKEN_FRAGMENT_KEY);
+  const secret = pairingFromFragment(url.hash) ?? (inQuery ? { token: inQuery } : null);
+  if (!secret) {
     throw new ConnectError(
-      "That link has no pairing key. Use the pairing link from Devices settings in your Ri, the one its QR code opens.",
+      "That link has no pairing code. Use the pairing link from Devices settings in your Ri, the one its QR code opens.",
     );
   }
-  return { homeUrl: normalizeHomeUrl(`${url.protocol}//${url.host}`), token };
+  return { homeUrl: normalizeHomeUrl(`${url.protocol}//${url.host}`), ...secret };
 }
 
 function isLoopback(hostname: string): boolean {
@@ -66,12 +68,69 @@ export interface ConnectResult {
   home: HomeSummary;
 }
 
+/** Said in this device's own words: an address that isn't a Ri can answer with anything. */
+const LINK_REFUSALS: Record<string, string> = {
+  invalid: "That pairing link isn't valid. Make a new one in Devices settings in your Ri.",
+  used: 'That pairing link was already used. Each link works once, so make a new one in Devices settings in your Ri.',
+  expired: 'That pairing link has expired. Make a new one in Devices settings in your Ri.',
+};
+const ANSWER_LIMIT = 64 * 1024;
+
+/** Call one of the two routes a pairing link's code reaches before this device has a key. */
+async function askWithCode<T extends object>(link: { homeUrl: string; code: string }, path: string): Promise<Partial<T>> {
+  const probe = { homeUrl: link.homeUrl, credential: null, homeName: 'your Ri', homeHostName: null };
+  let res: Response;
+  try {
+    res = await homeFetch(probe, path, { method: 'POST', body: JSON.stringify({ code: link.code }), redirect: 'error' });
+  } catch (err) {
+    if (!(err instanceof HomeRequestError)) throw err;
+    // A home that makes these links never asks for a key here.
+    throw new ConnectError(err.problem === 'unauthorized' ? `${link.homeUrl} didn't accept that pairing link. Make a new one in Devices settings in your Ri and try again.` : err.message);
+  }
+  const text = await res.text();
+  let body: unknown = null;
+  try {
+    if (text.length <= ANSWER_LIMIT) body = JSON.parse(text);
+  } catch {
+    // Not a Ri's answer: said below.
+  }
+  if (!res.ok) throw new ConnectError(LINK_REFUSALS[(body as { error?: string } | null)?.error ?? ''] ?? `${link.homeUrl} answered with HTTP ${res.status}.`);
+  if (!body || typeof body !== 'object') throw new ConnectError(`${link.homeUrl} didn't answer like a Ri.`);
+  return body as Partial<T>;
+}
+
+/** What a pairing link leads to, without using it. */
+export async function previewPairingLink(link: { homeUrl: string; code: string }): Promise<PairingPreview> {
+  const { home, device, activeDeviceIds } = await askWithCode<PairingPreview>(link, PAIR_PREVIEW_PATH);
+  if (!home?.id || !device || !Array.isArray(activeDeviceIds)) throw new ConnectError(`${link.homeUrl} didn't answer like a Ri.`);
+  return { home, device, activeDeviceIds };
+}
+
+/** This device's own key: exchanged for a link's code, which can't be used again, or the one the link carries. */
+export async function keyFromPairingLink(link: ParsedPairingLink): Promise<string> {
+  if ('token' in link) return link.token;
+  const { token } = await askWithCode<{ token: string }>(link, PAIR_REDEEM_PATH);
+  if (!token) throw new ConnectError(`${link.homeUrl} didn't answer like a Ri.`);
+  return token;
+}
+
 /**
- * Check the home answers as a Ri home and accepts this key. Saves nothing,
- * so callers can check before changing anything on this device.
+ * Check the home answers as a Ri home and accepts this link, and that the
+ * link wasn't made for another device, without using it. Saves nothing, so
+ * callers can check before changing anything on this device.
  */
 export async function verifyPairingLink(link: ParsedPairingLink, opts: { allowInsecureHttp?: boolean } = {}): Promise<HomeSummary> {
   assertSecureAddress(link.homeUrl, opts);
+  if ('code' in link) {
+    const { home, device } = await previewPairingLink(link);
+    if (device.id === home.host.id) {
+      throw new ConnectError(`That link is for ${home.host.name}, the computer running your Ri. Make one for this computer in Devices settings in your Ri.`);
+    }
+    if (device.kind === 'phone' || device.kind === 'tablet') {
+      throw new ConnectError(`That link is for a ${device.kind}, ${device.name}. It still works there. Make one for this computer in Devices settings in your Ri.`);
+    }
+    return home;
+  }
   const probe = { homeUrl: link.homeUrl, credential: link.token, homeName: 'your Ri', homeHostName: null };
   let res: Response;
   try {
@@ -95,23 +154,23 @@ export async function verifyPairingLink(link: ParsedPairingLink, opts: { allowIn
   return home;
 }
 
-/** Save a connection to a home `verifyPairingLink` confirmed. */
-export function saveConnection(link: ParsedPairingLink, home: HomeSummary): ConnectionConfig {
+/** Save a connection to a home `verifyPairingLink` confirmed, with the key from `keyFromPairingLink`. */
+export function saveConnection(homeUrl: string, credential: string, home: HomeSummary): ConnectionConfig {
   return writeConnection({
     homeId: home.id,
     homeName: home.name,
-    homeUrl: link.homeUrl,
+    homeUrl,
     homeHostName: home.host?.name ?? null,
-    credential: link.token,
+    credential,
     connectedAt: new Date().toISOString(),
     deviceId: null,
   });
 }
 
-/** Check the home answers with this key, then save the connection. Nothing is saved when the check fails. */
+/** Check the home accepts this link, get this device's key, then save the connection. Nothing is saved when either fails. */
 export async function connectToHome(link: ParsedPairingLink, opts: { allowInsecureHttp?: boolean } = {}): Promise<ConnectResult> {
   const home = await verifyPairingLink(link, opts);
-  return { connection: saveConnection(link, home), home };
+  return { connection: saveConnection(link.homeUrl, await keyFromPairingLink(link), home), home };
 }
 
 /**

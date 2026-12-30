@@ -61,6 +61,8 @@ beforeAll(async () => {
     const afterDays=resolveInactiveAfterDays(threshold===null?null:Number(threshold));
     export const useInactivity=()=>({afterDays,isInactive:s=>isSessionInactive(s,afterDays,Date.now(),streaming.has(s.id))});
     export const TeamLabel=()=>null;
+    // Send to chat and Copy link have their own test (record-share.browser.test.ts).
+    export const useRecordShare=()=>({items:null,onCloseAutoFocus(){},window:null});
     const teamIdentity=()=>({home:new URLSearchParams(location.search).get('home')??'team-a',viewer:new URLSearchParams(location.search).get('viewer')??'owner'});
     export const useHomeContext=()=>({home:{id:teamIdentity().home,kind:'team'},viewer:{id:teamIdentity().viewer},capabilities:{privatePlanning:false,administerMembers:teamIdentity().viewer==='owner'}});
     export const useOptionalHomeContext=()=>new URLSearchParams(location.search).has('teamBoard')?useHomeContext():null;
@@ -91,7 +93,7 @@ beforeAll(async () => {
     define: { 'process.env.NODE_ENV': '"development"', 'process.env': '{}' },
     plugins: [{ name: 'fixture-data', setup(api) {
       api.onResolve({filter:/\/team-context$/},()=>({path:'data',namespace:'fixture'}));
-      api.onResolve({ filter: /^(@\/contexts\/dashboard-context|next\/navigation|@\/hooks\/use-workspaces|@\/hooks\/use-inactivity|@\/components\/spaces\/team-label|@\/components\/team\/team-context|@\/components\/home\/home-context)$/ }, () => ({ path: 'data', namespace: 'fixture' }));
+      api.onResolve({ filter: /^(@\/contexts\/dashboard-context|next\/navigation|@\/hooks\/use-workspaces|@\/hooks\/use-inactivity|@\/components\/entities\/record-share|@\/components\/spaces\/team-label|@\/components\/team\/team-context|@\/components\/home\/home-context)$/ }, () => ({ path: 'data', namespace: 'fixture' }));
       api.onLoad({ filter: /.*/, namespace: 'fixture' }, () => ({ contents: fixture, loader: 'js', resolveDir: process.cwd() }));
     } }],
   });

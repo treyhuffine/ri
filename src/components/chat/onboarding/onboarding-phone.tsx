@@ -10,12 +10,9 @@ import type { PairDeviceResponse } from '@/lib/api/devices';
 import { settingsApi } from '@/lib/api/settings';
 import { hasPairedPhone, securePhoneAddress } from '@/lib/devices/phone';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Loader2, Smartphone } from 'lucide-react';
+import { CheckCircle2, Smartphone } from 'lucide-react';
 import { useState } from 'react';
 import { Card, PrimaryButton, QuietButton } from './onboarding-ui';
-
-/** How often a pairing link checks whether its phone has opened it. */
-const PAIRING_POLL_MS = 3_000;
 
 /**
  * The end of first-run setup offers Ri on a phone, as one quiet line under
@@ -23,8 +20,9 @@ const PAIRING_POLL_MS = 3_000;
  * ways:
  *
  *   - With a secure (https) remote address, Settings' own pairing form and
- *     its QR code and link, right here. It watches for the phone to sign in
- *     and says so.
+ *     its QR code and link, right here. It says when the phone has signed in,
+ *     and can make another link, which an iPhone needs once Ri is on its home
+ *     screen: an app there doesn't share Safari's sign-in.
  *   - Without one, Set up phone access: why a phone needs one (the
  *     microphone, and Ri away from home), a button to the remote address in
  *     Settings, and the way back. Once the address is saved this turns into
@@ -36,8 +34,8 @@ export function PhoneOffer() {
   const [open, setOpen] = useState(false);
   const [pairing, setPairing] = useState<PairDeviceResponse | null>(null);
   const [sentToSetup, setSentToSetup] = useState(false);
-  const waiting = !!pairing;
-  const { data: devices } = useDevices({ refetchInterval: waiting ? PAIRING_POLL_MS : false });
+  // The home says when a device signs in, so this list is current without asking again.
+  const { data: devices } = useDevices();
   const { data: baseUrls } = useQuery({
     queryKey: ['settings', 'base-url'],
     queryFn: () => settingsApi.getBaseUrls(),
@@ -59,7 +57,7 @@ export function PhoneOffer() {
 
   return (
     <section aria-label={`Use ${APP_NAME} on your phone`} className="mt-1 border-t border-border/60 pt-3">
-      {paired ? (
+      {paired && !pairing ? (
         <p role="status" className="flex items-start gap-2 text-[12px] leading-relaxed text-foreground/85">
           <CheckCircle2 size={13} className="mt-0.5 flex-shrink-0 text-emerald-600 dark:text-emerald-400" />
           <span>
@@ -79,18 +77,14 @@ export function PhoneOffer() {
       ) : address ? (
         <div className="flex flex-col gap-2">
           <p className="text-[12px] leading-relaxed text-foreground/85">
-            {sentToSetup
-              ? 'Your secure address is ready. Name your phone, then scan the code with it.'
-              : 'Name your phone, then scan the code with it. It opens your Ri and stays signed in.'}
+            {paired
+              ? `On your phone, add ${APP_NAME} to the home screen to open it like an app. If it asks for a pairing link there, make another one here and paste it.`
+              : sentToSetup
+                ? 'Your secure address is ready. Name your phone, then scan the code with it.'
+                : 'Name your phone, then scan the code with it. It opens your Ri and stays signed in.'}
           </p>
           {pairing ? (
-            <>
-              <PairingPanel pairing={pairing} baseUrls={baseUrls} onDone={close} />
-              <p role="status" className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-                <Loader2 size={11} className="animate-spin" />
-                Waiting for your phone to open the link
-              </p>
-            </>
+            <PairingPanel pairing={pairing} baseUrls={baseUrls} onReplace={setPairing} onDone={close} />
           ) : (
             <PairDeviceForm initialName="My phone" kind="phone" onPaired={setPairing} onCancel={close} />
           )}

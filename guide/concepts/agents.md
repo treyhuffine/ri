@@ -1,6 +1,6 @@
 ---
 title: Agents
-description: An agent is a folder to work in, what it may use, its purpose and your standing instructions, so you never explain a project twice.
+description: An agent is a folder to work in, what it may use, its purpose, and your standing instructions, so you never explain a project twice.
 ---
 
 An agent is a scope for work: a folder, what it may use, what it's for, and the rules you want followed there. You set it up once. After that, every chat you start in it already knows the project, so a one-line brief is enough.
@@ -13,7 +13,7 @@ You'll find all of this in the agent's **Setup** tab.
 
 | Part | What it does |
 | --- | --- |
-| **Name**, **Icon** and **Area** | How you find it. The [area](/docs/concepts/tasks-and-notes) groups it with related tasks and notes. |
+| **Name**, **Icon**, and **Area** | How you find it. The [area](/docs/concepts/tasks-and-notes) groups it with related tasks and notes. |
 | **Purpose** | A sentence or two on what the agent is for. Its main chat keeps this in mind. |
 | **Folders** | Where it works. One folder is its primary: chats start there and follow that folder's own instructions files. They can work in every folder listed. **Make primary** changes which one leads. |
 | **Instructions** | Standing instructions every chat in this agent gets when it starts, like "run the tests before you say you're done". The agent's main chat follows them too. |
@@ -33,7 +33,7 @@ The **Agents** tab opens with your agents. Its filters are **Agents**, **Unread*
 
 Open an agent from the rail. On the left, **Agent** is where you talk to it. Beside it are tabs:
 
-- **Chats:** every chat in this agent, with **All**, **Unread** and **Working** filters.
+- **Chats:** every chat in this agent, with **All**, **Unread**, and **Working** filters.
 - **Started chats:** the chats the agent started, once it has any. See [Chats started by other chats](/docs/concepts/chats#chats-started-by-other-chats).
 - **Files:** the agent's folder.
 - **Preview:** the project running, for an agent with a preview set up.
@@ -45,7 +45,7 @@ On a computer, a terminal opens at the bottom with Ctrl and the backtick key.
 
 ## The agent's main chat
 
-Each agent has its own main chat, which coordinates that agent's work. Talk to it about the project. It reads what each chat is doing, answers questions about work in progress, steers a chat that's going the wrong way, and starts new chats with a good brief for anything that takes more than a few minutes. Building, fixing and research run in those chats, where you can watch, steer and search them, and the main chat stays free to talk with you.
+Each agent has its own main chat, which coordinates that agent's work. Talk to it about the project. It reads what each chat is doing, answers questions about work in progress, steers a chat that's going the wrong way, and starts new chats with a good brief for anything that takes more than a few minutes. Building, fixing, and research run in those chats, where you can watch, steer, and search them, and the main chat stays free to talk with you.
 
 ## The agent browser
 
