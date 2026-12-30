@@ -111,8 +111,8 @@ void acceptance('voice-smoke', async (fixture) => {
   const draft = await text.inputValue();
   assert(/northern waters/.test(draft), draft);
   assert(draft.startsWith('Typed first. '), draft);
-  assert.equal(draft.split(' [Typed while speaking.] ').length, 2, draft);
-  const heard = draft.slice('Typed first. '.length).replace('[Typed while speaking.] ', '');
+  assert.equal(draft.split(' [Typed while speaking.]').length, 2, draft);
+  const heard = draft.slice('Typed first. '.length).replace(' [Typed while speaking.]', '');
   const errors = wordErrorRate(SPOKEN, heard);
   assert(errors <= 0.08, `${(errors * 100).toFixed(1)}% of the words were wrong: ${heard}`);
   const [helper, ...others] = helpers(service.pid);
