@@ -32,6 +32,10 @@
 - Use it alone or with your team. Your personal work stays private.
 - Completely free and open source.
 
+## Give Ri your hardest tasks
+
+The big refactor, the 2,000 unread emails, and the app you wish existed. Your agents split up the work and bring it back finished.
+
 ## A software factory on autopilot
 
 Give your agents a goal and go do something else. They write the code, open the pull requests, and fix the checks that fail. When it's ready, you get a short summary to look over and approve.
@@ -51,7 +55,7 @@ Ri runs the real Claude Code and Codex, so they work the way they do in your ter
 
 ## Get more done. Get your time back.
 
-Your agents do the long part. You give them the goal, answer a question when one comes up, and approve the result.
+Your agents do the long part, and you don't have to babysit them. You give them the goal, answer a question when one comes up, and approve the result.
 
 <p>
 <picture>
@@ -157,6 +161,8 @@ Agents send what they're working on to the company behind the model, the same as
 Ri works with your code, your email, and your notes, so you should be able to see exactly what it does. Every line is here. Read it, change it, or [open an issue](https://github.com/treyhuffine/ri/issues).
 
 ## Install
+
+Start with the task you keep putting off. Say what you want done, and come back to finished work.
 
 ### On your computer
 
