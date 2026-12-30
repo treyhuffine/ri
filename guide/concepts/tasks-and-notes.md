@@ -49,6 +49,14 @@ Type `@` in a task or note to link another task or note. The link shows as a chi
 
 You can add images and files to a task or note too.
 
+## Send a note or task to a chat
+
+When a note is what an agent needs next, send it from where you're reading it. Open the note's **More actions** menu and choose **Send to chat**. Pick a chat, or choose **New chat** and an agent, add a message if you like, and send. You stay in the note. **Open chat** in the confirmation takes you there. If that chat is working, your message waits its turn like any other.
+
+The agent gets the note itself with your message, up to its first 20,000 characters. Tasks have the same menu.
+
+To write with the conversation in front of you, type `@` in that chat instead and pick the note. Or choose **Copy link** in the note's menu and paste it into any chat, task, or note. It turns into the same chip `@` gives you. The link works inside Ri, not in a web browser.
+
 ## Archive and delete
 
 Agents never delete anything. They archive, and archiving can be undone. You can archive or delete a task or note from its **More actions** menu. Delete is permanent, so archive when in doubt.

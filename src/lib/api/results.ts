@@ -14,8 +14,7 @@ export type SaveHandoffInput = RouterInputs['results']['save'];
 export type PrepareHandoffInput = RouterInputs['results']['prepare'];
 export type WorkResultDecisionInput = Omit<RouterInputs['results']['decide'], 'id'>;
 export type WorkResultFeedbackContext = NonNullable<WorkResultDecisionInput['context']>;
-export type WorkResultReviewInput = Omit<RouterInputs['results']['requestReview'], 'id'>;
-export type ReviewerOverrides = Pick<WorkResultReviewInput, 'harness' | 'model' | 'variant' | 'effort'>;
+export type ReviewerOverrides = Pick<RouterInputs['results']['requestReview'], 'harness' | 'model' | 'variant' | 'effort'>;
 export type HandoffCreated = RouterOutputs['results']['save'];
 export type HandoffPreparation = RouterOutputs['results']['prepare'];
 export type AiReviewDetail = WorkResultDetailResponse['aiReviews'][number];
@@ -32,7 +31,6 @@ export const workResultsApi = {
   decide: (id: string, input: WorkResultDecisionInput) => trpcClient.results.decide.mutate({ id, ...input }),
   complete: (id: string, input: WorkResultCompleteInput) => trpcClient.results.complete.mutate({ id, ...input }),
   retryFeedback: (id: string, reviewId: string) => trpcClient.results.retryFeedback.mutate({ id, reviewId }),
-  requestReview: (id: string, input: WorkResultReviewInput) => trpcClient.results.requestReview.mutate({ id, ...input }),
   review: (reviewId: string) => trpcClient.results.review.query({ reviewId }),
   cancelReview: (reviewId: string) => trpcClient.results.cancelReview.mutate({ reviewId }),
 };
