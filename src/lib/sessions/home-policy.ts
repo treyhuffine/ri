@@ -117,6 +117,9 @@ export async function retireChatForHome(id: string): Promise<boolean> {
     (await import('@/lib/workers/undelivered')).withdrawChatQueue(id, 'This chat was closed before it was delivered.');
     forgetChat(id);
     q.archiveChatSession(id);
+    // What a reviewer asks shows on the chat it reviews, which is gone now.
+    await (await import('@/lib/work-results/runtime')).cancelReviewsOfArchivedChats([id])
+      .catch((error) => console.warn('[close-chat] could not stop the reviews of its work', error));
     return !shared;
   } finally { release(); await wakeHomeChatQueues([id]); }
 }

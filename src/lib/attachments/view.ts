@@ -12,6 +12,11 @@ export function attachmentUrl(fileName: string): string {
   return space ? `${spaceApiBase(space)}/attachments/${fileName}` : `/api/attachments/${fileName}`;
 }
 
+/** The document a handoff's saved HTML preview loads: the upload, served with Ri's theme and isolation once the handoff is known to hold it. */
+export function savedHtmlPreviewUrl(resultId: string, fileName: string, theme: 'light' | 'dark'): string {
+  return `${attachmentUrl(fileName)}?handoff=${encodeURIComponent(resultId)}&theme=${theme}`;
+}
+
 /** Render relative attachment URLs in the document's own store, leaving external links alone. */
 export function bodyWithAttachmentUrls(body: string, fileUrl: (fileName: string) => string): string {
   return body.replace(/(^|[\s("'=])\/api\/attachments\/([A-Za-z0-9_-]+\.[A-Za-z0-9]+)/g,

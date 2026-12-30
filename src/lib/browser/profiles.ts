@@ -74,9 +74,11 @@ export function chatBrowserProfile(chat: string): string {
 /** One of the person's profiles by what they call it, for an agent they told to use it. */
 export function theirProfileCalled(name: string): string | null {
   const wanted = name.trim().toLowerCase();
+  // First, since one they call "Agent" isn't the browser Ri calls that among agents.
+  const made = listNamedBrowserProfiles().find((known) => known.id === name || known.name.toLowerCase() === wanted);
+  if (made) return made.id;
   if ([YOUR_BROWSER.toLowerCase(), getDefaultProfile()].includes(wanted)) return getDefaultProfile();
-  if (wanted === INCOGNITO) return INCOGNITO;
-  return listNamedBrowserProfiles().find((known) => known.id === name || known.name.toLowerCase() === wanted)?.id ?? null;
+  return wanted === INCOGNITO ? INCOGNITO : null;
 }
 
 /**
