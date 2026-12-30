@@ -1,5 +1,7 @@
 'use client';
 
+import { useCallback, useSyncExternalStore } from 'react';
+
 /**
  * How one window is laid out (docs/multi-window.md): whether its rail is wide,
  * which list the rail shows, whether the column beside the page is open and on
@@ -84,13 +86,31 @@ export function writeWindowChoice(key: string, value: string): void {
   try { window.localStorage.setItem(key, value); } catch { /* As above. */ }
 }
 
-/** Something only this window has, such as its open tabs. A new window starts without it. */
-export function readWindowOnly(key: string): string | null {
-  return typeof window === 'undefined' ? null : own()[key] ?? null;
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
+
+/** One of this window's choices, for a component. */
+export function useWindowChoice(key: string, fallback: string): [string, (value: string) => void] {
+  const value = useSyncExternalStore(subscribe, () => readWindowChoice(key) ?? fallback, () => fallback);
+  const set = useCallback((next: string) => {
+    writeWindowChoice(key, next);
+    for (const listener of listeners) listener();
+  }, [key]);
+  return [value, set];
 }
 
-export function writeWindowOnly(key: string, value: string): void {
-  if (typeof window === 'undefined') return;
+/**
+ * What this window has open, such as its note tabs, which are nobody else's: a
+ * new window of the desktop app starts without them, and a restart brings each
+ * window's own back. A browser can't tell a restart from a new tab, so there
+ * they start from the last ones.
+ */
+export function readWindowOpen(key: string): string | null {
+  return desktopWindowId() ? own()[key] ?? null : readWindowChoice(key);
+}
+
+export function writeWindowOpen(key: string, value: string): void {
+  if (!desktopWindowId()) { writeWindowChoice(key, value); return; }
   own()[key] = value;
   keep();
 }

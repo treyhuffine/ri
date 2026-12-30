@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { _resetWindowState, readWindowChoice, readWindowOnly, writeWindowChoice, writeWindowOnly } from './window-state';
+import { _resetWindowState, readWindowChoice, readWindowOpen, writeWindowChoice, writeWindowOpen } from './window-state';
 
 function storage(): Storage {
   const values: Record<string, string> = {};
@@ -49,33 +49,35 @@ describe.each(['desktop', 'browser'] as const)('a %s window', (kind) => {
     expect(readWindowChoice('pad')).toBeNull();
   });
 
-  it('has its own tabs, and a new window starts without any', () => {
+  it('has its own tabs, and keeps them', () => {
     open('first', kind);
-    writeWindowOnly('tabs', 'a,b');
+    writeWindowOpen('tabs', 'a,b');
     open('second', kind);
-    expect(readWindowOnly('tabs')).toBeNull();
+    // The desktop app knows this is a new window. A browser may have just restarted.
+    expect(readWindowOpen('tabs')).toBe(kind === 'desktop' ? null : 'a,b');
+    writeWindowOpen('tabs', 'c');
     open('first', kind);
-    expect(readWindowOnly('tabs')).toBe('a,b');
+    expect(readWindowOpen('tabs')).toBe('a,b');
   });
 });
 
 it('forgets the layouts of windows closed long ago, never its own', () => {
   open('mine');
-  writeWindowOnly('tabs', 'a');
+  writeWindowOpen('tabs', 'a');
   for (let i = 0; i < 30; i += 1) {
     vi.advanceTimersByTime(1000);
     open(`w${i}`);
-    writeWindowOnly('tabs', String(i));
+    writeWindowOpen('tabs', String(i));
   }
   open('mine');
-  writeWindowOnly('tabs', 'a');
+  writeWindowOpen('tabs', 'a');
   vi.advanceTimersByTime(1000);
   open('w29');
-  expect(readWindowOnly('tabs')).toBe('29');
+  expect(readWindowOpen('tabs')).toBe('29');
   open('w0');
-  expect(readWindowOnly('tabs')).toBeNull();
+  expect(readWindowOpen('tabs')).toBeNull();
   open('mine');
-  expect(readWindowOnly('tabs')).toBe('a');
+  expect(readWindowOpen('tabs')).toBe('a');
   expect(Object.keys(localStorage).filter((key) => key.startsWith('ri.window:')).length).toBeLessThanOrEqual(21);
 });
 

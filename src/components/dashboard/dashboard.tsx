@@ -12,6 +12,8 @@ import { DashboardAgentView } from '@/components/agents/dashboard-agent-view';
 import { AppsShell } from '@/components/apps/apps-shell';
 import { SkillView } from '@/components/skills/skill-view';
 import { FocusView } from './focus-view';
+import { DocumentsPage } from '@/components/documents/documents-page';
+import { WindowLinks } from '@/components/shared/window-links';
 import { SearchOverlay } from '@/components/shared/search-overlay';
 import { NoteSlideout } from '@/components/notes/note-slideout';
 import { TaskSlideout } from '@/components/tasks/task-slideout';
@@ -67,6 +69,7 @@ export function DashboardShell() {
     activeView, showPanelTab, setMobileTab, setPanelTab,
     goHome,
     openExecution,
+    openDocuments,
     openNoteId, openTaskId, openAreaId, areasListOpen,
     popSlideout, closeAllSlideouts, slideoutStack,
     triggerVoiceChat,
@@ -104,8 +107,8 @@ export function DashboardShell() {
 
   // Global hotkeys: voice chat (⌘J), quick capture (⌘⇧K), rail toggle (⌘\)
   // and the rail's places (New chat, Search chats, the Board's two views,
-  // Calendar). A team has New chat and Search chats in its rail, not the
-  // Board or the calendar. ⌘\ toggles the current view's rail override, or
+  // Calendar, Notes & tasks). A team has New chat and Search chats in its
+  // rail, and none of the others. ⌘\ toggles the current view's rail override, or
   // the global preference on Home and agent views.
   useEffect(() => installShortcutHints(), []);
   useEffect(() => {
@@ -116,6 +119,7 @@ export function DashboardShell() {
         : matchesHotkey(e, HOTKEYS.agentBoard) ? () => toggleBoard('activity')
         : matchesHotkey(e, HOTKEYS.taskBoard) ? () => toggleBoard('tasks')
         : matchesHotkey(e, HOTKEYS.calendar) ? toggleCalendarModal
+        : matchesHotkey(e, HOTKEYS.documents) ? openDocuments
         : null;
       if (place) {
         if (placeKeyBlocked(e)) return;
@@ -160,7 +164,7 @@ export function DashboardShell() {
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [triggerVoiceChat, toggleQuickCapture, toggleRailCollapsed, toggleExecutionRailOpen, toggleAppsRailOpen, goHome, openExecution, isHome, team]);
+  }, [triggerVoiceChat, toggleQuickCapture, toggleRailCollapsed, toggleExecutionRailOpen, toggleAppsRailOpen, goHome, openExecution, openDocuments, isHome, team]);
 
   const hasHistory = slideoutStack.length > 1;
   const tier = useViewportTier();
@@ -263,6 +267,8 @@ export function DashboardShell() {
               <DashboardAgentView view={activeView} />
             ) : activeView.kind === 'skill' ? (
               <SkillView skillRef={activeView.ref} />
+            ) : activeView.kind === 'documents' ? (
+              <DocumentsPage doc={activeView.doc ?? null} />
             ) : (
               allAgents ? <MobileAgentsView /> : <PanelLayout />
             )}
@@ -305,6 +311,7 @@ export function DashboardShell() {
         <ChatSearchModal />
         <ArchiveChatsModal />
         <ShortcutBadges />
+        <WindowLinks />
         {!team && <><ScratchpadSheet /><ScratchpadShortcut /><AuthRecoveryCard /></>}
       </HomeShell>
     </div>

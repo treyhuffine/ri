@@ -11,17 +11,23 @@ export const AGENT_TABS: readonly AgentTab[] = ['overview', 'started', 'files', 
 /**
  * What fills the main area: Home (the deck and chat panels), an agent's
  * view (a workspace, with an optional tools tab and a chat open beside its
- * main chat), an execution, or a skill's builder (docs/skills.md). The URL
- * carries it: nothing for Home, `?agent=<workspaceId>&tab=<tab>&chat=<chatId>`,
- * `?session=<chatSessionId>`, or `?skill=<ref>`. A `message` names one
- * message in the chat on screen. Helpers live in `src/lib/client/active-view.ts`.
+ * main chat), an execution, a skill's builder (docs/skills.md), or the Notes &
+ * tasks page with its tabs (docs/multi-window.md). The URL carries it:
+ * nothing for Home, `?agent=<workspaceId>&tab=<tab>&chat=<chatId>`,
+ * `?session=<chatSessionId>`, `?skill=<ref>`, and for the page the path of the
+ * note or task showing, `/note/<id>` or `/task/<id>`, or `/notes` with none. A
+ * `message` names one message in the chat on screen. Helpers live in `src/lib/client/active-view.ts`.
  */
 export type ActiveView =
   | { kind: 'apps'; route: string; query?: Record<string, string> }
   | { kind: 'home' }
   | { kind: 'agent'; id: string; tab?: AgentTab; chat?: string; message?: string }
   | { kind: 'execution'; id: string; eventId?: string; history?: boolean }
-  | { kind: 'skill'; ref: string };
+  | { kind: 'skill'; ref: string }
+  | { kind: 'documents'; doc?: DocumentRef };
+
+/** A note or task that opens as a document, in the slide-over or as a tab on the Notes & tasks page. */
+export interface DocumentRef { type: 'note' | 'task'; id: string }
 
 export type PanelTab = 'deck' | 'chat' | 'tasks' | 'stream' | 'notes';
 export type MorePanelTab = 'areas' | 'people' | 'terminal' | 'browser' | 'review';

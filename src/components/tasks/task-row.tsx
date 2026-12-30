@@ -12,11 +12,12 @@ import { useOptionalHomeContext } from '@/components/home/home-context';
 import { useRecordShare } from '@/components/entities/record-share';
 import { useSpace } from '@/components/spaces/space-root';
 import { homeResourceHref } from '@/lib/home/resource-href';
+import { opensInWindow } from '@/lib/client/open-window';
 
 import { useState, useRef, useEffect, type ReactNode } from 'react';
 import { TeamLabel } from '@/components/spaces/team-label';
 import {
-  Check, Clock, Repeat, Lock,
+  Clock, Repeat, Lock,
   MoreHorizontal, Archive, Timer, GripVertical,
   Zap, Flame, ShieldAlert, AlignLeft, ListTree, ArrowUpDown,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ import { Popover, PopoverTrigger, PopoverContent, PopoverClose } from '@/compone
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/system/tooltip';
 import { AreaSelect } from '@/components/shared/area-select';
 import { LifecycleStatusControl } from '@/components/tasks/lifecycle-status-control';
+import { CompletionControl } from '@/components/tasks/completion-control';
 import { TaskBadges } from '@/components/tasks/task-badges';
 import { cn } from '@/lib/utils';
 import { calendarDaysUntil, describeLocalDate, formatLocalDate, isPastDate, toDateOnly } from '@/lib/dates';
@@ -167,13 +169,8 @@ export function TaskRow({
       {...attributes}
       {...(isMobile && dragEnabled ? listeners : {})}
       className={cn("group flex items-start gap-1.5 cursor-pointer", isDragging && "opacity-50", isDone && "opacity-50")}
-      onClick={(e) => {
-        if (e.metaKey || e.ctrlKey) {
-          window.open(homeResourceHref('task', task.id, { kind: home?.home.kind ?? 'personal', spaceId: space?.id }), '_blank')
-        } else {
-          onOpen?.(task.id)
-        }
-      }}
+      {...opensInWindow(homeResourceHref('task', task.id, { kind: home?.home.kind ?? 'personal', spaceId: space?.id }))}
+      onClick={() => onOpen?.(task.id)}
     >
       {/* Drag handle — desktop only. When drag is disabled (non-AI sort), pointerdown
           intercepts and asks the list to switch sort instead of starting a drag. */}
@@ -193,33 +190,7 @@ export function TaskRow({
         <GripVertical size={12} />
       </button>
 
-      {/* Completion control — only where completing/reopening is the real
-          action. Consider is not committed work (commit it via the status
-          control), and Archived is history, so neither shows a checkbox that
-          would silently do nothing or quietly restore. */}
-      {task.status === 'consider' || task.status === 'archived' ? (
-        <Tip label={task.status === 'consider' ? 'Consider, commit it with the status control' : 'Archived'}>
-          <span
-            className="mt-0.5 flex-shrink-0 w-4 h-4 rounded-full border border-dashed border-muted-foreground/30"
-            aria-hidden
-          />
-        </Tip>
-      ) : (
-        <Tip label={isDone ? 'Reopen' : 'Complete'}>
-          <button data-slot="completion-control"
-            onClick={(e) => { e.stopPropagation(); onComplete(task.id); }}
-            aria-label={isDone ? 'Reopen task' : 'Complete task'}
-            className={cn(
-              'mt-0.5 flex-shrink-0 w-4 h-4 rounded-full border flex items-center justify-center transition-all',
-              isDone
-                ? 'bg-primary border-primary text-primary-foreground'
-                : 'border-muted-foreground/40 hover:border-primary hover:bg-primary/10',
-            )}
-          >
-            {isDone && <Check size={10} strokeWidth={3} />}
-          </button>
-        </Tip>
-      )}
+      <CompletionControl status={task.status} onToggle={() => onComplete(task.id)} className="mt-0.5" />
 
       {/* Content */}
       <div className="min-w-0 flex-1">
