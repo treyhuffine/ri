@@ -657,6 +657,27 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     const draftDoc = useCallback((ed: Editor) => (ed.isEmpty ? null : withoutPendingFiles(ed.getJSON() as ProseMirrorJSONNode, FILE_CHIP_NAME))
       ?? (keepEmptyDraft ? EMPTY_DRAFT : null), [keepEmptyDraft]);
 
+    /** What this box holds of a chat's draft, as it's stored. */
+    const draftHeld = useCallback((key: string, ed: Editor): string | null => {
+      // While navigating sent-message history the visible doc is a
+      // recalled message, not the user's draft. The stashed pre-navigation
+      // draft is, so a session switch mid-recall doesn't overwrite the real
+      // draft with a recalled message.
+      const doc = historyIndexRef.current !== null ? historyStashRef.current?.doc : draftDoc(ed);
+      return doc ? encodeChatDraft(key, doc) : null;
+    }, [draftDoc]);
+
+    /** Put a stored draft in the box, which then has nothing of its own to save. */
+    const showDraft = useCallback((ed: Editor, key: string, doc: unknown) => {
+      // Said before the text goes in, since that calls `triggerDraftSave`, and after, since the editor may write it another way.
+      keptRef.current.set(key, encodeChatDraft(key, doc));
+      // Not something typed here, so undo never takes it back or brings the last chat's words in.
+      ed.chain().setMeta('addToHistory', false).setContent(doc as Parameters<typeof ed.commands.setContent>[0], { emitUpdate: true }).run();
+      forgetUndo(ed.view);
+      keptRef.current.set(key, draftHeld(key, ed));
+      ed.commands.setTextSelection(ed.state.doc.content.size);
+    }, [draftHeld]);
+
     // Handle one recall keypress. Returns true when it swapped the doc
     // (consuming the key), false to let the arrow move the caret normally.
     // The pure ring math lives in `history-recall.ts`; here we gate on
@@ -699,7 +720,10 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           // Stepped out the bottom of history — hand the stashed draft back.
           const stash = historyStashRef.current;
           resetHistoryNav();
-          if (stash) {
+          if (stash?.theirs && draftKeyRef.current) {
+            showDraft(ed, draftKeyRef.current, stash.doc);
+            ed.commands.focus('end');
+          } else if (stash) {
             ed.chain().setContent(stash.doc as never, { emitUpdate: true }).focus('end').run();
           } else {
             ed.chain().clearContent(true).focus().run();
@@ -717,19 +741,9 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         }
         return true;
       },
-      [editorHasPendingChip, resetHistoryNav],
+      [editorHasPendingChip, resetHistoryNav, showDraft],
     );
     recallRef.current = applyRecall;
-
-    /** What this box holds of a chat's draft, as it's stored. */
-    const draftHeld = useCallback((key: string, ed: Editor): string | null => {
-      // While navigating sent-message history the visible doc is a
-      // recalled message, not the user's draft. The stashed pre-navigation
-      // draft is, so a session switch mid-recall doesn't overwrite the real
-      // draft with a recalled message.
-      const doc = historyIndexRef.current !== null ? historyStashRef.current?.doc : draftDoc(ed);
-      return doc ? encodeChatDraft(key, doc) : null;
-    }, [draftDoc]);
 
     /**
      * The same chat in another window has the same unsent message. What was
@@ -779,17 +793,6 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
       keptRef.current.set(key, draft);
       return true;
     }, [draftHeld, takeStored]);
-
-    /** Put a stored draft in the box, which then has nothing of its own to save. */
-    const showDraft = useCallback((ed: Editor, key: string, doc: unknown) => {
-      // Said before the text goes in, since that calls `triggerDraftSave`, and after, since the editor may write it another way.
-      keptRef.current.set(key, encodeChatDraft(key, doc));
-      // Not something typed here, so undo never takes it back or brings the last chat's words in.
-      ed.chain().setMeta('addToHistory', false).setContent(doc as Parameters<typeof ed.commands.setContent>[0], { emitUpdate: true }).run();
-      forgetUndo(ed.view);
-      keptRef.current.set(key, draftHeld(key, ed));
-      ed.commands.setTextSelection(ed.state.doc.content.size);
-    }, [draftHeld]);
 
     const triggerDraftSave = useCallback(() => {
       const key = draftKeyRef.current;

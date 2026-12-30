@@ -41,6 +41,13 @@ const MARKER = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\[[ xX]\]\s+)?/;
 
 /** Shorter than this, being somewhere inside another line says nothing. */
 const MIN_INSIDE = 4;
+const IN_A_WORD = /[\p{L}\p{N}]/u;
+
+/** Whether `long` has all of `short` in it, as whole words. */
+function includesWords(long: string, short: string): boolean {
+  const at = short.length < MIN_INSIDE ? -1 : long.indexOf(short);
+  return at >= 0 && !IN_A_WORD.test(long[at - 1] ?? '') && !IN_A_WORD.test(long[at + short.length] ?? '');
+}
 
 /**
  * How alike two lines or paragraphs are, from the words they start and end
@@ -56,8 +63,7 @@ export function textLikeness(one: string, other: string): number {
   let start = 0, end = 0;
   while (start < most && a[start] === b[start]) start += 1;
   while (end < most - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end += 1;
-  const inside = most >= MIN_INSIDE && (a.length < b.length ? b.includes(a) : a.includes(b));
-  const same = inside ? most : start + end;
+  const same = (a.length < b.length ? includesWords(b, a) : includesWords(a, b)) ? most : start + end;
   // Never quite 1, which is for equal ones.
   return same * 2 > most ? Math.min(0.99, (same * 2) / (a.length + b.length)) : 0;
 }

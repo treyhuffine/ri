@@ -142,6 +142,11 @@ it('keeps a corrected item beside its own when someone puts times around the lis
     .toBe('- 09:00 Buy milk (15 min)\n- Buy oat milk\n- 10:00 Water plants (10 min)\n- 11:00 Call Sam (20 min)');
 });
 
+it("doesn't take a longer word for the same one", () => {
+  expect(mergeScratchpad('- Call Ann', '- Call Ann at home', '- 9am Call Anna\n- 10am Buy milk\n- Call Ann after lunch'))
+    .toBe('- 9am Call Anna\n- 10am Buy milk\n- Call Ann after lunch\n- Call Ann at home');
+});
+
 /** Every pair of small edits to a small text, both ways round. */
 describe('any two small edits', () => {
   const base = ['a', '', 'b', '- c', '- d', '', 'e'];

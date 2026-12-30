@@ -46,10 +46,11 @@ const MAX_UNANSWERED = 50;
  * that says the most. Anything less sure counts as never stored, which can
  * double a line but loses none.
  */
-function arrived(unanswered: OpenBody['unanswered'], stored: string, canonical: OpenBody['canonical']): OpenBody['unanswered'][number] | null {
-  const now = canonical(stored);
-  const exact = unanswered.findLast(({ sent }) => canonical(sent) === now);
+function arrived(doc: OpenBody): OpenBody['unanswered'][number] | null {
+  const { unanswered, canonical } = doc;
+  const exact = storedAsSent(doc);
   if (exact) return exact;
+  const now = canonical(doc.stored.body);
   let best: OpenBody['unanswered'][number] | null = null;
   let most = 0;
   for (const attempt of unanswered) {
@@ -57,6 +58,19 @@ function arrived(unanswered: OpenBody['unanswered'], stored: string, canonical: 
     if (changes >= most && changes > 0) { best = attempt; most = changes; }
   }
   return best;
+}
+
+/** What was sent without an answer and is stored word for word. */
+function storedAsSent({ unanswered, stored, canonical }: OpenBody) {
+  if (!unanswered.length) return undefined;
+  const now = canonical(stored.body);
+  return unanswered.findLast(({ sent }) => canonical(sent) === now);
+}
+
+/** What this window typed since was typed on that. */
+function takeAsSaved(doc: OpenBody, { typed }: OpenBody['unanswered'][number]): void {
+  doc.held = typed;
+  doc.unanswered = [];
 }
 
 export class LiveBodies {
@@ -88,8 +102,12 @@ export class LiveBodies {
   observe(key: string, stored: StoredBody): void {
     const doc = this.open.get(key);
     if (doc && stored.revision <= doc.stored.revision) return;
-    if (doc) doc.stored = stored;
-    else this.open.set(key, { stored, held: null, unanswered: [], canonical: (markdown) => markdown });
+    if (doc) {
+      doc.stored = stored;
+      // Known for certain now. Once someone writes around it, that can be a guess.
+      const ours = stored.body === doc.held ? undefined : storedAsSent(doc);
+      if (ours) takeAsSaved(doc, ours);
+    } else this.open.set(key, { stored, held: null, unanswered: [], canonical: (markdown) => markdown });
     this.changed(key);
   }
 
@@ -112,10 +130,9 @@ export class LiveBodies {
     if (!doc || doc.held === null) return write(typed, undefined);
     for (let attempt = 1; ; attempt += 1) {
       const { body, revision } = doc.stored;
-      let held: string = doc.held;
-      const ours = body === held ? null : arrived(doc.unanswered, body, doc.canonical);
-      // What this window typed since was typed on that.
-      if (ours) { doc.held = held = ours.typed; doc.unanswered = []; }
+      const ours = body === doc.held ? null : arrived(doc);
+      if (ours) takeAsSaved(doc, ours);
+      const held: string = doc.held;
       const next = body === held ? typed : mergeScratchpad(doc.canonical(held), typed, doc.canonical(body));
       const before = doc.unanswered;
       doc.unanswered = before.filter(({ sent }) => sent !== next).concat({ onto: body, sent: next, typed });

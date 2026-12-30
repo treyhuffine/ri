@@ -238,6 +238,18 @@ describe('LiveBodies', () => {
       expect(server.state.body).toBe('Plan\n\nCall Sam');
     });
 
+    it("doesn't bring back what was deleted after it was seen stored, whatever someone wrote in front of it", async () => {
+      const server = home('Shopping\n\n- Bread');
+      const a = window_(server);
+      const hears = () => a.observe(KEY, { body: server.state.body, revision: server.state.revision });
+      await expect(a.save(KEY, 'Shopping\n\n- Bread\n- Eggs', lost(server))).rejects.toThrow();
+      hears();
+      server.edit('Shopping\n\n- Bread\n- Milk\n- Eggs');
+      hears();
+      await a.save(KEY, 'Shopping\n\n- Bread', server.write);
+      expect(server.state.body).toBe('Shopping\n\n- Bread\n- Milk');
+    });
+
     it('keeps typing that never got there, even when someone else removed the same lines', async () => {
       const server = home('a\n\nb\n\nc\n\nd');
       const a = window_(server);

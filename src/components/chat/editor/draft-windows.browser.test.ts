@@ -52,6 +52,12 @@ async function type(page: Page, text: string) {
   await box(page).click();
   await page.keyboard.type(text);
 }
+/** Type in the middle of a one-line draft. Arrow keys can be lost while the computer is busy. */
+async function typeAt(page: Page, place: number, text: string) {
+  await box(page).click();
+  await box(page).evaluate((el, at) => getSelection()!.collapse(document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode(), at), place);
+  await page.keyboard.type(text);
+}
 
 it('keeps an unsent message when the other window closes or changes chat with nothing typed', async () => {
   const main = await open();
@@ -135,10 +141,7 @@ it('puts spoken words beside what the other window typed meanwhile', async () =>
   await type(main, 'Plan');
   await expect.poll(() => box(second).innerText()).toBe('Plan');
   await main.evaluate(() => window.composer.speak('and the'));
-  await box(second).click();
-  await second.keyboard.press('ControlOrMeta+ArrowLeft');
-  await second.waitForFunction(() => getSelection()?.focusOffset === 0);
-  await second.keyboard.type('Today: ');
+  await typeAt(second, 0, 'Today: ');
   await expect.poll(() => stored(main)).toContain('Today: Plan');
   await main.evaluate(() => window.composer.speak(null));
   for (const page of [main, second]) await expect.poll(() => box(page).innerText()).toBe('Today: Plan and the spoken words');
@@ -168,10 +171,7 @@ it('keeps what the other window wrote in the middle of a paste that is taken bac
   await box(main).click();
   await main.keyboard.insertText('Buy milk');
   await expect.poll(() => box(second).innerText()).toBe('Buy milk');
-  await box(second).click();
-  await second.keyboard.press('ControlOrMeta+ArrowRight');
-  for (let n = 0; n < 'milk'.length; n += 1) await second.keyboard.press('ArrowLeft');
-  await second.keyboard.type('oat ');
+  await typeAt(second, 'Buy '.length, 'oat ');
   await expect.poll(() => box(main).innerText()).toBe('Buy oat milk');
 
   await box(main).click();
@@ -198,6 +198,22 @@ it('keeps the message being written in the other window when an earlier one is s
   await main.evaluate(() => window.composer.send());
   for (const page of [main, second]) await expect.poll(() => box(page).innerText()).toBe('Something new');
   await main.evaluate(() => window.composer.closing());
+  expect(await stored(main)).toContain('Something new');
+}, 30_000);
+
+it('keeps what the other window wrote when undo follows a look at an earlier message', async () => {
+  const main = await open();
+  const second = await open(main);
+  await box(main).click();
+  await main.keyboard.press('ArrowUp');
+  await expect.poll(() => box(main).innerText()).toBe('An earlier message');
+  await type(second, 'Something new');
+  await expect.poll(() => stored(main)).toContain('Something new');
+  await box(main).click();
+  await main.keyboard.press('ArrowDown');
+  await expect.poll(() => box(main).innerText()).toBe('Something new');
+  await main.keyboard.press('ControlOrMeta+z');
+  for (const page of [main, second]) expect(await box(page).innerText()).toBe('Something new');
   expect(await stored(main)).toContain('Something new');
 }, 30_000);
 
