@@ -46,8 +46,11 @@ You don't have to start by signing in to everything again. Open a new tab and ch
 
 It works with Chrome, Edge, Brave, Arc, Safari, Firefox, and others like them. On a Mac, macOS asks you first:
 
-- **Chrome and its relatives:** a message says that "security" wants to use the browser's Safe Storage. That's Ri. Enter your Mac's password and choose **Allow**.
+- **Chrome and its relatives:** your Mac may ask two things. The first is whether Ri can use the browser's data, and it can say "node" instead of "Ri", since that's the program Ri runs on. The second is whether "security" can use the browser's Safe Storage. Both are Ri. Choose **Allow** both times, and enter your Mac's password for the second.
+- **Firefox and its relatives:** only the first question.
 - **Safari:** Ri needs Full Disk Access, which is in System Settings under Privacy & Security. Turn it on for Ri, open Ri again, and import. If you use Ri in a web browser, restart Ri instead.
+
+The questions show up on the screen of the computer you're importing from, so be near it. Ri waits three minutes for each answer. If the browser has more than one profile, Ri then asks which one you want.
 
 Windows keeps other apps out of the sign-ins in Chrome, Edge, and Brave, so there it works with Firefox only.
 
