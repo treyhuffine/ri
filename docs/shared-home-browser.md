@@ -211,7 +211,7 @@ Some sites, like a staging site or a router, ask who you are before they send a 
 
 ## Passkeys
 
-They don't work yet. A browser without a window has nowhere to ask, and macOS keeps them from an app until Apple allows it. Left alone a request waits for good, with nothing on the screen. So `passkeys.ts` runs in every page, on the Home and in the desktop app on a Mac or Linux:
+They don't work yet. A browser without a window has nowhere to ask, and macOS keeps them from an app until Apple allows it. Left alone a request waits for good, with nothing on the screen. So `passkeys.ts` runs in every page before the page's own code, on the Home and in the desktop app on a Mac or Linux (`desktop/page-preload.ts`), since a sign-in page can ask as it opens:
 
 - The page is told there are no passkeys, which makes most sites offer a password first.
 - A request only a passkey could answer fails at once, so the site goes on to its other ways. The view says so once, also to someone an agent asked to sign in, with **Import** where that's possible: signing in with a passkey in another browser and importing it works today.

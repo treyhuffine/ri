@@ -18,7 +18,7 @@ import path from 'node:path';
 import { browserAddress, searchAddress } from '../src/lib/browser/address';
 import { INCOGNITO } from '../src/lib/browser/agent-profile';
 import { describeItem, FIND_ITEMS } from '../src/lib/browser/page-items';
-import { NO_PASSKEYS, WITHOUT_PASSKEYS } from '../src/lib/browser/passkeys';
+import { NO_PASSKEYS } from '../src/lib/browser/passkeys';
 import type { BrowserViewCommand, BrowserViewDownload } from '../src/lib/browser/viewer-contract';
 import { desktopBrowserActionSchema, type DesktopBrowserAsk, type DesktopBrowserEvent, type DesktopBrowserState } from '../src/lib/client/desktop-browser';
 import { appLink, pageFailure } from './browser-failure';
@@ -239,7 +239,8 @@ export function createBrowserPane(options: BrowserPaneOptions) {
   }
 
   function preferences() {
-    return { session: ses!, nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false, plugins: true, autoplayPolicy: 'document-user-activation-required' as const };
+    // In frames only so the preload runs there too: a page and its frames still get no Node.
+    return { session: ses!, preload: path.join(__dirname, 'page-preload.cjs'), nodeIntegrationInSubFrames: true, nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false, plugins: true, autoplayPolicy: 'document-user-activation-required' as const };
   }
 
   function load(tab: Tab, url: string, how?: Electron.LoadURLOptions): void {
@@ -360,8 +361,6 @@ export function createBrowserPane(options: BrowserPaneOptions) {
       changed();
       layout();
     });
-    // Windows asks for one by itself.
-    if (process.platform !== 'win32') contents.on('frame-created', (_event, { frame }) => { frame?.on('dom-ready', () => { void frame.executeJavaScript(WITHOUT_PASSKEYS).catch(() => {}); }); });
     contents.on('console-message', ({ message }) => { if (message === NO_PASSKEYS) { tab.passkey = true; changed(); } });
     contents.on('unresponsive', () => { tab.page = 'busy'; changed(); });
     contents.on('responsive', () => { tab.page = 'ready'; changed(); });
