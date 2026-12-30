@@ -5,7 +5,9 @@ import { Button } from '@/components/system/button';
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Loader2 } from 'lucide-react';
-import { getAuthToken, setAuthToken } from '@/lib/api/client';
+import { apiErrorStatus, apiErrorText, getAuthToken, setAuthToken } from '@/lib/api/client';
+import { redeemPairingCode } from '@/lib/auth/pair-browser';
+import { readPairing } from '@/lib/devices/pairing-link';
 
 /** Remembers a cookie sync tried in this tab, so a cookie the browser refuses can't loop the page. */
 const TRIED_KEY = 'ri.oauth.cookie-sync';
@@ -18,13 +20,14 @@ async function signInWith(token: string): Promise<boolean> {
 /**
  * Signs this browser in to Ri where the app's sign-in opened it, so the app's
  * request survives. A browser that already has Ri's token only needs its
- * cookie. Otherwise the owner pastes a token from Add device, as on /pair.
+ * cookie. Otherwise the owner pastes a pairing link from Add device, as on /pair.
  */
 export function SignInToContinue({ client }: { client: string | null }) {
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [pasted, setPasted] = useState('');
-  const [state, setState] = useState<'checking' | 'idle' | 'busy' | 'refused'>('checking');
+  const [state, setState] = useState<'checking' | 'idle' | 'busy'>('checking');
+  const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     const existing = getAuthToken();
@@ -49,11 +52,25 @@ export function SignInToContinue({ client }: { client: string | null }) {
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    const token = pasted.trim();
-    if (!token) return;
+    const secret = readPairing(pasted);
+    if (!secret) { setProblem('That isn’t a pairing link.'); return; }
     setState('busy');
+    const refuse = (why: string) => { setProblem(why); setState('idle'); };
+    let token: string;
+    if ('code' in secret) {
+      try {
+        token = await redeemPairingCode(secret.code);
+      } catch (error) {
+        refuse(apiErrorStatus(error) ? apiErrorText(error) : 'Couldn’t reach Ri. Check your connection and try again.');
+        return;
+      }
+      // Kept before the cookie is tried: the code can't be used again, and the page signs in from this on its next load.
+      setAuthToken(token);
+    } else {
+      token = secret.token;
+    }
     const ok = await signInWith(token).catch(() => false);
-    if (!ok) { setState('refused'); return; }
+    if (!ok) { refuse('That didn’t work. Make a new link with Add device.'); return; }
     setAuthToken(token);
     router.refresh();
   };
@@ -72,8 +89,8 @@ export function SignInToContinue({ client }: { client: string | null }) {
           <>
             {' '}
             On a device where you use Ri, open Settings → Devices, choose Add device and create its
-            pairing link. Copy the token it shows and paste it here. This browser then stays signed
-            in to Ri.{' '}
+            pairing link. Copy the link and paste it here. It works once, and this browser then stays
+            signed in to Ri.{' '}
           </>
         }
         messagePosition="before-control"
@@ -81,17 +98,13 @@ export function SignInToContinue({ client }: { client: string | null }) {
         value={pasted}
         onChange={(event) => {
           setPasted(event.target.value);
-          if (state === 'refused') setState('idle');
+          setProblem(null);
         }}
         autoComplete="off"
         spellCheck={false}
-        placeholder="ri_live_…"
-        aria-label="Pairing token"
-        error={
-          state === 'refused'
-            ? 'That token didn’t work. Make a new one with Add device.'
-            : undefined
-        }
+        placeholder="Paste the link"
+        aria-label="Pairing link"
+        error={problem ?? undefined}
         className="w-full"
         purpose="code"
       />

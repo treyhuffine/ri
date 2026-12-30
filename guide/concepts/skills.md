@@ -5,11 +5,11 @@ description: Skills teach your agents how you want something done, once, so ever
 
 Some work has a right way: how you write release notes, how you review a pull request, the steps to publish your newsletter. A skill writes that down once, as instructions and any scripts or files that help. Agents load a skill when the work calls for it, so you stop repeating the same directions in every chat.
 
-A skill is a folder with a `SKILL.md` file, the same format Claude Code, Codex and other agents use, so a skill you make in Ri works outside it too.
+A skill is a folder with a `SKILL.md` file, the same format Claude Code, Codex, and other agents use, so a skill you make in Ri works outside it too.
 
 ## Use a skill in chat
 
-Choose the skills you want without rewriting your message. Type `/` at the start of any line or after a space, then choose a result with Enter or a click. You can include more than one skill. The selection stays with your message through drafts, editing and the queue. When you send, Ri loads the chosen skills for the chat's harness.
+Choose the skills you want without rewriting your message. Type `/` at the start of any line or after a space, then choose a result with Enter or a click. You can include more than one skill. The selection stays with your message through drafts, editing, and the queue. When you send, Ri loads the chosen skills for the chat's harness.
 
 Sent messages and copied text show a skill as `/name`. Ri keeps your selection separately from ordinary slash text, so typing a folder path does not select a skill. If the picker opens while you type a path, keep typing or press Escape to close it.
 
@@ -39,4 +39,4 @@ An agent's **Setup** has a **Skills** section showing the skills its chats can u
 
 ## Skills that come with Ri
 
-Ri ships a few skills of its own that teach agents how to work with your tasks, notes and deck, and how to use the agent browser.
+Ri ships a few skills of its own that teach agents how to work with your tasks, notes, and deck, and how to use the agent browser.

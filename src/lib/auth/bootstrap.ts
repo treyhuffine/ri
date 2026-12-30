@@ -3,8 +3,9 @@
  *
  * On first run (or after a reset):
  *   1. Create an api_keys row for the host machine, on the home's device.
- *   2. Persist the plaintext token to ~/<APP_SHORT_ID>/config.json so
- *      `pnpm auth:pair` can reprint the URL on demand.
+ *   2. Persist the plaintext token to ~/<APP_SHORT_ID>/config.json, so this
+ *      computer's own window and CLI can sign in. Other devices get a key of
+ *      their own from a pairing link.
  *
  * On subsequent runs: if the config file's token matches an existing DB row,
  * do nothing. Otherwise rotate (create a new row + overwrite the config).

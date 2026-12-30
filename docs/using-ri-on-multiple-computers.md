@@ -17,7 +17,7 @@ If you already use Ri on this computer, choose **Use existing Ri on this compute
 3. On that computer, choose **Connect to an existing remote Ri**.
 4. Paste the pairing link and choose **Connect**.
 
-Your Home must have an address that the other computer can reach. The pairing link identifies that Home and grants this computer access, so keep it private. Create a separate link for each computer.
+Your Home must have an address that the other computer can reach. The pairing link identifies that Home and grants this computer access. It works once, within 30 minutes, so create a separate link for each computer. Update Ri on the computer you're adding first: versions from before one-time links can't read one.
 
 Connecting opens the same Ri. It does not create or copy a tasks database on the connected computer. That computer stores its connection and local preferences. On future launches, Ri opens the saved connection automatically.
 

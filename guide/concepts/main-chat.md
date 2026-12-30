@@ -3,7 +3,7 @@ title: Your main chat
 description: Your main chat is your assistant, the one place to ask about anything in your Ri and to steer every agent.
 ---
 
-Your main chat is your assistant. It keeps your tasks, notes, deck and stream in order, and it can see and steer every agent's work. When you don't know where something is, or which agent is doing what, ask it.
+Your main chat is your assistant. It keeps your tasks, notes, deck, and stream in order, and it can see and steer every agent's work. When you don't know where something is, or which agent is doing what, ask it.
 
 It's the **Chat** tab on your Home, beside the deck. On a phone it's the **Chat** tab at the bottom.
 

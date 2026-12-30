@@ -10,7 +10,7 @@ export type DeviceView = RouterOutputs['devices']['list'][number];
 
 export type PairDeviceBody = RouterInputs['devices']['create']['body'];
 
-/** A new pairing: the device and the key's token, shown once. */
+/** A new pairing, shown once: a link that works once, or a script's key. */
 export type PairDeviceResponse = RouterOutputs['devices']['create'];
 
 export type UpdateDeviceBody = RouterInputs['devices']['update']['body'];
@@ -39,7 +39,7 @@ export const devicesApi = {
     return trpcClient.devices.delete.mutate({params: {id: id}});
   },
 
-  /** A new pairing link for a device already here. */
+  /** A new pairing link for a device already here, or another key for a script. */
   addKey(id: string) {
     return trpcClient.devices.keysPost.mutate({params: {id: id}, body: {}});
   },
