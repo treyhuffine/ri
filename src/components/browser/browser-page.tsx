@@ -171,6 +171,15 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
   usePageKeyboard(keys, { view: { ...view, send: act }, touch, onAddress, onFind });
   usePagePointer(surface, { send: act, picture: page, scale, left, spots: () => spots.current, touch, onKeyboard: placeKeyboard, onList: openList });
 
+  const wanted = state?.chooser && state.chooser.id !== files.answered ? state.chooser : null;
+  const giving = !!files.sending || !!wanted;
+  // Once they've picked, or changed their mind, what they type goes to the page again. Not if they've moved on to something else.
+  useEffect(() => {
+    const typing = keys.current;
+    if (!giving || touch) return;
+    return () => { if (document.activeElement === document.body) typing?.focus({ preventScroll: true }); };
+  }, [giving, touch]);
+
   const front = state?.tabs.find(tab => tab.id === tabId);
   const name = front?.title;
   return (
@@ -200,7 +209,7 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
       {picking && page && <BrowserPicker key={page.tabId} view={view} url={front?.url ?? ''} title={front?.title ?? ''} page={page} scale={scale} left={left} still={hold} {...picking} />}
       {over && <div className="ri-browser-drop" aria-hidden />}
       {files.sending ? <SendingFiles sending={files.sending} />
-        : state?.chooser && state.chooser.id !== files.answered && <FileRequest key={state.chooser.id} chooser={state.chooser} onFiles={picked => files.give(state.chooser!.id, picked)} onCancel={() => files.refuse(state.chooser!.id)} />}
+        : wanted && <FileRequest key={wanted.id} chooser={wanted} onFiles={picked => files.give(wanted.id, picked)} onCancel={() => files.refuse(wanted.id)} />}
       {state?.signIn && !watching && <PasswordBox key={state.signIn.id} site={state.signIn.site} realm={state.signIn.realm} onSignIn={as => { void view.run({ kind: 'sign-in', box: state.signIn!.id, ...as }); if (!touch) keys.current?.focus({ preventScroll: true }); }} />}
       {state?.dialog && <PageDialog key={state.dialog.id} dialog={state.dialog} onAnswer={(accept, text) => { void view.run({ kind: 'answer', dialog: state.dialog!.id, accept, text }); if (!touch) keys.current?.focus({ preventScroll: true }); }} />}
     </div>

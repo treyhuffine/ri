@@ -61,9 +61,11 @@ export function BrowserTabs({ state, run, onNewTab, children }: {
                   <span className="truncate">{name}</span>
                 </ActionPrimitive>
               </Tip>
-              <Tip label="Close tab">
-                <ActionPrimitive aria-label={`Close ${name}`} className="ri-browser-tab-close" onClick={() => run({ kind: 'close-tab', tabId: tab.id })}><X size={12} /></ActionPrimitive>
-              </Tip>
+              <span className="ri-browser-tab-end">
+                <Tip label="Close tab">
+                  <ActionPrimitive aria-label={`Close ${name}`} className="ri-browser-tab-close" onClick={() => run({ kind: 'close-tab', tabId: tab.id })}><X size={12} /></ActionPrimitive>
+                </Tip>
+              </span>
             </div>
           );
         })}

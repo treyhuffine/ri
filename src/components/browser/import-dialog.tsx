@@ -36,7 +36,7 @@ export function ImportDialog({ browser, open, onOpenChange, site = null, onDone 
     onSuccess: answer => {
       if ('choose' in answer) return setProfiles(answer.choose);
       if ('needsAccess' in answer) return setRefused(source.id);
-      toast.success(only ? `You're signed in to ${only} the way you are in ${source.browser}.` : `Your sign-ins from ${source.browser} are here.`);
+      toast.success(only ? `Imported ${only} from ${source.browser}.` : `Your sign-ins from ${source.browser} are here.`);
       close();
       onDone?.();
     },

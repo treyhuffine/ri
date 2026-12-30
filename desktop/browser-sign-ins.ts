@@ -11,7 +11,7 @@
 import { WebContentsView, type Session } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
-import { giveSignIns } from '../src/lib/browser/import/give';
+import { giveSignIns, type GiveOptions } from '../src/lib/browser/import/give';
 import { createSignInJar, HIDDEN_PAGE, type CookieAccess, type HiddenPage, type Send, type SignInJar } from '../src/lib/browser/sign-ins/jar';
 import type { JarCookie } from '../src/lib/browser/sign-ins/model';
 import { createReplica, newReplica, type Replica, type ReplicaState, type SignInAnswer, type SignInRequest } from '../src/lib/browser/sign-ins/replica';
@@ -230,7 +230,7 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
         changed();
       },
       /** From another browser on this computer. A Home here has them too by the time they look. */
-      async give(some: JarCookie[], from: { browser: string; site?: string }): Promise<number> {
+      async give(some: JarCookie[], from: GiveOptions): Promise<number> {
         // Until it's in step with the Home, what's put in it counts as old.
         await this.ready;
         const given = await giveSignIns(cookies, some, from);
@@ -274,7 +274,7 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
     },
     visited(url: string, title: string, from: string | null): void { current?.visited(url, title, from); },
     async forgetVisits(): Promise<void> { await current?.forgetVisits(); },
-    async give(cookies: JarCookie[], from: { browser: string; site?: string }): Promise<number> {
+    async give(cookies: JarCookie[], from: GiveOptions): Promise<number> {
       if (!current) throw new Error('The browser opens once Ri is connected.');
       return current.give(cookies, from);
     },

@@ -7,7 +7,7 @@ import { session, shell, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { INCOGNITO, isNamedProfile } from '../src/lib/browser/agent-profile';
-import { ImportProblem, readPicked, unlessStopped, type ReadOptions } from '../src/lib/browser/import/read';
+import { ImportProblem, readPicked, type ReadOptions } from '../src/lib/browser/import/read';
 import { listImportSources, type ImportAnswer } from '../src/lib/browser/import/sources';
 import { createImports } from '../src/lib/browser/import/under-way';
 import { desktopBrowserActionSchema, type DesktopBrowserEvent } from '../src/lib/client/desktop-browser';
@@ -103,8 +103,7 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
     try {
       return await imports.run(profile ?? '', async signal => {
         const found = await readPicked(source, { ...options.importing, site, signal });
-        unlessStopped(signal);
-        return 'cookies' in found ? { imported: await signIns.give(found.cookies, { browser: found.source.browser, site }) } : found;
+        return 'cookies' in found ? { imported: await signIns.give(found.cookies, { browser: found.source.browser, site, signal }) } : found;
       });
     } catch (error) {
       if (error instanceof ImportProblem) return { error: error.message };

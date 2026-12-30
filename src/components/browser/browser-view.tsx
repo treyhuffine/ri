@@ -255,8 +255,10 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
   const [strokes, setStrokes] = useState<Stroke[] | null>(null);
   const [taking, setTaking] = useState(false);
   const addDrawing = useRef<(() => void) | null>(null);
+  const sendingPick = useRef<AbortController | null>(null);
   const startPicking = (on: string | null) => { setPickingOn(on); setStrokes(null); setTaking(false); };
   const setPicking = (on: boolean) => {
+    if (!on) sendingPick.current?.abort();
     startPicking(on ? tab?.id ?? null : null);
     if (!on && !touch) focusPage();
   };
@@ -270,7 +272,7 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
   };
   const undoStroke = () => setStrokes(drawn => drawn && drawn.slice(0, -1));
   const picking: Picking | null = isPicking ? {
-    strokes, onStroke: stroke => setStrokes(drawn => drawn && [...drawn, stroke]), onUndo: undoStroke, add: addDrawing, onTaking: setTaking,
+    strokes, onStroke: stroke => setStrokes(drawn => drawn && [...drawn, stroke]), onUndo: undoStroke, add: addDrawing, sending: sendingPick, onTaking: setTaking,
     onPick: parts => { startPicking(null); onAddToChat(parts); }, onCancel: () => setPicking(false),
   } : null;
   const pickBar = isPicking ? <PickBar strokes={strokes} taking={taking} touch={phone} onDraw={() => setStrokes([])} onUndo={undoStroke} onAdd={() => addDrawing.current?.()} onCancel={() => setPicking(false)} /> : null;
@@ -309,16 +311,16 @@ function BrowserFrame({ view, target, pick, onAddToChat, touch, zoom, setZoom, n
 /**
  * In the desktop app theirs are on this computer. The ones on the Home are
  * where chats browse: the main chat in their own, and any that was asked to use
- * another of their profiles in that.
+ * another of their profiles in that. An app on a Home elsewhere opens there too.
  */
-function browserChoices(onHome: Array<ListedBrowser & { chats: boolean }>, showing?: string): BrowserChoice[] {
+function browserChoices(onHome: Array<ListedBrowser & { open: boolean }>, showing?: string): BrowserChoice[] {
   const here = hasNativeBrowser();
   const all = hasNativeProfiles();
-  return onHome.flatMap(({ kind, profile, name, signedInAs, chats }): BrowserChoice[] => {
+  return onHome.flatMap(({ kind, profile, name, signedInAs, open }): BrowserChoice[] => {
     if (kind === 'default') return here ? [{ profile: HERE, name, kind: 'own' }, { profile, name: 'Main chat', kind: 'agent' }] : [{ profile, name, kind: 'own' }];
     if (kind === 'agent' || kind === 'other') return [{ profile, name, kind: 'agent', signedInAs }];
     const theirs: BrowserChoice = { profile: all ? hereOn(profile) : profile, name, kind: kind === 'incognito' ? kind : 'own' };
-    return all && (chats || profile === showing) ? [theirs, { profile, name: `Chats in ${name}`, kind: 'agent' }] : [theirs];
+    return all && (open || profile === showing) ? [theirs, { profile, name: `Chats in ${name}`, kind: 'agent' }] : [theirs];
   });
 }
 

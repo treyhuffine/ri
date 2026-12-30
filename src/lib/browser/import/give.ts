@@ -1,7 +1,7 @@
 /** Puts sign-ins from another browser in one of Ri's, on the Home or in the desktop app. */
 import { fromRaw, toRaw, type CookieAccess } from '../sign-ins/jar';
 import { cookieKey, isLikelySignIn, isSignInCookie, sitesOf, type JarCookie } from '../sign-ins/model';
-import { ImportProblem } from './read';
+import { ImportProblem, unlessStopped } from './read';
 
 /** One a browser won't take makes it refuse the lot it came in. */
 const AT_ONCE = 200;
@@ -28,14 +28,19 @@ function isLess(theirs: JarCookie[], ours: JarCookie[]): boolean {
   return coming.size < here.size && [...coming].every(name => here.has(name));
 }
 
+export interface GiveOptions { browser: string; site?: string; signal?: AbortSignal }
+
 /**
  * A site that's brought in replaces what was here for it, or it would be told
  * about two people at once. One the other browser isn't signed in to stays as
  * it was, and so does every site it doesn't have. So does one where this
  * browser refuses part of the sign-in: half of theirs isn't worth what works
  * here. How many are in place after.
+ *
+ * Cancelled before the first of it is in, nothing changes. After that it's
+ * finished, since half of it would be worse than either.
  */
-export async function giveSignIns({ read, write }: CookieAccess, cookies: JarCookie[], { browser, site }: { browser: string; site?: string }): Promise<number> {
+export async function giveSignIns({ read, write }: CookieAccess, cookies: JarCookie[], { browser, site, signal }: GiveOptions): Promise<number> {
   const had = (await read()).filter(raw => !raw.partitionKeyOpaque).map(fromRaw).filter(cookie => !cookie.partition && isSignInCookie(cookie));
   const siteOf = sitesOf([...had, ...cookies].map(({ domain }) => domain));
   const here = bySite(had, siteOf);
@@ -48,6 +53,7 @@ export async function giveSignIns({ read, write }: CookieAccess, cookies: JarCoo
       await write(some).catch(async () => { for (const one of some) await write([one]).catch(() => { /* it stays behind */ }); });
     }
   };
+  unlessStopped(signal);
   await put(given.map(toRaw));
   const now = new Map((await read()).map(fromRaw).map(cookie => [cookieKey(cookie), cookie.value]));
   const isIn = (cookie: JarCookie) => now.get(cookieKey(cookie)) === cookie.value;

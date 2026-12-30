@@ -351,6 +351,29 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await page.getByText('Recently here').waitFor({ state: 'detached' });
   });
 
+  it('keeps a crowd of tabs readable, and never closes one they meant to look at', async () => {
+    const page = await open('ui-many-tabs', '/login', { viewport: { width: 620, height: 700 } });
+    const long = 'Everything to plant this spring, bed by bed';
+    await (await remote('ui-many-tabs')).evaluate(title => { document.title = title; }, long);
+    const tabs = page.getByRole('tab');
+    const add = async () => { const count = await tabs.count(); await page.getByRole('button', { name: 'New tab', exact: true }).click(); await expect.poll(() => tabs.count()).toBe(count + 1); };
+    await add(); await add(); await add();
+    await page.getByRole('tab', { name: long }).waitFor();
+    // The long name makes the room. The short ones are still whole.
+    const cut = () => tabs.locator('.truncate').evaluateAll(names => names.map(name => name.scrollWidth > name.clientWidth));
+    expect(await cut()).toEqual([true, false, false, false]);
+    for (let more = 0; more < 5; more++) await add();
+    // The middle of a tab is where people press.
+    const box = (await page.locator('.ri-browser-tab').first().boundingBox())!;
+    expect(box.width).toBeLessThan(64);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.getByRole('tab', { name: long, selected: true }).waitFor();
+    expect(await tabs.count()).toBe(9);
+    // The one in front can always be closed.
+    await page.getByRole('button', { name: `Close ${long}` }).click();
+    await expect.poll(() => tabs.count()).toBe(8);
+  });
+
   it('lists the apps running on the Home on a new tab, and opens one', async () => {
     const app = { url: `${site.origin}/`, port: Number(new URL(site.origin).port), name: 'Shop', runBy: 'Fix the checkout' };
     setLocalApps({ computer: 'Studio Mac', apps: [app] });
@@ -466,7 +489,7 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
       await dialog.getByRole('radio', { name: 'Only 127.0.0.1' }).click();
       const again = (await remote(profile)).waitForEvent('load');
       await dialog.getByRole('button', { name: 'Import' }).click();
-      await page.getByText('You\'re signed in to 127.0.0.1 the way you are in Chrome.').waitFor();
+      await page.getByText('Imported 127.0.0.1 from Chrome.').waitFor();
       await again;
       expect(await cookies()).toEqual(['.northwind.example Robin', '127.0.0.1 Sam']);
 
@@ -522,6 +545,10 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
   it('changes profile from the tabs on a phone', async () => {
     const page = await view.open(IPHONE);
     pages.push(page);
+    // Everything in the bar is on the screen, with the most the address ever says.
+    await page.getByRole('button', { name: 'Search or enter an address' }).waitFor();
+    const more = (await page.getByRole('button', { name: 'More' }).boundingBox())!;
+    expect(more.x + more.width).toBeLessThanOrEqual(viewport.width);
     await page.getByRole('button', { name: /^\d+ tabs?$/ }).tap();
     await page.getByRole('button', { name: 'New profile…' }).tap();
     await page.getByRole('textbox', { name: 'Name' }).fill('Side project');
@@ -683,8 +710,7 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await click(page, 100, 45);
     await expect.poll(() => view.added(page)).toHaveLength(1);
     expect((await view.added(page))[0]).toEqual([
-      { type: 'file', attachment: expect.objectContaining({ mimeType: 'image/png' }) },
-      { type: 'snippet', title: expect.stringMatching(/field$/), text: expect.stringContaining(`(${site.origin}/keys).\nSelector: #box`) },
+      { type: 'snippet', title: expect.stringMatching(/field$/), text: expect.stringContaining(`(${site.origin}/keys).\nSelector: #box`), files: [expect.objectContaining({ mimeType: 'image/png' })] },
     ]);
     // The outline is in the picture, and picking is over.
     const [red, green, blue] = (await pictured(page, Math.round(field.x + 50), Math.round(field.y) - 2)).at;
@@ -807,11 +833,26 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await page.getByText('Try again in a moment.').waitFor();
     expect([await lines(), (await view.added(page)).length]).toEqual([1, 0]);
     expect(view.complaints.splice(0)).toEqual([expect.stringContaining('500')]);
+    // Changing their mind while it's on its way there is still changing their mind.
+    let arrive = () => {};
+    const slow = new Promise<void>(resolve => { arrive = resolve; });
+    let arrived = () => {};
+    const answered = new Promise<void>(resolve => { arrived = resolve; });
+    await page.route('**/api/attachments', async route => { await slow; await route.fallback(); arrived(); }, { times: 1 });
+    await add.click();
+    await bar.getByText('Adding it to the chat').waitFor();
+    await bar.getByRole('button', { name: 'Cancel' }).click();
+    await bar.waitFor({ state: 'detached' });
+    arrive(); await answered;
+    await page.waitForTimeout(300);
+    expect(await view.added(page)).toEqual([]);
+    await page.getByRole('button', { name: 'Pick something for the chat' }).click();
+    await bar.getByRole('button', { name: 'Draw' }).click();
+    await line([90, 90], [180, 90], [180, 142], [90, 142], [90, 92]);
     await add.click();
     await expect.poll(() => view.added(page)).toHaveLength(1);
     expect((await view.added(page))[0]).toEqual([
-      { type: 'file', attachment: expect.objectContaining({ mimeType: 'image/png' }) },
-      { type: 'snippet', title: 'Drawing on Quiet', text: `I drew on the page "Quiet" (${site.origin}/quiet). The blue lines in the picture are mine.\nUnder them: Edit button` },
+      { type: 'snippet', title: 'Drawing on Quiet', text: `I drew on the page "Quiet" (${site.origin}/quiet). The blue lines in the picture are mine.\nUnder them: Edit button`, files: [expect.objectContaining({ mimeType: 'image/png' })] },
     ]);
     // The page itself is in it, however soon after it loaded they began.
     expect(await darkest(page, { x: 104, y: 104, width: 60, height: 24 })).toBeLessThan(150);
@@ -866,7 +907,7 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     expect(await picture()).toBe(before);
     await page.mouse.up();
     await expect.poll(() => view.added(page)).toHaveLength(1);
-    expect((await view.added(page))[0][1]).toMatchObject({ type: 'snippet', text: expect.stringContaining('220 by 120 pixels.') });
+    expect((await view.added(page))[0][0]).toMatchObject({ type: 'snippet', text: expect.stringContaining('220 by 120 pixels.') });
     // And moves again after.
     await expect.poll(picture).not.toBe(before);
 
@@ -898,10 +939,12 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await stop.click();
     await expect.poll(() => view.added(page), { timeout: 10_000 }).toHaveLength(1);
     await stop.waitFor({ state: 'detached' });
-    const [video, picture, words] = (await view.added(page))[0];
-    expect(video).toMatchObject({ type: 'file', attachment: { originalName: expect.stringMatching(/recording\.(mp4|webm)$/) } });
-    expect(picture).toMatchObject({ type: 'file', attachment: { mimeType: 'image/jpeg' } });
-    expect(words).toMatchObject({ type: 'snippet', title: expect.stringMatching(/^Recording 0:0[2-4]$/) });
+    const [words, ...others] = (await view.added(page))[0];
+    expect(others).toEqual([]);
+    expect(words).toMatchObject({
+      type: 'snippet', title: expect.stringMatching(/^Recording 0:0[2-4]$/),
+      files: [{ originalName: expect.stringMatching(/recording\.(mp4|webm)$/) }, { mimeType: 'image/jpeg' }],
+    });
     const { text } = words as { text: string };
     expect(text).toMatch(/1\. 0:00 The start, on the page .*\/keys\)\n2\. 0:0[01] I clicked\n3\. 0:0[2-4] The end$/);
     // Nothing they typed is in the words.
@@ -934,7 +977,7 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await notice(page).getByText('Planning is using this page').waitFor();
     await page.getByRole('button', { name: 'More' }).tap();
     await page.getByRole('menuitem', { name: 'Pick something for the chat' }).tap();
-    await pickBar(page).getByText('Click something').waitFor();
+    await pickBar(page).getByText('Tap something, or drag').waitFor();
     await tap(page, 100, 45);
     await expect.poll(() => view.added(page)).toHaveLength(1);
     await notice(page).getByText('Planning is using this page').waitFor();
@@ -1101,15 +1144,20 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await page.getByText('Sending Plan for Ada.txt').waitFor();
     await expect.poll(async () => (await remote('ui-files')).title()).toBe('Got Plan for Ada.txt 2000000');
     await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+    // Then the keys go to the page again, or Escape would close the whole panel.
+    const typing = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    await expect.poll(typing).toBe('Type on the page');
 
     // Closing the picker is an answer too, and they can ask again.
     const [second] = await Promise.all([page.waitForEvent('filechooser'), click(page, 100, 100)]);
     expect(second.isMultiple()).toBe(true);
     await second.element().dispatchEvent('cancel');
     await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+    await expect.poll(typing).toBe('Type on the page');
     await click(page, 100, 156);
     await page.getByRole('alertdialog', { name: /wants a folder/ }).getByRole('button', { name: 'OK' }).click();
     await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+    await expect.poll(typing).toBe('Type on the page');
 
     const dropped = await page.evaluateHandle(() => { const data = new DataTransfer(); data.items.add(new File(['All good'], 'notes.txt')); return data; });
     const box = (await surface(page).boundingBox())!;

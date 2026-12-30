@@ -155,12 +155,16 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
         } });
         pages.push(page);
         await page.getByRole('button', { name: 'Browser: Your browser' }).click();
-        await page.getByRole('menuitem', { name }).click();
+        await page.getByRole('menuitem', { name, exact: true }).click();
         await page.getByRole('button', { name: way === 'start' ? /^Shop/ : 'Open it on Studio Mac' }).click();
         await page.getByRole('img', { name: 'The page: Northwind' }).waitFor({ timeout: 25_000 });
         // The switcher says where they are, and the way back is beside it.
         await page.getByRole('button', { name: `Browser: Chats in ${name}` }).click();
-        await page.getByRole('menuitem', { name, exact: true }).waitFor();
+        await page.getByRole('menuitem', { name, exact: true }).click();
+        // And the way there again, for as long as it's open.
+        await page.getByRole('button', { name: `Browser: ${name}` }).click();
+        await page.getByRole('menuitem', { name: `Chats in ${name}` }).click();
+        await page.getByRole('img', { name: 'The page: Northwind' }).waitFor({ timeout: 25_000 });
         await page.context().close();
       }
     } finally { setLocalApps({ computer: 'Studio Mac', apps: [] }); await view.closeBrowsers(); await deleteProfile(work); await site.close(); }
@@ -278,7 +282,7 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await expect.poll(() => page.locator('[data-outline="part"]').evaluate(({ style }) => [style.left, style.top, style.width, style.height])).toEqual(['80px', '100px', '200px', '60px']);
     await surface.click({ position: { x: 180, y: 130 } });
     await expect.poll(() => view.added(page)).toHaveLength(1);
-    expect((await view.added(page))[0][1]).toEqual({ type: 'snippet', title: 'New plan button', text: 'The button "New plan" on the page "Plans" (https://northwind.example/plans).\nSelector: #new' });
+    expect((await view.added(page))[0]).toEqual([{ type: 'snippet', title: 'New plan button', text: 'The button "New plan" on the page "Plans" (https://northwind.example/plans).\nSelector: #new', files: [expect.objectContaining({ mimeType: 'image/png' })] }]);
     await expect.poll(async () => (await placed(page)).covered).toBe(false);
 
     // Or draw around it. The page goes back to where it was after that too.
@@ -294,7 +298,7 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     expect((await placed(page)).rect).toEqual(rect);
     await page.getByRole('button', { name: 'Add to chat' }).click();
     await expect.poll(() => view.added(page)).toHaveLength(2);
-    expect((await view.added(page))[1][1]).toMatchObject({ title: 'Drawing on Plans', text: expect.stringContaining('Under them: New plan button') });
+    expect((await view.added(page))[1][0]).toMatchObject({ title: 'Drawing on Plans', text: expect.stringContaining('Under them: New plan button') });
     await expect.poll(async () => (await placed(page)).covered).toBe(false);
   });
 
@@ -312,9 +316,8 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.waitForTimeout(700);
     await stop.click();
     await expect.poll(() => view.added(page), { timeout: 10_000 }).toHaveLength(1);
-    const [video, picture, words] = (await view.added(page))[0];
-    expect(video).toMatchObject({ attachment: { originalName: expect.stringMatching(/^Plans recording\.(mp4|webm)$/) } });
-    expect(picture).toMatchObject({ attachment: { originalName: 'Plans recording moments.jpg' } });
+    const [words] = (await view.added(page))[0];
+    expect(words).toMatchObject({ files: [{ originalName: expect.stringMatching(/^Plans recording\.(mp4|webm)$/) }, { originalName: 'Plans recording moments.jpg' }] });
     expect(words).toMatchObject({ text: expect.stringMatching(/1\. .*"Plans" \(https:\/\/northwind\.example\/plans\)\n2\. 0:0\d I clicked\n3\. /) });
     expect((await log(page, 'follow-pointer')).at(-1)).toEqual({ type: 'follow-pointer', on: false });
   });

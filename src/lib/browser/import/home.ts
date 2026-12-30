@@ -9,7 +9,7 @@ import { withCookies } from '../session';
 import { signInsChanged } from '../sign-ins/home';
 import type { JarCookie } from '../sign-ins/model';
 import { giveSignIns } from './give';
-import { ImportProblem, readPicked, readProfiles, readSignIns, unlessStopped, type ReadOptions } from './read';
+import { ImportProblem, readPicked, readProfiles, readSignIns, type ReadOptions } from './read';
 import { SOURCE_KINDS, type FoundSource, type ImportAnswer } from './sources';
 import { createImports } from './under-way';
 
@@ -26,8 +26,7 @@ async function give(profile: string, { source, cookies }: { source: FoundSource;
   const browser = into(profile);
   // Joined even when it's open already. Until it's in step with the desktop app, what's put in it counts as old.
   await getSession({ profile, headless: getHeadlessDefault() });
-  unlessStopped(signal);
-  const imported = await withCookies(browser, access => giveSignIns(access, cookies, { browser: source.browser, site }));
+  const imported = await withCookies(browser, access => giveSignIns(access, cookies, { browser: source.browser, site, signal }));
   await signInsChanged(browser);
   return { imported };
 }

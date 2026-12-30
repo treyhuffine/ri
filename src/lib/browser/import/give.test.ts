@@ -67,3 +67,15 @@ it('says so when the browser takes none of it', async () => {
 it('counts what the browser took, when it refuses one of many', async () => {
   expect(await after([], ['.a.example sid=1', '.a.example odd=refused', '.b.example sid=2'])).toEqual({ given: 2, now: ['.a.example sid=1', '.b.example sid=2'] });
 });
+
+it('leaves everything as it was when they cancel before the first of it is in', async () => {
+  const cancelled = new AbortController();
+  const written: object[] = [];
+  const giving = giveSignIns({
+    // The browser takes a moment to say what it has, and that's when they change their mind.
+    read: async () => { cancelled.abort(); return []; },
+    write: async cookies => { written.push(...cookies); },
+  }, [made('.northwind.example sid=Robin')], { browser: 'Chrome', signal: cancelled.signal });
+  await expect(giving).rejects.toThrow('This import was stopped.');
+  expect(written).toEqual([]);
+});
