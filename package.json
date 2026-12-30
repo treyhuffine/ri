@@ -23,7 +23,7 @@
     "desktop:smoke": "pnpm desktop:build && tsx desktop/smoke.ts",
     "desktop:team-smoke": "pnpm desktop:build && tsx desktop/team-smoke.ts",
     "start": "tsx scripts/serve.ts",
-    "ts": "tsc --noEmit",
+    "ts": "node --max-old-space-size=6144 node_modules/typescript/bin/tsc --noEmit",
     "lint": "eslint",
     "db:seed": "tsx personal/notion-import/seed.ts",
     "db:reset": "tsx personal/notion-import/reset-and-seed.ts",
