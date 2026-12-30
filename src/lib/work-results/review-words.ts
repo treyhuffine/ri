@@ -39,13 +39,19 @@ export interface ReturnedReview {
   outcome: 'completed' | 'failed' | 'cancelled';
 }
 
-/** What the person reads where the review lands, and what the agent is sent with it. */
-export function reviewReturned(review: WorkResultAiReviewRecord, handoff: { title: string | null; replaced: boolean }, report: string | null): { content: string; prompt: string } {
+/**
+ * What the person reads where the review lands, and what the agent is sent
+ * with it. A review that failed is worth one more try (a restart is the usual
+ * cause). `failedBefore` ends it there, so a reviewer that can't work doesn't
+ * keep being paid for.
+ */
+export function reviewReturned(review: WorkResultAiReviewRecord, handoff: { title: string | null; replaced: boolean }, { report, error, failedBefore }: { report: string | null; error: string | null; failedBefore: boolean }): { content: string; prompt: string } {
   const about = `[Ri sent this, not the person. It's about the independent review you asked for of your handoff${handoff.title ? ` "${handoff.title}"` : ''}, result ${review.resultId}.]`;
   if (report === null) {
     const content = review.status === 'cancelled' ? 'The review was cancelled' : failedReviewLabel(review.statusReason);
-    return { content, prompt: [about, `${content}. There are no findings.`, review.status === 'cancelled'
+    return { content, prompt: [about, `${content}. There are no findings.${error ? ` The error was: ${error}` : ''}`, review.status === 'cancelled'
       ? 'Carry on without it, and say that nobody reviewed the work.'
+      : failedBefore ? "It failed the last time too. Don't ask for it again unless the person says to. Tell them it didn't happen and why."
       : 'If the person still needs the review and nothing stands in its way now, ask for it once more with request_result_review, rerun true and a new request_id. Otherwise tell them it didn\'t happen and why.'].join('\n\n') };
   }
   const by = reviewerName(review);

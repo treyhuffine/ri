@@ -257,10 +257,13 @@ export function recordAgentRequestOutput(runId: string | null | undefined, event
   if (!event || event.source !== 'agent' || event.role !== 'assistant' || event.externalParentToolCallId || isProgressNote(event) || getRun(runId)?.chatSessionId !== event.sessionId) return;
   getDb().update(requests).set({ responseEventId: eventId }).where(and(eq(requests.runId, runId), eq(requests.targetSessionId, event.sessionId), inArray(requests.status, [...OPEN]), or(isNull(requests.responseEventId), ne(requests.responseEventId, eventId)))).run();
 }
-/** The assignment asked for a review of its work, which comes back to it (`noteReviewOnChat`). */
+/** The assignment asked for a review of its work, or joined one already running, which comes back to it (`noteReviewOnChat`). */
 function awaitsReview(requestId: string): boolean {
+  const asked = getDb().select({ id: workResultAiReviews.id, provenance: workResultAiReviews.provenance }).from(workResultAiReviews)
+    .where(sql`json_extract(${workResultAiReviews.provenance}, '$.assignmentId') = ${requestId}`).all()
+    .map(review => review.provenance.reusedReviewId ?? review.id);
   return !!getDb().select({ id: workResultAiReviews.id }).from(workResultAiReviews)
-    .where(and(inArray(workResultAiReviews.status, ['queued', 'running']), sql`json_extract(${workResultAiReviews.provenance}, '$.assignmentId') = ${requestId}`)).limit(1).get();
+    .where(and(inArray(workResultAiReviews.id, asked), inArray(workResultAiReviews.status, ['queued', 'running']))).limit(1).get();
 }
 export function settleAgentRequestsForRun(runId: string, outcome: { ok: boolean; stopped?: boolean; errorMessage?: string }): boolean {
   const assigned = agentRequestForRun(runId);

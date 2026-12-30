@@ -487,6 +487,9 @@ export function createWorkResultAiReview(actor: WorkResultActor, input: CreateWo
     if (getDb().select().from(workResultAiReviews).where(eq(workResultAiReviews.reportResultId, input.resultId)).get()) throw new ActionError('unsupported', 'AI review reports are nested evidence and cannot request reviews.');
     validateScope(input.scope, input.resultId, actor.userId);
     validateAttachments(input.brief, camelizeKeys(input.scope.requested.attachments), actor.userId);
+    // The assignment this review is for waits until it ends (`awaitsReview`), whoever started it.
+    const assignment = actor.sessionId ? openAgentRequestsForTarget(actor.sessionId).find((request) => request.status === 'working') : undefined;
+    const provenance = { ...input.provenance, ...(assignment ? { assignmentId: assignment.id } : {}) };
     const active = getDb().select().from(workResultAiReviews).where(and(eq(workResultAiReviews.resultId, input.resultId), eq(workResultAiReviews.userId, actor.userId), inArray(workResultAiReviews.status, ['queued', 'running']))).get();
     if (active) {
       if (active.focus === (input.focus ?? null) && workResultIntentHash(active.selection) === workResultIntentHash(input.selection)) {
@@ -496,7 +499,7 @@ export function createWorkResultAiReview(actor: WorkResultActor, input: CreateWo
           id, createdAt: now, updatedAt: now, userId: actor.userId, resultId: input.resultId,
           actorSource: actor.source, actorUserId: actor.userId, actorMemberId: actor.memberId ?? null, actorSessionId: actor.sessionId ?? null,
           requestHash: hash, focus: input.focus ?? null, brief: input.brief, selection: input.selection,
-          scope: input.scope, provenance: { ...input.provenance, reusedReviewId: active.id },
+          scope: input.scope, provenance: { ...provenance, reusedReviewId: active.id },
           status: 'cancelled', statusReason: 'reused_existing_review',
         }).run();
         return { review: active, idempotentReplay: false, reused: true };
@@ -504,14 +507,13 @@ export function createWorkResultAiReview(actor: WorkResultActor, input: CreateWo
       throw new ActionError('conflict', 'An incompatible AI review is already active for this handoff.', undefined, { reviewId: active.id });
     }
     const now = featureTimestamp();
-    const assignment = actor.sessionId ? openAgentRequestsForTarget(actor.sessionId).find((request) => request.status === 'working') : undefined;
     const review = getDb().insert(workResultAiReviews).values({
       requestingApiKeyId: actor.apiKeyId ?? null,
       createdAt: now, updatedAt: now,
       id, userId: actor.userId, resultId: input.resultId, actorSource: actor.source,
       actorUserId: actor.userId, actorMemberId: actor.memberId ?? null, actorSessionId: actor.sessionId ?? null, requestHash: hash,
       focus: input.focus ?? null, brief: input.brief, selection: input.selection, scope: input.scope,
-      provenance: { ...input.provenance, ...(assignment ? { assignmentId: assignment.id } : {}) }, status: 'queued',
+      provenance, status: 'queued',
     }).returning().get();
     noteReviewOnChat(review);
     return { review, idempotentReplay: false, reused: false };

@@ -11,7 +11,7 @@ import { stableCoordinationId } from './ids';
 import { requestScopedId } from './start-id';
 import { decodeChatMessageReceipt } from '@/lib/sessions/chat-message';
 import { forwardToChat } from './human';
-import { putUnderReview, reportFindings } from '@/test/fixtures/chat-under-review';
+import { askForReview, putUnderReview, reportFindings } from '@/test/fixtures/chat-under-review';
 
 const fake = vi.hoisted(() => ({ busy: new Set<string>(), producers: new Map<string, string>(), concurrentSend: true, dispatch: vi.fn(), abort: vi.fn(), launch: vi.fn() }));
 vi.mock('@/lib/runner/local-runner', async original => ({ ...await original<object>(), producingRun: (id: string) => fake.producers.get(id) ?? null }));
@@ -760,6 +760,24 @@ describe('a review a chat asked for', () => {
     expect(returned(agentMain.id)[0].raw).toMatchObject({ agentCoordination: { content: 'The review stopped when Ri restarted', review: { outcome: 'failed' } } });
   });
 
+  it('is asked for once more when it fails, with what went wrong, and then the person is told', async () => {
+    const fail = (attempt: number) => {
+      const { review, run } = putUnderReview(agentMain, { askedBy: agentMain.id, attempt });
+      q.updateRun(run.id, { status: 'failed', errorMessage: 'Codex is signed out on this computer.' });
+      q.transitionWorkResultAiReview(review.id, ['queued'], 'failed', { statusReason: 'dispatch_failed' });
+    };
+    fail(1);
+    await drainAgentCoordination();
+    expect(accepted[0].content).toContain('Codex is signed out on this computer.');
+    expect(accepted[0].content).toContain('ask for it once more');
+    await complete(agentMain.id, 'I asked for the review again.');
+    fail(2);
+    await drainAgentCoordination();
+    expect(chatsOf(agentMain.id)).toHaveLength(2);
+    expect(accepted[1].content).not.toContain('once more');
+    expect(accepted[1].content).toContain("Don't ask for it again");
+  });
+
   it('goes to the chat that asked when another did the work', async () => {
     const asked = putUnderReview(agentMain, { askedBy: main.id });
     reportFindings(asked);
@@ -784,6 +802,21 @@ describe('a review a chat asked for', () => {
     expect(q.getAgentRequest(assignment.requestId!)?.status).toBe('waiting');
     expect(chatsOf(main.id)).toHaveLength(0);
     reportFindings(asked);
+    await drainAgentCoordination();
+    expect(chatsOf(agentMain.id).at(-1)?.content).toContain('Fix the date math.');
+    await complete(agentMain.id, 'Built it, and fixed what the review found.');
+    expect(q.terminalAgentDelivery(assignment.requestId!)?.payload.content).toBe('Built it, and fixed what the review found.');
+    expect(chatsOf(main.id)).toHaveLength(1);
+  });
+
+  it('keeps an assignment open for a review that was already running when its chat asked', async () => {
+    const assignment = await send();
+    const running = putUnderReview(agentMain);
+    expect(askForReview(running.result, { askedBy: agentMain.id, requestId: 'joins' })).toMatchObject({ reused: true, review: { id: running.review.id } });
+    await complete(agentMain.id, 'Built it. Waiting for the review.');
+    expect(q.getAgentRequest(assignment.requestId!)?.status).toBe('waiting');
+    expect(chatsOf(main.id)).toHaveLength(0);
+    reportFindings(running);
     await drainAgentCoordination();
     expect(chatsOf(agentMain.id).at(-1)?.content).toContain('Fix the date math.');
     await complete(agentMain.id, 'Built it, and fixed what the review found.');

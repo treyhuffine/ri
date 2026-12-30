@@ -247,22 +247,24 @@ function returnReview(review: WorkResultAiReviewRecord, handoff: { title: string
   const quiet = review.status === 'cancelled' || (review.status === 'failed' && handoff.replaced);
   const saved = review.reportResultId ? getDb().select().from(workResults).where(eq(workResults.id, review.reportResultId)).get() : undefined;
   const report = saved ? hydrateRow(saved) : null;
+  const error = getRun(review.runId)?.errorMessage ?? null;
   let told = false;
   // Whoever asked for the same review while it ran is waiting for it as well.
-  const asked = getDb().select().from(workResultAiReviews).where(eq(workResultAiReviews.resultId, review.resultId)).all()
-    .filter((row) => row.id === review.id || row.provenance.reusedReviewId === review.id);
+  const all = getDb().select().from(workResultAiReviews).where(eq(workResultAiReviews.resultId, review.resultId)).all();
+  const asked = all.filter((row) => row.id === review.id || row.provenance.reusedReviewId === review.id);
   for (const { actorSessionId: chatId, provenance } of asked) {
     const chat = chatId ? getChatSession(chatId) : null;
     if (!chat || chat.status !== 'active') continue;
     const assignment = provenance.assignmentId ? getAgentRequest(provenance.assignmentId) : null;
     const requestId = assignment && isOpenAgentRequest(assignment) ? assignment.id : null;
     if (quiet && !requestId) continue;
+    const failedBefore = all.some((row) => row.id !== review.id && row.status === 'failed' && row.actorSessionId === chat.id);
     const id = stableCoordinationId('review', review.id, chat.id);
     createAgentDelivery({
       id, requestId, kind: 'message', senderKind: 'system', targetAddress: `session:${chat.id}`, targetSessionId: chat.id,
       eventId: stableCoordinationId('event', id), status: 'queued', nextAttemptAt: new Date().toISOString(),
       payload: {
-        version: 1, ...reviewReturned(review, handoff, report?.body ?? null), attachments: report?.attachments ?? [],
+        version: 1, ...reviewReturned(review, handoff, { report: report?.body ?? null, error, failedBefore }), attachments: report?.attachments ?? [],
         ...(requestId ? { relatedRequestId: requestId } : {}),
         review: { reviewId: review.id, by: reviewerName(review), outcome: review.status },
       },
