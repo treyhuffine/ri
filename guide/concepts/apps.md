@@ -36,7 +36,7 @@ An app can take your voice and your photos, if it was built to.
 
 When you tap an app's button to talk, Ri opens its own panel at the bottom of the app and listens there. You see the microphone is on, and with some speech models you see your words as you say them. Tap **Done** and the app gets the words. Tap **Cancel** and it gets nothing. The app never gets the microphone or the recording. If an app asks to listen and you didn't tap anything, Ri asks you first. It's the same voice you use in chats, so [set it up once](/docs/guides/voice) and every app has it.
 
-Add a photo with the app's own photo button, from your camera or your library. An app can also ask Ri to read a photo, so a picture of a page becomes text you can search. That uses your own model through Ri, needs Claude as your default harness, and only works for an app you allowed to do it.
+Add a photo with the app's own photo button, from your camera or your library. An app can also ask Ri to read a photo, so a picture of a page becomes text you can search. That uses your own model through Ri, works with Claude or Codex as your default harness, and only for an app you allowed to do it.
 
 If an app you built doesn't do this yet, use **Change app** and ask for it.
 
