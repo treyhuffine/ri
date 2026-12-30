@@ -45,6 +45,13 @@ type SurfaceProps<E extends ElementType> = OverlayDrawing & FrameHeight & {
   className?: string;
   tone?: ContentTone;
 } & Omit<ComponentPropsWithRef<E>, keyof OverlayDrawing | keyof FrameHeight | 'as' | 'className'>;
+/** A toast sits above every window, so pressing one isn't pressing outside the window. */
+export function exceptToasts<E extends Event>(onInteractOutside?: (event: E) => void) {
+  return (event: E) => {
+    if (event.target instanceof Element && event.target.closest('[data-sonner-toaster]')) event.preventDefault();
+    onInteractOutside?.(event);
+  };
+}
 /** A frame for an existing custom positioning or dismissal engine. */
 export function OverlaySurface<E extends ElementType = 'div'>({
   as,

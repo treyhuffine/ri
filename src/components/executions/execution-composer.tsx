@@ -98,6 +98,7 @@ import { SendLaterPicker } from '@/components/chat-ui/queue/send-later-picker';
 import {
   queueInput,
   useMessageQueue,
+  limitWaitUntil,
   useQueueMessage,
   useRemoveQueuedMessage,
   useRescheduleQueued,
@@ -292,8 +293,8 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
     // the chat waits like a working one: the send key queues for the reset
     // and ⌘↩ tries now.
     const chatLimit = queueSnapshot?.limit ?? null;
-    const limitWaitUntil = chatLimit ? queued.find((message) => message.waitsForLimit && message.sendAt)?.sendAt ?? chatLimit.resumeAt : null;
-    const limited = useStillBefore(limitWaitUntil);
+    const limitUntil = limitWaitUntil(queueSnapshot);
+    const limited = useStillBefore(limitUntil);
     const queueing = queueAvailable && (!!isRunning || limited);
     // Send later from the + menu: the time the next message goes at, shown
     // as a band over the box until it's sent or set aside.
@@ -925,7 +926,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
       <GoalStrip
         goal={goal}
         working={!!isRunning}
-        resumesAt={limited ? limitWaitUntil : null}
+        resumesAt={limited ? limitUntil : null}
         busy={stopping || sending}
         onPause={onStop ? () => void handleStop() : undefined}
         onResume={() => void resumeGoal()}
@@ -1050,7 +1051,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     : armedAt
                     ? `Write the message to send ${whenSentence(armedAt)}`
                     : limited && !isRunning && chatLimit
-                      ? limitPlaceholder(engineName(chatLimit.harness), chatLimit.resetAt ?? limitWaitUntil!)
+                      ? limitPlaceholder(engineName(chatLimit.harness), chatLimit.resetAt ?? limitUntil!)
                       : persistent ? PERSISTENT_PLACEHOLDER
                       : queueing ? queuePlaceholder(touchFirst) : placeholder ?? DEFAULT_COMPOSER_PLACEHOLDER}
                   // The placeholder wraps short of the focus hint rather than
@@ -1307,7 +1308,7 @@ export const ExecutionComposer = forwardRef<ExecutionComposerHandle, ExecutionCo
                     hasPendingUploads={hasPendingUploads}
                     takesMessagesMidTurn={takesMessagesMidTurn}
                     limit={limited ? chatLimit : null}
-                    waitUntil={limitWaitUntil}
+                    waitUntil={limitUntil}
                     onSend={(mode) => handleSend({ mode })}
                     onSendLater={queueAvailable ? (choice) => (canSend
                       ? handleSend(choice.kind === 'once' ? { sendAt: choice.at.toISOString() } : { repeat: choice.repeat })

@@ -292,6 +292,7 @@ export function TaskSlideout({ taskId, onClose, onCloseAll, hasHistory }: TaskSl
               )}
 
               <EntityActionsMenu
+                record={task && { kind: 'task', id: task.id, title: task.title }}
                 onArchive={handleArchive}
                 onDelete={
                   shared || (team && !home?.capabilities.deletePermanently) ? undefined : handleDelete
