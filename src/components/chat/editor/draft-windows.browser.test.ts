@@ -201,14 +201,20 @@ it('keeps the message being written in the other window when an earlier one is s
   expect(await stored(main)).toContain('Something new');
 }, 30_000);
 
-it('keeps what the other window wrote when undo follows a look at an earlier message', async () => {
+it.each(['before', 'during'])('keeps what the other window wrote %s a look at an earlier message when undo follows', async (when) => {
   const main = await open();
   const second = await open(main);
+  if (when === 'before') {
+    await type(second, 'Something new');
+    await expect.poll(() => box(main).innerText()).toBe('Something new');
+  }
   await box(main).click();
   await main.keyboard.press('ArrowUp');
   await expect.poll(() => box(main).innerText()).toBe('An earlier message');
-  await type(second, 'Something new');
-  await expect.poll(() => stored(main)).toContain('Something new');
+  if (when === 'during') {
+    await type(second, 'Something new');
+    await expect.poll(() => stored(main)).toContain('Something new');
+  }
   await box(main).click();
   await main.keyboard.press('ArrowDown');
   await expect.poll(() => box(main).innerText()).toBe('Something new');

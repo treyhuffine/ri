@@ -45,8 +45,11 @@ const IN_A_WORD = /[\p{L}\p{N}]/u;
 
 /** Whether `long` has all of `short` in it, as whole words. */
 function includesWords(long: string, short: string): boolean {
-  const at = short.length < MIN_INSIDE ? -1 : long.indexOf(short);
-  return at >= 0 && !IN_A_WORD.test(long[at - 1] ?? '') && !IN_A_WORD.test(long[at + short.length] ?? '');
+  if (short.length < MIN_INSIDE) return false;
+  for (let at = long.indexOf(short); at >= 0; at = long.indexOf(short, at + 1)) {
+    if (!IN_A_WORD.test(long[at - 1] ?? '') && !IN_A_WORD.test(long[at + short.length] ?? '')) return true;
+  }
+  return false;
 }
 
 /**

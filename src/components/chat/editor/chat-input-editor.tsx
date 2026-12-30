@@ -720,14 +720,13 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
           // Stepped out the bottom of history — hand the stashed draft back.
           const stash = historyStashRef.current;
           resetHistoryNav();
-          if (stash?.theirs && draftKeyRef.current) {
-            showDraft(ed, draftKeyRef.current, stash.doc);
-            ed.commands.focus('end');
-          } else if (stash) {
+          if (stash) {
             ed.chain().setContent(stash.doc as never, { emitUpdate: true }).focus('end').run();
           } else {
             ed.chain().clearContent(true).focus().run();
           }
+          // Undo would put the earlier message over the draft, here and in every window showing it.
+          forgetUndo(ed.view);
         } else {
           // Set the index before swapping content: the `emitUpdate` below
           // runs `onUpdate` synchronously, and `triggerDraftSave` keys off a
@@ -741,7 +740,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
         }
         return true;
       },
-      [editorHasPendingChip, resetHistoryNav, showDraft],
+      [editorHasPendingChip, resetHistoryNav],
     );
     recallRef.current = applyRecall;
 

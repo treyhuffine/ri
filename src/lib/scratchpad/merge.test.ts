@@ -145,6 +145,8 @@ it('keeps a corrected item beside its own when someone puts times around the lis
 it("doesn't take a longer word for the same one", () => {
   expect(mergeScratchpad('- Call Ann', '- Call Ann at home', '- 9am Call Anna\n- 10am Buy milk\n- Call Ann after lunch'))
     .toBe('- 9am Call Anna\n- 10am Buy milk\n- Call Ann after lunch\n- Call Ann at home');
+  expect(mergeScratchpad('- rice', '- brown rice', '- Check price of rice at Costco\n- Call Sam'))
+    .toBe('- Check price of rice at Costco\n- brown rice\n- Call Sam');
 });
 
 /** Every pair of small edits to a small text, both ways round. */
