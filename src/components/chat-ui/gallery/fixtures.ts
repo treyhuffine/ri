@@ -119,12 +119,15 @@ export const HANDOFF_DECISION: WorkResultRecord = {
   },
 };
 
+/** A page saved with the findings, opened in the file viewer. */
+export const HANDOFF_HTML = { fileName: 'gallery-review-plan.html', originalName: 'Review plan.html', mimeType: 'text/plain', size: HTML_DOCUMENT.length, uploadedAt: NOW };
+
 /** Findings take the same shape: the verdict, how to confirm what matters, the evidence folded. */
 export const HANDOFF_FINDINGS: WorkResultRecord = {
   ...HANDOFF_BASE, id: RECORD_ID,
   title: 'Hold today\'s release: one checkout bug',
   body: 'Everything else is ready to ship. A coupon applied at checkout still charges the full price, so the release should wait for that fix.',
-  attachments: [{ fileName: 'gallery-report.pdf', originalName: 'Release audit.pdf', mimeType: 'application/pdf', size: 48_000, uploadedAt: NOW }],
+  attachments: [{ fileName: 'gallery-report.pdf', originalName: 'Release audit.pdf', mimeType: 'application/pdf', size: 48_000, uploadedAt: NOW }, HANDOFF_HTML],
   links: [{ kind: 'url', label: 'Staging', url: 'https://staging.example.com/checkout' }],
   walkthrough: {
     steps: [

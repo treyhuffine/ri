@@ -1,6 +1,6 @@
 # Handoffs: making finished work quick to check
 
-Status: current design, revised December 17, 2026. It replaces the record-keeping surface of the durable results pilot ([spec](durable-results-spec.md), [pilot](durable-results-pilot.md), [personal](durable-results-personal.md)). Storage, actions, AI review and retention from those documents still apply.
+Status: current design, revised December 29, 2026. It replaces the record-keeping surface of the durable results pilot ([spec](durable-results-spec.md), [pilot](durable-results-pilot.md), [personal](durable-results-personal.md)). Storage, actions, AI review and retention from those documents still apply.
 
 ## Why it changed
 
@@ -63,9 +63,19 @@ On the card, the status sits above the footer with the harness, model and effort
 
 For a live app, `get_handoff_context` offers a preview when the producing chat has an active execution here and its agent has a start command. The agent copies that object into `try_it` with an optional root-relative page, query and fragment. The save transaction binds `current` to the execution's default preview target after checking for retries. Saving reserves no port and starts no process. A signed producer can only link its own preview targets.
 
-The person's click goes through the normal Preview permission checks and supervisor. The viewer chooses local or remote. A remote viewer needs a configured provider or a manual URL. Ri verifies the local listener before asking Beamd for a tunnel. An open card keeps the app warm through status reads. Idle eviction can stop the app and close its matching tunnel. Reopening the handoff resolves both again. A raw URL has no such lifecycle. The live app follows the current files and requires the original execution and folder.
+The person's click goes through the normal Preview permission checks and supervisor. The viewer chooses local or remote. A remote viewer needs a configured provider or a manual URL. Ri verifies the local listener before asking Beamd for a tunnel. The open preview keeps the app warm through status reads. Idle eviction can stop the app and close its matching tunnel. Reopening the handoff resolves both again. A raw URL has no such lifecycle. The live app follows the current files and requires the original execution and folder.
 
-For a standalone HTML demo, save the file as an attachment. The handoff opens that copy through the sandboxed HTML viewer after checking membership on the result. Normal downloads and plain text reads stay unchanged. Forwarded team files keep the team relay's script restrictions.
+For a standalone HTML demo, save the file as an attachment. The handoff opens that copy in the shared viewer (below) through the sandboxed HTML route after checking membership on the result. Normal downloads and plain text reads stay unchanged. Forwarded team files keep the team relay's script restrictions.
+
+### Nothing opens inside the card
+
+A picture, a PDF and saved HTML open in the chat's file viewer: beside the chat as a tab, or large, wherever files last opened ("Files beside the chat" in [chat-sessions.md](chat-sessions.md)). `ArtifactButton` is the saved HTML's button, with the same corner icon as a file's card and pressed while its file is in sight. It is one of the files Previous and Next move through, after the screenshots.
+
+The live app opens in its chat's **Preview** tab, the one place a chat's app is shown, at the page the handoff saved. In the chat (or its Results) the button asks the tools beside it (`requestAppPreview` in `view-request.ts`). From anywhere else (the Results window, a handoff's own address, an agent's main chat) it goes to the chat first. The click is what starts the app: `openApp` in `use-preview-controller.ts` starts it only when it isn't up, so asking again keeps what the person was doing in it, and coming back to the tab later never starts it. A chat that was archived reopens first, and the ask waits for its folder and setup.
+
+The first version put HTML in a frame inside the card, 65% of the screen tall, and the live app in one 320 px tall. The frame scrolled inside the chat's own scroll, so the wheel moved one or the other depending on where the pointer was, the chat's own controls sat over the page, and the top of the demo read as more of the card. The owner couldn't tell what they were looking at (December 29).
+
+The second version gave the live app a view of its own among the chat's files (same day, never released). A review found it was a weaker copy of Preview: its sandbox had no origin, so a Vite app drew a blank page, it started the app again whenever its view came back, and moving it between beside and large reloaded it. One place for the app removed all three.
 
 **On by default.** `handoffsEnabled` and `aiReviewEnabled` are on unless set to `false` (`src/lib/work-results/capabilities.ts`). The switches in Settings, General remain as the way to turn them off.
 
@@ -84,4 +94,4 @@ The December 17 update removes nested panels and the uppercase yellow label. **Y
 ## Checking it
 
 - Gallery: the **Handoffs** example has five states: a change to check, a decision for you, findings, replaced by a newer one, and its own page.
-- Tests: `transcript-grouping.test.ts` (placement, fold, next step, offer), `result-renderer.test.ts` (card contents by placement), `handoff-card.browser.test.ts` (phone wrapping, footer actions, decision fill and hover), `results-browser.browser.test.ts` (reading saved ones in place), `result-actions.test.ts` (saving the parts, conflicts, refused links, replaced events), `capabilities.test.ts` and `adapter.instructions.test.ts` (on by default, guidance delivery).
+- Tests: `transcript-grouping.test.ts` (placement, fold, next step, offer), `result-renderer.test.ts` (card contents by placement), `handoff-card.browser.test.ts` (phone wrapping, footer actions, decision fill and hover, saved HTML beside the chat and large, where the live app opens), `open-app.browser.test.ts` (the click starts the app once, at its page, after a stop from another device, and once a reopening chat is ready), `results-browser.browser.test.ts` (reading saved ones in place), `result-actions.test.ts` (saving the parts, conflicts, refused links, replaced events), `capabilities.test.ts` and `adapter.instructions.test.ts` (on by default, guidance delivery).

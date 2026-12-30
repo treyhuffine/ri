@@ -498,6 +498,7 @@ The dialog shows the PDF in the browser's own viewer, so search, zoom, selection
 
 - **A PDF:** its route's `download=1` (`pdf-delivery.ts`).
 - **An image Ri serves** (an upload, or a file an agent wrote): its own URL, saved through the link's `download` name. An embedded (`data:`) image saves the same way.
+- **A handoff's saved HTML:** the attachment's own `download=1`, as uploaded.
 - **An HTML file:** the `html` routes' `download=1` (`html-preview-response.ts`), the file exactly as written, without the head and script Ri adds to preview it. The checks and reach are the preview's.
 
 An image from the web has no Download: Ri doesn't hold it, and the header shows its URL. Chrome's and Firefox's PDF viewers have their own download button too, so a PDF shows two on a desktop. Ri keeps its own because not every browser shows a viewer with one (Android's Chrome has no PDF viewer, so it gets Ri's page images with no download of their own), and because it sits in the same place for every kind of file.
