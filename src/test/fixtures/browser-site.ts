@@ -13,6 +13,7 @@ const PAGES: Record<string, string> = {
   '/': page('Northwind', '<h1>Northwind</h1><p><a href="/login">Sign in</a></p>'),
   '/login': page('Sign in', `<form onsubmit="event.preventDefault();document.title='Signed in as '+email.value">
     <input id="email" aria-label="Email" autofocus><input id="password" type="password" aria-label="Password"><button>Continue</button></form>`),
+  '/passkey': page('Sign in', `<button onclick="navigator.credentials.get({publicKey:{challenge:new Uint8Array(32)}}).catch(error=>{document.title=error.name})">Sign in with a passkey</button>`),
   '/keys': page('Keys', `<textarea id="box" aria-label="Notes" style="height:120px"></textarea><input id="tick" type="checkbox" aria-label="Agree" style="width:20px">
     <script>window.keys=[];addEventListener('keydown',e=>keys.push(e.key))</script>`),
   '/clicks': page('0', `<button id="more" onclick="document.title=String(++window.n)">More</button><script>window.n=0</script>`),
@@ -31,6 +32,9 @@ const PAGES: Record<string, string> = {
   '/long': page('Long', '<p>Review the plan before Thursday.</p>'.repeat(300)),
   '/members': page('Members', '<h1>Welcome in</h1>'),
   '/members/team': page('Team', '<h1>The team</h1>'),
+  // A quiet button, and a row at the very edge that lights up, as in most apps.
+  '/quiet': page('Quiet', `<nav id="row" style="position:absolute;left:0;top:0;width:200px;height:32px;padding:4px">Inbox and other plans</nav><button>Edit</button><p id="words" style="position:absolute;top:320px;left:300px;width:400px">Review the plan before Thursday and send it to the whole team.</p>`,
+    '<style>button{position:absolute;left:100px;top:100px;width:auto;height:32px;padding:0 14px;border:0;background:#fff;color:#4b5563}button:hover,#row.on{background:#e5e7eb;color:#111827}</style>'),
   '/still': page('Still', '<h1>Nothing moves here</h1>'),
   '/plan': page('Plan', `<select id="team" aria-label="Team" style="width:260px;height:40px" onchange="document.title='Chose '+this.value"><option>Design</option><optgroup label="Far away"><option>Research</option><option disabled>Sales</option></optgroup></select>`),
   // Something big always moves, as on a page with a video, and the rest arrives later.

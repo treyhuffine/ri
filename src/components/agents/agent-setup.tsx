@@ -8,6 +8,7 @@ import { TextArea } from '@/components/system/text-area';
 
 import { Button } from '@/components/system/button';
 import { IconButton } from '@/components/system/icon-button';
+import { ProfileNameDialog } from '@/components/browser/profile-name-dialog';
 import { EmojiPicker } from '@/components/shared/emoji-picker';
 import { useConfirm } from '@/components/system/confirm-dialog';
 import { Switch } from '@/components/ui/switch';
@@ -18,6 +19,7 @@ import { WorktreeScriptsSection } from '@/components/workspaces/worktree-scripts
 import { useWorkNavigation } from '@/contexts/work-context';
 import type { Attachment, UpdateWorkspaceInput, WorkspaceRecord } from '@/db/types';
 import { useAreas } from '@/hooks/use-areas';
+import { useBrowsers } from '@/hooks/use-browser-profiles';
 import { useDevices } from '@/hooks/use-devices';
 import { useArchiveWorkspace, useUpdateWorkspace } from '@/hooks/use-workspaces';
 import { uploadAttachment } from '@/lib/attachments/client';
@@ -41,6 +43,9 @@ import { useAgentConfigurationScope } from '@/components/workspaces/agent-placem
 const PURPOSE_MAX = 500;
 const INSTRUCTIONS_MAX = 20_000;
 
+/** The choice that makes one. No profile has this id. */
+const NEW_PROFILE = 'new';
+
 /** The fields the Save button writes. Skills, integrations and folders save themselves. */
 interface SetupForm {
   name: string;
@@ -53,7 +58,8 @@ interface SetupForm {
   reviewBeforeHandoff: WorkspaceRecord['reviewBeforeHandoff'];
   reviewDefaults: WorkspaceRecord['reviewDefaults'];
   browserEnabled: boolean;
-  ownSignIns: boolean;
+  /** Null is the person's own browser. */
+  browserProfileId: string | null;
   baseBranch: string;
   worktreeRoot: string;
   skipLiveConfirm: boolean;
@@ -75,7 +81,7 @@ function formFromWorkspace(ws: WorkspaceRecord): SetupForm {
     reviewBeforeHandoff: ws.reviewBeforeHandoff,
     reviewDefaults: ws.reviewDefaults,
     browserEnabled: ws.browserEnabled ?? true,
-    ownSignIns: ws.ownSignIns ?? false,
+    browserProfileId: ws.browserProfileId ?? null,
     baseBranch: ws.baseBranch ?? '',
     worktreeRoot: ws.worktreeRoot ?? '',
     skipLiveConfirm: ws.skipLiveConfirm ?? false,
@@ -107,7 +113,7 @@ function patchFrom(form: SetupForm, ws: WorkspaceRecord): Omit<UpdateWorkspaceIn
   if (form.reviewBeforeHandoff !== base.reviewBeforeHandoff) patch.reviewBeforeHandoff = form.reviewBeforeHandoff;
   if (JSON.stringify(form.reviewDefaults) !== JSON.stringify(base.reviewDefaults)) patch.reviewDefaults = form.reviewDefaults;
   if (form.browserEnabled !== base.browserEnabled) patch.browserEnabled = form.browserEnabled;
-  if (form.ownSignIns !== base.ownSignIns) patch.ownSignIns = form.ownSignIns;
+  if (form.browserProfileId !== base.browserProfileId) patch.browserProfileId = form.browserProfileId;
   if (form.baseBranch.trim() !== base.baseBranch.trim()) patch.baseBranch = text(form.baseBranch);
   if (form.worktreeRoot.trim() !== base.worktreeRoot.trim()) patch.worktreeRoot = text(form.worktreeRoot);
   if (form.skipLiveConfirm !== base.skipLiveConfirm) patch.skipLiveConfirm = form.skipLiveConfirm;
@@ -154,6 +160,9 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
   });
   // The home's worktrees folder, which an empty Worktree root falls back to. A team's server keeps its own.
   const { data: worktreesFolder } = useQuery({ ...trpc.worktreesFolder.settings.queryOptions(), enabled: personalTools, retry: false });
+
+  const profiles = useBrowsers({ enabled: personalTools }).data?.filter(({ kind }) => kind === 'profile') ?? [];
+  const [namingProfile, setNamingProfile] = useState(false);
 
   const [form, setForm] = useState<SetupForm>(() => formFromWorkspace(workspace));
   const [savedWorkspace, setSavedWorkspace] = useState(workspace);
@@ -444,17 +453,20 @@ export function AgentSetup({ workspace }: { workspace: WorkspaceRecord }) {
               </span>
               <Switch checked={form.browserEnabled} onCheckedChange={(on) => set('browserEnabled', on)} className="mt-0.5" />
             </label>
-            {form.browserEnabled && <label className="flex items-start justify-between gap-3 cursor-pointer">
-              <span className="text-[12px] text-muted-foreground/85 leading-relaxed">
-                Its own sign-ins
-                <span className="block text-[11px] text-muted-foreground/60">
-                  {form.ownSignIns
-                    ? 'It doesn\'t use yours. What you sign in to in its browser stays with this agent.'
-                    : 'It uses yours. Turn this on to give it a different account.'}
-                </span>
-              </span>
-              <Switch checked={form.ownSignIns} onCheckedChange={(on) => set('ownSignIns', on)} className="mt-0.5" />
-            </label>}
+            {form.browserEnabled && (
+              <NativeSelect
+                value={form.browserProfileId ?? ''}
+                onChange={(e) => { if (e.target.value === NEW_PROFILE) setNamingProfile(true); else set('browserProfileId', e.target.value || null); }}
+                className="w-full"
+                label="Browser profile"
+                description={form.browserProfileId ? 'It\'s signed in where you signed in on this profile, and not to your other accounts.' : 'It\'s signed in wherever you are. Pick another profile to give it different accounts.'}
+              >
+                <option value="">Your browser</option>
+                {profiles.map(({ profile, name }) => <option key={profile} value={profile}>{name}</option>)}
+                <option value={NEW_PROFILE}>New profile…</option>
+              </NativeSelect>
+            )}
+            <ProfileNameDialog open={namingProfile} onOpenChange={setNamingProfile} onDone={(id) => set('browserProfileId', id)} />
           </Section>}
 
           <Section title="Git">

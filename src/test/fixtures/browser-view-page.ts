@@ -5,12 +5,14 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import net, { type AddressInfo } from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
 import { build } from 'esbuild';
 import { chromium, type BrowserContextOptions, type Page } from 'playwright-core';
 import { nodeHTTPRequestHandler } from '@trpc/server/adapters/node-http';
+import { vi } from 'vitest';
 import type { Attachment } from '@/db/types';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 import { SESSION_COOKIE_NAME } from '@/lib/auth/session';
@@ -19,6 +21,7 @@ import { forgetSession, frontPage, getSession } from '@/lib/browser/runtime';
 import { closeBrowser, isBrowserOpen } from '@/lib/browser/session';
 import { browserViewRouter } from '@/lib/browser/viewer-router';
 import type { AppDraftPart } from '@/lib/client/app-chat-intent';
+import { setLocalApps } from '@/lib/local-apps/list';
 import { router, viewerProcedure } from '@/lib/trpc/init';
 import { createWebSocketContext } from '@/lib/trpc/ws-auth';
 import { createWebSocketServer } from '@/lib/trpc/ws-server';
@@ -35,6 +38,7 @@ const APP = `
   import {ArtifactPreviewProvider} from './src/components/chat-ui/artifacts/artifact-preview-provider';
   import {BrowserView} from './src/components/browser/browser-view';
   import {BrowserPeek} from './src/components/browser/browser-peek';
+  import {useLocalLinks} from './src/components/browser/use-local-links';
   import {AppWindow, FileText, Globe, SquareTerminal} from 'lucide-react';
   import {FloatingToolsBox, ToolsMini, ToolsRow} from './src/components/executions/workbench/tools-box';
   const params = new URLSearchParams(location.search);
@@ -46,17 +50,18 @@ const APP = `
       below={<BrowserPeek chat={id} onOpen={() => { window.opened = (window.opened ?? 0) + 1; }} />} />
   </div>;
   const View = () => <BrowserView profile={params.get('profile') ?? undefined} workspaceId={params.get('agent') ?? undefined} onAddToChat={params.has('beside') ? parts => { (window.added ??= []).push(parts); } : undefined} />;
+  const Said = ({href}) => { useLocalLinks(params.has('away')); return <p data-runs-on={params.get('runs-on') ?? undefined} className="absolute bottom-2 left-2 z-50">It's running at <a href={href} target="_blank" rel="noopener">{href}</a></p>; };
   const root = createRoot(document.getElementById('root'));
   window.leave = () => root.unmount();
   root.render(<React.StrictMode><QueryClientProvider client={getQueryClient()}><TipProvider><ArtifactPreviewProvider>
-    <main style={{height:'100dvh'}}>{params.has('chat') ? <Chat id={params.get('chat')} /> : <View />}</main><Toaster />
+    <main style={{height:'100dvh'}}>{params.has('chat') ? <Chat id={params.get('chat')} /> : <View />}{params.has('link') && <Said href={params.get('link')} />}</main><Toaster />
   </ArtifactPreviewProvider></TipProvider></QueryClientProvider></React.StrictMode>);
 `;
 
 export interface BrowserViewPage {
   home: TestHome;
   /** Open the view, on a computer or on a phone. */
-  open: (options?: { profile?: string; agent?: string; dark?: boolean; beside?: boolean; /** The chat itself, with its tools floating over it. */ chat?: string; path?: string; before?: (page: Page) => Promise<void> } & BrowserContextOptions) => Promise<Page>;
+  open: (options?: { /** On another device than the Home, by its address. */ away?: boolean; profile?: string; agent?: string; dark?: boolean; beside?: boolean; /** The chat itself, with its tools floating over it. */ chat?: string; /** A link in something an agent said. */ link?: string; /** The other computer that agent's chat runs on. */ runsOn?: string; path?: string; before?: (page: Page) => Promise<void> } & BrowserContextOptions) => Promise<Page>;
   /** The page the view is showing, in the browser it's really in. */
   remote: (profile: string) => Promise<Page>;
   /** What was put in the chat it's beside. */
@@ -67,32 +72,52 @@ export interface BrowserViewPage {
   complaints: string[];
   /** Drop every connection, as a phone losing its signal does. */
   drop: () => void;
+  /** Another network: how long everything takes to arrive, and how much the Home can send. */
+  slow: (delayMs: number, mbps: number) => void;
   /** Close the ones it opened, after each test, or thirty tests end with thirty of them running. */
   closeBrowsers: () => Promise<void>;
   close: () => Promise<void>;
 }
 
-/** Everything through it arrives `ms` later, in order. */
-function slowNetwork(port: number, ms: number) {
+/** Everything through it arrives `ms` later, in order. What the Home sends also takes the time a line of `mbps` needs for it, one thing after another. */
+function slowNetwork(port: number, ms: number, mbps: number) {
   const sockets = new Set<net.Socket>();
+  let free = 0;
   const server = net.createServer(client => {
     const upstream = net.connect(port, '127.0.0.1');
     for (const [from, to] of [[client, upstream], [upstream, client]] as const) {
       sockets.add(from);
       from.setNoDelay(true);
-      from.on('data', chunk => { setTimeout(() => { if (!to.destroyed) to.write(chunk); }, ms); });
-      from.on('close', () => { sockets.delete(from); setTimeout(() => to.destroy(), ms); });
+      // One line, so nothing overtakes what was sent before it. Timers of different lengths can.
+      const line: Array<{ chunk: Buffer | null; due: number }> = [];
+      let timer: NodeJS.Timeout | null = null;
+      const deliver = () => {
+        timer = null;
+        while (line[0]?.due <= performance.now()) { const { chunk } = line.shift()!; if (!chunk) to.destroy(); else if (!to.destroyed) to.write(chunk); }
+        if (line.length) timer = setTimeout(deliver, Math.max(0, line[0].due - performance.now()));
+      };
+      const send = (chunk: Buffer | null) => {
+        const now = performance.now();
+        if (from === upstream) free = Math.max(free, now) + ((chunk?.length ?? 0) * 8) / (mbps * 1_000);
+        line.push({ chunk, due: Math.max(line.at(-1)?.due ?? 0, (from === upstream ? free : now) + ms) });
+        timer ??= setTimeout(deliver, line[0].due - now);
+      };
+      from.on('data', send);
+      from.on('close', () => { sockets.delete(from); send(null); });
       from.on('error', () => {});
     }
   });
-  return { server, drop: () => { for (const socket of sockets) socket.destroy(); } };
+  return { server, drop: () => { for (const socket of sockets) socket.destroy(); }, slow: (delay: number, speed: number) => { ms = delay; mbps = speed; } };
 }
 
-export async function startBrowserViewPage(executablePath: string, { delayMs = 0 } = {}): Promise<BrowserViewPage> {
+export async function startBrowserViewPage(executablePath: string, { delayMs = 0, mbps = Infinity } = {}): Promise<BrowserViewPage> {
   const home = await createTestHome({ prefix: 'ri-browser-ui-' });
+  // Import finds other browsers in the person's own folder. A test never gets to see whoever runs it.
+  const person = vi.spyOn(os, 'homedir').mockReturnValue(home.root);
   const identity = await import('@/lib/home/identity');
   identity.resetHomeIdentityCache();
   identity.ensureHomeIdentity();
+  setLocalApps({ computer: 'Studio Mac', apps: [] });
   const token = (await import('@/lib/auth/bootstrap')).ensureLocalToken().plaintext;
   writeAuthConfig({ browserEnabled: true, browserHeadlessDefault: true, browserIdleCloseMs: 0, browserChromiumPath: executablePath });
 
@@ -128,22 +153,24 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
   });
   server.on('upgrade', (req, socket, head) => runtime.upgrade(req, socket, head));
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-  const network = slowNetwork((server.address() as AddressInfo).port, delayMs);
+  const network = slowNetwork((server.address() as AddressInfo).port, delayMs, mbps);
   await new Promise<void>(resolve => network.server.listen(0, '127.0.0.1', resolve));
   const address = `http://127.0.0.1:${(network.server.address() as AddressInfo).port}`;
 
   const browser = await chromium.launch({ headless: true, executablePath });
   const complaints: string[] = [];
   return {
-    home, complaints, uploads, drop: network.drop,
+    home, complaints, uploads, drop: network.drop, slow: network.slow,
     added: page => page.evaluate(() => (window as unknown as { added?: AppDraftPart[][] }).added ?? []),
-    async open({ profile, agent, dark, beside, chat, before, ...context } = {}) {
+    async open({ away, profile, agent, dark, beside, chat, link, runsOn, before, ...context } = {}) {
+      // Browsers take any name under localhost for this computer, and as safe as HTTPS.
+      const at = away ? address.replace('127.0.0.1', 'away.localhost') : address;
       const page = testTimeouts(await (await browser.newContext({ viewport: { width: 960, height: 700 }, ...context })).newPage(), 12_000);
-      await page.context().addCookies([{ name: SESSION_COOKIE_NAME, value: token, url: address }]);
+      await page.context().addCookies([{ name: SESSION_COOKIE_NAME, value: token, url: at }]);
       page.on('console', message => { if (message.type() === 'error') complaints.push(message.text()); });
       page.on('pageerror', error => complaints.push(String(error)));
       await before?.(page);
-      await page.goto(`${address}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }), ...(beside && { beside: '1' }), ...(chat && { chat }) })}`);
+      await page.goto(`${at}/?${new URLSearchParams({ ...(profile && { profile }), ...(agent && { agent }), ...(dark && { dark: '1' }), ...(beside && { beside: '1' }), ...(chat && { chat }), ...(link && { link }), ...(runsOn && { 'runs-on': runsOn }), ...(away && { away: '1' }) })}`);
       return page;
     },
     async remote(profile) { return frontPage(await getSession({ profile })); },
@@ -164,6 +191,7 @@ export async function startBrowserViewPage(executablePath: string, { delayMs = 0
       // Any that didn't answer above.
       for (const { name } of listBrowserProfiles()) { await closeBrowser(name).catch(() => {}); forgetSession(name); }
       identity.resetHomeIdentityCache();
+      person.mockRestore();
       await home.cleanup();
     },
   };

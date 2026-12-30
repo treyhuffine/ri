@@ -1763,10 +1763,11 @@ export const workspaces = sqliteTable(
     // `isBrowserEnabled()`): a workspace execution browses only when both the
     // app and this workspace allow it. See docs/browser-capability-proposal.md.
     browserEnabled: integer({ mode: 'boolean' }).notNull(),
-    // It has a separate browser, for a different account from the person's.
-    // Null means never chosen, which is theirs: they sign in once and every
-    // agent is signed in (docs/shared-home-browser.md, "One browser for everyone").
-    ownSignIns: integer({ mode: 'boolean' }),
+    // The browser profile whose sign-ins it uses (`browser_profiles`). Null is
+    // the person's own: they sign in once and every agent is signed in
+    // (docs/shared-home-browser.md, "Profiles"). Not a foreign key: an agent
+    // whose profile is missing must stay signed out, never fall back to theirs.
+    browserProfileId: text(),
     status: text({ enum: ['active', 'archived'] }).notNull(),
     archivedAt: text(),
     createdByMemberId: text().references((): AnySQLiteColumn => members.id),
@@ -1776,6 +1777,16 @@ export const workspaces = sqliteTable(
     index('idx_workspaces_area_id').on(table.areaId),
   ],
 );
+
+// ─── Browser profiles ─────────────────────────────────────────
+// A set of sign-ins the person named, such as "Work", kept apart from their
+// own. Its cookies are in a folder by the same id on this computer, which
+// backups leave out, so one that was restored is signed out of everything.
+export const browserProfiles = sqliteTable('browser_profiles', {
+  id: text().primaryKey(),
+  ...timestamps,
+  name: text().notNull(),
+});
 
 // ─── Reference folders ────────────────────────────────────────
 // A folder beside a workspace that its agents work with: a sibling repo, a docs

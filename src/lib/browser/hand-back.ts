@@ -6,6 +6,7 @@ import { APP_NAME } from '@/constants/app';
 import { getChatEventById, getChatSession, getWorkspace, insertChatEvent } from '@/lib/db/queries';
 import { deliverableChat, wakeChat } from '@/lib/sessions/wake';
 import type { BrowserRequest, HandBack, TabRef } from './control';
+import { browserIdentity, chatBrowserProfile } from './profiles';
 import { addressOf, openPages, openSessionOf, tabOf } from './runtime';
 import { BROWSER_HANDED_BACK_EVENT, BROWSER_REQUEST_EVENT, browserRequestView, type BrowserHandedBackView, type BrowserRequestView } from './request-events';
 
@@ -39,8 +40,13 @@ function whichTab(tab: TabRef): string {
   return page ? ` It's the one at ${addressOf(session, page)}. If you've gone on in another tab since, select it in browser_tabs first.` : '';
 }
 
-export function handBackNote(how: HandBack, request: BrowserRequest | null, tab: TabRef): string {
-  return noteOn(how, request) + whichTab(tab);
+/** Left out of its next call, a profile it was asked to use would be its own, signed in to another account. */
+function whichProfile(chat: string, { profile }: TabRef): string {
+  return profile === chatBrowserProfile(chat) ? '' : ` It's in another of the person's browsers, so pass profile ${JSON.stringify(browserIdentity(profile).name)}.`;
+}
+
+export function handBackNote(chat: string, how: HandBack, request: BrowserRequest | null, tab: TabRef): string {
+  return noteOn(how, request) + whichProfile(chat, tab) + whichTab(tab);
 }
 
 function noteOn(how: HandBack, request: BrowserRequest | null): string {
@@ -59,5 +65,5 @@ export function browserIsBack(chat: string, how: HandBack, request: BrowserReque
     sessionId: chat, role: 'system', source: 'system', content: BROWSER_HANDED_BACK_EVENT,
     raw: { subtype: BROWSER_HANDED_BACK_EVENT, ...view }, createdAt: new Date().toISOString(),
   });
-  wakeChat(chat, handBackNote(how, request, tab));
+  wakeChat(chat, handBackNote(chat, how, request, tab));
 }

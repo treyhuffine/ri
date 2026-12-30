@@ -7,15 +7,18 @@ import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 import { getBrowserProfileDir, getBrowserProfilesDir } from '@/lib/config/paths';
-import { createWorkspace, updateWorkspace } from '@/lib/db/queries';
+import { createNamedBrowserProfile, deleteNamedBrowserProfile, listNamedBrowserProfiles } from '@/lib/db/browser-profile-queries';
+import { createWorkspace, getWorkspace, updateWorkspace } from '@/lib/db/queries';
 import { processState } from '@/lib/process-state';
 import { by, startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { performAct } from './act';
 import { takeTab, tabControl, withAgentTurn, type BrowserCaller } from './control';
-import { listBrowserIdentities } from './profiles';
-import { filledIn, frontPage, getSession, isOpen, leaveOtherBrowser, listTabs, moveTo, newTab, openPages, stopBrowser, tabOf, touchSession, usedByOthers, workFor, type BrowserSession } from './runtime';
-import { getRunningEndpoint, giveCookies, isBrowserOpen } from './session';
+import { listBrowserHistory } from './history';
+import { createProfile, deleteProfile, renameProfile } from './manage-profiles';
+import { browserFor, listBrowserIdentities, profileInReach } from './profiles';
+import { filledIn, frontPage, getSession, isOpen, leaveOtherBrowser, listTabs, moveTo, newTab, openPages, openSessionOf, stopBrowser, tabOf, tendIncognito, touchSession, usedByOthers, workFor, type BrowserSession } from './runtime';
+import { forgetClosedIncognito, getRunningEndpoint, isBrowserOpen, openOrConnect, withCookies } from './session';
 import { captureSnapshot } from './snapshot';
 import { readTabs } from './tab-owners';
 import { runBrowserCommand } from './viewer-service';
@@ -29,12 +32,14 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
   const requests: string[] = [];
   /** Pages whose sign-in ran out, and ones whose site is off. */
   const expired = new Set<string>(), off = new Set<string>();
+  /** Ones that take a while to answer, and a while more to be all there. */
+  const slow = new Set<string>();
   const screens: TestScreen[] = [];
   const names: string[] = [];
 
   beforeAll(async () => {
     home = startBrowserHome(chromium!);
-    server = http.createServer((request, response) => {
+    server = http.createServer(async (request, response) => {
       const url = new URL(request.url!, origin);
       requests.push(url.pathname);
       if (off.has(url.pathname)) return void request.socket.destroy();
@@ -44,7 +49,13 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
       if (who !== null) response.setHeader('set-cookie', `who=${who}; Path=/; HttpOnly; Max-Age=${who ? 86400 : 0}`);
       if (url.pathname.endsWith('.txt')) return void response.setHeader('content-disposition', 'attachment').end(url.pathname);
       const now = who ?? /who=(\w+)/.exec(request.headers.cookie ?? '')?.[1];
-      response.setHeader('content-type', 'text/html').end(`<!doctype html><title>${now || 'nobody'}</title><style>a,button{display:block;width:300px;height:40px}body{margin:0}</style>
+      response.setHeader('content-type', 'text/html');
+      if (slow.has(url.pathname)) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        response.write('<!doctype html>');
+        await new Promise(resolve => setTimeout(resolve, 900));
+      }
+      response.end(`<!doctype html><title>${now || 'nobody'}</title><style>a,button{display:block;width:300px;height:40px}body{margin:0}</style>
         <a id="new" href="/opened" target="_blank" rel="noreferrer">New tab</a><a id="plain" href="/behind">Plain</a><a id="file" href="/${url.pathname.slice(1)}.txt">File</a><button id="ask" onclick="this.textContent=confirm('Sure?')?'Yes':'No'">Ask</button><p>${url.pathname}</p>`);
     }).listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
@@ -54,15 +65,18 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     await Promise.all(screens.splice(0).map(screen => screen.leave()));
     await Promise.all([...names.splice(0), 'agent'].map(name => stopBrowser(name, { whole: true })));
     fs.rmSync(getBrowserProfilesDir(), { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    for (const { id } of listNamedBrowserProfiles()) deleteNamedBrowserProfile(id);
     configure({ idle: 0 });
     expired.clear();
     off.clear();
+    slow.clear();
   });
   afterAll(async () => { await home.stop(); server.closeAllConnections(); server.close(); });
 
   const configure = ({ idle }: { idle: number }) => writeAuthConfig({ browserEnabled: true, browserHeadlessDefault: true, browserIdleCloseMs: idle, browserChromiumPath: chromium! });
-  const makeAgent = (name: string, ownSignIns: boolean | null = null) => {
-    const profile = `ws-${createWorkspace({ name, cwd: home.root, isGit: false, ownSignIns }).id}`;
+  const makeProfile = (name: string) => { const { id } = createNamedBrowserProfile({ name }); names.push(id); return id; };
+  const makeAgent = (name: string, browserProfileId: string | null = null) => {
+    const profile = `ws-${createWorkspace({ name, cwd: home.root, isGit: false, browserProfileId }).id}`;
     names.push(profile);
     return profile;
   };
@@ -99,7 +113,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     await at(planning, '/plan?in=Sam');
     expect(await (await at('agent', '/person')).title()).toBe('Sam');
     // Each keeps a list of where it's been, and an agent that has browsed is one the person can look at.
-    await vi.waitFor(() => expect(listBrowserIdentities().map(({ name }) => name)).toEqual(['Your browser', 'Planning', 'Writing']), { timeout: 5_000 });
+    await vi.waitFor(() => expect(listBrowserIdentities().map(({ name }) => name)).toEqual(['Your browser', 'Incognito', 'Planning', 'Writing']), { timeout: 5_000 });
     // A name of an agent's own is someone else.
     names.push('tester');
     expect(await (await at('tester', '/test')).title()).toBe('nobody');
@@ -256,6 +270,8 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     startOver();
     expect(await where()).toEqual(['/chat-1', '/chat-2']);
     await stopBrowser('agent', { whole: true });
+    // A chat whose tab isn't in front waits for its page too, rather than find it empty.
+    slow.add('/chat-1');
     expect(await where()).toEqual(['/chat-1', '/chat-2']);
     // Shown another's tab, it gets its own as soon as it goes somewhere.
     const third = await workFor(await start(planning), by('chat-3'), 'visit');
@@ -285,32 +301,35 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     const again = await start(planning);
     expect((await workFor(again, by('chat-1'), 'visit')).page.url()).toBe('about:blank');
     expect(paths(again)).toContain('/draft');
-    // It isn't there any more once the browser itself started again.
+    // It isn't there any more once the browser itself started again, however long the page takes.
     await stopBrowser('agent', { whole: true });
+    slow.add('/draft');
     await start(planning);
     await vi.waitFor(() => expect(readTabs('agent').tabs[planning]?.map(({ url, filled }) => [url, filled])).toContainEqual([`${origin}/draft`, undefined]), { timeout: 5_000 });
   }, 60_000);
 
-  it('moves an agent to a browser of its own and back, with the account it had there', async () => {
-    const [billing, writing] = [makeAgent('Billing', true), makeAgent('Writing')];
-    const choose = async (own: boolean) => { updateWorkspace(billing.slice(3), { ownSignIns: own }); await leaveOtherBrowser(billing); };
+  it('moves an agent to another profile and back, with the account it had there', async () => {
+    const work = makeProfile('Work');
+    const [billing, writing] = [makeAgent('Billing', work), makeAgent('Writing')];
+    const choose = async (profile: string | null) => { updateWorkspace(billing.slice(3), { browserProfileId: profile }); await leaveOtherBrowser(billing); };
     await at('agent', '/person?in=Robin');
     await at(writing, '/write');
     expect(await (await at(billing, '/bill')).title()).toBe('nobody');
     await at(billing, '/bill?in=Billing');
     expect(await (await at('agent', '/person')).title()).toBe('Robin');
-    const own = await start(billing);
+    const before = await start(billing);
+    expect(before.browser.profile).toBe(work);
 
-    await choose(false);
+    await choose(null);
     // Nobody else was in it, so it's gone.
-    await vi.waitFor(async () => expect(await isBrowserOpen(billing)).toBe(false));
-    expect(isOpen(own)).toBe(false);
+    await vi.waitFor(async () => expect(await isBrowserOpen(work)).toBe(false));
+    expect(isOpen(before)).toBe(false);
     expect(await (await at(billing, '/bill')).title()).toBe('Robin');
     expect((await start(billing)).browser.profile).toBe('agent');
 
     // The person has it open when they change it back. Their view ends, and opens on the other one.
     const screen = await watch({ workspaceId: billing.slice(3) });
-    await choose(true);
+    await choose(work);
     await screen.done;
     expect(screen.ended).toBe('closed');
     expect(paths(await start('agent'))).toEqual(['/person']);
@@ -318,6 +337,130 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect(await (await at(billing, '/bill')).title()).toBe('Billing');
     expect(await (await at(writing, '/write')).title()).toBe('Robin');
   }, 60_000);
+
+  it('shares a profile between the person and the agents they put on it, and nobody else', async () => {
+    const work = makeProfile('Work');
+    const [billing, invoices, writing] = [makeAgent('Billing', work), makeAgent('Invoices', work), makeAgent('Writing')];
+    await at('agent', '/person?in=Robin');
+    await at(work, '/mine?in=RobinAtWork');
+    expect(await (await at(billing, '/bill')).title()).toBe('RobinAtWork');
+    expect(await (await at(invoices, '/invoice')).title()).toBe('RobinAtWork');
+    expect(await (await at(writing, '/write')).title()).toBe('Robin');
+    const [mine, one, two] = await Promise.all([work, billing, invoices].map(start));
+    expect(new Set([mine, one, two].map(({ agent }) => agent)).size).toBe(1);
+    expect([mine, one, two].map(paths)).toEqual([['/mine?in=RobinAtWork'], ['/bill'], ['/invoice']]);
+    await vi.waitFor(() => expect(listBrowserIdentities().map(({ name, kind, signedInAs }) => [name, kind, signedInAs])).toEqual([
+      ['Your browser', 'default', null], ['Work', 'profile', null], ['Incognito', 'incognito', null], ['Billing', 'agent', 'Work'], ['Invoices', 'agent', 'Work'], ['Writing', 'agent', null],
+    ]), { timeout: 5_000 });
+    // Its tabs come back with it, as theirs do.
+    await stopBrowser(work, { whole: true });
+    await vi.waitFor(async () => expect(paths(await start(work))).toEqual(['/mine?in=RobinAtWork']), { timeout: 20_000 });
+    expect(paths(await start(billing))).toEqual(['/bill']);
+  }, 90_000);
+
+  it('lets an agent use another of the person\'s profiles by name, and nothing else', () => {
+    const work = makeProfile('Client work');
+    const [billing, writing] = [makeAgent('Billing', work), makeAgent('Writing')];
+    expect(profileInReach(writing, 'client WORK')).toBe(work);
+    expect(profileInReach(billing, 'Your browser')).toBe('agent');
+    expect(profileInReach(writing, 'incognito')).toBe('incognito');
+    // It's signed in there already, so it stays in its own tabs.
+    expect([profileInReach(writing, 'agent'), profileInReach(billing, 'Client work')]).toEqual([writing, billing]);
+    expect([writing, '', ' ', undefined, 7].map(name => profileInReach(writing, name))).toEqual(Array(5).fill(writing));
+    // Going on in its own would be going on in another account, so it's told which there are.
+    for (const name of ['Clients', billing, '../agent']) expect(() => profileInReach(writing, name)).toThrow(`There is no browser profile called ${JSON.stringify(name)}. The person has "Your browser", "Client work", "Incognito".`);
+    // One they call what Ri calls the shared browser among agents is still the one they meant.
+    const agent = makeProfile('Agent');
+    expect([profileInReach(writing, 'Agent'), profileInReach(billing, 'Your browser')]).toEqual([agent, 'agent']);
+  });
+
+  it('gives an agent the browser it named, with a profile called what Ri calls the person\'s own', async () => {
+    const billing = makeAgent('Billing', makeProfile('Agent'));
+    await at('agent', '/person?in=Robin');
+    await at(billing, '/bill?in=Sam');
+    const { POST } = await import('@/app/api/home/browser/[transport]/route');
+    const read = async (own: string, profile?: string) => {
+      const answer = await POST(new Request(`http://home.test/api/home/browser/mcp?profile=${own}`, {
+        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'browser_read', arguments: { url: `${origin}/account`, ...(profile ? { profile } : {}) } } }),
+      })).then(response => response.text());
+      return /Title: (\w+)|\\"title\\": \\"(\w+)/.exec(answer)?.slice(1).find(Boolean) ?? answer;
+    };
+    expect(await read(billing)).toBe('Sam');
+    expect(await read(billing, 'Your browser')).toBe('Robin');
+    expect(await read('agent', 'Agent')).toBe('Sam');
+    // Ri's main chat, in the person's own.
+    expect(await read('agent')).toBe('Robin');
+  }, 60_000);
+
+  it('deletes a profile with everything in it, and its agents use the person\'s own again', async () => {
+    const { profile: work } = createProfile('  Client   work ');
+    names.push(work);
+    expect(() => createProfile('client work')).toThrow('You already have a profile called client work.');
+    expect(() => createProfile('Incognito')).toThrow('already');
+    expect(() => createProfile('your browser')).toThrow('already');
+    expect(renameProfile(work, 'Client Work').name).toBe('Client Work');
+    const billing = makeAgent('Billing', work);
+    await at('agent', '/person?in=Robin');
+    await at(billing, '/bill?in=Billing');
+    const screen = await watch({ profile: work });
+    expect(screen.state).toMatchObject({ name: 'Client Work', sharesSignIns: false });
+
+    expect(await deleteProfile(work)).toEqual({ agents: [billing.slice(3)] });
+    await screen.done;
+    expect(screen.ended).toBe('closed');
+    expect(await isBrowserOpen(work)).toBe(false);
+    expect(fs.existsSync(getBrowserProfileDir(work))).toBe(false);
+    expect(getWorkspace(billing.slice(3))!.browserProfileId).toBeNull();
+    expect(listNamedBrowserProfiles().some(({ id }) => id === work)).toBe(false);
+    expect(await (await at(billing, '/bill')).title()).toBe('Robin');
+    // A device still on it is told, instead of making it again.
+    expect(() => browserFor({ profile: work })).toThrow('That profile was deleted.');
+    await expect(deleteProfile(work)).rejects.toThrow('That profile was deleted.');
+    // So is an old request's card, and a chat that kept its id.
+    await expect(getSession({ profile: work })).rejects.toThrow('That profile was deleted.');
+    expect(fs.existsSync(getBrowserProfileDir(work))).toBe(false);
+  }, 60_000);
+
+  it('forgets everything in Incognito once its last tab closes', async () => {
+    names.push('incognito');
+    await at('agent', '/person?in=Robin');
+    const screen = await watch({ profile: 'incognito' });
+    expect(await (await at('incognito', '/secret')).title()).toBe('nobody');
+    await at('incognito', '/secret?in=Robin');
+    expect(await (await at('incognito', '/secret')).title()).toBe('Robin');
+    await runBrowserCommand(screen.id, screen.key, { kind: 'new-tab' });
+    await screen.until('two tabs', view => view.state?.tabs.length === 2);
+    const close = async () => { const { tabs } = screen.state!; await runBrowserCommand(screen.id, screen.key, { kind: 'close-tab', tabId: tabs[0].id }); };
+    await close();
+    await screen.until('one tab', view => view.state?.tabs.length === 1);
+    expect(await isBrowserOpen('incognito')).toBe(true);
+    await close();
+    await screen.done;
+    expect(screen.ended).toBe('closed');
+    expect(fs.existsSync(getBrowserProfileDir('incognito'))).toBe(false);
+    expect(listBrowserHistory('incognito')).toEqual([]);
+    const again = await at('incognito', '/secret');
+    expect(await again.title()).toBe('nobody');
+    expect(paths(await start('incognito'))).toEqual(['/secret']);
+    expect(await (await at('agent', '/person')).title()).toBe('Robin');
+
+    // Ri can stop while it's open. What it left is gone before anyone looks again.
+    await at('incognito', '/secret?in=Robin');
+    await forgetClosedIncognito();
+    expect(await isBrowserOpen('incognito')).toBe(true);
+    await stopBrowser('incognito', { whole: true });
+    fs.mkdirSync(getBrowserProfileDir('incognito'), { recursive: true });
+    fs.writeFileSync(path.join(getBrowserProfileDir('incognito'), 'Cookies'), 'left behind');
+    await tendIncognito();
+    expect(fs.existsSync(getBrowserProfileDir('incognito'))).toBe(false);
+    // One that outlasted the Ri that opened it is this Ri's to close.
+    const { browser } = await openOrConnect({ profile: 'incognito', headless: true });
+    await browser.close();
+    expect(openSessionOf('incognito')).toBeNull();
+    await tendIncognito();
+    expect(openSessionOf('incognito')).not.toBeNull();
+  }, 90_000);
 
   it('closes an agent\'s tabs without the others\', and the browser when nobody else is in it', async () => {
     const [planning, writing] = [makeAgent('Planning'), makeAgent('Writing')];
@@ -396,17 +539,19 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect(paths(await start(planning)).sort()).toEqual(['/first', '/second']);
   }, 60_000);
 
-  it('moves an agent that\'s given its own sign-ins while it\'s opening, and closes a browser nobody uses', async () => {
-    const [billing, writing] = [makeAgent('Billing', true), makeAgent('Writing')];
+  it('closes an agent\'s old browser that nobody uses, and moves one whose profile changed without it being told', async () => {
+    const work = makeProfile('Work');
+    const [billing, writing] = [makeAgent('Billing', work), makeAgent('Writing')];
     await at(billing, '/bill?in=Billing');
-    // From before it shared the person's, and Ri started again since.
+    // From before agents shared browsers, and Ri started again since.
+    await openOrConnect({ profile: billing, headless: true });
     startOver();
-    updateWorkspace(billing.slice(3), { ownSignIns: false });
     await at(writing, '/write?in=Robin');
     await vi.waitFor(async () => expect(await isBrowserOpen(billing)).toBe(false), { timeout: 10_000 });
+    updateWorkspace(billing.slice(3), { browserProfileId: null });
     expect(await (await at(billing, '/bill')).title()).toBe('Robin');
     // Whoever changes it doesn't tell the browser first, and its next step finds out.
-    updateWorkspace(billing.slice(3), { ownSignIns: true });
+    updateWorkspace(billing.slice(3), { browserProfileId: work });
     expect(await (await at(billing, '/bill')).title()).toBe('Billing');
     expect(paths(await start(writing))).toEqual(['/write?in=Robin']);
   }, 60_000);
@@ -416,13 +561,13 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     const before = await at(planning, '/plan');
     expect(await before.title()).toBe('nobody');
     const tabs = before.context().pages().length;
-    await giveCookies('agent', [{ name: 'who', value: 'Robin', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false }]);
+    await withCookies('agent', cookies => cookies.write([{ name: 'who', value: 'Robin', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false }]));
     const page = await at(planning, '/plan');
     expect(await page.title()).toBe('Robin');
     expect(page.context().pages()).toHaveLength(tabs);
     // The browser needn't be open.
     await stopBrowser('agent', { whole: true });
-    await giveCookies('agent', [{ name: 'who', value: 'Sam', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false, expires: Math.floor(Date.now() / 1000) + 3600 }]);
+    await withCookies('agent', cookies => cookies.write([{ name: 'who', value: 'Sam', domain: '127.0.0.1', path: '/', httpOnly: true, secure: false, expires: Math.floor(Date.now() / 1000) + 3600 }]));
     expect(await (await at(planning, '/plan')).title()).toBe('Sam');
     expect(paths(await start(planning))).toEqual(['/plan']);
   }, 60_000);

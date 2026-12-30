@@ -13,10 +13,11 @@ import { useSyncExternalStore } from 'react';
  * Null on the server and in a browser without `visualViewport`.
  */
 export function useVisualViewportBottom(): number | null {
-  return useSyncExternalStore(subscribe, getSnapshot, () => null);
+  return useSyncExternalStore(subscribeToVisualViewport, getSnapshot, () => null);
 }
 
-function subscribe(onChange: () => void): () => void {
+/** Calls back whenever the visual viewport moves or changes size. */
+export function subscribeToVisualViewport(onChange: () => void): () => void {
   const viewport = window.visualViewport;
   if (!viewport) return () => {};
   viewport.addEventListener('resize', onChange);

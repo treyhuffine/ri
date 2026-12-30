@@ -12,8 +12,8 @@
  * reachable as `ri agent browser_read ...`. These commands are for the human.
  *
  * A profile has its own tabs. Yours ("agent", used when you omit --profile) and
- * your agents' are open in one browser and signed in to the same sites. An agent
- * with sign-ins of its own, and any other name, has a separate browser.
+ * your agents' are open in one browser and signed in to the same sites. Each
+ * profile you made, by its name, and any other name is a separate browser.
  */
 
 import type { Command } from 'commander';
@@ -65,11 +65,11 @@ export function registerBrowserCommands(program: Command): void {
 
   browser
     .command('import <domain>')
-    .description('macOS: import cookies for a site from your Chrome/Brave so the agent is signed in')
-    .option('--source <source>', 'source browser: chrome or brave', 'chrome')
-    .option('--chrome-profile <name>', 'source browser profile to read from', 'Default')
+    .description('Copy a site\'s sign-in from another browser on this computer, so your agents are signed in')
+    .option('--source <source>', 'chrome, safari, firefox, edge, brave, arc, zen, vivaldi, opera or chromium', 'chrome')
+    .option('--chrome-profile <name>', 'which profile of that browser (default: its default one)')
     .option('--profile <name>', 'target agent profile to import into (default: the configured default)')
-    .action(async (domain: string, opts: { source: string; chromeProfile: string; profile?: string }) => {
+    .action(async (domain: string, opts: { source: string; chromeProfile?: string; profile?: string }) => {
       const env = await dispatchAction(
         'browser_import_cookies',
         { domain, source: opts.source, chrome_profile: opts.chromeProfile, profile: opts.profile },

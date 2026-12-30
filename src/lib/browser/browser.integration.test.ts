@@ -24,7 +24,6 @@ import { browser_act_action } from '@/lib/actions/browser-actions';
 import { isBrowserOpen, closeBrowser, openOrConnect } from './session';
 import { ensureBrowserProfileDir } from '@/lib/config/paths';
 import { findProfileBrowserPids } from './profile-processes';
-import { importCookies } from './cookie-import';
 import { saveAttachment, attachmentPath } from '@/lib/attachments/save';
 import { writeAuthConfig } from '@/lib/auth/config-file';
 
@@ -709,16 +708,6 @@ describe.skipIf(!RUN)('browser integration (e2e)', () => {
     const profiles = listBrowserProfiles();
     expect(profiles.some((p) => p.name === 'agent' && p.isDefault)).toBe(true);
   });
-
-  it.skipIf(process.platform !== 'darwin')(
-    'cookie import errors cleanly for a missing profile (no Keychain)',
-    async () => {
-      await expect(importCookies({ domain: 'example.com', chromeProfile: '__ri_nope__' })).rejects.toMatchObject({
-        code: 'not_found',
-      });
-    },
-    T,
-  );
 
   // Last: closes the browser as a side effect, so it must run after the rest.
   it(

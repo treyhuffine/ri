@@ -21,7 +21,8 @@ Every rule below was re-derived on October 20, 2026 from three facts, and kept o
 | 12 MiB interface cap | The app's server | The Home's memory | Kept | The simplest bound on what Ri holds and relays. |
 | WebRTC constructors removed, desktop app's WebRTC proxy policy | The screen | Sending its own data to a host it didn't declare | Removed | WebRTC can't make HTTP requests to local services, and what it can send is the app's own. A chat's Preview of the person's own WebRTC app works in the desktop app again. |
 | Form submissions cancelled inside the frame | None | Nothing | Kept, as function | It keeps a submitted frame off an error page. `form-action 'none'` blocks the request anyway. |
-| Requested permissions (camera, microphone, geolocation, clipboard write) are not granted | The screen | The person's devices | Kept | Granting nothing is the default, and Ri has no place to ask. |
+| Requested permissions (camera, microphone, geolocation, clipboard write) are not granted | The screen | The person's devices | Kept | Granting nothing is the default, and Ri has no place to ask. A screen that wants words asks Ri to listen instead (`ri/dictate`, "Voice and photos"), and gets the words and never the microphone. |
+| Ri listens for a screen only in its own panel, at once after a tap in that screen and otherwise after the person presses Start talking | The screen | What the person says when they didn't mean to be heard | Kept | A screen can ask at any moment, with nobody touching it. The panel shows that the microphone is on, names the app and holds Cancel and Done, whatever the screen draws. Only the relay can tell a real tap. |
 | External links open only as `https:`, `http:` to this computer, or `mailto:` | The screen | Ri's page opening a `javascript:` or `file:` URL, or a link that carries a password | Kept, widened on November 16 | Ri's own page opens the link. An app on this computer opens its own address over `http:` (the kit's "Open in browser"), and a `mailto:` link opens a draft the person sends from their mail app. |
 | A file a view hands Ri is saved only when the person says Save | The screen | Files the person didn't ask for landing in their downloads | Kept | Ri names the app, the file and its size first ("Downloads"). |
 | Focus guard (Chromium and Firefox) | The screen | Keystrokes meant for Ri's composer | Kept | Measured on October 20: Chromium and Firefox 153 let a cross-origin frame take focus without user activation. WebKit (Safari) blocks it itself. Only the relay can tell a real click from a steal. Only a Tab Ri's page leaves to the browser lets focus in, as the first move after it and within a second (a Shift+Tab Ri uses for permission modes doesn't, and a Tab that lands in Ri's page is spent there). Ri's own return of focus after a confirmed click lets in that one entry and no other. A pointer event anywhere in Ri's page means the pointer has left the views. |
@@ -211,6 +212,21 @@ MCP Apps' own `ui/download-file` and `ui/open-link`, as a connected app's view u
   - Downloads were once offered to local apps only, in Ri's old app package system. Every connected app may offer one now, since nothing is saved without the person's word.
 - **Links.** `ui/open-link` opens `https:` anywhere, `http:` only to this computer (`localhost`, `127.0.0.1`, `[::1]` and `*.localhost`), and `mailto:`, never with credentials (`openableLink` in `packages/mcp-apps-host/src/view-host.ts`). Ri opens it in a new window, which the desktop app hands to the system browser or mail app (`externalLinkUrl` in `desktop/trust.ts`). An app-relative path (`/books`) is internal navigation, which a connected app's view doesn't have. Anything else is refused.
 - `view-downloads.browser.test.ts` runs both through the real view with a sandboxed guest: Save, Don't save, a refused link to a file, and each kind of link.
+
+## Voice and photos
+
+A view's frame can't use the microphone, so Ri listens for it. This is Ri's own extension, for any connected app, advertised as `experimental["ri/dictation"]`.
+
+- A view sends `ri/dictate` with no parameters and waits. The answer is `{ "text": "what they said" }`, or `{ "text": null }` when the person canceled or closed the view. Cancelling the request turns the microphone off.
+- Ri's panel lies over the bottom of the view (`components/mcp-apps/dictation.tsx`) and is the same voice input as the message box (`useVoiceInput`, [voice](voice.md)): the person's own model and settings, words as they're spoken where the model streams, a kept recording with Try again when it can't be read, and the 20 minute limit. With no speech model yet, it offers to set one up. The app sees no difference between any of these.
+- After a tap in the view, Ri listens at once. The relay's user activation decides, as it does for focus. Without one, the panel says the app wants to listen and waits for Start talking.
+- One request at a time for each view, and a second is refused. The page has one microphone, so speaking to an app ends a recording in the message box and keeps its words there.
+- A phone's keyboard covers the bottom of a full-screen view, and the view's frame can't tell. Ri sends what's covered as MCP Apps' `safeAreaInsets.bottom` (`use-covered-bottom.ts`), so an app keeps its own bottom row above the keyboard, and Ri's panel stays above it too.
+- Closing the view while speaking discards what was said, since the only place for the words is gone.
+
+A photo needs nothing from Ri's page. The view's own `<input type="file">` opens the device's picker, camera included, and its frame may draw and shrink what was picked. It reaches the app as ordinary tool calls in pieces under the 64 KiB input limit. The app builder's kit does all of this (`client.dictate()`, `client.save()` with photos). To get the words in a photo, the app asks Ri from its server with `ri__read_image` ([personal apps](personal-apps.md), "The hub").
+
+`dictation.browser.test.ts` speaks to a real sandboxed view through the browser's microphone, and `view-photos.browser.test.ts` adds a photo in one. A real iPhone is still to be tried.
 
 ## OpenAI MCP extensions: compatibility
 

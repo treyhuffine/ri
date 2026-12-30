@@ -59,6 +59,16 @@ describe('asking the person into the browser', () => {
     expect(wakeChat).toHaveBeenLastCalledWith(chat, expect.stringContaining('may not be finished'));
   });
 
+  it('says which of the person\'s profiles the tab is in, when it isn\'t the chat\'s own', async () => {
+    const { handBack, queries } = await load();
+    const { createNamedBrowserProfile } = await import('@/lib/db/browser-profile-queries');
+    const work = createNamedBrowserProfile({ name: 'Client work' }).id;
+    const agent = queries.createWorkspace({ name: 'Planning', cwd: path.join(root, 'planning'), isGit: false, filesToCopy: [], status: 'active' }).id;
+    const chat = queries.createChatSession({ harness: 'claude', type: 'execution', workspaceId: agent, userId: 'local' }).id;
+    expect(handBack.handBackNote(chat, 'done', null, { profile: work, id: 'tab-1' })).toContain('so pass profile "Client work".');
+    expect(handBack.handBackNote(chat, 'done', null, { profile: `ws-${agent}`, id: 'tab-1' })).not.toContain('pass profile');
+  });
+
   it('gives each chat its own agent\'s browser, and only the Home\'s main chat the person\'s', async () => {
     const { queries, chat } = await load();
     const { chatBrowserProfile } = await import('./profiles');

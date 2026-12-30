@@ -7,12 +7,13 @@ import { getQueryClient } from '@/lib/query/client';
 import { trpc } from '@/lib/trpc/client';
 import { ExecutionComposer } from '@/components/executions/execution-composer';
 import { QuickCaptureModal } from '@/components/dashboard/quick-capture-modal';
+import { ConnectedView } from '@/components/mcp-apps/view';
 
-// The page of `voice-path.ts`: the real composer and Quick Capture, with the
+// The page of `voice-path.ts`: the real composer, Quick Capture and a connected app's screen, with the
 // browser's own microphone, talking to the real Home side of voice. Only what
 // was sent is noted here, since there's no chat to send it to.
 //
-//   ?surface=composer|capture  &model=<voice model id>  &autoSend=0|1  &chat=<id>
+//   ?surface=composer|capture|app  &model=<voice model id>  &autoSend=0|1  &chat=<id>
 
 declare global { interface Window { voicePath: { sent: { text: string; viaVoice?: boolean }[]; chat(id: string): void } } }
 const params = new URLSearchParams(location.search);
@@ -28,6 +29,7 @@ const activity: WorkActivity = {
 function Page() {
   const [chat, setChat] = React.useState(params.get('chat') ?? 'chat-one');
   React.useEffect(() => { window.voicePath = { sent: window.voicePath?.sent ?? [], chat: setChat }; }, []);
+  if (params.get('surface') === 'app') return <div className="flex h-[640px] flex-col"><ConnectedView captureId="capture-1" expanded /></div>;
   return params.get('surface') === 'capture'
     ? <QuickCaptureModal open onOpenChange={() => {}} />
     : <ExecutionComposer sessionId={chat} autoFocus={false} permissionMode="auto_all" harness="claude" model="opus" effort="medium" onSend={(text, opts) => { window.voicePath.sent.push({ text, viaVoice: opts?.viaVoice }); }} />;

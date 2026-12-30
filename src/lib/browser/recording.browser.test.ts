@@ -37,7 +37,10 @@ describe.skipIf(!chromium)('recording what an agent does', () => {
         const context = canvas.getContext('2d')!;
         const colors: number[][] = [];
         for (const { at, x, y } of places) {
+          // It can say it's there with the picture from before still up, so this waits for the new one too.
+          const drawn = new Promise(resolve => { video.requestVideoFrameCallback(resolve); setTimeout(resolve, 2_000); });
           await new Promise(resolve => { video.onseeked = resolve; video.currentTime = Math.min(at, video.duration - 0.05); });
+          await drawn;
           context.drawImage(video, 0, 0);
           colors.push([...context.getImageData(x * canvas.width, y * canvas.height, 1, 1).data].slice(0, 3).map(value => Math.round(value / 64)));
         }
@@ -61,8 +64,9 @@ describe.skipIf(!chromium)('recording what an agent does', () => {
     // The chat goes on in another tab, and so does the video.
     moveTo(session, 'chat', await newTab(session));
     await inStep(work, () => work.page.goto(`${site.origin}/plan`));
-    await paint('rgb(0, 0, 255)');
     await new Promise(resolve => setTimeout(resolve, 1_000));
+    // What it does right before it stops is in there too.
+    await paint('rgb(0, 0, 255)');
 
     const { attachment, seconds } = await stopRecording('chat');
     expect(attachment.originalName).toMatch(/ recording\.(mp4|webm)$/);

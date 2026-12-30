@@ -13,13 +13,12 @@
  * there for it, P2 review). Tests that need a specific home set it
  * themselves, after this runs.
  */
-import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { HARNESS_REGISTRY } from '@/lib/harness/registry';
+import { makeTestHome } from './test-homes';
 import { APP_ROOT_ENV, BRAIN_PATH_ENV, CONFIG_DIR_ENV, DB_PATH_ENV, WORK_DIR_ENV } from '@/lib/config/paths';
 
-process.env[APP_ROOT_ENV] = fs.mkdtempSync(path.join(os.tmpdir(), 'ri-vitest-root-'));
+process.env[APP_ROOT_ENV] = makeTestHome();
 for (const name of [DB_PATH_ENV, CONFIG_DIR_ENV, WORK_DIR_ENV, BRAIN_PATH_ENV]) delete process.env[name];
 
 /**

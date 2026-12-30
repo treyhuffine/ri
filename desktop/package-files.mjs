@@ -199,7 +199,7 @@ export function rebaseResourceLinks(root, sourceRoot, server) {
  * audio decoder with its license and source (src/lib/stt/managed/decoder.ts),
  * and the built CLI and service. */
 export const SERVER_FOLDERS = ['public', 'drizzle', 'skills', 'guide', 'assets/audio-decoder', 'dist'];
-export const SHELL_ENTRYPOINTS = ['main.cjs', 'preload.cjs', 'maintenance-preload.cjs', 'companion-preload.cjs', 'local-preload.cjs', 'find-preload.cjs', 'team-navigation.cjs'];
+export const SHELL_ENTRYPOINTS = ['main.cjs', 'preload.cjs', 'maintenance-preload.cjs', 'companion-preload.cjs', 'local-preload.cjs', 'find-preload.cjs', 'page-preload.cjs', 'team-navigation.cjs'];
 export const MAC_SIGN_IGNORE = ['Contents/Resources/server(?:/|$)', 'Contents/Resources/node(?:/|$)'];
 export const MAC_MINIMUM_SYSTEM_VERSION = '13.5';
 /** What a Mac's Info.plist and a Linux desktop entry say Ri opens. The web is so it can be chosen as

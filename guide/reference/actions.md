@@ -186,14 +186,14 @@ ri agent browser_close [--param value]
 
 ## browser_import_cookies
 
-macOS only, trusted local callers only. Copy a domain's cookies from your everyday Chrome or Brave into a profile's browser, so everyone who uses that browser is signed in without a manual login. Triggers a one-time Keychain prompt. source defaults to chrome, chrome_profile to Default, profile (the browser to copy into) to this chat's own, or "agent" from a terminal.
+Only when the user asks for it, and only from the computer Ri runs on. Copy one site's sign-in from another browser on this computer into a profile's browser, so everyone who uses that browser is signed in without a manual login. What was there for the site is replaced, unless the other browser isn't signed in to it. domain is any address of the site, such as github.com. source defaults to chrome. On a Mac, macOS asks the user first, in a window on that computer, and this waits up to three minutes for each answer. Safari needs Full Disk Access instead. On Windows only Firefox and Zen can be read. chrome_profile is which profile of that browser, by its folder or its name (its default one if left out). profile (the browser to copy into) defaults to this chat's own, or "agent" from a terminal. The user can do the same for every site at once with Import sign-ins in the Browser.
 
 Changes data.
 
 | Parameter | Type | Required | What it is |
 | --- | --- | --- | --- |
 | `domain` | string | yes |   |
-| `source` | "chrome" or "brave" | no |   |
+| `source` | "chrome" or "safari" or "firefox" or "edge" or "brave" or "arc" or "zen" or "vivaldi" or "opera" or "chromium" | no |   |
 | `chrome_profile` | string | no |   |
 | `profile` | string | no | Whose tabs to use. An already-open profile is reused automatically. Use browser_tabs to select an existing tab or open a new one. |
 
@@ -220,7 +220,7 @@ ri agent browser_open <url> [--param value]
 
 ## browser_profiles
 
-List the browser profiles. A profile has its own tabs, and nobody else's calls touch them. The default is this chat's own, or "agent" from a terminal. The person's profile ("agent") and their agents' are open in one browser, so they're signed in to the same sites (shares_sign_ins). An agent they gave sign-ins of its own has a separate browser. Pass `profile=<name>` to any browser action to use a different one: a name of your own opens a separate browser that starts signed out. "agent" has the person's own tabs, so use it from an agent's chat only when they ask you to.
+List the browser profiles. A profile has its own tabs, and nobody else's calls touch them. The default is this chat's own, or "agent" from a terminal. The person's profile ("agent") and their agents' are open in one browser, so they're signed in to the same sites (shares_sign_ins). The person can make other profiles, each a separate browser with accounts of its own, and put agents on one (signed_in_as). called is the name they know a profile by. Pass `profile=<name>` to any browser action to use a different one, by either name: a name of your own opens a separate browser that starts signed out. "agent" and the profiles they made have the person's own tabs, so use one from an agent's chat only when they ask you to.
 
 Reads only.
 

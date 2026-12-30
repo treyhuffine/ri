@@ -1,16 +1,16 @@
 /**
- * The Home's side of sharing sign-ins with the desktop app's own browser. The
- * one the person and their agents share here is kept in step with the record.
+ * The Home's side of sharing sign-ins with the desktop app's own browser. Each
+ * profile the person has in both is kept in step with its own record.
  */
 import type { CDPSession, Page } from 'playwright-core';
 import { perfScope } from '@/lib/perf/recorder';
 import { processState } from '@/lib/process-state';
-import { getDefaultProfile } from '../config';
+import { isInApp } from '../profiles';
 import type { OpenBrowser } from '../runtime';
 import { createSignInJar, HIDDEN_PAGE, type HiddenPage, type SignInJar } from './jar';
-import { hostOfKey, readCookie, SIGNS_OUT } from './model';
+import { hostOfKey, inSite, readCookie, SIGNS_OUT, siteOf } from './model';
 import { createReplica, newReplica, type Replica } from './replica';
-import { exchangeSignIns, signInStore, watchSignIns, type SignInStore } from './store';
+import { exchangeSignIns, forgetSignInStore, signInStore, watchSignIns, type SignInStore } from './store';
 
 /** While the desktop app is there, a sign-in here should be there by the time they look. */
 const SHARED_MS = 5_000;
@@ -29,10 +29,10 @@ interface Shared {
   stop: () => void;
 }
 
-/** The browser that's sharing, while it's open. */
-const shared = processState('browser.sign-ins', (): { now: Shared | null } => ({ now: null }));
-/** Desktop apps listening right now. */
-const listening = processState('browser.sign-in-listeners', () => ({ count: 0 }));
+/** The browsers that are sharing, while they're open, by profile. */
+const sharing = processState('browser.sign-ins', () => new Map<string, Shared>());
+/** Desktop apps listening right now, by profile. */
+const listening = processState('browser.sign-in-listeners', () => new Map<string, Set<() => void>>());
 
 /**
  * The hidden page, made when it's first needed and kept until the browser
@@ -84,22 +84,6 @@ const within = async (work: Promise<unknown>, ms: number): Promise<void> => {
   await Promise.race([work, new Promise(resolve => { timer = setTimeout(resolve, ms); })]);
   clearTimeout(timer);
 };
-const inSite = (host: string, site: string) => host === site || host.endsWith(`.${site}`);
-
-/**
- * The whole of a site, from one address of it. A browser never keeps a cookie
- * for all of `.com` or `.co.uk`, so the widest one there is marks where the
- * site begins.
- */
-function siteOf(store: Pick<SignInStore, 'entries'>, host: string): string {
-  const parts = host.toLowerCase().replace(/^www\./, '').replace(/:\d+$/, '').split('.');
-  const wide = new Set([...store.entries].flatMap(([key, { value }]) => { const domain = value === null ? '' : readCookie(key, value)?.domain ?? ''; return domain.startsWith('.') ? [domain.slice(1)] : []; }));
-  for (let from = parts.length - 2; from > 0; from--) {
-    const parent = parts.slice(from).join('.');
-    if (wide.has(parent)) return parent;
-  }
-  return parts.join('.');
-}
 
 /**
  * Tabs a browser reopened on a site where they signed in or out elsewhere
@@ -111,12 +95,13 @@ async function holdTabs({ agent }: OpenBrowser, store: SignInStore): Promise<() 
   const known = store.replica?.rev ?? 0;
   const moved = new Set([...store.entries].flatMap(([key, { rev }]) => (rev > known ? [hostOfKey(key)] : [])));
   if (!moved.size) return async () => {};
+  const domains = [...store.entries].flatMap(([key, { value }]) => (value === null ? [] : readCookie(key, value)?.domain ?? []));
   const pages = agent.context.pages().filter(page => page.url() !== HIDDEN_PAGE);
   const held = await Promise.all(pages.map(async page => {
     const cdp = await agent.context.newCDPSession(page);
     const { currentIndex, entries } = await cdp.send('Page.getNavigationHistory');
     const url = entries[currentIndex]?.url ?? '';
-    const site = /^https?:/.test(url) && siteOf(store, new URL(url).hostname);
+    const site = /^https?:/.test(url) && siteOf(domains, new URL(url).hostname);
     // Never waited for: a page that's slow to let go would hold the whole browser up.
     if (!site || ![...moved].some(host => inSite(host, site))) return void cdp.detach().catch(() => {});
     await cdp.send('Page.stopLoading');
@@ -129,10 +114,10 @@ async function holdTabs({ agent }: OpenBrowser, store: SignInStore): Promise<() 
   }));
 }
 
-/** Call once a browser is open. One with sign-ins of its own, such as an agent's, keeps them to itself. */
+/** Call once a browser is open. One the desktop app doesn't have keeps its sign-ins to itself. */
 export async function shareSignIns(open: OpenBrowser, started = false): Promise<void> {
-  if (open.profile !== getDefaultProfile()) return;
-  shared.now?.stop();
+  if (!isInApp(open.profile)) return;
+  sharing.get(open.profile)?.stop();
   const store = signInStore(open.profile);
   const { browser, context } = open.agent;
   const release = started ? await holdTabs(open, store) : null;
@@ -164,7 +149,7 @@ export async function shareSignIns(open: OpenBrowser, started = false): Promise<
     if (!alive()) return;
     timer = setTimeout(() => {
       if (Date.now() - lookedAt >= OPEN_SITES_MS) { lookedAt = Date.now(); touchOpenSites(); }
-      void run().finally(() => after(listening.count ? SHARED_MS : ALONE_MS));
+      void run().finally(() => after(listening.get(open.profile)?.size ? SHARED_MS : ALONE_MS));
     }, ms);
     timer.unref?.();
   };
@@ -175,47 +160,64 @@ export async function shareSignIns(open: OpenBrowser, started = false): Promise<
     clearTimeout(timer);
     unwatch();
     void cdp.detach().catch(() => {});
-    if (shared.now?.jar === jar) shared.now = null;
+    if (sharing.get(open.profile)?.jar === jar) sharing.delete(open.profile);
   };
   browser.once('disconnected', stop);
-  shared.now = { jar, replica, touchOpenSites, soon, stop };
+  sharing.set(open.profile, { jar, replica, touchOpenSites, soon, stop });
   await within(run(), OPENING_MS);
   await release?.();
   after(SHARED_MS);
+}
+
+/** Something was put in this browser from outside it. It's kept before anyone is told, since a command that asked ends right after. */
+export async function signInsChanged(profile: string): Promise<void> {
+  const now = sharing.get(profile);
+  if (!now) return;
+  await within(now.replica.sync().then(() => signInStore(profile).flush()).catch(() => {}), CLOSING_MS);
 }
 
 const lastUrl = processState('browser.sign-in-pages', () => new WeakMap<Page, string>());
 
 /** A page went somewhere. What its site keeps may have changed, and so may the one it left. */
 export function pageMoved(profile: string, page: Page): void {
-  const now = profile === getDefaultProfile() ? shared.now : null;
+  const now = sharing.get(profile);
   const left = lastUrl.get(page);
   lastUrl.set(page, page.url());
   if (!now) return;
   if (left) now.jar.touch(left);
   now.jar.touch(page.url());
   // It may have signed them in, and they may be on their way to the same site in the app.
-  if (listening.count) now.soon();
+  if (listening.get(profile)?.size) now.soon();
 }
 
 /** Before a browser closes: whatever happened in it since the last look, a sign-out most of all. */
 export async function settleSignIns(profile: string): Promise<void> {
-  if (profile !== getDefaultProfile()) return;
-  if (shared.now) {
-    shared.now.touchOpenSites();
-    await within(shared.now.replica.sync().catch(() => {}), CLOSING_MS);
+  if (!isInApp(profile)) return;
+  const now = sharing.get(profile);
+  if (now) {
+    now.touchOpenSites();
+    await within(now.replica.sync().catch(() => {}), CLOSING_MS);
   }
   await signInStore(profile).flush().catch(() => {});
 }
 
-/** A desktop app is there, so what happens here should reach it soon. */
-export function listenToSignIns(tell: (state: { store: string; rev: number }) => void): () => void {
-  const store = signInStore(getDefaultProfile());
+/** A desktop app is there, so what happens here should reach it soon. `ended`: the profile was deleted. */
+export function listenToSignIns(profile: string, tell: (state: { store: string; rev: number }) => void, ended: () => void): () => void {
+  const store = signInStore(profile);
+  const apps = listening.get(profile) ?? new Set();
+  listening.set(profile, apps);
   const say = () => tell({ store: store.id, rev: store.rev });
-  listening.count++;
+  apps.add(ended);
   const unwatch = watchSignIns(store, say);
-  shared.now?.soon();
+  sharing.get(profile)?.soon();
   say();
   let over = false;
-  return () => { if (!over) { over = true; listening.count--; unwatch(); } };
+  return () => { if (!over) { over = true; apps.delete(ended); unwatch(); } };
+}
+
+/** Its profile was deleted. Each app that listens finds out as it asks again. */
+export async function forgetSignIns(profile: string): Promise<void> {
+  for (const ended of [...listening.get(profile) ?? []]) ended();
+  listening.delete(profile);
+  await forgetSignInStore(profile);
 }

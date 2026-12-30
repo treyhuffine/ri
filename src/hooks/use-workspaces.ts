@@ -24,7 +24,7 @@ import { isSessionUnread, latestActivityAt } from '@/lib/utils/session-sort';
 import { trpc } from '@/lib/trpc/client';
 import type { StartedOutcomeLike } from '@/lib/sessions/started-archive-copy';
 
-const WORKSPACES_KEY = ['workspaces'] as const;
+export const WORKSPACES_KEY = ['workspaces'] as const;
 const UPDATE_WORKSPACE_KEY = ['workspaces', 'update'] as const;
 const workspaceFieldWrites = new WeakMap<QueryClient, Map<string, Map<string, object>>>();
 const resultsAwaitingWorkspaceRefresh = new WeakSet<QueryClient>();

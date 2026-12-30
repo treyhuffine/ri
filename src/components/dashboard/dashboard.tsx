@@ -30,8 +30,10 @@ import { AreasSheet } from '@/components/dashboard/areas-sheet';
 import { SettingsModal } from '@/components/settings/settings-modal';
 import { closeSettings } from '@/components/settings/settings-store';
 import { ANYWHERE, OPEN_BROWSER, showBrowser } from '@/components/browser/show-browser';
+import { useLocalLinks } from '@/components/browser/use-local-links';
 import { useOutsideLinks } from '@/components/browser/use-outside-links';
-import { HERE } from '@/hooks/use-native-browser';
+import { useClientLocation } from '@/hooks/use-client-location';
+import { HERE, hereOn } from '@/hooks/use-native-browser';
 import { FeedbackDialog } from '@/components/feedback/feedback-trigger';
 import { LaunchModal } from '@/components/workspaces/launcher/launch-modal';
 import { ChatSearchModal } from '@/components/workspaces/chat-search-modal';
@@ -216,13 +218,14 @@ export function DashboardShell() {
     };
   }, [activeView, team, tier, goHome, setMobileTab, setPanelTab, showPanelTab]);
   // A link clicked in another app opens in the person's own browser, wherever they are in Ri.
-  useOutsideLinks(team || !tier ? null : settled => {
+  useOutsideLinks(team || !tier ? null : (settled, profile) => {
     closeSettings();
-    showBrowser(ANYWHERE, HERE);
+    showBrowser(ANYWHERE, profile ? hereOn(profile) : HERE);
     const target = openTool.current(settled, 'browser');
     // Whatever was on screen last may have no tools to show it in.
     if (!settled && target !== 'home') setTimeout(() => { if (takeWorkbenchView(target)) openTool.current(true, 'browser'); }, 3_000);
   });
+  useLocalLinks(useClientLocation().kind === 'remote' && !team && !!tier);
   useEffect(() => {
     const show = () => { closeSettings(); openTool.current(true, 'browser'); };
     window.addEventListener(OPEN_BROWSER, show);

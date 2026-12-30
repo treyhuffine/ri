@@ -51,7 +51,7 @@ describe('handoff evidence presentation', () => {
 
 describe('handoff card helpers', () => {
   it('knows a link that opens only where the app runs', async () => {
-    const { isLocalAddress } = await import('./presentation');
+    const { isLocalAddress } = await import('@/lib/local-apps/local-address');
     for (const url of ['http://localhost:3000/tasks', 'http://127.0.0.1:4224', 'http://[::1]:8080', 'http://ri.localhost', 'http://0.0.0.0:5173']) expect(isLocalAddress(url)).toBe(true);
     for (const url of ['https://repeat-sam.beamd.run', 'https://staging.example.com', 'not a url']) expect(isLocalAddress(url)).toBe(false);
   });
@@ -66,13 +66,14 @@ describe('handoff card helpers', () => {
     const { stepFeedbackText } = await import('./presentation');
     expect(stepFeedbackText(1, 'Mark it done')).toBe('Step 2 didn\'t work ("Mark it done"). What I saw: ');
   });
-  it('shows a local address only on the computer running it, and says so when that was the only way in', () => {
+  it('shows a local address on the computer running it, and elsewhere when it\'s the only way in and there\'s a browser for it', () => {
     const local = { kind: 'url' as const, label: 'Open locally', url: 'http://localhost:3000/tasks' };
     const remote = { kind: 'url' as const, label: 'Open remotely', url: 'https://tasks.beamd.run' };
-    expect(handoffOpenLinks([local, remote], true)).toEqual({ open: [local, remote], localOnly: false });
-    expect(handoffOpenLinks([local, remote], false)).toEqual({ open: [remote], localOnly: true });
-    expect(handoffOpenLinks([local], false)).toEqual({ open: [], localOnly: true });
-    expect(handoffOpenLinks([remote], false)).toEqual({ open: [remote], localOnly: false });
+    expect(handoffOpenLinks([local, remote], true, true)).toEqual({ open: [local, remote], localOnly: false });
+    expect(handoffOpenLinks([local, remote], false, true)).toEqual({ open: [remote], localOnly: true });
+    expect(handoffOpenLinks([local], false, true)).toEqual({ open: [local], localOnly: false });
+    expect(handoffOpenLinks([local], false, false)).toEqual({ open: [], localOnly: true });
+    expect(handoffOpenLinks([remote], false, false)).toEqual({ open: [remote], localOnly: false });
   });
   it('names the reviewer by the model seen running, then by what Ri started it with, and not at all when unknown', async () => {
     const { reviewerName } = await import('@/lib/work-results/review-words');
