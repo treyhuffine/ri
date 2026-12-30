@@ -1,5 +1,5 @@
 {
-  "serial": 30,
+  "serial": 31,
   "apps": [
     {
       "id": "crm",
@@ -64,6 +64,19 @@
       "git": "https://github.com/dynamismlabs/app-bloom.git",
       "version": "v0.1.6",
       "checksum": "sha256-51202d3842295abdcdda3cc4b1a46ccba5bfe7e774104d2b290e6c33cf9cfffb"
+    },
+    {
+      "id": "learning",
+      "name": "Learning",
+      "description": "Keep what you learn from books, podcasts, articles, and videos, and find it again. Jot a quick note, or keep a page open while you read.",
+      "reaches": [
+        "Apple's book and podcast search (the titles you look up)",
+        "the links you paste (opened once for their title)",
+        "Ri's AI model"
+      ],
+      "git": "https://github.com/dynamismlabs/app-learning.git",
+      "version": "v0.1.1",
+      "checksum": "sha256-3ac1c0a0ad8de176877bbbf1fdb73b18d03a52e22e834f072874073a5dfec76d"
     }
   ]
 }

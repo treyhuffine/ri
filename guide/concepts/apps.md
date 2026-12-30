@@ -14,6 +14,7 @@ Open **Apps** in the rail, then **Open your library**. **Recommended apps** list
 | Bookmarks | Save a link from anywhere, then find it by what the page said. |
 | CRM | Your relationships, conversations, and follow-ups in one place. |
 | Job Search | Opportunities, interviews, correspondence, and materials together. |
+| Learning | What you learn from books, podcasts, articles, and videos, kept where you can find it again. |
 | Travel | Plans, reservations, and changes turned into one trip you can look at and talk about. |
 
 Each shows what it can reach, like your email, before you add it. Click **Add** and Ri downloads the app's code, checks it, builds it, and runs it on your computer. Ri brings what the app needs to run, but the computer needs git installed.
