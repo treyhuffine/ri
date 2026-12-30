@@ -112,7 +112,8 @@ export function BrowserPage({ view, space, zoom, touch, blank, pointer, picking,
     keepSpots();
   }, [settle, keepSpots]);
   const hold = useCallback(async (): Promise<PageStill | null> => {
-    if (painter.current?.settling.at != null) {
+    // Also while a closer look is on its way, since that one won't be drawn once the page stands still. What's here may be from before the page loaded.
+    if (painter.current?.settling.at != null || looking.current) {
       const sharp = capture().then(async shot => { if (shot && !held.current) await painter.current?.sharpen(shot); }, () => {});
       await Promise.race([sharp, new Promise(resolve => setTimeout(resolve, SHARP_MS))]);
     }

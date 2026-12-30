@@ -639,6 +639,14 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     return { width: image.width, height: image.height, at: [...context.getImageData(x, y, 1, 1).data].slice(0, 3) };
   }, { data: Buffer.from(await view.uploads.at(-1)!.arrayBuffer()).toString('base64'), x, y });
 
+  /** How dark anything gets in one part of an added picture, such as the words there. */
+  const darkest = async (page: Page, area: { x: number; y: number; width: number; height: number }) => page.evaluate(async ({ data, x, y, width, height }) => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(data), char => char.charCodeAt(0))]));
+    const context = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height }).getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    return context.getImageData(x, y, width, height).data.reduce((least, value, i) => (i % 4 === 3 ? least : Math.min(least, value)), 255);
+  }, { data: Buffer.from(await view.uploads.at(-1)!.arrayBuffer()).toString('base64'), ...area });
+
   it('puts what they pick on a page in the chat, as a picture and words, without touching the page', async () => {
     const page = await open('ui-pick', '/keys', { beside: true });
     const button = page.getByRole('button', { name: 'Pick something for the chat' });
@@ -712,6 +720,8 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
       { type: 'file', attachment: expect.objectContaining({ mimeType: 'image/png' }) },
       { type: 'snippet', title: 'Drawing on Quiet', text: `I drew on the page "Quiet" (${site.origin}/quiet). The blue lines in the picture are mine.\nUnder them: Edit button` },
     ]);
+    // The page itself is in it, however soon after it loaded they began.
+    expect(await darkest(page, { x: 104, y: 104, width: 60, height: 24 })).toBeLessThan(150);
     const [red, , blue] = (await pictured(page, 135, 90)).at;
     expect(blue - red).toBeGreaterThan(150);
     expect(Math.min(...(await pictured(page, 400, 200)).at)).toBeGreaterThan(250);
@@ -725,6 +735,27 @@ describe.skipIf(!chromium)('the Browser view, from the screen to the page', { re
     await bar.waitFor({ state: 'detached' });
     expect(await view.added(page)).toHaveLength(1);
     expect(await (await remote('ui-draw')).evaluate(() => getSelection()?.toString())).toBe('');
+  });
+
+  it('sends the page as it is when they start, not as it was before the closer look on its way', async () => {
+    const page = await open('ui-hold', '/quiet', { beside: true });
+    const theirs = await remote('ui-hold');
+    const row = theirs.locator('#row');
+    await page.waitForTimeout(2_000);
+    view.slow(150, 100);
+    try {
+      await row.evaluate(row => row.classList.add('on'));
+      await expect.poll(async () => (await pixel(page, 190, 6))[0], { interval: 20 }).toBeLessThan(240);
+      // It's asked for after 350 ms, and it takes 300 to come.
+      await page.waitForTimeout(420);
+      await row.evaluate(row => { row.style.background = '#000'; });
+      await page.getByRole('button', { name: 'Pick something for the chat' }).click();
+      await surface(page).hover({ position: { x: 300, y: 200 } });
+      await page.locator('[data-outline="page"]').waitFor();
+      await surface(page).click({ position: { x: 300, y: 200 } });
+      await expect.poll(() => view.added(page)).toHaveLength(1);
+      expect(await darkest(page, { x: 180, y: 8, width: 12, height: 12 })).toBeLessThan(30);
+    } finally { view.slow(0, Infinity); }
   });
 
   it('takes an area they drag over, from a page that holds still for it', async () => {
