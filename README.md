@@ -86,7 +86,7 @@ Start on the computer you have. When you want your agents working day and night,
 </picture>
 </p>
 
-[Put Ri on a server](#in-the-cloud-or-on-a-mac-mini) with one command, and read [how to keep it running](https://www.ri.app/docs/guides/always-on).
+[Download the app](https://www.ri.app/download) for your laptop, or [put Ri on a server](#in-the-cloud-or-on-a-mac-mini) with one command. The guide covers [how to keep it running](https://www.ri.app/docs/guides/always-on).
 
 ## Use the AI plans you already pay for
 
