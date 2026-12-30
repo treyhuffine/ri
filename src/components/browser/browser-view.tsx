@@ -38,7 +38,7 @@ import { openSettings } from '@/components/settings/settings-store';
 import { ImportDialog } from './import-dialog';
 import { ProfileNameDialog } from './profile-name-dialog';
 import { askForAddress, useAskedAddress, usePickedBrowser } from './show-browser';
-import { BrowserChoices, BrowserSwitcher, BrowserTabs, MarkedTabIcon, tabLabel, tabName, type BrowserChoice, type BrowserChoicesProps } from './browser-tabs';
+import { BrowserChoices, BrowserSwitcher, BrowserTabs, MarkedTabIcon, tabLabel, tabName, useAfterMenu, type BrowserChoice, type BrowserChoicesProps } from './browser-tabs';
 
 /** Room for the browser's name beside the tabs. */
 const WIDE = 440;
@@ -361,6 +361,7 @@ const PICK = 'Pick something for the chat';
 function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean; touch: boolean }) {
   const { view, name, run, go, newTab, target, switcher, editing, setEditing, url } = browser;
   const { state } = view;
+  const { then, onCloseAutoFocus } = useAfterMenu();
   return (
     <header className="shrink-0">
       <BrowserTabs state={state} run={run} onNewTab={newTab}>
@@ -384,9 +385,9 @@ function Toolbar({ wide, touch, ...browser }: BrowserControls & { wide: boolean;
         <DownloadsButton downloads={state?.downloads ?? []} run={run} open={browser.downloadsOpen} setOpen={browser.setDownloadsOpen} local={browser.local} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild><IconButton label="More" tipSide="top"><Ellipsis /></IconButton></DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={event => event.preventDefault()}>
+          <DropdownMenuContent align="end" className="w-56" onCloseAutoFocus={onCloseAutoFocus}>
             <MoreItems {...browser} keys={!touch} />
-            {!wide && !browser.marked && <><DropdownMenuSeparator /><DropdownMenuLabel>Browser</DropdownMenuLabel><BrowserChoices {...switcher} /></>}
+            {!wide && !browser.marked && <><DropdownMenuSeparator /><DropdownMenuLabel>Browser</DropdownMenuLabel><BrowserChoices {...switcher} onNew={then(switcher.onNew)} /></>}
           </DropdownMenuContent>
         </DropdownMenu>
         {state?.loading && <div className="ri-browser-progress" aria-hidden />}
