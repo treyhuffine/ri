@@ -59,7 +59,7 @@ export class PageRecording {
       uploadAttachment(new File([made.video], `${name}.${made.video.type === 'video/mp4' ? 'mp4' : 'webm'}`, { type: made.video.type })),
       uploadAttachment(new File([made.picture!], `${name} moments.jpg`, { type: 'image/jpeg' })),
     ]);
-    return [{ type: 'file', attachment: video }, { type: 'file', attachment: picture }, { type: 'snippet', ...words }];
+    return [{ type: 'snippet', ...words, files: [video, picture] }];
   }
 }
 

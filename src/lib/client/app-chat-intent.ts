@@ -12,7 +12,8 @@ import type { Attachment } from "@/db/types";
  */
 export type AppDraftPart =
   | { type: "text"; text: string }
-  | { type: "snippet"; title: string; text: string }
+  /** `files` go with it as one item: a picked button is its name, its picture and its words. */
+  | { type: "snippet"; title: string; text: string; files?: Attachment[] }
   | { type: "file"; attachment: Attachment };
 export interface AppChatMessage {
   parts: AppDraftPart[];
@@ -104,10 +105,13 @@ export function appPartsText(parts: readonly AppDraftPart[]): string {
  */
 export function serializeAppParts(parts: readonly AppDraftPart[]): { text: string; attachments: Attachment[] } {
   const attachments: Attachment[] = [];
-  const pieces = parts.map((part) => {
-    if (part.type !== "file") return part.text;
-    if (!attachments.some((a) => a.fileName === part.attachment.fileName)) attachments.push(part.attachment);
-    return `[[file:${part.attachment.fileName}]]`;
+  const marker = (file: Attachment) => {
+    if (!attachments.some((a) => a.fileName === file.fileName)) attachments.push(file);
+    return `[[file:${file.fileName}]]`;
+  };
+  const pieces = parts.flatMap((part) => {
+    if (part.type === "file") return [marker(part.attachment)];
+    return part.type === "snippet" ? [...(part.files ?? []).map(marker), part.text] : [part.text];
   });
   return { text: pieces.join(" ").trim(), attachments };
 }

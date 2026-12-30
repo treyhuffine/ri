@@ -104,21 +104,25 @@ export const FileChipNode = Node.create<Record<string, never>>({
   },
 });
 
+/** How a draft's file opens: what it is, and where it's read from. */
+export function draftFilePreview({ fileName, originalName, mimeType }: Pick<Attachment, 'fileName' | 'originalName' | 'mimeType'>): ArtifactPreview {
+  const name = originalName || fileName;
+  const src = attachmentUrl(fileName);
+  if (mimeType.startsWith('image/')) return { kind: 'image', src, name, alt: name };
+  if (mimeType === 'application/pdf') return { kind: 'pdf', src: attachmentPdfUrl(src, name), name, source: name };
+  return {
+    kind: 'file', name,
+    source: { kind: 'attachment', fileName, ...(/^(audio|video)\//.test(mimeType) ? { media: mimeType.startsWith('audio/') ? 'audio' as const : 'video' as const } : {}) },
+  };
+}
+
 function FileChipView({ node, editor, getPos, selected }: NodeViewProps) {
   const attrs = node.attrs as FileChipAttrs;
   const { fileName, originalName, mimeType, size, pending } = attrs;
   const display = originalName || fileName;
   const isImage = mimeType.startsWith('image/');
   const ready = !pending && !!fileName;
-  const preview = useMemo<ArtifactPreview>(() => {
-    const src = attachmentUrl(fileName);
-    if (mimeType.startsWith('image/')) return { kind: 'image', src, name: display, alt: display };
-    if (mimeType === 'application/pdf') return { kind: 'pdf', src: attachmentPdfUrl(src, display), name: display, source: display };
-    return {
-      kind: 'file', name: display,
-      source: { kind: 'attachment', fileName, ...(/^(audio|video)\//.test(mimeType) ? { media: mimeType.startsWith('audio/') ? 'audio' as const : 'video' as const } : {}) },
-    };
-  }, [fileName, display, mimeType]);
+  const preview = useMemo(() => draftFilePreview({ fileName, originalName, mimeType }), [fileName, originalName, mimeType]);
   const open = useArtifactPreview();
   const previewRef = useArtifactPreviewCard(preview);
 

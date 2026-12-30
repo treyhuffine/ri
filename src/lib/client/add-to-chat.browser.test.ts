@@ -10,8 +10,10 @@ import type { AppDraftPart } from './app-chat-intent';
 
 const executablePath = testChromiumPath();
 const picked = (name: string): AppDraftPart[] => [
-  { type: 'file', attachment: { fileName: `${name}.png`, originalName: `${name} button.png`, mimeType: 'image/png', size: 68, uploadedAt: '2026-12-28T00:00:00.000Z' } },
-  { type: 'snippet', title: `${name} button`, text: `The button "${name}" on the page "Orders".\nSelector: #${name}` },
+  {
+    type: 'snippet', title: `${name} button`, text: `The button "${name}" on the page "Orders".\nSelector: #${name}`,
+    files: [{ fileName: `${name}.png`, originalName: `${name} button.png`, mimeType: 'image/png', size: 68, uploadedAt: '2026-12-28T00:00:00.000Z' }],
+  },
 ];
 declare global { interface Window { addPartsToChat: (parts: AppDraftPart[], root: () => Element | null) => void; sourceEditor: { current: ChatInputEditorHandle } } }
 
@@ -53,5 +55,14 @@ describe.skipIf(!executablePath)('adding what they picked to a chat', () => {
       '[[file:Import.png]] The button "Import" on the page "Orders".', 'Selector: #Import',
       '[[file:Print.png]] The button "Print" on the page "Orders".', 'Selector: #Print', 'and drop these two',
     ].join('\n'));
+
+    // One thing they picked is one chip, and it's still whole after they move it.
+    expect(await page.locator('.tiptap').getByRole('button', { name: /^Preview / }).allTextContents()).toEqual(['Export button', 'Import button', 'Print button']);
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('ControlOrMeta+x');
+    expect((await message()).text).toBe('');
+    await page.keyboard.press('ControlOrMeta+v');
+    await page.getByText('Print button', { exact: true }).waitFor();
+    expect(await message()).toMatchObject({ text: expect.stringContaining('[[file:Print.png]] The button "Print" on the page "Orders".'), attachments: [{ fileName: 'Export.png' }, { fileName: 'Import.png' }, { fileName: 'Print.png' }] });
   });
 });

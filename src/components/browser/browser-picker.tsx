@@ -28,6 +28,8 @@ export interface Picking {
   onUndo: () => void;
   /** Adds the drawing. It's the page's picture that has to be there, so that part is here. */
   add: RefObject<(() => void) | null>;
+  /** While something's on its way to the chat: Cancel stops it getting there. */
+  sending: RefObject<AbortController | null>;
   /** On its way to the chat. False when it didn't get there and they can try again. */
   onTaking: (taking: boolean) => void;
   onPick: (parts: AppDraftPart[]) => void;
@@ -42,7 +44,7 @@ export interface PageStill { source: CanvasImageSource; width: number; height: n
  * takes the thing under it and a drag takes an area, or they draw on it, and
  * what they took goes to the chat as a picture and words.
  */
-export function BrowserPicker({ view, url, title, page, scale, left, still, strokes, onStroke, onUndo, add, onTaking, onPick, onCancel }: Picking & {
+export function BrowserPicker({ view, url, title, page, scale, left, still, strokes, onStroke, onUndo, add, sending, onTaking, onPick, onCancel }: Picking & {
   view: Pick<BrowserHandle, 'items' | 'describe'>;
   url: string;
   title: string;
@@ -92,6 +94,7 @@ export function BrowserPicker({ view, url, title, page, scale, left, still, stro
   const outlined = drawing ? null : taking ?? area ?? over?.item ?? (at && found ? whole : null);
 
   const send = async (outline: PageArea, what: (looking: { picture: PageStill; found: PageItems }) => Promise<[PickedItem, Blob]>) => {
+    const { signal } = sending.current = new AbortController();
     setTaking(outline);
     onTaking(true);
     try {
@@ -99,8 +102,9 @@ export function BrowserPicker({ view, url, title, page, scale, left, still, stro
       if (!looking) throw new Error('This page can\'t be shown to the chat right now.');
       const [picked, image] = await what(looking);
       const attachment = await uploadAttachment(new File([image], `${picked.title.replace(/[\\/:*?"<>|.\s]+/g, ' ').trim() || 'Page'}.png`, { type: 'image/png' }));
-      latest.current.onPick([{ type: 'file', attachment }, { type: 'snippet', ...picked }]);
+      if (!signal.aborted) latest.current.onPick([{ type: 'snippet', ...picked, files: [attachment] }]);
     } catch (cause) {
+      if (signal.aborted) return;
       toast.error(apiErrorText(cause));
       if (!drawing) return latest.current.onCancel();
       // A click is quickly made again. What they drew isn't.
@@ -164,7 +168,7 @@ export function PickBar({ strokes, taking, touch, onDraw, onUndo, onAdd, onCance
     <div role="toolbar" aria-label="Pick something for the chat" className="flex min-w-0 flex-1 items-center gap-1">
       <span role="status" className="flex min-w-0 flex-1 items-center gap-2 px-2 text-[13px]">
         {strokes ? <Pencil size={14} className="shrink-0 text-muted-foreground" /> : <SquareDashedMousePointer size={14} className="shrink-0 text-muted-foreground" />}
-        <span className="truncate">{taking ? 'Adding it to the chat' : strokes ? 'Draw on the page' : 'Click something, or drag over an area'}</span>
+        <span className="truncate">{taking ? 'Adding it to the chat' : strokes ? 'Draw on the page' : touch ? 'Tap something, or drag' : 'Click something, or drag over an area'}</span>
       </span>
       {strokes ? <>
         <IconButton size={size} label="Undo" tipSide="top" shortcut={HOTKEYS.browserUndoStroke.label} disabled={taking || !strokes.length} onClick={onUndo}><Undo2 /></IconButton>
