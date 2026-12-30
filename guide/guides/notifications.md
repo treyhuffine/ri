@@ -1,6 +1,6 @@
 ---
 title: Notifications
-description: Get told the moment an agent needs you, on your computer, your phone or Telegram, and nothing more.
+description: Get told the moment an agent needs you, on your computer, your phone, or Telegram, and nothing more.
 ---
 
 The point of handing work to agents is to stop watching them. Notifications tell you when one needs you, so you can look away until then.
@@ -26,7 +26,7 @@ Ri makes one promise: if it hasn't pinged you, no chat needs you. So a ping mean
 - **A goal** pings once, when it's met or when the agent can't go on without you. You don't hear about each step.
 - **An agent in Persistent** can work for hours, so it pings with what it has to say or ask along the way.
 - **Work that stops before it reports back** pings, so a chat that was Working never goes quiet on you. Its chat is marked unread.
-- **A pull request a chat is watching** pings when it's ready, when it's merged and when it's waiting on you.
+- **A pull request a chat is watching** pings when it's ready, when it's merged, and when it's waiting on you.
 - **A failed turn** always pings.
 
 An agent that doesn't say where it stands still pings when it's done. Only an agent saying nothing is needed holds a ping back.
@@ -49,7 +49,7 @@ Under **Advanced**, scheduled digests send you a summary on a schedule instead o
 
 Ri keeps up to five of the newest unsent alerts for each destination, so coming back does not flood you with old notifications. Desktop alerts expire after 15 minutes. Browser push and Telegram alerts expire after one hour if Ri has not sent them yet.
 
-Expired and skipped alerts stay in notification history. Your chats, tasks and saved results stay in Ri.
+Expired and skipped alerts stay in notification history. Your chats, tasks, and saved results stay in Ri.
 
 Each destination catches up independently, so a slow service does not delay your other alerts. Turning off a destination stops Ri from starting new deliveries to it.
 

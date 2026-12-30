@@ -13,7 +13,7 @@ Someone on the team sends you a link. In **Settings**, open **Teams**, paste it 
 
 ## Tell your spaces apart
 
-Each space can have a color, so you know where you are at a glance. On a phone the space switcher is a single button filled with the space's color, holding its initial, logo or the house for My Ri.
+Each space can have a color, so you know where you are at a glance. On a phone the space switcher is a single button filled with the space's color, holding its initial, logo, or the house for My Ri.
 
 - A team's owner picks its color in the team's **Settings**, under **General**, beside the logo. Everyone in the team sees it.
 - In My Ri, open **Settings**, then **Teams**, and use **Colors** to pick a color for My Ri and your own color for any team. Yours wins over the team's, and only you see it. Choose **The team's color** to follow the team again.
@@ -43,7 +43,7 @@ Starting the work in My Ri changes nothing at the team. Updating the team's task
 
 ## What stays private
 
-- Your personal tasks, notes, deck, scratchpad and chats never leave My Ri.
+- Your personal tasks, notes, deck, scratchpad, and chats never leave My Ri.
 - When an agent writes text that goes to a team, a link to one of your private records is refused, so it can't leak into the team's work.
 - A team has no deck or scratchpad. Those are for your own planning.
 

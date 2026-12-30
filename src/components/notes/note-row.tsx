@@ -17,6 +17,7 @@ import { removeFromMyNotes } from '@/components/spaces/my-work';
 import { NoteIcon } from '@/components/shared/note-icon';
 import { DecisionLabel, NoteKindMenuItem } from './note-kind';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuSeparator } from '@/components/system/menu';
+import { useRecordShare } from '@/components/entities/record-share';
 import { AreaSelect } from '@/components/shared/area-select';
 import { TaskPicker } from '@/components/shared/task-picker';
 
@@ -61,12 +62,13 @@ interface NoteRowProps {
 export function NoteRow({ note, onUpdate, onArchive, onOpen, privatePlanning = true }: NoteRowProps) {
   const home = useOptionalHomeContext();
   const space = useSpace();
+  const share = useRecordShare({ kind: 'note', id: note.id, title: note.title });
   const displayTitle = note.title || stripMarkdown((note.bodyExcerpt ?? '').split('\n')[0]).slice(0, 80);
   const rawPreview = note.title ? (note.bodyExcerpt ?? '') : (note.bodyExcerpt ?? '').split('\n').slice(1).join('\n');
   const bodyPreview = rawPreview ? stripMarkdown(rawPreview) : '';
 
   return (
-    <ChoiceRow asChild density="list" surface="plain"><div
+    <><ChoiceRow asChild density="list" surface="plain"><div
       className="group flex items-start gap-1.5 cursor-pointer"
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey) {
@@ -136,11 +138,17 @@ export function NoteRow({ note, onUpdate, onArchive, onOpen, privatePlanning = t
               <MoreHorizontal size={14} />
             </IconButton>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuContent align="end" className="w-48"
+            // A choice in the menu reaches the row through React's portal bubbling, and the row opens the note.
+            onClick={(e) => e.stopPropagation()}
+            onCloseAutoFocus={share.onCloseAutoFocus}
+          >
+            {share.items}
+            <DropdownMenuSeparator />
             {note.url && (
               <MenuAction kind="menu" asChild >
                 <a href={note.url} target="_blank" rel="noopener noreferrer">
-                  <ExternalLink size={12} className="mr-2" /> Open link
+                  <ExternalLink size={12} /> Open link
                 </a>
               </MenuAction>
             )}
@@ -151,7 +159,7 @@ export function NoteRow({ note, onUpdate, onArchive, onOpen, privatePlanning = t
                 onClick={(e) => { e.stopPropagation(); void removeFromMyNotes(note.sourceTeamId!, note.sourceNoteId!); }}
 
               >
-                <X size={12} className="mr-2" /> Remove from my notes
+                <X size={12} /> Remove from my notes
               </MenuAction>
             ) : (
               <>
@@ -161,13 +169,13 @@ export function NoteRow({ note, onUpdate, onArchive, onOpen, privatePlanning = t
                   onClick={() => onArchive(note.id)}
 
                 >
-                  <Archive size={12} className="mr-2" /> Archive
+                  <Archive size={12} /> Archive
                 </MenuAction>
               </>
             )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
-    </div></ChoiceRow>
+    </div></ChoiceRow>{share.window}</>
   );
 }

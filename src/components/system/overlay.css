@@ -223,6 +223,10 @@
   padding: 16px;
   font: 400 13px/1.5 var(--font-sans);
 }
+/* A modal window turns off clicks on the page, and a toast above it still takes them. */
+[data-sonner-toast][data-visible='true'].ri-toast {
+  pointer-events: auto;
+}
 [data-sonner-toast] .ri-toast-title {
   font-weight: 500;
 }
