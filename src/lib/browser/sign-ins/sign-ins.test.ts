@@ -100,6 +100,30 @@ describe('sharing sign-ins', () => {
     expect(all(home)['.both.example sid']).toBe('Sam');
   });
 
+  /** What the sign-in pages of real sites give anyone, as they did in December 2026, and what signing in adds. A number is hours. */
+  const PAGES: Array<{ site: string; anyone: Record<string, number | null>; member: string[] }> = [
+    { site: 'github', anyone: { logged_in: 8760, _device_id: 8760, _gh_sess: null }, member: ['user_session', 'dotcom_user'] },
+    { site: 'microsoft', anyone: { buid: 720, fpc: 720, 'esctx-0KlyDVUOoMQ': 0.2, stsservicecookie: null, esctx: null }, member: ['ESTSAUTHPERSISTENT'] },
+    { site: 'linkedin', anyone: { UserMatchHistory: 720, bscookie: 8760, JSESSIONID: null }, member: ['li_at', 'li_rm'] },
+    { site: 'vercel', anyone: { vercel_session_id: null }, member: ['authorization'] },
+  ];
+
+  it.each(PAGES)('never signs them out of $site because an agent only opened its sign-in page', async ({ site, anyone, member }) => {
+    const domain = `.${site}.example`;
+    const on = (name: string, who: string, hours: number | null) => cookie(name, who, { domain, expires: hours === null ? null : clock / 1000 + hours * 3600 });
+    const visitor = Object.entries(anyone).map(([name, hours]) => on(name, 'nobody', hours));
+    // Signed in days ago, and that browser was closed since.
+    const signedIn = [...Object.entries(anyone).flatMap(([name, hours]) => (hours !== null && hours > 24 ? [on(name, 'Sam', hours)] : [])), ...member.map(name => on(name, 'Sam', 2160))];
+    for (const [here, there] of [[signedIn, visitor], [visitor, signedIn]]) {
+      const store = fresh();
+      const home = browser(store), desk = browser(store);
+      home.set(...there); desk.set(...here);
+      await home.sync(); await desk.sync(); await home.sync();
+      for (const one of [home, desk]) expect(signedIn.map(kept => one.value(kept))).toEqual(signedIn.map(() => 'Sam'));
+      expect(home.entries).toEqual(desk.entries);
+    }
+  });
+
   it('settles a site the same way when it was stopped halfway, and again after they went apart', async () => {
     const store = fresh();
     const home = browser(store);

@@ -46,16 +46,17 @@ it('reports typed remote failures and announces recovery even when the Home sess
   expect(messages('ready')).toHaveLength(2);
 });
 
-it('says which Home removed this computer, and only when the Home said so', async () => {
+it('says which Home removed this computer, only when the Home said so, and after any other refusal', async () => {
   const refuse = (more: object) => f.setup.mockImplementation(async ({ action }) => {
-    if (action === 'session') throw Object.assign(new Error(`Refused ${JSON.stringify(more)}`), { problem: 'unauthorized', ...more });
+    if (action === 'session') throw Object.assign(new Error('Refused'), { problem: 'unauthorized', ...more });
     return { role: 'viewer' };
   });
   await import('./backend'); await flush();
   refuse({});
   await vi.advanceTimersByTimeAsync(5_000);
   refuse({ removed: true });
-  await vi.advanceTimersByTimeAsync(5_000);
+  // Once is enough.
+  await vi.advanceTimersByTimeAsync(10_000);
   expect(messages('error').map(message => (message as { removedFrom?: string }).removedFrom)).toEqual([undefined, 'home']);
 });
 

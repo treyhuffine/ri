@@ -54,8 +54,6 @@ export interface BackendReady {
   homeId?: string;
   homeName?: string;
   deviceId?: string | null;
-  /** The Home's key for sign-ins, as its pairing link had it. */
-  fingerprint?: string | null;
   serviceRunId?: string;
   desktopClient?: string;
   runtime?: { repo: string; node: string; launcher?: string };

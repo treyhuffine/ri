@@ -10,7 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { openBrowser } from '@/components/browser/show-browser';
 import { BrowserProfiles } from './browser-profiles';
 import { useClientLocation } from '@/hooks/use-client-location';
-import { thisComputer, useSignInSharing } from '@/hooks/use-sign-in-sharing';
+import { useSignInSharing } from '@/hooks/use-sign-in-sharing';
 import { HERE, hasNativeBrowser } from '@/hooks/use-native-browser';
 import { apiErrorText } from '@/lib/api/client';
 import { trpcClient } from '@/lib/trpc/client';
@@ -150,18 +150,16 @@ export function BrowserSection() {
           {sharing.state && (
             <Card as="label" padding="md" className="flex cursor-pointer items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium text-foreground">Same sign-ins on {thisComputer()} and your Home</p>
+                <p className="text-sm font-medium text-foreground">Same sign-ins on {sharing.between}</p>
                 <p className="text-[11px] text-pretty text-muted-foreground/60">
-                  {sharing.newKey
-                    ? 'Your Home has changed since last time. That\'s normal if you restored or moved it. If you didn\'t, leave this off.'
-                    : 'Sign in on one, and the other is signed in too. So are your agents.'}
+                  {'Sites you\'re signed in to on either one work on both, for you and your agents.'}
                 </p>
               </div>
               <Switch
                 checked={sharing.state === 'on'}
                 disabled={sharing.isSaving}
                 onCheckedChange={on => sharing.share(on)}
-                aria-label="Share sign-ins with your Home"
+                aria-label={`Same sign-ins on ${sharing.between}`}
               />
             </Card>
           )}

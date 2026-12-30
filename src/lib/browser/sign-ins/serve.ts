@@ -10,6 +10,7 @@ import { getRequestKey } from '@/lib/auth/request-key';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { getDefaultProfile, isBrowserEnabled } from '../config';
 import { recordBrowserVisit } from '../history';
+import { defaultDeviceName } from '@/lib/home/device-name';
 import { isInApp } from '../profiles';
 import { listenToSignIns } from './home';
 import { homeKeys } from './home-keys';
@@ -86,9 +87,9 @@ export async function answerSignIns(request: Request): Promise<Response> {
   return Response.json(seal ? seal(answer) : answer, { headers: PRIVATE });
 }
 
-/** The public half of this Home's key. The app checks it against its pairing link before it locks anything with it. */
+/** The public half of this Home's key, for the app to lock sign-ins with, and what to call this computer when it asks whether to share them. */
 export function answerSignInKey(request: Request): Response {
-  return refusal(request) ?? Response.json({ key: homeKeys().publicKey }, { headers: PRIVATE });
+  return refusal(request) ?? Response.json({ key: homeKeys().publicKey, computer: defaultDeviceName() }, { headers: PRIVATE });
 }
 
 /** Says when there's something new. What it is has to be asked for. */

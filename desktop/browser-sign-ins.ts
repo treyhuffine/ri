@@ -235,6 +235,8 @@ export function createBrowserSignIns(options: BrowserSignInsOptions) {
         again.abort();
         again = new AbortController();
         failures = 0;
+        // It may have moved on since. What's old here mustn't look like the latest.
+        heard = null;
         soon(0);
       },
       visited(url: string, title: string, from: string | null) {

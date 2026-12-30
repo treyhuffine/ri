@@ -2,7 +2,6 @@
 import { z } from 'zod';
 import { readLimitedJson, RequestBodyTooLargeError } from '@/lib/api/limited-body';
 import { GrantError } from '@/lib/db/queries';
-import { codeAlone } from '@/lib/devices/pairing-link';
 
 const body = z.object({ code: z.string().trim().min(1).max(200) });
 
@@ -12,7 +11,7 @@ export async function pairingRoute<T>(request: Request, answer: (code: string) =
   try {
     const parsed = body.safeParse(await readLimitedJson(request, 4 * 1024));
     if (!parsed.success) return Response.json({ error: 'invalid_params', message: 'That pairing link has no code.' }, { status: 400, headers });
-    return Response.json(answer(codeAlone(parsed.data.code)), { status, headers });
+    return Response.json(answer(parsed.data.code), { status, headers });
   } catch (err) {
     if (err instanceof GrantError) {
       return Response.json({ error: err.code, message: err.message }, { status: err.code === 'expired' || err.code === 'used' ? 410 : 400, headers });

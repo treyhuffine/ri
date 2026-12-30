@@ -33,11 +33,9 @@ export function useSignInSharing() {
   });
   return {
     state: data && data.state !== 'unknown' && data.state !== 'here' ? data.state : null,
-    newKey: !!data?.newKey,
+    /** The two of them, by what they're called. */
+    between: data ? `${window.riDesktop?.platform === 'darwin' ? 'this Mac' : 'this computer'} and ${data.computer ?? 'your Home'}` : '',
     share: share.mutate,
     isSaving: share.isPending,
   };
 }
-
-/** What they call the computer in front of them. */
-export const thisComputer = () => (window.riDesktop?.platform === 'darwin' ? 'this Mac' : 'this computer');

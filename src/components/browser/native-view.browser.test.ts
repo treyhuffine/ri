@@ -416,7 +416,7 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
         Object.assign(browser, { sharing: true, imports: true, profiles: true });
         browser.act = async (action, profile) => {
           const answer = await act(action, profile);
-          if (action.type === 'share') sharing = { state: action.on ? 'on' : 'off' };
+          if (action.type === 'share') sharing = { ...sharing, state: action.on ? 'on' : 'off' };
           if (action.type === 'import-sources') return [{ id: 'chrome', browser: 'Chrome', profile: null, locked: false, asks: null }];
           return action.type === 'share' || action.type === 'sharing' ? sharing : answer;
         };
@@ -428,9 +428,9 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
   }
 
   it('asks once whether to share sign-ins with a Home elsewhere, before anything else', async () => {
-    const page = await openShared({ state: 'ask' });
-    const question = page.getByRole('region', { name: 'Sign in once for this Mac and your Home?' });
-    await question.getByText('Your agents will be signed in too.').waitFor();
+    const page = await openShared({ state: 'ask', computer: 'Studio Mac' });
+    const question = page.getByRole('region', { name: 'Sign in once for this Mac and Studio Mac?' });
+    await question.getByText('Sites you\'re signed in to on either one work on both, for you and your agents.').waitFor();
     await page.waitForTimeout(500);
     expect(await page.getByRole('button', { name: 'Import sign-ins from another browser' }).count()).toBe(0);
     await question.getByRole('button', { name: 'Share sign-ins' }).click();
@@ -445,14 +445,7 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     await page.getByRole('button', { name: 'Keep separate' }).click();
     await page.getByText('Sites you sign in to here stay signed in.').waitFor();
     expect((await log(page, 'share')).at(-1)).toEqual({ type: 'share', on: false });
-    expect(await page.getByText('Your agents will be signed in too.').count()).toBe(0);
-  });
-
-  it('asks again when the Home has another key, and says when that\'s normal', async () => {
-    const page = await openShared({ state: 'on' });
-    await page.getByText('Sign in to a site once, and your agents are signed in too.').waitFor();
-    await page.evaluate(() => window.shell.tell({ type: 'sharing', sharing: { state: 'ask', newKey: true } }));
-    await page.getByRole('region', { name: 'Share sign-ins with your Home again?' }).getByText('normal if you restored or moved it').waitFor();
+    expect(await page.getByText('for you and your agents').count()).toBe(0);
   });
 
   it('doesn\'t ask in Incognito, on the Home\'s own computer, or with a Home that can\'t', async () => {
@@ -465,8 +458,8 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
   });
 
   it('has the same choice in Settings, and only where there is one', async () => {
-    const page = await openShared({ state: 'on' }, { settings: true });
-    const choice = page.getByRole('switch', { name: 'Share sign-ins with your Home' });
+    const page = await openShared({ state: 'on', computer: 'Studio Mac' }, { settings: true });
+    const choice = page.getByRole('switch', { name: 'Same sign-ins on this Mac and Studio Mac' });
     await choice.waitFor();
     expect(await choice.isChecked()).toBe(true);
     await choice.click();
@@ -475,7 +468,7 @@ describe.skipIf(!chromium)('the Browser view in the desktop app', () => {
     const own = await openShared({ state: 'here' }, { settings: true, away: false });
     await own.getByText('Same sign-ins').waitFor({ state: 'detached' });
     await own.getByText('Profiles', { exact: true }).waitFor();
-    expect(await own.getByRole('switch', { name: 'Share sign-ins with your Home' }).count()).toBe(0);
+    expect(await own.getByRole('switch', { name: 'Same sign-ins' }).count()).toBe(0);
   });
 
   it('imports from the browsers on this computer, and says what macOS will ask', async () => {

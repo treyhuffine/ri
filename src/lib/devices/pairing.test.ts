@@ -100,30 +100,12 @@ describe('a pairing link', () => {
     expect(q.listDevices().some((d) => d.name === 'Slow phone')).toBe(false);
   });
 
-  it('tells a computer which key to lock sign-ins with, and nothing else', async () => {
-    const { homeFingerprint } = await import('@/lib/browser/sign-ins/home-keys');
-    const { codeAlone } = await import('./pairing-link');
-    const laptop = linkOf(await make({ name: 'MacBook', kind: 'computer' }));
-    expect(laptop.code).toBe(`${codeAlone(laptop.code)}.${homeFingerprint()}`);
-    // What `ri pair` makes unless it's told the type, and `ri connect` takes.
-    expect(linkOf(await make({ name: 'Some computer', kind: 'other' })).code).toContain(`.${homeFingerprint()}`);
-    // A phone and a tablet have none of their own to share.
-    for (const kind of ['phone', 'tablet']) expect(linkOf(await make({ name: kind, kind })).code).not.toContain('.');
-    // A newer app sends the code alone, and an older one all of it.
-    expect((await preview(laptop.code)).status).toBe(200);
-    expect((await redeem(codeAlone(laptop.code))).status).toBe(201);
-    expect((await redeem(laptop.code)).status).toBe(410);
-  });
-
-  it('lets the computer it paired share sign-ins, locked with the key the link named', async () => {
-    const { askLocked, fingerprintOf, makeKeys } = await import('@/lib/browser/sign-ins/lock');
-    const { pairingFromFragment, pairingLink } = await import('./pairing-link');
+  it('lets the computer it paired share sign-ins, once they are locked', async () => {
+    const { askLocked, makeKeys } = await import('@/lib/browser/sign-ins/lock');
     const link = linkOf(await make({ name: 'MacBook', kind: 'computer' }));
-    const read = pairingFromFragment(new URL(pairingLink('https://ri.example', link.code)).hash) as { code: string; fingerprint: string };
-    const { token } = await (await redeem(read.code)).json() as { token: string };
+    const { token } = await (await redeem(link.code)).json() as { token: string };
     const given = await ask('/api/browser/sign-ins/key', () => import('@/app/api/browser/sign-ins/key/route'), { method: 'GET', key: token });
     const { key } = await given.json() as { key: string };
-    expect(fingerprintOf(key)).toBe(read.fingerprint);
     const share = (body: unknown, as: string) => ask('/api/browser/sign-ins', () => import('@/app/api/browser/sign-ins/route'), { body, key: as });
     const question = { store: null, seen: 0, from: 0, changes: [] };
     expect((await share(question, token)).status).toBe(403);

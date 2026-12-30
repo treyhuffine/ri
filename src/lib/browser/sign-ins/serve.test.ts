@@ -46,12 +46,10 @@ it.each([
 
 it('takes sign-ins from another computer only when they are locked for this Home', async () => {
   const { answerSignInKey } = await import('./serve');
-  const { askLocked, fingerprintOf, makeKeys } = await import('./lock');
-  const { homeFingerprint } = await import('./home-keys');
+  const { askLocked, makeKeys } = await import('./lock');
   const { signInStore } = await import('./store');
   const { cookieKey, cookieValue } = await import('./model');
   const { key } = await answerSignInKey(new Request('http://home.example/api/browser/sign-ins/key', { headers: laptop })).json() as { key: string };
-  expect(fingerprintOf(key)).toBe(homeFingerprint());
 
   const cookie = { name: 'sid', value: 'secret-session', domain: 'northwind.example', path: '/', expires: null, httpOnly: true, secure: true, sameSite: null, partition: null };
   const told = { store: signInStore('agent').id, seen: 0, from: null, changes: [{ key: cookieKey(cookie), value: cookieValue(cookie), age: 0 }] };

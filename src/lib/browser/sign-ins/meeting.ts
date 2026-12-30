@@ -7,16 +7,10 @@
  * have something the Home's stays, since agents may be working with it, unless
  * the Home only looked around where this one is signed in.
  */
-import { hostOfKey, isCookieKey, isLess, isLikelySignIn, readCookie, readSiteKey, sitesOf, type SignInKey } from './model';
+import { hostOfKey, isCookieKey, isLess, readCookie, readSiteKey, signInNames, sitesOf, type SignInKey, type SignInNames } from './model';
 
-/** What says who is signed in, by name. */
-function signInNames(entries: Map<SignInKey, string>): Set<string> {
-  return new Set([...entries].flatMap(([key, value]) => {
-    const site = readSiteKey(key);
-    if (site) return [site.name];
-    const cookie = readCookie(key, value);
-    return cookie && isLikelySignIn(cookie) ? [cookie.name] : [];
-  }));
+function namesIn(entries: Map<SignInKey, string>): SignInNames {
+  return signInNames([...entries].flatMap(([key, value]) => readCookie(key, value) ?? []), [...entries.keys()].flatMap(key => readSiteKey(key)?.name ?? []));
 }
 
 function bySite(entries: Map<SignInKey, string>, siteOf: (host: string) => string): Map<string, Map<SignInKey, string>> {
@@ -43,7 +37,7 @@ export function meet(ours: Map<SignInKey, string>, theirs: Map<SignInKey, string
   const meeting: Meeting = { tell: new Map(), take: new Map() };
   for (const site of new Set([...here.keys(), ...there.keys()])) {
     const [mine, other] = [here.get(site) ?? new Map<SignInKey, string>(), there.get(site) ?? new Map<SignInKey, string>()];
-    const minesStays = !other.size || isLess(signInNames(other), signInNames(mine));
+    const minesStays = !other.size || isLess(namesIn(other), namesIn(mine));
     const [staying, leaving, to] = minesStays ? [mine, other, meeting.tell] : [other, mine, meeting.take];
     for (const [key, value] of staying) to.set(key, value);
     for (const key of leaving.keys()) if (!staying.has(key)) to.set(key, null);

@@ -41,8 +41,8 @@ export interface DesktopBrowserState {
  */
 export interface DesktopBrowserSharing {
   state: 'here' | 'unknown' | 'ask' | 'on' | 'off';
-  /** The Home isn't locked with the key it was known by, so it may be another. */
-  newKey?: true;
+  /** What the Home's computer is called, once it said. */
+  computer?: string;
 }
 
 const id = z.string().min(1).max(128);

@@ -17,15 +17,11 @@ export interface KeyPair { publicKey: string; privateKey: string }
 const CURVE = { kty: 'OKP', crv: 'X25519' };
 const IV_BYTES = 12;
 const TAG_BYTES = 16;
-const FINGERPRINT_CHARS = 22;
 
 export function makeKeys(): KeyPair {
   const { x, d } = generateKeyPairSync('x25519').privateKey.export({ format: 'jwk' });
   return { publicKey: x!, privateKey: d! };
 }
-
-/** Short enough for a pairing link, and no two keys share one. */
-export const fingerprintOf = (publicKey: string): string => createHash('sha256').update(Buffer.from(publicKey, 'base64url')).digest('base64url').slice(0, FINGERPRINT_CHARS);
 
 const derive = (from: Buffer, salt: string, use: string): Buffer => Buffer.from(hkdfSync('sha256', from, salt, `ri sign-ins ${use}`, 32));
 

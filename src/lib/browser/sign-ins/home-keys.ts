@@ -9,7 +9,7 @@ import path from 'node:path';
 import { atomicWriteFile } from '@/lib/config/atomic-write';
 import { getConfigDir } from '@/lib/config/paths';
 import { processState } from '@/lib/process-state';
-import { fingerprintOf, makeKeys, secretBetween, type KeyPair } from './lock';
+import { makeKeys, secretBetween, type KeyPair } from './lock';
 
 const known = processState('browser.home-keys', () => new Map<string, KeyPair>());
 
@@ -39,7 +39,7 @@ export function homeKeys(): KeyPair {
   if (!keys) {
     try { keys = read(file) ?? make(file); }
     catch (error) {
-      console.warn('[browser] The key for sign-ins could not be used, so there is a new one. Connected computers ask again:', error instanceof Error ? error.message : error);
+      console.warn('[browser] The key for sign-ins could not be used, so there is a new one:', error instanceof Error ? error.message : error);
       keys = makeKeys();
       atomicWriteFile(file, JSON.stringify(keys));
     }
@@ -47,6 +47,3 @@ export function homeKeys(): KeyPair {
   }
   return keys;
 }
-
-/** What a pairing link carries, so a computer can tell this Home's key from anyone else's. */
-export const homeFingerprint = (): string => fingerprintOf(homeKeys().publicKey);

@@ -4,10 +4,10 @@ import { cookieKey, type JarCookie } from '../sign-ins/model';
 import { fromRaw } from '../sign-ins/jar';
 import { giveSignIns } from './give';
 
-/** `domain name=value`, one a site's scripts can read with a `~` in front. */
+/** `domain name=value`, one a site's scripts can read with a `~` in front, and one that ends with the browser with a `-`. */
 function made(text: string): JarCookie {
-  const [, open, domain, name, value] = /^(~?)(\S+) ([^=]+)=(.*)$/.exec(text)!;
-  return { name, value, domain, path: '/', expires: null, httpOnly: !open, secure: true, sameSite: null, partition: null };
+  const [, open, ends, domain, name, value] = /^(~?)(-?)(\S+) ([^=]+)=(.*)$/.exec(text)!;
+  return { name, value, domain, path: '/', expires: ends ? null : 4_000_000_000, httpOnly: !open, secure: true, sameSite: null, partition: null };
 }
 
 /** A browser that has these, and what it has once the other one's are in. */
@@ -42,6 +42,10 @@ it('never signs them out where the other browser only looked around', async () =
   const { given, now } = await after(here, ['.northwind.example visit=b', '~.pages.example theme=light', '.new.example sid=Robin']);
   expect(given).toBe(1);
   expect(now).toEqual(['.new.example sid=Robin', ...here.map(text => text.replace('~', ''))].sort());
+});
+
+it('takes another account from a browser that was closed, which has fewer cookies for it by then', async () => {
+  expect((await after(['.northwind.example sid=Robin', '-.northwind.example visit=a'], ['.northwind.example sid=Sam'], 'northwind.example')).now).toEqual(['.northwind.example sid=Sam']);
 });
 
 it('says so when that\'s the one site they asked for', async () => {

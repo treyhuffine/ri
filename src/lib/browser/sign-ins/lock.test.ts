@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { pairingFromFragment, pairingLink, withFingerprint } from '@/lib/devices/pairing-link';
-import { askLocked, fingerprintOf, lock, makeKeys, openLocked, secretAtHome, secretBetween, unlock } from './lock';
+import { askLocked, lock, makeKeys, openLocked, secretAtHome, secretBetween, unlock } from './lock';
 
 const home = makeKeys(), laptop = makeKeys();
 const question = { changes: ['sid=Robin'] };
@@ -42,11 +41,5 @@ describe('the lock between two computers', () => {
     for (const at of [0, 12, bytes.length - 1]) { const changed = Buffer.from(bytes); changed[at] ^= 1; expect(() => unlock(secret, 'the record', changed.toString('base64url'))).toThrow(); }
     for (const text of ['', 'short']) expect(() => unlock(secret, 'the record', text)).toThrow('not locked');
     for (const key of ['', 'nonsense', 'A'.repeat(43)]) expect(() => secretBetween(home, key)).toThrow();
-  });
-
-  it('has a fingerprint that fits a pairing link', () => {
-    const fingerprint = fingerprintOf(home.publicKey);
-    expect(pairingFromFragment(new URL(pairingLink('https://home.example', withFingerprint('rg_code-1_x', fingerprint))).hash)).toEqual({ code: 'rg_code-1_x', fingerprint });
-    expect(fingerprint).not.toBe(fingerprintOf(laptop.publicKey));
   });
 });

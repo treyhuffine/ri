@@ -18,7 +18,7 @@ import { useBrowsers, useCheckDeleted, useIsDeleted } from '@/hooks/use-browser-
 import { HERE, hasNativeBrowser, hasNativeProfiles, hereOn, profileHere, useNativeBrowser } from '@/hooks/use-native-browser';
 import { canImportInto, useImportSources } from '@/hooks/use-import-sign-ins';
 import { useClientLocation } from '@/hooks/use-client-location';
-import { thisComputer, useSignInSharing } from '@/hooks/use-sign-in-sharing';
+import { useSignInSharing } from '@/hooks/use-sign-in-sharing';
 import { localPortOptions, useLocalApps } from '@/hooks/use-local-apps';
 import { useTouchFirst } from '@/hooks/use-touch-first';
 import { AGENT_PREFIX, INCOGNITO } from '@/lib/browser/agent-profile';
@@ -553,14 +553,14 @@ function StartPage({ target, touch, name, incognito, shared, browser, away, onIm
 }
 
 /** Whether this computer and the Home are one set of sign-ins. Asked once, before they've signed in anywhere. */
-function ShareQuestion({ newKey, share, isSaving }: ReturnType<typeof useSignInSharing>) {
+function ShareQuestion({ between, share, isSaving }: ReturnType<typeof useSignInSharing>) {
   const id = useId();
   return (
     <Card as="section" padding="md" className="mt-4" aria-labelledby={id}>
-      <h3 id={id} className="text-sm font-medium text-balance text-foreground">{newKey ? 'Share sign-ins with your Home again?' : `Sign in once for ${thisComputer()} and your Home?`}</h3>
-      <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{newKey ? 'Your Home has changed since last time. That\'s normal if you restored or moved it. If you didn\'t, keep them separate.' : 'Your agents will be signed in too.'}</p>
+      <h3 id={id} className="text-sm font-medium text-balance text-foreground">Sign in once for {between}?</h3>
+      <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{'Sites you\'re signed in to on either one work on both, for you and your agents.'}</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button variant={newKey ? 'secondary' : 'primary'} size="md" disabled={isSaving} onClick={() => share(true)}>Share sign-ins</Button>
+        <Button variant="primary" size="md" disabled={isSaving} onClick={() => share(true)}>Share sign-ins</Button>
         <Button size="md" disabled={isSaving} onClick={() => share(false)}>Keep separate</Button>
       </div>
     </Card>

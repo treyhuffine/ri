@@ -211,7 +211,7 @@ describe('pairing and local execution are distinct', () => {
   });
   it('checks saved Home identity before every private viewer session and enrollment', async () => {
     await connect();
-    expect(await connectionSetup({ action: 'session' }, development)).toEqual({ fingerprint: null, homeUrl: origin, homeId: 'home-1', homeName: 'My Ri', deviceId: 'laptop-device', signInKey: signIn });
+    expect(await connectionSetup({ action: 'session' }, development)).toEqual({ homeUrl: origin, homeId: 'home-1', homeName: 'My Ri', deviceId: 'laptop-device', signInKey: signIn });
     remoteHomeId = 'different-home';
     await expect(connectionSetup({ action: 'session' }, development)).rejects.toThrow(/different Ri/);
     await expect(connectionSetup({ action: 'enable-worker', consent: true }, development)).rejects.toThrow(/different Ri/);
@@ -398,15 +398,6 @@ describe('a pairing link that works once', () => {
       { url: '/api/devices/pair', body: { code }, authorization: undefined },
     ]);
     expect(calls.slice(2).every(call => call.authorization === `Bearer ${signIn}` && !JSON.stringify(call.body ?? '').includes(code))).toBe(true);
-    // An older link doesn't say which key the Home's sign-ins are locked with.
-    expect(await connectionSetup({ action: 'session' }, development)).toMatchObject({ homeId: 'home-1', fingerprint: null });
-  });
-
-  it('keeps which key the Home\'s sign-ins are locked with, for the browser', async () => {
-    const fingerprint = 'AbCdEfGhIjKlMnOpQrStU_';
-    await connectionSetup({ action: 'connect', pairingLink: `${origin}/pair#pair=${code}.${fingerprint}` }, development);
-    expect(calls[0]).toEqual({ url: '/api/devices/pair/preview', body: { code }, authorization: undefined });
-    expect(await connectionSetup({ action: 'session' }, development)).toMatchObject({ homeId: 'home-1', fingerprint });
   });
 
   it.each([['used', /already used/], ['expired', /has expired/], ['invalid', /isn't valid/]])('says when it is %s, and saves nothing', async (error, message) => {

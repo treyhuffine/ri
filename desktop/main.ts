@@ -1282,7 +1282,7 @@ function activateViewerMonitors(ready: BackendReady, revealViewer: boolean) {
   }, cursor);
   // This installation's own Home, or the one it's paired with.
   browserPanes.connect({
-    id: ready.homeId ?? 'local', origin: ready.origin, here: localViewer, fingerprint: ready.fingerprint,
+    id: ready.homeId ?? 'local', origin: ready.origin, here: localViewer,
     request: (endpoint, init) => ses.fetch(`${ready.origin}${endpoint}`, { ...init, headers: { ...init.headers, authorization: `Bearer ${ready.token}` } }),
   });
   for (const raw of pendingLinks.splice(0)) void handleDeepLink(raw);

@@ -23,7 +23,6 @@ import { settleSignIns } from '@/lib/browser/sign-ins/home';
 import { hostOfKey, isCookieKey } from '@/lib/browser/sign-ins/model';
 import { answerSignInKey, answerSignIns, followSignIns } from '@/lib/browser/sign-ins/serve';
 import { signInStore } from '@/lib/browser/sign-ins/store';
-import { homeFingerprint } from '@/lib/browser/sign-ins/home-keys';
 
 const enabled = process.env.RI_BROWSER_ELECTRON === '1' && detectBrowsers().length > 0;
 const site = vi.hoisted(() => ({ port: 0 }));
@@ -120,7 +119,7 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
 
   /** With `link`, another app opened that one, and Ri with it. */
   async function openApp(link = '') {
-    const env: NodeJS.ProcessEnv = { ...process.env, LINK: link, HERE: isHere ? '1' : '', FINGERPRINT: homeFingerprint(), ROOT: root, HOME_ORIGIN: homeOrigin, SITE_PORT: String(site.port) };
+    const env: NodeJS.ProcessEnv = { ...process.env, LINK: link, HERE: isHere ? '1' : '', ROOT: root, HOME_ORIGIN: homeOrigin, SITE_PORT: String(site.port) };
     delete env.ELECTRON_RUN_AS_NODE;
     app = spawn(createRequire(import.meta.url)('electron') as string, [path.join(root, 'main.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
     for (const output of [app.stdout!, app.stderr!]) output.on('data', data => { if (process.env.RI_BROWSER_ELECTRON_LOG) fs.appendFileSync(process.env.RI_BROWSER_ELECTRON_LOG, data); });
@@ -250,7 +249,7 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     await settleSignIns('agent');
     const before = signInStore('agent').rev;
     await openApp();
-    await vi.waitFor(async () => expect(await tell('sharing')).toEqual({ state: 'ask' }));
+    await vi.waitFor(async () => expect(await tell('sharing')).toMatchObject({ state: 'ask' }));
     expect(await inApp('app.northwind.example/away')).toBe(nobody);
     expect(await inApp('www.lucerne.example/?in=Kim')).toBe(as('Kim'));
     await vi.waitFor(() => expect(listBrowserHistory('agent', 'lucerne').length).toBe(1), { timeout: 15_000 });
@@ -260,7 +259,7 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
 
   it('is one set of sign-ins on two computers once they do, and nothing in between can read them', async () => {
     passed = '';
-    expect(await tell('share', 'yes')).toEqual({ state: 'on' });
+    expect(await tell('share', 'yes')).toMatchObject({ state: 'on' });
     // What each had, and where only one was signed in, that one.
     await sooner(() => atHome('www.lucerne.example/'), as('Kim'));
     await sooner(() => inApp('app.northwind.example/'), as('Robin'));
@@ -280,19 +279,19 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     expect(await atHome('www.wingtip.example/out')).toBe(nobody);
     await settleSignIns('agent');
     await openApp();
-    expect(await tell('sharing')).toEqual({ state: 'on' });
+    expect(await tell('sharing')).toMatchObject({ state: 'on' });
     await sooner(() => inApp('www.wingtip.example/'), nobody);
     expect(await inApp('www.lucerne.example/')).toBe(as('Kim'));
   }, 60_000);
 
   it('leaves both as they are when it\'s turned off, and joins them again when it\'s back on', async () => {
-    expect(await tell('share')).toEqual({ state: 'off' });
+    expect(await tell('share')).toMatchObject({ state: 'off' });
     expect(await inApp('www.lucerne.example/out')).toBe(nobody);
     expect(await inApp('www.tailspin.example/?in=Lee')).toBe(as('Lee'));
     await new Promise(resolve => setTimeout(resolve, 4_000));
     expect(await atHome('www.lucerne.example/')).toBe(as('Kim'));
     expect(await atHome('www.tailspin.example/')).toBe(nobody);
-    expect(await tell('share', 'yes')).toEqual({ state: 'on' });
+    expect(await tell('share', 'yes')).toMatchObject({ state: 'on' });
     await sooner(() => atHome('www.tailspin.example/'), as('Lee'));
     await sooner(() => inApp('www.lucerne.example/'), as('Kim'));
   }, 90_000);
@@ -300,6 +299,9 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
   it('forgets everything it had from a Home that removed this computer, and changes nothing there', async () => {
     const before = signInStore('agent').rev;
     expect((await tell('cookies') as unknown[]).length).toBeGreaterThan(0);
+    // Part of it wouldn't go, so it's still known what there is to clear the next time.
+    await tell('removed', 'fails');
+    expect(fs.readdirSync(path.join(root, 'browser')).length).toBeGreaterThan(0);
     await tell('removed');
     expect(await tell('cookies')).toEqual([]);
     expect(fs.readdirSync(path.join(root, 'browser'))).toEqual([]);
@@ -309,13 +311,13 @@ describe.skipIf(!enabled)('one set of sign-ins', () => {
     expect(await atHome('www.tailspin.example/')).toBe(as('Lee'));
     // Connected again, it asks as it did the first time.
     await openApp();
-    await vi.waitFor(async () => expect(await tell('sharing')).toEqual({ state: 'ask' }));
+    await vi.waitFor(async () => expect(await tell('sharing')).toMatchObject({ state: 'ask' }));
     expect(await inApp('www.tailspin.example/')).toBe(nobody);
   }, 60_000);
 });
 
 const DRIVER = `
-const { app, BrowserWindow, webContents, WebContentsView } = require('electron');
+const { app, BrowserWindow, session, webContents, WebContentsView } = require('electron');
 const path = require('node:path');
 const { ROOT, HOME_ORIGIN, SITE_PORT } = process.env;
 app.setPath('userData', path.join(ROOT, 'user-data'));
@@ -329,7 +331,7 @@ app.whenReady().then(async () => {
   let state;
   const panes = createBrowserPanes({ window: () => window, directory: path.join(ROOT, 'browser'), downloads: () => ROOT, find() {}, moved() {}, returned() {}, tell: event => { if (event.type === 'state') state = event.state; } });
   const ses = window.webContents.session;
-  const start = () => panes.connect({ id: 'home', origin: HOME_ORIGIN, here: !!process.env.HERE, fingerprint: process.env.FINGERPRINT, request: (endpoint, init) => ses.fetch(HOME_ORIGIN + endpoint, { ...init, headers: { ...init.headers, authorization: 'Bearer the-key' } }) });
+  const start = () => panes.connect({ id: 'home', origin: HOME_ORIGIN, here: !!process.env.HERE, request: (endpoint, init) => ses.fetch(HOME_ORIGIN + endpoint, { ...init, headers: { ...init.headers, authorization: 'Bearer the-key' } }) });
   start();
   if (process.env.LINK) panes.openLink(process.env.LINK);
   await panes.handle({ type: 'place', view: 'v', rect: { x: 0, y: 80, width: 600, height: 500 }, covered: false, engaged: false });
@@ -349,7 +351,11 @@ app.whenReady().then(async () => {
     if (command === 'again') say(start());
     if (command === 'sharing') say(await panes.handle({ type: 'sharing' }));
     if (command === 'share') say(await panes.handle({ type: 'share', on: value === 'yes' }));
-    if (command === 'removed') say(await panes.removed('home'));
+    if (command === 'removed') {
+      const theirs = session.fromPartition(partitionOf(folderOf('home')));
+      if (value) theirs.clearStorageData = async () => { throw new Error('busy'); }; else delete theirs.clearStorageData;
+      say(await panes.removed('home'));
+    }
     if (command === 'quit') { await panes.closeSignIns(); panes.close(); app.exit(0); }
   });
   process.send('ready');

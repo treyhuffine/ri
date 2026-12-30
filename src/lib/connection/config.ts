@@ -25,8 +25,6 @@ export interface ConnectionConfig {
   connectedAt: string;
   /** This device's id at the home, once it has registered (for setups). */
   deviceId?: string | null;
-  /** The Home's key for sign-ins, as its pairing link had it. Null for a link from before they did. */
-  fingerprint?: string | null;
 }
 
 export class ConnectionConfigError extends Error {
@@ -81,7 +79,6 @@ export function readConnection(): ConnectionConfig | null {
     credential: parsed.credential!,
     connectedAt: parsed.connectedAt ?? new Date().toISOString(),
     deviceId: parsed.deviceId ?? null,
-    fingerprint: parsed.fingerprint ?? null,
   };
 }
 

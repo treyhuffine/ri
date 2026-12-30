@@ -154,27 +154,23 @@ export async function verifyPairingLink(link: ParsedPairingLink, opts: { allowIn
   return home;
 }
 
-/** The Home's key for sign-ins, when the link says which it is. */
-export const fingerprintOfLink = (link: ParsedPairingLink): string | null => ('code' in link && link.fingerprint) || null;
-
 /** Save a connection to a home `verifyPairingLink` confirmed, with the key from `keyFromPairingLink`. */
-export function saveConnection(link: ParsedPairingLink, credential: string, home: HomeSummary): ConnectionConfig {
+export function saveConnection(homeUrl: string, credential: string, home: HomeSummary): ConnectionConfig {
   return writeConnection({
     homeId: home.id,
     homeName: home.name,
-    homeUrl: link.homeUrl,
+    homeUrl,
     homeHostName: home.host?.name ?? null,
     credential,
     connectedAt: new Date().toISOString(),
     deviceId: null,
-    fingerprint: fingerprintOfLink(link),
   });
 }
 
 /** Check the home accepts this link, get this device's key, then save the connection. Nothing is saved when either fails. */
 export async function connectToHome(link: ParsedPairingLink, opts: { allowInsecureHttp?: boolean } = {}): Promise<ConnectResult> {
   const home = await verifyPairingLink(link, opts);
-  return { connection: saveConnection(link, await keyFromPairingLink(link), home), home };
+  return { connection: saveConnection(link.homeUrl, await keyFromPairingLink(link), home), home };
 }
 
 /**

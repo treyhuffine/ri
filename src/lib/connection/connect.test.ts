@@ -105,11 +105,7 @@ describe('connectToHome', () => {
       { url: '/api/devices/pair/preview', auth: undefined, body: { code: 'rg_once' } },
       { url: '/api/devices/pair', auth: undefined, body: { code: 'rg_once' } },
     ]);
-    expect(readConnection()).toMatchObject({ homeId: 'home-1', credential: 'ri_live_own', fingerprint: null });
-    // Which key the Home's sign-ins are locked with stays here.
-    await connectToHome({ homeUrl: url, code: 'rg_once', fingerprint: 'AbCdEfGhIjKlMnOpQrStU_' });
-    expect(calls.slice(2)).toEqual(calls.slice(0, 2));
-    expect(readConnection()).toMatchObject({ fingerprint: 'AbCdEfGhIjKlMnOpQrStU_' });
+    expect(readConnection()).toMatchObject({ homeId: 'home-1', credential: 'ri_live_own' });
   });
 
   it('says why a one-time link was refused, in its own words, and saves nothing', async () => {

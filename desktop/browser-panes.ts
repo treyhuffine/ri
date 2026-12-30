@@ -104,9 +104,9 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
     const start = folderOf(homeId).length + 1;
     return [null, ...new Set(filesOf(homeId).map(file => file.slice(start).replace(/(-sign-ins)?\.json$/, '')).filter(isNamedProfile))];
   }
-  const clearSession = (name: string) => {
+  const clearSession = (name: string): Promise<boolean> => {
     const left = session.fromPartition(partitionOf(name));
-    return Promise.all([left.clearStorageData(), left.clearCache(), left.clearAuthCache()]).catch(() => {});
+    return Promise.all([left.clearStorageData(), left.clearCache(), left.clearAuthCache()]).then(() => true, () => false);
   };
 
   /** A profile that was deleted. What's left of it on this computer goes too. */
@@ -177,8 +177,9 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
         others.clear();
         home = sharing = null;
       }
-      const profiles = profilesOf(homeId);
-      await Promise.all(profiles.map(profile => clearSession(profile ? `${name}-${profile}` : name)));
+      const cleared = await Promise.all(profilesOf(homeId).map(profile => clearSession(profile ? `${name}-${profile}` : name)));
+      // The files say what there is to clear, so they stay for the next time it's told.
+      if (cleared.includes(false)) return;
       for (const file of filesOf(homeId)) fs.rmSync(path.join(directory, file), { force: true });
     },
     /** What Ri's page asked for, already known to come from Ri's page. */

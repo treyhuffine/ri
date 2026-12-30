@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { PAIRING_CODE_FRAGMENT_KEY, PAIRING_TOKEN_FRAGMENT_KEY } from '../src/constants/app';
 import { getInstallationRole } from '../src/lib/config/role';
 import { readConnection, writeConnection, rememberDeviceId, rememberedDeviceId, type ConnectionConfig } from '../src/lib/connection/config';
-import { fingerprintOfLink, keyFromPairingLink, parsePairingLink, previewPairingLink } from '../src/lib/connection/connect';
+import { keyFromPairingLink, parsePairingLink, previewPairingLink } from '../src/lib/connection/connect';
 import { homeFetch, HomeRequestError, type HomeSummary } from '../src/lib/connection/home-client';
 import { fetchHomeApi } from '../src/lib/coordinator/legacy-names';
 import { PAIR_PATH } from '../src/lib/devices/pairing-link';
@@ -54,8 +54,6 @@ export interface ConnectedViewerSession {
   /** The app bridge versions this Home's pages can use, when it says. */
   nativeBridge?: number[];
   homeUrl: string; homeId: string; homeName: string; deviceId: string | null; signInKey: string;
-  /** The Home's key for sign-ins, as its pairing link had it. */
-  fingerprint?: string | null;
 }
 /** A pairing link's destination, verified, before anything is saved. */
 export interface PersonalLinkSummary { kind: 'personal'; origin: string; name: string; hostName: string | null }
@@ -186,7 +184,7 @@ async function connect(pairingLink: string, development: boolean): Promise<Conne
   if (!['first-run', 'retired', 'worker', 'viewer'].includes(role.role)) throw new Error('This installation already has its own Ri. Setup never replaces it or moves its data.');
   const previous = readConnection();
   const link = parseDesktopPairingLink(pairingLink, development);
-  const candidate: ConnectionConfig = { version: 1, homeId: '', homeName: 'your Ri', homeUrl: link.homeUrl, homeHostName: null, credential: '', connectedAt: previous?.connectedAt ?? new Date().toISOString(), deviceId: null, fingerprint: fingerprintOfLink(link) };
+  const candidate: ConnectionConfig = { version: 1, homeId: '', homeName: 'your Ri', homeUrl: link.homeUrl, homeHostName: null, credential: '', connectedAt: previous?.connectedAt ?? new Date().toISOString(), deviceId: null };
   let home: HomeSummary;
   let signIn: Awaited<ReturnType<typeof verifySignInDevice>> | null = null;
   /** The device the link signs in, null when that's a new one, and the devices still on this Ri. */
@@ -297,7 +295,7 @@ export async function connectionSetup(raw: unknown, options: { development?: boo
     if (expectedDeviceId && deviceId !== expectedDeviceId) throw new Error('This sign-in key belongs to a different device. Update the connection to your Ri with a pairing link for this computer before opening it.');
     // A Home too old to say has bridge 1, and a slow answer here isn't a reason to refuse it.
     const version = await jsonAtHome(connection, '/api/version').catch(() => null) as { nativeBridge?: number[] } | null;
-    return { homeUrl: connection.homeUrl, homeId: home.id, homeName: home.name, deviceId, signInKey: connection.credential, fingerprint: connection.fingerprint, nativeBridge: version?.nativeBridge };
+    return { homeUrl: connection.homeUrl, homeId: home.id, homeName: home.name, deviceId, signInKey: connection.credential, nativeBridge: version?.nativeBridge };
   }
   let release: () => void;
   try { release = exclusiveDatabaseAccess(); } catch { throw new Error('This installation is busy. Finish its current setup or stop its Ri before changing its role.'); }
