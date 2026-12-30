@@ -242,24 +242,24 @@ export function noteReviewOnChat(review: WorkResultAiReviewRecord): void {
  * An assignment waiting for it still has to hear, or it would wait forever.
  */
 function returnReview(review: WorkResultAiReviewRecord, handoff: { title: string | null; replaced: boolean }): boolean {
-  // One that never got a reviewer already failed in the turn that asked.
-  if (review.status === 'queued' || review.status === 'running' || !review.runId || getHome()?.kind === 'team') return false;
+  if (review.status === 'queued' || review.status === 'running' || getHome()?.kind === 'team') return false;
   const quiet = review.status === 'cancelled' || (review.status === 'failed' && handoff.replaced);
   const saved = review.reportResultId ? getDb().select().from(workResults).where(eq(workResults.id, review.reportResultId)).get() : undefined;
   const report = saved ? hydrateRow(saved) : null;
-  const error = getRun(review.runId)?.errorMessage ?? null;
+  const error = review.runId ? getRun(review.runId)?.errorMessage ?? null : null;
   let told = false;
-  // Whoever asked for the same review while it ran is waiting for it as well.
   const all = getDb().select().from(workResultAiReviews).where(eq(workResultAiReviews.resultId, review.resultId)).all();
-  const asked = all.filter((row) => row.id === review.id || row.provenance.reusedReviewId === review.id);
+  const failedBefore = all.some((row) => row.id !== review.id && row.status === 'failed');
+  // Whoever joined it is waiting for it as well. A chat whose own request
+  // never got a reviewer already heard that in the turn that asked.
+  const asked = all.filter((row) => row.provenance.reusedReviewId === review.id || (row.id === review.id && row.runId));
   for (const { actorSessionId: chatId, provenance } of asked) {
     const chat = chatId ? getChatSession(chatId) : null;
     if (!chat || chat.status !== 'active') continue;
     const assignment = provenance.assignmentId ? getAgentRequest(provenance.assignmentId) : null;
     const requestId = assignment && isOpenAgentRequest(assignment) ? assignment.id : null;
     if (quiet && !requestId) continue;
-    const failedBefore = all.some((row) => row.id !== review.id && row.status === 'failed' && row.actorSessionId === chat.id);
-    const id = stableCoordinationId('review', review.id, chat.id);
+    const id = stableCoordinationId('review', review.id, requestId ?? chat.id);
     createAgentDelivery({
       id, requestId, kind: 'message', senderKind: 'system', targetAddress: `session:${chat.id}`, targetSessionId: chat.id,
       eventId: stableCoordinationId('event', id), status: 'queued', nextAttemptAt: new Date().toISOString(),

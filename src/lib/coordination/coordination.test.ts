@@ -824,6 +824,46 @@ describe('a review a chat asked for', () => {
     expect(chatsOf(main.id)).toHaveLength(1);
   });
 
+  it('counts a review that started by itself as the first try', async () => {
+    const automatic = putUnderReview(agentMain);
+    askForReview(automatic.result, { askedBy: agentMain.id, requestId: 'joins' });
+    q.transitionWorkResultAiReview(automatic.review.id, ['queued'], 'failed', { statusReason: 'missing_report' });
+    await drainAgentCoordination();
+    expect(accepted[0].content).toContain('ask for it once more');
+    await complete(agentMain.id, 'I asked for the review again.');
+    const again = putUnderReview(agentMain, { askedBy: agentMain.id, attempt: 2 });
+    q.transitionWorkResultAiReview(again.review.id, ['queued'], 'failed', { statusReason: 'missing_report' });
+    await drainAgentCoordination();
+    expect(accepted[1].content).toContain("Don't ask for it again");
+  });
+
+  it('lets an assignment finish when the review it joined never starts', async () => {
+    const assignment = await send();
+    const earlier = putUnderReview(agentMain);
+    q.transitionWorkResultAiReview(earlier.review.id, ['queued'], 'cancelled', { statusReason: 'user_cancelled' });
+    const { review } = askForReview(earlier.result, { requestId: 'no reviewer yet' });
+    askForReview(earlier.result, { askedBy: agentMain.id, requestId: 'joins' });
+    await complete(agentMain.id, 'Built it. Waiting for the review.');
+    expect(q.getAgentRequest(assignment.requestId!)?.status).toBe('waiting');
+    q.transitionWorkResultAiReview(review.id, ['queued'], 'failed', { statusReason: 'dispatch_failed' });
+    await drainAgentCoordination();
+    await complete(agentMain.id, 'Built it. Nobody reviewed it.');
+    expect(q.getAgentRequest(assignment.requestId!)?.status).toBe('completed');
+  });
+
+  it('comes back to each assignment waiting for it', async () => {
+    const first = await send();
+    const asked = putUnderReview(agentMain, { askedBy: agentMain.id });
+    await complete(agentMain.id, 'Built it. Waiting for the review.');
+    const second = await send();
+    askForReview(asked.result, { askedBy: agentMain.id, requestId: 'joins' });
+    await complete(agentMain.id, 'Waiting for the same review.');
+    expect([first, second].map(({ requestId }) => q.getAgentRequest(requestId!)?.status)).toEqual(['waiting', 'waiting']);
+    reportFindings(asked);
+    for (const answer of ['Fixed what it found.', 'Nothing else to do.']) { await drainAgentCoordination(); await complete(agentMain.id, answer); }
+    expect([first, second].map(({ requestId }) => q.getAgentRequest(requestId!)?.status)).toEqual(['completed', 'completed']);
+  });
+
   it('lets an assignment finish when the person cancels its review', async () => {
     const assignment = await send();
     const { review } = putUnderReview(agentMain, { askedBy: agentMain.id });
