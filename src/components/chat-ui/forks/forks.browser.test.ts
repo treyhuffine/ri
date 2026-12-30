@@ -45,7 +45,7 @@ beforeAll(async () => {
         }catch(error){observer.error(error);}
       });
       export const trpcClient=createTRPCClient({links:[link]});
-      export const terminalTRPCClient=trpcClient;export const browserTRPCClient=trpcClient;
+      export const terminalTRPCClient=trpcClient;export const browserTRPCClient=trpcClient;export const voiceTRPCClient=trpcClient;
       export const trpc=createTRPCOptionsProxy({client:trpcClient,queryClient:new QueryClient()});`
       : args.path === 'next/link' ? 'import {createElement} from "react";export default function Link({prefetch,replace,scroll,...props}){return createElement("a",props)}'
         : 'export const useRouter=()=>({push(){},replace(){},refresh(){}});export const useSearchParams=()=>new URLSearchParams();export const usePathname=()=>"/";' }));
