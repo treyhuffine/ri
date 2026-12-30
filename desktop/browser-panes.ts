@@ -7,8 +7,8 @@ import { session, shell, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { INCOGNITO, isNamedProfile } from '../src/lib/browser/agent-profile';
-import { ImportProblem, readSignIns, type ReadOptions } from '../src/lib/browser/import/read';
-import { findSources, listImportSources } from '../src/lib/browser/import/sources';
+import { ImportProblem, readPicked, type ReadOptions } from '../src/lib/browser/import/read';
+import { listImportSources, type ImportAnswer } from '../src/lib/browser/import/sources';
 import { desktopBrowserActionSchema, type DesktopBrowserEvent } from '../src/lib/client/desktop-browser';
 import type { BrowserKey } from './browser-keys';
 import { createBrowserPane, folderOf, partitionOf, type BrowserPane } from './browser-pane';
@@ -95,13 +95,13 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
     if (own) options.tell({ type: 'deleted' }, profile);
   }
 
-  async function bringIn(profile: string | null, source: string, site?: string): Promise<unknown> {
+  async function bringIn(profile: string | null, source: string, site?: string): Promise<ImportAnswer | { error: string }> {
     const { signIns } = of(profile);
     if (!signIns) return { error: 'Incognito starts signed out, so there\'s nothing to import into.' };
-    const found = findSources(options.importing?.computer).find(({ id }) => id === source);
-    if (!found) return { error: 'That browser isn\'t on this computer any more.' };
-    try { return { imported: await signIns.give(await readSignIns(found, { ...options.importing, site }), { browser: found.browser, site }) }; }
-    catch (error) {
+    try {
+      const found = await readPicked(source, { ...options.importing, site });
+      return 'cookies' in found ? { imported: await signIns.give(found.cookies, { browser: found.source.browser, site }) } : found;
+    } catch (error) {
       if (error instanceof ImportProblem) return { error: error.message };
       throw error;
     }
