@@ -21,7 +21,7 @@ const guest = `<html><body style="margin:0"><textarea id="note" style="width:100
 let id=0;const pending=new Map();const rpc=(method,params)=>new Promise((resolve,reject)=>{const request=++id;pending.set(request,{resolve,reject});parent.postMessage({jsonrpc:'2.0',id:request,method,params},'*')});
 const notify=(method,params)=>parent.postMessage({jsonrpc:'2.0',method,params},'*');
 const report=(event,data)=>rpc('tools/call',{name:'probe',arguments:{event,...data}});
-addEventListener('message',event=>{if(event.source!==parent)return;const m=event.data;if(m.id&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
+addEventListener('message',event=>{if(event.source!==parent)return;const m=event.data;if(m.method==='ui/notifications/host-context-changed'&&m.params.safeAreaInsets)void report('insets',m.params.safeAreaInsets);if(m.id&&pending.has(m.id)){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result)}});
 const dictate=async event=>{const answer=await rpc('ri/dictate',{}).then(result=>({result}),error=>({error:error.message}));if(answer.result?.text)document.getElementById('note').value+=answer.result.text;await report(event,answer)};
 document.getElementById('talk').onclick=()=>dictate('talk');
 document.getElementById('twice').onclick=()=>{dictate('first');dictate('second')};
@@ -92,6 +92,25 @@ it('listens for an app in Ri’s own panel, gives it the words on Done, and neve
       await view(page).locator('#stop').click();
       await button(page, 'Done').waitFor(slow);
       await expect.poll(() => card(page).count(), slow).toBe(0);
+
+      // A phone's keyboard opens over the bottom of the page. The app is told how much of it is hidden, and Ri's
+      // panel stays above the keyboard. Closed again, both go back.
+      const keyboard = (height: number) => page.evaluate((height) => {
+        Object.defineProperty(window.visualViewport!, 'height', { configurable: true, value: innerHeight - height });
+        window.visualViewport!.dispatchEvent(new Event('resize'));
+        return innerHeight - height;
+      }, height);
+      const frame = (await page.locator('iframe').first().boundingBox())!;
+      const visible = await keyboard(330);
+      await expect.poll(() => probe('insets'), slow).toEqual({ event: 'insets', top: 0, right: 0, left: 0, bottom: Math.round(frame.y + frame.height - visible) });
+      await view(page).locator('#talk').click();
+      await button(page, 'Cancel').waitFor(slow);
+      const lifted = (await card(page).boundingBox())!;
+      expect(lifted.y + lifted.height).toBeLessThanOrEqual(visible);
+      await button(page, 'Cancel').click();
+      probes.length = 0;
+      await keyboard(0);
+      await expect.poll(() => probe('insets'), slow).toEqual({ event: 'insets', top: 0, right: 0, left: 0, bottom: 0 });
     } finally { await context.close(); }
   }
 }, 90_000);

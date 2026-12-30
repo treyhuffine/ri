@@ -21,8 +21,9 @@ export interface PendingDictation {
  * Speaking to an app (`ri/dictate`). It's Ri's own panel over the bottom of the
  * view, so the person always sees that the microphone is on and turns it off
  * here, whatever the app draws. The words go to the app when they press Done.
+ * `covered` is how much of the view a phone's keyboard hides, so the panel stays above it.
  */
-export function DictationCard({ app, pending }: { app: string; pending: PendingDictation }) {
+export function DictationCard({ app, pending, covered = 0 }: { app: string; pending: PendingDictation; covered?: number }) {
   const voice = useVoiceInput();
   const { captureMode, transcript, error, failed, isRecording, isTranscribing } = voice;
   const start = useEffectEvent(() => voice.startRecording());
@@ -44,7 +45,7 @@ export function DictationCard({ app, pending }: { app: string; pending: PendingD
   const active = isRecording || isTranscribing;
   const unavailable = !captureMode && !voice.needsModel ? voice.unsupportedReason : null;
   const checking = pending.tapped && !active && !captureMode && !voice.needsModel && !unavailable;
-  return <OverlaySurface kind="popover" padding="md" role="region" aria-label={`Talk to ${app}`} data-dictation className="absolute inset-x-2 bottom-2 z-20 mx-auto max-w-xl space-y-2">
+  return <OverlaySurface kind="popover" padding="md" role="region" aria-label={`Talk to ${app}`} data-dictation style={{ bottom: covered + 8 }} className="absolute inset-x-2 z-20 mx-auto max-w-xl space-y-2">
     {active && voice.liveText && <p data-voice-words className="scrolls-down max-h-40 whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{voice.liveText}</p>}
     {voice.wordsLater && <p role="status" className="text-xs text-muted-foreground">{voice.wordsLater}</p>}
     {voice.nearLimit && isRecording && <p role="status" className="text-xs text-amber-600 dark:text-amber-500">The recording ends by itself in less than a minute.</p>}

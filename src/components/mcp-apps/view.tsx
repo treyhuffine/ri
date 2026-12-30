@@ -27,6 +27,7 @@ import { ConnectedViewForms } from './form/view-forms';
 import { isHubAuthorization, useHubConnect } from '@/components/apps/hub-connect';
 import { useNoticeTimeout } from './notice-timeout';
 import { DictationCard, type PendingDictation } from './dictation';
+import { useCoveredBottom } from '@/hooks/use-covered-bottom';
 import { OperationPreview } from './operation-preview';
 
 type OpenView = RouterOutputs['connectedApps']['open'];
@@ -413,6 +414,16 @@ function MountedView({view, expanded, deepLink, onExpand}: {view: OpenView; expa
     void trpcClient.connectedApps.navigate.mutate({viewId: view.id, deepLink}).catch(error => setError(error instanceof Error ? error.message : 'The link could not open'));
   }, [deepLink, view.id, view.kind]);
   useEffect(() => controller.current?.displayMode(expanded ? 'fullscreen' : 'inline'), [expanded]);
+  // A phone's keyboard covers the bottom of a full-screen app, and its frame can't tell. It's told as MCP Apps'
+  // `safeAreaInsets`, so an app keeps its own bottom row above the keyboard.
+  const covered = useCoveredBottom(mount);
+  const inset = expanded ? covered : 0;
+  const sentInset = useRef(0);
+  useEffect(() => {
+    if (!ready || sentInset.current === inset) return;
+    sentInset.current = inset;
+    controller.current?.hostContextChanged({safeAreaInsets: {top: 0, right: 0, bottom: inset, left: 0}});
+  }, [inset, ready]);
   return <div className="relative flex min-h-0 flex-1 flex-col">
     {pending && <ApprovalCard key={pending.ids.join(',')} app={view.app} pending={pending} />}
     {saving && !pending && <SaveCard app={view.app} pending={saving} />}
@@ -430,7 +441,7 @@ function MountedView({view, expanded, deepLink, onExpand}: {view: OpenView; expa
     {/* Inline, the frame is exactly the height the view reports (the host clamps it to 160 to 900 px), capped
         at 80% of the window, and the view scrolls inside only past that. It must not flex: a 0% flex basis in an
         auto-height column resolves to this empty div's content, which collapsed every view to its minimum. */}
-    {dictation && <DictationCard key={dictation.id} app={view.app} pending={dictation} />}
+    {dictation && <DictationCard key={dictation.id} app={view.app} pending={dictation} covered={covered} />}
     <div ref={mount} style={expanded ? undefined : {height, maxHeight: 'min(900px, 80vh)'}} className={expanded ? 'min-h-[240px] flex-1' : 'shrink-0'}/>
   </div>;
 }
