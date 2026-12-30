@@ -17,6 +17,9 @@
  *
  * RI_BUILD_MEMORY_LIMIT_GB sets the limit (default 64 GB, 0 turns it off). A
  * failed memory sample never stops a build.
+ *
+ * It also gives the build's type check room. That's one process, and Node lets
+ * one have about 4 GB, which the types alone passed in December 2026.
  */
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -97,6 +100,21 @@ export function memoryLimitBytes(env = process.env) {
     return gb * GB;
   }
   return DEFAULT_MEMORY_LIMIT_GB * GB;
+}
+
+/** What one process may use, in MB. The type check needs about 4.3 GB (`tsc --noEmit --extendedDiagnostics`). */
+export const HEAP_MB = 6144;
+
+/**
+ * The build's environment, with room for the type check. A larger limit that's
+ * already set is kept.
+ * @param {Record<string, string | undefined>} env @returns {Record<string, string | undefined>}
+ */
+export function buildEnvironment(env = process.env) {
+  const options = env.NODE_OPTIONS ?? '';
+  // Node goes by the last one.
+  const set = Number([...options.matchAll(/--max[-_]old[-_]space[-_]size[= ](\d+)/g)].at(-1)?.[1] ?? 0);
+  return set >= HEAP_MB ? env : { ...env, NODE_OPTIONS: `${options} --max-old-space-size=${HEAP_MB}`.trim() };
 }
 
 /**
@@ -210,7 +228,7 @@ async function main() {
   const limit = memoryLimitBytes();
   const distDir = path.resolve(process.env.NEXT_DIST_DIR || '.next');
   const next = path.join(repo, 'node_modules', 'next', 'dist', 'bin', 'next');
-  const result = await runWithMemoryLimit(process.execPath, [next, 'build', ...process.argv.slice(2)], { limit });
+  const result = await runWithMemoryLimit(process.execPath, [next, 'build', ...process.argv.slice(2)], { limit, env: buildEnvironment() });
   if (result.stoppedAt !== null) {
     console.error(`\nThe build was stopped at ${formatGb(result.stoppedAt)}, past the ${formatGb(limit)} limit, before it could freeze this computer.`);
     console.error('This almost always means server code traces the whole checkout. "Traced paths" in AGENTS.md says how to find the line.');

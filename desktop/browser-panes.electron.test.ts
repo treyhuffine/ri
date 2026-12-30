@@ -185,7 +185,7 @@ app.whenReady().then(async () => {
   await until('with its sign-ins', async () => await visit('', CLIENT) === 'nobody');
 
   const [chrome, ...rest] = await panes.handle({ type: 'import-sources' });
-  await until('finds the other browser here', () => chrome.browser === 'Chrome' && !chrome.blocked && !rest.length);
+  await until('finds the other browser here', () => chrome.browser === 'Chrome' && !chrome.locked && !rest.length);
   const bringIn = (more, profile) => panes.handle({ type: 'import', source: chrome.id, ...more }, profile);
   await until('brings in what it has, each for its own site', async () => (await bringIn({}, CLIENT)).imported === 3);
   await until('and is signed in', async () => await visit('', CLIENT) === 'Pat');
