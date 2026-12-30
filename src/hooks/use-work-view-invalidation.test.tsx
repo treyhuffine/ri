@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { notifyManager, QueryClient, QueryClientProvider, type QueryKey } from '@tanstack/react-query';
 import { parseHTML } from 'linkedom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { sessionsApi } from '@/lib/api/sessions';
 import { trpc } from '@/lib/trpc/client';
 import { useCreateWorkspace, useArchiveWorkspace, useReorderWorkspaces } from './use-workspaces';
 import { useContinueSession, useUpdateSession } from './use-execution';
@@ -52,4 +53,11 @@ it.each(['resume', 'update'] as const)('%s refreshes this chat runtime without i
   });
   expect(client.getQueryState(own)?.isInvalidated).toBe(true);
   expect(client.getQueryState(other)?.isInvalidated).toBe(false);
+});
+
+it('reads a reopened chat as having no folder until the new one is ready', async () => {
+  client.setQueryData<unknown>(['session', 'chat'], { id: 'chat', executionId: 'execution', status: 'archived', worktreePath: '/removed' });
+  vi.mocked(sessionsApi.continueWork).mockResolvedValueOnce({ id: 'chat', worktreePath: null } as never);
+  await act(async () => { await controls.resume.mutateAsync(undefined); });
+  expect(client.getQueryData(['session', 'chat'])).toMatchObject({ status: 'active', worktreePath: null });
 });

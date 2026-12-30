@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RailSessionRow } from '@/lib/db/queries';
 import { readDesktopActivity } from '@/lib/sessions/desktop-activity-contract';
 
-const { sessions, siblings, running, pending, startedBy, startedActivity, continuing } = vi.hoisted(() => ({ sessions: vi.fn(), siblings: vi.fn(), running: vi.fn(), pending: vi.fn(), startedBy: vi.fn(), startedActivity: vi.fn(), continuing: vi.fn() }));
-vi.mock('@/lib/db/queries', () => ({ listRailSessions: sessions, listRailSiblingTabs: siblings, getHome: () => null, startedByForChats: startedBy, startedChatActivity: startedActivity }));
+const { sessions, siblings, running, pending, startedBy, startedActivity, continuing, underReview } = vi.hoisted(() => ({ sessions: vi.fn(), siblings: vi.fn(), running: vi.fn(), pending: vi.fn(), startedBy: vi.fn(), startedActivity: vi.fn(), continuing: vi.fn(), underReview: vi.fn() }));
+vi.mock('@/lib/db/queries', () => ({ listRailSessions: sessions, listRailSiblingTabs: siblings, getHome: () => null, startedByForChats: startedBy, startedChatActivity: startedActivity, listChatsUnderReview: underReview }));
 vi.mock('@/lib/executor/status-snapshot', () => ({ listRunningSessions: running, listSessionsWithPending: pending }));
 vi.mock('@/lib/sessions/continuing', () => ({ listContinuingSessions: continuing }));
 vi.mock('@/lib/auth/config-file', () => ({ readAuthConfig: () => ({ localToken: 'owner' }) }));
@@ -23,7 +23,7 @@ beforeEach(() => {
   sessions.mockReset().mockReturnValue([]); siblings.mockReset().mockReturnValue([]);
   running.mockReset().mockReturnValue([]); pending.mockReset().mockReturnValue([]);
   startedBy.mockReset().mockReturnValue(new Map()); startedActivity.mockReset().mockReturnValue(new Map());
-  continuing.mockReset().mockReturnValue([]);
+  continuing.mockReset().mockReturnValue([]); underReview.mockReset().mockReturnValue([]);
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -60,6 +60,19 @@ describe('owner desktop activity API', () => {
       { sessionId: 'done', label: 'Chat done', state: 'unread' },
       { sessionId: 'subagent', label: 'Chat subagent', state: 'running' },
     ]);
+  });
+
+  it('counts a review on the chat whose work it reads: working, then needing you when the reviewer asks', async () => {
+    const unread = { lastOutcomeEventAt: '2026-09-26T00:00:00Z' };
+    const asksYou = { ...unread, turnStatus: { line: 'Merge it', needsYou: true, effort: null, unblocks: null, at: '2026-09-26T00:00:00Z' } };
+    sessions.mockReturnValue([session('built', unread), session('unseen-ask', asksYou)]);
+    underReview.mockReturnValue([{ reviewId: 'r1', chatId: 'built', reviewerSessionId: 'reviewer-1' }, { reviewId: 'r2', chatId: 'unseen-ask', reviewerSessionId: 'reviewer-2' }]);
+    running.mockReturnValue(['reviewer-1', 'reviewer-2']);
+    expect(readDesktopActivity(await GET(request()).json())).toMatchObject({ running: 1, unread: 1, needsInput: 0 });
+    pending.mockReturnValue(['reviewer-1']);
+    const asking = readDesktopActivity(await GET(request()).json());
+    expect(asking).toMatchObject({ running: 0, unread: 1, needsInput: 1 });
+    expect(asking.targets[0]).toEqual({ sessionId: 'built', label: 'Chat built', state: 'needsInput' });
   });
 
   it('counts a chat once by all its tabs and opens the tab that needs you, as the rail does', async () => {

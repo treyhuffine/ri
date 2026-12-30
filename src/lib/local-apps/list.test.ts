@@ -4,12 +4,18 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createExecution, createWorkspace } from '@/lib/db/queries';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import { isSigningIn, listLocalApps, runsFor, type LocalApp } from './list';
 import { titleOf } from './page';
 import { argumentsOf, isListening } from './ports';
+
+const system = vi.hoisted(() => ({ silent: false }));
+vi.mock('./ports', async original => {
+  const real = await original<typeof import('./ports')>();
+  return { ...real, argumentsOf: async (pids: number[]) => (system.silent ? new Map() : real.argumentsOf(pids)) };
+});
 
 let home: TestHome;
 let folder: string;
@@ -77,6 +83,13 @@ it('lists what serves a page, by its title and whose it is, and nothing else', a
 it('leaves a tool that waits for a sign-in alone, since the first thing it hears is its answer', async () => {
   // Like `gcloud auth login`: one answer, and it's gone.
   const [tool, app] = await Promise.all([run('tool', `${html('Signed in')};s.close()`, undefined, ['auth', 'login']), run('beside', html('Beside'))]);
+  // While the computer doesn't say what either is, neither hears anything.
+  system.silent = true;
+  try {
+    await new Promise(resolve => setTimeout(resolve, 2_100));
+    expect((await listLocalApps()).apps.some(({ port }) => port === app)).toBe(false);
+  } finally { system.silent = false; }
+  expect(await isListening(tool)).toBe(true);
   await expect.poll(async () => (await listLocalApps()).apps.some(({ port }) => port === app), { timeout: 20_000, interval: 500 }).toBe(true);
   expect((await argumentsOf([programs.get(tool)!.pid!])).get(programs.get(tool)!.pid!)?.slice(-2)).toEqual(['auth', 'login']);
   expect([await isListening(tool), (await listLocalApps()).apps.some(({ port }) => port === tool)]).toEqual([true, false]);

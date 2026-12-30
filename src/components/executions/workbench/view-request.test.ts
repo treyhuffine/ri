@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { hasWorkbenchView, requestWorkbenchView, takeWorkbenchView } from './view-request';
+import { hasWorkbenchView, requestAppPreview, requestWorkbenchView, takeWorkbenchView } from './view-request';
 
 describe('workbench view requests', () => {
   it('hands the view to its own chat once', () => {
@@ -25,6 +25,15 @@ describe('workbench view requests', () => {
   it('carries the file to show in Files', () => {
     requestWorkbenchView('chat-a', 'files', 'src/app.ts');
     expect(takeWorkbenchView('chat-a')).toEqual({ view: 'files', path: 'src/app.ts' });
+  });
+
+  it('tells an ask for the app itself, which starts it, from one that only opens Preview', () => {
+    requestAppPreview('chat-a', '/tasks?view=day');
+    expect(takeWorkbenchView('chat-a')).toEqual({ view: 'preview', app: { page: '/tasks?view=day' } });
+    requestAppPreview('chat-a');
+    expect(takeWorkbenchView('chat-a')).toEqual({ view: 'preview', app: {} });
+    requestWorkbenchView('chat-a', 'preview');
+    expect(takeWorkbenchView('chat-a')).toEqual({ view: 'preview' });
   });
 
   it('says whether a chat has an ask waiting without taking it', () => {

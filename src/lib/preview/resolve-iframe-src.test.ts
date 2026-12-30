@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { resolvePreviewSrc, pickReachability, isLocalViewer, safePreviewUrl, type BrowserLocation } from './resolve-iframe-src';
+import { previewPageUrl, resolvePreviewSrc, pickReachability, isLocalViewer, safePreviewUrl, type BrowserLocation } from './resolve-iframe-src';
 import type { PreviewState } from '@/lib/api/preview';
 
 const LOCAL: BrowserLocation = { hostname: 'localhost', protocol: 'http:' };
@@ -96,4 +96,14 @@ describe('resolvePreviewSrc — remote viewer', () => {
 it('handles a null state (initial load)', () => {
   expect(resolvePreviewSrc(null, LOCAL).url).toBeNull();
   expect(resolvePreviewSrc(null, REMOTE).url).toBeNull();
+});
+
+it('applies a saved page to the resolved preview only on its own origin', () => {
+  const base = 'https://demo.example.test';
+  expect(previewPageUrl(base, '/tasks?view=day#today')).toBe(base + '/tasks?view=day#today');
+  expect(previewPageUrl(base + '/manual')).toBe(base + '/manual');
+  expect(previewPageUrl(null, '/tasks')).toBeNull();
+  for (const path of ['//other.test', '/\\other.test', 'https://other.test', 'javascript:alert(1)']) {
+    expect(previewPageUrl(base, path)).toBeNull();
+  }
 });

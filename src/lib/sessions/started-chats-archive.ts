@@ -2,6 +2,7 @@ import * as q from '@/lib/db/queries';
 import type { StartedChatRow } from '@/lib/db/queries';
 import type { WorkerCommandActor } from '@/db/types';
 import { listRunningSessions, listSessionsWithPending } from '@/lib/executor/status-snapshot';
+import { reviewedChats } from './under-review';
 import { isFinishedRequest } from './started-by';
 
 /** Why a started chat stays open when its finished siblings are archived. */
@@ -48,6 +49,13 @@ export interface StartedArchiveDeps {
   skip?: ReadonlySet<string>;
 }
 
+/** Who runs and who waits. A chat whose work is under review isn't finished: archiving it would end the review. */
+function liveNow(): NonNullable<StartedArchiveDeps['live']> {
+  const pending = new Set(listSessionsWithPending());
+  const reviewed = reviewedChats(pending);
+  return { running: new Set([...listRunningSessions(), ...reviewed.underReview]), pending: new Set([...pending, ...reviewed.asking.keys()]) };
+}
+
 /**
  * Archive a starter's finished started chats, the way one archive does each:
  * a worktree with files that aren't committed refuses and stays, named in
@@ -56,7 +64,7 @@ export interface StartedArchiveDeps {
 export async function archiveFinishedStartedChats(scope: StartedScope, actor?: WorkerCommandActor, deps: StartedArchiveDeps = {}, depth = 0): Promise<StartedArchiveOutcome> {
   const rows = q.listStartedChats(scope, { openOnly: true, limit: null }).filter((row) => !deps.skip?.has(row.sessionId));
   if (!rows.length) return NO_STARTED_OUTCOME;
-  const live = deps.live ?? { running: new Set(listRunningSessions()), pending: new Set(listSessionsWithPending()) };
+  const live = deps.live ?? liveNow();
   const kept: StartedArchiveOutcome['kept'] = [];
   const finished: StartedChatRow[] = [];
   for (const row of rows) {

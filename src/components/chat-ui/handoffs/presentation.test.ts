@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkResultRecord, WorkResultAiReviewRecord, WorkResultDecisionRecord } from '@/db/types';
-import { callFeedbackText, dispositionLabel, handoffOpenLinks, handoffReviewLabel, prNumberFromUrl, previewPageUrl, refreshResultOperationEvent, resultEventId, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl } from './presentation';
+import { callFeedbackText, dispositionLabel, handoffOpenLinks, prNumberFromUrl, refreshResultOperationEvent, resultEventId, resultLinkUrl, resultReviewLabel, reviewReportExcerpt, sameUrl } from './presentation';
 
 const result = { codeRevision: null } as WorkResultRecord;
 const review = {
@@ -20,6 +20,9 @@ describe('handoff evidence presentation', () => {
   });
   it('never upgrades missing reports, uncertain working copies or historical scopes', () => {
     expect(resultReviewLabel({ ...review, status: 'failed', statusReason: 'missing_report' }, result, false)).toBe('The review ended without a report');
+    expect(resultReviewLabel({ ...review, status: 'failed', statusReason: 'interrupted' }, result, false)).toBe('The review stopped when Ri restarted');
+    expect(resultReviewLabel({ ...review, status: 'failed', statusReason: 'runtime_failed' }, result, false)).toBe('The review failed');
+    expect(resultReviewLabel({ ...review, status: 'cancelled', statusReason: 'chat_archived' }, result, false)).toBe('The review stopped when this chat was archived');
     expect(resultReviewLabel(review, { ...result, codeRevision: { commitSha: 'abc', workingTreeState: 'dirty', capturedAt: 'now' } }, false)).toContain('exact code it saw is uncertain');
     expect(resultReviewLabel(review, result, true)).toContain('an earlier version');
     expect(resultReviewLabel({ ...review, scope: { requested: review.scope.requested } }, result, false)).toContain('what it looked at is unknown');
@@ -72,9 +75,13 @@ describe('handoff card helpers', () => {
     expect(handoffOpenLinks([local], false, false)).toEqual({ open: [], localOnly: true });
     expect(handoffOpenLinks([remote], false, false)).toEqual({ open: [remote], localOnly: false });
   });
-  it('names the review by who looks and at what, never a "second" one', () => {
-    expect(handoffReviewLabel({ codeRevision: { commitSha: 'abc', workingTreeState: 'clean', capturedAt: 'now' } })).toBe('Have another agent review the code');
-    expect(handoffReviewLabel({ codeRevision: null })).toBe('Have another agent check this');
+  it('names the reviewer by the model seen running, then by what Ri started it with, and not at all when unknown', async () => {
+    const { reviewerName } = await import('@/lib/work-results/review-words');
+    const name = (selection: object, provenance: object) => reviewerName({ selection, provenance } as unknown as Parameters<typeof reviewerName>[0]);
+    expect(name({ harness: 'codex', model: 'gpt-6', effort: 'xhigh' }, {})).toBe('Codex · gpt-6 · xhigh effort');
+    expect(name({ harness: 'claude', model: 'opus', effort: 'high' }, { observedHarness: 'claude', observedModel: 'claude-opus-5-6' })).toBe('Claude Code · claude-opus-5-6 · high effort');
+    expect(name({ harness: 'claude', model: null, effort: null }, {})).toBe('Claude Code');
+    expect(name({ harness: null, model: null, effort: null }, {})).toBeNull();
   });
   it('matches the chat\'s PR to a link whatever its trailing slash, and reads its number', () => {
     expect(sameUrl('https://github.com/a/b/pull/81/', 'https://github.com/a/b/pull/81')).toBe(true);
@@ -83,14 +90,4 @@ describe('handoff card helpers', () => {
     expect(prNumberFromUrl('https://github.com/a/b')).toBeNull();
     expect(callFeedbackText('Kept the migration')).toBe('About "Kept the migration": ');
   });
-});
-
-it('applies a saved page to the resolved preview only on its own origin', () => {
-  const base = 'https://demo.example.test';
-  expect(previewPageUrl(base, '/tasks?view=day#today')).toBe(base + '/tasks?view=day#today');
-  expect(previewPageUrl(base + '/manual')).toBe(base + '/manual');
-  expect(previewPageUrl(null, '/tasks')).toBeNull();
-  for (const path of ['//other.test', '/\\other.test', 'https://other.test', 'javascript:alert(1)']) {
-    expect(previewPageUrl(base, path)).toBeNull();
-  }
 });

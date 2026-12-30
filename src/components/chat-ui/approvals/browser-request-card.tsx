@@ -70,7 +70,7 @@ export function BrowserRequestCard({ event, sessionId }: { event: ChatEventRecor
         <span className="shrink-0 text-muted-foreground">{end === 'done' ? <Check size={16} aria-hidden /> : <KeyRound size={16} aria-hidden />}</span>
         <div className="min-w-36 flex-1">
           <p className="text-sm font-medium text-balance">{view.reason}</p>
-          <p className="text-xs text-pretty break-words text-muted-foreground">{end ? ENDS[end] : [signedInAs ? `${view.site ? `On ${view.site}, in` : 'In'} your ${signedInAs} profile.` : view.site && `On ${view.site}.`, view.everywhere && !signedInAs && 'This signs in all your agents.', 'Hand it back when you\'re done.'].filter(Boolean).join(' ')}</p>
+          <p className="text-xs text-pretty break-words text-muted-foreground">{end ? ENDS[end] : [signedInAs ? `${view.site ? `On ${view.site}, in` : 'In'} your ${signedInAs} profile.` : view.site && `On ${view.site}.`, view.everywhere && !signedInAs && 'This signs in your agents too.', 'Hand it back when you\'re done.'].filter(Boolean).join(' ')}</p>
         </div>
         <Button variant={end ? 'ghost' : 'primary'} size="md" className="ml-auto" disabled={ask.isPending} onClick={open}>Open browser</Button>
       </Card>

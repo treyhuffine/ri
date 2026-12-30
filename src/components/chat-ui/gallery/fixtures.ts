@@ -119,12 +119,15 @@ export const HANDOFF_DECISION: WorkResultRecord = {
   },
 };
 
+/** A page saved with the findings, opened in the file viewer. */
+export const HANDOFF_HTML = { fileName: 'gallery-review-plan.html', originalName: 'Review plan.html', mimeType: 'text/plain', size: HTML_DOCUMENT.length, uploadedAt: NOW };
+
 /** Findings take the same shape: the verdict, how to confirm what matters, the evidence folded. */
 export const HANDOFF_FINDINGS: WorkResultRecord = {
   ...HANDOFF_BASE, id: RECORD_ID,
   title: 'Hold today\'s release: one checkout bug',
   body: 'Everything else is ready to ship. A coupon applied at checkout still charges the full price, so the release should wait for that fix.',
-  attachments: [{ fileName: 'gallery-report.pdf', originalName: 'Release audit.pdf', mimeType: 'application/pdf', size: 48_000, uploadedAt: NOW }],
+  attachments: [{ fileName: 'gallery-report.pdf', originalName: 'Release audit.pdf', mimeType: 'application/pdf', size: 48_000, uploadedAt: NOW }, HANDOFF_HTML],
   links: [{ kind: 'url', label: 'Staging', url: 'https://staging.example.com/checkout' }],
   walkthrough: {
     steps: [
@@ -138,6 +141,22 @@ export const HANDOFF_FINDINGS: WorkResultRecord = {
     details: 'Staging runs `305cdcb` (develop). Production runs `97a779b`. The coupon path skips `applyDiscount` when the price ID is a legacy one.',
   },
 };
+
+/** What another agent found in the example change. Opens on the handoff it reviewed. */
+export const HANDOFF_REVIEW: WorkResultRecord = {
+  ...HANDOFF_BASE, id: 'gallery-handoff-review',
+  title: 'Review of the weekly repeat',
+  body: 'Verdict: ready to merge after one small fix.\n\n1. A task due on the 31st skips the months that don\'t have one. It should land on the last day instead.\n2. The new menu has no label for a screen reader.\n\nThe date math and the saved handoff match the request.',
+  attachments: [], links: [], walkthrough: null,
+};
+
+/** The same review where it came back to the chat that asked for it, or why it didn't happen. */
+export const returnedReview = (failed: boolean) => event('error', {
+  id: 'gallery-returned-review', role: 'system', content: 'What Ri tells the agent stays with the agent.',
+  raw: { agentCoordination: { deliveryId: 'gallery-returned-review', kind: 'message', senderKind: 'system',
+    content: failed ? 'The review stopped when Ri restarted' : HANDOFF_REVIEW.body,
+    review: { reviewId: 'gallery-review', by: 'Claude Code · opus · high effort', outcome: failed ? 'failed' : 'completed' } } },
+});
 
 /** The handoff a newer one replaced, as it folds in the chat. */
 export const HANDOFF_EARLIER_ID = 'gallery-handoff-earlier';
