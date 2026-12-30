@@ -179,6 +179,8 @@ export type ReferenceRow = ReferencesPage['rows'][number];
 
 /** A Board card's extras (sessions.boardCardGet). */
 export type BoardCard = RouterOutputs['sessions']['boardCardGet'];
+/** The pull requests an ask is about (sessions.askPullsGet). */
+export type AskPulls = RouterOutputs['sessions']['askPullsGet'];
 export type ExecutionChatHistoryEntry = RouterOutputs['sessions']['historyGet']['sessions'][number];
 
 export const sessionsApi = {
@@ -377,6 +379,11 @@ export const sessionsApi = {
   /** What a Board card shows beyond its row: the agent's last words and its open handoff. */
   boardCard(id: string, opts: { signal?: AbortSignal } = {}) {
     return trpcClient.sessions.boardCardGet.query({ params: { id } }, rpcOptions({ signal: opts.signal }));
+  },
+
+  /** The pull requests a chat's ask is about, and whether they're all merged or closed. */
+  askPulls(id: string, opts: { signal?: AbortSignal } = {}) {
+    return trpcClient.sessions.askPullsGet.query({ params: { id } }, rpcOptions({ signal: opts.signal }));
   },
 
   /** Settle a chat's ask without a reply, or take that back. */

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fetchPull, discussion, account, editPull, githubAvatar, GithubError, pullGate, pullOptions, search, submitReview, type ReviewInput } from './github';
+import { fetchPull, discussion, account, editPull, githubAvatar, GithubError, pullGate, pullOptions, pullStates, search, submitReview, type ReviewInput } from './github';
 
 const exec = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => {
@@ -266,4 +266,18 @@ describe('what decides whether it can merge', () => {
     await expect(account()).rejects.toMatchObject({ kind });
     await expect(account()).rejects.toBeInstanceOf(GithubError);
   });
+});
+
+it('reads several pull requests at once, and leaves out one GitHub hides', async () => {
+  const pull = (state: string, checks: string | null) => ({ pullRequest: { url: 'https://github.com/x', state, commits: { nodes: [{ commit: { statusCheckRollup: checks && { state: checks } } }] } } });
+  // gh answers a partly hidden read with what it has, and a non-zero exit.
+  exec.mockRejectedValueOnce(Object.assign(new Error(), { code: 1, stderr: 'gh: Could not resolve to a Repository',
+    ...response({ data: { p0: pull('MERGED', 'SUCCESS'), p1: null, p2: pull('OPEN', null) }, errors: [{ message: 'Could not resolve to a Repository' }] }) }));
+  expect(await pullStates([{ repo: 'acme/site', number: 1 }, { repo: 'acme/hidden', number: 2 }, { repo: 'acme/app', number: 3 }])).toEqual([
+    { repo: 'acme/site', number: 1, url: 'https://github.com/x', state: 'MERGED', checks: 'SUCCESS' },
+    { repo: 'acme/app', number: 3, url: 'https://github.com/x', state: 'OPEN', checks: null },
+  ]);
+  exec.mockClear();
+  expect(await pullStates([])).toEqual([]);
+  expect(exec).not.toHaveBeenCalled();
 });

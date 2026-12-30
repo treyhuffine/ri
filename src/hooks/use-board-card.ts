@@ -9,6 +9,7 @@ import { apiErrorText } from '@/lib/api/client';
 import { sessionsApi } from '@/lib/api/sessions';
 import { invalidateWorkspaceViews } from '@/lib/query/work-view-invalidation';
 import { trpc } from '@/lib/trpc/client';
+import { asksOnlyToMerge } from '@/lib/sessions/turn-status';
 import type { WorkItem } from '@/lib/sessions/work-board';
 import { latestActivityAt } from '@/lib/utils/session-sort';
 
@@ -28,6 +29,22 @@ export function useBoardCard(item: WorkItem) {
     placeholderData: keepPreviousData,
     staleTime: Infinity,
     gcTime: 5 * 60_000,
+  });
+}
+
+/**
+ * The pull requests a card's ask is about, where each stands on GitHub. Asked
+ * again when you come back to Ri, and every two minutes while one is open:
+ * merging it somewhere else is how most of these asks end.
+ */
+export function useAskPulls({ chatId, turnStatus }: WorkItem, enabled: boolean) {
+  const line = turnStatus?.line ?? '';
+  return useQuery({
+    queryKey: [...trpc.sessions.askPullsGet.queryKey({ params: { id: chatId } }), turnStatus?.at ?? ''],
+    queryFn: ({ signal }) => sessionsApi.askPulls(chatId, { signal }),
+    enabled: enabled && (/#\d/.test(line) || asksOnlyToMerge(line)),
+    staleTime: 30_000,
+    refetchInterval: ({ state }) => (state.data?.pulls.some((pull) => pull.state === 'OPEN') ? 120_000 : false),
   });
 }
 

@@ -39,8 +39,6 @@ export interface WorkItem {
 
 export type WorkColumns = Record<WorkColumnId, WorkItem[]>;
 
-const NONE: ReadonlySet<string> = new Set();
-
 /**
  * The tab of a chat that ended its turn asking for something, its list's own
  * tab first. A tab still in its turn writes its line just before its answer,
@@ -51,7 +49,7 @@ function askingTab(session: RailSession, openTabId: string, bucket: BucketId) {
   const lead = bucket === 'working' ? [] : tabs.filter((tab) => tab.id === openTabId);
   return [...lead, ...tabs.filter((tab) => tab.id !== openTabId)]
     // A tab no list would show (its answer went back, a finished scheduled run) asks nothing of you here either.
-    .find((tab) => tab.turnStatus?.needsYou && classifySession(tab, NONE, NONE) !== null);
+    .find((tab) => tab.turnStatus?.needsYou && classifySession(tab, new Set(), new Set()) !== null);
 }
 
 function workItem(row: ActivityItem, bucket: BucketId): { column: WorkColumnId; item: WorkItem } {

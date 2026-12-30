@@ -25,7 +25,7 @@ An ask stays in Needs you after you've looked at it, and leaves when it's answer
 
 ### The card
 
-Enough to answer from without opening the chat: what it asks or says, in its agent's words, what answering sets going, the start of its last reply, its handoff's pictures, and its next step or options as buttons that send the reply the agent wrote. A chat whose only ask is a merge shows its pull request with its checks. One stopped on a question shows the chat's own question card. Every card that waits has a reply box, since most answers aren't one of the buttons. Words stay in the box until the Home has them, and a card off the screen or behind a reload keeps its draft (this tab's `sessionStorage`).
+Enough to answer from without opening the chat: what it asks or says, in its agent's words, what answering sets going, the start of its last reply, its handoff's pictures, and its next step or options as buttons that send the reply the agent wrote. An ask that names pull requests shows where each stands on GitHub: its checks, or merged or closed. One stopped on a question shows the chat's own question card. Every card that waits has a reply box, since most answers aren't one of the buttons. Words stay in the box until the Home has them, and a card off the screen or behind a reload keeps its draft (this tab's `sessionStorage`).
 
 What isn't in the chat's list row comes from `sessions.boardCardGet`, asked for once per card as it nears the screen, and again when the chat has moved. Every read in it seeks an index: `lastAgentReply` looks at the newest 20 messages of one chat.
 
@@ -39,7 +39,7 @@ Esc steps back one level, the chat and then the board, and never takes typed wor
 
 ### Asks that are already done
 
-An ask used to outlive its answer whenever you did the thing somewhere else. Two ways it settles now, both described in [chat-status-lines.md](chat-status-lines.md#asks-that-are-already-done): merging the pull request it asked you to merge, and **Already done** on the card.
+An ask used to outlive its answer whenever you did the thing somewhere else. Two ways it settles now, both described in [chat-status-lines.md](chat-status-lines.md#asks-that-are-already-done): merging what it asked you to merge, and **Already done** on the card. An ask for a merge and something more stays when the merge is in, since only you know about the rest, and the card says the merge is in beside the button. Its buttons that only say to merge go.
 
 ### Judging the trial
 

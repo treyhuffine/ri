@@ -289,6 +289,31 @@ export async function fetchPull(viewer: string, ref: Address, previous?: PullReq
   return { summary, details, etag };
 }
 
+export type PullState = Address & {
+  url: string;
+  state: PullSummary['state'];
+  /** Its last commit's checks as GitHub sums them up. Null when it has none. */
+  checks: string | null;
+};
+
+/** Where several pull requests stand, in one request. One that GitHub won't show this account is left out. */
+export async function pullStates(refs: Address[]): Promise<PullState[]> {
+  if (!refs.length) return [];
+  const query = `query(${refs.map((_, i) => `$o${i}:String!, $r${i}:String!, $n${i}:Int!`).join(', ')}) {
+    ${refs.map((_, i) => `p${i}: repository(owner:$o${i}, name:$r${i}) { pullRequest(number:$n${i}) { url state commits(last:1) { nodes { commit { statusCheckRollup { state } } } } } }`).join('\n    ')}
+  }`;
+  const args = refs.flatMap(({ repo, number }, i) => {
+    const [owner, name] = repo.split('/');
+    return ['-f', `o${i}=${owner}`, '-f', `r${i}=${name}`, '-F', `n${i}=${number}`];
+  });
+  type Found = { pullRequest: { url: string; state: PullSummary['state']; commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] } } | null };
+  const { data } = JSON.parse(await gh(['api', 'graphql', '-f', 'query=' + query, ...args], { partial: true })) as { data: Record<string, Found | null> };
+  return refs.flatMap((ref, i) => {
+    const pull = data[`p${i}`]?.pullRequest;
+    return pull ? [{ ...ref, url: pull.url, state: pull.state, checks: pull.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null }] : [];
+  });
+}
+
 export interface ReviewInput extends Address {
   viewer: string;
   headSha: string;

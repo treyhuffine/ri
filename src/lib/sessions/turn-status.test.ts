@@ -152,9 +152,25 @@ describe('settling an ask without a reply', () => {
     expect(q.settleMergedAsk(chat.id, 41)).toBe(false);
   });
 
+  it('knows which pull requests an ask is about, in any repository its chat worked in', async () => {
+    const { askedPulls } = await import('./turn-status');
+    const app = { repo: 'acme/app', number: 41 }, site = { repo: 'acme/site', number: 12 }, kit = { repo: 'acme/kit', number: 41 };
+    expect(askedPulls('Merge #41', [app, site])).toEqual({ pulls: [app], known: true });
+    expect(askedPulls('Merge app#41 and Site#12, then restart', [app, site, kit])).toEqual({ pulls: [app, site], known: true });
+    // Either of two, or one the chat never recorded: not enough to say it's done.
+    expect(askedPulls('Merge #41 and #12', [app, site, kit])).toEqual({ pulls: [site], known: false });
+    expect(askedPulls('Merge #41, it closes #7', [app])).toEqual({ pulls: [app], known: false });
+    // Moved to another owner, so recorded twice.
+    expect(askedPulls('Merge #41', [app, { ...app, repo: 'old-owner/app' }])).toEqual({ pulls: [app], known: true });
+    // None named: its only one, and only when merging is the whole ask.
+    expect(askedPulls('Merge the login fix', [app]).pulls).toEqual([app]);
+    expect(askedPulls('Merge the login fix', [app, site]).pulls).toEqual([]);
+    expect(askedPulls('Test the login fix', [app]).pulls).toEqual([]);
+  });
+
   it('only when merging was the whole ask', async () => {
     const { asksOnlyToMerge } = await import('./turn-status');
-    for (const line of ['Merge #41', 'Review and merge the login fix', 'OK to merge PR #41?', 'Say go and I merge #41']) expect([line, asksOnlyToMerge(line)]).toEqual([line, true]);
+    for (const line of ['Merge #41', 'Review and merge the login fix', 'OK to merge PR #41?', 'Merge app#41 and site#12', 'Say go and I merge #41']) expect([line, asksOnlyToMerge(line)]).toEqual([line, true]);
     for (const line of ['Merge #41, then restart Ri', 'Merge #41 and deploy', 'Test the preview, then merge', 'Pick A or B before I merge', 'Try it on your phone', 'The merge failed, restart it']) {
       expect([line, asksOnlyToMerge(line)]).toEqual([line, false]);
     }

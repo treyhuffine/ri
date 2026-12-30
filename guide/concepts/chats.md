@@ -100,7 +100,7 @@ Each card says what the chat needs and how its last reply starts. Reply right on
 
 Click a card to read more. The chat slides over the board, with everything the full chat has. Once you answer, the next one comes up, and after the last you're back at the board. The arrows at the top move through the column without answering. **Full view** opens the chat by itself, and Back returns you to the board.
 
-If you already did what a chat asked, choose **Already done**. It leaves **Needs you** without sending a message. When all a chat wanted was for you to merge a pull request, merging it does the same.
+If you already did what a chat asked, choose **Already done**. It leaves **Needs you** without sending a message. When a chat names pull requests, its card shows whether each has passed its checks, merged, or closed. If all the chat wanted was for you to merge them, the card leaves by itself once they're merged.
 
 **Columns** adds **Quiet**, for chats with nothing new. This Board is a trial and on by default. To go back to a board that takes you to each chat, open **Settings**, then **General**, and turn off **Work from Board**. The choice belongs to the browser or app you set it in. A team's Board shows tasks only.
 

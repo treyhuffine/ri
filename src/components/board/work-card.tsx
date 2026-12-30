@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type KeyboardEvent } from 'react';
-import { Archive, ArrowRight, ArrowUp, Check, GitPullRequest, Loader2 } from 'lucide-react';
+import { Archive, ArrowRight, ArrowUp, Check, GitMerge, GitPullRequest, Loader2 } from 'lucide-react';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 import { Button } from '@/components/system/button';
@@ -12,11 +12,10 @@ import { TextArea } from '@/components/system/text-area';
 import { Tip } from '@/components/ui/tip';
 import { StartedFromLine } from '@/components/workspaces/started-mark';
 import { matchesSendKey } from '@/constants/commands';
-import { useBoardCard, useCardDraft, useCardReply } from '@/hooks/use-board-card';
+import { useAskPulls, useBoardCard, useCardDraft, useCardReply } from '@/hooks/use-board-card';
 import { usePendingInput } from '@/hooks/use-execution';
-import { useSessionPr } from '@/hooks/use-execution-actions';
 import { useTouchFirst } from '@/hooks/use-touch-first';
-import type { BoardCard } from '@/lib/api/sessions';
+import type { AskPulls, BoardCard } from '@/lib/api/sessions';
 import { attachmentUrl } from '@/lib/attachments/view';
 import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { asksOnlyToMerge } from '@/lib/sessions/turn-status';
@@ -77,6 +76,7 @@ export function WorkCard({ item, column, open, showFrom = true, onOpen, onSent, 
   const ago = formatCompactRelative(at);
   const startedBy = item.row.kind === 'execution' ? item.row.session.startedBy : null;
   const canReply = column !== 'working' && !pending;
+  const { data: pulls } = useAskPulls(item, asks);
 
   return (
     <Card as="article" padding="md" shadow selected={open} data-board-card={item.key} aria-label={`${agent}: ${title}`}
@@ -102,16 +102,21 @@ export function WorkCard({ item, column, open, showFrom = true, onOpen, onSent, 
         <p className={cn('text-xs leading-relaxed text-muted-foreground', asks ? 'line-clamp-3' : 'line-clamp-2')}>{data.lastReply}</p>
       )}
       {!pending && !!data?.pictures.length && <Pictures files={data.pictures} />}
-      {asks && turnStatus && item.row.kind === 'execution' && item.row.session.prNumber != null && asksOnlyToMerge(turnStatus.line) && <MergeState chatId={chatId} />}
+      {asks && !!pulls?.pulls.length && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <Pulls pulls={pulls.pulls} />
+          {pulls.over && <Button type="button" size="sm" variant="secondary" onClick={onSettle} className="relative z-10"><Check />Already done</Button>}
+        </div>
+      )}
       {pending && <Waiting chatId={chatId} fallback={waitingOn} />}
       {canReply && (sent
         ? <p role="status" className="flex items-center gap-1.5 pt-0.5 text-xs text-muted-foreground"><Check className="size-3.5" />Sent. It&apos;s on it.</p>
         : <div className="relative z-10 mt-0.5 flex flex-col gap-1.5">
-          {data && <Answers card={data} asked={asks && !!line} disabled={reply.isPending} onSend={(text) => void send(text).catch(() => {})} />}
+          {data && <Answers card={data} asked={asks && !!line} merged={!!pulls?.over} disabled={reply.isPending} onSend={(text) => void send(text).catch(() => {})} />}
           <div className="flex items-end gap-1">
             <ReplyBox chatId={chatId} name={title} pending={reply.isPending} onSend={send} />
             {asks
-              ? <IconButton type="button" size="sm" label="Already done" tooltip="Already done. Takes it off Needs you without a reply" onClick={onSettle}><Check /></IconButton>
+              ? !pulls?.over && <IconButton type="button" size="sm" label="Already done" tooltip="Already done. Takes it off Needs you without a reply" onClick={onSettle}><Check /></IconButton>
               : column === 'finished' && <IconButton type="button" size="sm" label="Mark as read" onClick={onRead}><Check /></IconButton>}
             {onArchive && <IconButton type="button" size="sm" label="Archive" onClick={onArchive}><Archive /></IconButton>}
           </div>
@@ -129,15 +134,17 @@ function Waiting({ chatId, fallback }: { chatId: string; fallback: string | null
 
 /**
  * The handoff's next step, or its options, each sending the reply its agent
- * wrote for it. `asked`: the card's headline is already the question.
+ * wrote for it. `asked`: the card's headline is already the question. `merged`:
+ * what it named is in, so a button that only says to merge it is gone.
  */
-function Answers({ card, asked, disabled, onSend }: { card: BoardCard; asked: boolean; disabled: boolean; onSend: (text: string) => void }) {
+function Answers({ card, asked, merged, disabled, onSend }: { card: BoardCard; asked: boolean; merged: boolean; disabled: boolean; onSend: (text: string) => void }) {
+  const stands = (label: string) => !(merged && asksOnlyToMerge(label));
   if (card.decision) {
     return (
       <div role="group" aria-label={card.decision.question} className="flex flex-col gap-1">
         {!asked && <p className="text-xs font-medium leading-snug text-foreground/90">{card.decision.question}</p>}
         <div className="flex flex-wrap gap-1.5">
-          {card.decision.options.map((option) => (
+          {card.decision.options.filter((option) => stands(option.label)).map((option) => (
             <Tip key={option.label} label={option.detail ?? `Sends "${option.message}"`}>
               <Button type="button" size="sm" variant={option.recommended ? 'primary' : 'secondary'} disabled={disabled} onClick={() => onSend(option.message)} className="min-w-0 shrink">
                 <span className="truncate">{option.label}</span>
@@ -148,7 +155,7 @@ function Answers({ card, asked, disabled, onSend }: { card: BoardCard; asked: bo
       </div>
     );
   }
-  if (!card.nextStep) return null;
+  if (!card.nextStep || !stands(card.nextStep.label)) return null;
   const { label, message } = card.nextStep;
   return (
     <div className="flex">
@@ -203,20 +210,18 @@ function Pictures({ files }: { files: BoardCard['pictures'] }) {
   );
 }
 
-const CHECKS = { passing: 'checks passed', failing: 'checks failing', pending: 'checks running' } as const;
+const CHECKS: Record<string, string> = { SUCCESS: 'checks passed', FAILURE: 'checks failing', ERROR: 'checks failing', PENDING: 'checks running', EXPECTED: 'checks running' };
 
-/**
- * The pull request an ask is about, with its checks. Reading it is also how
- * Ri finds out it was merged on GitHub, which settles the ask (pr.ts).
- */
-function MergeState({ chatId }: { chatId: string }) {
-  const { data } = useSessionPr(chatId, { every: 60_000 });
-  const pr = data?.pr;
-  if (!pr) return null;
-  const state = pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.checks ? CHECKS[pr.checks.state] : null;
-  return (
-    <a href={pr.url} target="_blank" rel="noopener noreferrer" className="relative z-10 flex w-fit max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
-      <GitPullRequest className="size-3.5 shrink-0" /><span className="truncate">#{pr.number}{state && ` · ${state}`}</span>
-    </a>
-  );
+/** The pull requests an ask is about, each with its checks, or merged or closed. Its repository shows when there's more than one. */
+function Pulls({ pulls }: Pick<AskPulls, 'pulls'>) {
+  const several = new Set(pulls.map((pull) => pull.repo)).size > 1;
+  return pulls.map(({ repo, number, url, state, checks }) => {
+    const stands = state === 'MERGED' ? 'merged' : state === 'CLOSED' ? 'closed' : checks && CHECKS[checks];
+    return (
+      <a key={`${repo}#${number}`} href={url} target="_blank" rel="noopener noreferrer" className="relative z-10 flex min-w-0 max-w-full items-center gap-1 text-xs text-muted-foreground hover:text-foreground hover:underline">
+        {state === 'MERGED' ? <GitMerge className="size-3.5 shrink-0" /> : <GitPullRequest className="size-3.5 shrink-0" />}
+        <span className="truncate">{several && repo.split('/')[1]}#{number}{stands && ` · ${stands}`}</span>
+      </a>
+    );
+  });
 }

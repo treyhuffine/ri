@@ -95,6 +95,7 @@ let sent: Sent[];
 let answered: unknown[];
 let failSend: boolean;
 let cards: Record<string, object>;
+let asked: Record<string, object>;
 let unknown: string[];
 const errors: string[] = [];
 
@@ -109,7 +110,7 @@ const unread = (hours: number) => ({ lastOutcomeEventAt: day(hours), lastViewedA
 beforeEach(() => {
   rows = [
     row('sync', 'Fix the sync', 1, ask('Open the PR, or test it first?', 1, { unblocks: 'testers can update' })),
-    row('page', 'Landing page', 2, { ...ask('Merge PR #12', 2), prNumber: 12 }),
+    row('page', 'Landing page', 2, ask('Merge PR #12', 2)),
     row('plan', 'Price tiers', 3, ask('Read the plan and pick the prices', 3, { effort: 'block' })),
     row('seeds', 'Seed order', 4),
     row('stock', 'Green stock', 5, { ...unread(5), turnStatus: { line: 'Two weeks of beans left', needsYou: false, effort: null, unblocks: null, at: day(5) } }),
@@ -124,12 +125,14 @@ beforeEach(() => {
   unknown = [];
   errors.length = 0;
   failSend = false;
+  asked = { page: { pulls: [pull('acme/site', 12)], over: false } };
   cards = {
     sync: { lastReply: 'Fixed on two commits. All six tests pass.', nextStep: null, decision: { question: 'Open the PR, or test it first?', options: [{ label: 'Open the PR', message: 'Open the PR now.', recommended: true }, { label: 'Test it first', message: 'Test it on a phone first.' }] }, pictures: [] },
     stock: { lastReply: 'You have 138 kg left.', nextStep: { label: 'Order more', message: 'Order ten more bags.' }, decision: null, pictures: [] },
   };
 });
 
+const pull = (repo: string, number: number, state = 'OPEN') => ({ repo, number, url: `https://example.com/${repo}/pull/${number}`, state, checks: 'SUCCESS' });
 const find = (id: string) => rows.find((r) => r.id === id)!;
 /** A message reached a chat: its ask is answered, it's read, and its agent is on it. */
 function take(id: string) { Object.assign(find(id), { turnStatus: null, lastViewedAt: day(0) }); pending.delete(id); running.add(id); }
@@ -144,7 +147,7 @@ async function home(route: Route) {
     case 'sessions.railGet': return reply({ sessions: rows, pendingSessionIds: [...pending], runningSessionIds: [...running], continuingSessionIds: [], backgroundSessionIds: [], backgroundChats: [], mainChats: [], homeChat: null, resultReviewAttention: [] });
     case 'workspaces.list': return reply([{ id: 'shop', name: 'Coffee shop', attachments: [], emoji: '☕', areaId: null }]);
     case 'sessions.boardCardGet': return reply(cards[id] ?? { lastReply: null, nextStep: null, decision: null, pictures: [] });
-    case 'sessions.prGet': return reply({ pr: { number: 12, url: 'https://example.com/pull/12', state: 'OPEN', checks: { state: 'passing', total: 3, passed: 3, failed: 0, pending: 0 } } });
+    case 'sessions.askPullsGet': return reply(asked[id] ?? { pulls: [], over: false });
     case 'sessions.runtimeStatusGet': return reply({ canAnswer: true, canApprove: true });
     case 'sessions.pendingInputGet': return reply(pending.has(id) ? [{ kind: 'question', requestId: 'q1', sessionId: id, toolUseId: 't1', originalInput: {}, createdAt: day(4), questions: [{ header: 'Tomatoes', question: 'Which tomato goes in the second bed?', options: [{ label: 'Sungold' }, { label: 'San Marzano' }] }] }] : []);
     case 'sessions.pendingInputRequestIdPost': answered.push(input.body); take(id); return reply({ ok: true });
@@ -205,6 +208,25 @@ it('sorts chats by what they need from you, the quick ones first', async () => {
   await card(page, 'Landing page').getByRole('link', { name: '#12 · checks passed' }).waitFor();
   // A working chat isn't waiting for a reply.
   expect(await card(page, 'Slow tests').getByRole('textbox').count()).toBe(0);
+  await closed(page);
+});
+
+it('says where the pull requests an ask names stand, and when they are all in', async () => {
+  Object.assign(find('plan'), ask('Merge app#7 and site#12, then restart the shop', 3));
+  asked.plan = { pulls: [pull('acme/app', 7, 'MERGED'), pull('acme/site', 12, 'MERGED')], over: true };
+  cards.plan = { lastReply: null, nextStep: null, decision: { question: 'Merge them?', options: [{ label: 'Merge both', message: 'Merge both.' }, { label: 'Undo the change', message: 'Undo it.' }] }, pictures: [] };
+  cards.page = { lastReply: null, nextStep: { label: 'Merge PR #12', message: 'Merge it.' }, decision: null, pictures: [] };
+  const page = await open();
+  await card(page, 'Price tiers').getByRole('link', { name: 'app#7 · merged' }).waitFor();
+  // A button to merge goes once they're in, and stays while they're open.
+  await card(page, 'Price tiers').getByRole('button', { name: 'Undo the change' }).waitFor();
+  expect(await card(page, 'Price tiers').getByRole('button', { name: 'Merge both' }).count()).toBe(0);
+  await card(page, 'Landing page').getByRole('button', { name: 'Merge PR #12', exact: true }).last().waitFor();
+  expect(await card(page, 'Price tiers').getByRole('link').allInnerTexts()).toEqual(['app#7 · merged', 'site#12 · merged']);
+  // The one way to say so, now in words.
+  await card(page, 'Price tiers').getByRole('button', { name: 'Already done' }).click();
+  await expect.poll(() => titles(page, 'Needs you')).toEqual(['Seed order', 'Fix the sync', 'Landing page']);
+  expect(sent).toEqual([]);
   await closed(page);
 });
 

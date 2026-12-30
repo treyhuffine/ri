@@ -34,7 +34,7 @@ export interface ChatTurnStatus {
 }
 
 /** More than a merge to do, so a merged pull request doesn't settle it. */
-const ALSO_ASKS = /\b(then|after|once|and (?!(?:I |I['’]ll )?merge\b)\w+|deploy|release|restart|update|install|publish|test|try|pick|choose|decide|answer)\b/i;
+const ALSO_ASKS = /\b(then|after|once|and (?!(?:I |I['’]ll )?merge\b|[\w.-]+#\d)\w+|deploy|release|restart|update|install|publish|test|try|pick|choose|decide|answer)\b/i;
 
 /**
  * Whether the line asks for a merge and nothing else ("Merge #41", "Review and
@@ -52,6 +52,26 @@ export function settledByMerge(status: ChatTurnStatus | null | undefined, prNumb
   if (!status?.needsYou || !asksOnlyToMerge(status.line)) return false;
   const named = [...status.line.matchAll(/#(\d+)\b/g)].map((match) => Number(match[1]));
   return named.length === 0 || (named.length === 1 && named[0] === prNumber);
+}
+
+/**
+ * The pull requests an ask is about, of the ones its chat made or handed off:
+ * those its line names ("Merge #41 and site#12"), or its only one when all it
+ * asks for is a merge. `known` is false when it names one that isn't among
+ * them, or that could be either of two, so what's left can't be judged.
+ */
+export function askedPulls<T extends { repo: string; number: number }>(line: string, made: readonly T[]): { pulls: T[]; known: boolean } {
+  const named = [...line.matchAll(/([\w.-]*)#(\d+)\b/g)];
+  if (!named.length) return asksOnlyToMerge(line) && made.length === 1 ? { pulls: [...made], known: true } : { pulls: [], known: false };
+  const nameOf = (pull: T) => pull.repo.split('/')[1]?.toLowerCase();
+  const found = named.map(([, repo, number]) => {
+    const same = made.filter((pull) => pull.number === Number(number));
+    const inRepo = same.filter((pull) => nameOf(pull) === repo.toLowerCase());
+    const [first, ...rest] = inRepo.length ? inRepo : same;
+    // A repository that moved to another owner is recorded under both, newest first.
+    return first && rest.every((pull) => nameOf(pull) === nameOf(first)) ? first : null;
+  });
+  return { pulls: [...new Set(found.filter((pull) => pull !== null))], known: found.every((pull) => pull !== null) };
 }
 
 /**
