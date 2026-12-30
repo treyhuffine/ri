@@ -6,6 +6,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 /** Someone who typed this recently is still typing, so their caret stays where it is. */
 const TYPING_MS = 1_000;
+/** Someone who did something this recently is reading where they are, so the box doesn't scroll away from it. */
+const READING_MS = 3_000;
 
 interface Options {
   area: RefObject<HTMLTextAreaElement | null>;
@@ -26,8 +28,12 @@ export function useSpokenText({ area, text, limit, onText }: Options) {
   const spoken = useRef<Spoken | null>(null);
   /** The text as it is now, also before it's drawn. */
   const now = useRef(text);
-  /** Where the box goes once it has its new size. */
-  const scroll = useRef<number | null>(null);
+  /** Where the box goes once it has its new size, and whether it follows the words. */
+  const scroll = useRef<{ top: number; follows: boolean } | null>(null);
+  /** Where it was left after the last words. Still there, nobody scrolled. */
+  const left = useRef<number | null>(null);
+  /** When the person last typed. */
+  const touchedAt = useRef(0);
   const changed = useRef(onText);
   /**
    * A phone's keyboard is putting a word together, letter by letter. Changing
@@ -46,9 +52,13 @@ export function useSpokenText({ area, text, limit, onText }: Options) {
       // Not from here: they typed it.
       if (spoken.current) spoken.current = draftChanged(spoken.current, textChange(now.current, text), now.current, text, Date.now());
       now.current = text;
+      touchedAt.current = Date.now();
       return;
     }
-    if (scroll.current !== null) area.current?.scrollTo({ top: scroll.current });
+    const box = area.current;
+    if (!box || !scroll.current) return;
+    box.scrollTo({ top: scroll.current.top });
+    left.current = scroll.current.follows ? box.scrollTop : null;
     scroll.current = null;
   });
   useEffect(() => () => clearTimeout(pause.current), []);
@@ -62,8 +72,10 @@ export function useSpokenText({ area, text, limit, onText }: Options) {
       const { selectionStart, selectionEnd, scrollTop } = box;
       // The caret goes along at the end of the words, until someone is writing there.
       const along = selectionStart === selectionEnd && selectionStart === added?.at && Date.now() - (spoken.current?.typedAt ?? 0) > TYPING_MS;
-      scroll.current = box.scrollHeight - scrollTop - box.clientHeight <= 4 ? box.scrollHeight + 1_000 : scrollTop;
+      const follows = scroll.current?.follows ?? (box.scrollHeight - scrollTop - box.clientHeight <= 4 || left.current === scrollTop);
+      const busy = document.activeElement === box && !along && Date.now() - touchedAt.current < READING_MS;
       fill(box, now.current, along ? added!.end : moved(selectionStart), along ? added!.end : moved(selectionEnd));
+      scroll.current = { top: follows && !busy ? box.scrollHeight : scrollTop, follows };
     }
     changed.current(now.current, isSpoken);
   }, [area]);
@@ -95,7 +107,7 @@ export function useSpokenText({ area, text, limit, onText }: Options) {
   return useMemo(() => ({
     unadded,
     keyboard,
-    start: () => { waiting.current = []; spoken.current = startSpeaking(now.current.length); },
+    start: () => { waiting.current = []; left.current = null; spoken.current = startSpeaking(now.current.length); },
     show,
     /** The finished text. False when it isn't in: there's no room for it, and `unadded` has what's missing, or a word is still being put together. */
     finish: (heard: string, since: number): boolean => {

@@ -74,6 +74,7 @@ export function startDictation(editor: Editor): void {
   const note = editor.view.dom.ownerDocument.createElement('span');
   note.dataset.voiceNote = '';
   note.className = 'text-muted-foreground';
+  left.delete(editor.view.dom);
   editor.view.dispatch(quietly(editor.state.tr).setMeta(key, { note, touchedAt: 0, spoken: startSpeaking(editor.state.selection.to) } satisfies Dictation));
 }
 
@@ -176,7 +177,7 @@ function textIn(doc: Node, ranges: { from: number; to: number }[]): { from: numb
 /** An `@` or `/` menu is open, and what's typed before the caret is its search. */
 const choosing = (state: EditorState) => state.plugins.some((plugin) => { const menu = plugin.getState(state) as { active?: boolean; query?: unknown } | undefined; return menu?.active === true && 'query' in menu; });
 
-/** Where the box was left when words went on below it, while someone was busy further up. */
+/** Where the box was left after the last words. Still there, nobody scrolled, even if what they typed pushed the words further down. */
 const left = new WeakMap<Element, number>();
 /** Keeps the words in view as they grow past the bottom, unless the person scrolled up to read, or is writing further up. */
 function following({ view }: Editor, place: number): (place: number, drawn?: Element) => void {
@@ -185,10 +186,10 @@ function following({ view }: Editor, place: number): (place: number, drawn?: Ele
   const follows = below(place) <= 4 || left.get(box) === box.scrollTop;
   left.delete(box);
   return (at, drawn) => {
+    if (!follows) return;
     const past = below(at, drawn);
-    if (!follows || past <= 0) return;
-    const { selection } = view.state;
-    if (view.hasFocus() && selection.head !== at && Date.now() - (key.getState(view.state)?.touchedAt ?? 0) < READING_MS) left.set(box, box.scrollTop);
-    else box.scrollTop += past + 8;
+    const busy = view.hasFocus() && view.state.selection.head !== at && Date.now() - (key.getState(view.state)?.touchedAt ?? 0) < READING_MS;
+    if (past > 0 && !busy) box.scrollTop += past + 8;
+    left.set(box, box.scrollTop);
   };
 }

@@ -272,6 +272,8 @@ it('follows the words past the bottom, unless someone scrolled up or is busy fur
   // Correcting a word near the top of what shows: it doesn't scroll away under them.
   await pick(`word${n - 30}`);
   const place = await top();
+  // Enough to push all the words below it down a line.
+  await page.keyboard.insertText('x'.repeat(50));
   for (let i = 0; i < 4; i++) { await page.keyboard.type('x'); await more(3); }
   expect(await top()).toBe(place);
   // Then they talk on, and the words come back into view.
@@ -281,6 +283,31 @@ it('follows the words past the bottom, unless someone scrolled up or is busy fur
   // Reading further up.
   await box().evaluate((el) => { el.scrollTop = 0; });
   await more(5);
+  expect(await top()).toBe(0);
+}, 30_000);
+
+it('follows the words in a plain text box too', async () => {
+  const area = page.locator('textarea');
+  await area.click();
+  await page.evaluate(() => window.plain.start());
+  const long = Array.from({ length: 120 }, (_, n) => `word${n}`);
+  const bottom = () => area.evaluate((el) => Math.round(el.scrollHeight - el.scrollTop - el.clientHeight));
+  const top = () => area.evaluate((el) => Math.round(el.scrollTop));
+  let n = 0;
+  const more = (count: number) => page.evaluate((text) => window.plain.words(text), long.slice(0, n += count).join(' '));
+  while (n < 80) await more(5);
+  await expect.poll(bottom).toBeLessThanOrEqual(4);
+  await area.evaluate((el: HTMLTextAreaElement) => { const at = el.value.indexOf('word70'); el.setSelectionRange(at, at + 6); });
+  await page.keyboard.insertText('x'.repeat(50));
+  const place = await top();
+  for (let i = 0; i < 4; i++) { await page.keyboard.type('x'); await more(3); }
+  expect(await top()).toBe(place);
+  await page.waitForTimeout(3_100);
+  await more(3);
+  await expect.poll(bottom).toBeLessThanOrEqual(4);
+  await area.evaluate((el) => { el.scrollTop = 0; });
+  await more(5);
+  await page.waitForTimeout(100);
   expect(await top()).toBe(0);
 }, 30_000);
 
