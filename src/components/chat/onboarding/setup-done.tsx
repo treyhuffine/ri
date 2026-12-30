@@ -13,7 +13,7 @@ import { isDownloading, useVoiceProviders } from '@/hooks/use-voice-providers';
 import { hasPairedPhone } from '@/lib/devices/phone';
 import { canRetryImport, retryImport, useImportRun, type ImportRun } from './import-runner';
 import { plural } from './project-selection';
-import { importLabel, importMissedLabel, importProgressLabel } from './projects-row';
+import { importLabel, importProgressLabel } from './projects-row';
 import { Says, Turn } from './setup-row';
 import { setSetup } from './setup-store';
 
@@ -81,7 +81,8 @@ export function setupSummary(input: { run: ImportRun | null; voiceReady: boolean
 function importSummary(run: ImportRun): string {
   const progress = importProgressLabel(run);
   if (progress) return `${plural(run.projects.length, 'project')}, ${progress} in`;
-  return [importLabel(run), importMissedLabel(run)].filter(Boolean).join(', ');
+  // What's missing comes first, since a phone cuts off the end.
+  return canRetryImport(run) && run.missed ? `${plural(run.missed, 'chat')} left out, ${importLabel(run)}` : importLabel(run);
 }
 
 /** The last word: the first task for a Ri with none, and the microphone only when it works. */

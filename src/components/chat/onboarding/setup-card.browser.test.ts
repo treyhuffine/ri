@@ -325,7 +325,7 @@ describe('when it doesn’t go to plan', () => {
     try {
       await settled(page);
       await button(page, 'Start').click();
-      await page.getByText('3 projects brought in, 2 chats couldn’t come in').waitFor();
+      await page.getByText('2 chats left out, 3 projects brought in').waitFor();
       await button(page, 'Change setup').click();
       expect(await row(page, 'Projects').innerText()).toMatch(/2 chats couldn’t come in/);
       home.unreadable = 0;
