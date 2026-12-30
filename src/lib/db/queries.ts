@@ -2339,13 +2339,17 @@ export function getNote(id: string): NoteRecord | undefined {
   return row ? normalizeNoteRow(row) : undefined;
 }
 
-/** Viewing metadata bypasses content versioning, embedding and mirror writes. */
+/**
+ * Viewing metadata bypasses content versioning, embedding and mirror writes.
+ * Reading isn't editing, so `updatedAt` stays as it was (the column's
+ * `$onUpdate` would move it): lists sorted by it would jump on every open.
+ */
 export function markNoteViewed(id: string): void {
-  getDb().update(notes).set({ lastViewedAt: new Date().toISOString() }).where(eq(notes.id, id)).run();
+  getDb().update(notes).set({ lastViewedAt: new Date().toISOString(), updatedAt: sql`${notes.updatedAt}` }).where(eq(notes.id, id)).run();
 }
 
 export function markTaskViewed(id: string): void {
-  getDb().update(tasks).set({ lastViewedAt: new Date().toISOString() }).where(eq(tasks.id, id)).run();
+  getDb().update(tasks).set({ lastViewedAt: new Date().toISOString(), updatedAt: sql`${tasks.updatedAt}` }).where(eq(tasks.id, id)).run();
 }
 
 export function createNote(input: CreateNoteInput, identity?: {id: string}, createdBy?: EntityVersionMeta): NoteRecord {
