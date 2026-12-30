@@ -2,7 +2,7 @@ import { TRPCError } from '@trpc/server';
 import { ActionError } from '@/lib/actions/types';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { router, viewerProcedure } from '@/lib/trpc/init';
-import { importSignIns } from './import/home';
+import { importSignIns, stopImport } from './import/home';
 import { listImportSources } from './import/sources';
 import { createProfile, deleteProfile, renameProfile } from './manage-profiles';
 import { peekAtChat } from './peek';
@@ -66,6 +66,7 @@ export const browserViewRouter = router({
   deleteProfile: personal.input(browserProfileDeleteSchema).mutation(({ input }) => run(() => deleteProfile(input.id))),
   importSources: personal.query(() => run(() => listImportSources())),
   importSignIns: personal.input(browserImportSchema).mutation(({ input: { source, site, ...target } }) => run(() => importSignIns({ profile: browserFor(target).profile, source, site }))),
+  stopImport: personal.input(browserViewTargetSchema).mutation(({ input }) => run(() => stopImport(browserFor(input).profile))),
   history: personal.input(browserViewHistorySchema).query(({ input }) => run(() => browserViewHistory(input, input.query, input.limit))),
   clearHistory: personal.input(browserViewTargetSchema).mutation(({ input }) => run(() => clearBrowserViewHistory(input))),
   openRequest: personal.input(browserViewRequestSchema).mutation(({ input, ctx }) => run(() => openBrowserRequest(input.eventId, ctx.key!.apiKeyId))),

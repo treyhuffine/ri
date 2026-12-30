@@ -7,8 +7,9 @@ import { session, shell, type BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { INCOGNITO, isNamedProfile } from '../src/lib/browser/agent-profile';
-import { ImportProblem, readPicked, type ReadOptions } from '../src/lib/browser/import/read';
+import { ImportProblem, readPicked, unlessStopped, type ReadOptions } from '../src/lib/browser/import/read';
 import { listImportSources, type ImportAnswer } from '../src/lib/browser/import/sources';
+import { createImports } from '../src/lib/browser/import/under-way';
 import { desktopBrowserActionSchema, type DesktopBrowserEvent } from '../src/lib/client/desktop-browser';
 import type { BrowserKey } from './browser-keys';
 import { createBrowserPane, folderOf, partitionOf, type BrowserPane } from './browser-pane';
@@ -95,12 +96,16 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
     if (own) options.tell({ type: 'deleted' }, profile);
   }
 
+  const imports = createImports();
   async function bringIn(profile: string | null, source: string, site?: string): Promise<ImportAnswer | { error: string }> {
     const { signIns } = of(profile);
     if (!signIns) return { error: 'Incognito starts signed out, so there\'s nothing to import into.' };
     try {
-      const found = await readPicked(source, { ...options.importing, site });
-      return 'cookies' in found ? { imported: await signIns.give(found.cookies, { browser: found.source.browser, site }) } : found;
+      return await imports.run(profile ?? '', async signal => {
+        const found = await readPicked(source, { ...options.importing, site, signal });
+        unlessStopped(signal);
+        return 'cookies' in found ? { imported: await signIns.give(found.cookies, { browser: found.source.browser, site }) } : found;
+      });
     } catch (error) {
       if (error instanceof ImportProblem) return { error: error.message };
       throw error;
@@ -138,6 +143,7 @@ export function createBrowserPanes(options: BrowserPanesOptions) {
       const action = desktopBrowserActionSchema.parse(raw);
       if (action.type === 'import-sources') return listImportSources(options.importing?.computer);
       if (action.type === 'import') return bringIn(profile, action.source, action.site);
+      if (action.type === 'import-stop') return imports.stop(profile ?? '');
       if (action.type === 'disk-access') { await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'); return true; }
       return of(profile).pane.handle(action);
     },
