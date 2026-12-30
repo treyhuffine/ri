@@ -29,6 +29,8 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertCircle, Clock, FileText, Flame, Layers, LayoutList, Loader2, SquareTerminal, Target, Users, Zap } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { type ReactNode } from 'react';
+import { documentsView, executionView } from '@/lib/client/active-view'
+import { opensInWindow } from '@/lib/client/open-window'
 
 // ─── Types ──────────────────────────────────────────────────
 
@@ -476,7 +478,7 @@ function EntityChip({ entityType, entityId }: { entityType: EntityType; entityId
 
   if (entityType === 'task') {
     return (
-      <div className="my-1">
+      <div className="my-1" {...opensInWindow(documentsView({ type: 'task', id: entityId }))}>
         <TaskCard data={data as TaskRecord} onClick={() => openTask(entityId)} />
       </div>
     )
@@ -484,7 +486,7 @@ function EntityChip({ entityType, entityId }: { entityType: EntityType; entityId
 
   if (entityType === 'note') {
     return (
-      <div className="my-1">
+      <div className="my-1" {...opensInWindow(documentsView({ type: 'note', id: entityId }))}>
         <NoteCard data={data as NoteRecord} onClick={() => openNote(entityId)} />
       </div>
     )
@@ -508,7 +510,7 @@ function EntityChip({ entityType, entityId }: { entityType: EntityType; entityId
 
   if (entityType === 'execution') {
     return (
-      <div className="my-1">
+      <div className="my-1" {...opensInWindow(executionView(entityId))}>
         <ExecutionCard
           data={data as ChatSessionWithExecution}
           // Same navigation as clicking the rail row. Archived executions

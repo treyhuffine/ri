@@ -43,7 +43,9 @@ export function MobileTabBar() {
   // Deck button (lib/deck/deadline-badge.ts). A team has no deck.
   const { badge: deadlines } = useDeadlineBadge({ enabled: !team });
 
-  return <HomePhoneBar tabs={tabs.map(tab => ({ ...tab, active: tab.id === mobileTab || (tab.id === 'more' && mobileTab === 'review'),
+  // The list of notes has no tab of its own. It's a page of More.
+  const here = mobileTab === 'review' || (!team && activeView.kind === 'documents') ? 'more' : mobileTab;
+  return <HomePhoneBar tabs={tabs.map(tab => ({ ...tab, active: tab.id === here,
     onClick: () => { if (tab.id === 'create') setMobileCreateOpen(true); else if (team) { nav.show(tab.id === 'tasks' ? 'board' : tab.id === 'notes' ? 'notes' : tab.id === 'agents' ? 'agents' : 'chat'); } else {
       setMobileTab(tab.id);
       // An app and the list of notes cover every tab, so any tab leaves them.

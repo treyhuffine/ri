@@ -82,6 +82,7 @@
     "desktop:notifications-smoke": "tsx desktop/notifications-smoke.ts",
     "desktop:browser-notifications-smoke": "tsx desktop/browser-notifications-smoke.ts",
     "desktop:background-smoke": "tsx desktop/background-smoke.ts",
+    "desktop:multi-window-smoke": "tsx desktop/multi-window-smoke.ts",
     "desktop:native-features-smoke": "tsx desktop/native-features-smoke.ts",
     "desktop:capture-smoke": "tsx desktop/capture-smoke.ts",
     "runtime:lifecycle-smoke": "tsx desktop/service-lifecycle-smoke.ts"

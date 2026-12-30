@@ -35,6 +35,8 @@ import { useOpenChatAgentId } from '@/hooks/use-open-chat-agent';
 import { Tip } from '@/components/ui/tip';
 import { AgentChatsFlyout } from './agent-chats-flyout';
 import { openArchiveChats } from './archive-chats-store';
+import { agentView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 interface AgentRailRowProps {
   workspace: WorkspaceWithCounts;
@@ -227,6 +229,7 @@ export function AgentRailRow({ workspace, onOpenSettings, onCreateExecution, onO
     >
       <div
         ref={header}
+        {...opensInWindow(agentView(workspace.id))}
         {...attributes}
         {...listeners}
         className={cn(

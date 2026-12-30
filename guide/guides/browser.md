@@ -16,7 +16,7 @@ Think of it as one browser that you and your agents share. Everyone has their ow
 
 The browser runs on your Home's computer, so it keeps working when your laptop is closed. Your phone and your other computers show it and send it your clicks and typing.
 
-In the [desktop app](/docs/getting-started/install), your own browser runs right on the computer you're using, so pages feel the way they do in any browser. Your tabs are there again the next time you open Ri, and if a page has changes you haven't saved, Ri asks before it quits. Your main chat browses on your Home, and there the switcher has **Main chat** too, so you can see its page. On your phone and on the web, you and your main chat share the same tabs.
+In the [desktop app](/docs/getting-started/install), your own browser runs right on the computer you're using, so pages feel the way they do in any browser. If you have [several windows](/docs/guides/windows), it's in the first one. Your tabs are there again the next time you open Ri, and if a page has changes you haven't saved, Ri asks before it quits. Your main chat browses on your Home, and there the switcher has **Main chat** too, so you can see its page. On your phone and on the web, you and your main chat share the same tabs.
 
 Closing the view leaves the tabs as they are. When an agent hasn't browsed for a while, its tabs are put away, and they open again when they're needed. An agent's work never opens the view or moves you from what you're doing.
 

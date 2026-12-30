@@ -30,3 +30,16 @@ export function initialWindowBounds(saved: unknown, workAreas: Area[], primary: 
   const centered = (start: number, room: number, size: number) => start + Math.max(0, Math.floor((room - size) / 2));
   return { x: centered(primary.x, primary.width, width), y: centered(primary.y, primary.height, height), width, height };
 }
+
+/** How far a new window opens from the one it came from, down and to the right. */
+const CASCADE = 24;
+
+/** A new window beside the one it came from: the same size, a little down and
+ * right, or back at the top left of its display where that would run off it. */
+export function cascadedBounds(from: Area, workAreas: Area[], primary: Area): Area {
+  const area = workAreas.find(area => onDisplay(from, [area])) ?? primary;
+  const width = Math.max(MIN_WINDOW_SIZE.width, Math.min(from.width, area.width));
+  const height = Math.max(MIN_WINDOW_SIZE.height, Math.min(from.height, area.height));
+  const fits = from.x + CASCADE + width <= area.x + area.width && from.y + CASCADE + height <= area.y + area.height;
+  return fits ? { x: from.x + CASCADE, y: from.y + CASCADE, width, height } : { x: area.x, y: area.y, width, height };
+}

@@ -1,0 +1,68 @@
+# Several windows at once
+
+Ri can be open in more than one window: agents in one, the main chat and the deck in another, a few notes in a third. Each window is laid out its own way, and what's written in one shows in the others as it's saved.
+
+Three parts make that safe. They work the same in the desktop app's windows, in browser tabs and on two devices.
+
+1. Every window hears about every change, and a save can never put an older copy over newer text.
+2. A window keeps its own layout.
+3. The desktop app opens, closes and reopens windows without losing what was typed in any of them.
+
+The Notes & tasks page (below) is what the third window in that picture shows.
+
+## One text in several windows
+
+**Hearing about a change.** `queries.ts` calls `syncEntity` / `syncDeletion` / `syncBatch` (`src/lib/entities/changed.ts`) after every write to a task, note, area or capture, whichever route, action or agent made it. That publishes `entity_updated` on the page's live connection, with the record's kind and ID and nothing else. The deck and both kinds of scratchpad publish the same way. A window reads the record again if it's showing it, and its lists once per burst (`src/lib/query/entity-live.ts`).
+
+A write by another process, chiefly the `ri` CLI at a terminal, can't publish on the server's bus. While any page is listening, `src/lib/realtime/outside-writes.ts` asks SQLite once a second whether another connection has committed (`PRAGMA data_version`, no read of the data). Only when one has, it compares when each record was last written and announces the ones that moved. A team's pages never hear of private records, so a team never looks.
+
+After a dropped connection anything may have changed unheard, so a window reads everything it has open again.
+
+**Saving.** `src/lib/client/live-bodies.ts` keeps two facts about each open note and task: the newest stored text and its revision, and the stored text its editor last took in, which is what was typed on. A save sends what was typed merged into the newest stored text and names that revision. If someone wrote in between, the Home refuses with `body_conflict` and the text it has, and the save merges into that and goes again. Nobody is asked to choose.
+
+The merge is the scratchpad's (`src/lib/scratchpad/merge.ts`): changes to different lines both land. When two windows change the same line in the same moment, both versions are kept, one after the other. Text can be doubled there, never lost.
+
+**Showing it.** An editor takes in new text only when nothing typed in it is waiting to be saved, and only the lines that changed, so the caret, the scroll and undo stay where they were (`live` on `RichEditor`). Before this, an open editor never changed under a person, and the last window to save won.
+
+**Reading isn't editing.** Opening a note or task records that it was seen without moving `updated_at`. It used to move, which put a note at the top of "last edited" for being looked at.
+
+## What a window keeps to itself
+
+`src/lib/client/window-state.ts` holds what makes one window different from the next: whether the rail is wide, which list it shows, whether the column beside the page is open and on what, and the tabs of Notes & tasks. A choice made in one never moves another. It's also remembered as the last one made, which is what a new window starts from. Nobody is asked anything.
+
+The desktop app names each window (`riDesktop.windowId`, `main` for the first) and reopens it under the same name, so there a window's layout is kept in localStorage under its name. A browser tab keeps its own in sessionStorage.
+
+Everything that's a preference rather than a layout (theme, the model picker, visible fields) is still one choice for the whole Ri.
+
+## Notes & tasks
+
+One page for writing: the list on the left, what's open as tabs across the top, the note itself with room around it. It's on the rail, in ⌘K and on ⌘⇧D.
+
+- **The address says what's open.** `/note/<id>` and `/task/<id>` are the page on that one, and `/notes` is the page with nothing open. They're the addresses links have always used, so old links, search and the desktop's Back and Forward work with nothing translated. Full-page notes and tasks are this page now, and the separate full pages are gone.
+- **Tabs** (`src/lib/client/document-tabs.ts`) belong to the window, in the order they show. Opening something adds its tab at the end, or goes to the one it has. Closing the tab on screen shows the one after it. They come back after a restart.
+- **The keys** are every tabbed app's: ⌘W closes a tab, ⌃⇥ and ⌃⇧⇥ move between them. ⌘W with no tab open closes the window. A browser takes these keys for its own tabs before a page sees them.
+- **From elsewhere** a note still opens in the slide-over, on top of what you were doing. ⌘↩ or Expand moves it to its tab.
+- **Narrow windows.** Under 760px the list lays over the text and hides once something is picked. A phone keeps the full-screen note it had, without tabs.
+- **A team's** notes and tasks stay a pane of the team's page. Teams don't have this page.
+
+## The desktop app's windows
+
+`desktop/main.ts` owns the main window, and `desktop/ri-windows.ts` the others. They share a session, so another window is already signed in, and it loads the same pages.
+
+**Opening one.** Window > New Window (⌘N) and the Dock's menu open your Home. ⌘-click, or right-click and **Open in new window**, opens an agent, chat, note, task or link. A row says what it opens with `opensInWindow` (`src/lib/client/open-window.ts`), and `WindowLinks`, mounted once, does the rest for every row. Only Ri's own pages open this way. The page asks through `riDesktop.openWindow`, and an app from before New Window doesn't have it, so there the menu isn't offered.
+
+A new window opens a little down and right of the one it came from, at the same size.
+
+**What stays with the main window.** Some jobs there can only be one of, and they'd do harm twice: Quick Capture and its system-wide shortcut, what a click on a notification opens, updates, setup and recovery, and the person's own browser, whose pages are native views attached to one window. The preload leaves those off the other windows' bridge, and the main process refuses them from any page but the main one's (`fromMain`). Browser in another window shows the same pictures of the Home's browser that a phone does. Voice, find in page, zoom, Back and Forward, and Settings work in all of them.
+
+**Closing one** asks its page to save, then closes only that window. If something can't be saved, Ri says what and asks: Keep open, or Close anyway. The main window still hides on a Mac when it's closed, since the menu bar keeps Ri running, and the others stay. On Windows, closing the main window quits Ri, as before.
+
+**Quitting, updating, changing connection** go nowhere until every window has saved. All of them are asked at once (`prepareWindows`), and the question about one that can't save opens on that window. Choosing Keep open leaves all of them as they were. `closeHandshake` (`desktop/close-guard.ts`) matches each answer to the page that was asked, so one window can't answer for another.
+
+**Coming back.** The open windows are kept in `windows.json` in the app's profile: the name, address, place and size of each, written as they change, for the Home they belong to. They reopen behind the main window, once it shows. The address is kept without its fragment, which can carry the pairing token. A window closed before quitting doesn't come back. On another Home, none of them do.
+
+## Checks
+
+- `src/components/multi-window/two-windows.browser.test.ts`: two pages of the real Home on one note. Before this, four of its cases lost text.
+- `src/components/documents/documents-page.browser.test.ts`: tabs, keys, a restart, a window with tabs of its own, a deleted note.
+- `desktop/multi-window-smoke.ts`: the real app. Opening from the page, the menu and a link, the same note in two windows, closing with text just typed, a window that can't save, quitting with text just typed in three windows, and all of them coming back. Run it from source after `pnpm desktop:build`, or on a package with `RI_DESKTOP_PACKAGE`. The desktop workflow runs it on every platform.

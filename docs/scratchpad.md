@@ -43,8 +43,8 @@ or a chat when you decide.
 
 **Where it is.** On a wide window, a column at the right of every screen:
 Home, an agent, a chat, Apps, a skill. It stays open across navigation and
-reloads, the way a notepad stays on the desk (`ri.client.scratchpadOpen` in
-localStorage). On a phone or tablet it's a sheet over the page. It opens
+reloads, the way a notepad stays on the desk. Each window keeps its own
+choice ([multi-window.md](multi-window.md)). On a phone or tablet it's a sheet over the page. It opens
 from the notebook button in the top bar (beside search on a phone), the
 command palette ("Scratchpad"), or ⌘⇧J.
 
@@ -119,7 +119,7 @@ to look meant leaving the work on screen, and the way back wasn't reliable:
   showing is pressed. ⌘K has "Show deck beside".
 - **The pad stays the pad.** ⌘⇧J from the deck switches the column to the
   pad with the caret in it. The column remembers which one it showed
-  (`ri.client.besideView`) along with whether it's open.
+  along with whether it's open, in each window.
 - **Both stay mounted while the column is open**, so switching keeps the
   pad's caret, undo and unsent lines, and the deck's scroll, filters and
   half-typed add. Showing the deck folds a pad slideout back into the column.
@@ -246,7 +246,7 @@ a team's Home, `homeStorageIdentity`) until a save lands, a failed save
 says so in the pane and retries, and each save names the text it started
 from, so the server merges (`saveExecutionScratchpad`, `mergeScratchpad`)
 when another tab, device or team member wrote in between. The open pad
-refetches every 30 seconds and on coming back to the window. Before this, a
+shows what's written elsewhere as it's saved ([multi-window.md](multi-window.md)). Before this, a
 failed save looked saved, closing the page lost it, typing before the load
 saved over the stored text, and two team members overwrote each other.
 

@@ -25,6 +25,8 @@ import { useFoldShown } from '@/lib/client/rail-fold';
 import { Tip } from '@/components/ui/tip';
 import { AgentIcon } from '@/components/agents/agent-icon';
 import { AgentChatsFlyout } from './agent-chats-flyout';
+import { agentView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 interface WorkspaceRowProps {
   workspace: WorkspaceWithCounts;
@@ -182,6 +184,7 @@ export function WorkspaceRow({
           initiates a drag, even on slow clicks. */}
       <div
         ref={header}
+        {...opensInWindow(agentView(workspace.id))}
         {...attributes}
         {...listeners}
         className={cn(

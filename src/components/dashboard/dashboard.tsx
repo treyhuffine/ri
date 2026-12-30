@@ -14,6 +14,7 @@ import { SkillView } from '@/components/skills/skill-view';
 import { FocusView } from './focus-view';
 import { DocumentsPage } from '@/components/documents/documents-page';
 import { WindowLinks } from '@/components/shared/window-links';
+import { WindowTitle } from './window-title';
 import { SearchOverlay } from '@/components/shared/search-overlay';
 import { NoteSlideout } from '@/components/notes/note-slideout';
 import { TaskSlideout } from '@/components/tasks/task-slideout';
@@ -239,7 +240,7 @@ export function DashboardShell() {
     <div className={cn(
       theme === 'dark' ? 'dark' : '',
     )}>
-      {!team && <PersonalDashboardServices />}
+      {!team && <><PersonalDashboardServices /><WindowTitle view={activeView} /></>}
       <HomeShell header={<div className="hidden md:block"><TopHud /></div>}>
         {/* One layout for the viewport (useViewportTier). All three render
             only while the viewport isn't known yet, hidden by CSS. */}

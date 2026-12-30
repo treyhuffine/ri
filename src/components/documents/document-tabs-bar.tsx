@@ -16,7 +16,7 @@ import { useNote } from '@/hooks/use-notes';
 import { useTask } from '@/hooks/use-tasks';
 import { documentsView, viewHref } from '@/lib/client/active-view';
 import { documentKey, moveDocumentTab } from '@/lib/client/document-tabs';
-import { openWindow } from '@/lib/client/open-window';
+import { canOpenWindow, openWindow } from '@/lib/client/open-window';
 import { noteLabel } from '@/lib/notes/label';
 import { cn } from '@/lib/utils';
 import type { DocumentRef } from '@/types/dashboard';
@@ -88,7 +88,7 @@ export function DocumentTabsBar({ tabs, showing, onShow, onClose, onCloseOthers,
       <PointMenu at={menu} onClose={() => setMenu(null)} label="Tab">
         <MenuAction kind="menu" onSelect={() => { if (menu) onClose(menu.doc); }}><X size={12} /> Close</MenuAction>
         {tabs.length > 1 && <MenuAction kind="menu" onSelect={() => { if (menu) onCloseOthers(menu.doc); }}><X size={12} /> Close other tabs</MenuAction>}
-        <MenuAction kind="menu" onSelect={() => { if (menu) openWindow(viewHref(documentsView(menu.doc))); }}><AppWindow size={12} /> {openWindowLabel()}</MenuAction>
+        {canOpenWindow() && <MenuAction kind="menu" onSelect={() => { if (menu) openWindow(viewHref(documentsView(menu.doc))); }}><AppWindow size={12} /> {openWindowLabel()}</MenuAction>}
       </PointMenu>
     </div>
   );

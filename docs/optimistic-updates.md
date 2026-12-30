@@ -60,9 +60,12 @@ The body editor (`src/components/editor/rich-editor.tsx`) was painstakingly tune
 to feel smooth, and optimistic body writes could have reintroduced cursor jumps.
 They don't, for three independent reasons:
 
-1. **The editor is authoritative while focused.** Its content-sync effect bails
-   on `editor.isFocused` and on `content === prevContentRef.current`. A cache
-   write during typing can never call `setContent` on the live document.
+1. **What's typed stays apart from what's stored.** A note or task editor takes
+   its text from `live-bodies.ts` (the `live` prop), which offers new stored
+   text only when nothing typed is waiting to be saved. Then only the lines that
+   changed are replaced, so the caret, scroll and undo stay put. An editor
+   without `live` never takes in new content while it's focused. Either way a
+   cache write during typing can't touch the document.
 2. **We only ever write `body` back as the exact markdown the editor emitted**
    (equal to `prevContentRef.current`), so even an unfocused editor short-circuits
    the sync effect instead of reflowing.
@@ -76,9 +79,8 @@ They don't, for three independent reasons:
    reconcile.
 
 **Do not change the helper to write a server-normalized `body` into the live
-cache.** The one hazard that would introduce is a stale, out-of-order response
-overwriting newer keystrokes; the "editor is authoritative, reconcile only
-derived fields on settle" rule is what avoids it.
+cache.** An older answer arriving late is ignored by its `body_revision`, but a
+rewritten one would look like someone else's edit and reflow the open document.
 
 ## Per-mutation behavior
 
@@ -105,29 +107,19 @@ derived fields on settle" rule is what avoids it.
 
 ## Convergence for external writes
 
-There is no realtime channel for tasks/notes, so a write from another actor
-(AI content-chat edit, CLI/MCP, another tab) reaches an open client through the
-normal nets: `settleEntity` after this client's own mutations, plus the
-`refetchOnWindowFocus: true` / `staleTime: 30_000` defaults in
-`src/providers/query-provider.tsx`. The AI content-chat path additionally runs
-its own invalidate on turn completion (`src/components/ai-elements/slideout-chat.tsx`).
+A write from anyone else (another window or device, an agent, the CLI) is
+announced on the page's live connection as it's stored, and an open client
+reads the record again (`entity_updated`, `src/lib/query/entity-live.ts`). An
+open document is part of that: its editor takes in the new text when nothing
+typed in it is waiting to be saved, and a save names the revision it was typed
+on, so an older copy never replaces newer text. How it all works, and why it's
+safe: [multi-window.md](multi-window.md).
 
-Agents get two more nets, because their changes are the ones a person sits and
-watches for:
-
-- **Turn edges.** Every chat turn starting or ending, and every reconnect of
-  the page stream, refreshes task lists, counts and attention badges
-  (`invalidateTaskListsSoon` in `src/lib/query/invalidate-tasks.ts`, driven by
-  `useGlobalSessionStream`). An agent moves tasks during a turn, through MCP in
-  the server or the `ri` CLI in its own process, and the server sees every
-  turn edge either way. Coalesced to one refetch per second.
-- **The board polls** its lanes every 15s while mounted (`BOARD_POLL_MS` in
-  `task-kanban.tsx`), for a move in the middle of a long turn, a CLI call from
-  a terminal, or another device. TanStack pauses it while the tab is hidden.
-
-Neither touches a single task (`entityKeys.tasks.detail(id)`, which carries
-`body`). A background refresh never refetches a document someone may have
-open. That still converges on focus and on settle, as above.
+The normal nets are still there for a connection that dropped: `settleEntity`
+after this client's own mutations, the `refetchOnWindowFocus: true` /
+`staleTime: 30_000` defaults in `src/providers/query-provider.tsx`, every chat
+turn's start and end (`invalidateTaskListsSoon`), and the board's 15s poll
+(`BOARD_POLL_MS` in `task-kanban.tsx`).
 
 ## Leaving the page with unsaved work
 

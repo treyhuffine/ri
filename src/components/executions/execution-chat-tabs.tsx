@@ -44,6 +44,8 @@ import { chatTitle, placeholderTitleClass } from '@/lib/sessions/chat-title';
 import { cn } from '@/lib/utils';
 import { Tip } from '@/components/ui/tip';
 import { TAB_ACTIVITY_LABEL, TabActivityDot, useTabActivity } from './tab-activity';
+import { executionView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 type ChatHistoryData = { sessions: ExecutionChatHistoryEntry[] };
 
@@ -589,6 +591,7 @@ function ChatTab({
       style={style}
       data-slot="chat-tab"
       data-current={entry.isCurrent ? 'true' : undefined}
+      {...opensInWindow(executionView(entry.id))}
       {...attributes}
       className={cn(
         'group flex h-7 flex-shrink-0 items-center rounded transition-colors',

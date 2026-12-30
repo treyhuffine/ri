@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { AppWindow } from 'lucide-react';
 import { MenuAction } from '@/components/system/menu-action';
 import { isMacPlatform } from '@/constants/commands';
-import { openWindow, windowHref } from '@/lib/client/open-window';
+import { canOpenWindow, openWindow, windowHref } from '@/lib/client/open-window';
 import { PointMenu, type MenuPoint } from './point-menu';
 
 export const openWindowLabel = () => typeof window !== 'undefined' && window.riDesktop ? 'Open in new window' : 'Open in new tab';
@@ -13,6 +13,7 @@ export const openWindowLabel = () => typeof window !== 'undefined' && window.riD
 export function WindowLinks() {
   const [menu, setMenu] = useState<(MenuPoint & { href: string }) | null>(null);
   useEffect(() => {
+    if (!canOpenWindow()) return;
     // Capture, so the row's own click never runs. Control-click is a right-click on a Mac.
     const click = (event: MouseEvent) => {
       if (!(isMacPlatform() ? event.metaKey : event.ctrlKey) || event.button !== 0) return;

@@ -8,6 +8,6 @@ import '@/lib/client/desktop';
 /** One capture surface across dashboard and full-page documents. */
 export function QuickCaptureHost() {
   const open = useQuickCaptureOpen();
-  useEffect(() => window.riDesktop?.onQuickCapture(() => setQuickCaptureOpen(true)), []);
+  useEffect(() => window.riDesktop?.onQuickCapture?.(() => setQuickCaptureOpen(true)), []);
   return <QuickCaptureModal open={open} onOpenChange={setQuickCaptureOpen} />;
 }

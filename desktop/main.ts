@@ -13,7 +13,7 @@ import { createInterface } from 'node:readline';
 import { APP_NAME, PAIRING_TOKEN_FRAGMENT_KEY } from '../src/constants/app';
 import { getConfigDir, getProductionAppRoot } from '../src/lib/config/paths';
 import { demoEnvironment, demoRoot, type BackendMessage, type BackendReady } from './config';
-import { agentInstallUrl, certificateDecision, desktopRequestHeaders, externalLinkUrl, externalWebUrl, sameOrigin } from './trust';
+import { certificateDecision, desktopRequestHeaders, externalWebUrl, sameOrigin } from './trust';
 import { removeTerminalCommand, type CliInstallation } from './cli-install';
 import { downloadDesktopUpdateInBackground, relaunchWithHome, updateDesktop } from './shell-update';
 import { updateCheckIntervalMs } from '../src/lib/service/update-timing';
@@ -55,17 +55,19 @@ import { setupRequest } from './setup-client';
 import type { ConnectionSetupStatus, ConnectionSetupRequest } from './connection-setup';
 import { hasLoginSupervision } from '../src/lib/service/supervision-state';
 import { localDeviceMenu } from './local-device-menu';
-import { isLocalViewer, isViewerReload, trustedViewerFrame, viewerPermission, viewerNotificationAction } from './viewer-trust';
+import { isLocalViewer, trustedViewerFrame, viewerPermission, viewerNotificationAction } from './viewer-trust';
 import { ViewerTransitions } from './viewer-transitions';
 import { createViewerReadiness } from './viewer-readiness';
 import { signInDesktopSession } from './session-auth';
 import { automatedFailure, connectionFailure } from './connection-failure';
-import { CLOSE_ANSWER_MS, closeDialogDetail, closeHold, closeHoldLog, type CloseHold } from './close-guard';
+import { closeDialogDetail, closeHandshake, closeHoldLog, type CloseHold } from './close-guard';
 import { prepareRetry } from './retry-connection';
 import { DesktopConnection } from './connection-state';
 import { teamsFile } from './teams';
 import { teamFlow } from './team-flow';
 import { teamWindows } from './team-window';
+import { createRiWindows, MAIN_WINDOW, type RiWindows } from './ri-windows';
+import { connectViewerLinks } from './viewer-links';
 import { describeOpen, exitWatchdog, finishQuit, liveContents, startExitBackstop, uncaughtErrors, writeLine } from './app-exit';
 
 const repo = app.isPackaged ? path.join(process.resourcesPath, 'server') : process.env.RI_DESKTOP_REPO || path.resolve(__dirname, '../..');
@@ -132,6 +134,8 @@ app.setName(app.isPackaged ? APP_NAME : `${APP_NAME} Demo`);
 if (process.platform === 'win32') app.setAppUserModelId('app.ri.desktop');
 app.setPath('userData', profile);
 let window: BrowserWindow | undefined;
+/** Ri's other windows (desktop/ri-windows.ts). `window` above is the main one. */
+let riWindows: RiWindows | undefined;
 let backend: ChildProcess | undefined;
 let quitting = false;
 let finished = false;
@@ -164,15 +168,31 @@ process.on('uncaughtException', uncaughtErrors({
 /** The viewer's page while its window is open. A destroyed window throws from every property,
  * and the hooks on the viewer's session still run after it is gone. */
 function viewerContents() { return liveContents(window); }
-/** Lets the page carry on after a close or navigation it prepared for did not happen. */
-function resumeViewer() { viewerContents()?.send('desktop:resume'); }
+/** Lets the pages carry on after a close or navigation they prepared for did not happen. */
+function resumeViewer() { viewerContents()?.send('desktop:resume'); riWindows?.resume(); }
+/** Every window showing Ri, the main one first. */
+function allWindows() { return [...(window && !window.isDestroyed() ? [window] : []), ...(riWindows?.windows() ?? [])]; }
+/** The window a page of Ri's is in, for the hooks on the session all of them share. */
+function windowOf(pageId: number | undefined) {
+  if (pageId === undefined) return undefined;
+  const main = viewerContents();
+  return main?.id === pageId ? { id: MAIN_WINDOW, window: window! } : riWindows?.of(pageId);
+}
+/** Which of Ri's windows a message came from, if the page Ri loaded there sent it. */
+function senderWindow(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) {
+  const from = windowOf(event.sender.id);
+  return from && trustedViewerFrame({ senderId: event.sender.id, windowId: from.window.webContents.id,
+    mainFrame: event.senderFrame === from.window.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin }) ? from : undefined;
+}
+/** The same, for what only the main window's page may do. */
+function fromMain(event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent) { return senderWindow(event)?.id === MAIN_WINDOW; }
 // A relaunch into a chosen installation carries this across (switchInstallation).
 let keepNewHomeRunning = process.argv.includes('--ri-keep-running');
 const viewerTransitions = new ViewerTransitions<BackendReady>();
 let localService: ServiceStatus | undefined;
 let installedRuntime: BackendReady['runtime'];
 let preparingClose = false;
-let closeGuard: { nonce: string; resolve: (hold: CloseHold | null) => void } | undefined;
+const closing = closeHandshake(randomUUID);
 let preparation: Promise<boolean> | undefined;
 let backgroundGuard: { nonce: string; resolve: (ok: boolean) => void } | undefined;
 let backgroundPending = false;
@@ -201,7 +221,7 @@ let setupView: 'auto' | 'settings' | 'connect' | 'create-team' | 'notifications'
 const desktopConnection = new DesktopConnection({
   hasViewer: () => !!viewerTransitions.current,
   publish: state => {
-    if (window && !window.isDestroyed()) window.webContents.send('desktop:connection', state);
+    for (const each of allWindows()) each.webContents.send('desktop:connection', state);
   },
   startup: () => {
     // Automatic recovery never raises a hidden window or displaces settings
@@ -215,6 +235,8 @@ const desktopConnection = new DesktopConnection({
 // Local setup has its own sandbox and session inside the persistent window.
 const appearance = desktopAppearance(path.join(profile, 'appearance.json'), () => nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
 let pageAssets: ReturnType<typeof localPageAssets> | undefined;
+/** What a window shows before its page does. */
+function windowBackground() { return appearance.get() === 'dark' ? '#09090b' : '#ffffff'; }
 const localSurface = createLocalWindow({
   window: () => window,
   onShow: () => { if (window) findBars.close(window); if (quitting) localSurface.close(); else sendLocalTheme(); },
@@ -255,7 +277,8 @@ const startupVisibility = createStartupVisibility({
   backgroundWindow: () => backgroundWindow(window, process.platform, !!tray && !tray.isDestroyed()),
   canCoverViewer,
 });
-function dialogWindow() { return window!; }
+/** Where a question about Ri goes: the window the person is in, else the main one. */
+function dialogWindow() { return allWindows().find(each => each.isFocused()) ?? window!; }
 function showAppWindow() {
   if (appOrigin) startupVisibility.showViewer();
   else showWindow();
@@ -361,6 +384,7 @@ async function canCoverViewer(): Promise<boolean> {
 
 function quitForAppUpdate() {
   // Before the installer closes the window, or every page would count as a tab they closed.
+  riWindows?.leave();
   browserPane.stopDownloads();
   browserPane.close();
   void browserSignIns.close();
@@ -483,7 +507,7 @@ async function switchInstallation(value?: unknown, keepRunning = false) {
   const choice = await dialog.showMessageBox({ type: 'question', message: 'Use this local installation?',
     detail: `Data: ${identity.root}\nDatabase: ${identity.database}\nConfiguration: ${identity.config}\nWork: ${identity.work}\n\nRi will save this window and restart it. Existing services and files stay in place.`,
     buttons: ['Cancel', 'Use installation'], defaultId: 0, cancelId: 0 });
-  if (choice.response !== 1 || !(await leaveDownloads('restart') && await leavePages('restart') && await prepareClose())) return {};
+  if (choice.response !== 1 || !(await leaveDownloads('restart') && await leavePages('restart') && await prepareWindows())) return {};
   try {
     // Recheck after the dialog, since a service or migration may have changed.
     if (inspected && !(await inspectInstallation(inspected.identity)).canUse) throw new Error('The installation changed. Verify it again before switching.');
@@ -649,8 +673,9 @@ async function changeNotifications(kind: 'enable' | 'disable' | 'test') {
 
 /** The person's answer, in a native dialog over the app window. A page in the background can't raise it. */
 async function confirmNotificationsHere(): Promise<boolean> {
-  if (!window || window.isDestroyed() || !window.isVisible() || !window.isFocused() || !appOrigin) return false;
-  const { response } = await dialog.showMessageBox(window, {
+  const asking = window && !window.isDestroyed() ? dialogWindow() : undefined;
+  if (!asking?.isVisible() || !asking.isFocused() || !appOrigin) return false;
+  const { response } = await dialog.showMessageBox(asking, {
     type: 'question', buttons: ['Allow', 'Cancel'], defaultId: 0, cancelId: 1, noLink: true,
     message: 'Show notifications from Ri on this computer?',
     detail: `Alerts from ${new URL(appOrigin).host} appear here when an agent needs you or finishes a chat. You can turn them off in notification settings at any time.`,
@@ -794,7 +819,7 @@ async function companionAction(action: CompanionAction, value?: unknown): Promis
   if (action === 'updates') return serviceRequest('/update');
   if (action.startsWith('update-')) {
     const guarded = action === 'update-apply' && localViewer;
-    if (guarded && !(await prepareClose())) return {};
+    if (guarded && !(await prepareWindows())) return {};
     try { return await serviceRequest('/update', 'POST', 30_000, { action: action === 'update-apply' ? 'when-idle' : action.slice(7) }); }
     finally { if (guarded && !quitting) resumeViewer(); }
   }
@@ -875,7 +900,7 @@ async function changeComputer(raw: unknown): Promise<DesktopComputerStatus> {
 async function serviceCommand(action: 'start' | 'stop' | 'status') {
   if (!window || quitting) return;
   showAppWindow();
-  if (action !== 'status' && !(await prepareClose())) return;
+  if (action !== 'status' && !(await prepareWindows())) return;
   try {
     if (action === 'status') {
       const output = JSON.stringify(await diagnostics(), null, 2);
@@ -902,24 +927,32 @@ function prepareClose(intent: 'quit' | 'continue' = 'continue'): Promise<boolean
 
 async function prepareCloseOnce(intent: 'quit' | 'continue'): Promise<boolean> {
   if (!window || window.isDestroyed() || !appOrigin || !sameOrigin(window.webContents.getURL(), appOrigin)) return true;
-  const hold = await new Promise<CloseHold | null>(resolve => {
-    const nonce = randomUUID();
-    const timer = setTimeout(() => { closeGuard = undefined; resolve('no-answer'); }, CLOSE_ANSWER_MS);
-    closeGuard = { nonce, resolve: result => { clearTimeout(timer); closeGuard = undefined; resolve(result); } };
-    window!.webContents.send('desktop:prepare-close', nonce);
-  });
+  const hold = await closing.ask(window.webContents);
   if (!hold) return true;
-  console.warn(`[desktop] ${closeHoldLog(hold)}`);
   // A Quit from the menu bar must not leave its save/recording dialog attached
   // to a hidden window. Reopening alone never resumes a guarded renderer.
   showAppWindow();
-  const result = await dialog.showMessageBox(window, {
+  const leave = await confirmLeaving(window, hold, intent);
+  if (!leave) resumeViewer();
+  return leave;
+}
+
+/** The person's answer about a window with something unsaved. True goes ahead. */
+async function confirmLeaving(asking: BrowserWindow, hold: CloseHold, intent: 'quit' | 'continue' | 'close'): Promise<boolean> {
+  console.warn(`[desktop] ${closeHoldLog(hold)}`);
+  const result = await dialog.showMessageBox(asking, {
     type: 'warning', message: 'Some changes have not finished saving',
-    detail: closeDialogDetail(hold),
-    buttons: ['Keep open', intent === 'quit' ? 'Quit anyway' : 'Continue without saving'], defaultId: 0, cancelId: 0,
+    detail: closeDialogDetail(hold, intent === 'close' ? 'this window' : undefined),
+    buttons: ['Keep open', intent === 'quit' ? 'Quit anyway' : intent === 'close' ? 'Close anyway' : 'Continue without saving'], defaultId: 0, cancelId: 0,
   });
-  if (result.response !== 1) resumeViewer();
   return result.response === 1;
+}
+
+/** Every window, before anything that ends or replaces them all. */
+async function prepareWindows(intent: 'quit' | 'continue' = 'continue'): Promise<boolean> {
+  if (await prepareClose(intent) && await (riWindows?.settle(intent) ?? true)) return true;
+  resumeViewer();
+  return false;
 }
 
 /** What closes the browser's pages, as the question about them puts it. */
@@ -955,7 +988,7 @@ const prepareAppUpdate = () => {
   const agreed = new Set<string>();
   return async () => {
     if (!asked && browserPane.downloading().length) { if (!await leaveDownloads('update')) return false; asked = true; }
-    if (!(await leavePages('update', agreed) && await prepareClose())) return false;
+    if (!(await leavePages('update', agreed) && await prepareWindows())) return false;
     await browserSignIns.settle();
     return true;
   };
@@ -967,7 +1000,7 @@ async function quit(skipGuard = false) {
   const started = Date.now();
   preparingClose = true;
   if (!skipGuard) console.info('[desktop] Quit asked. Checking for unsaved changes.');
-  if (!skipGuard && !(await leaveDownloads() && await leavePages() && await prepareClose('quit'))) { preparingClose = false; console.info('[desktop] Quit cancelled with changes still saving'); return; }
+  if (!skipGuard && !(await leaveDownloads() && await leavePages() && await prepareWindows('quit'))) { preparingClose = false; console.info('[desktop] Quit cancelled with changes still saving'); return; }
   preparingClose = false;
   quitting = true;
   console.info(skipGuard ? '[desktop] Quitting' : `[desktop] Quitting after ${Date.now() - started} ms checking for unsaved changes`);
@@ -1002,6 +1035,7 @@ async function quit(skipGuard = false) {
       ['release the viewer session', () => configureViewerSession(undefined)],
       ['close the browser', () => browserPane.close()],
       ['close the local page', () => localSurface.close()],
+      ['close the other windows', () => riWindows?.leave()],
       // Keep the native window alive until the helper exits. On macOS, destroying
       // the last window during app.quit can suspend delivery of child exit events.
       ['close the window', () => window?.destroy()],
@@ -1069,14 +1103,14 @@ function configureViewerSession(ready: BackendReady | undefined) {
   }
   const ses = window!.webContents.session;
   // These hooks run for the page's last requests after its window is destroyed, so they
-  // read the window only through viewerContents. Reading a destroyed one throws, and an
+  // reach a window only through windowOf. Reading a destroyed one throws, and an
   // error box over a Quit kept Ri from exiting (desktop/app-exit.ts).
   ses.webRequest.onBeforeSendHeaders((details, callback) => {
-    const viewer = viewerContents();
+    const viewer = windowOf(details.webContentsId)?.window.webContents;
     const headers = desktopRequestHeaders({ headers: details.requestHeaders, url: details.url,
       origin: ready.origin, capability: ready.desktopClient,
       nativeRequest: !details.webContentsId || details.webContentsId === -1,
-      trustedMainFrame: !!viewer && details.webContentsId === viewer.id && details.frame === viewer.mainFrame && details.initiatorOrigin === ready.origin,
+      trustedMainFrame: !!viewer && details.frame === viewer.mainFrame && details.initiatorOrigin === ready.origin,
     });
     callback({ requestHeaders: headers });
   });
@@ -1087,34 +1121,20 @@ function configureViewerSession(ready: BackendReady | undefined) {
   // use the separate native pipeline and its trusted local permission.
   const contentsId = (contents: Electron.WebContents | null) => contents && !contents.isDestroyed() ? contents.id : undefined;
   ses.setPermissionCheckHandler((contents, permission, _origin, details) => viewerPermission({
-    permission, senderId: contentsId(contents), windowId: viewerContents()?.id,
+    permission, senderId: contentsId(contents), windowId: windowOf(contentsId(contents))?.window.webContents.id,
     isMainFrame: details.isMainFrame, requestingUrl: details.requestingUrl, origin: ready.origin,
   }));
   ses.setPermissionRequestHandler((contents, permission, callback, details) => {
-    callback(viewerPermission({ permission, senderId: contentsId(contents), windowId: viewerContents()?.id,
+    callback(viewerPermission({ permission, senderId: contentsId(contents), windowId: windowOf(contentsId(contents))?.window.webContents.id,
       isMainFrame: details.isMainFrame, requestingUrl: details.requestingUrl, origin: ready.origin }));
   });
-  const openExternal = (url: string) => {
-    const safe = externalLinkUrl(url);
-    if (safe) void shell.openExternal(safe).catch(() => {});
-  };
-  window!.webContents.setWindowOpenHandler(({ url }) => {
-    if (sameOrigin(url, ready.origin)) void navigateSafely(url);
-    else openExternal(url);
-    return { action: 'deny' };
-  });
-  window!.webContents.removeAllListeners('will-navigate');
-  window!.webContents.on('will-navigate', (event, url) => {
-    if (isViewerReload(url, window!.webContents.getURL(), ready.origin)) return;
-    event.preventDefault();
-    if (sameOrigin(url, ready.origin)) void navigateSafely(url);
-    else {
-      // Settings → Connect your agent opens an agent's install link from the main frame.
-      const install = agentInstallUrl(url);
-      if (install) void shell.openExternal(install).catch(() => {});
-      else openExternal(url);
-    }
-  });
+  connectViewerLinks(window, { origin: () => ready.origin, go: url => void navigateSafely(url), openWindow: url => openRiWindow(url, window) });
+}
+
+/** One of Ri's addresses in a new window, beside the one it was opened from. */
+function openRiWindow(href?: string, from?: BrowserWindow) {
+  if (quitting || preparingClose || updatingShell) return false;
+  return riWindows?.open(href, from) ?? false;
 }
 
 function publishViewerIdentity(ready: BackendReady | undefined) {
@@ -1147,7 +1167,7 @@ async function openApp(ready: BackendReady) {
   await viewerTransitions.run(ready, {
     prepare: async previous => {
       if (quitting || preparingClose || !window || window.isDestroyed()) return false;
-      const left = async () => (browserPane.keepsPages(ready.homeId ?? 'local') || await leavePages('connect')) && await prepareClose();
+      const left = async () => (browserPane.keepsPages(ready.homeId ?? 'local') || await leavePages('connect')) && await prepareWindows();
       if (previous && (previous.origin !== ready.origin || previous.token !== ready.token) && !(await left())) {
         selectionError = 'Your connection is ready. Finish saving, then choose Open Ri to use the new sign-in.';
         connecting = false;
@@ -1185,6 +1205,9 @@ async function openApp(ready: BackendReady) {
       clearStartupLimit();
       desktopConnection.connected();
       activateViewerMonitors(ready, revealViewer);
+      riWindows?.connected({ id: ready.homeId ?? 'local', origin: ready.origin, token: ready.token });
+      // Behind the main window, once there is one to be behind. A login launch waits in the menu bar.
+      if (window?.isVisible()) riWindows?.restore(); else window?.once('show', () => riWindows?.restore());
     },
   });
 }
@@ -1281,7 +1304,7 @@ async function start() {
   const bounds = initialWindowBounds(saved, screen.getAllDisplays().map(display => display.workArea), screen.getPrimaryDisplay().workArea);
   window = new BrowserWindow({ ...bounds, show: false, minWidth: MIN_WINDOW_SIZE.width, minHeight: MIN_WINDOW_SIZE.height, title: APP_NAME, icon,
     ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 12, y: 12 } } : {}),
-    backgroundColor: appearance.get() === 'dark' ? '#09090b' : '#ffffff', webPreferences: { preload: path.join(__dirname, 'preload.cjs'), session: ses, nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
+    backgroundColor: windowBackground(), webPreferences: { preload: path.join(__dirname, 'preload.cjs'), session: ses, nodeIntegration: false, contextIsolation: true, sandbox: true, webviewTag: false } });
   let boundsTimer: ReturnType<typeof setTimeout> | undefined;
   const saveBounds = () => {
     clearTimeout(boundsTimer);
@@ -1302,46 +1325,46 @@ async function start() {
   window.on('close', event => { if (!quitting) { event.preventDefault(); if (process.platform === 'win32') void quit(); else void hideWindow(); } });
   window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => { if (mainFrame && !inPlace) viewerReadiness.reset(); });
   ipcMain.on('desktop:appearance', (event, theme: unknown) => {
-    if (!trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id,
-      mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin })) return;
+    if (!senderWindow(event)) return;
     if (appearance.set(theme)) {
-      window?.setBackgroundColor(appearance.get() === 'dark' ? '#09090b' : '#ffffff');
+      for (const each of allWindows()) each.setBackgroundColor(windowBackground());
       sendLocalTheme();
     }
   });
   ipcMain.on('desktop:capture-ready', (event, document: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !appOrigin || !sameOrigin(event.senderFrame.url, appOrigin)) return;
+    if (!fromMain(event)) return;
     if (viewerReadiness.update(document, 'capture', true)) deliverCapture();
   });
   ipcMain.on('desktop:bridge-mode', event => {
-    const trusted = trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id, mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin });
-    event.returnValue = trusted ? { mode: localViewer ? 'local' : 'viewer', document: viewerReadiness.begin(randomUUID()) } : { mode: 'viewer' };
+    const from = senderWindow(event);
+    // Only the main window has jobs to say it's ready for.
+    event.returnValue = from ? { mode: localViewer ? 'local' : 'viewer', windowId: from.id,
+      ...(from.id === MAIN_WINDOW ? { document: viewerReadiness.begin(randomUUID()) } : {}) } : { mode: 'viewer' };
   });
   for (const channel of ['desktop:settings-ready', 'desktop:settings-closed']) ipcMain.on(channel, (event, document: unknown) => {
-    if (!trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id, mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin })) return;
+    if (!fromMain(event)) return;
     viewerReadiness.update(document, 'settings', channel === 'desktop:settings-ready');
   });
   ipcMain.handle('desktop:device-settings', (event, raw: unknown) => {
-    if (!trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id, mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin })) throw new Error('Untrusted window');
+    if (!senderWindow(event)) throw new Error('Untrusted window');
     return viewerDeviceSettings(raw);
   });
   ipcMain.handle('desktop:browser', (event, raw: unknown) => {
-    if (!trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id, mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin })) throw new Error('Untrusted window');
+    if (!fromMain(event)) throw new Error('Untrusted window');
     return browserPane.handle(raw);
   });
   ipcMain.handle('desktop:settings', (event, raw: unknown) => {
     if (!localViewer) throw new Error('Use Ri on this device in the application menu to change local settings.');
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !appOrigin || !sameOrigin(event.senderFrame.url, appOrigin)) throw new Error('Untrusted window');
+    if (!senderWindow(event)) throw new Error('Untrusted window');
     return changeDesktopPreferences(raw);
   });
   const assertLocalFrame = (event: Electron.IpcMainInvokeEvent) => {
-    if (!localViewer || event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !appOrigin || !sameOrigin(event.senderFrame.url, appOrigin)) throw new Error('Use Ri on this computer for this.');
+    if (!localViewer || !senderWindow(event)) throw new Error('Use Ri on this computer for this.');
   };
   ipcMain.handle('desktop:computer', (event, raw: unknown) => { assertLocalFrame(event); return changeComputer(raw); });
   ipcMain.handle('desktop:harness-setup', (event, raw: unknown) => { assertLocalFrame(event); return harnessTools.run(raw); });
   ipcMain.handle('desktop:connection', async (event, action: unknown) => {
-    if (!trustedViewerFrame({ senderId: event.sender.id, windowId: window?.webContents.id,
-      mainFrame: event.senderFrame === window?.webContents.mainFrame, url: event.senderFrame?.url ?? '', origin: appOrigin })) throw new Error('Untrusted window');
+    if (!senderWindow(event)) throw new Error('Untrusted window');
     if (action === 'status') return desktopConnection.snapshot();
     if (action === 'retry') {
       if (!connecting || desktopConnection.snapshot().showNotice) {
@@ -1357,25 +1380,28 @@ async function start() {
     return desktopConnection.snapshot();
   });
   ipcMain.on('desktop:background-ready', (event, message: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !appOrigin || !sameOrigin(event.senderFrame.url, appOrigin)) return;
+    if (!fromMain(event)) return;
     if (!message || typeof message !== 'object') return;
     const reply = message as { nonce?: unknown; ok?: unknown };
     if (reply.nonce === backgroundGuard?.nonce) backgroundGuard?.resolve(reply.ok === true);
   });
   ipcMain.on('desktop:prepared', (event, message: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !appOrigin || !sameOrigin(event.senderFrame.url, appOrigin)) return;
-    if (!message || typeof message !== 'object') return;
-    const reply = message as { nonce?: unknown; ok?: unknown; waitingFor?: unknown };
-    if (reply.nonce === closeGuard?.nonce) closeGuard?.resolve(closeHold(reply));
+    if (senderWindow(event)) closing.answered(event.sender.id, message);
+  });
+  ipcMain.on('desktop:saves', event => { if (senderWindow(event)) riWindows?.saves(event.sender.id); });
+  ipcMain.handle('desktop:open-window', (event, href: unknown) => {
+    const from = senderWindow(event);
+    if (!from) throw new Error('Untrusted window');
+    if (typeof href !== 'string' || !openRiWindow(href, from.window)) throw new Error('This can’t open in a new window.');
   });
   ipcMain.handle('desktop:open-external', async (event, raw: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !appOrigin || !sameOrigin(event.senderFrame.url, appOrigin)) throw new Error('Untrusted window');
+    if (!senderWindow(event)) throw new Error('Untrusted window');
     const url = typeof raw === 'string' ? externalWebUrl(raw) : null;
     if (!url) throw new Error('Invalid web address');
     await shell.openExternal(url);
   });
   ipcMain.handle('desktop:notifications', async (event, action: unknown) => {
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !appOrigin || !sameOrigin(event.senderFrame.url, appOrigin)) throw new Error('Untrusted window');
+    if (!senderWindow(event)) throw new Error('Untrusted window');
     const kind = viewerNotificationAction(action);
     if (!notifications) throw new Error('This computer has not connected to Ri yet.');
     // A local Home's page acts for this computer. A connected Home's page may only ask: the
@@ -1383,9 +1409,14 @@ async function start() {
     return localViewer ? notifications.action(kind) : remoteNotifications(kind);
   });
   ipcMain.handle('desktop:notification-settings', async event => {
-    if (event.sender !== window?.webContents || event.senderFrame !== window.webContents.mainFrame || !appOrigin || !sameOrigin(event.senderFrame.url, appOrigin)) throw new Error('Untrusted window');
+    if (!senderWindow(event)) throw new Error('Untrusted window');
     if (process.platform !== 'darwin') throw new Error('Open your computer’s notification settings to allow Ri.');
     await shell.openExternal(MAC_NOTIFICATION_SETTINGS);
+  });
+  riWindows = createRiWindows({
+    file: path.join(profile, 'windows.json'), preload: path.join(__dirname, 'preload.cjs'), session: ses, icon, background: windowBackground,
+    main: () => window, ask: page => closing.ask(page), confirm: confirmLeaving,
+    connect: (each, go) => connectViewerLinks(each, { origin: () => appOrigin, go, openWindow: url => openRiWindow(url, each) }),
   });
   // Give the covered viewer a document before the local setup view appears.
   // A never-navigated WebContents cannot finish attaching a DevTools client.
@@ -1396,7 +1427,7 @@ async function start() {
     teamsPath,
     stateDir: desktopState,
     setup: (request, options) => connectionRequest(request as ConnectionSetupRequest, options),
-    windows: teamWindowSet = teamWindows({ icon, background: () => appearance.get() === 'dark' ? '#09090b' : '#ffffff' }),
+    windows: teamWindowSet = teamWindows({ icon, background: windowBackground }),
   });
   const actions = {
     show: showWindow, hide: hideWindow, quit: () => { void quit(); },
@@ -1421,6 +1452,11 @@ async function start() {
   captureShortcut.start();
   // A fixed https address of Ri's own, so it opens as is in the default browser.
   const openInBrowser = (url: string) => { void shell.openExternal(url).catch(() => {}); };
+  const newWindow: Electron.MenuItemConstructorOptions = { id: 'ri-new-window', label: 'New Window', accelerator: 'CmdOrCtrl+N', click: (_item, focused) => {
+    // With no Ri to show yet, the main window says what it's waiting for.
+    if (!openRiWindow('/', focused instanceof BrowserWindow ? focused : undefined)) showWindow();
+  } };
+  app.dock?.setMenu(Menu.buildFromTemplate([{ label: 'New Window', click: () => { if (!openRiWindow()) showWindow(); } }]));
   refreshApplicationMenu = () => Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: APP_NAME, submenu: [
       ...(process.platform === 'darwin' ? [
@@ -1438,6 +1474,7 @@ async function start() {
       if (focused === window && browserPane.engaged()) browserPane.act('reload'); else (focused as BrowserWindow | undefined)?.webContents?.reload();
     } }, { role: 'forceReload' }, { role: 'toggleDevTools' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }] },
     { label: 'Window', role: 'windowMenu', submenu: [
+      newWindow, { type: 'separator' },
       { role: 'minimize' }, { role: 'zoom' }, { type: 'separator' }, commands.show,
       // Teams open in windows of their own (desktop/team-window.ts).
       ...teamMenuItems(),
@@ -1525,7 +1562,9 @@ function startConnection() {
 
 app.on('before-quit', (event) => { if (!finished) { event.preventDefault(); void quit(); } });
 app.on('window-all-closed', () => void quit());
-app.on('activate', showWindow);
+// Clicking the Dock icon brings the main window back when it's put away. With it
+// already open, the window the person was last in stays in front.
+app.on('activate', () => { if (!riWindows?.windows().length || !window?.isVisible() || window.isMinimized()) showWindow(); });
 process.once('SIGINT', () => void quit());
 process.once('SIGTERM', () => void quit());
 app.on('open-url', (event, url) => { event.preventDefault(); openFromOutside(url); });

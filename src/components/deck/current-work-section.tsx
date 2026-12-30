@@ -14,6 +14,8 @@ import type { TaskAttentionSignals } from '@/db/types';
 import type { TaskListDTO } from '@/lib/api/dto/entity-list';
 import { cn } from '@/lib/utils';
 import { Tip } from '@/components/ui/tip';
+import { documentsView } from '@/lib/client/active-view';
+import { opensInWindow } from '@/lib/client/open-window';
 
 /** Sort so the work that needs a human first floats up: Blocked, then Stalled,
  * then Review, then everything else (stable within a bucket). */
@@ -58,7 +60,7 @@ export function CurrentWorkSection() {
             key={task.id}
             className="group flex items-center gap-2 rounded-md border border-violet-500/20 bg-violet-500/[0.06] px-2.5 py-2 transition-colors hover:border-violet-500/40"
           >
-            <InlineAction  onClick={() => openTask(task.id)} className="min-w-0 flex-1 text-left">
+            <InlineAction {...opensInWindow(documentsView({ type: 'task', id: task.id }))} onClick={() => openTask(task.id)} className="min-w-0 flex-1 text-left">
               <span className="block truncate text-[12px] font-medium text-foreground">{task.title || 'Untitled'}</span>
               <span className="mt-1 flex flex-wrap items-center gap-1.5">
                 <TeamLabel teamId={task.sourceTeamId} sourceArea={task.source?.area} />

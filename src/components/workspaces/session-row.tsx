@@ -16,6 +16,7 @@ import { Tip } from '@/components/ui/tip';
 import { useDismissRailFlyout } from './rail-flyout';
 import { ChatAskSize, ChatStatusLine } from './chat-status-line';
 import { StartedMark } from './started-mark';
+import { opensInWindow } from '@/lib/client/open-window';
 
 interface SessionRowProps {
   session: ChatSessionWithExecution & StartedFields;
@@ -145,6 +146,7 @@ export function SessionRow({
   return (
     <div
       ref={rowRef}
+      {...opensInWindow(executionView(openTabId))}
       onClick={handleOpen}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
