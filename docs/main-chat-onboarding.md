@@ -63,7 +63,7 @@ components. What was typed in the message box goes along, and so does the cursor
 
 Two faults in the test request kept a working Codex out, both fixed with the card: `codex exec` refuses
 a folder that isn't a git repository (`ONE_SHOT_ARGS` in `src/lib/harness/one-shot-args.ts`), and agentex
-took a sign-in line logged by one of the person's MCP servers for Codex's own (`patches/README.md`).
+took a sign-in line logged by one of the person's MCP servers for Codex's own (fixed in 0.0.65).
 
 ### Projects
 

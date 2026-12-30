@@ -4,8 +4,8 @@ import path from 'node:path';
 import { getProvider } from '@agentex/agent';
 import { afterEach, describe, expect, it } from 'vitest';
 
-// Guards the Codex part of patches/@agentex__agent (patches/README.md). A new
-// Ri sends Codex one short request before it runs on it, and Codex logs every
+// Fixed in agentex 0.0.65, and setup depends on it staying fixed. A new Ri
+// sends Codex one short request before it runs on it, and Codex logs every
 // MCP server of the person's that wants signing in to the same place it logs
 // its own errors.
 const MCP_LOG = [
