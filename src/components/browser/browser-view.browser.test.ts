@@ -31,7 +31,7 @@ import { listNamedBrowserProfiles } from '@/lib/db/browser-profile-queries';
 const computer = vi.hoisted((): Computer => ({ platform: 'linux', home: '/nowhere', env: {} }));
 vi.mock('@/lib/browser/import/sources', async original => {
   const real = await original<typeof import('@/lib/browser/import/sources')>();
-  return { ...real, thisComputer: () => computer, findSources: () => real.findSources(computer), listImportSources: () => real.listImportSources(computer) };
+  return { ...real, thisComputer: () => computer, listImportSources: () => real.listImportSources(computer) };
 });
 
 const chromium = testChromiumPath();

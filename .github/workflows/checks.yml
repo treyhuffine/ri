@@ -34,14 +34,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm ts
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: pnpm lint
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
       # Also fails when server code traces the whole checkout (scripts/next-build.mjs).
       - run: pnpm build
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
           RI_BUILD_MEMORY_LIMIT_GB: '14'
 
   tests:

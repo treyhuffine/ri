@@ -11,21 +11,24 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import { untraced } from '@/lib/utils/untraced';
 import { isSignInCookie, isOver, siteOf, inSite, type JarCookie } from '../sign-ins/model';
-import { thisComputer, type Computer, type FoundSource } from './sources';
+import { ANSWER_MS, reachOn, type Reach } from './reach';
+import { browserCalled, pickSource, profilesIn, shown, thisComputer, type Computer, type FoundSource, type ImportSource, type SourceKind } from './sources';
 
 /** Something the person can be told, in words for them. */
 export class ImportProblem extends Error {}
 
+/** macOS doesn't let Ri have them. The person can change that in System Settings. */
+export class AccessProblem extends ImportProblem {}
+
 /** Runs a program of the computer's own and gives what it said. Tests answer for it. */
 export type Ask = (command: string, args: string[]) => Promise<string>;
 
-/** Long enough to find their password. */
-const ASK_MS = 3 * 60_000;
 const TRIES = 3;
 
 const ask: Ask = (command, args) => new Promise((resolve, reject) => {
-  execFile(command, args, { encoding: 'utf8', timeout: ASK_MS }, (error, said) => { if (error) reject(error); else resolve(said.replace(/\r?\n$/, '')); });
+  execFile(untraced(command), args, { encoding: 'utf8', timeout: ANSWER_MS }, (error, said) => { if (error) reject(error); else resolve(said.replace(/\r?\n$/, '')); });
 });
 
 export interface ReadOptions {
@@ -33,24 +36,54 @@ export interface ReadOptions {
   site?: string;
   computer?: Computer;
   ask?: Ask;
+  /** How long macOS may take to get an answer. */
+  waitMs?: number;
+}
+
+const reachFor = ({ computer = thisComputer(), waitMs }: ReadOptions) => reachOn(computer.platform, waitMs);
+
+/** What came of picking one: its sign-ins, the profiles to pick from, or that macOS keeps them from Ri. */
+export type Picked = { source: FoundSource; cookies: JarCookie[] } | { choose: ImportSource[] } | { needsAccess: true };
+
+/** Every profile of one browser. */
+export const readProfiles = (kind: SourceKind, options: ReadOptions = {}): Promise<FoundSource[]> =>
+  explained(browserCalled(kind), options, () => profilesIn(kind, options.computer ?? thisComputer(), reachFor(options)));
+
+/** What the person picked from the list, or from the profiles that one turned out to have. */
+export async function readPicked(id: string, options: ReadOptions = {}): Promise<Picked> {
+  try {
+    const found = await explained(browserCalled(id), options, () => pickSource(id, options.computer ?? thisComputer(), reachFor(options)));
+    if (!found.length) throw new ImportProblem('That browser isn\'t on this computer any more, or was never signed in to anything.');
+    if (found.length > 1) return { choose: found.map(shown) };
+    return { source: found[0], cookies: await readSignIns(found[0], options) };
+  } catch (error) {
+    if (error instanceof AccessProblem) return { needsAccess: true };
+    throw error;
+  }
+}
+
+/** Says what went wrong in words for them. */
+async function explained<T>(name: string, { computer = thisComputer() }: ReadOptions, work: () => Promise<T>): Promise<T> {
+  try { return await work(); }
+  catch (error) {
+    if (error instanceof ImportProblem) throw error;
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ENOENT') throw new ImportProblem(`${name} isn't on this computer any more.`);
+    if (code === 'ETIMEDOUT') throw new ImportProblem(`Nobody answered when macOS asked if Ri can use ${name}'s data. Try again, and choose Allow.`);
+    if ((code === 'EPERM' || code === 'EACCES') && computer.platform === 'darwin') throw new AccessProblem(`macOS doesn't let Ri read what ${name} has. Give Ri Full Disk Access in System Settings, under Privacy & Security, then try again.`);
+    if (code === 'EPERM' || code === 'EACCES') throw new ImportProblem(`This computer doesn't let Ri read what ${name} has.`);
+    throw new ImportProblem(`Ri couldn't read what ${name} has.`, { cause: error });
+  }
 }
 
 /** Every sign-in it has that still works, or those of one site. */
 export async function readSignIns(source: FoundSource, options: ReadOptions = {}): Promise<JarCookie[]> {
   const name = source.browser;
-  if (source.blocked === 'locked') throw new ImportProblem(`Windows doesn't let other apps read what ${name} has.`);
-  let cookies: JarCookie[];
-  try {
-    cookies = source.engine === 'safari' ? readSafari(await fs.promises.readFile(/* turbopackIgnore: true */ source.file))
-      : source.engine === 'firefox' ? await fromCopy(source.file, readFirefox)
-        : await readChromium(source, options);
-  } catch (error) {
-    if (error instanceof ImportProblem) throw error;
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === 'ENOENT') throw new ImportProblem(`${name} isn't on this computer any more.`);
-    if (code === 'EPERM' || code === 'EACCES') throw new ImportProblem(`This computer doesn't let Ri read what ${name} has.`);
-    throw new ImportProblem(`Ri couldn't read what ${name} has.`, { cause: error });
-  }
+  if (source.locked) throw new ImportProblem(`Windows doesn't let other apps read what ${name} has.`);
+  const reach = reachFor(options);
+  const cookies = await explained(name, options, async () => (source.engine === 'safari' ? readSafari(await reach.open(source.file))
+    : source.engine === 'firefox' ? fromCopy(source.file, reach, readFirefox)
+      : readChromium(source, reach, options)));
   const now = Date.now();
   const kept = cookies.filter(cookie => isSignInCookie(cookie) && !isOver(cookie.expires, now));
   const asked = options.site ? kept.filter(within(options.site, kept)) : kept;
@@ -64,14 +97,18 @@ function within(site: string, all: JarCookie[]): (cookie: JarCookie) => boolean 
 }
 
 /** A copy of its database, with what it hasn't written into it yet. One copied in the middle of a write is copied again. */
-async function fromCopy<T>(file: string, read: (db: DatabaseSync) => T): Promise<T> {
+async function fromCopy<T>(file: string, reach: Reach, read: (db: DatabaseSync) => T): Promise<T> {
   const { DatabaseSync } = await import('node:sqlite');
   for (let tries = 1; ; tries++) {
     const folder = await fs.promises.mkdtemp(path.join(/* turbopackIgnore: true */ os.tmpdir(), 'ri-import-'));
     try {
       const copy = path.join(/* turbopackIgnore: true */ folder, 'cookies');
-      await fs.promises.copyFile(/* turbopackIgnore: true */ file, copy);
-      for (const beside of ['-wal', '-journal']) await fs.promises.copyFile(/* turbopackIgnore: true */ file + beside, copy + beside).catch(() => { /* there's nothing waiting */ });
+      await fs.promises.writeFile(/* turbopackIgnore: true */ copy, await reach.open(file));
+      for (const beside of ['-wal', '-journal'].filter(each => fs.existsSync(/* turbopackIgnore: true */ file + each))) {
+        // It can have been written in by now.
+        const waiting = await reach.open(file + beside).catch(() => null);
+        if (waiting) await fs.promises.writeFile(/* turbopackIgnore: true */ copy + beside, waiting);
+      }
       const db = new DatabaseSync(copy);
       try { return read(db); } finally { db.close(); }
     } catch (error) {
@@ -97,8 +134,8 @@ const CHROMIUM_EPOCH = 11_644_473_600;
 /** From this version of its database, what's locked starts with a hash of the site it's for. */
 const BOUND = 24;
 
-async function readChromium(source: FoundSource, options: ReadOptions): Promise<JarCookie[]> {
-  const { rows, version } = await fromCopy(source.file, db => {
+async function readChromium(source: FoundSource, reach: Reach, options: ReadOptions): Promise<JarCookie[]> {
+  const { rows, version } = await fromCopy(source.file, reach, db => {
     const columns = new Set(db.prepare('PRAGMA table_info(cookies)').all().map(column => column.name));
     // One it threw away because it was damaged is empty until it's next used.
     if (!columns.size) return { rows: [], version: 0 };
