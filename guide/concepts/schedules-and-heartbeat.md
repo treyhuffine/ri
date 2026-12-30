@@ -21,7 +21,7 @@ Beside the form, a chat helps you write it. Describe what you want in plain word
 
 Under **Advanced** you can set a time limit, active hours, and what to do if the last run is still going: skip this run, add it to the running chat, or run alongside it.
 
-Each schedule runs on the harness and model you pick in its form. That choice does not change your default model for new chats. Work that reads your email or uses another connected account needs [Connectors](/docs/concepts/connectors). Choose Claude Code, Codex or OpenCode 2.3 or newer for that work.
+Each schedule runs on the harness and model you pick in its form. That choice does not change your default model for new chats. Work that reads your email or uses another connected account needs [Connectors](/docs/concepts/connectors). Choose Claude Code, Codex, or OpenCode 2.3 or newer for that work.
 
 To send one message to a chat at a set time, use [Send later](/docs/concepts/chats) in the chat itself. It arrives as your own message, with its files.
 
@@ -39,7 +39,7 @@ For a pull request you don't need a schedule. Ask the chat to [watch it](/docs/c
 
 Schedules run on your Home's computer, so they need it awake. On a laptop, a time missed while it slept runs once when it wakes. A run that starts more than a few minutes late is told how late it is, so it can skip work that no longer makes sense, and say why. The list shows runs that are late. For schedules you can count on, run Ri on [a computer that stays on](/docs/guides/always-on).
 
-From a terminal, `ri trigger` lists, creates and runs schedules. See the [`ri` command reference](/docs/reference/cli).
+From a terminal, `ri trigger` lists, creates, and runs schedules. See the [`ri` command reference](/docs/reference/cli).
 
 ## Heartbeat
 
@@ -50,7 +50,7 @@ Each check-in looks over your work and decides whether anything needs you. Most 
 The default instructions:
 
 - **Every check-in:** review your email since the last one and surface only what can't wait, and nudge chats that stopped without finishing.
-- **Overnight:** tidy up, at most 10 changes a night. Archive tasks that are clearly dead, move Todo tasks untouched for 6 months to Consider, and file tasks with no area when the area is obvious. It never changes an area, rank or date you set.
+- **Overnight:** tidy up, at most 10 changes a night. Archive tasks that are clearly dead, move Todo tasks untouched for 6 months to Consider, and file tasks with no area when the area is obvious. It never changes an area, rank, or date you set.
 - **Each morning:** tell you the few decisions that would unblock the most work, what's due in the next 2 days and isn't moving, and in one line what it tidied.
 - **Up to twice a day:** offer one task an agent could finish on its own.
 
@@ -62,6 +62,6 @@ You don't have to write the instructions yourself. Tell your main chat what to w
 
 If the heartbeat is off, asking for a watch turns it on, and your main chat says what else is in the instructions so you can drop anything you don't want. If the line needs an account Ri can't reach yet, it asks you to connect it in [Connectors](/docs/concepts/connectors).
 
-Whatever you write, the heartbeat always follows a few rules: it never deletes anything, never sends, posts or shares anything outside Ri, never completes a task for you, starts agent work only when your instructions say to, and stays quiet when nothing needs you. So a line that asks for a reply ends as a draft in your main chat, ready for you to edit and send.
+Whatever you write, the heartbeat always follows a few rules: it never deletes anything, never sends, posts, or shares anything outside Ri, never completes a task for you, starts agent work only when your instructions say to, and stays quiet when nothing needs you. So a line that asks for a reply ends as a draft in your main chat, ready for you to edit and send.
 
 Set how often it runs with **Every** (every 30 minutes to start, and never more often than every 5 minutes) and the **Hours** it may run, all day or between two times. **Check in now** runs one right away.

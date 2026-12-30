@@ -76,6 +76,12 @@ function patchQueue(qc: QueryClient, sessionId: string, patch: (queue: QueuedMes
   });
 }
 
+/** When the usage limit a chat waits out is over, as its queue has it: the wait's own time, or the reset. */
+export function limitWaitUntil(queue: QueueSnapshot | undefined): string | null {
+  if (!queue?.limit) return null;
+  return queue.messages.find((message) => message.waitsForLimit && message.sendAt)?.sendAt ?? queue.limit.resumeAt;
+}
+
 /** Put the message back where it was, unless the stream has moved past it. */
 function restore(qc: QueryClient, sessionId: string, message: QueuedMessage) {
   patchQueue(qc, sessionId, (queue) => queue.some((item) => item.id === message.id)

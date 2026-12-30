@@ -3,7 +3,7 @@ title: Apps
 description: Personal apps for the things you keep track of, which run on your computer, which your agents can use, and whose code you own.
 ---
 
-Some things deserve more than a list: a trip with flights, hotels and changes, the people you keep in touch with, a job search. Apps give each of those a proper place with its own screens. Your agents can use them too, so "add the hotel confirmation to my Lisbon trip" just works. Every app runs on your computer, keeps its data there, and you own every line of its code.
+Some things deserve more than a list: a trip with flights, hotels, and changes, the people you keep in touch with, a job search. Apps give each of those a proper place with its own screens. Your agents can use them too, so "add the hotel confirmation to my Lisbon trip" just works. Every app runs on your computer, keeps its data there, and you own every line of its code.
 
 ## Add an app
 
@@ -12,11 +12,11 @@ Open **Apps** in the rail, then **Open your library**. **Recommended apps** list
 | App | What it's for |
 | --- | --- |
 | Bookmarks | Save a link from anywhere, then find it by what the page said. |
-| CRM | Your relationships, conversations and follow-ups in one place. |
-| Job Search | Opportunities, interviews, correspondence and materials together. |
-| Travel | Plans, reservations and changes turned into one trip you can look at and talk about. |
+| CRM | Your relationships, conversations, and follow-ups in one place. |
+| Job Search | Opportunities, interviews, correspondence, and materials together. |
+| Travel | Plans, reservations, and changes turned into one trip you can look at and talk about. |
 
-Each shows what it can reach, like your email, before you add it. Click **Add** and Ri downloads the app's code, checks it, builds it and runs it on your computer. Ri brings what the app needs to run, but the computer needs git installed.
+Each shows what it can reach, like your email, before you add it. Click **Add** and Ri downloads the app's code, checks it, builds it, and runs it on your computer. Ri brings what the app needs to run, but the computer needs git installed.
 
 ## Build your own
 
@@ -24,7 +24,7 @@ Click **New app**, give it a name, and say what it should do. Ri opens a chat th
 
 The builder starts with your [default model](/docs/guides/harnesses). Use the chat's model menu to choose another model or harness. Choosing another harness starts a new chat and keeps the app's files.
 
-An app is an ordinary MCP server in its own git repository, so you can read, change and share it like any other code.
+An app is an ordinary MCP server in its own git repository, so you can read, change, and share it like any other code.
 
 ## Add an app you already run
 
@@ -32,7 +32,7 @@ If an app is already running, on this computer or online, use **Add app** and pa
 
 ## Update an app
 
-When a recommended app has a new version, its card in your library shows **Update to** with the version. Click it and the app's page shows each step as Ri downloads the new version, checks it and switches over. The version you have keeps running until the new one passes its checks, so a failed check changes nothing. If you changed the app yourself, the builder brings your change and the update together first.
+When a recommended app has a new version, its card in your library shows **Update to** with the version. Click it and the app's page shows each step as Ri downloads the new version, checks it, and switches over. The version you have keeps running until the new one passes its checks, so a failed check changes nothing. If you changed the app yourself, the builder brings your change and the update together first.
 
 ## Where apps show up
 

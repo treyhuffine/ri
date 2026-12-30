@@ -27,19 +27,25 @@ export interface StartExecutionArgs {
    * the caller doesn't have to stay mounted to chain it — the launcher closes
    * immediately, and the rail's ➕ never had a prompt to begin with.
    */
-  message?: { content: string; attachments?: Attachment[] } | null;
+  message?: { content: string; attachments?: Attachment[]; eventId?: string } | null;
   /** "Start with agent": the task this workstream is associated with. The server
    *  records the association and atomically Starts the task (Consider/Todo -> In progress). */
   taskId?: string | null;
   /** Run on this device. Omitted: the agent's default (P3.1). */
   deviceId?: string | null;
+  /**
+   * The chat's id, for a caller that stays on screen and can try again. The
+   * same id (and `message.eventId`) finds the chat and message a first try
+   * made, where a new one would start a second chat.
+   */
+  sessionId?: string;
 }
 
 export interface StartedExecution {
   /** Navigate here now. The row lands under the view a moment later. */
   sessionId: string;
-  /** Resolves when the row (and its first message, if any) has landed, rejects never — failures are toasted. */
-  done: Promise<void>;
+  /** Resolves once the row (and its first message, if any) has landed, or false when it didn't. Rejects never — failures are toasted. */
+  done: Promise<boolean>;
 }
 
 /**
@@ -62,7 +68,7 @@ export interface StartedExecution {
  * `qc` is the app-wide singleton, so cache seeding and invalidation still land.
  */
 export function startExecution(qc: QueryClient, args: StartExecutionArgs): StartedExecution {
-  const sessionId = uuidv7();
+  const sessionId = args.sessionId ?? uuidv7();
   markLaunchPending(sessionId);
 
   const done = (async () => {
@@ -100,10 +106,11 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
 
       if (content) {
         await sessionsApi.sendMessage(sessionId, content, {
-          eventId: uuidv7(),
+          eventId: args.message?.eventId ?? uuidv7(),
           attachments: args.message?.attachments,
         });
       }
+      return true;
     } catch (err) {
       // Whoever asked for this has already been sent somewhere else, so there
       // is no form left to put an inline error on. A toast is the only surface
@@ -111,6 +118,7 @@ export function startExecution(qc: QueryClient, args: StartExecutionArgs): Start
       // looking at right now is the one that will never fill in.
       toast.error("Couldn't start that chat", { description: apiErrorText(err) });
       if (args.message) clearStandInTitle(qc, sessionId, args.message, args.message.attachments);
+      return false;
     } finally {
       // Either the row exists or it never will. Either way, stop `useSession`
       // from treating 404s on this id as "still coming".

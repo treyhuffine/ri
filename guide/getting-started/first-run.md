@@ -21,12 +21,12 @@ In the desktop app, Claude Code and Codex install and sign in with one click.
 
 ## 3. Tell it about you
 
-Ri asks what to call you. If you've used Claude Code, Codex or OpenCode on this computer, it offers to bring in your recent projects and chats, so your agents start with your history. It then drafts a line about what you're working on for you to confirm or fix.
+Ri asks what to call you. If you've used Claude Code, Codex, or OpenCode on this computer, it offers to bring in your recent projects and chats, so your agents start with your history. It then drafts a line about what you're working on for you to confirm or fix.
 
-## 4. Areas, accounts and a first agent
+## 4. Areas, accounts, and a first agent
 
-- **Areas** group your tasks, notes and agents, so you can look at one part of your life at a time. Ri suggests some from what you've told it. Pick any that fit.
-- **Your accounts.** "Want me to work in the apps you already use?" Connect Gmail, Google Calendar, Slack and others, and your agents can read and act in them. Ri checks with you before it sends anything or does anything that can't be undone. See [Connectors](/docs/concepts/connectors).
+- **Areas** group your tasks, notes, and agents, so you can look at one part of your life at a time. Ri suggests some from what you've told it. Pick any that fit.
+- **Your accounts.** "Want me to work in the apps you already use?" Connect Gmail, Google Calendar, Slack, and others, and your agents can read and act in them. Ri checks with you before it sends anything or does anything that can't be undone. See [Connectors](/docs/concepts/connectors).
 - **A first agent.** Your agents work in folders on your computer, like a code repo or a folder of documents. Add one and your main chat can start work there. See [Your first agent and chat](/docs/getting-started/first-agent).
 
 ## After setup
