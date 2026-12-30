@@ -1,6 +1,6 @@
 ---
 title: Harnesses
-description: Ri runs your agents on Claude Code, Codex, Cursor, OpenCode and Antigravity, each on the plan you already pay for.
+description: Ri runs your agents on Claude Code, Codex, Cursor, OpenCode, and Antigravity, each on the plan you already pay for.
 ---
 
 A harness is the AI tool a chat runs on. Ri doesn't sell AI or need API keys: it runs the tools you already use, signed in with your own accounts, so your Claude or ChatGPT subscription does the work. Use more than one and pick the best model for each job.
@@ -19,11 +19,11 @@ Each harness runs on the computer where its chats run. Install it there and sign
 
 In the desktop app, Claude Code and Codex install and sign in with one click.
 
-Then open **Settings**, under **Models**. **Harnesses and models** shows each harness with its state, such as **Subscription**, **API key**, **Not installed** or **Not connected**, and the command to run next. **Could not check** means Ri could not confirm its current sign-in. Click **Check again** once you've run the command. A harness signed in with an API key instead of a plan bills you per use, and shows as **API key**.
+Then open **Settings**, under **Models**. **Harnesses and models** shows each harness with its state, such as **Subscription**, **API key**, **Not installed**, or **Not connected**, and the command to run next. **Could not check** means Ri could not confirm its current sign-in. Click **Check again** once you've run the command. A harness signed in with an API key instead of a plan bills you per use, and shows as **API key**.
 
 An amber **Sign in** button appears when Ri confirms that a harness needs sign-in and you have connected it before, chosen it as your default, or have running chats or an enabled schedule that uses it. Unused installations stay in **Models**. A schedule that sends messages to an existing chat follows that chat’s current harness. Failed checks do not count as sign-out, even if OpenCode can list providers but cannot read their connections.
 
-Select **Sign in** to open and focus that harness's controls in **Models**. When space is tight, the top bar shows an amber sign-in icon and a gauge in the color of the most urgent usage warning. Phones show one sign-in icon beside Usage. After signing in, return to Ri or select **Check again**. Chat recovery, Models and the top bar share the result. The warning also works when usage percentages are turned off. A failed usage refresh alone does not mean you are signed out.
+Select **Sign in** to open and focus that harness's controls in **Models**. When space is tight, the top bar shows an amber sign-in icon and a gauge in the color of the most urgent usage warning. Phones show one sign-in icon beside Usage. After signing in, return to Ri or select **Check again**. Chat recovery, Models, and the top bar share the result. The warning also works when usage percentages are turned off. A failed usage refresh alone does not mean you are signed out.
 
 ## Pick models
 
@@ -74,7 +74,7 @@ Goals work in Claude Code and Codex chats. On a Codex model with **Persistent**,
 
 ### Let a chat work for hours
 
-Some work isn't done in one sitting: watching a release, working through a long list, waiting on something and acting when it changes. **Persistent** is for that. The agent keeps going for up to a day, waits when there's nothing to do, checks again, and tells you what matters as it goes.
+Some work isn't done in one sitting: watching a release, working through a long list, waiting on something, and acting when it changes. **Persistent** is for that. The agent keeps going for up to a day, waits when there's nothing to do, checks again, and tells you what matters as it goes.
 
 Pick a model that has it, such as GPT-6.3 Astra on Codex, then choose **Persistent** at the end of its effort list. Other models don't show it.
 
@@ -89,7 +89,7 @@ A long run uses more of your plan than a short one, so give it work worth the ti
 
 ### Change models mid-chat
 
-Some changes need a new chat, such as switching providers after a chat has started. Those models carry a small new chat mark. The menu explains why and waits for **Start new chat**. Closing it instead starts nothing. A chat with no messages yet switches without asking. Either way, what you've typed moves to the new chat's box, ready to send. While a chat is working, its effort, Ultracode and speed wait until the turn finishes.
+Some changes need a new chat, such as switching providers after a chat has started. Those models carry a small new chat mark. The menu explains why and waits for **Start new chat**. Closing it instead starts nothing. A chat with no messages yet switches without asking. Either way, what you've typed moves to the new chat's box, ready to send. While a chat is working, its effort, Ultracode, and speed wait until the turn finishes.
 
 **Add provider** opens the supported choices. Pick one to reach its install and sign-in controls. Setup names the computer where your chats run.
 
@@ -107,7 +107,7 @@ Ultracode needs Claude Code 2.1.284 or newer. If the switch is missing, update C
 
 ## Know your limits
 
-Plans have usage limits. **Usage & budget**, at the bottom of **Models**, shows what your agents have spent, with an optional monthly cap. **Show at** chooses when your plan's usage appears in the top bar: at 50, 80 and 90 percent to start.
+Plans have usage limits. **Usage & budget**, at the bottom of **Models**, shows what your agents have spent, with an optional monthly cap. **Show at** chooses when your plan's usage appears in the top bar: at 50, 80, and 90 percent to start.
 
 If a refresh is unavailable, the top bar keeps the last reported usage. Readings never disappear just because they are old. A known reset or a newer reading updates the warning. Open **Usage** to see when it was reported. Allowances measured at different times show their own ages.
 

@@ -123,11 +123,11 @@ export function renderPkgbuild({ version, pkgrel, debs }) {
     'pkgname=ri-bin',
     `pkgver=${version}`,
     `pkgrel=${pkgrel}`,
-    "pkgdesc='Your agents, tasks and notes in one place, on the AI plans you already pay for'",
+    "pkgdesc='Your agents, tasks, and notes in one place, on the AI plans you already pay for'",
     `arch=(${ARCHES.map(a => q(a.arch)).join(' ')})`,
     "url='https://ri.app'",
-    // The repository has no license file yet. The deb says "unknown" too.
-    "license=('LicenseRef-unknown')",
+    // As in LICENSE and package.json, which the deb takes its license from.
+    "license=('MIT')",
     // electron-builder's deb dependencies in Arch's names, and what namcap finds the app
     // links beyond them: dbus (Electron), libatomic (the bundled Node), the icon theme.
     "depends=('alsa-lib' 'at-spi2-core' 'dbus' 'gtk3' 'hicolor-icon-theme' 'libatomic' 'libnotify' 'libsecret' 'libxss' 'libxtst' 'nss' 'util-linux-libs' 'xdg-utils')",

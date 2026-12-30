@@ -99,7 +99,7 @@ Type a web address or a search in the address bar. As you type, it offers pages 
 | ⌘[ and ⌘] | Back and forward. |
 | ⌘F | Find words on the page. |
 
-These work while you're typing on the page. So do copy, cut and paste, between the page and your own device. The three-dot menu makes the page larger or smaller, finds words on it and clears your browsing history. Clearing it keeps your sign-ins and open tabs.
+These work while you're typing on the page. So do copy, cut, and paste, between the page and your own device. The three-dot menu makes the page larger or smaller, finds words on it, and clears your browsing history. Clearing it keeps your sign-ins and open tabs.
 
 ## Open an app you're building
 
@@ -107,13 +107,13 @@ When an agent, or you, start a web app on your Home's computer, a new tab lists 
 
 The list has every web page a program on that computer serves at a port of its own. Short-lived servers, like the ones tests start, stay out of it, and an app leaves the list when it stops.
 
-## Files, downloads and sound
+## Files, downloads, and sound
 
 - **Send a file.** When a page asks for one, Ri asks you to pick it from the device you're on, up to 2 GB.
 - **Download.** The downloads button appears in the toolbar and shows what's coming in. In the desktop app, files go to your Downloads folder, and Ri asks before it quits while one is still coming in. Anywhere else they're kept on your Home, and **Save to this device** gets you a copy.
 - **Listen.** Music and video play on the device you're on. While something plays, the speaker button mutes it.
 
-In the desktop app, a site that wants your camera, microphone or what you copied asks you first. Take it back in the three-dot menu.
+In the desktop app, a site that wants your camera, microphone, or what you copied asks you first. Take it back in the three-dot menu.
 
 ## Open links from other apps in Ri
 
@@ -123,11 +123,11 @@ To go back, choose another browser in your computer's settings.
 
 ## On your phone
 
-The page is laid out for your phone's screen. Tap a field and your keyboard opens. If it doesn't, tap the keyboard button in the bar below the page. Swipe to scroll. The tabs button shows every tab, starts a new one and switches between browsers.
+The page is laid out for your phone's screen. Tap a field and your keyboard opens. If it doesn't, tap the keyboard button in the bar below the page. Swipe to scroll. The tabs button shows every tab, starts a new one, and switches between browsers.
 
 ## What it can't do yet
 
-In the desktop app, your own browser has no passkeys, password manager or other extensions, and sites can't use your location or send you notifications.
+In the desktop app, your own browser has no passkeys, password manager, or other extensions, and sites can't use your location or send you notifications.
 
 In a browser that runs on your Home:
 

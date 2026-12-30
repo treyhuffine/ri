@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils';
 import { handleChipBackspace } from './suggestion/chip-backspace';
 import { Tip } from '@/components/ui/tip';
 import { AgentIcon, AgentInitials } from '@/components/agents/agent-icon';
+import { useEntityTitle } from '@/hooks/use-backlinks';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 
 export const ENTITY_CHIP_NAME = 'entityChip';
@@ -38,7 +39,7 @@ export interface EntityChipAttrs {
   kind: EntityChipKind;
   /** Empty for scratchpad (it's session-scoped, no id needed). */
   id: string;
-  /** Display label: the title, or an agent's name. For scratchpad we fall back to "Scratchpad". */
+  /** Display label: the title, or an agent's name. For scratchpad we fall back to "Scratchpad". Empty for a pasted link, which looks its title up. */
   title: string;
   /** Optional sub-state for tasks (active / done / archived). */
   status?: string;
@@ -120,6 +121,7 @@ function entityLabel(attrs: EntityChipAttrs): string {
 function EntityChipView(props: NodeViewProps) {
   const attrs = props.node.attrs as EntityChipAttrs;
   if (attrs.kind === 'agent') return <AgentChipView {...props} />;
+  if ((attrs.kind === 'task' || attrs.kind === 'note') && !attrs.title) return <UntitledChipView {...props} kind={attrs.kind} />;
   const label = entityLabel(attrs);
   const scratchpad = attrs.kind === 'scratchpad';
   return (
@@ -131,6 +133,15 @@ function EntityChipView(props: NodeViewProps) {
       tipOnlyWhenTextHidden={!scratchpad}
     />
   );
+}
+
+/** A task or note that came with no title, from a pasted link: it finds its own. */
+function UntitledChipView({ kind, ...props }: NodeViewProps & { kind: 'task' | 'note' }) {
+  const attrs = props.node.attrs as EntityChipAttrs;
+  const { data, isSuccess } = useEntityTitle(kind, attrs.id);
+  const noun = kind === 'task' ? 'Task' : 'Note';
+  const label = data ? entityLabel({ ...attrs, title: data.title?.trim() ?? '' }) : isSuccess ? `${noun} not found` : noun;
+  return <ChipFrame {...props} icon={entityIcon({ ...attrs, status: data?.status ?? attrs.status })} label={label} tip={label} tipOnlyWhenTextHidden />;
 }
 
 /**

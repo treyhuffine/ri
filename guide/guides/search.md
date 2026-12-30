@@ -1,6 +1,6 @@
 ---
 title: Search
-description: Ri finds your tasks, notes and captures by what they mean as well as by their words, with a model that runs on your own computer.
+description: Ri finds your tasks, notes, and captures by what they mean as well as by their words, with a model that runs on your own computer.
 ---
 
 You rarely remember the exact words you wrote. Search by meaning finds "Book the dentist" when you type "teeth cleaning", and "Renew the lease" when you ask about the apartment. Your agents use the same search when they look for context, so they find what you meant too.
@@ -9,11 +9,11 @@ Ri searches two ways at once, by meaning and by keyword, and puts the records bo
 
 ## It sets itself up
 
-There's nothing to turn on and no key to add. The first time your Ri starts, it downloads a model, EmbeddingGemma from Google, about 210 MB, in the background. Until the download finishes, search uses keywords. Then Ri reads each of your tasks, notes and captures once to index it, newest first, and keeps the index current as you work. A change you make is searchable by meaning within seconds.
+There's nothing to turn on and no key to add. The first time your Ri starts, it downloads a model, EmbeddingGemma from Google, about 210 MB, in the background. Until the download finishes, search uses keywords. Then Ri reads each of your tasks, notes, and captures once to index it, newest first, and keeps the index current as you work. A change you make is searchable by meaning within seconds.
 
 The model runs on the computer that runs your Ri, so your records never leave it for search, and it costs nothing. Ri checks the download before using it, and keeps it out of your backups, since it can always be downloaded again.
 
-To see where things stand, open **Settings**, then **Search**. It says whether search is using meaning yet, how the download is going and how many records are indexed.
+To see where things stand, open **Settings**, then **Search**. It says whether search is using meaning yet, how the download is going, and how many records are indexed.
 
 ## Choose what indexes your records
 
@@ -23,7 +23,7 @@ In **Settings**, under **Search**, pick one of these. Switching indexes every re
 
 Free and private. The model downloads by itself when you pick it, and only the one you use is kept.
 
-Settings lists every model Ri can run, most accurate first. The order comes from a test on real tasks: searches that describe a task without using its words, and how often each model found the right one. Each row shows its speed and accuracy as dots, the way Voice shows its models, plus the languages it reads, its download and how much memory it uses.
+Settings lists every model Ri can run, most accurate first. The order comes from a test on real tasks: searches that describe a task without using its words, and how often each model found the right one. Each row shows its speed and accuracy as dots, the way Voice shows its models, plus the languages it reads, its download, and how much memory it uses.
 
 | Model | Languages | Download | Good for |
 | --- | --- | --- | --- |
@@ -57,7 +57,7 @@ Use a model from a service you have an account with. Pick it, paste your API key
 | **Jina AI** | About 5 cents per million tokens with the small model. |
 | **Mistral** | Needs a paid plan or prepaid credits. |
 
-With a service, the text of each task, note and capture is sent to it to be indexed, and each search sends what you typed. Choose one you trust with that. Ri keeps each key you give it, locked on your computer, so you can switch back without entering it again.
+With a service, the text of each task, note, and capture is sent to it to be indexed, and each search sends what you typed. Choose one you trust with that. Ri keeps each key you give it, locked on your computer, so you can switch back without entering it again.
 
 ### Another provider
 
