@@ -11,7 +11,7 @@ A turn is your message and the work the agent does on it. If you send another me
 
 When a turn ends, a line under it says how many files changed. Open it for the list, then open a file to see the lines that were added and removed. If nothing changed, there is no line.
 
-The list comes from the files themselves, not from what the agent said it did. It includes files changed by a command, a script or a subagent, and files in the chat's linked folders that agents may change.
+The list comes from the files themselves, not from what the agent said it did. It includes files changed by a command, a script, or a subagent, and files in the chat's linked folders that agents may change.
 
 Ri sees what changed, but not who changed it. If you or another program edit a file in the folder while the agent works, that edit is in the list too. When another chat was working in the same folder, the list says so. A chat in its own [worktree](/docs/concepts/chats#start-a-chat) avoids most of this, because nothing else works there.
 
@@ -21,13 +21,13 @@ Ri sees what changed, but not who changed it. If you or another program edit a f
 
 Choose **Restore to before this turn** in the list. On the closed line it's the arrow beside the files. Nothing happens yet. Ri first shows you:
 
-- **What goes back.** Each file, and whether it's replaced, recreated or removed. Open one to see the difference. Changes this chat made in later turns go back too.
+- **What goes back.** Each file, and whether it's replaced, recreated, or removed. Open one to see the difference. Changes this chat made in later turns go back too.
 - **What stays.** Files someone changed after the chat did or between its turns, files another chat may have changed at the same time, and files Ri has no record of. Each says why. You can restore the others and leave these.
 - **What has to stop first.** Ri won't restore files in a folder where an agent is still working, or while a command runs there in a terminal. It says which chat that is. Stop it, or wait and choose **Check again**. Only the folders with files to put back have to be quiet.
 
 Choose **Restore** and only those files change. If something in the folder changes between looking and choosing, Ri restores nothing and shows you the new list.
 
-Your other work stays as it is: files the chat didn't touch, new files you added and edits you made since. Git stays as it is too. Commits, branches and staged changes don't move, so files restored to before a commit show up as uncommitted changes. If the agent made a new branch, you stay on it. If you've since moved to a branch with different work, Ri restores nothing there until you switch back.
+Your other work stays as it is: files the chat didn't touch, new files you added, and edits you made since. Git stays as it is too. Commits, branches, and staged changes don't move, so files restored to before a commit show up as uncommitted changes. If the agent made a new branch, you stay on it. If you've since moved to a branch with different work, Ri restores nothing there until you switch back.
 
 If the agent started a turn by itself, after a background task or on the way to a [goal](/docs/guides/harnesses#work-toward-a-goal), the button says **Restore to before the last message**. It takes back that turn and everything since the message that led to it.
 

@@ -71,6 +71,7 @@ import {
   DRAFT_STORAGE_PREFIX,
   DRAFT_SAVE_DEBOUNCE_MS,
 } from './draft-storage';
+import { pastedLines } from '@/lib/entity-refs/pasted-links';
 import { recallStep, textToDocJSON, type RecallDirection } from './history-recall';
 import { skillMarker } from '@/lib/agent-skills/parse-invocation';
 import { SlashMenuExtension } from './slash-menu/extension';
@@ -372,21 +373,44 @@ function makePastedFilename(text: string): string {
 // ─── Internal: paste / drop handlers ───────────────────────────
 
 /**
+ * Pasted text with its task and note links as chips, on one paragraph's lines
+ * like everything in the box, or null when it has none. The chip finds its own
+ * title. A record in another Home has no chip in the box, and its link sends
+ * the same as text.
+ */
+export function pastedLinkContent(text: string, thisHome: string | null): Record<string, unknown>[] | null {
+  const lines = pastedLines(text, (link) => link.homeId && link.homeId !== thisHome
+    ? null
+    : { type: ENTITY_CHIP_NAME, attrs: { kind: link.kind, id: link.id, title: '', status: '' } satisfies EntityChipAttrs });
+  if (!lines) return null;
+  const content = lines.flatMap((line, index) => index > 0 ? [{ type: 'hardBreak' }, ...line] : line);
+  // Room to go on typing, as after a pick from the `@` menu.
+  return content.at(-1)?.type === ENTITY_CHIP_NAME ? [...content, { type: 'text', text: ' ' }] : content;
+}
+
+/**
  * ProseMirror plugin that intercepts the browser paste event. Long
  * text pastes get uploaded as `.txt` files and inserted as chip
- * atoms; short pastes fall through to Tiptap's default plain-text
- * handling.
+ * atoms. A task or note link becomes its chip, as if picked with `@`.
+ * Other short pastes fall through to Tiptap's default plain-text handling.
  */
-function buildPasteHandler(uploadAndInsert: (file: File | Blob, name: string) => Promise<void>, enabled: () => boolean) {
+function buildPasteHandler(uploadAndInsert: (file: File | Blob, name: string) => Promise<void>, enabled: () => boolean, thisHome: () => string | null) {
   return Extension.create({
     name: 'chatPasteHandler',
     addProseMirrorPlugins() {
+      const editor = this.editor;
+      const pasteLinks = (event: ClipboardEvent) => {
+        const content = pastedLinkContent(event.clipboardData?.getData('text/plain') ?? '', thisHome());
+        if (!content) return false;
+        event.preventDefault();
+        return editor.chain().focus().insertContent(content).run();
+      };
       return [
         new Plugin({
           props: {
             handlePaste(_view, event) {
               if (!enabled()) {
-                if (event.clipboardData?.getData('text/plain')) return false;
+                if (event.clipboardData?.getData('text/plain')) return pasteLinks(event);
                 return Boolean(event.clipboardData?.files.length);
               }
               // Real files (image clipboard, drag-from-Finder, etc) take
@@ -403,7 +427,7 @@ function buildPasteHandler(uploadAndInsert: (file: File | Blob, name: string) =>
                 }
               }
               const text = event.clipboardData?.getData('text/plain') ?? '';
-              if (!shouldChipText(text)) return false; // let Tiptap paste plain text
+              if (!shouldChipText(text)) return pasteLinks(event); // otherwise Tiptap pastes plain text
               event.preventDefault();
               const filename = makePastedFilename(text);
               const blob = new Blob([text], {
@@ -473,6 +497,8 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     const draftKey = requestedDraftKey ? scopedDraftKey(requestedDraftKey, homeScope) : undefined;
     const attachmentsEnabledRef = useRef(attachmentsEnabled);
     attachmentsEnabledRef.current = attachmentsEnabled;
+    const thisHomeRef = useRef<string | null>(null);
+    thisHomeRef.current = home?.home.id ?? null;
     const onTextChangeRef = useRef(onTextChange);
     onTextChangeRef.current = onTextChange;
     const onSubmitRef = useRef(onSubmit);
@@ -827,7 +853,7 @@ export const ChatInputEditor = forwardRef<ChatInputEditorHandle, ChatInputEditor
     );
 
     const PasteDropExtension = useMemo(
-      () => buildPasteHandler(uploadAndInsertSafe, () => attachmentsEnabledRef.current),
+      () => buildPasteHandler(uploadAndInsertSafe, () => attachmentsEnabledRef.current, () => thisHomeRef.current),
       [uploadAndInsertSafe],
     );
 

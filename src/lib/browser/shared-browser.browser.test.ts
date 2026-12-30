@@ -32,12 +32,14 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
   const requests: string[] = [];
   /** Pages whose sign-in ran out, and ones whose site is off. */
   const expired = new Set<string>(), off = new Set<string>();
+  /** Ones that take a while to answer, and a while more to be all there. */
+  const slow = new Set<string>();
   const screens: TestScreen[] = [];
   const names: string[] = [];
 
   beforeAll(async () => {
     home = startBrowserHome(chromium!);
-    server = http.createServer((request, response) => {
+    server = http.createServer(async (request, response) => {
       const url = new URL(request.url!, origin);
       requests.push(url.pathname);
       if (off.has(url.pathname)) return void request.socket.destroy();
@@ -47,7 +49,13 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
       if (who !== null) response.setHeader('set-cookie', `who=${who}; Path=/; HttpOnly; Max-Age=${who ? 86400 : 0}`);
       if (url.pathname.endsWith('.txt')) return void response.setHeader('content-disposition', 'attachment').end(url.pathname);
       const now = who ?? /who=(\w+)/.exec(request.headers.cookie ?? '')?.[1];
-      response.setHeader('content-type', 'text/html').end(`<!doctype html><title>${now || 'nobody'}</title><style>a,button{display:block;width:300px;height:40px}body{margin:0}</style>
+      response.setHeader('content-type', 'text/html');
+      if (slow.has(url.pathname)) {
+        await new Promise(resolve => setTimeout(resolve, 600));
+        response.write('<!doctype html>');
+        await new Promise(resolve => setTimeout(resolve, 900));
+      }
+      response.end(`<!doctype html><title>${now || 'nobody'}</title><style>a,button{display:block;width:300px;height:40px}body{margin:0}</style>
         <a id="new" href="/opened" target="_blank" rel="noreferrer">New tab</a><a id="plain" href="/behind">Plain</a><a id="file" href="/${url.pathname.slice(1)}.txt">File</a><button id="ask" onclick="this.textContent=confirm('Sure?')?'Yes':'No'">Ask</button><p>${url.pathname}</p>`);
     }).listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));
@@ -61,6 +69,7 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     configure({ idle: 0 });
     expired.clear();
     off.clear();
+    slow.clear();
   });
   afterAll(async () => { await home.stop(); server.closeAllConnections(); server.close(); });
 
@@ -261,6 +270,8 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     startOver();
     expect(await where()).toEqual(['/chat-1', '/chat-2']);
     await stopBrowser('agent', { whole: true });
+    // A chat whose tab isn't in front waits for its page too, rather than find it empty.
+    slow.add('/chat-1');
     expect(await where()).toEqual(['/chat-1', '/chat-2']);
     // Shown another's tab, it gets its own as soon as it goes somewhere.
     const third = await workFor(await start(planning), by('chat-3'), 'visit');
@@ -290,8 +301,9 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     const again = await start(planning);
     expect((await workFor(again, by('chat-1'), 'visit')).page.url()).toBe('about:blank');
     expect(paths(again)).toContain('/draft');
-    // It isn't there any more once the browser itself started again.
+    // It isn't there any more once the browser itself started again, however long the page takes.
     await stopBrowser('agent', { whole: true });
+    slow.add('/draft');
     await start(planning);
     await vi.waitFor(() => expect(readTabs('agent').tabs[planning]?.map(({ url, filled }) => [url, filled])).toContainEqual([`${origin}/draft`, undefined]), { timeout: 5_000 });
   }, 60_000);
