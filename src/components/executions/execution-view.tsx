@@ -346,6 +346,7 @@ function ExecutionWorkbenchView({ sessionId }: ExecutionViewProps) {
   const controller = usePreviewController(executionId, session?.workspaceId ?? null, {
     active: desktopVisible || mobileVisible,
     logs: (desktopVisible && wb.view === 'run') || (mobileVisible && mobileView === 'run'),
+    ready: session?.status !== 'archived' && !terminalNotReady && session?.setupScriptStatus !== 'running',
   });
   openAppRef.current = controller.openApp;
   const startAndPreview = useCallback(() => {

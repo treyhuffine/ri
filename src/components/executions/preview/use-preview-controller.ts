@@ -21,6 +21,8 @@ export interface PreviewControllerOptions {
   active?: boolean;
   /** Tail the process output. Only worth it while logs are visible. */
   logs?: boolean;
+  /** The chat is open with its folder set up. An app asked for before then (`openApp`) waits for it. */
+  ready?: boolean;
 }
 
 export interface PreviewController {
@@ -88,7 +90,7 @@ export interface PreviewController {
 export function usePreviewController(
   executionId: string | null,
   workspaceId: string | null,
-  { active = true, logs = true }: PreviewControllerOptions = {},
+  { active = true, logs = true, ready = true }: PreviewControllerOptions = {},
 ): PreviewController {
   const home = useOptionalHomeContext();
   const { data: ws } = useWorkspace(workspaceId);
@@ -153,15 +155,20 @@ export function usePreviewController(
     (state?.serverStatus === 'starting' || state?.serverStatus === 'running' || state?.serverStatus === 'crashed');
   const { lines: logLines, clear: clearLogs } = usePreviewLogs(executionId, { enabled: wantLogs, pollMs: 1_500 });
 
+  const providerNeedsServer = state?.activeRemoteProviderId !== 'portless' && state?.activeRemoteProviderId !== 'manual';
+  const hasManualUrl = !!state?.manualUrls.some((u) => (u.service ?? null) === null && !!u.url?.trim());
+  // A tunnel closes with the server behind it, so its address is only worth showing while that runs.
+  const tunnelGone = providerNeedsServer && !hasManualUrl && state?.serverStatus !== 'running';
+
   const [reloadKey, setReloadKey] = useState(0);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const resolved = useMemo(() => {
     const stateForResolve: PreviewState | null = state
-      ? { ...state, remoteUrl: remoteResolvedUrl ?? state.remoteUrl ?? (state.elsewhere ? pastedUrl(state) : null), remoteError: remoteResolvedError ?? state.remoteError }
+      ? { ...state, remoteUrl: (tunnelGone ? null : remoteResolvedUrl) ?? state.remoteUrl ?? (state.elsewhere ? pastedUrl(state) : null), remoteError: remoteResolvedError ?? state.remoteError }
       : null;
     return resolvePreviewSrc(stateForResolve);
-  }, [remoteResolvedError, remoteResolvedUrl, state]);
+  }, [remoteResolvedError, remoteResolvedUrl, state, tunnelGone]);
   const remoteError: PreviewRemoteError | null = resolved.reason === 'unsafe_url' ? { code: 'preview_origin', message: 'Choose an HTTP or HTTPS preview URL on a different origin from Ri.', hint: 'Use the app’s own port or a reachable worker URL.' } : remoteResolvedError ?? state?.remoteError ?? null;
 
   const startRemoteAware = useCallback((resolveOnly = false) => {
@@ -192,14 +199,22 @@ export function usePreviewController(
     startRemoteAware();
   }, [beginFastPolling, clearLogs, elsewhere, startRemoteAware]);
 
-  // The page asked for, until another is. The app's own links move on from it.
-  const [page, setPage] = useState<{ executionId: string; path: string } | null>(null);
-  const pagePath = page?.executionId === executionId ? page.path : undefined;
+  // The last ask for the app itself, and the page it was for. The app's own links move on from it.
+  const [asked, setAsked] = useState<{ executionId: string; page?: string } | null>(null);
+  const answeredRef = useRef<typeof asked>(null);
+  const page = asked?.executionId === executionId ? asked.page : undefined;
   const openApp = useCallback((path?: string) => {
-    setPage(executionId && path ? { executionId, path } : null);
+    if (executionId) setAsked({ executionId, page: path });
+  }, [executionId]);
+  // A chat that is reopening, or still installing, can't start its app, so the ask waits for it.
+  const canStart = ready && !!state && state.setupStatus !== 'running';
+  useEffect(() => {
+    if (!canStart || asked?.executionId !== executionId || answeredRef.current === asked) return;
+    answeredRef.current = asked;
     // One already on screen keeps what the person was doing in it.
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The person's click, answered once its chat can start the app.
     if (!resolved.url) start();
-  }, [executionId, resolved.url, start]);
+  }, [asked, canStart, executionId, resolved.url, start]);
 
   const stop = useCallback(() => {
     setActionError(null);
@@ -222,9 +237,6 @@ export function usePreviewController(
     beginFastPolling();
     retrySetupMut.mutate();
   }, [beginFastPolling, retrySetupMut]);
-
-  const providerNeedsServer = state?.activeRemoteProviderId !== 'portless' && state?.activeRemoteProviderId !== 'manual';
-  const hasManualUrl = !!state?.manualUrls.some((u) => (u.service ?? null) === null && !!u.url?.trim());
 
   const resolveRemote = useCallback(() => {
     if (mode !== 'remote' || !executionId || startMut.isPending) return;
@@ -264,7 +276,7 @@ export function usePreviewController(
     isStopping: stopMut.isPending,
     actionError,
     // Elsewhere, only the address pasted for it: nothing runs here to show.
-    url: previewPageUrl(resolved.url, pagePath) ?? resolved.url,
+    url: previewPageUrl(resolved.url, page) ?? resolved.url,
     urlMode: resolved.mode,
     remoteError,
     isResolvingRemote: startMut.isPending && mode === 'remote',

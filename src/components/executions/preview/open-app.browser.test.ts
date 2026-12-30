@@ -16,7 +16,8 @@ beforeAll(async () => {
     import { PreviewView } from './src/components/executions/preview/preview-view';
     function App() {
       const [shown, setShown] = useState(true);
-      const c = usePreviewController('execution', 'agent');
+      const [ready, setReady] = useState(!new URLSearchParams(location.search).has('reopening'));
+      const c = usePreviewController('execution', 'agent', { ready });
       return <div className="flex h-dvh flex-col">
         <nav className="flex gap-4">
           <button onClick={() => setShown(value => !value)}>Hide or show tools</button>
@@ -24,6 +25,7 @@ beforeAll(async () => {
           <button onClick={() => c.openApp('/notes')}>Open notes</button>
           <button onClick={() => c.openApp()}>Open app</button>
           <button onClick={c.stop}>Stop</button>
+          <button onClick={() => setReady(true)}>Chat reopened</button>
         </nav>
         <main className="min-h-0 flex-1">{shown && <PreviewView controller={c} onOpenRun={() => {}} />}</main>
       </div>;
@@ -41,12 +43,15 @@ beforeAll(async () => {
         '@/hooks/use-workspaces': `export const useWorkspace = () => ({ data: { id: 'agent', startCommand: 'pnpm dev', setupCommand: null } }); export const useUpdateWorkspace = () => ({ mutateAsync: async () => {}, isPending: false });`,
         '@/lib/trpc/client': `
           window.starts = 0;
-          let status = 'idle';
+          let status = 'idle', setup = new URLSearchParams(location.search).has('setup') ? 'running' : null;
+          // The idle stop, and the end of the setup script: neither is anyone's click here.
+          window.stopApp = () => { status = 'stopped'; };
+          window.finishSetup = () => { setup = null; };
           const snapshot = () => ({ executionId: 'execution', service: null, previewName: 'app', assignedPort: 43111, serverStatus: status, port: status === 'running' ? 43111 : null, message: null,
-            localUrl: status === 'running' ? 'http://localhost:43111' : null, pinned: false, activeRemoteProviderId: 'localhost', activeRemoteProviderLabel: 'Local', remoteUrl: null, remoteError: null, manualUrls: [], setupStatus: null, setupError: null, elsewhere: null });
+            localUrl: status === 'running' ? 'http://localhost:43111' : null, pinned: false, activeRemoteProviderId: 'localhost', activeRemoteProviderLabel: 'Local', remoteUrl: null, remoteError: null, manualUrls: [], setupStatus: setup, setupError: null, elsewhere: null });
           export const trpcClient = { executions: {
             previewStatusGet: { query: async () => snapshot() },
-            previewStartPost: { mutate: async () => { window.starts += 1; status = 'running'; return snapshot(); } },
+            previewStartPost: { mutate: async ({ body }) => { window.starts += 1; status = 'running'; return { ...snapshot(), remoteUrl: body.remote ? 'https://app.example.test' : null }; } },
             previewStopPost: { mutate: async () => { status = 'stopped'; return snapshot(); } },
             previewLogsGet: { query: async () => ({ cursor: 0, lines: [] }) },
           }, preview: { settingsGet: { query: async () => ({ providers: [], activeProvider: 'localhost', beamd: { connected: false } }) } } };
@@ -108,5 +113,56 @@ it('starts the app once, on the click, at the page asked for, and never by comin
     await press('Open notes');
     await app.getByRole('heading', { name: '/notes', exact: true }).waitFor();
     expect(await starts()).toBe(2);
+  } finally { await page.close(); }
+}, 40_000);
+
+it('starts an app that stopped while someone on another device was away', async () => {
+  const page = testTimeouts(await fixture.browser.newPage({ viewport: { width: 900, height: 700 } }), 8_000);
+  // Ri at an address of its own makes this a viewer elsewhere, who sees the app through its tunnel.
+  await page.route('http://ri.example.test/**', async route => {
+    const url = new URL(route.request().url());
+    await route.fulfill({ response: await route.fetch({ url: fixture.url + url.pathname + url.search }) });
+  });
+  await page.route('https://app.example.test/**', route => route.fulfill({ contentType: 'text/html', body: '<h1>Through the tunnel</h1>' }));
+  const open = page.getByRole('button', { name: 'Open tasks', exact: true });
+  const app = page.frameLocator('iframe[title="Preview"]').getByRole('heading', { name: 'Through the tunnel' });
+  try {
+    await page.goto('http://ri.example.test/');
+    await page.getByText('pnpm dev').first().waitFor();
+    await open.click();
+    await app.waitFor();
+    expect(await page.evaluate('window.starts')).toBe(1);
+    // Its tunnel closed with it, so the address it had is no longer worth showing.
+    await page.evaluate('window.stopApp()');
+    await page.locator('iframe[title="Preview"]').waitFor({ state: 'detached' });
+    await open.click();
+    await app.waitFor();
+    expect(await page.evaluate('window.starts')).toBe(2);
+  } finally { await page.close(); }
+}, 40_000);
+
+it('keeps the ask while the chat reopens and installs, then starts once', async () => {
+  const page = testTimeouts(await fixture.browser.newPage({ viewport: { width: 900, height: 700 } }), 8_000);
+  await page.route('http://localhost:43111/**', route => route.fulfill({ contentType: 'text/html', body: '<h1>Ready</h1>' }));
+  const starts = () => page.evaluate('window.starts');
+  try {
+    await page.goto(fixture.url + '/?reopening&setup');
+    await page.getByText('Installing dependencies…').waitFor();
+    await page.getByRole('button', { name: 'Open tasks', exact: true }).click();
+    await page.getByRole('button', { name: 'Chat reopened', exact: true }).click();
+    await page.waitForTimeout(500);
+    expect(await starts()).toBe(0);
+    await page.evaluate('window.finishSetup()');
+    await page.frameLocator('iframe[title="Preview"]').getByRole('heading', { name: 'Ready' }).waitFor();
+    expect(await starts()).toBe(1);
+
+    await page.goto(fixture.url + '/?reopening');
+    await page.getByText('pnpm dev').first().waitFor();
+    await page.getByRole('button', { name: 'Open tasks', exact: true }).click();
+    await page.waitForTimeout(500);
+    expect(await starts()).toBe(0);
+    await page.getByRole('button', { name: 'Chat reopened', exact: true }).click();
+    await page.frameLocator('iframe[title="Preview"]').getByRole('heading', { name: 'Ready' }).waitFor();
+    expect(await starts()).toBe(1);
   } finally { await page.close(); }
 }, 40_000);
