@@ -1,6 +1,6 @@
 ---
 title: Send backups to cloud storage
-description: Add Backblaze, Cloudflare R2, Amazon S3 or another computer as a place for backups, which works on a server with no cloud drive app.
+description: Add Backblaze, Cloudflare R2, Amazon S3, or another computer as a place for backups, which works on a server with no cloud drive app.
 ---
 
 A cloud drive app like iCloud or Dropbox is the easiest way to get backups off your computer. See [Back up your Ri](/docs/guides/backups). A server usually has no such app, and some people want a copy in storage they control. For both, add cloud storage as a place.

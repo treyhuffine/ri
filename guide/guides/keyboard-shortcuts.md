@@ -55,7 +55,7 @@ In a team, ⌘⇧O and ⌘⇧F work, and the Board and calendar keys are off.
 | ↑ on the first line | Recall your sent messages in this chat, newest first, up to the latest 20. |
 | ↓ on the last line | Move forward through recalled messages. Past the newest, restore your draft. |
 | ⌘Enter | Send, on any device. While the chat is working, ⌘Enter sends the message now instead of queuing it. |
-| `@` | Mention a task, note, agent, app, Connector or file. ← and → switch between the kinds before you type a search. |
+| `@` | Mention a task, note, agent, app, Connector, or file. ← and → switch between the kinds before you type a search. |
 | `@#` | Mention a GitHub issue or pull request. |
 | ⌘1 to ⌘9 | Pick one of the first nine models, while the model menu is open. |
 
@@ -94,7 +94,7 @@ Message recall loads in the background after the chat opens. It reaches messages
 | ↑ and ↓ | Move between chats and read each one. |
 | Space | Select the chat, or let it go. |
 | ⇧↑ and ⇧↓ | Select as you move. |
-| ⌘A | Select every chat shown, except ones that are working, pinned or open. |
+| ⌘A | Select every chat shown, except ones that are working, pinned, or open. |
 | / | Filter the list. |
 | ⌘↩ | Archive the selected chats. |
 | Esc | Clear the filter, then close the window. |

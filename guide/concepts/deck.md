@@ -1,6 +1,6 @@
 ---
 title: The deck
-description: The deck is today's short list of what to do next, and why, made fresh each morning from your tasks, deadlines and calendar.
+description: The deck is today's short list of what to do next, and why, made fresh each morning from your tasks, deadlines, and calendar.
 ---
 
 You can only hold a few things in your head. The deck picks them for you: a short, ranked stack of what to do today, with the reason for each, so you start the day knowing where your attention goes instead of rereading your whole list.
@@ -17,7 +17,7 @@ Above the stack, filter by energy (**Light** or **Deep**) and by area, so the de
 
 ## How it's made
 
-Ri makes a new deck the first time you open it each day, and refreshes it each morning before you start. It reads your tasks, deadlines and calendar, and what you've told it in **Deck sources**.
+Ri makes a new deck the first time you open it each day, and refreshes it each morning before you start. It reads your tasks, deadlines, and calendar, and what you've told it in **Deck sources**.
 
 **Deck sources** is in **Settings**, under **Profile**. Tell your deck, in plain words, how to plan your day and which connected services to use, like your calendar or a task tracker. The deck reads it every time it refreshes.
 
@@ -45,7 +45,7 @@ Once you've seen what's due, you can hide the number on the **Deck** button in t
 
 Point at the number in the top bar. It turns into a crossed-out eye. Select it to choose how long to hide the count. The **Deck** icon still opens the deck. On any device, you can also select **Hide Deck badge** beside **Deadlines** in the deck.
 
-Pick **30 min**, **1 hour** or **Until tomorrow**. The last option lasts until midnight. For a custom duration, enter a number and choose minutes, hours or days. You'll see when the count will return before you select **Hide**. If you already know the time, select **Type a time** and enter something like "3pm" or "tomorrow at 9am".
+Pick **30 min**, **1 hour**, or **Until tomorrow**. The last option lasts until midnight. For a custom duration, enter a number and choose minutes, hours, or days. You'll see when the count will return before you select **Hide**. If you already know the time, select **Type a time** and enter something like "3pm" or "tomorrow at 9am".
 
 This only affects the device you're using. The count comes back when the time is up, or sooner if another task comes due. To change the time or **Show now**, select the return time beside **Deadlines**.
 

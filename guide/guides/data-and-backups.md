@@ -1,9 +1,9 @@
 ---
 title: Your data and backups
-description: Everything in your Ri lives in one folder you own, and here's what's in it, how to back it up and how to move it.
+description: Everything in your Ri lives in one folder you own, and here's what's in it, how to back it up, and how to move it.
 ---
 
-Your tasks, notes, chats and files live in one folder on the computer that runs your Ri: your Home. Nothing is kept on a server of ours. That makes your data yours, and it also means a copy somewhere else matters, so this page covers both.
+Your tasks, notes, chats, and files live in one folder on the computer that runs your Ri: your Home. Nothing is kept on a server of ours. That makes your data yours, and it also means a copy somewhere else matters, so this page covers both.
 
 ## What's in your Home
 
@@ -11,13 +11,13 @@ Your tasks, notes, chats and files live in one folder on the computer that runs 
 
 | What | What it holds |
 | --- | --- |
-| `data.db` | Your tasks, notes, areas, chats and settings, in one database. |
+| `data.db` | Your tasks, notes, areas, chats, and settings, in one database. |
 | `attachments` | The files you and your agents added. |
-| `tasks`, `notes`, `areas`, `streams` | A readable Markdown copy of your tasks, notes, areas and Stream, kept in step by Ri. It opens in Obsidian. Ri writes it from the database, so edits made here are overwritten. |
+| `tasks`, `notes`, `areas`, `streams` | A readable Markdown copy of your tasks, notes, areas, and Stream, kept in step by Ri. It opens in Obsidian. Ri writes it from the database, so edits made here are overwritten. |
 | `USER.md`, `SOUL.md`, `MEMORY.md` | What your assistant knows about you and itself. See [Your main chat](/docs/concepts/main-chat). |
 | `skills`, `skill-drafts` | Your [skills](/docs/concepts/skills). |
 | `.config` | This computer's keys and private settings. Never share it or copy it to another computer. |
-| `.work` | Scratch space, logs, the search model and the records that let you [restore files to before a turn](/docs/guides/turn-changes). Safe to lose. |
+| `.work` | Scratch space, logs, the search model, and the records that let you [restore files to before a turn](/docs/guides/turn-changes). Safe to lose. |
 
 Agents' own folders, like your code repos, live wherever you put them, not in your Home. Chats' worktrees go in `.work` unless you choose another folder in **Settings**, under **This computer**. See [Where worktrees live](/docs/concepts/chats#where-worktrees-live).
 
@@ -26,10 +26,10 @@ Agents' own folders, like your code repos, live wherever you put them, not in yo
 Your data stays on your computer, with a few exceptions you choose:
 
 - A chat sends what it's working on to the AI provider behind its harness, like Anthropic or OpenAI, the same as when you use that tool on its own.
-- If you add an **Embeddings API key** in **Runtime setup** so search can match by meaning, the text of your tasks, notes and captures goes to OpenAI to be indexed, and so does each search you type.
+- If you add an **Embeddings API key** in **Runtime setup** so search can match by meaning, the text of your tasks, notes, and captures goes to OpenAI to be indexed, and so does each search you type.
 - [Connectors](/docs/concepts/connectors) reach the services you connect. If you connect Gmail or Google Calendar through Composio, Composio handles those requests.
 - Your phone and other devices read your Ri over the address you give it.
-- [Search](/docs/guides/search) runs on your computer. Only if you choose a service for it does the text of your tasks, notes and captures go to that service.
+- [Search](/docs/guides/search) runs on your computer. Only if you choose a service for it does the text of your tasks, notes, and captures go to that service.
 
 Ri downloads a few things it needs, like the search model and updates, without sending your data anywhere.
 
