@@ -217,6 +217,8 @@ describe('a new Ri', () => {
     const { page, close } = await open(home);
     try {
       const name = page.getByRole('textbox', { name: 'Your name' });
+      // Emptying it before the suggestion is in changes nothing, and then the suggestion fills it.
+      await expect.poll(() => name.inputValue()).toBe('Sam');
       await name.fill('');
       await name.pressSequentially('Alex');
       release();
