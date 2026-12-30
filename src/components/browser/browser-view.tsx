@@ -445,7 +445,7 @@ function StartPage({ target, name, incognito, shared, onGo }: { target: BrowserV
               </ActionPrimitive>
             ))}
           </>
-        ) : <p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and all your agents are signed in.' : 'Sites you sign in to here stay signed in.'}</p>}
+        ) : <p className="px-2.5 text-sm text-pretty text-muted-foreground">{incognito ? 'You start signed out everywhere. Close the last tab and it\'s all forgotten.' : shared ? 'Sign in to a site once, and your agents are signed in too.' : 'Sites you sign in to here stay signed in.'}</p>}
       </div>
     </div>
   );

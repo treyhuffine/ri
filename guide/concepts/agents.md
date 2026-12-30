@@ -49,7 +49,7 @@ Each agent has its own main chat, which coordinates that agent's work. Talk to i
 
 ## The agent browser
 
-Agents can read and act on web pages with the agent browser, a Chromium browser on your Home's computer. Turn it on in **Settings**, under **Browser**. Sign in to a site once and all your agents are signed in, until you sign out. To see it from any device, open [Browser](/docs/guides/browser).
+Agents can read and act on web pages with the agent browser, a Chromium browser on your Home's computer. Turn it on in **Settings**, under **Browser**. Sign in to a site once and your agents are signed in too, until you sign out. To see it from any device, open [Browser](/docs/guides/browser).
 
 When you ask an agent to work in an account, it can sign in as part of that work. It uses the saved session or credentials for that account that you've given it, including through a password vault it can access. It doesn't ask for separate login permission. If it lacks the credentials or needs verification only you can complete, a card in the chat opens the page for you. Sign in, hand it back, and the agent continues with the saved session. You don't need to share your password. It can also test login forms, including with test accounts.
 

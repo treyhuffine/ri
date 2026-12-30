@@ -369,6 +369,9 @@ describe.skipIf(!chromium)('one browser for the person and their agents', () => 
     expect([writing, '', ' ', undefined, 7].map(name => profileInReach(writing, name))).toEqual(Array(5).fill(writing));
     // Going on in its own would be going on in another account, so it's told which there are.
     for (const name of ['Clients', billing, '../agent']) expect(() => profileInReach(writing, name)).toThrow(`There is no browser profile called ${JSON.stringify(name)}. The person has "Your browser", "Client work", "Incognito".`);
+    // One they call what Ri calls the shared browser among agents is still the one they meant.
+    const agent = makeProfile('Agent');
+    expect([profileInReach(writing, 'Agent'), profileInReach(billing, 'Your browser')]).toEqual([agent, 'agent']);
   });
 
   it('deletes a profile with everything in it, and its agents use the person\'s own again', async () => {

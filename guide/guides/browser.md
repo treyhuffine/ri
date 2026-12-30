@@ -1,6 +1,6 @@
 ---
 title: Browser
-description: Browse in Ri, see the page an agent is on, and sign in once for all your agents.
+description: Browse in Ri, see the page an agent is on, and sign in once for you and your agents.
 ---
 
 Some work only happens on a website, and some of it needs you: a password, a code sent to your phone, a choice that's yours to make. Browser shows you the very page your agent is on, so you can do that part and let it carry on.
@@ -34,7 +34,7 @@ If you leave without handing back, nothing is lost. The agent waits, and the car
 
 ## Sign in once
 
-Sign in to a site once and all your agents are signed in, along with your main chat. It doesn't matter where you do it: in your own tabs, or on the page an agent asked about. It's one browser, so signing out signs you out everywhere too.
+Sign in to a site once and your agents are signed in too, along with your main chat. It doesn't matter where you do it: in your own tabs, or on the page an agent asked about. It's one browser, so signing out signs you out everywhere too.
 
 That means an agent can act as you on any site you've signed in to. If you don't want your agents on a site, don't sign in to it in Ri.
 
