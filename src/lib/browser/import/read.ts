@@ -23,12 +23,12 @@ export class ImportProblem extends Error {}
 export class AccessProblem extends ImportProblem {}
 
 /** Runs a program of the computer's own and gives what it said. Tests answer for it. */
-export type Ask = (command: string, args: string[]) => Promise<string>;
+export type Ask = (command: string, args: string[], signal?: AbortSignal) => Promise<string>;
 
 const TRIES = 3;
 
-const ask: Ask = (command, args) => new Promise((resolve, reject) => {
-  execFile(untraced(command), args, { encoding: 'utf8', timeout: ANSWER_MS }, (error, said) => { if (error) reject(error); else resolve(said.replace(/\r?\n$/, '')); });
+const ask: Ask = (command, args, signal) => new Promise((resolve, reject) => {
+  execFile(untraced(command), args, { encoding: 'utf8', timeout: ANSWER_MS, signal }, (error, said) => { if (error) reject(error); else resolve(said.replace(/\r?\n$/, '')); });
 });
 
 export interface ReadOptions {
@@ -38,9 +38,15 @@ export interface ReadOptions {
   ask?: Ask;
   /** How long macOS may take to get an answer. */
   waitMs?: number;
+  /** The person changed their mind. */
+  signal?: AbortSignal;
 }
 
-const reachFor = ({ computer = thisComputer(), waitMs }: ReadOptions) => reachOn(computer.platform, waitMs);
+export function unlessStopped(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new ImportProblem('This import was stopped.');
+}
+
+const reachFor = ({ computer = thisComputer(), waitMs, signal }: ReadOptions) => reachOn(computer.platform, waitMs, signal);
 
 /** What came of picking one: its sign-ins, the profiles to pick from, or that macOS keeps them from Ri. */
 export type Picked = { source: FoundSource; cookies: JarCookie[] } | { choose: ImportSource[] } | { needsAccess: true };
@@ -63,9 +69,10 @@ export async function readPicked(id: string, options: ReadOptions = {}): Promise
 }
 
 /** Says what went wrong in words for them. */
-async function explained<T>(name: string, { computer = thisComputer() }: ReadOptions, work: () => Promise<T>): Promise<T> {
+async function explained<T>(name: string, { computer = thisComputer(), signal }: ReadOptions, work: () => Promise<T>): Promise<T> {
   try { return await work(); }
   catch (error) {
+    unlessStopped(signal);
     if (error instanceof ImportProblem) throw error;
     const { code } = error as NodeJS.ErrnoException;
     if (code === 'ENOENT') throw new ImportProblem(`${name} isn't on this computer any more.`);
@@ -168,7 +175,8 @@ type Keys = Partial<Record<string, Buffer[]>>;
 
 const keyFrom = (secret: string, rounds: number) => crypto.pbkdf2Sync(secret, 'saltysalt', rounds, 16, 'sha1');
 
-async function chromiumKeys({ browser, keychain, keyring }: FoundSource, { computer = thisComputer(), ask: run = ask }: ReadOptions, kinds: Set<string>): Promise<Keys> {
+async function chromiumKeys({ browser, keychain, keyring }: FoundSource, { computer = thisComputer(), ask: asking = ask, signal }: ReadOptions, kinds: Set<string>): Promise<Keys> {
+  const run: Ask = (command, args) => asking(command, args, signal);
   if (computer.platform === 'darwin') {
     if (!kinds.has('v10') || !keychain) return {};
     return { v10: [keyFrom(await fromKeychain(browser, keychain, run), 1003)] };

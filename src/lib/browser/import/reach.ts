@@ -26,9 +26,9 @@ const directly: Reach = {
   folders: async at => (await fs.promises.readdir(/* turbopackIgnore: true */ at, { withFileTypes: true })).filter(entry => entry.isDirectory()).map(({ name }) => name).sort(),
 };
 
-const throughAnother = (waitMs: number): Reach => {
+const throughAnother = (waitMs: number, signal?: AbortSignal): Reach => {
   const run = (command: string, args: string[]) => new Promise<Buffer>((resolve, reject) => {
-    execFile(untraced(command), args, { encoding: 'buffer', maxBuffer: MOST_BYTES, timeout: waitMs, killSignal: 'SIGKILL', env: { ...process.env, LC_ALL: 'C' } }, (error, said, complaint) => {
+    execFile(untraced(command), args, { encoding: 'buffer', maxBuffer: MOST_BYTES, timeout: waitMs, signal, killSignal: 'SIGKILL', env: { ...process.env, LC_ALL: 'C' } }, (error, said, complaint) => {
       if (!error) return resolve(said);
       const why = complaint.toString();
       const code = error.killed ? 'ETIMEDOUT' : /not permitted|denied/i.test(why) ? 'EPERM' : /No such file/i.test(why) ? 'ENOENT' : 'EIO';
@@ -42,4 +42,4 @@ const throughAnother = (waitMs: number): Reach => {
   };
 };
 
-export const reachOn = (platform: NodeJS.Platform, waitMs = ANSWER_MS): Reach => (platform === 'darwin' ? throughAnother(waitMs) : directly);
+export const reachOn = (platform: NodeJS.Platform, waitMs = ANSWER_MS, signal?: AbortSignal): Reach => (platform === 'darwin' ? throughAnother(waitMs, signal) : directly);

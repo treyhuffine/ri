@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseLsof, parseNetstat, parseProcNet } from './ports';
+import { parseCommandLine, parseLsof, parseNetstat, parseProcNet } from './ports';
 
 describe('reading who is listening', () => {
   it('reads lsof: one program with several addresses, and only those localhost reaches', () => {
@@ -15,6 +15,11 @@ describe('reading who is listening', () => {
       row('0100007F:0BB8', '0A', 11), row('00000000:1F90', '0A', 12), row('1401A8C0:0050', '0A', 13), row('0100007F:0BB9', '01', 14),
       row('00000000000000000000000001000000:1435', '0A', 15), row('00000000000000000000000000000000:0051', '0A', 16), row('0000000000000000FFFF00000100007F:0052', '0A', 17), row('B80D0120000000000000000001000000:0053', '0A', 18), ''].join('\n')))
       .toEqual([{ port: 3000, inode: '11' }, { port: 8080, inode: '12' }, { port: 5173, inode: '15' }, { port: 81, inode: '16' }, { port: 82, inode: '17' }]);
+  });
+
+  it('reads what Windows started a program with', () => {
+    expect(parseCommandLine('"C:\\Program Files\\nodejs\\node.exe"  C:\\tools\\firebase login --cwd="C:\\my shop"')).toEqual(['C:\\Program Files\\nodejs\\node.exe', 'C:\\tools\\firebase', 'login', '--cwd=C:\\my shop']);
+    expect(parseCommandLine('')).toEqual([]);
   });
 
   it('reads netstat in any language', () => {

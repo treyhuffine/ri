@@ -54,6 +54,16 @@ export function safePreviewUrl(value: string, location: BrowserLocation | null =
   } catch { return false; }
 }
 
+/** The app's address at one of its pages. The viewer picks the origin, so a
+ * saved page (a handoff's) may only choose what follows it: null for one that leaves it. */
+export function previewPageUrl(base: string | null, path?: string): string | null {
+  if (!base || !path) return base;
+  try {
+    const url = new URL(path, base);
+    return path.startsWith('/') && url.origin === new URL(base).origin && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
 /** Is the viewing browser on the same host as Ri? */
 export function isLocalViewer(loc: BrowserLocation | null = readBrowserLocation()): boolean {
   if (!loc) return false;

@@ -8,6 +8,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { lsof } from '@/lib/service/processes';
 import { untraced } from '@/lib/utils/untraced';
+import { windowsProcesses } from '@/lib/utils/windows-processes';
 
 const run = promisify(execFile);
 
@@ -113,9 +114,13 @@ export async function isListening(port: number): Promise<boolean> {
   return open.some(listener => listener.port === port);
 }
 
-/** What each program was started with. Windows doesn't say. */
+/** Windows keeps it as one line, with quotes around what has spaces in it. */
+export const parseCommandLine = (line: string): string[] => (line.match(/(?:"[^"]*"|[^\s"])+/g) ?? []).map(part => part.replaceAll('"', ''));
+
+/** What each program was started with. */
 export async function argumentsOf(pids: number[]): Promise<Map<number, string[]>> {
-  if (!pids.length || process.platform === 'win32') return new Map();
+  if (!pids.length) return new Map();
+  if (process.platform === 'win32') return new Map((await windowsProcesses(pids)).map(({ pid, command }) => [pid, parseCommandLine(command)]));
   // It exits with 1 when one of them has gone, and still says the rest.
   const listed = await run(untraced('ps'), ['-ww', '-o', 'pid=,args=', '-p', pids.join(',')], { timeout: WAIT_MS, maxBuffer: 16 * 1024 * 1024 }).catch((error: { stdout?: string }) => ({ stdout: error.stdout ?? '' }));
   return new Map(listed.stdout.split('\n').flatMap(line => { const [pid, ...args] = line.trim().split(/\s+/); return pid ? [[Number(pid), args] as const] : []; }));

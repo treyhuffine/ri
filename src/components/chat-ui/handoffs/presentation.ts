@@ -1,6 +1,7 @@
 import type { Attachment, WorkResultAiReviewRecord, WorkResultLink, WorkResultRecord, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatEventRecord } from '@/lib/api/dto/records';
 import { isLocalAddress } from '@/lib/local-apps/local-address';
+import { failedReviewLabel } from '@/lib/work-results/review-words';
 
 /** Only HTTP links belong in result content. Preview references resolve separately. */
 export function resultLinkUrl(value: string): string | null {
@@ -24,8 +25,11 @@ export function resultEventId(event: Pick<ChatEventRecord, 'source' | 'raw' | 'c
 export function resultReviewLabel(review: WorkResultAiReviewRecord, result: WorkResultRecord, hasSuccessor: boolean): string {
   if (review.status === 'queued') return 'Another agent will review it';
   if (review.status === 'running') return 'Another agent is reviewing it';
-  if (review.status === 'failed') return review.statusReason === 'missing_report' ? 'The review ended without a report' : 'The review failed';
-  if (review.status === 'cancelled') return review.statusReason === 'reused_existing_review' ? 'An earlier review was reused' : 'The review was cancelled';
+  if (review.status === 'failed') return failedReviewLabel(review.statusReason);
+  if (review.status === 'cancelled') {
+    if (review.statusReason === 'reused_existing_review') return 'An earlier review was reused';
+    return review.statusReason === 'chat_archived' ? 'The review stopped when this chat was archived' : 'The review was cancelled';
+  }
   if (review.provenance.independence !== 'observed') return 'The agent reports another agent reviewed it';
   if (hasSuccessor || review.scope.observed?.drift) return 'Another agent reviewed an earlier version';
   if (result.codeRevision && (!result.codeRevision.commitSha || (result.codeRevision.workingTreeState !== 'clean' && !result.codeRevision.checkpointRef))) {
@@ -33,11 +37,6 @@ export function resultReviewLabel(review: WorkResultAiReviewRecord, result: Work
   }
   if (!review.scope.observed) return 'Another agent reviewed it, but what it looked at is unknown';
   return 'Another agent reviewed it';
-}
-
-/** The review button says who looks (a different agent) and at what, never "second", which implies a first. */
-export function handoffReviewLabel(result: Pick<WorkResultRecord, 'codeRevision'>): string {
-  return result.codeRevision ? 'Have another agent review the code' : 'Have another agent check this';
 }
 
 export function dispositionLabel(review: WorkResultDecisionRecord, author?: string): string {
@@ -55,6 +54,16 @@ export function reviewReportExcerpt(body: string): string {
 
 export function orderedNewest<T extends { createdAt: string; id: string }>(rows: readonly T[]): T[] {
   return [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+}
+
+/** The review a handoff shows: the newest, or the one it stands for when the newest only asked for that again. */
+export function currentReview<T extends Pick<WorkResultAiReviewRecord, 'id' | 'provenance' | 'createdAt'>>(reviews: readonly T[]): T | undefined {
+  const newest = orderedNewest(reviews)[0];
+  return reviews.find((review) => review.id === newest?.provenance.reusedReviewId) ?? newest;
+}
+
+export function reviewActive(review: Pick<WorkResultAiReviewRecord, 'status'> | undefined): boolean {
+  return review?.status === 'queued' || review?.status === 'running';
 }
 
 /** Ordinary transcript rows stay append-only. Feature delivery envelopes can advance. */
@@ -101,13 +110,4 @@ export function sameUrl(a: string, b: string): boolean {
 
 export function prNumberFromUrl(url: string): string | null {
   return /\/pull\/(\d+)/.exec(url)?.[1] ?? null;
-}
-
-/** The viewer selects the origin. A saved handoff may select only the page. */
-export function previewPageUrl(base: string | null, path?: string): string | null {
-  if (!base || !path) return base;
-  try {
-    const url = new URL(path, base);
-    return path.startsWith('/') && url.origin === new URL(base).origin && !url.username && !url.password ? url.href : null;
-  } catch { return null; }
 }

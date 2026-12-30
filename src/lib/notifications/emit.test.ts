@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestHome, type TestHome } from '@/test/fixtures/home';
 import * as q from '@/lib/db/queries';
 import type { ChatSessionRecord, NotificationChannelRecord } from '@/db/types';
-import { runTerminalNotification } from './emit';
+import { needsInputNotification, runTerminalNotification } from './emit';
+import { putUnderReview } from '@/test/fixtures/chat-under-review';
 import { render } from './render';
 import { FULL_BODY_MAX, LINE_BODY_MAX } from './message-text';
 
@@ -111,6 +112,15 @@ describe('runTerminalNotification', () => {
     expect(evt.fullBody!.length).toBeLessThanOrEqual(FULL_BODY_MAX);
     expect(evt.fullBody!.length).toBeGreaterThan(FULL_BODY_MAX - 100);
     expect(evt.fullBody).toMatch(/output\. …$/);
+  });
+});
+
+describe('needsInputNotification', () => {
+  it('opens the chat that asked, and for a reviewer the chat whose work it reads', () => {
+    const { reviewer } = putUnderReview(chat);
+    const ask = (sessionId: string) => needsInputNotification({ sessionId, requestId: `ask:${sessionId}`, title: 'Permission: Bash', body: 'Run the tests' })?.url;
+    expect(ask(chat.id)).toBe(`/?session=${chat.id}`);
+    expect(ask(reviewer.id)).toBe(`/?session=${chat.id}`);
   });
 });
 

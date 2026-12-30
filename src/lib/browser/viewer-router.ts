@@ -4,7 +4,7 @@ import { isTeamAuthority } from '@/lib/home/authority';
 import { computerName, listLocalApps } from '@/lib/local-apps/list';
 import { isListening } from '@/lib/local-apps/ports';
 import { router, viewerProcedure } from '@/lib/trpc/init';
-import { importSignIns } from './import/home';
+import { importSignIns, stopImport } from './import/home';
 import { listImportSources } from './import/sources';
 import { createProfile, deleteProfile, renameProfile } from './manage-profiles';
 import { peekAtChat } from './peek';
@@ -68,6 +68,7 @@ export const browserViewRouter = router({
   deleteProfile: personal.input(browserProfileDeleteSchema).mutation(({ input }) => run(() => deleteProfile(input.id))),
   importSources: personal.query(() => run(() => listImportSources())),
   importSignIns: personal.input(browserImportSchema).mutation(({ input: { source, site, ...target } }) => run(() => importSignIns({ profile: browserFor(target).profile, source, site }))),
+  stopImport: personal.input(browserViewTargetSchema).mutation(({ input }) => run(() => stopImport(browserFor(input).profile))),
   localApps: personal.query(() => run(listLocalApps)),
   localPort: personal.input(browserLocalPortSchema).query(({ input }) => run(async () => ({ computer: computerName(), running: await isListening(input.port) }))),
   history: personal.input(browserViewHistorySchema).query(({ input }) => run(() => browserViewHistory(input, input.query, input.limit))),

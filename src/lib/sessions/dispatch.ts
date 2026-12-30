@@ -803,6 +803,9 @@ async function archiveAdmitted(
   } else {
     archiveChatSession(args.sessionId);
   }
+  // The chat is archived by now, so a reviewer that won't stop only runs on.
+  await (await import('@/lib/work-results/runtime')).cancelReviewsOfArchivedChats(reapSessionIds)
+    .catch((error) => console.warn('[archive] could not stop the reviews of its work', error));
 
   return getChatSessionWithExecution(args.sessionId);
 }

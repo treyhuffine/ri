@@ -49,6 +49,21 @@ it('says so when that\'s the one site they asked for', async () => {
     .rejects.toThrow('You aren\'t signed in to northwind.example in Chrome, or only until you close it. Your sign-in here stays as it is.');
 });
 
+it('keeps who was signed in when the browser won\'t take all of the other one', async () => {
+  // Half of each would be nobody, or both.
+  const here = ['.northwind.example sid=Robin', '.northwind.example visit=a', 'app.northwind.example seat=4', '.other.example sid=Robin'];
+  expect(await after(here, ['.northwind.example sid=refused', '.northwind.example team=9', 'app.northwind.example seat=5', '.other.example sid=Sam']))
+    .toEqual({ given: 1, now: ['.northwind.example sid=Robin', '.northwind.example visit=a', '.other.example sid=Sam', 'app.northwind.example seat=4'] });
+  // One that says nothing of who they are doesn't matter.
+  expect(await after(['.northwind.example sid=Robin'], ['.northwind.example sid=Sam', '~.northwind.example theme=refused'])).toEqual({ given: 1, now: ['.northwind.example sid=Sam'] });
+});
+
+it('says so when the browser takes none of it', async () => {
+  await expect(after(['.northwind.example sid=Robin'], ['.northwind.example sid=refused', '.northwind.example team=9'], 'northwind.example'))
+    .rejects.toThrow('Ri\'s browser couldn\'t take your sign-in to northwind.example from Chrome. The one here stays as it is.');
+  await expect(after([], ['.a.example sid=refused'])).rejects.toThrow('Ri\'s browser couldn\'t take your sign-ins from Chrome. Nothing here changed.');
+});
+
 it('counts what the browser took, when it refuses one of many', async () => {
   expect(await after([], ['.a.example sid=1', '.a.example odd=refused', '.b.example sid=2'])).toEqual({ given: 2, now: ['.a.example sid=1', '.b.example sid=2'] });
 });
