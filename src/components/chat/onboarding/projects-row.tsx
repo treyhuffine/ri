@@ -8,7 +8,7 @@ import { Tip } from '@/components/ui/tip';
 import { WorkspaceCreateModal } from '@/components/workspaces/workspace-create-modal';
 import { useWorkspaces } from '@/hooks/use-workspaces';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { canRetryImport, importDiscoveryQuery, retryImport, useImportRun, type ImportRun } from './import-runner';
+import { importDiscoveryQuery, retryImport, useImportRun, type ImportRun } from './import-runner';
 import { ACTIVE_CHATS, ACTIVE_DAYS, chosenProjects, nameSome, plural, setupProjects, type SetupProject } from './project-selection';
 import { SetupRow, Small } from './setup-row';
 import { setSetup, useSetup } from './setup-store';
@@ -135,18 +135,18 @@ function ProjectList({ projects, chosen, onAddFolder }: { projects: SetupProject
 
 /** After Start, with nothing coming in: Start was what brought ticked ones in, so more come in through Settings. */
 function BroughtInRow() {
-  const { data: agents, isPending } = useWorkspaces({ status: 'active' });
-  const count = agents?.length ?? 0;
+  const { data: agents = [], isPending } = useWorkspaces({ status: 'active' });
+  const some = agents.length > 0;
   return (
     <SetupRow
       id="projects"
       label="Projects"
-      mark={isPending ? 'busy' : count > 0 ? 'done' : 'needed'}
-      hint={count > 0 ? nameSome(agents!.map((agent) => agent.name)) : isPending ? undefined : 'Bring some in, and each becomes an agent'}
-      action={count > 0 ? 'Add more' : 'Add'}
+      mark={isPending ? 'busy' : some ? 'done' : 'needed'}
+      hint={some ? nameSome(agents.map((agent) => agent.name)) : undefined}
+      action={some ? 'Add more' : 'Add'}
       onAction={() => openSettings('imports')}
     >
-      {!isPending && <span className="shrink-0">{count > 0 ? plural(count, 'agent') : 'None yet'}</span>}
+      {!isPending && <span className="shrink-0">{some ? plural(agents.length, 'agent') : 'None yet'}</span>}
     </SetupRow>
   );
 }
@@ -156,15 +156,14 @@ function ImportingRow({ run }: { run: ImportRun }) {
   const qc = useQueryClient();
   const busy = run.status === 'looking' || run.status === 'running';
   const failed = run.status === 'failed';
-  const retry = canRetryImport(run);
   return (
     <SetupRow
       id="projects"
       label="Projects"
       mark={busy ? 'busy' : failed ? 'needed' : 'done'}
-      hint={failed ? run.error : importProgressLabel(run) ?? importMissedLabel(run) ?? nameSome(run.projects.map((project) => project.name))}
-      action={busy ? undefined : retry ? 'Try again' : 'Add more'}
-      onAction={() => (retry ? void retryImport(qc) : openSettings('imports'))}
+      hint={failed ? run.error : importProgressLabel(run) ?? nameSome(run.projects.map((project) => project.name))}
+      action={busy ? undefined : failed ? 'Try again' : 'Add more'}
+      onAction={() => (failed ? void retryImport(qc) : openSettings('imports'))}
     >
       <span className="shrink-0">{importLabel(run)}</span>
     </SetupRow>
@@ -178,11 +177,6 @@ export function importLabel(run: ImportRun): string {
     case 'done': return `${plural(run.projects.length, 'project')} brought in`;
     case 'failed': return run.projects.length > 0 ? 'Not all your projects came in' : 'Couldn’t look for your projects';
   }
-}
-
-/** "3 chats couldn’t come in", when that's how it ended. */
-export function importMissedLabel(run: ImportRun): string | null {
-  return run.status === 'done' && run.missed ? `${plural(run.missed, 'chat')} couldn’t come in` : null;
 }
 
 /** "140 of 397 chats", once the first is through. */

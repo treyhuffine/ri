@@ -11,7 +11,7 @@ import { useCoordinatorName, useUserState } from '@/hooks/use-user-state';
 import { useVoiceAccess } from '@/hooks/use-voice-input';
 import { isDownloading, useVoiceProviders } from '@/hooks/use-voice-providers';
 import { hasPairedPhone } from '@/lib/devices/phone';
-import { canRetryImport, retryImport, useImportRun, type ImportRun } from './import-runner';
+import { retryImport, useImportRun, type ImportRun } from './import-runner';
 import { plural } from './project-selection';
 import { importLabel, importProgressLabel } from './projects-row';
 import { Says, Turn } from './setup-row';
@@ -50,7 +50,7 @@ export function SetupDone() {
           <span data-setup-summary className="gives-way min-w-0 flex-1 truncate text-[11.5px] text-muted-foreground">
             {setupSummary({ run, voiceReady, downloading, phone: hasPairedPhone(devices ?? []) })}
           </span>
-          {canRetryImport(run) && <Button type="button" variant="ghost" size="sm" onClick={() => void retryImport(qc)}>Try again</Button>}
+          {failed && <Button type="button" variant="ghost" size="sm" onClick={() => void retryImport(qc)}>Try again</Button>}
           <Button type="button" variant="ghost" size="sm" aria-label="Change setup" onClick={() => setSetup({ reopened: true, open: null })}>Change</Button>
         </div>
       </Card>
@@ -80,9 +80,7 @@ export function setupSummary(input: { run: ImportRun | null; voiceReady: boolean
 /** One line for the card's two, short enough for a phone. */
 function importSummary(run: ImportRun): string {
   const progress = importProgressLabel(run);
-  if (progress) return `${plural(run.projects.length, 'project')}, ${progress} in`;
-  // What's missing comes first, since a phone cuts off the end.
-  return canRetryImport(run) && run.missed ? `${plural(run.missed, 'chat')} left out, ${importLabel(run)}` : importLabel(run);
+  return progress ? `${plural(run.projects.length, 'project')}, ${progress} in` : importLabel(run);
 }
 
 /** The last word: the first task for a Ri with none, and the microphone only when it works. */

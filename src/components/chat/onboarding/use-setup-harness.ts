@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { copyChatDraft } from '@/components/chat/editor/draft-storage';
 import { useHomeDocumentScope } from '@/components/home/home-context';
@@ -9,11 +9,11 @@ import { suggestedHarness, type HarnessReports } from '@/components/onboarding/h
 import type { DefaultEffortLevel, UserStateRecord } from '@/db/types';
 import { createMainChat, mainChatKey, switchToMainChat } from '@/hooks/use-main-chat';
 import { useUserState } from '@/hooks/use-user-state';
-import { apiErrorCode, apiErrorText } from '@/lib/api/client';
+import { apiErrorText } from '@/lib/api/client';
 import type { DefaultSelection } from '@/lib/client/default-selection';
 import type { HarnessId } from '@/lib/harness/registry';
 import { trpc } from '@/lib/trpc/client';
-import { getSetup, setSetup, useSetup } from './setup-store';
+import { getSetup, setSetup } from './setup-store';
 import { useHarnessCheck } from './use-harness-check';
 
 type HarnessInput = {
@@ -40,8 +40,7 @@ const isEmpty = (qc: QueryClient, chatId: string) => {
  * if the chat was made on anything else: a chat's tool, model and effort are
  * fixed when it's created, and a new home's first chat is made before any
  * tool is known. What was typed in the box goes along. A chat someone has
- * already written in is left as it is, and the home has the last word on
- * that: they may have written in it from another window.
+ * already written in is left as it is.
  */
 export function useApplyHarness() {
   const qc = useQueryClient();
@@ -73,16 +72,7 @@ export function useApplyHarness() {
         effort: saved.effort ?? undefined,
         serviceTier: saved.serviceTier ?? undefined,
         ultracode: saved.ultracode,
-        ifEmpty: true,
-      }).catch((err) => {
-        if (apiErrorCode(err) === 'main_chat_in_use') return null;
-        throw err;
       });
-      if (!fresh) {
-        void qc.invalidateQueries({ queryKey: mainChatKey(null), exact: true });
-        if (chat) void qc.invalidateQueries({ queryKey: ['session', chat.id, 'events'] });
-        return;
-      }
       if (chat) {
         copyChatDraft(chat.id, fresh.session.id, scope, true);
         if (getSetup().startedIn === chat.id) setSetup({ startedIn: fresh.session.id });
@@ -90,20 +80,6 @@ export function useApplyHarness() {
       await switchToMainChat(qc, null, fresh);
     } finally {
       setSetup({ savingHarness: false });
-    }
-  };
-}
-
-/** The same, for the ways the card does it by itself: what went wrong stays on the card until it works. */
-export function useSetUpHarness() {
-  const apply = useApplyHarness();
-  return async (input: HarnessInput): Promise<void> => {
-    try {
-      await apply(input);
-      setSetup({ harnessProblem: null });
-    } catch (err) {
-      setSetup({ harnessProblem: { harness: input.harness, error: apiErrorText(err) } });
-      throw err;
     }
   };
 }
@@ -118,27 +94,24 @@ export type SetupHarness =
  * What Ri runs on, found and saved without asking when it can be: every
  * tool's sign-in is checked as the card opens, then one short request goes
  * to the one that's signed in on a subscription (`use-harness-check.ts`).
- *
- * Saved isn't enough to start: when the empty chat couldn't be moved onto the
- * tool, the first message would go to one that may not work.
  */
 export function useSetupHarness(): SetupHarness {
   const { data: userState } = useUserState();
   const saved = !!userState?.defaultHarness;
   const { data: check, error: checkError } = useHarnessCheck(!!userState && !saved);
-  const setUp = useSetUpHarness();
-  const { harnessProblem } = useSetup();
+  const apply = useApplyHarness();
+  const [failed, setFailed] = useState<string | null>(null);
 
   const found = check?.status === 'ready' ? check.harness : null;
   useEffect(() => {
     if (saved || !found || getSetup().savingHarness) return;
-    setUp({ harness: found }).catch(() => { /* The card says so. */ });
+    apply({ harness: found }).catch((err) => setFailed(apiErrorText(err)));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the check finds one
   }, [saved, found]);
 
-  if (harnessProblem) return { status: 'attention', suggested: harnessProblem.harness, reports: check?.status === 'attention' ? check.reports : {}, problem: harnessProblem.error };
   if (saved) return { status: 'ready' };
   if (check?.status === 'attention') return check;
+  if (failed && found) return { status: 'attention', suggested: found, reports: {}, problem: failed };
   if (checkError) return { status: 'attention', suggested: suggestedHarness({}), reports: {}, problem: apiErrorText(checkError) };
   return { status: 'checking', found };
 }

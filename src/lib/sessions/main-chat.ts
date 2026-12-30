@@ -166,16 +166,10 @@ export function addMainChat(scope: MainChatScope, override: ChatOverride = {}): 
   });
 }
 
-/** A new main chat refused because the person has written in the current one (`forApp`, `ifEmpty`). */
+/** A new main chat an app asked for, refused because the person has written in the current one (`forApp`). */
 export class MainChatInUseError extends Error {
   readonly code = 'main_chat_in_use';
   constructor() { super('This chat has your conversation in it, so a new chat wasn\'t started.'); this.name = 'MainChatInUseError'; }
-}
-
-export interface NewMainChatRequest {
-  forApp?: boolean;
-  ifEmpty?: boolean;
-  sourceChatId?: string;
 }
 
 /**
@@ -190,23 +184,19 @@ export interface NewMainChatRequest {
  * is kept, and one the person has written in is refused
  * (`MainChatInUseError`), its draft going there instead. Only the person
  * starts over.
- *
- * `ifEmpty` is first-run setup moving the empty chat onto the AI tool it just
- * saved. Nobody asked to start over, and the page may not know yet that
- * someone wrote in the chat from another window, so that's refused too.
  */
-export function startNewMainChat(scope: MainChatScope, override: ChatOverride = {}, options: NewMainChatRequest = {}): Promise<ChatSessionRecord> {
+export function startNewMainChat(scope: MainChatScope, override: ChatOverride = {}, options: { forApp?: boolean; sourceChatId?: string } = {}): Promise<ChatSessionRecord> {
   return serializeMainChatChange(scope, () => startNewMainChatUnlocked(scope, override, options));
 }
-async function startNewMainChatUnlocked(scope: MainChatScope, override: ChatOverride, options: NewMainChatRequest): Promise<ChatSessionRecord> {
+async function startNewMainChatUnlocked(scope: MainChatScope, override: ChatOverride, options: { forApp?: boolean; sourceChatId?: string }): Promise<ChatSessionRecord> {
   const policy = await mainChatStartPolicy(scope, override);
   // A disabled explicit choice must fail before retiring the current chat.
   const harness = policy?.selection.providerId ?? override.providerId ?? getUserState()?.defaultHarness ?? DEFAULT_HARNESS;
   assertHarnessEnabled(harness);
   const current = currentMainChat(scope);
-  if ((options.forApp || options.ifEmpty) && current) {
-    if (getLastChatEventBySource(current.id, 'user')) throw new MainChatInUseError();
-    if (options.forApp) return current;
+  if (options.forApp && current) {
+    if (!getLastChatEventBySource(current.id, 'user')) return current;
+    throw new MainChatInUseError();
   }
   const viewed = options.sourceChatId ? getChatSession(options.sourceChatId) : current;
   if (options.sourceChatId) {

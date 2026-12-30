@@ -14,7 +14,6 @@ describe('the folded setup line', () => {
     expect(summary({ run: run({ progress: { done: 0, total: 1200 } }) })).toBe('2 projects coming in');
     expect(summary({ run: run({ progress: { done: 140, total: 1200 } }) })).toBe('2 projects, 140 of 1,200 chats in');
     expect(summary({ run: run({ status: 'done' }) })).toBe('2 projects brought in');
-    expect(summary({ run: run({ status: 'done', missed: 3 }) })).toBe('3 chats left out, 2 projects brought in');
     expect(summary({ run: run({ status: 'failed' }) })).toBe('Not all your projects came in');
     expect(summary({ run: run({ status: 'failed', projects: [] }) })).toBe('Couldn’t look for your projects');
   });

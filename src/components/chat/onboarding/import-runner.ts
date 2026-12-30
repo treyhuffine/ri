@@ -25,8 +25,6 @@ export interface ImportRun {
   projects: ImportingProject[];
   /** How many chats have been through so far, while it runs. */
   progress?: { done: number; total: number };
-  /** How many chats couldn't come in, once it's done. */
-  missed?: number;
   error?: string;
 }
 
@@ -58,30 +56,26 @@ export function importDiscoveryQuery() {
   });
 }
 
-/**
- * Bring in the ticked folders (`picked`, null for the active ones), waiting
- * for the search first when it isn't over. `before`: the projects of a try
- * that lost some, which stay the ones it's about.
- */
-export async function bringInProjects(qc: QueryClient, picked: string[] | null, before: ImportingProject[] = []): Promise<void> {
+/** Bring in the ticked folders (`picked`, null for the active ones), waiting for the search first when it isn't over. */
+export async function bringInProjects(qc: QueryClient, picked: string[] | null): Promise<void> {
   if (isBusy() || picked?.length === 0) return;
   setSetup({ importing: [] });
-  set({ status: 'looking', projects: before });
+  set({ status: 'looking', projects: [] });
   const query = importDiscoveryQuery();
   let discovery = qc.getQueryData(query.queryKey);
   try {
     discovery ??= await qc.fetchQuery(query);
   } catch (err) {
     // Still asked for: a reload cancels the search too, and the next page looks again.
-    return set({ status: 'failed', projects: before, error: apiErrorText(err) });
+    return set({ status: 'failed', projects: [], error: apiErrorText(err) });
   }
   const chosen = chosenProjects(setupProjects(discovery), picked);
   if (chosen.length === 0) {
     setSetup({ importing: null });
-    return set(before.length > 0 ? { status: 'done', projects: before } : null);
+    return set(null);
   }
 
-  const projects = before.length > 0 ? before : chosen.map(({ folder, name }) => ({ folder, name }));
+  const projects = chosen.map(({ folder, name }) => ({ folder, name }));
   setSetup({ importing: projects });
   set({ status: 'running', projects });
   let answered = false;
@@ -100,7 +94,7 @@ export async function bringInProjects(qc: QueryClient, picked: string[] | null, 
   }
 }
 
-/** A page opened while they were coming in: go on from where the home is, or from the start if it was never asked. */
+/** A page opened while they were coming in: go on from where the home is, or look again if it was never asked. */
 export function resumeImport(qc: QueryClient): void {
   const projects = getSetup().importing;
   if (run || !projects) return;
@@ -115,15 +109,12 @@ export function useResumeImport(enabled = true): void {
   useEffect(() => { if (enabled) resumeImport(qc); }, [enabled, qc]);
 }
 
-/** Whether some of it is still to come in, and worth asking for again. */
-export const canRetryImport = (of: ImportRun | null): boolean => of?.status === 'failed' || (of?.status === 'done' && !!of.missed);
-
 /** Again, with whatever hasn't come in yet. */
 export async function retryImport(qc: QueryClient): Promise<void> {
-  if (!run || !canRetryImport(run)) return;
-  const { projects } = run;
+  if (run?.status !== 'failed') return;
+  const folders = run.projects.map((project) => project.folder);
   qc.removeQueries({ queryKey: importDiscoveryQuery().queryKey });
-  await bringInProjects(qc, projects.length > 0 ? projects.map((project) => project.folder) : getSetup().projects, projects);
+  await bringInProjects(qc, folders.length > 0 ? folders : getSetup().projects);
 }
 
 /** Wait for the home to be done, and take the result from there. It has none when it restarted halfway. */
@@ -158,20 +149,18 @@ async function follow(qc: QueryClient, stop?: () => boolean): Promise<{ imported
 function finish(qc: QueryClient, projects: ImportingProject[], { imported, missed }: { imported: number; missed: number }) {
   if (imported === 0 && missed > 0) return fail(qc, projects, 'None of their chats could be read.');
   const from = `From ${nameSome(projects.map((project) => project.name))}`;
-  set({ status: 'done', projects, missed });
+  set({ status: 'done', projects });
   settle(qc);
-  toast.success(`Brought in ${plural(imported, 'chat')}`, missed > 0
-    ? { description: `${from}. ${plural(missed, 'chat')} couldn’t come in.`, action: tryAgain(qc) }
-    : { description: from });
+  toast.success(`Brought in ${plural(imported, 'chat')}`, {
+    description: missed > 0 ? `${from}. ${plural(missed, 'chat')} couldn’t come in. Try again in Settings, Imports.` : from,
+  });
 }
 
 function fail(qc: QueryClient, projects: ImportingProject[], error: string) {
   set({ status: 'failed', projects, error });
   settle(qc);
-  toast.error('Couldn’t bring all your projects in', { description: error, action: tryAgain(qc) });
+  toast.error('Couldn’t bring all your projects in', { description: error });
 }
-
-const tryAgain = (qc: QueryClient) => ({ label: 'Try again', onClick: () => void retryImport(qc) });
 
 function settle(qc: QueryClient) {
   setSetup({ importing: null });

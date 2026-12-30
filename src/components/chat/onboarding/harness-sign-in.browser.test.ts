@@ -99,17 +99,12 @@ it('sends nothing that’s billed until they agree, and asks again after another
   await page.close();
 });
 
-it('asks before it uses the providers connected in OpenCode, since some bill per use', async () => {
+it('uses OpenCode on what they connected in it, with nothing to agree to', async () => {
   const { tool, page, used } = await open('opencode', 'signed_out');
   await page.getByText('Connect one of the providers below.').waitFor();
   tool.account = 'providers';
-  const agree = page.getByRole('checkbox', { name: 'Use my providers, and pay what they charge' });
-  await agree.waitFor();
-  await page.getByText(/some providers bill for every request/).waitFor();
-  expect(tool.tests).toEqual([]);
-  await agree.click();
   await page.getByRole('radio', { name: 'Fast' }).click();
-  expect(tool.tests).toEqual([{ harness: 'opencode', acceptsApiKeyBilling: true }]);
+  expect(await page.getByRole('checkbox').count()).toBe(0);
   await page.getByRole('button', { name: 'Use OpenCode', exact: true }).click();
   await expect.poll(used).toEqual([{ harness: 'opencode', model: 'fast' }]);
   await page.close();

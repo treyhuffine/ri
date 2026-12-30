@@ -40,11 +40,7 @@ class Home {
   skills = false;
   revision = 0;
   unknown = new Set<string>();
-  /** Answers with a refusal: the call, its status and its code. */
-  refusals = new Map<string, { status: number; code?: string; message: string }>();
   agents: Array<{ id: string; name: string }> = [];
-  /** Chats an import can't read. */
-  unreadable = 0;
   /** Holds back an answer until the test lets it go. */
   holds = new Map<string, Promise<void>>();
 
@@ -102,11 +98,7 @@ class Home {
       }
       case 'harness.modelsGet': return { models: [{ id: 'gpt-6.1-sol', label: '6.1 Sol', efforts: ['low', 'medium'], defaultEffort: 'low' }], enabledModelIds: ['gpt-6.1-sol'] };
       case 'imports.agentsGet': return { projects: this.projects };
-      case 'imports.agentsPost': {
-        const keys = body.sessionKeys as string[];
-        this.imported.push(keys);
-        return { importedSessions: keys.length - this.unreadable, syncedSessions: 0, failures: Array.from({ length: this.unreadable }, () => ({})) };
-      }
+      case 'imports.agentsPost': this.imported.push(body.sessionKeys as string[]); return { importedSessions: (body.sessionKeys as string[]).length, syncedSessions: 0, failures: [] };
       case 'imports.progress': return this.progress;
       case 'settings.baseUrlGet': return this.urls();
       case 'settings.baseUrlBeamdPost': this.tunnel = 'https://ri-sam.example.dev'; return this.urls();
@@ -136,8 +128,6 @@ async function open(home: Home, { width = 1000, theme = 'light' } = {}) {
     const call = url.pathname.split('/api/trpc/')[1]!;
     if (call === 'transport.capabilities') return route.fulfill({ contentType: 'application/json', body: '{"result":{"data":{"websocket":false}}}' });
     await home.holds.get(call);
-    const refused = home.refusals.get(call);
-    if (refused) return route.fulfill({ status: refused.status, contentType: 'application/json', body: JSON.stringify({ error: { message: refused.message, code: -32009, data: { code: 'CONFLICT', httpStatus: refused.status, domainCode: refused.code } } }) });
     const input = JSON.parse(route.request().postData() ?? url.searchParams.get('input') ?? '{}') ?? {};
     await route.fulfill({ contentType: 'application/json', body: JSON.stringify({ result: { data: home.answer(call, input) } }) }).catch(() => {});
   });
@@ -290,55 +280,7 @@ describe('a new Ri', () => {
   });
 });
 
-describe('when it doesn’t go to plan', () => {
-  it('can’t start while the empty chat is still on another tool, and tries again', async () => {
-    const home = new Home();
-    home.refusals.set('coordinatorChat.create', { status: 500, message: 'The disk is full.' });
-    const { page, close } = await open(home);
-    try {
-      // It has one more go by itself first, and Try again comes up when that fails too.
-      await button(page, 'Try again').waitFor();
-      await page.getByRole('alert').getByText('The disk is full.').waitFor();
-      // Saved, so only the chat is in the way.
-      expect(home.user.defaultHarness).toBe('codex');
-      expect(await mark(page, 'Runs on')).toBe('needed');
-      expect(await button(page, 'Start').isDisabled()).toBe(true);
-      home.refusals.clear();
-      await button(page, 'Try again').click();
-      await expect.poll(() => mark(page, 'Runs on'), { timeout: 15_000 }).toBe('done');
-      expect(await page.locator('[data-chat=chat-2]').count()).toBe(1);
-      expect(await button(page, 'Start').isEnabled()).toBe(true);
-    } finally { await close(); }
-  });
-
-  it('leaves a chat someone is already writing in from another window', async () => {
-    const home = new Home();
-    home.refusals.set('coordinatorChat.create', { status: 409, code: 'main_chat_in_use', message: 'This chat has your conversation in it, so a new chat wasn’t started.' });
-    const { page, close } = await open(home);
-    try {
-      await settled(page);
-      expect(await page.locator('[data-chat=chat-1]').count()).toBe(1);
-      expect(await page.getByRole('alert').count()).toBe(0);
-    } finally { await close(); }
-  });
-
-  it('says which chats didn’t make it, with Try again and Change both there', async () => {
-    const home = new Home();
-    home.unreadable = 2;
-    const { page, close } = await open(home, { width: 390 });
-    try {
-      await settled(page);
-      await button(page, 'Start').click();
-      await page.getByText('2 chats left out, 3 projects brought in').waitFor();
-      await button(page, 'Change setup').click();
-      expect(await row(page, 'Projects').innerText()).toMatch(/2 chats couldn’t come in/);
-      home.unreadable = 0;
-      await button(page, 'Try again Projects').click();
-      await button(page, 'Add more Projects').waitFor();
-      expect(home.imported).toHaveLength(2);
-    } finally { await close(); }
-  });
-
+describe('the projects, after Start', () => {
   it('brings the projects in even if the page is reloaded while it’s looking for them', async () => {
     const home = new Home();
     const found = home.hold('imports.agentsGet');
@@ -473,24 +415,6 @@ describe('a phone, from the card', () => {
       await fits(page);
       await signsInWith('link-2');
       await page.getByText('The app on your home screen is signed in too.').waitFor();
-    } finally { await close(); }
-  });
-
-  it('never shows a used code again, even once that phone is removed', async () => {
-    const home = new Home();
-    home.tunnel = PRIVATE;
-    const { page, close, signsInWith } = await openHome(home);
-    try {
-      await settled(page);
-      await button(page, 'Set up Phone').click();
-      await page.getByText('Waiting for your phone').waitFor();
-      await signsInWith('link-1');
-      await page.getByText(/^Your phone is in\./).waitFor();
-      home.phoneKeys = [];
-      await page.evaluate(() => (window as unknown as { deviceUpdated(): void }).deviceUpdated());
-      await page.getByText('Waiting for your phone').waitFor();
-      expect(await copied(page)).toBe(`${PRIVATE}/pair#pair=rg_code2`);
-      expect(home.links.map((link) => link.forDevice)).toEqual([null, null]);
     } finally { await close(); }
   });
 

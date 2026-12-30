@@ -36,7 +36,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _req: Operati
   if (actorFromRequest(_req.headers).source === 'ai') return reply({ error: 'Use delegate_work to start an agent-created chat. Replacing a main chat or switching its harness requires the user’s action.' }, { status: 403 });
   const body: unknown = rpcInput.body;
   try {
-    return reply({ session: await startNewMainChat(null, parseChatOverride(body), { forApp: rpcInput.body.forApp === true, ifEmpty: rpcInput.body.ifEmpty === true, sourceChatId: rpcInput.body.sourceChatId }) });
+    return reply({ session: await startNewMainChat(null, parseChatOverride(body), { forApp: rpcInput.body.forApp === true, sourceChatId: rpcInput.body.sourceChatId }) });
   } catch (err) {
     const denied = executionOperationFailure(err);
     if (denied) return denied;

@@ -97,31 +97,11 @@ describe('bringing projects in', () => {
     expect(current()?.status).toBe('done');
   });
 
-  it('says how many chats couldn’t come in, and Try again asks for just those', async () => {
-    home.bringIn.mockResolvedValueOnce(brought(5, 1));
+  it('counts the chats that couldn’t come in', async () => {
+    home.bringIn.mockResolvedValue(brought(5, 1));
     await runner.bringInProjects(qc, null);
-    expect(current()).toMatchObject({ status: 'done', missed: 1 });
-    const [, options] = home.toast.success.mock.calls[0]!;
-    expect(options.description).toBe('From shop and site. 1 chat couldn’t come in.');
-
-    home.discover.mockResolvedValue({ projects: [{ ...project('site'), sessions: [chat('site-3', 3)] }] });
-    home.bringIn.mockResolvedValueOnce(brought(1));
-    options.action.onClick();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(home.bringIn.mock.calls[1]![0]).toEqual({ body: { sessionKeys: ['site-3'] } });
-    // Still about everything they brought in.
-    expect(current()).toMatchObject({ status: 'done', missed: 0, projects: [{ name: 'shop' }, { name: 'site' }] });
-    expect(runner.canRetryImport(current())).toBe(false);
-  });
-
-  it('is done when Try again finds nothing left to bring in', async () => {
-    home.bringIn.mockResolvedValueOnce(brought(5, 1));
-    await runner.bringInProjects(qc, null);
-    home.discover.mockResolvedValue({ projects: [] });
-    await runner.retryImport(qc);
-    expect(current()).toMatchObject({ status: 'done', projects: [{ name: 'shop' }, { name: 'site' }] });
-    expect(runner.canRetryImport(current())).toBe(false);
-    expect(store.getSetup().importing).toBeNull();
+    expect(current()?.status).toBe('done');
+    expect(home.toast.success.mock.calls[0]![1].description).toBe('From shop and site. 1 chat couldn’t come in. Try again in Settings, Imports.');
   });
 });
 

@@ -52,18 +52,14 @@ away for this visit. `harness-sign-in.tsx` then shows only the step the tool is 
 in, agree to pay per use when an API key is the only way in, and the test request. It looks again
 every few seconds, so an install or a sign-in done in a terminal is noticed, and a tool with a
 default model is used the moment it answers. Cursor, OpenCode and Antigravity need a model picked
-first. Nothing billed to a key is ever sent before the person ticks that they agree. OpenCode on the providers
-connected in it asks the same, since it can't say which of them bill per use (`setup-auth.ts`). Claude Code on Bedrock
-is the exception: someone who pointed it at their AWS account chose how it's billed, so it counts as signed in.
+first. Setup asks about money in one case, and once: when a key would pay where someone expects their plan
+to (`setup-auth.ts`). Someone who connected providers in OpenCode, or pointed Claude Code at Bedrock,
+already chose how it's billed.
 
 A chat's tool, model and effort are fixed when it's made, and a new home's first chat is made before
 any tool is known. So saving the tool starts the empty chat over on it (`useApplyHarness`). The card is
 redrawn from nothing in the new chat, which is why its state lives in `setup-store.ts` and not in the
 components. What was typed in the message box goes along, and so does the cursor in the name field.
-
-The home has the last word on whether that chat is empty (`ifEmpty` on `startNewMainChat`), because someone may have
-written in it from another window. Then it stays as it is. If the chat can't be moved for any other reason, the line
-says so and Start stays off, even though the tool is saved: the first message would go to a tool that may not work.
 
 Two faults in the test request kept a working Codex out, both fixed with the card: `codex exec` refuses
 a folder that isn't a git repository (`ONE_SHOT_ARGS` in `src/lib/harness/one-shot-args.ts`), and agentex
@@ -88,8 +84,8 @@ Two things keep the list to real projects (`src/lib/import/project-folder.ts`):
 Start hands the ticked folders to `import-runner.ts` and moves on. The newest chat of each project comes
 in first, so every agent is there within seconds with its latest work. The home counts
 (`src/lib/import/progress.ts`, `imports.progress`), so a page that's reloaded picks the count up again. One
-reloaded while the projects are still being looked for looks again (`useResumeImport`). An import that lost some says
-how many chats couldn't come in, with **Try again**, which skips what's already in.
+reloaded while the projects are still being looked for looks again (`useResumeImport`). An import that failed says so
+with **Try again**, which skips what's already in. A few chats that couldn't be read are only worth a toast.
 
 Start is what brings the ticked ones in, so once it's pressed the line has no list to tick. It says what came in, and
 **Add more** opens Settings, Imports.
@@ -104,8 +100,8 @@ the address in Settings, Devices.
 The code is a pairing link (docs/homes-build.md, "Pairing links work once"). It works once, for 30 minutes, and the
 phone is a device here only after it signs in, so a code nobody opened leaves nothing to clean up. It's kept while
 the page is open, so closing the line or pressing Start doesn't spoil one about to be scanned, and never stored.
-`usePairingLink` says what became of it, for this card and for Settings: used, and the code comes down for good and the
-home screen steps take its place, or run out, and one click makes a new one. **Make another link** is for the app on an iPhone's home
+`usePairingLink` says what became of it, for this card and for Settings: used, and the code comes down for the home
+screen steps, or run out, and one click makes a new one. **Make another link** is for the app on an iPhone's home
 screen, which keeps its own sign-in. It adds a key to the phone that's already here.
 
 On a phone the line is about the home screen instead.
@@ -121,8 +117,8 @@ Start saves the name, starts the import and records that the home is set up. If 
 pressed while the AI tool is still being checked, it waits for that and goes on by itself.
 
 The card folds to one line that says what's still going on ("12 projects, 140 of 397 chats in, voice ready"),
-with **Change** to open it again and **Try again** when some of it didn't come in. Under it is one question, "What's one thing you need to get done?", and the
-starters. What a person came for is their own work, so that's where first run ends. The starters depend on
+with **Change** to open it again and **Try again** when the import failed. Under it is one question, "What's
+one thing you need to get done?", and the starters. What a person came for is their own work, so that's where first run ends. The starters depend on
 one thing, whether this Ri has a task yet (`useAppMainChatIntro` in `src/components/chat/main-chat-intro.tsx`):
 
 - **No tasks yet:** Capture your first task is the primary starter. It puts "Add my first task: " in the

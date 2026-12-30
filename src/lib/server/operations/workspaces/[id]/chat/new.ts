@@ -24,7 +24,7 @@ export async function POST(rpcInput: rpcZ.infer<typeof POSTInput>, _request: Ope
     if (!agent.ok) return failureResponse(agent.response);
     if (agent.ws.status === 'archived') return failureResponse(archivedAgentResponse());
     const body: unknown = rpcInput.body;
-    return reply({ session: await startNewMainChat(id, parseChatOverride(body), { forApp: rpcInput.body.forApp === true, ifEmpty: rpcInput.body.ifEmpty === true, sourceChatId: rpcInput.body.sourceChatId }) });
+    return reply({ session: await startNewMainChat(id, parseChatOverride(body), { forApp: rpcInput.body.forApp === true, sourceChatId: rpcInput.body.sourceChatId }) });
   } catch (err) {
     const denied = executionOperationFailure(err);
     if (denied) return denied;

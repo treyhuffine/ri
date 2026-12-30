@@ -11,7 +11,7 @@ You can do the rest in any order, now or later. All of it is in **Settings**, to
 
 **Runs on** is the only line Ri can't start without. It's the AI tool Ri thinks with, its [harness](/docs/guides/harnesses), and it runs on the plan you already pay for. If Claude Code or Codex is signed in on this computer, Ri finds it, sends it one short request to be sure it answers, and fills in its usual model. Choose **Change** for another tool, model, or effort.
 
-If none is ready, the line opens by itself and asks which plan you have. Ri shows the one step that's left, like the command to sign in, and carries on by itself once you've done it. In the desktop app, Claude Code and Codex install and sign in with one click. If the only way in is an API key, Ri asks you to agree to pay per use before it sends anything. It asks the same before it uses the providers you connected in OpenCode, since some of them bill for every request. If you set up Claude Code to use Amazon Bedrock, Ri uses it like a plan, and what it sends is billed to your AWS account. To see the app before you sign in, choose **Look around first**.
+If none is ready, the line opens by itself and asks which plan you have. Ri shows the one step that's left, like the command to sign in, and carries on by itself once you've done it. In the desktop app, Claude Code and Codex install and sign in with one click. If the only way in is an API key, Ri asks you to agree to pay per use before it sends anything. To see the app before you sign in, choose **Look around first**.
 
 **Projects** are the folders you've been working in with Claude Code, Codex, or OpenCode. Each one you bring in becomes an agent, with all its chats, so your agents start with your history. Ri ticks every project from the last 30 days with 3 or more chats. Press **Choose** to see the list, tick others, or add a folder. A folder doesn't have to be a git repo, and the worktrees of one repo count as one project. The chats stay in the folders they ran in, and Ri never deletes those folders.
 
@@ -26,7 +26,7 @@ If none is ready, the line opens by itself and asks which plan you have. Ri show
 
 ## After you press Start
 
-The card folds to one line that says what's still going on. Your projects come in while you do other things, with the latest chat of each one first. If some chats couldn't come in, the line says how many, and **Try again** asks for just those. **Change** opens the card again.
+The card folds to one line that says what's still going on. Your projects come in while you do other things, with the latest chat of each one first. If they didn't all make it, choose **Try again**. **Change** opens the card again.
 
 Then your main chat asks for one thing you need to get done. Type it, or choose **Capture your first task**. Your assistant saves it as your first task and links it in its reply, so one click opens it. That task starts today's [deck](/docs/concepts/deck). **Plan my day with me** and **What can you do for me?** are there if you'd rather start with those.
 

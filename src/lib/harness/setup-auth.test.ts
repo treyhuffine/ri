@@ -17,11 +17,10 @@ describe('paying per use', () => {
     expect(needsApiKeyConsent('claude', report({ hasSubscription: true }))).toBe(false);
   });
 
-  it('is asked about for the providers connected in OpenCode, which may bill per use', () => {
-    const providers = report({ hasConfiguredUpstream: true });
-    expect(needsApiKeyConsent('opencode', providers)).toBe(true);
-    expect(canVerifyHarness('opencode', providers, false)).toBe(false);
-    expect(canVerifyHarness('opencode', providers, true)).toBe(true);
-    expect(needsApiKeyConsent('opencode', report({ hasConfiguredUpstream: true, hasSubscription: true }))).toBe(false);
+  it('is never asked about for OpenCode, which runs on what they connected in it', () => {
+    for (const how of [{ hasConfiguredUpstream: true }, { hasApiKey: true }]) {
+      expect(needsApiKeyConsent('opencode', report(how))).toBe(false);
+      expect(canVerifyHarness('opencode', report(how), false)).toBe(true);
+    }
   });
 });

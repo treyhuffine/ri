@@ -22,7 +22,7 @@ import { pairingLink } from '@/lib/devices/pairing-link';
 import { pairedPhone, securePhoneAddress } from '@/lib/devices/phone';
 import { isValidPreviewLabel, MAX_LABEL_LENGTH } from '@/lib/preview/preview-name';
 import { SetupRow, Small, Waiting } from './setup-row';
-import { getSetup, setSetup, useSetup } from './setup-store';
+import { setSetup, useSetup } from './setup-store';
 
 const BASE_URL_KEY = ['settings', 'base-url'];
 /** A phone this Ri hasn't met. It's in the list once it has signed in. */
@@ -36,19 +36,12 @@ export function PhoneRow() {
 // ─── From a computer: bring a phone in ────────────────────────
 
 function PairPhoneRow() {
-  const { open, pairing, phoneIn } = useSetup();
-  const { data: devices = [], isPending: checking } = useDevices();
+  const { open, pairing } = useSetup();
+  const { data: devices, isPending: checking } = useDevices();
   const { paired, expired } = usePairingLink(pairing);
-  const latest = paired ? { id: paired.id, app: !!pairing?.device.id } : phoneIn;
-  const phone = devices.find((device) => device.id === latest?.id && isIn(device)) ?? pairedPhone(devices);
+  const phone = paired ?? pairedPhone(devices ?? []);
   const isOpen = open === 'phone';
   const waiting = !!pairing && !paired && !expired;
-
-  // Used, so it's put away for good. If that phone is removed later, the way back in is a new one.
-  const usedBy = paired?.id ?? null;
-  useEffect(() => {
-    if (usedBy) setSetup({ pairing: null, phoneIn: { id: usedBy, app: !!getSetup().pairing?.device.id } });
-  }, [usedBy]);
 
   // It ran out with the line closed. The next one is made when it's opened.
   useEffect(() => {
@@ -71,15 +64,12 @@ function PairPhoneRow() {
       body={() => {
         if (checking) return <Waiting>One moment</Waiting>;
         if (pairing && expired) return <CodeExpired device={pairing.device} />;
-        if (phone && !waiting) return <PhoneIsIn phone={phone} again={phone.id === latest?.id && latest.app} />;
+        if (phone && !waiting) return <PhoneIsIn phone={phone} again={!!paired && !!pairing?.device.id} />;
         return <PairPhone again={!!phone} />;
       }}
     />
   );
 }
-
-/** Still allowed in: not removed, and with a key that works. */
-const isIn = (device: DeviceView) => device.status === 'active' && device.keys.some((key) => !key.revokedAt);
 
 /** Where the code opens Ri: the private address, or this Wi-Fi if that's what they chose. */
 function PairPhone({ again }: { again: boolean }) {
