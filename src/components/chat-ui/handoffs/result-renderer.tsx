@@ -14,7 +14,7 @@ import { useResult, useRetryResultFeedback } from '@/hooks/use-results';
 import { apiErrorText } from '@/lib/api/client';
 import type { WorkResultDetailResponse } from '@/lib/api/results';
 import { handoffSummaryInMessage, type HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
-import { dispositionLabel, orderedNewest } from './presentation';
+import { currentReview, dispositionLabel, orderedNewest, reviewActive } from './presentation';
 import { ResultAiReview } from './result-ai-review';
 import { ResultBody } from './result-body';
 import { useSessionStream } from '@/hooks/use-session-stream';
@@ -53,8 +53,7 @@ function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResu
   if (inChat && (placement?.replaced || detail.successorId)) {
     // A review still reading the earlier handoff keeps this chat Working, or
     // waiting on you when it asks something, so it stays in sight.
-    const reviewing = aiReviews[0]?.status === 'queued' || aiReviews[0]?.status === 'running';
-    return <div><ReplacedHandoff result={result} />{reviewing && <HandoffReviewStatus result={result} reviews={aiReviews} canAsk={false} />}</div>;
+    return <div><ReplacedHandoff result={result} />{reviewActive(currentReview(aiReviews)) && <HandoffReviewStatus result={result} reviews={aiReviews} chatId={null} />}</div>;
   }
 
   // In a chat, the final message is the answer. The card drops its own headline and summary only when that
@@ -63,7 +62,7 @@ function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResu
   const decision = primary ? walkthrough.decision : undefined;
   const nextStep = primary && actionable && !decision ? walkthrough.nextStep : undefined;
   // Its own page lists every review in full.
-  const reviewStatus = primary && !exact ? <HandoffReviewStatus result={result} reviews={aiReviews} canAsk={actionable} /> : null;
+  const reviewStatus = primary && !exact ? <HandoffReviewStatus result={result} reviews={aiReviews} chatId={inChat ? chatId : null} /> : null;
 
   return (
     <Card as="article" padding="none" surface={exact ? 'plain' : 'raised'} className="@container wrap-anywhere" aria-label={reportTargetId ? 'AI review' : 'Handoff'} data-handoff="card">
@@ -87,7 +86,7 @@ function SavedResult({ detail, exact, placement, sessionId }: { detail: WorkResu
         <HandoffFiles result={result} />
         {result.attention && <Callout padding="md" tone="warning"><p className="mb-1 text-xs font-medium">Needs your attention</p><ResultBody result={{ body: result.attention, attachments: result.attachments }} /></Callout>}
         {exact && primary && <ResultGithubChecks result={result} />}
-        {exact && primary && aiReviews.map((item) => <ResultAiReview key={item.id} review={item} result={result} hasSuccessor={!!detail.successorId} canFeedback={false} onFeedback={() => {}} />)}
+        {exact && primary && aiReviews.map((item) => <ResultAiReview key={item.id} review={item} result={result} hasSuccessor={!!detail.successorId} />)}
         {exact && detail.reviews.length > 0 && <EarlierDecisions detail={detail} />}
       </div>
       {walkthrough.calls && <HandoffCalls calls={walkthrough.calls} canReply={actionable} />}

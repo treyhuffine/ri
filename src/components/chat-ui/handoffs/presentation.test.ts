@@ -74,8 +74,8 @@ describe('handoff card helpers', () => {
     expect(handoffOpenLinks([local], false)).toEqual({ open: [], localOnly: true });
     expect(handoffOpenLinks([remote], false)).toEqual({ open: [remote], localOnly: false });
   });
-  it('names the reviewer by what it was seen running, then by what was asked for, and not at all when unknown', async () => {
-    const { reviewerName } = await import('./presentation');
+  it('names the reviewer by the model seen running, then by what Ri started it with, and not at all when unknown', async () => {
+    const { reviewerName } = await import('@/lib/work-results/review-words');
     const name = (selection: object, provenance: object) => reviewerName({ selection, provenance } as unknown as Parameters<typeof reviewerName>[0]);
     expect(name({ harness: 'codex', model: 'gpt-6', effort: 'xhigh' }, {})).toBe('Codex · gpt-6 · xhigh effort');
     expect(name({ harness: 'claude', model: 'opus', effort: 'high' }, { observedHarness: 'claude', observedModel: 'claude-opus-5-6' })).toBe('Claude Code · claude-opus-5-6 · high effort');

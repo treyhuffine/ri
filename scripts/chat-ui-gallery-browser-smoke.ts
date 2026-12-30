@@ -101,7 +101,7 @@ async function main() {
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       return frame;
     }
-    /** A handoff's replies start in the message box, its go step reaches the fixture, a decision's option sends, and a review shows and opens in place. */
+    /** A handoff's replies start in the message box, its go step reaches the fixture, a decision's option sends, a review shows and opens in place, and one asked for comes back to the chat. */
     async function exerciseHandoffs() {
       let frame = await select('handoffs');
       let card = frame.locator('[data-handoff="card"]').last();
@@ -124,6 +124,17 @@ async function main() {
       await card.getByText('The new menu has no label for a screen reader.').waitFor();
       await card.getByRole('button', { name: 'Ask to address it', exact: true }).click();
       await frame.getByText('Address the findings in the review of your handoff.', { exact: false }).waitFor();
+      frame = await select('handoffs', 'returned');
+      const returned = frame.locator('[data-review="returned"]');
+      await returned.getByText('Claude Code · opus · high effort', { exact: true }).waitFor();
+      await returned.getByRole('button', { name: 'Read findings', exact: true }).click();
+      await returned.getByText('The new menu has no label for a screen reader.').waitFor();
+      // Its agent has them already, so the handoff only shows them.
+      card = frame.locator('[data-handoff="card"]').last();
+      await card.getByRole('button', { name: 'Read findings', exact: true }).waitFor();
+      assert.equal(await card.getByRole('button', { name: 'Ask to address it', exact: true }).count(), 0);
+      frame = await select('handoffs', 'review-failed');
+      await frame.locator('[data-review="returned"]').getByText('The review stopped when Ri restarted', { exact: true }).waitFor();
       frame = await select('handoffs', 'decision');
       card = frame.locator('[data-handoff="card"]').last();
       await card.getByRole('heading', { name: 'Your decision' }).waitFor();

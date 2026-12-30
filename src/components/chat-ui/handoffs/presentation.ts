@@ -1,6 +1,6 @@
 import type { Attachment, WorkResultAiReviewRecord, WorkResultLink, WorkResultRecord, WorkResultDecisionRecord } from '@/db/types';
 import type { ChatEventRecord } from '@/lib/api/dto/records';
-import { findProvider } from '@/lib/harness/options';
+import { failedReviewLabel } from '@/lib/work-results/review-words';
 
 /** Only HTTP links belong in result content. Preview references resolve separately. */
 export function resultLinkUrl(value: string): string | null {
@@ -21,18 +21,10 @@ export function resultEventId(event: Pick<ChatEventRecord, 'source' | 'raw' | 'c
   return typeof id === 'string' && id ? id : null;
 }
 
-/** Why a review failed, where a person can tell what to do about it. A failure marks its chat unread, so the card says why. */
-const FAILED_REVIEW: Record<string, string> = {
-  missing_report: 'The review ended without a report',
-  interrupted: 'The review stopped when Ri restarted',
-  budget_exceeded: "The review didn't start because the budget is used up",
-  target_changed: "The review didn't run because the code changed after this handoff",
-};
-
 export function resultReviewLabel(review: WorkResultAiReviewRecord, result: WorkResultRecord, hasSuccessor: boolean): string {
   if (review.status === 'queued') return 'Another agent will review it';
   if (review.status === 'running') return 'Another agent is reviewing it';
-  if (review.status === 'failed') return FAILED_REVIEW[review.statusReason ?? ''] ?? 'The review failed';
+  if (review.status === 'failed') return failedReviewLabel(review.statusReason);
   if (review.status === 'cancelled') {
     if (review.statusReason === 'reused_existing_review') return 'An earlier review was reused';
     return review.statusReason === 'chat_archived' ? 'The review stopped when this chat was archived' : 'The review was cancelled';
@@ -44,18 +36,6 @@ export function resultReviewLabel(review: WorkResultAiReviewRecord, result: Work
   }
   if (!review.scope.observed) return 'Another agent reviewed it, but what it looked at is unknown';
   return 'Another agent reviewed it';
-}
-
-/**
- * Who reviewed it: the harness, model and effort, so a person can judge the
- * review. What it was seen running wins over what was asked for. Null when
- * the harness isn't known, as for reviews an agent only reports.
- */
-export function reviewerName(review: Pick<WorkResultAiReviewRecord, 'selection' | 'provenance'>): string | null {
-  const harness = findProvider(review.provenance.observedHarness ?? review.selection?.harness)?.name;
-  if (!harness) return null;
-  const effort = review.provenance.observedEffort ?? review.selection?.effort;
-  return [harness, review.provenance.observedModel ?? review.selection?.model, effort && `${effort} effort`].filter(Boolean).join(' · ');
 }
 
 export function dispositionLabel(review: WorkResultDecisionRecord, author?: string): string {
@@ -73,6 +53,16 @@ export function reviewReportExcerpt(body: string): string {
 
 export function orderedNewest<T extends { createdAt: string; id: string }>(rows: readonly T[]): T[] {
   return [...rows].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+}
+
+/** The review a handoff shows: the newest, or the one it stands for when the newest only asked for that again. */
+export function currentReview<T extends Pick<WorkResultAiReviewRecord, 'id' | 'provenance' | 'createdAt'>>(reviews: readonly T[]): T | undefined {
+  const newest = orderedNewest(reviews)[0];
+  return reviews.find((review) => review.id === newest?.provenance.reusedReviewId) ?? newest;
+}
+
+export function reviewActive(review: Pick<WorkResultAiReviewRecord, 'status'> | undefined): boolean {
+  return review?.status === 'queued' || review?.status === 'running';
 }
 
 /** Ordinary transcript rows stay append-only. Feature delivery envelopes can advance. */

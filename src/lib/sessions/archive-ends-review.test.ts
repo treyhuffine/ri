@@ -42,3 +42,17 @@ it('ends the review of a chat it archives, and no other', async () => {
   expect(q.getWorkResultAiReview(ended.id)).toMatchObject({ status: 'cancelled', statusReason: 'chat_archived' });
   expect(q.getWorkResultAiReview(kept.id)?.status).toBe('queued');
 });
+
+it('ends the review of one tab you close, and leaves the rest of its chat alone', async () => {
+  const { putUnderReview } = await import('@/test/fixtures/chat-under-review');
+  const ws = q.createWorkspace({ name: 'Reading app', cwd: home.root, isGit: false, filesToCopy: [], collapsed: false, skipLiveConfirm: false, browserEnabled: false });
+  const first = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Build the reader' }).session;
+  const second = q.createChatSession({ harness: 'claude', type: 'execution', workspaceId: ws.id, executionId: first.executionId });
+  const kept = putUnderReview(first).review;
+  const ended = putUnderReview(second).review;
+
+  const { closeExecutionChat } = await import('@/lib/sessions/close-chat');
+  expect(await closeExecutionChat(second.id)).toEqual({ ok: true });
+  expect(q.getWorkResultAiReview(ended.id)).toMatchObject({ status: 'cancelled', statusReason: 'chat_archived' });
+  expect(q.getWorkResultAiReview(kept.id)?.status).toBe('queued');
+});

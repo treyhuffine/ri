@@ -36,11 +36,15 @@ where it runs, and its age, "needs input" or "working" at the end.
 (`src/lib/sessions/under-review.ts`). When another agent reviews a chat's
 work, the chat that did the work carries it: Working while the reviewer reads,
 under Unread as waiting on you when the reviewer asks something, and unread
-when the review ends with findings or fails (`noteReviewOnChat`). Opening the
-chat shows the review on its handoff. Two exceptions keep the lists honest. A
-chat whose last reply asks for you stays in Unread until you've seen it, even
-while a review runs, and a review of a handoff the chat has since replaced
-ends without making it unread. Archiving the chat ends its reviews, and a
+when the review ends with findings or fails (`noteReviewOnChat`). A review a
+chat asked for goes back to that chat as a message (docs/handoffs.md), so it
+works again on what came back, and its reply is what's unread. Three
+exceptions keep the lists honest. A chat that asks for you, on its status line
+or as its handoff's decision, stays in Unread until you've seen it, even while
+a review runs. A review of a handoff the chat has since replaced ends without
+making it unread. And a started chat whose answer went back does turn unread
+for a review no chat asked for, since nobody else is told, while a schedule's
+chat never does. Archiving the chat or closing its tab ends its reviews, and a
 started chat under review isn't finished, so archiving its starter leaves it
 open. The desktop dock badge counts the same way.
 

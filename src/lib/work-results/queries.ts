@@ -25,6 +25,7 @@ import { ActionError } from '@/lib/actions/types';
 import { APP_SHORT_ID } from '@/constants/app';
 import { publishChatEvent } from '@/lib/realtime/bus';
 import { assertHandoffsEnabled, assertAiReviewEnabled, handoffsEnabled, aiReviewEnabled } from './capabilities';
+import { openAgentRequestsForTarget } from '@/lib/db/coordination-queries';
 import { listWorkResultOperationRuns, noteReviewOnChat, workResultOperationMetadata } from '@/lib/db/work-result-runtime-queries';
 
 function transaction<T>(fn: () => T): T {
@@ -503,13 +504,14 @@ export function createWorkResultAiReview(actor: WorkResultActor, input: CreateWo
       throw new ActionError('conflict', 'An incompatible AI review is already active for this handoff.', undefined, { reviewId: active.id });
     }
     const now = featureTimestamp();
+    const assignment = actor.sessionId ? openAgentRequestsForTarget(actor.sessionId).find((request) => request.status === 'working') : undefined;
     const review = getDb().insert(workResultAiReviews).values({
       requestingApiKeyId: actor.apiKeyId ?? null,
       createdAt: now, updatedAt: now,
       id, userId: actor.userId, resultId: input.resultId, actorSource: actor.source,
       actorUserId: actor.userId, actorMemberId: actor.memberId ?? null, actorSessionId: actor.sessionId ?? null, requestHash: hash,
       focus: input.focus ?? null, brief: input.brief, selection: input.selection, scope: input.scope,
-      provenance: input.provenance, status: 'queued',
+      provenance: { ...input.provenance, ...(assignment ? { assignmentId: assignment.id } : {}) }, status: 'queued',
     }).returning().get();
     noteReviewOnChat(review);
     return { review, idempotentReplay: false, reused: false };

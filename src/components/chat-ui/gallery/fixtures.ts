@@ -147,6 +147,14 @@ export const HANDOFF_REVIEW: WorkResultRecord = {
   attachments: [], links: [], walkthrough: null,
 };
 
+/** The same review where it came back to the chat that asked for it, or why it didn't happen. */
+export const returnedReview = (failed: boolean) => event('error', {
+  id: 'gallery-returned-review', role: 'system', content: 'What Ri tells the agent stays with the agent.',
+  raw: { agentCoordination: { deliveryId: 'gallery-returned-review', kind: 'message', senderKind: 'system',
+    content: failed ? 'The review stopped when Ri restarted' : HANDOFF_REVIEW.body,
+    review: { reviewId: 'gallery-review', by: 'Claude Code · opus · high effort', outcome: failed ? 'failed' : 'completed' } } },
+});
+
 /** The handoff a newer one replaced, as it folds in the chat. */
 export const HANDOFF_EARLIER_ID = 'gallery-handoff-earlier';
 export const HANDOFF_EARLIER: WorkResultRecord = {

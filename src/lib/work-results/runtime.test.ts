@@ -163,7 +163,7 @@ describe('durable result runtime', () => {
     expect(review.brief).not.toContain('Here are the findings.');
     expect(q.listChatSessions().map((row) => row.id)).not.toContain(reviewer.id);
     expect(q.listChatSessions({ includeInternal: true }).map((row) => row.id)).toContain(reviewer.id);
-    expect(q.listChatsUnderReview()).toEqual([{ reviewId: review.id, chatId: session.id, reviewerSessionId: reviewer.id }]);
+    expect(q.listChatsUnderReview()).toEqual([{ reviewId: review.id, chatId: session.id, reviewerSessionId: reviewer.id, asksDecision: false }]);
     expect(q.chatUnderReviewBy(reviewer.id)).toBe(session.id);
     expect(q.chatUnderReviewBy(session.id)).toBeNull();
   });

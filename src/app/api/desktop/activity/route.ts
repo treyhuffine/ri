@@ -29,7 +29,7 @@ export function GET(request: NextRequest) {
     const reviewed = reviewedChats(pending);
     for (const id of reviewed.asking.keys()) pending.add(id);
     const tabs = new Map(chats.flatMap(chat => [chat, ...(chat.otherTabs ?? [])]).map(tab => [tab.id, tab]));
-    for (const id of reviewed.underReview) if (reviewShowsWorking(tabs.get(id))) running.add(id);
+    for (const id of reviewed.underReview) if (reviewShowsWorking(tabs.get(id), reviewed.deciding.has(id))) running.add(id);
     const counts = { needsInput: 0, unread: 0, running: 0 };
     const targets: Record<DesktopActivityKind, DesktopActivityTarget[]> = { needsInput: [], unread: [], running: [] };
     // With where each came from, so a started chat whose answer went back

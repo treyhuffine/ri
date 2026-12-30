@@ -25,9 +25,10 @@ export class GalleryRuntime {
 
   /** Another agent's review of the example handoff, running or done. Nothing runs. */
   private galleryReviews() {
-    const done = this.state === 'reviewed';
+    const returned = this.state === 'returned';
+    const done = this.state === 'reviewed' || returned;
     if (!done && this.state !== 'reviewing') return [];
-    return [{ id: 'gallery-review', createdAt: NOW, updatedAt: NOW, userId: 'local', resultId: RECORD_ID, statusReason: this.reviewCancelled ? 'user_cancelled' : null, reviewerSessionId: null,
+    return [{ id: 'gallery-review', createdAt: NOW, updatedAt: NOW, userId: 'local', resultId: RECORD_ID, actorSessionId: returned ? CHAT_ID : null, statusReason: this.reviewCancelled ? 'user_cancelled' : null, reviewerSessionId: null,
       status: done ? 'completed' : this.reviewCancelled ? 'cancelled' : 'running', report: done ? HANDOFF_REVIEW : null,
       provenance: { method: 'fresh_session', independence: 'observed' }, scope: { requested: {}, observed: done ? {} : null }, selection: { harness: 'claude', model: 'opus', variant: null, effort: 'high' } }] as never[];
   }

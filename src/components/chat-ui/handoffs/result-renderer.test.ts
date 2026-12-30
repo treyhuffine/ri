@@ -152,6 +152,37 @@ describe('a handoff in the chat', () => {
     for (const card of [render({ placement: IN_CHAT }), render({ exact: true })]) expect(card).not.toMatch(/another agent/i);
   });
 
+  const reviewed = (over: object = {}) => ({ id: 'review', status: 'completed', createdAt: '2026-11-30T12:01:00.000Z', actorSessionId: null, reviewerSessionId: 'reviewer', report: { id: 'report', body: 'Verdict: one bug in the date math.', attachments: [], links: [] }, scope: { observed: {} }, selection: { harness: 'claude', model: 'opus', effort: 'high' }, provenance: { independence: 'observed' }, ...over });
+  const withReviews = (...reviews: object[]) => { state.detail!.aiReviews = reviews as unknown as WorkResultDetail['aiReviews']; };
+
+  it('offers to send the findings on while they haven\'t reached the agent, whatever the person wrote since', () => {
+    withReviews(reviewed());
+    const moved = render({ placement: { ...IN_CHAT, actionable: false } });
+    expect(moved).toContain('Ask to address it');
+    // What the handoff itself asked is behind them.
+    expect(moved).not.toContain('Merge PR #81');
+    // Another chat asked, and it was told. The one that did the work wasn't.
+    withReviews(reviewed({ actorSessionId: 'coordinator' }));
+    expect(render({ placement: IN_CHAT })).toContain('Ask to address it');
+    // This chat's own agent asked, and has them.
+    withReviews(reviewed({ actorSessionId: 'chat' }));
+    const told = render({ placement: IN_CHAT });
+    expect(told).toContain('Read findings');
+    expect(told).not.toContain('Ask to address it');
+  });
+
+  it('shows the review it reused, not that it reused one', () => {
+    const reused = (id: string) => reviewed({ id: 'asked-again', status: 'cancelled', statusReason: 'reused_existing_review', createdAt: '2026-11-30T12:09:00.000Z', report: null, provenance: { independence: 'unknown', reusedReviewId: id } });
+    withReviews(reviewed(), reviewed({ id: 'later', createdAt: '2026-11-30T12:05:00.000Z', report: { id: 'report-2', body: 'Verdict: nothing to fix.', attachments: [], links: [] } }), reused('review'));
+    const findings = render({ placement: IN_CHAT });
+    expect(findings).toContain('one bug in the date math');
+    expect(findings).not.toContain('An earlier review was reused');
+    withReviews(reviewed({ status: 'running', report: null }), reused('review'));
+    const running = render({ placement: IN_CHAT });
+    expect(running).toContain('Another agent is reviewing it');
+    expect(running).toContain('Cancel');
+  });
+
   it('shows the chat\'s PR with its live checks, adding it when the agent didn\'t link it, only for the commit it saved', () => {
     Object.assign(state.detail!.result, { codeRevision: { commitSha: 'ABC123', workingTreeState: 'clean', capturedAt: 'today' } });
     state.pr = { url: 'https://github.com/example/ri/pull/81', headSha: 'abc123', checks: { state: 'passing', passed: 4, failed: 0, pending: 0 } };

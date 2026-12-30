@@ -316,3 +316,44 @@ describe('what keeps a started chat yours', () => {
     expect(startedChatState({ sessionId: 'c', status: 'archived', requestStatus: 'completed' }, { pending: NONE, streaming: NONE })).toBe('returned');
   });
 });
+
+describe('a review of a started chat whose answer went back', () => {
+  /** The rail's own reading of a chat, with whether its answer went back. */
+  const unread = (id: string) => isSessionUnread(withStartedChats([q.getChatSession(id)!])[0]);
+
+  it('makes it unread when nobody else is told what the review found', async () => {
+    const { putUnderReview, reportFindings } = await import('@/test/fixtures/chat-under-review');
+    const shop = agent('Shop');
+    const parent = chat(shop.id, 'Plan');
+    const child = chat(shop.id, 'Child');
+    delegate(parent, child, 'req');
+    returnAnswer('req', child);
+    const asked = putUnderReview(child);
+    expect(unread(child.id)).toBe(false);
+    reportFindings(asked);
+    expect(unread(child.id)).toBe(true);
+    q.markSessionRead(child.id);
+    expect(unread(child.id)).toBe(false);
+  });
+
+  it('leaves it quiet when the chat that asked is told', async () => {
+    const { putUnderReview, reportFindings } = await import('@/test/fixtures/chat-under-review');
+    const shop = agent('Shop');
+    const parent = chat(shop.id, 'Plan');
+    const child = chat(shop.id, 'Child');
+    delegate(parent, child, 'req');
+    returnAnswer('req', child);
+    reportFindings(putUnderReview(child, { askedBy: parent.id }));
+    expect(unread(child.id)).toBe(false);
+  });
+
+  it('never piles up the runs of a schedule', async () => {
+    const { putUnderReview, reportFindings } = await import('@/test/fixtures/chat-under-review');
+    const shop = agent('Shop');
+    const execution = q.createExecution({ workspaceId: shop.id, label: 'Nightly' });
+    const run = q.createRun({ harness: 'claude', triggerKind: 'cron', status: 'completed', executionId: execution.id });
+    const nightly = q.createChatSession({ harness: 'claude', type: 'execution', executionId: execution.id, workspaceId: shop.id, label: 'Nightly', createdByRunId: run.id });
+    reportFindings(putUnderReview(nightly));
+    expect(isSessionUnread(q.getChatSession(nightly.id)!)).toBe(false);
+  });
+});

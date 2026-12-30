@@ -107,12 +107,12 @@ describe('GET /api/sessions/rail continuingSessionIds', () => {
 
 describe('GET /api/sessions/rail for a chat whose work is under review', () => {
   /** An execution chat with a review of its handoff running in the reviewer's own session. */
-  async function underReview() {
+  async function underReview(options: Parameters<typeof import('@/test/fixtures/chat-under-review').putUnderReview>[1] = {}) {
     const q = await import('@/lib/db/queries');
     const { putUnderReview } = await import('@/test/fixtures/chat-under-review');
     const ws = q.createWorkspace({ name: 'demo', cwd: os.tmpdir(), isGit: false, filesToCopy: [], status: 'active' });
     const chat = q.createExecutionWithChat({ workspaceId: ws.id, harness: 'claude', label: 'Build it' }).session;
-    const { review, reviewer } = putUnderReview(chat);
+    const { review, reviewer } = putUnderReview(chat, options);
     return { q, chat, review, reviewer };
   }
 
@@ -138,6 +138,15 @@ describe('GET /api/sessions/rail for a chat whose work is under review', () => {
     const { q, chat } = await underReview();
     q.setChatTurnStatus(chat.id, { line: 'Merge PR 12', needsYou: true, effort: 'quick', unblocks: null, at: new Date().toISOString() });
     q.bumpSessionOutcome(chat.id);
+    expect((await fetchRail()).continuingSessionIds).toEqual([]);
+    q.markSessionRead(chat.id);
+    expect((await fetchRail()).continuingSessionIds).toEqual([chat.id]);
+  });
+
+  it('keeps a decision its handoff asks for in Unread too, with status lines off', async () => {
+    const { q, chat } = await underReview({ decision: { question: 'Merge now?', options: [{ label: 'Merge', message: 'Merge.' }, { label: 'Wait', message: 'Wait.' }] } });
+    q.bumpSessionOutcome(chat.id);
+    expect(q.getChatSession(chat.id)?.turnStatus).toBeNull();
     expect((await fetchRail()).continuingSessionIds).toEqual([]);
     q.markSessionRead(chat.id);
     expect((await fetchRail()).continuingSessionIds).toEqual([chat.id]);

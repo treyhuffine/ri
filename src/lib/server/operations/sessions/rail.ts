@@ -83,7 +83,7 @@ export async function GET(_rpcInput: rpcZ.infer<typeof GETInput>, request: Opera
     const pending = new Set(pendingSessionIds);
     const tabs = new Map(chats.flatMap(chat => [chat, ...(chat.otherTabs ?? [])]).map(tab => [tab.id, tab]));
     for (const id of reviewed.underReview) {
-      if (ids.has(id) && !running.has(id) && !continuingSessionIds.includes(id) && reviewShowsWorking(tabs.get(id))) continuingSessionIds.push(id);
+      if (ids.has(id) && !running.has(id) && !continuingSessionIds.includes(id) && reviewShowsWorking(tabs.get(id), reviewed.deciding.has(id))) continuingSessionIds.push(id);
     }
     // Board context uses live requests after the owning Home's visibility checks.
     // A question in any of the chat's tabs is what the chat waits on.

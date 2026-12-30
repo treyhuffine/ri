@@ -4,26 +4,25 @@ import { Card } from '@/components/system/card';
 import { ResultLink } from '@/components/results/result-link';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight, Loader2, MessageSquare, Square } from 'lucide-react';
+import { ChevronRight, Loader2, Square } from 'lucide-react';
 import { MessageResponse } from '@/components/ai-elements/message';
 import { Button } from '@/components/system/button';
 import { PendingInputArea } from '@/components/chat-ui/pending-input-area';
 import { ExecutionEvent } from '@/components/chat-ui/activity/execution-event';
 import { useSessionStream } from '@/hooks/use-session-stream';
 import { useCancelResultReview } from '@/hooks/use-results';
-import { workResultsApi, type AiReviewDetail, type WorkResultFeedbackContext, type WorkResultReviewActivity } from '@/lib/api/results';
+import { workResultsApi, type AiReviewDetail, type WorkResultReviewActivity } from '@/lib/api/results';
 import { apiErrorText } from '@/lib/api/client';
 import type { WorkResultRecord } from '@/db/types';
-import { resultReviewLabel, reviewerName, reviewReportExcerpt } from './presentation';
+import { reviewerName } from '@/lib/work-results/review-words';
+import { resultReviewLabel, reviewReportExcerpt } from './presentation';
 import { ResultArtifacts } from './result-artifacts';
 import { ResultBody } from './result-body';
 
-export function ResultAiReview({ review, result, hasSuccessor, canFeedback, onFeedback }: {
+export function ResultAiReview({ review, result, hasSuccessor }: {
   review: AiReviewDetail;
   result: WorkResultRecord;
   hasSuccessor: boolean;
-  canFeedback: boolean;
-  onFeedback: (context: WorkResultFeedbackContext) => void;
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const cancel = useCancelResultReview(result.id);
@@ -54,11 +53,6 @@ export function ResultAiReview({ review, result, hasSuccessor, canFeedback, onFe
           </div>
         </details>
       )}
-      {canFeedback && review.report && <Button
-        onClick={() => onFeedback({ reviewId: review.id })}
-        variant="secondary"
-        size="xs"
-      ><MessageSquare />Address findings</Button>}
       {active && review.reviewerSessionId && <ReviewerAttention sessionId={review.reviewerSessionId} />}
       <Button
         onClick={() => setDetailsOpen(!detailsOpen)}

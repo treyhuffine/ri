@@ -2,7 +2,7 @@ import { and, eq, inArray, isNotNull, isNull, lte, or, desc, ne, gt, sql } from 
 import { alias } from 'drizzle-orm/sqlite-core';
 import { publishChatEvent } from '@/lib/realtime/bus';
 import { getDb } from '@/lib/db';
-import { type AgentCoordinationPayload, type StoredAttachment, agentCoordinationRequests as requests, agentCoordinationDeliveries as deliveries, chatSessions, chatEvents, executions, workspaces, userState, workerCommands, runs, isRecallMessage } from './schema';
+import { type AgentCoordinationPayload, type StoredAttachment, agentCoordinationRequests as requests, agentCoordinationDeliveries as deliveries, chatSessions, chatEvents, executions, workspaces, userState, workerCommands, workResultAiReviews, runs, isRecallMessage } from './schema';
 import { camelizeKeys } from '@/lib/case/keys';
 import type { StartedBy } from '@/lib/sessions/started-by';
 import { timestampEpoch } from '@/lib/utils/timestamps';
@@ -212,7 +212,7 @@ export function persistAgentDelivery(id: string): AgentDeliveryRecord {
     const saved = getChatEventById(delivery.eventId);
     if (saved && (saved.sessionId !== delivery.targetSessionId || saved.content !== delivery.payload.prompt || (saved.senderSessionId ?? null) !== (delivery.senderKind === 'agent' ? delivery.sourceSessionId : null) || saved.role !== (delivery.senderKind === 'system' ? 'system' : 'user'))) throw new Error('The delivery event belongs to different intent.');
     insertChatEvent({ id: delivery.eventId, sessionId: delivery.targetSessionId, role: delivery.senderKind === 'system' ? 'system' : 'user', source: delivery.senderKind === 'system' ? 'error' : 'user', senderSessionId: delivery.senderKind === 'agent' ? delivery.sourceSessionId : null, content: delivery.payload.prompt, attachments: delivery.payload.attachments,
-      raw: { agentCoordination: { deliveryId: delivery.id, kind: delivery.kind, senderKind: delivery.senderKind, sourceSessionId: delivery.sourceSessionId, sourceEventId: delivery.sourceEventId, requestId: delivery.requestId, content: delivery.payload.content, directions: delivery.payload.directions, originalRequest: delivery.payload.originalRequest, relatedRequestId: delivery.payload.relatedRequestId, checkIn: delivery.payload.checkIn, pullWatch: delivery.payload.pullWatch, lateFollowup: !!delivery.payload.relatedRequestId && !isOpenAgentRequest(getAgentRequest(delivery.payload.relatedRequestId) ?? {status: 'completed'} as AgentRequestRecord) } } }, broadcasts);
+      raw: { agentCoordination: { deliveryId: delivery.id, kind: delivery.kind, senderKind: delivery.senderKind, sourceSessionId: delivery.sourceSessionId, sourceEventId: delivery.sourceEventId, requestId: delivery.requestId, content: delivery.payload.content, directions: delivery.payload.directions, originalRequest: delivery.payload.originalRequest, relatedRequestId: delivery.payload.relatedRequestId, checkIn: delivery.payload.checkIn, pullWatch: delivery.payload.pullWatch, review: delivery.payload.review, lateFollowup: !!delivery.payload.relatedRequestId && !isOpenAgentRequest(getAgentRequest(delivery.payload.relatedRequestId) ?? {status: 'completed'} as AgentRequestRecord) } } }, broadcasts);
     if (delivery.sourceSessionId && delivery.senderKind !== 'agent') insertChatEvent({ id: stableCoordinationId('sent', delivery.eventId), sessionId: delivery.sourceSessionId, role: 'system', source: 'system', content: CHAT_MESSAGE_SENT,
       raw: { chatMessageSent: { version: 1, targetSessionId: delivery.targetSessionId, targetEventId: delivery.eventId, preview: delivery.payload.content.slice(0, 240) } } }, broadcasts);
     updateAgentDelivery(id, { status: 'delivered', error: null, nextAttemptAt: now() });
@@ -257,10 +257,15 @@ export function recordAgentRequestOutput(runId: string | null | undefined, event
   if (!event || event.source !== 'agent' || event.role !== 'assistant' || event.externalParentToolCallId || isProgressNote(event) || getRun(runId)?.chatSessionId !== event.sessionId) return;
   getDb().update(requests).set({ responseEventId: eventId }).where(and(eq(requests.runId, runId), eq(requests.targetSessionId, event.sessionId), inArray(requests.status, [...OPEN]), or(isNull(requests.responseEventId), ne(requests.responseEventId, eventId)))).run();
 }
+/** The assignment asked for a review of its work, which comes back to it (`noteReviewOnChat`). */
+function awaitsReview(requestId: string): boolean {
+  return !!getDb().select({ id: workResultAiReviews.id }).from(workResultAiReviews)
+    .where(and(inArray(workResultAiReviews.status, ['queued', 'running']), sql`json_extract(${workResultAiReviews.provenance}, '$.assignmentId') = ${requestId}`)).limit(1).get();
+}
 export function settleAgentRequestsForRun(runId: string, outcome: { ok: boolean; stopped?: boolean; errorMessage?: string }): boolean {
   const assigned = agentRequestForRun(runId);
   if (!assigned || assigned.status === 'queued') return false;
-  if (outcome.ok && !outcome.stopped && assigned.targetSessionId && (hasOutstandingAgentRequests(assigned.targetSessionId, assigned.id) || unhandledAgentContinuationUpdates(assigned.id).length > 0)) updateAgentRequest(assigned.id, { status: 'waiting' });
+  if (outcome.ok && !outcome.stopped && assigned.targetSessionId && (hasOutstandingAgentRequests(assigned.targetSessionId, assigned.id) || awaitsReview(assigned.id) || unhandledAgentContinuationUpdates(assigned.id).length > 0)) updateAgentRequest(assigned.id, { status: 'waiting' });
   else finishAgentRequest(assigned.id, outcome.ok && !outcome.stopped ? 'completed' : 'failed', outcome.ok && !outcome.stopped
     ? (assigned.responseEventId ? getChatEventById(assigned.responseEventId)?.content : null) || 'The turn finished without a text answer. Inspect its linked chat for saved results.'
     : outcome.stopped ? 'A person stopped this work before it finished. Inspect the responding chat before continuing.' : outcome.errorMessage || 'The requested work failed.');
