@@ -22,7 +22,7 @@ import { agentName, readBrowserRequest } from './hand-back';
 import { deviceSize, takeOffLooks, loseSize } from './looks';
 import { clearBrowserHistory, listBrowserHistory, type BrowserHistoryEntry } from './history';
 import { browserFor, browserIdentity, browserOf, listBrowserIdentities, sharesSignIns, type BrowserIdentity, type ListedBrowser } from './profiles';
-import { addressOf, answerDialog, filledIn, frontPage, getSession, hasChatTabs, isClosing, newTab, nextPage, openerOf, openPages, stopBrowser, tabOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
+import { addressOf, answerDialog, filledIn, frontPage, getSession, handedBack, hasChatTabs, isClosing, newTab, nextPage, openerOf, openPages, stopBrowser, tabOf, targetIdOf, touchSession, type BrowserSession, type SessionView } from './runtime';
 import { isBrowserOpen } from './session';
 import { passwordBoxOf, signedInto } from './site-password';
 import { listenToPage, type PageSound, type SoundPackets } from './sound';
@@ -893,7 +893,7 @@ export async function runBrowserCommand(viewerId: string, keyId: string, command
     case 'hand-back': {
       // The one they saw the button for. This screen can be on another by now.
       const handed = room.tabs.find(({ id }) => id === command.tabId);
-      if (handed) handBackTab(tabOf(handed.page), command.request);
+      if (handed) { handBackTab(tabOf(handed.page), command.request); handedBack(session); }
       return { accepted: true };
     }
     case 'dismiss-request': dismissRequest(command.request); return { accepted: true };
