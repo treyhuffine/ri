@@ -6,7 +6,9 @@ import { pathToFileURL } from 'node:url';
 const runtime = createRequire(path.join(process.cwd(), 'package.json'));
 
 // Resolve against the working folder so packaging checks the deployed graph.
-setTimeout(() => { console.error('Native dependency probe timed out'); process.exit(1); }, 30_000).unref();
+// The first load of the speech engine compiles its graphics code. A Mac does that in a moment, GitHub's
+// small virtual ones in about 30 seconds. Whoever runs this waits a little longer than this does.
+setTimeout(() => { console.error('Native dependency probe timed out'); process.exit(1); }, 120_000).unref();
 void (async () => {
   const db = new (runtime('better-sqlite3'))(':memory:');
   runtime('sqlite-vec').load(db);
@@ -27,11 +29,12 @@ void (async () => {
   if (process.platform === 'darwin' && process.arch === 'x64') console.info('Search engine: none on Intel Macs');
   else console.info('Search engine:', runtime('onnxruntime-node').env.versions);
   // Local speech's engine finds and loads its library for this platform, and the audio decoder is beside the server.
+  const began = performance.now();
   const speech = await import(pathToFileURL(path.join(path.dirname(fs.realpathSync(path.join(process.cwd(), 'node_modules/transcribe-cpp'))), 'transcribe-cpp/dist/index.js')).href);
   const backends = (await speech.getAvailableBackendsAsync()).map((backend) => backend.name ?? backend.kind);
   assert(backends.length, 'Local speech has no backend');
   assert(WebAssembly.validate(fs.readFileSync(path.join(process.cwd(), 'assets/audio-decoder/ri-audio.wasm'))));
-  console.info('Speech engine:', speech.version(), backends.join(', '));
+  console.info('Speech engine:', speech.version(), backends.join(', '), `in ${Math.round(performance.now() - began)} ms`);
   assert(runtime('@napi-rs/canvas').createCanvas(2, 2).toBuffer('image/png').length);
   assert((await runtime('sharp')({ create: { width: 2, height: 2, channels: 4, background: '#ffffff' } }).png().toBuffer()).length);
   console.info('Canvas/sharp ready');

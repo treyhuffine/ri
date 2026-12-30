@@ -244,6 +244,7 @@ jobs:
       # recovery smoke in the service job keeps its own root, so it checks a
       # first start from nothing.
       - name: Stage the packaged release once for the acceptance Homes
+        id: staged
         timeout-minutes: ${{ inputs.smoke_minutes }}
         run: |
           root="$RUNNER_TEMP/ri-acceptance-install"
@@ -336,13 +337,17 @@ jobs:
             pnpm exec tsx desktop/native-features-smoke.ts
             pnpm exec tsx desktop/capture-smoke.ts
           fi
+      # Speech is checked whenever there's an app to speak to. A check that failed
+      # before it is about something else, and would hide it.
       - name: Cache the speech models
+        if: ${{ !cancelled() && steps.staged.outcome == 'success' }}
         uses: actions/cache@v4
         with:
           path: .speech-models
           key: speech-models-${{ hashFiles('src/lib/stt/managed/model.ts') }}
           enableCrossOsArchive: true
       - name: Speak into the packaged app, with a recording as its microphone
+        if: ${{ !cancelled() && steps.staged.outcome == 'success' }}
         timeout-minutes: ${{ inputs.smoke_minutes }}
         env:
           TMPDIR: ${{ runner.temp }}/ri-acceptance
