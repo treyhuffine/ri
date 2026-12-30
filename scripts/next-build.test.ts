@@ -1,8 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { CANARY_DIR, DEFAULT_MEMORY_LIMIT_GB, memoryLimitBytes, reservedBytes, runWithMemoryLimit, TRACED_SOURCE_ALLOWED, tracedSourceFiles, tracesListingCanary, treeResidentBytes } from './next-build.mjs';
+import { buildEnvironment, CANARY_DIR, DEFAULT_MEMORY_LIMIT_GB, HEAP_MB, memoryLimitBytes, reservedBytes, runWithMemoryLimit, TRACED_SOURCE_ALLOWED, tracedSourceFiles, tracesListingCanary, treeResidentBytes } from './next-build.mjs';
 
 const GB = 2 ** 30;
 const temporary: string[] = [];
@@ -41,6 +42,19 @@ describe('memoryLimitBytes', () => {
     expect(memoryLimitBytes({ RI_BUILD_MEMORY_LIMIT_GB: '0' })).toBe(0);
     expect(memoryLimitBytes({ RI_BUILD_MEMORY_LIMIT_GB: ' ' })).toBe(64 * GB);
     expect(() => memoryLimitBytes({ RI_BUILD_MEMORY_LIMIT_GB: 'lots' })).toThrow(/number of GB/);
+  });
+});
+
+describe('buildEnvironment', () => {
+  const heap = (options?: string) => {
+    const env = { ...process.env, ...buildEnvironment({ NODE_OPTIONS: options }) };
+    return Number(execFileSync(process.execPath, ['-p', 'Math.round(require("node:v8").getHeapStatistics().heap_size_limit / 2 ** 20)'], { env, encoding: 'utf8' }));
+  };
+  it('gives the type check room, whatever less was set, and keeps more', () => {
+    for (const options of [undefined, '', '--max-old-space-size=4096', '--no-warnings --max_old_space_size=2048']) expect(heap(options)).toBeGreaterThanOrEqual(HEAP_MB);
+    expect(buildEnvironment({ NODE_OPTIONS: '--no-warnings', RI_ROOT: '/r' })).toEqual({ NODE_OPTIONS: `--no-warnings --max-old-space-size=${HEAP_MB}`, RI_ROOT: '/r' });
+    const more = { NODE_OPTIONS: `--max-old-space-size=${HEAP_MB * 2}` };
+    expect(buildEnvironment(more)).toBe(more);
   });
 });
 

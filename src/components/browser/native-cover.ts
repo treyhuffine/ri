@@ -87,6 +87,9 @@ export function useCover(page: RefObject<HTMLElement | null>, changed: () => voi
     if (bar) inside.observe(bar, { childList: true, subtree: true });
     const size = new ResizeObserver(start);
     size.observe(element);
+    // One that stays as wide as a phone only moves when the panel around it is dragged.
+    const around = element.closest('.ri-browser');
+    if (around) size.observe(around);
     const events = ['click', 'keyup', 'pointerup', 'scroll', 'transitionrun', 'animationstart'] as const;
     for (const event of events) document.addEventListener(event, start, { capture: true, passive: true });
     window.addEventListener('resize', start);

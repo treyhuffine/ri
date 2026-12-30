@@ -3,15 +3,18 @@
  * browser: boxes, pages that never finish, pages that stop answering.
  */
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import sharp from 'sharp';
 import { randomUUID } from 'node:crypto';
 import { attachmentPath } from '@/lib/attachments/save';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { closeBrowsers, DESKTOP_SIZE, startBrowserHome, TestScreen } from '@/test/fixtures/browser-home';
 import { startTestSite, type TestSite } from '@/test/fixtures/browser-site';
 import { testChromiumPath } from '@/test/fixtures/test-chromium';
 import { setBrowserHandBack, tabControl, withAgentTurn } from './control';
 import { frontPage, getSession, tabOf } from './runtime';
+import { isRunningHidden } from './session';
 import { captureBrowserView, chooseBrowserOption, copyFromBrowser, muteBrowserView, openBrowserList, readBrowserSpots, resizeBrowserView, runBrowserCommand, uploadToBrowser } from './viewer-service';
 import { uploadedFiles } from './uploads';
 import type { BrowserViewCommand } from './viewer-contract';
@@ -198,6 +201,19 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await screen.until('the other tab', view => view.state!.tabs.length === 1 && view.tab?.title === 'Still' && view.state!.page === 'ready');
   });
 
+  it('keeps a tab whose page was only busy while the computer slept', async () => {
+    const screen = await open('slept', '/freeze?ms=3000');
+    const tab = screen.state!.activeTabId;
+    await screen.click(100, 44);
+    // Long enough to have been asked whether it's stuck, and not to be.
+    await new Promise(resolve => setTimeout(resolve, 1_800));
+    const now = Date.now;
+    const later = vi.spyOn(Date, 'now').mockImplementation(() => now() + 3_600_000);
+    try { await run(screen, { kind: 'go', address: `${site.origin}/plan` }); } finally { later.mockRestore(); }
+    await screen.until('the other site', view => view.tab?.title === 'Plan' && view.state!.canGoBack);
+    expect(screen.state!).toMatchObject({ activeTabId: tab, tabs: [{ id: tab }] });
+  });
+
   it('comes back from a page that crashed', async () => {
     const screen = await open('crashed', '/still');
     await run(screen, { kind: 'new-tab', address: `${site.origin}/long` });
@@ -301,6 +317,26 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     for (let left = 2; left > 0; left--) await run(screen, { kind: 'close-tab', tabId: screen.state!.activeTabId! });
     await screen.until('one blank tab', view => view.state!.tabs.length === 1 && view.tab?.blank === true);
     await expect(run(screen, { kind: 'select-tab', tabId: popup })).rejects.toThrow('already closed');
+  });
+
+  it('never leaves one site\'s icon on another', async () => {
+    const plain = http.createServer((req, res) => { if (req.url === '/') res.writeHead(200, { 'content-type': 'text/html' }).end('<title>Plain</title>'); else res.writeHead(404).end(); });
+    await new Promise<void>(resolve => plain.listen(0, '127.0.0.1', resolve));
+    try {
+      const screen = await open('icons', '/still');
+      await screen.until('its icon', view => !!view.tab?.icon);
+      // It's there the next time they look, with another tab in front.
+      await run(screen, { kind: 'new-tab' });
+      await screen.until('the new tab', view => view.tab?.blank === true);
+      await screen.leave();
+      const again = await open('icons');
+      await again.until('the first tab\'s icon', view => view.state!.tabs.length === 2 && !!view.state!.tabs[0].icon);
+      await run(again, { kind: 'select-tab', tabId: again.state!.tabs[0].id });
+      await again.until('that tab', view => view.tab?.title === 'Still');
+      await run(again, { kind: 'go', address: `http://127.0.0.1:${(plain.address() as AddressInfo).port}/` });
+      await again.until('the other site', view => view.tab?.title === 'Plain' && !view.state!.loading);
+      await again.until('no icon', view => view.tab?.icon === null);
+    } finally { plain.close(); }
   });
 
   it('puts a click where it was made, even while a sharp picture is taken', async () => {
@@ -544,6 +580,32 @@ describe.skipIf(!chromium)('the live Browser view, in a real browser', () => {
     await screen.until('it to stop', () => file().state === 'canceled');
     await run(screen, { kind: 'clear-downloads' });
     await screen.until('an empty list', view => view.state!.downloads.length === 0);
+  });
+
+  it('keeps going when a page they clicked goes to another, with others they clicked still open', async () => {
+    const screen = await open('listening', '/clicks', { sound: 'on' });
+    await screen.click(100, 44);
+    for (let more = 0; more < 2; more++) {
+      await run(screen, { kind: 'new-tab', address: `${site.origin}/clicks` });
+      await screen.until('the new tab', view => view.state!.tabs.length === more + 2 && view.tab?.title === '0');
+      await screen.click(100, 44);
+      await screen.until('the click', view => view.tab?.title === '1');
+      // Long enough to be listening to it.
+      await new Promise(resolve => setTimeout(resolve, 1_500));
+    }
+    await go(screen, '/layout');
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await go(screen, '/keys');
+    expect(screen.ended).toBeNull();
+    expect(screen.state!.tabs).toHaveLength(3);
+  }, 40_000);
+
+  it('gives sites the name it has with a window, and is still known to have none', async () => {
+    await open('name', '/clicks');
+    const name = await (await page('name')).evaluate(() => navigator.userAgent);
+    expect(name).toMatch(/ Chrome\/\d+\.0\.0\.0 Safari\//);
+    expect(name).not.toContain('Headless');
+    expect(await isRunningHidden('name')).toBe(true);
   });
 
   it('plays a page on the screen it is used from, and nowhere else', async () => {

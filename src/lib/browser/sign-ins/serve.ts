@@ -10,6 +10,7 @@ import { getRequestKey } from '@/lib/auth/request-key';
 import { isTeamAuthority } from '@/lib/home/authority';
 import { getDefaultProfile, isBrowserEnabled } from '../config';
 import { recordBrowserVisit } from '../history';
+import { isInApp } from '../profiles';
 import { listenToSignIns } from './home';
 import { ensureRecord } from './record';
 import { exchangeSignIns, signInStore } from './store';
@@ -38,16 +39,26 @@ function refusal(request: Request): Response | null {
   return isBrowserEnabled() ? null : refuse(409, 'The browser is turned off on this Ri.');
 }
 
+/** The app forgets a profile it hears this about (`GONE` in desktop/browser-sign-ins.ts). */
+const deleted = () => refuse(410, 'That profile was deleted.');
+
+/** The person's own browser, or the profile the app names. Null once that was deleted. */
+function profileOf(request: Request): string | null {
+  const profile = new URL(request.url).searchParams.get('profile') ?? getDefaultProfile();
+  return isInApp(profile) ? profile : null;
+}
+
 export async function answerSignIns(request: Request): Promise<Response> {
   const refused = refusal(request);
   if (refused) return refused;
+  const profile = profileOf(request);
+  if (!profile) return deleted();
   let body: unknown;
   try { body = await readLimitedJson(request, MAX_BODY_BYTES); }
   catch (error) { return refuse(error instanceof RequestBodyTooLargeError ? 413 : 400, 'That could not be read.'); }
   const parsed = requestSchema.safeParse(body);
   if (!parsed.success) return refuse(400, 'That is not a set of sign-ins.');
   const { visits = [], ...exchange } = parsed.data;
-  const profile = getDefaultProfile();
   for (const { url, title } of visits) recordBrowserVisit(profile, url, title);
   const store = signInStore(profile);
   const answer = exchangeSignIns(store, exchange);
@@ -60,17 +71,20 @@ export async function answerSignIns(request: Request): Promise<Response> {
 export function followSignIns(request: Request): Response {
   const refused = refusal(request);
   if (refused) return refused;
-  void ensureRecord();
+  const profile = profileOf(request);
+  if (!profile) return deleted();
+  void ensureRecord(profile);
   const encoder = new TextEncoder();
   let stop = () => {};
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       const send = (text: string) => { try { controller.enqueue(encoder.encode(text)); } catch { stop(); } };
-      const unlisten = listenToSignIns(state => send(`data: ${JSON.stringify(state)}\n\n`));
+      const end = () => { stop(); try { controller.close(); } catch { /* already closed */ } };
+      const unlisten = listenToSignIns(profile, state => send(`data: ${JSON.stringify(state)}\n\n`), end);
       const ping = setInterval(() => send(': ping\n\n'), PING_MS);
       ping.unref();
       stop = () => { unlisten(); clearInterval(ping); };
-      request.signal.addEventListener('abort', () => { stop(); try { controller.close(); } catch { /* already closed */ } }, { once: true });
+      request.signal.addEventListener('abort', end, { once: true });
       if (request.signal.aborted) stop();
     },
     cancel: () => stop(),

@@ -30,7 +30,9 @@ const STUBS: Record<string, string> = {
   '@/hooks/use-areas': `export const useAreas = () => ({ data: [] });`,
   '@/components/home/home-context': `
     export const useHomeStorageScope = () => null;
-    export const useOptionalHomeContext = () => null;`,
+    export const useOptionalHomeContext = () => null;
+    export const useHomeDocumentScope = () => null;
+  `,
   '@/components/workspaces/launcher/launcher-store': `export const openLauncher = () => {};`,
   '@/components/chat-ui/artifacts/artifact-preview-provider': `export const useArtifactPreview = () => null;
     export const useBesidePreview = () => null;

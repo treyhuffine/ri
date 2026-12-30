@@ -24,7 +24,7 @@ describe.skipIf(!chromium)('a small look at what a chat is browsing', () => {
     private readonly abort = new AbortController();
     readonly done: Promise<void>;
     constructor(chat: string) {
-      this.done = (async () => { for await (const peek of peekAtChat(chat, () => {}, this.abort.signal)) this.seen.push(peek); })();
+      this.done = (async () => { for await (const peek of peekAtChat({ chat }, () => {}, this.abort.signal)) this.seen.push(peek); })();
       looks.push(this);
     }
     get last() { return this.seen.at(-1); }

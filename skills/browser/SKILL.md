@@ -73,16 +73,17 @@ An "already in use" error from another browser driver means use Ri's tools,
 not ask the user to close the browser. `browser_close` closes all of your
 agent's tabs. It's the kill switch, not routine cleanup.
 
-Each agent has its own profile, which is its own tabs, and the user sees them
-beside its chats. The browser tools and the signed CLI both use it unless you name another. A chat's
-browser MCP connection is bound to it, so there a `profile` argument cannot
-switch identities. When the user asks for the shared `agent` profile, use the
-signed CLI with an explicit profile, for example `ri agent browser_tabs --input '{"profile":"agent","action":"list"}'`.
+Each agent has its own tabs, and the user sees them beside its chats. The
+browser tools and the signed CLI both use those unless you name another
+profile. When the user asks for the tabs they have open themselves, use the
+signed CLI with their profile, for example `ri agent browser_tabs --input '{"profile":"Your browser","action":"list"}'`.
 This still connects through Ri, rather than launching another browser.
 
 ## Profiles and logging in
 
-The user and their agents normally share one browser, each with their own tabs. So you're signed in where they are, and signing in or out of a site does it for the user and all their other agents. Don't sign out of a site or switch its account unless they ask. The user can give an agent sign-ins of its own instead. That agent has a separate browser, and `browser_profiles` says which it is (`shares_sign_ins`).
+The user and their agents normally share one browser, each with their own tabs. So you're signed in where they are, and signing in or out of a site does it for the user and all their other agents. Don't sign out of a site or switch its account unless they ask.
+
+The user can also have other profiles, such as Work, each a separate browser signed in to its own accounts. They can put you on one, and then the same goes for whoever else is on it. `browser_profiles` lists them by the name the user knows (`called`), and says which one you're signed in with (`signed_in_as`, empty for the user's own). When the user names one ("check it in my Work profile"), pass that name: `browser_read(url, profile: "Work")`. Keep passing it for the rest of that job, since the next call without it is back in your own tabs. Never use another profile unless they ask.
 
 To be someone else on a site, such as a test user, pass `profile: "<name>"` with a name of your own from the signed CLI. A profile you name is a separate browser that starts signed out. `browser_profiles` lists them, the default is shown.
 

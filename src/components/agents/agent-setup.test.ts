@@ -28,6 +28,8 @@ vi.mock('@/hooks/use-workspaces', () => ({
 }));
 vi.mock('@/components/workspaces/agent-placement-controls', () => ({ useAgentConfigurationScope: () => fixtures.scope, AgentPinnedFolder: () => createElement('p', null, 'Pinned approved worker') }));
 vi.mock('@/contexts/work-context', () => ({ useWorkNavigation: () => ({ goHome: fixtures.goHome }) }));
+vi.mock('@/hooks/use-browser-profiles', () => ({ useBrowsers: () => ({ data: [{ profile: 'agent', name: 'Your browser', kind: 'default' }, { profile: 'p-work', name: 'Work', kind: 'profile' }, { profile: 'incognito', name: 'Incognito', kind: 'incognito' }] }) }));
+vi.mock('@/components/browser/profile-name-dialog', () => ({ ProfileNameDialog: ({ open, onDone }: { open: boolean; onDone: (id: string) => void }) => (open ? createElement('button', { id: 'name-profile', onClick: () => onDone('p-new') }) : null) }));
 vi.mock('@/hooks/use-areas', () => ({ useAreas: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-devices', () => ({ useDevices: () => ({ data: [] }) }));
 vi.mock('@/hooks/use-results', () => ({ useResultCapabilities: () => ({ data: { aiReviewEnabled: true } }) }));
@@ -141,17 +143,27 @@ describe('Agent handoff and review preferences', () => {
     await save();
     expect(fixtures.write).not.toHaveBeenCalled();
   });
-  it('gives an agent sign-ins of its own with one switch, and only while it may browse', async () => {
-    const toggle = (label: string) => [...container.querySelectorAll('label')].find(element => element.textContent!.includes(label))?.querySelector('input');
-    const press = (label: string) => act(async () => mountedProps<{ onChange: () => void }>(toggle(label)!).onChange());
+  it('puts an agent on another browser profile, or a new one, and only while it may browse', async () => {
+    const profile = () => [...container.querySelectorAll('select')].find(select => select.textContent!.includes('Your browser'));
+    const choose = (value: string) => act(async () => mountedProps<{ onChange: (event: unknown) => void }>(profile()!).onChange({ target: { value } }));
     await render();
-    expect(mountedProps<{ checked: boolean }>(toggle('Its own sign-ins')!).checked).toBe(false);
-    await press('Its own sign-ins');
+    expect([...profile()!.querySelectorAll('option')].map(option => option.textContent)).toEqual(['Your browser', 'Work', 'New profile…']);
+    expect(mountedProps<{ value: string }>(profile()!).value).toBe('');
+    await choose('p-work');
     await save();
-    expect(fixtures.write.mock.calls.at(-1)![0]).toEqual({ id: 'test-agent', ownSignIns: true });
+    expect(fixtures.write.mock.calls.at(-1)![0]).toEqual({ id: 'test-agent', browserProfileId: 'p-work' });
     await acknowledge();
-    await press('Let this agent use the browser');
-    expect(toggle('Its own sign-ins')).toBeUndefined();
+    // Making one picks it, and until it has a name nothing changed.
+    await choose('new');
+    expect(mountedProps<{ value: string }>(profile()!).value).toBe('p-work');
+    await act(async () => mountedProps<{ onClick: () => void }>(container.querySelector('#name-profile')!).onClick());
+    expect(mountedProps<{ value: string }>(profile()!).value).toBe('p-new');
+    await choose('');
+    await save();
+    expect(fixtures.write.mock.calls.at(-1)![0]).toEqual({ id: 'test-agent', browserProfileId: null });
+    await acknowledge();
+    await act(async () => mountedProps<{ onChange: () => void }>([...container.querySelectorAll('label')].find(label => label.textContent!.includes('Let this agent use the browser'))!.querySelector('input')!).onChange());
+    expect(profile()).toBeUndefined();
   });
   it('explains scoped inheritance and keeps general instructions separate', async () => {
     fixtures.workspace = workspace({ workResultGuidance: null });

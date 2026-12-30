@@ -23,20 +23,25 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
 
-const Links = ({ show }: { show: ((settled: boolean) => void) | null }) => { useOutsideLinks(show); return null; };
+const Links = ({ show }: { show: Parameters<typeof useOutsideLinks>[0] }) => { useOutsideLinks(show); return null; };
 
 it('takes the link that started the app, then each one after, once', async () => {
   waiting = true;
   const show = vi.fn();
   await act(async () => root.render(createElement(Links, { show })));
-  expect(show.mock.calls).toEqual([[false]]);
+  expect(show.mock.calls).toEqual([[false, null]]);
   await arrive();
-  expect(show.mock.calls).toEqual([[false], [true]]);
+  expect(show.mock.calls).toEqual([[false, null], [true, null]]);
   // Said twice, as after the page loads again, it's still one link.
   await act(async () => { for (const listener of listeners) listener({ type: 'show' }); });
   expect(show).toHaveBeenCalledTimes(2);
   await act(async () => { for (const listener of listeners) listener({ type: 'address' }); });
   expect(ask).toHaveBeenCalledTimes(3);
+  // A page in one of their profiles has something to ask, so that's the one to show.
+  waiting = true;
+  await act(async () => { for (const listener of listeners) listener({ type: 'show', profile: 'p-work' } as never); });
+  expect(ask).toHaveBeenLastCalledWith({ type: 'take-link' }, 'p-work');
+  expect(show).toHaveBeenLastCalledWith(true, 'p-work');
 });
 
 it('leaves it for a page that can show it, and lives with an app too old to have any', async () => {

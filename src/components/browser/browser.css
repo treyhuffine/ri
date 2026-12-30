@@ -4,17 +4,23 @@
   .ri-browser { --browser-row: 40px; --browser-control: 28px; --browser-agent: #1a6fd4; }
   .ri-browser-row { display: flex; align-items: center; height: var(--browser-row); padding: 0 8px; gap: 4px; flex-shrink: 0; }
 
+  /* As wide as its name. When there isn't the room, short names keep theirs and the long ones share the rest. */
   .ri-browser-tab {
-    position: relative; display: flex; align-items: center; min-width: 40px; max-width: 208px; flex: 0 1 auto; height: var(--browser-control);
+    position: relative; display: flex; align-items: center; min-width: 52px; max-width: max-content; flex: 1 1 0; height: var(--browser-control);
     border-radius: var(--control-radius); color: var(--t3); font-size: 12px; transition: background-color 120ms, color 120ms;
   }
   .ri-browser-tab:hover { background: var(--hover); color: var(--t1); }
-  .ri-browser-tab[data-active] { min-width: 88px; background: var(--track); color: var(--t1); font-weight: 500; flex-shrink: 0.4; }
-  .ri-browser-tab-name { display: flex; align-items: center; gap: 6px; min-width: 0; width: 100%; height: 100%; padding: 0 8px; border-radius: inherit; overflow: hidden; outline-offset: -2px; }
+  .ri-browser-tab[data-active] { min-width: 88px; background: var(--track); color: var(--t1); font-weight: 500; flex-grow: 2; }
+  .ri-browser-tab-name { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 208px; width: 100%; height: 100%; padding: 0 8px; border-radius: inherit; overflow: hidden; outline-offset: -2px; }
+  .ri-browser-tab[data-active] .ri-browser-tab-name { max-width: 188px; }
   .ri-browser-tab-close { display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 5px 0 -3px; flex-shrink: 0; border-radius: 6px; color: var(--t3); opacity: 0; }
   .ri-browser-tab:hover .ri-browser-tab-close, .ri-browser-tab[data-active] .ri-browser-tab-close, .ri-browser-tab-close:focus-visible { opacity: 1; }
+  .ri-browser-tab-end { display: contents; }
   /* The others give their whole width to the name, and the button comes over its end. */
-  .ri-browser-tab:not([data-active]) .ri-browser-tab-close { position: absolute; right: 5px; margin: 0; background: color-mix(in srgb, var(--hover), var(--pane)); }
+  .ri-browser-tab:not([data-active]) .ri-browser-tab-end { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; container: browser-tab / inline-size; pointer-events: none; }
+  .ri-browser-tab:not([data-active]) .ri-browser-tab-close { margin: 0 5px 0 0; background: color-mix(in srgb, var(--hover), var(--pane)); pointer-events: auto; }
+  /* On a small one it would be right where they press to see the page. */
+  @container browser-tab (width < 64px) { .ri-browser-tab-close { display: none; } }
   .ri-browser-tab-close:hover { background: var(--selected); color: var(--t1); }
   .ri-browser-icon { width: 14px; height: 14px; flex-shrink: 0; border-radius: 3px; object-fit: contain; }
 
@@ -24,7 +30,7 @@
   .ri-browser-tab-agent[data-agent='asked'] { background: var(--color-amber-500); }
 
   .ri-browser-address {
-    position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; max-width: 520px; height: 32px; padding: 0 14px;
+    position: relative; display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; min-width: 0; max-width: 520px; height: 32px; padding: 0 14px;
     border-radius: 999px; background: var(--track); color: var(--t1); font-size: 13px; line-height: 1; transition: background-color 120ms, box-shadow 120ms;
   }
   .ri-browser-address:hover { background: var(--selected); }
@@ -72,7 +78,7 @@
   .ri-browser-outline[data-outline='page'] { border-radius: 0; background: none; box-shadow: inset 0 0 0 2px var(--browser-agent); }
   .ri-browser-outline__name { position: absolute; bottom: calc(100% + 4px); left: -2px; padding: 2px 6px; border-radius: 5px; background: var(--browser-agent); color: #fff; font-size: 11px; line-height: 16px; white-space: nowrap; }
   .ri-browser-outline__name[data-inside] { top: 2px; bottom: auto; left: 2px; }
-  .ri-browser-picker .ri-browser-notice-space, .ri-browser-picker .ri-browser-notice { pointer-events: none; }
+  .ri-browser-ink { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; transform-origin: 0 0; fill: none; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
 
   /* Where a browser puts it: over the page, at the top. */
   .ri-browser-find {
@@ -88,6 +94,9 @@
   }
   /* In a row of its own there's nothing to float over. */
   .ri-browser-notice-space--row .ri-browser-notice { background: none; box-shadow: none; }
+  .ri-browser-notice-space--row { container-type: inline-size; }
+  /* What a narrow one can say without. */
+  @container (max-width: 560px) { .ri-browser-notice__more { display: none; } }
   .ri-browser-notice__action { display: flex; flex-shrink: 0; align-items: center; gap: 2px; }
   .ri-browser-notice--nudge { animation: ri-browser-nudge 320ms ease-in-out; }
   @keyframes ri-browser-nudge { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }

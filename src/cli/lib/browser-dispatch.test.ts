@@ -36,8 +36,7 @@ it('does not send a Home credential to a foreign service on the configured port'
   expect(request.mock.calls[0][1]).not.toHaveProperty('headers');
 });
 
-it('keeps trusted local cookie import and non-browser commands on their existing path', async () => {
-  expect(await dispatchBrowserAtHome('browser_import_cookies', { domain: 'example.com' })).toBeNull();
+it('keeps non-browser commands on their existing path', async () => {
   expect(await dispatchBrowserAtHome('list_tasks', {})).toBeNull();
   expect(request).not.toHaveBeenCalled();
 });

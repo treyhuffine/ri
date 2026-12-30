@@ -121,13 +121,13 @@ export function createSignInJar({ cookies, page, skip }: {
   };
 }
 
-const fromRaw = (raw: RawCookie): JarCookie => ({
+export const fromRaw = (raw: RawCookie): JarCookie => ({
   name: raw.name, value: raw.value, domain: raw.domain, path: raw.path, httpOnly: raw.httpOnly, secure: raw.secure,
   expires: raw.session || raw.expires < 0 ? null : raw.expires, sameSite: raw.sameSite ?? null,
   partition: raw.partitionKey ? { topLevelSite: raw.partitionKey.topLevelSite, hasCrossSiteAncestor: raw.partitionKey.hasCrossSiteAncestor } : null,
 });
 
-const toRaw = ({ expires, sameSite, partition, ...cookie }: JarCookie): object => ({
+export const toRaw = ({ expires, sameSite, partition, ...cookie }: JarCookie): object => ({
   ...cookie, ...(expires === null ? {} : { expires }), ...(sameSite ? { sameSite } : {}), ...(partition ? { partitionKey: partition } : {}),
 });
 

@@ -8,8 +8,10 @@
  * a separate, consented step (see the proposal), not a silent default.
  */
 
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { untraced } from '@/lib/utils/untraced';
 
 export type BrowserFlavor = 'chrome' | 'brave' | 'edge' | 'chromium';
 
@@ -138,4 +140,35 @@ export function resolveChromium(configuredPath?: string | null): DetectedBrowser
     return { flavor: 'chromium', label: 'Configured browser', executablePath: configuredPath };
   }
   return detectBrowsers()[0] ?? null;
+}
+
+/** The same for every computer of a kind, whatever its processor or version. */
+const COMPUTER: Partial<Record<NodeJS.Platform, string>> = { darwin: 'Macintosh; Intel Mac OS X 10_15_7', win32: 'Windows NT 10.0; Win64; x64' };
+
+/**
+ * How this browser introduces itself to sites when it has a window.
+ *
+ * Without one it says "HeadlessChrome" instead, and sites turn that away: a
+ * search on Google is answered with a robot check, and Medium refuses. But
+ * the person is looking at the page and using it. Null when its version can't
+ * be told, and then it says what it says.
+ */
+export async function ordinaryUserAgent(executablePath: string, platform: NodeJS.Platform = process.platform): Promise<string | null> {
+  const version = platform === 'win32' ? installedVersion(executablePath) : await saidVersion(executablePath);
+  const major = version && /(?:^|\s)(\d{2,4})\.\d+\.\d+\.\d+/.exec(version)?.[1];
+  return major ? `Mozilla/5.0 (${COMPUTER[platform] ?? 'X11; Linux x86_64'}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36` : null;
+}
+
+function saidVersion(executablePath: string): Promise<string | null> {
+  return new Promise(resolve => {
+    execFile(untraced(executablePath), ['--version'], { encoding: 'utf8', timeout: 5_000 }, (error, said) => resolve(error ? null : said));
+  });
+}
+
+/** Asking opens a window on Windows. There, each version is a folder beside the browser. */
+function installedVersion(executablePath: string): string | null {
+  try {
+    const versions = fs.readdirSync(/* turbopackIgnore: true */ path.win32.dirname(executablePath)).filter(name => /^\d+(\.\d+){3}$/.test(name));
+    return versions.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).at(-1) ?? null;
+  } catch { return null; }
 }

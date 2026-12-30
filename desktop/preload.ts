@@ -35,9 +35,11 @@ if (process.isMainFrame) {
     ...(main ? {
       // The person's own browser, whose pages the main process owns. Its cookies and passwords never cross this bridge.
       browser: {
-        act: (action: DesktopBrowserAction): Promise<unknown> => ipcRenderer.invoke('desktop:browser', action),
-        onEvent: (callback: (event: DesktopBrowserEvent) => void) => {
-          const listener = (_event: Electron.IpcRendererEvent, event: DesktopBrowserEvent) => callback(event);
+        profiles: true,
+        imports: true,
+        act: (action: DesktopBrowserAction, profile: string | null = null): Promise<unknown> => ipcRenderer.invoke('desktop:browser', action, profile),
+        onEvent: (callback: (event: DesktopBrowserEvent & { profile: string | null }) => void) => {
+          const listener = (_event: Electron.IpcRendererEvent, event: DesktopBrowserEvent & { profile: string | null }) => callback(event);
           ipcRenderer.on('desktop:browser', listener);
           return () => { ipcRenderer.removeListener('desktop:browser', listener); };
         },
