@@ -105,6 +105,8 @@ import { GOAL_NOTE_EVENT } from '@/lib/goals/goal';
 import { IntegrationApprovalCard } from '@/components/chat-ui/approvals/integration-approval-card';
 import { DiffLines, FileChip } from '@/components/chat-ui/artifacts/file-chip';
 import { ResultRenderer } from '@/components/chat-ui/handoffs/result-renderer';
+import { ReturnedReviewLine } from '@/components/chat-ui/handoffs/review-line';
+import type { ReturnedReview } from '@/lib/work-results/review-words';
 import type { HandoffPlacement } from '@/components/chat-ui/activity/transcript-grouping';
 import { resultEventId } from '@/components/chat-ui/handoffs/presentation';
 import { PreparationStatus } from '@/components/chat-ui/handoffs/preparation-status';
@@ -204,7 +206,7 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
   const [expanded, setExpanded] = useState(false);
   const capabilities = useChatCapabilities();
   const backgroundTask = useBackgroundTaskForCall(event.source === 'tool_call' ? event.externalToolCallId : null);
-  const coordinationMessage = (event.raw as {agentCoordination?: {checkIn?: {at?: string}; pullWatch?: {note?: boolean}; deliveryId?: string; content?: string; senderKind?: string; sourceSessionId?: string; sourceEventId?: string; kind?: string; directions?: string; originalRequest?: string; relatedRequestId?: string; lateFollowup?: boolean}} | null)?.agentCoordination;
+  const coordinationMessage = (event.raw as {agentCoordination?: {checkIn?: {at?: string}; pullWatch?: {note?: boolean}; review?: ReturnedReview; deliveryId?: string; content?: string; senderKind?: string; sourceSessionId?: string; sourceEventId?: string; kind?: string; directions?: string; originalRequest?: string; relatedRequestId?: string; lateFollowup?: boolean}} | null)?.agentCoordination;
   // A system-authored outcome retains its saved role and error source, with
   // the same provenance and full-message presentation as other received sends.
   const presentationSource = event.source === 'error' && coordinationMessage ? 'user' : event.source;
@@ -224,6 +226,11 @@ export function ExecutionEvent({ event, sessionId, isLatestUnresolved, isLatestR
       // A check-in's note is for the main agent. What the person reads is its
       // reply, and this says why it spoke and opens what prompted it.
       if (metadata?.checkIn && sourceId) return <CheckInOrigin sessionId={sourceId} at={metadata.checkIn.at ?? event.createdAt} />;
+      if (metadata?.review) return (
+        <ReturnedReviewLine review={metadata.review} content={metadata.content ?? ''} attachments={event.attachments ?? []}>
+          {metadata.deliveryId && sessionId && <IncomingDeliveryStatus sessionId={sessionId} deliveryId={metadata.deliveryId} />}
+        </ReturnedReviewLine>
+      );
       const origin = metadata ? { body: metadata.content ?? event.content ?? '', originalRequest: metadata.originalRequest ?? null, label: metadata.senderKind === 'human' ? 'Shared by you' : metadata.pullWatch ? 'Pull request watch' : metadata.senderKind === 'system' ? 'Ri coordination update' : metadata.kind === 'request' ? 'Request from' : metadata.kind === 'answer' ? 'Answer from' : 'Message from' }
         : event.senderSessionId ? agentMessagePresentation(event.content ?? '', event.senderSessionId) : null;
       // A schedule's message reads as the message, with the schedule named under it.

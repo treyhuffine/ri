@@ -121,7 +121,7 @@ beforeAll(async () => {
         sessions.find(s=>s.id==='web-3').otherTabs=[{...build,executionId:'web-3'}];
       }
       client.setQueryData(['workspaces',{status:'active'}],workspaces);
-      client.setQueryData(['sessions','rail'],{sessions,pendingSessionIds:['web-1'],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[],resultReviewAttention:[],homeChat:null,mainChats:[
+      client.setQueryData(['sessions','rail'],{sessions,pendingSessionIds:['web-1'],runningSessionIds:[],backgroundSessionIds:[],backgroundChats:[],homeChat:null,mainChats:[
         main('ri-main','ri','Merged the schedules fix. Want me to restart dev?',{unread:true}),
         main('web-main','web','Deployed the preview build.'),
         main('fin-main','fin','Categorized October.'),
